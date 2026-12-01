@@ -46,6 +46,7 @@
         "lint:rng-test": "node scripts/lintRngGuard.test.mjs",
         "wording:scan": "node scripts/wordingScan.mjs",
         "wording:scan:test": "node scripts/wordingScan.test.mjs",
+        "test:qa28": "node --test --test-timeout=8000 scripts/qa28-fixture/acceptance.test.mjs",
         "gen:assets": "node scripts/genAssets.js"
     },
     "dependencies": {
