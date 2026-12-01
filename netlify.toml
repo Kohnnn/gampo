@@ -3,7 +3,9 @@
     publish = "dist"
 
 [build.environment]
-    NODE_VERSION = "20"
+    # Must match package.json engines.node and CI. Enforced by
+    # `npm run guard:runtime-version`.
+    NODE_VERSION = "24"
 
 [functions]
     directory = "netlify/functions"

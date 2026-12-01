@@ -43,6 +43,8 @@
         "guard:storage-writers": "node scripts/storageWriterGate.mjs",
         "guard:storage-writers:strict": "node scripts/storageWriterGate.mjs --strict",
         "guard:storage-writers-test": "node scripts/storageWriterGate.test.mjs",
+        "guard:runtime-version": "node scripts/runtimeVersionCheck.mjs",
+        "guard:runtime-version-test": "node scripts/runtimeVersionCheck.test.mjs",
         "lint:rng-test": "node scripts/lintRngGuard.test.mjs",
         "wording:scan": "node scripts/wordingScan.mjs",
         "wording:scan:test": "node scripts/wordingScan.test.mjs",
