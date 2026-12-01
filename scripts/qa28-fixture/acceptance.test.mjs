@@ -9,8 +9,9 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { readFile, readdir, mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sandboxDisableArg } from './run.mjs'
@@ -275,6 +276,7 @@ import {
     shutdownAll, killBrowser, teardownFor, Browser, launchBrowser,
     registerBrowser, trackRegistryTask, browserRegistry, registryTasks,
     isShuttingDown, setSignalGroup, finalizeStatus, waitStreamEnd, createInitialBrowser,
+    writeReceipt,
 } from './run.mjs'
 
 // The runner never signals an unowned group in tests: the injected recorder
@@ -1611,4 +1613,122 @@ test('trace: transaction provenance is the connection, not just the caller', asy
     // readback stall from an open stall when tokens are ambiguous.
     assert.ok(txs.every(e => 'mode' in e), 'every transaction reports its mode')
     assert.ok(txs.some(e => e.mode === 'versionchange'), 'the upgrade transaction is distinguishable by mode')
+})
+
+// run-offline.sh only accepts a receipt that parses as a PASS, so the finished
+// receipt is the run's sole acceptance witness. The writer opened
+// `evidence.json` with 'w' and only then stringified the whole object, so a
+// serialization failure (observed as RangeError "Invalid string length")
+// truncated the receipt to zero bytes before throwing, destroying the valid
+// checkpoint written a moment earlier and leaving nothing to diagnose. These
+// checks drive the real writer and require the previous checkpoint to survive
+// every failure, with the error reaching the caller that fails the run.
+test('receipt: a failed serialization preserves the previous checkpoint', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'qa28-receipt-'))
+    try {
+        const path = join(dir, 'evidence.json')
+        assert.equal(writeReceipt(path, { status: 'RUNNING', calls: [{ kind: 'checkpoint' }] }), undefined, 'a complete receipt publishes')
+        const checkpoint = await readFile(path, 'utf8')
+        assert.equal(JSON.parse(checkpoint).status, 'RUNNING', 'the published receipt is the object just written')
+        assert.deepEqual((await readdir(dir)).sort(), ['evidence.json'], 'publishing leaves no temp sibling behind')
+
+        // Exactly the observed failure class: stringify throws before any file
+        // is touched, so no oversized payload is allocated.
+        const failing = { status: 'FAIL', failures: [{ toJSON() { throw new RangeError('Invalid string length') } }] }
+        await assert.rejects(async () => writeReceipt(path, failing), error => error instanceof RangeError && /Invalid string length/.test(error.message), 'the serialization failure propagates')
+        assert.equal(await readFile(path, 'utf8'), checkpoint, 'the prior checkpoint is byte-identical')
+        assert.deepEqual((await readdir(dir)).sort(), ['evidence.json'], 'the failed publish leaves no temp behind')
+
+        const circular = { status: 'FAIL' }
+        circular.self = circular
+        await assert.rejects(async () => writeReceipt(path, circular), TypeError, 'an unserializable receipt propagates')
+        assert.equal(await readFile(path, 'utf8'), checkpoint, 'the prior checkpoint still survives')
+
+        // Deterministic filesystem failure: the exclusive temp already exists,
+        // so this call acquires nothing and must not disturb that file.
+        const sentinel = `${path}.new`
+        await writeFile(sentinel, 'unrelated owner', 'utf8')
+        await assert.rejects(async () => writeReceipt(path, { status: 'PASS', finishedAt: new Date().toISOString() }), error => error?.code === 'EEXIST', 'an existing temp makes the publish fail closed')
+        assert.equal(await readFile(path, 'utf8'), checkpoint, 'the prior checkpoint survives a filesystem failure')
+        assert.equal(await readFile(sentinel, 'utf8'), 'unrelated owner', 'a temp this call did not create is never removed')
+    } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+// The EEXIST check above fails at acquisition, before a single byte moves, so
+// it cannot witness the failure this writer exists for: a write that dies
+// after the destination has already been disturbed. This drives the real
+// writer in an isolated subprocess with `node:fs` instrumented. `writeFileSync`
+// is patched before run.mjs is imported and re-exported through
+// syncBuiltinESMExports, so run.mjs's named import is the instrumented function
+// and production code needs no injection seam. The instrumented call writes a
+// real prefix into the supplied descriptor, reads that prefix back from the
+// temp, and throws the sentinel; the temp is an owned sibling written with 'wx'
+// and never the live receipt, so the prefix cannot reach the checkpoint. The
+// live receipt is read again while the failure is still being handled, so the
+// checkpoint is proven intact at the moment of the fault and not only after the
+// writer's cleanup ran.
+const receiptWriteFailureProbe = `
+import fs, { readFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const sentinel = Object.assign(new Error('qa28 injected write failure'), { code: 'EIO' })
+const real = fs.writeFileSync
+let writes = 0
+let tempPrefix = null
+fs.writeFileSync = function (file, data, options) {
+    if (typeof file === 'number') {
+        writes += 1
+        real(file, String(data).slice(0, 48), 'utf8')
+        // A writer that staged into the temp has it here; one that wrote the
+        // live receipt directly has nothing to read, and the missing prefix is
+        // reported rather than crashing the probe.
+        try { tempPrefix = readFileSync(process.env.QA28_TEMP, 'utf8') } catch { tempPrefix = null }
+        throw sentinel
+    }
+    return real(file, data, options)
+}
+syncBuiltinESMExports()
+const { writeReceipt } = await import(process.env.QA28_RUN_URL)
+let thrown = null
+let receiptDuringFailure = null
+try { writeReceipt(process.env.QA28_RECEIPT, { status: 'PASS', calls: [{ kind: 'final' }] }) }
+catch (error) {
+    receiptDuringFailure = readFileSync(process.env.QA28_RECEIPT, 'utf8')
+    thrown = { isSentinel: error === sentinel, code: error?.code }
+}
+process.stdout.write(JSON.stringify({ thrown, writes, tempPrefix, receiptDuringFailure }))
+`
+
+test('receipt: a write failure after acquisition keeps the checkpoint and removes only its own temp', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'qa28-receipt-write-'))
+    try {
+        const path = join(dir, 'evidence.json')
+        assert.equal(writeReceipt(path, { status: 'RUNNING', calls: [{ kind: 'checkpoint' }] }), undefined)
+        const checkpoint = await readFile(path, 'utf8')
+        assert.equal(JSON.parse(checkpoint).status, 'RUNNING')
+
+        const probe = spawnSync(process.execPath, ['--input-type=module', '--eval', receiptWriteFailureProbe], {
+            encoding: 'utf8',
+            env: {
+                ...process.env,
+                QA28_RECEIPT: path,
+                QA28_TEMP: `${path}.new`,
+                QA28_RUN_URL: new URL('./run.mjs', import.meta.url).href,
+            },
+        })
+        assert.equal(probe.status, 0, `the probe must run to completion: ${probe.stderr}`)
+        const report = JSON.parse(probe.stdout)
+        assert.equal(report.writes, 1, 'the writer performed exactly one write call')
+        assert.ok(report.tempPrefix?.length > 0, 'the failing write did reach a file')
+        assert.ok(report.tempPrefix.startsWith('{\n  "status": "PASS"'), 'the staged bytes are the new receipt, written to the temp sibling')
+        assert.equal(report.thrown?.isSentinel, true, 'the write failure escapes to the caller unchanged')
+        assert.equal(report.thrown?.code, 'EIO', 'the caller sees the write error code')
+        assert.equal(report.receiptDuringFailure, checkpoint, 'the live receipt is intact while the failure is handled')
+
+        assert.equal(await readFile(path, 'utf8'), checkpoint, 'the previous checkpoint is byte-identical')
+        assert.deepEqual(await readdir(dir), ['evidence.json'], 'the writer removed the temp it acquired')
+        // The failed publish leaves no obstacle behind: the same path publishes.
+        assert.equal(writeReceipt(path, { status: 'PASS' }), undefined)
+        assert.equal(JSON.parse(await readFile(path, 'utf8')).status, 'PASS', 'the old checkpoint is replaced by a later complete receipt')
+        assert.deepEqual(await readdir(dir), ['evidence.json'])
+    } finally { await rm(dir, { recursive: true, force: true }) }
 })

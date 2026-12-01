@@ -23,7 +23,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import {
     closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync,
-    readlinkSync, readSync, rmSync, writeSync,
+    readlinkSync, readSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -1051,6 +1051,31 @@ function finalizeStatus(evidence) {
     return evidence.status
 }
 
+// Serialize the receipt, then publish it. The writer used to open
+// `evidence.json` with 'w' and only then stringify the whole object, so a
+// serialization failure (observed as RangeError "Invalid string length")
+// truncated the receipt to zero bytes before the throw, destroying the
+// checkpoint a moment earlier had written. Serialize before touching the
+// filesystem, write an exclusively created sibling, and rename it into place:
+// the previous receipt is replaced only by a complete new one. Errors throw, so
+// the existing fatal path owns reporting.
+function writeReceipt(path, evidence) {
+    const serialized = JSON.stringify(evidence, null, 2) + '\n'
+    const temp = `${path}.new`
+    // Acquire the temp exclusively before entering the cleanup path: a failed
+    // open means this call created nothing, so there is nothing to remove and
+    // the previous receipt stays untouched.
+    const fd = openSync(temp, 'wx', 0o600)
+    try {
+        try { writeFileSync(fd, serialized, 'utf8') } finally { closeSync(fd) }
+        renameSync(temp, path)
+    } catch (cause) {
+        // Only reached for a temp this call acquired.
+        try { rmSync(temp, { force: true }) } catch {}
+        throw cause
+    }
+}
+
 function resourceSample() {
     const status = parseProcStatus(process.pid)
     const rssKb = Number(status.raw.match(/^VmRSS:\s*(\d+)\s*kB/m)?.[1] ?? 0)
@@ -1139,8 +1164,7 @@ async function main() {
         // folded in when its replacement is launched.
         evidence.nativeOpenTraceDropped = droppedTraceEvents + (browser?.traceDropped ?? 0)
 
-        const fd = openSync(join(evidenceDir, 'evidence.json'), 'w', 0o600)
-        try { writeSync(fd, Buffer.from(JSON.stringify(evidence, null, 2) + '\n')) } finally { closeSync(fd) }
+        writeReceipt(join(evidenceDir, 'evidence.json'), evidence)
     }
 
     let browser = null
@@ -1559,7 +1583,7 @@ async function main() {
     }
 }
 
-export { CdpPipe, withTimeout, oracleVectorsMatch, assertNotShuttingDown, shutdownAll, killBrowser, teardownFor, launchBrowser, registerBrowser, trackRegistryTask, browserRegistry, registryTasks, isShuttingDown, setSignalGroup, finalizeStatus, waitStreamEnd, Browser, createInitialBrowser, sandboxDisableArg }
+export { CdpPipe, withTimeout, oracleVectorsMatch, assertNotShuttingDown, shutdownAll, killBrowser, teardownFor, launchBrowser, registerBrowser, trackRegistryTask, browserRegistry, registryTasks, isShuttingDown, setSignalGroup, finalizeStatus, waitStreamEnd, Browser, createInitialBrowser, sandboxDisableArg, writeReceipt }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
     main().catch(cause => {
