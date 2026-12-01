@@ -1,0 +1,56 @@
+{
+  "fixture": "qa28-fixture",
+  "version": 5,
+  "environment": {
+    "runtime": "Chromium ES module in a blank HTTP loopback page or explicit Node fake-IDB factory",
+    "imports": "none",
+    "browserLaunch": false,
+    "server": false,
+    "nodeLibraries": false
+  },
+  "entry": {
+    "module": "scenarios.mjs",
+    "export": "createFixture",
+    "signature": "createFixture(factory, onWitness = () => {}) -> async call(step, input = {})",
+    "returnShape": {
+      "result": "{ kind, code?, milestone?, id?, sequence?, revision?, replay?, value?, delivery?, error? }",
+      "snapshot": "{ rows, state: [balanceCents, sequence, revision, cursor] }",
+      "completion": "{ completed, aborted, nativeComplete, event: 'complete'|'abort' }",
+      "error": "{ name, message? } | undefined"
+    }
+  },
+  "initialization": "A fresh factory/origin per fixture instance. setup({balance}) funds only an absent DB in upgradeneeded; abort-after-put aborts that versionchange transaction after a successful put. Existing shells/metadata are never reset or adopted.",
+  "storage": {
+    "database": "qa28_fixture_v1",
+    "version": 1,
+    "store": "records",
+    "note": "One exact overlapping records store. Every scope-changing write uses one strict readwrite transaction with durability option; native complete is the sole commit witness; snapshot reads one readonly scope."
+  },
+  "seam": {
+    "steps": ["setup", "snapshot", "start", "finish", "recover", "close", "ack", "damage", "quota"],
+    "faults": ["abort-after-put", "hold-after-complete", "quota"],
+    "witness": "onWitness({ type: 'native-complete', step, id, completion }) fires after native complete; hold-after-complete then leaves the caller pending until process kill.",
+    "quota": "Only a real native storage constraint (driver-applied override) plus an oversized put; no synthetic QuotaExceededError."
+  },
+  "capacity": {
+    "acceptedBundles": 2,
+    "rejectionSlots": 1,
+    "maxRecords": 32,
+    "maxEncodedBytes": 65536,
+    "bytesPerRecordHeadroom": 512,
+    "maxStakeCents": 1000000,
+    "maxIdLength": 32
+  },
+  "oracles": {
+    "primary": { "initial": [101, 0, 0, 0], "accept25": [76, 1, 1, 1], "finish25": [126, 2, 2, 1] },
+    "contention": { "initial": [100, 0, 0, 0], "beforeFinish": [40, 2, 1, 1], "afterWinnerFinish": [90, 3, 2, 1] },
+    "exactAndZero": { "accept101": [0, 1, 1, 1], "finish101": [50, 2, 2, 1], "acceptNext1": [49, 3, 3, 2], "finishNext1": [49, 4, 4, 2] }
+  },
+  "typedKeys": {
+    "system": "[1, 'manifest'|'wallet'|'cursor'|'admission', 'current']",
+    "operation": "[1, 'intent'|'round'|'reserve'|'receipt'|'due', id, ...suffix]",
+    "final": "[1, 'final', id, 'settled']",
+    "effect": "[1, 'wallet-effect', id, 'debit'|'return'] with signed field cents",
+    "cursor": "monotonic scalar 0 -> gross 50 and next 1; 1 -> gross 0 and next 2; 2 -> gross 0"
+  }
+}
