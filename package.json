@@ -48,6 +48,7 @@
         "lint:rng-test": "node scripts/lintRngGuard.test.mjs",
         "wording:scan": "node scripts/wordingScan.mjs",
         "wording:scan:test": "node scripts/wordingScan.test.mjs",
+        "test:qa28": "node --test --test-timeout=8000 scripts/qa28-fixture/acceptance.test.mjs",
         "gen:assets": "node scripts/genAssets.js"
     },
     "dependencies": {
@@ -60,7 +61,7 @@
         "radix-ui": "^1.4.3",
         "react": "^18.2.0",
         "react-dom": "^18.2.0",
-        "react-router-dom": "^6.20.0",
+        "react-router-dom": "^7.18.7",
         "tailwind-merge": "^3.5.0"
     },
     "devDependencies": {

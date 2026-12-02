@@ -51,6 +51,13 @@ jobs:
           npm run lint:react-test
           npm run guard:runtime-version-test
 
+      # QA28 durable-authority matrix on a fake IndexedDB. The oracle is the
+      # synthetic vector file shipped beside the suite, not a machine path:
+      # the suite pins its SHA-256, so a green run means those exact
+      # accepted/finish images and replays held.
+      - name: QA28 durable-authority matrix (fake IndexedDB)
+        run: npm run test:qa28
+
       # Phase 5: checker-only TypeScript over a small set of pure math/payout
       # modules. Bounded by an explicit include list in tsconfig.core.json.
       - name: Thin type check (pure core modules only)

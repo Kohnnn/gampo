@@ -1,0 +1,118 @@
+{
+  "primary": {
+    "initial": [
+      101,
+      0,
+      0,
+      0
+    ],
+    "accept25": [
+      76,
+      1,
+      1,
+      1
+    ],
+    "finish25": [
+      126,
+      2,
+      2,
+      1
+    ],
+    "effects": [
+      [
+        "op-A",
+        "debit",
+        -25
+      ],
+      [
+        "op-A",
+        "return",
+        50
+      ]
+    ],
+    "terminal": [
+      25,
+      50,
+      25
+    ]
+  },
+  "contention": {
+    "initial": [
+      100,
+      0,
+      0,
+      0
+    ],
+    "afterDistinct60BeforeFinish": [
+      40,
+      2,
+      1,
+      1
+    ],
+    "afterWinnerFinish": [
+      90,
+      3,
+      2,
+      1
+    ],
+    "effects": [
+      [
+        "actual winner",
+        "debit",
+        -60
+      ],
+      [
+        "actual winner",
+        "return",
+        50
+      ]
+    ],
+    "terminal": [
+      60,
+      50,
+      -10
+    ],
+    "loserReplay": {
+      "sequence": 2,
+      "revision": 1
+    }
+  },
+  "exactAndZero": {
+    "initial": [
+      101,
+      0,
+      0,
+      0
+    ],
+    "accept101": [
+      0,
+      1,
+      1,
+      1
+    ],
+    "finish101": [
+      50,
+      2,
+      2,
+      1
+    ],
+    "acceptNext1": [
+      49,
+      3,
+      3,
+      2
+    ],
+    "finishNext1": [
+      49,
+      4,
+      4,
+      2
+    ],
+    "terminalAfterNext1": [
+      1,
+      0,
+      -1
+    ],
+    "next1ReturnRow": "absent"
+  }
+}
