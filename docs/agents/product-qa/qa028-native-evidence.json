@@ -1,0 +1,82 @@
+{
+  "issue": "https://github.com/Kohnnn/gampo/issues/30",
+  "finding": "QA028",
+  "disposition": "Partial local native evidence; no product change; not VERIFIED",
+  "candidate": {
+    "commit": "278f882b9920b131201da613e15b3d81b4fcacc6",
+    "tree": "6a5d13e489a2913845b10c81d441cd5b40f28997",
+    "source": "Clean source archive, lockfile install, Vite production build",
+    "lockfileSha256": "85f79b8fa1ad2a4bf6b49e2b04d6572c0570b07c5f2a222222f85353c967ffa1",
+    "distManifestSha256": "0457d2fc82b436af2dece64988007d62960170d3e15e4376eb0f3a7a8dd7d782",
+    "verifiedRegularFiles": 903
+  },
+  "runtime": {
+    "node": "24.20.0",
+    "npm": "11.19.0",
+    "vite": "7.3.5",
+    "react": "18.3.1",
+    "reactDom": "18.3.1",
+    "chromium": "152.0.7977.54",
+    "playwrightCore": "1.54.1"
+  },
+  "method": [
+    "Unchanged built routes in fresh disposable browser contexts with a synthetic 1286.92 GC wallet; no hosted play or real account.",
+    "Upstream Playwright keyboard input via a child-owned debugger pipe; verified actual focus and trusted Space down/up, repeat state, and browser-generated activation where applicable. No synthetic DOM key dispatch.",
+    "Unprivileged loopback-only network namespace and active Chromium namespace and seccomp sandbox. The static server verified served bytes; the two expected remote font stylesheets were denied before contact. No unexpected requests or uncorrelated browser errors were recorded.",
+    "Read persisted wallet, transaction history, per-game terminal history and RNG state directly. Idle cases checked raw bytes immediately and after a bounded wait. Paid cases checked unique row IDs, accepted debit and balance, one matching terminal row and only its lawful return. RPS, Dice and Sic Bo separately read identical saved bytes after reload.",
+    "The replay closed owned contexts, browser and server. A subsequent check found no invocation-owned Chromium process or runtime/profile directory. The disabled legacy keyboard launcher remained unchanged and passed its no-network VM refusal checks; neither legacy launcher ran browser evidence."
+  ],
+  "runs": [
+    { "mode": "baseline", "viewport": "1600x1000", "verdict": "FAIL", "passed": 19, "total": 20, "verifiedLoadedFiles": 57, "fontDenials": 16, "unexpectedRequests": 0, "browserErrors": 0 },
+    { "mode": "mobile", "viewport": "390x844", "verdict": "PASS", "passed": 3, "total": 3, "verifiedLoadedFiles": 24, "fontDenials": 2, "unexpectedRequests": 0, "browserErrors": 0 },
+    { "mode": "native-default-off", "verdict": "EXPECTED_FAILURES_OBSERVED", "passed": 1, "total": 5, "verifiedLoadedFiles": 24, "fontDenials": 2, "unexpectedRequests": 0, "browserErrors": 0 },
+    { "mode": "playfield-off", "verdict": "EXPECTED_FAILURES_OBSERVED", "passed": 4, "total": 5, "verifiedLoadedFiles": 22, "fontDenials": 2, "unexpectedRequests": 0, "browserErrors": 0 }
+  ],
+  "regressionExpectations": [
+    {
+      "scope": "RPS native controls",
+      "result": "PASS",
+      "expectationAndObservation": "Focused Game tools expands; toolbar Mute toggles to Unmute and back; Paper replaces the initial Rock in both selectors; a separate choice and the History disclosure activate natively. Help, Fairness and Odds Close controls close and restore focus; modal Help prevents background focus and non-control Space does not close it. No new debit, return, terminal record or RNG consumption in these controls. The initial controls left 128692 cents unchanged."
+    },
+    {
+      "scope": "RPS paid shortcuts and lock",
+      "result": "PASS",
+      "expectationAndObservation": "Unlocked playfield Space and focused Play each accept exactly one 500-cent stake and record one result. A separate fresh Space cycle within the lock adds neither a debit nor a result. One held cycle with five repeated downs (three after unlock) accepts only its initial round, with nothing else after release. That held round was a push: 500 cents debited and returned, one terminal entry, and no net balance movement."
+    },
+    {
+      "scope": "Dice native controls and held shortcut",
+      "result": "PASS",
+      "expectationAndObservation": "Space selects Roll Over; range arrows move Win Chance and restore its value without payment. The held Space cycle across settlement and unlock accepts one 500-cent debit, records one loss and no return, and adds nothing on repeat or release (128692 to 128192 cents). This was Manual, not the Dice Auto matrix."
+    },
+    {
+      "scope": "Sic Bo native controls and lock",
+      "result": "PASS",
+      "expectationAndObservation": "Space changes chip denomination and stages two 5 GC chips on a funded board cell without changing wallet or history. Unlocked playfield Space submits the resulting ticket once; another fresh Space during the lock does not submit. Exactly one 1000-cent debit and one terminal record reconciled to a 2000-cent return (128692 to 129692 cents). This does not cover the full QA021 affordability/control-handler matrix."
+    },
+    {
+      "scope": "RPS compact viewport",
+      "result": "PASS",
+      "expectationAndObservation": "Stage choice updates without payment. With the Bet & options sheet open, playfield Space is blocked; native Close restores focus. A fresh intentional Space after closing accepts and settles one round. Desktop Chromium used a 390x844 viewport; this is not physical mobile-device coverage."
+    },
+    {
+      "scope": "Pump shared shortcut",
+      "result": "PASS",
+      "expectationAndObservation": "Intentional playfield Space cashes out the current banked round without a second stake; one 500-cent debit, one 545-cent return and one terminal record (128692 to 128737 cents)."
+    },
+    {
+      "scope": "Plinko shared shortcut and terminal verification",
+      "result": "FAIL",
+      "expectationAndObservation": "A distinct second Space should still be accepted while the first drop is in flight. Both expected debits were observed before terminal history changed, but two physically settled terminal records were not observed in the 8-second window. The combined row failed; the terminal disposition and cause are unverified. This did not demonstrate a keyboard admission defect or justify changing accounting or physics."
+    },
+    {
+      "scope": "Sensitivity controls",
+      "result": "EXPECTED_FAILURES_OBSERVED",
+      "expectationAndObservation": "Suppressing native button Space activation in a disposable context failed exactly Game tools, toolbar Mute, Paper selection and Help Close; the playfield positive still passed. Independently suppressing only the playfield shortcut failed its debit positive while all four native control positives still passed. Neither control changed the production build."
+    }
+  ],
+  "remainingGaps": [
+    "Reconcile both Plinko terminals and final wallet on a qualified follow-up; no combined desktop pass is claimed.",
+    "Independent review and the full native-controls harness/qualification gate are not established by this staged slice.",
+    "The full QA021 and QA027 acceptance matrices and an owner-identified hosted gameplay replay are outside this evidence. No closure, release or hosted fix is claimed."
+  ]
+}
