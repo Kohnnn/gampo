@@ -1,0 +1,88 @@
+# #29 — Plinko and Cases accepted-round recovery: local product evidence
+
+[Issue #29](https://github.com/Kohnnn/gampo/issues/29) remains **open**. In the local production build, both games settled the sampled accepted plays through same-document Hub/Back, but **reload and graceful browser restart retained the debit with no terminal result or return**. This is an evidence-only change; it does not select a payout, implement recovery, or establish Phase 01 or hosted acceptance.
+
+## Candidate and method
+
+- Commit `278f882b9920b131201da613e15b3d81b4fcacc6` (clean); tree `6a5d13e489a2913845b10c81d441cd5b40f28997`. Production Vite build from that commit with Node `24.20.0`; 903-file build manifest SHA-256 `0457d2fc82b436af2dece64988007d62960170d3e15e4376eb0f3a7a8dd7d782`.
+- Observed bundles: `index-CbpN0s81.js`, `PlinkoGame-b33GNZW-.js`, `CasesGame-KQ-FqmX3.js`. Chrome for Testing `152.0.7977.54`, executable SHA-256 `fc72abf84931a440c114f5eaf216433ca9b3ea051eafa6d6c5e9423848373ccd`.
+- Fresh disposable profiles on a loopback-only static server; sandbox retained and renderer seccomp observed. Native browser keyboard actions activated the product controls; a passive observer checked trusted activation. Browser history and reload commands, not application calls, exercised those boundaries. No app-store writes by the observer, no RNG injection and no provider calls. Build manifest rechecked and profiles removed.
+- A read-only renderer snapshot aligned the UI wallet with persisted wallet/history in one turn. The active checkpoint required a persisted debit, a lower aligned wallet, active balls or reel targets, and no terminal/credit. The terminal check replayed ordered wallet movements in integer hundredths and matched game history. Reentry was checked without another play, including another Hub/Back and reload. A restart was a clean exit followed by a different browser process on the **same disposable profile and origin**, not a crash test.
+- **33 qualified scenarios:** 2 no-play controls, 23 with reconciled result counts and 8 in which accepted debits remained without a terminal. The 8 counts scenarios, not debits: an interrupted Plinko batch can contain multiple paid balls. No-play Hub/Back/reload left the compared stores unchanged in both games. The original Cases Back driver attempts and one Sapphire +5 observation timeout were not product verdicts; their completed isolated reruns are the rows below. Outcomes and amounts are examples, not fixed-RNG expectations.
+
+## QA001 / QA033 — Plinko
+
+Default 12 rows, medium risk; Basic and one premium type (Sapphire). Single uses the 5 GC default stake; batches request quick drops at 1 GC base stake per ball (20 GC per Sapphire). Only accepted debits count as obligations; the rest of an interrupted +5 request had not been accepted. The active wallet is the checkpoint wallet, not necessarily the end of admissions for normal batches.
+
+| Scenario | Ball | Requested | Accepted at checkpoint / final | Results | Open GC | Active GC | Stake GC | Return GC | Close GC |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `pl-normal-single` | Basic | 1 | 1 / 1 | 1 | 1000.00 | 995.00 | 5.00 | 5.50 | 1000.50 |
+| `pl-hub-single` | Basic | 1 | 1 / 1 | 1 | 1000.00 | 995.00 | 5.00 | 1.50 | 996.50 |
+| `pl-back-single` | Basic | 1 | 1 / 1 | 1 | 1000.00 | 995.00 | 5.00 | 1.50 | 996.50 |
+| `pl-reload-single` | Basic | 1 | 1 / 1 | 0 | 1000.00 | 995.00 | 5.00 | 0.00 | 995.00 |
+| `pl-restart-single` | Basic | 1 | 1 / 1 | 0 | 1000.00 | 995.00 | 5.00 | 0.00 | 995.00 |
+| `pl-hub-batch` | Basic | 5 | 2 / 2 | 2 | 1000.00 | 998.00 | 2.00 | 1.70 | 999.70 |
+| `pl-back-batch` | Sapphire | 5 | 2 / 2 | 2 | 1000.00 | 960.00 | 40.00 | 44.00 | 1004.00 |
+| `pl-reload-batch` | Basic | 5 | 2 / 2 | 0 | 1000.00 | 998.00 | 2.00 | 0.00 | 998.00 |
+| `pl-restart-batch` | Sapphire | 5 | 2 / 2 | 0 | 1000.00 | 960.00 | 40.00 | 0.00 | 960.00 |
+| `pl-basic-5` | Basic | 5 | 1 / 5 | 5 | 1000.00 | 999.00 | 5.00 | 3.70 | 998.70 |
+| `pl-sapphire-5` | Sapphire | 5 | 1 / 5 | 5 | 1000.00 | 980.00 | 100.00 | 86.00 | 986.00 |
+| `pl-basic-10` | Basic | 10 | 1 / 10 | 10 | 1000.00 | 999.00 | 10.00 | 5.50 | 995.50 |
+| `pl-sapphire-10` | Sapphire | 10 | 1 / 10 | 10 | 1000.00 | 980.00 | 200.00 | 220.00 | 1020.00 |
+| `pl-basic-25` | Basic | 25 | 1 / 25 | 25 | 1000.00 | 999.00 | 25.00 | 21.30 | 996.30 |
+| `pl-sapphire-25` | Sapphire | 25 | 1 / 25 | 25 | 1000.00 | 980.00 | 500.00 | 494.00 | 994.00 |
+| `pl-basic-partial` | Basic | 5 | 1 / 2 | 2 | 2.10 | 1.10 | 2.00 | 0.90 | 1.00 |
+| `pl-sapphire-partial` | Sapphire | 10 | 1 / 2 | 2 | 40.10 | 20.10 | 40.00 | 12.00 | 12.10 |
+
+- The ordinary Basic single showed one result whose recorded bin matched the displayed landing highlight. Hub/Back singles each showed one result; interrupted Hub/Back batches each had two accepted balls and two results. Batch terminal amounts matched the independently calculated wallet-credit multiset, with no negative balance or free result in these rows. Twelve persisted draws per paid ball were counted. This does **not** establish a durable ball/debit/result join or the immutable same-start outcome; different profiles/plays are not comparable as a paired payout experiment.
+- Partial affordability was observed for Basic +5 (2.10 GC opening, 2 accepted) and Sapphire +10 (40.10 GC opening, 2 accepted). These opening balances came from ordinary, fully settled product play in separate fresh profiles, not direct storage edits. This covers those two cases only, not partial affordability at every size or risk.
+- Reload/restart: each single retained one debit and each batch retained two. No result, credit, or progression round appeared after reentry and the in-flight count returned to zero. No additional accepted debit or observed refund closed the obligation.
+
+## QA040 — Cases
+
+Catalog ID `crate-4001`, 2.40 GC per item. Each row opened a fresh profile at 1,000.00 GC with **one** accepted wallet debit, for either Single or Multi ×3. “Items” is the Delta for retained drops, inventory count, lifetime opens and progression drop count, each checked separately.
+
+| Scenario | Active reel targets | Terminal batches | Items | Active GC | Stake GC | Return GC | Close GC |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `ca-normal-single` | 1 | 1 | 1 | 997.60 | 2.40 | 1.89 | 999.49 |
+| `ca-normal-multi` | 3 | 1 | 3 | 992.80 | 7.20 | 13.76 | 1006.56 |
+| `ca-quick-single` | 1 | 1 | 1 | 997.60 | 2.40 | 1.40 | 999.00 |
+| `ca-quick-multi` | 3 | 1 | 3 | 992.80 | 7.20 | 6.05 | 998.85 |
+| `ca-skip-single` | 1 | 1 | 1 | 997.60 | 2.40 | 2.24 | 999.84 |
+| `ca-skip-multi` | 3 | 1 | 3 | 992.80 | 7.20 | 4.34 | 997.14 |
+| `ca-hub-single` | 1 | 1 | 1 | 997.60 | 2.40 | 1.54 | 999.14 |
+| `ca-hub-multi` | 3 | 1 | 3 | 992.80 | 7.20 | 4.65 | 997.45 |
+| `ca-back-single` | 1 | 1 | 1 | 997.60 | 2.40 | 1.29 | 998.89 |
+| `ca-back-multi` | 3 | 1 | 3 | 992.80 | 7.20 | 4.48 | 997.28 |
+| `ca-reload-single` | 1 | 0 | 0 | 997.60 | 2.40 | 0.00 | 997.60 |
+| `ca-reload-multi` | 3 | 0 | 0 | 992.80 | 7.20 | 0.00 | 992.80 |
+| `ca-restart-single` | 1 | 0 | 0 | 997.60 | 2.40 | 0.00 | 997.60 |
+| `ca-restart-multi` | 3 | 0 | 0 | 992.80 | 7.20 | 0.00 | 992.80 |
+
+- Normal, Quick, Skip, Hub and Back each reconciled one terminal batch and the expected 1 or 3 items. The active reel targets matched the retained item facts and the ordered batch history matched the stored inventory facts. Normal/Quick/Skip also matched the visible result cards. Per-case lifetime amounts and collection/progression counts reconciled to those items. This joins observed item facts, **not** the acceptance to a durable terminal ID.
+- Reload/restart: the lower wallet persisted and the room returned to idle; history, inventory, retained and lifetime deltas and return remained zero. No additional draws were observed after the active checkpoint. Repeated reentry did not recover those targets or add a return, item or terminal.
+- This corroborates the **same-document teardown** part of the [earlier Cases adapter evidence](https://github.com/Kohnnn/gampo/issues/29#issuecomment-6854825451) for the sampled browser paths; it does not reverse the current reload/restart finding or reproduce the historical hosted candidate.
+
+## What to preserve and what remains open
+
+- **Plinko:** `PlinkoGame.jsx:183–225,260–345` and `PlinkoEngine.js:264–285` distinguish the physical landing used at normal completion from the planned Galton bin used on same-document unmount. Matching counts on Hub/Back do not prove identical payouts. The November 10 Phase 01 owner decision conditionally allows **future** balls to commit the normal physical bin, multiplier, return and profit at acceptance and settle that same tuple on completion or interruption. Before implementation, independent review must establish feasibility and unchanged normal payouts, paid RNG consumption, prices and rounding. This matrix does not establish that parity. Do not replace an already-accepted witness. If no mechanism meets the conditions, hold mounted recovery; changing the payout contract requires a separate owner decision.
+- **Cases:** `CasesGame.jsx:779–802,960–1017` holds the preselected picks in a ref after the debit; `casesAnimation.js:137–193` provides claim-once accounting for reveal/teardown in that document. This matches the successful route controls, not durable rehydration. The Cases regression should restore the same committed targets and produce one terminal batch and exactly N item records/counter increments, once, without changing the draws or price.
+- [Owner’s scope clarification](https://github.com/Kohnnn/gampo/issues/29#issuecomment-6493516449): accepted play must settle its committed outcome. No refund, reroll or silent cancellation. Regression expectation for both games: durable accepted identity; one terminal and the correct deltas for each obligation; replay of an already-settled obligation does not change wallet/history/inventory or counters. Preserve negative/no-play and successful ordinary/same-document controls.
+- **Not run / not established:** production storage faults or quota/unavailability, corrupt/legacy save handling and migration, concurrent races or adversarial replay, process crash or power loss, retention/cap overflow, all Plinko configurations or all Cases catalogs/row counts, durable acceptance joins, independent approval, identified-host replay ([#40](https://github.com/Kohnnn/gampo/issues/40)), or phase exit. These observations do not close #29.
+
+## Reproducing the bounded checks
+
+Build from the pinned commit with `npm ci --no-audit --no-fund` and `npm run build`. Serve the frozen output locally with no provider access and use a fresh disposable profile for each row. Use the named product control and confirm the persisted debit and unsettled state before the selected lifecycle check. Read the same wallet/history/inventory surfaces before play, at the active checkpoint, and after completion or reentry. Check no-play and completed/reentered controls first. Amounts vary with legitimate draws; assert the arithmetic, selected item facts where observable, expected counts and absence of further writes on reentry, not the sample returns. Missing or late checkpoints are inconclusive, not product passes/failures.
+
+The focused existing tests below produced **7 files passed, 121 tests passed, 1 expected fail**. Their bounded source/adapter assertions are not a replacement for the native observations.
+
+```sh
+node node_modules/vitest/vitest.mjs run \
+  src/context/CreditContext.test.js \
+  src/components/games/primitives/useGameSession.idShape.test.js \
+  src/components/games/plinko/PlinkoGame.navigationSettle.test.js \
+  src/components/games/plinko/PlinkoGame.payout.test.js \
+  src/components/games/cases/CasesGame.manifest.test.jsx \
+  src/components/games/cases/CasesGame.unmountSettle.test.js \
+  src/components/games/cases/casesAnimation.test.js
+```
