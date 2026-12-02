@@ -438,47 +438,76 @@ add('native-restart-two-cuts', async (d, L, v) => {
     L.eq('held finish replay leaves the full image unchanged', rows(retained), rows(replayed))
 }, { nativeOnly: true })
 
+// One quota lifecycle for the WHOLE case. Chromium 152 caches an origin's
+// bucket space for 30s, so an override applied after the origin has already
+// navigated or opened need not reach the next write, and no sleep defeats it.
+// The driver applies the quota to a never-used instance/origin BEFORE any
+// navigation, bind or IDB open, keeps it active across setup, both fault cuts
+// and the intervening normal accept, and restores it in `finally`.
 add('native-quota-both-legs', async (d, L, v) => {
     if (d.native !== true) {
         L.check('native quota SKIP (fake tier)', true, 'SKIP', 'SKIP')
         L.receipt('native-quota-SKIP', { reason: 'driver.native !== true' })
         return
     }
+    if (typeof d.withQuota !== 'function') throw new Error('withQuota lifecycle seam required')
     const a = 'native-quota', t = 'tab-1', id = 'op-qa'
-    await call(d, a, t, 'setup', { balance: 101 }, L, 'setup-native-quota')
-    const initialRows = rows(await call(d, a, t, 'snapshot', {}, L, 'snapshot-before-quota'))
+    // The filler key must never persist. Asserting it independently of the
+    // row-image comparison means a projection that hid the row could not
+    // excuse a real mutation.
+    const fillerRows = envelope => rows(envelope).filter(r => Array.isArray(r?.id) && r.id[1] === 'quota-filler')
+    const fillerAbsent = (label, envelope) => L.eq(label, [], fillerRows(envelope).map(r => r.id))
+    await d.withQuota(a, async lifecycle => {
+        L.eq('quota lifecycle instance', a, lifecycle?.instance)
+        L.eq('quota lifecycle size', 32 * 1024 * 1024, lifecycle?.quotaSize)
+        // Setup and the first read happen INSIDE the open override window.
+        await call(d, a, t, 'setup', { balance: 101 }, L, 'setup-native-quota')
+        const initialRows = rows(await call(d, a, t, 'snapshot', {}, L, 'snapshot-before-quota'))
+        fillerAbsent('no persisted quota-filler key before first cut', { snapshot: { rows: initialRows } })
 
-    // Leg 1: quota abort on accept leaves the raw image byte-identical.
-    const qa = await quota(d, a, t, 'start', { id, stake: 25, fault: 'quota' }, L, 'quota-start')
-    L.eq('quota start aborted', 'aborted', result(qa)?.kind)
-    L.eq('native quota DOM error provenance', 'QuotaExceededError', qa?.error?.name ?? result(qa)?.error?.name ?? qa?.error?.nativeError?.name)
-    L.eq('native quota start tx abort observed', 'abort', qa?.completion?.event ?? result(qa)?.completion?.event)
-    L.check('quota start leaves no exact due', !QUOTA_KEY_SEAM.exactDueRow(qa, id), true, QUOTA_KEY_SEAM.dueKeySet(qa, id))
-    L.eq('quota start raw rows unchanged', initialRows, rows(qa))
+        // Leg 1: quota abort on accept leaves the raw image byte-identical.
+        const qa = await quota(d, a, t, 'start', { id, stake: 25, fault: 'quota' }, L, 'quota-start')
+        L.eq('quota start aborted', 'aborted', result(qa)?.kind)
+        L.eq('native quota DOM error provenance', 'QuotaExceededError', qa?.error?.name ?? result(qa)?.error?.name ?? qa?.error?.nativeError?.name)
+        L.eq('native quota start tx abort observed', 'abort', qa?.completion?.event ?? result(qa)?.completion?.event)
+        L.check('quota start leaves no exact due', !QUOTA_KEY_SEAM.exactDueRow(qa, id), true, QUOTA_KEY_SEAM.dueKeySet(qa, id))
+        L.eq('quota start raw rows unchanged', initialRows, rows(qa))
+        fillerAbsent('quota start persists no filler key', qa)
 
-    // Leg 2: normal start first, then quota on finish against the accepted image.
-    const accepted = await call(d, a, t, 'start', { id, stake: 25 }, L, 'quota-accept-normal')
-    L.eq('accepted image state', v.primary.accept25, state(accepted))
-    const acceptedRows = rows(accepted)
-    L.check('accepted due present', Boolean(QUOTA_KEY_SEAM.exactDueRow(accepted, id)), true, QUOTA_KEY_SEAM.dueKeySet(accepted, id))
-    L.eq('exact length-four due key', [1, 'due', id, 'finish'], QUOTA_KEY_SEAM.exactDueRow(accepted, id)?.id ?? null)
-    L.eq('exact four-slot due key chain', ['credited', 'finish', 'released', 'witness'].map(s => JSON.stringify([1, 'due', id, s])), QUOTA_KEY_SEAM.dueKeySet(accepted, id))
-    L.check('accepted reserve present', Boolean(rowFor(accepted, 'reserve', id)), true, Boolean(rowFor(accepted, 'reserve', id)))
-    const qf = await quota(d, a, t, 'finish', { id, fault: 'quota' }, L, 'quota-finish')
-    L.eq('quota finish aborted', 'aborted', result(qf)?.kind)
-    L.eq('native quota DOM error provenance finish', 'QuotaExceededError', qf?.error?.name ?? result(qf)?.error?.name ?? qf?.error?.nativeError?.name)
-    L.eq('native quota finish tx abort observed', 'abort', qf?.completion?.event ?? result(qf)?.completion?.event)
-    L.eq('quota finish raw rows unchanged', acceptedRows, rows(qf))
-    L.eq('quota finish retains live due', 'live', QUOTA_KEY_SEAM.exactDueRow(qf, id)?.state)
+        // Intervening normal accept, still under the same active override: the
+        // accepted image must be the ordinary one, so the second cut below is
+        // measured against real state rather than a refused transaction.
+        const accepted = await call(d, a, t, 'start', { id, stake: 25 }, L, 'quota-accept-normal')
+        L.eq('accepted image state', v.primary.accept25, state(accepted))
+        const acceptedRows = rows(accepted)
+        L.check('accepted due present', Boolean(QUOTA_KEY_SEAM.exactDueRow(accepted, id)), true, QUOTA_KEY_SEAM.dueKeySet(accepted, id))
+        L.eq('exact length-four due key', [1, 'due', id, 'finish'], QUOTA_KEY_SEAM.exactDueRow(accepted, id)?.id ?? null)
+        L.eq('exact four-slot due key chain', ['credited', 'finish', 'released', 'witness'].map(s => JSON.stringify([1, 'due', id, s])), QUOTA_KEY_SEAM.dueKeySet(accepted, id))
+        L.check('accepted reserve present', Boolean(rowFor(accepted, 'reserve', id)), true, Boolean(rowFor(accepted, 'reserve', id)))
+        fillerAbsent('ordinary accept persists no filler key', accepted)
 
+        // Leg 2: quota cut on finish against that accepted image.
+        const qf = await quota(d, a, t, 'finish', { id, fault: 'quota' }, L, 'quota-finish')
+        L.eq('quota finish aborted', 'aborted', result(qf)?.kind)
+        L.eq('native quota DOM error provenance finish', 'QuotaExceededError', qf?.error?.name ?? result(qf)?.error?.name ?? qf?.error?.nativeError?.name)
+        L.eq('native quota finish tx abort observed', 'abort', qf?.completion?.event ?? result(qf)?.completion?.event)
+        L.eq('quota finish raw rows unchanged', acceptedRows, rows(qf))
+        L.eq('quota finish retains live due', 'live', QUOTA_KEY_SEAM.exactDueRow(qf, id)?.state)
+        fillerAbsent('quota finish persists no filler key', qf)
+    })
+
+    // If restoration fails, withQuota rejects before any settlement dispatch.
     const settled = await call(d, a, t, 'finish', { id }, L, 'finish-after-quota')
     L.eq('final state after settle', v.primary.finish25, state(settled))
+    fillerAbsent('settled image persists no filler key', settled)
+
     // A reopened snapshot must follow a real reload seam, not an in-process read.
     await reload(d, a, t, L, 'reload-after-quota-settle')
     const reopened = await call(d, a, t, 'snapshot', {}, L, 'snapshot-after-quota-settle')
     const dueRow = QUOTA_KEY_SEAM.exactDueRow(reopened, id)
     L.eq('reopened exact due key', [1, 'due', id, 'finish'], dueRow?.id ?? null)
     L.eq('reopened due closed', 'done', dueRow?.state)
+    fillerAbsent('reopened image persists no filler key', reopened)
     const retained = RESTART_CONTRACT.terminal(reopened, id)
     if (dueRow?.state !== 'done' || !retained) throw new Error('reopened done due and terminal required after quota')
     const replay = await call(d, a, t, 'finish', { id: RESTART_CONTRACT.dueTarget(reopened, id) }, L, 'native-replay-after-reopen')

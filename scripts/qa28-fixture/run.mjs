@@ -394,6 +394,114 @@ function launchDeadline(ms = CDP_TIMEOUT_MS) {
 }
 
 
+// Keep one override on a fresh origin across both cuts. An override applied
+// after first access can be hidden by Chromium's cached bucket headroom.
+export function createQuotaDriver({ cdp, instanceOf, invoke, evidence, writeEvidence,
+    matrixDeadline, commandMs = 5000, restoreMs = 10000 }) {
+    const windows = new Map()
+    const override = 'Storage.overrideQuotaForOrigin'
+    const readback = 'Storage.getUsageAndQuota'
+    const exact = usage => usage?.overrideActive === true && usage.quota === QUOTA_BYTES
+    const remaining = (until, label) => {
+        const ms = until - performance.now()
+        if (!(ms > 0)) throw new Error(`${label} timed out`)
+        return ms
+    }
+    const send = async (until, method, params, phase) => {
+        const label = `${phase}: ${method}`
+        const deadline = Math.min(until, performance.now() + commandMs)
+        const left = remaining(deadline, label)
+        try {
+            return await withTimeout(cdp.send(method, params), left, label)
+        } finally {
+            remaining(deadline, label)
+        }
+    }
+    const recordPhase = (record, phase, data = {}) => {
+        record.phases.push({ phase, at: new Date().toISOString(), ...data })
+    }
+    const requireActive = window => {
+        if (window?.state !== 'active') throw new Error('quota cut requires an active withQuota lifecycle')
+        remaining(window.workUntil, 'quota lifecycle work')
+    }
+    return {
+        assertCallAllowed(instance) {
+            const window = windows.get(instance)
+            if (window && window.state !== 'restored') requireActive(window)
+        },
+        async withQuota(instance, operation) {
+            if (typeof operation !== 'function') throw new TypeError('withQuota requires an operation callback')
+            assertNotShuttingDown('quota lifecycle dispatch')
+            const rec = instanceOf(instance)
+            if (rec.clients.size || rec.quotas.length || evidence.calls.some(call => call.instance === rec.name)
+                || Object.keys(evidence.tabs).some(key => key.startsWith(`${rec.name}:`))) {
+                throw new Error(`quota lifecycle requires a never-used instance/origin: ${rec.name}`)
+            }
+            const origin = new URL(rec.urls.root).origin
+            const cleanupUntil = matrixDeadline() - 1000 // leave time for the outer verdict
+            const workUntil = cleanupUntil - restoreMs
+            remaining(workUntil, 'quota lifecycle work')
+            const window = { state: 'applying', workUntil }
+            windows.set(instance, window)
+            const record = { instance: rec.name, origin, quotaSize: QUOTA_BYTES, fillerBytes: QUOTA_FILLER_BYTES, phases: [] }
+            rec.quotas.push(record)
+            evidence.instances[rec.name] = { ...evidence.instances[rec.name], quota: record }
+            let outcome, workError
+            try {
+                const receipt = await send(workUntil, override, { origin, quotaSize: QUOTA_BYTES }, 'quota apply')
+                const usage = await send(workUntil, readback, { origin }, 'quota apply readback')
+                recordPhase(record, 'apply-before-access', { origin, receipt, usage, overrideActive: usage?.overrideActive === true })
+                if (!exact(usage)) throw new Error(`quota override not active at exact 32 MiB before first access: ${JSON.stringify(usage)}`)
+                writeEvidence()
+                window.state = 'active'
+                const left = remaining(workUntil, 'quota lifecycle work')
+                outcome = await withTimeout(Promise.resolve().then(() => {
+                    requireActive(window)
+                    return operation({ kind: 'quota-lifecycle', instance: rec.name, origin, quotaSize: QUOTA_BYTES })
+                }), left, 'quota lifecycle work')
+                requireActive(window)
+                recordPhase(record, 'body-complete')
+            } catch (error) {
+                workError = error instanceof Error ? error : new Error(String(error))
+                recordPhase(record, 'work-failed', { error: String(error?.stack || error) })
+            }
+            // Even an unanswered apply may have taken effect. Send the reset
+            // on the same pipe, then require an explicit inactive readback.
+            window.state = 'restoring'
+            try {
+                const until = Math.min(cleanupUntil, performance.now() + restoreMs)
+                recordPhase(record, 'restore-attempt')
+                const receipt = await send(until, override, { origin }, 'quota restore')
+                const usage = await send(until, readback, { origin }, 'quota restore readback')
+                recordPhase(record, 'restore', { origin, receipt, usage, overrideActive: usage?.overrideActive ?? null })
+                if (usage?.overrideActive !== false) throw new Error(`quota override not proven inactive after restore: ${JSON.stringify(usage)}`)
+                writeEvidence()
+            } catch (error) {
+                window.state = 'failed'
+                recordPhase(record, 'restore-failed', { error: String(error?.stack || error) })
+                if (workError) throw new AggregateError([workError, error], `quota work and restore failed: ${workError}; ${error}`)
+                throw error
+            }
+            window.state = workError ? 'failed' : 'restored'
+            if (workError) throw workError
+            return outcome
+        },
+        async quota(instance, tab, step, input = {}) {
+            assertNotShuttingDown('quota cut dispatch')
+            const window = windows.get(instance)
+            requireActive(window)
+            const record = instanceOf(instance).quotas.at(-1)
+            const usage = await send(window.workUntil, readback, { origin: record.origin }, `quota cut ${step}`)
+            requireActive(window)
+            recordPhase(record, 'cut', { step, usage, overrideActive: usage?.overrideActive === true })
+            if (!exact(usage)) throw new Error(`quota override not active at exact 32 MiB at cut ${step}: ${JSON.stringify(usage)}`)
+            writeEvidence()
+            requireActive(window)
+            return invoke(instance, tab, step, { ...input, fault: 'quota' }, 'quota')
+        },
+    }
+}
+
 // The loader may return any structurally equal graph; object identity is not
 // the contract. Object key order is irrelevant, array order is not.
 function oracleVectorsMatch(a, b) {
@@ -1168,6 +1276,7 @@ async function main() {
     }
 
     let browser = null
+    const hardUntil = performance.now() + RUN_HARD_MS
     const hardTimer = setTimeout(() => {
         evidence.failures.push({ step: 'runner', message: `run-wide hard timeout ${RUN_HARD_MS}ms exceeded` })
         if (browser?.child?.pid) { try { signalGroup(browser.child.pid, 'SIGKILL') } catch {} }
@@ -1355,13 +1464,16 @@ async function main() {
         }
         const invoke = async (instance, tabName, step, input = {}, label = 'call') => {
             assertNotShuttingDown(`fixture dispatch pre-${label}`)
+            quotaDriver.assertCallAllowed(instance)
             await ensureClient(instance, tabName)
             // ensureClient can create a tab and await navigation; re-read the
             // gate before the effective command is sent.
             assertNotShuttingDown(`fixture dispatch ${step}`)
+            quotaDriver.assertCallAllowed(instance)
             const key = `${instance}:${tabName}`
             if (!bound.has(key)) { await bindClient(instance, tabName); bound.add(key) }
             assertNotShuttingDown(`fixture dispatch ${step}`)
+            quotaDriver.assertCallAllowed(instance)
             const handle = startTrackedCall(instance, tabName, step, input, label)
             if (!handle) die(`${step}: bound client missing after ensureClient`)
             try {
@@ -1378,41 +1490,14 @@ async function main() {
             }
         }
 
-        const quotaUsage = async origin => browser.send('Storage.getUsageAndQuota', { origin })
+        let matrixUntil
+        const quotaDriver = createQuotaDriver({ cdp: { send: (...args) => browser.send(...args) },
+            instanceOf, invoke, evidence, writeEvidence, matrixDeadline: () => Math.min(matrixUntil, hardUntil) })
         const driver = {
             native: true,
             async call(instance, tab, step, input = {}) { return invoke(instance, tab, step, input, 'call') },
-            async quota(instance, tab, step, input = {}) {
-                assertNotShuttingDown('quota override dispatch')
-                const rec = instanceOf(instance)
-                const origin = new URL(rec.urls.root).origin
-                // Apply an ACTUAL quota below the wallet's 64MiB filler put.
-                const applyReceipt = await browser.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: QUOTA_BYTES }).catch(error => {
-                    evidence.failures.push({ step: 'quota-apply', message: String(error?.stack || error) })
-                    writeEvidence()
-                    die(`Storage.overrideQuotaForOrigin unavailable: ${error.message}`)
-                })
-                const active = await quotaUsage(origin).catch(error => ({ error: String(error?.message || error) }))
-                rec.quotas.push({ at: new Date().toISOString(), origin, quotaSize: QUOTA_BYTES, fillerBytes: QUOTA_FILLER_BYTES, applyReceipt, usage: active, overrideActive: active.overrideActive === true })
-                if (active.overrideActive !== true) die('quota override not active before quota step')
-                writeEvidence()
-                try {
-                    // No standalone quota step: the real oversized put is in
-                    // the wallet's own start/finish transaction.
-                    return await invoke(instance, tab, step, { ...input, fault: 'quota' }, 'quota')
-                } finally {
-                    // Restore by omitting quotaSize (CDP-pinned semantics).
-                    const restoreReceipt = await browser.send('Storage.overrideQuotaForOrigin', { origin }).catch(error => {
-                        evidence.failures.push({ step: 'quota-restore', message: String(error?.stack || error) })
-                        writeEvidence()
-                        die(`Storage.overrideQuotaForOrigin restore unavailable: ${error.message}`)
-                    })
-                    const restored = await quotaUsage(origin).catch(error => ({ error: String(error?.message || error) }))
-                    rec.quotas.at(-1).restore = { at: new Date().toISOString(), receipt: restoreReceipt, usage: restored, overrideActive: restored.overrideActive === true }
-                    if (restored.overrideActive !== false) die('quota override still active after restore')
-                    writeEvidence()
-                }
-            },
+            withQuota: quotaDriver.withQuota,
+            quota: quotaDriver.quota,
             async reload(instance, tab) {
                 const rec = instanceOf(instance)
                 const existing = tabOf(rec, tab)
@@ -1534,6 +1619,7 @@ async function main() {
         }
 
         // The shared independent acceptance driver is called exactly ONCE.
+        matrixUntil = performance.now() + timeoutMs
         const report = await withTimeout(trackRegistryTask(runAcceptance(driver, { vectors, onCase: outcome => {
             evidence.calls.push({ kind: 'acceptance-case', name: outcome.name, status: outcome.status, assertions: outcome.assertions.length, durationMs: outcome.durationMs })
             evidence.resourceSamples.push(resourceSample())

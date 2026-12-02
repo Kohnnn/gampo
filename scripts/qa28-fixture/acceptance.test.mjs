@@ -267,6 +267,254 @@ test('native QuotaExceededError on abort maps to aborted/quota with provenance',
 })
 
 // --- Production-seam tests: real CdpPipe / shutdown helpers, stubbed spawn ---
+
+// The native quota case runs inside ONE lifecycle because Chromium 152 caches
+// an origin's bucket space for 30s: an override applied after that origin has
+// navigated or opened need not reach the next write, and no sleep fixes it.
+// This drives `runAcceptance` with a synthetic native driver that models that
+// cache rule, so a case which applies the quota per step (or after setup) fails
+// here even though every individual transaction still aborts.
+test('quota: the whole case runs inside one pre-access override window', async () => {
+    const vectors = await verifiedVectors()
+    const F = await loadIndexedDb()
+    const factories = new Map()
+    const clients = new Map()
+    // Bucket-space cache: an origin that has been accessed keeps its quota
+    // until 30s pass. Only a fresh origin observes a new override.
+    const accessed = new Set()
+    const overrides = new Map()
+    const originOf = instance => `origin:${instance}`
+    const clientFor = (instance, tab) => {
+        const key = `${instance}\u0000${tab}`
+        if (!factories.has(instance)) factories.set(instance, new F())
+        if (!clients.has(key)) clients.set(key, createFixture(factories.get(instance)))
+        return clients.get(key)
+    }
+    const dispatch = async (instance, tab, step, input) => {
+        accessed.add(originOf(instance))
+        return clientFor(instance, tab)(step, input)
+    }
+    // A quota cut only exists while its origin's override is active AND was set
+    // before the origin was first accessed. Otherwise the cached bucket space
+    // serves the write and the oversized put succeeds.
+    // fake-indexeddb has no real storage quota, so the cut itself is modelled:
+    // it performs NO write and reports only the wallet's abort shape. What this
+    // regression proves is the driver ORDERING the wallet cannot observe - that
+    // every cut runs inside one pre-access override window.
+    const cut = async (instance, tab, step, input) => {
+        const key = originOf(instance)
+        const active = overrides.get(key)
+        if (!active || active.afterAccess) throw new Error(`quota cut ran without a pre-access override: ${instance} ${step}`)
+        const snapshot = (await clientFor(instance, tab)('snapshot', {})).snapshot
+        return {
+            result: { kind: 'aborted', code: 'quota', id: input.id, phase: step, completionObserved: true,
+                completion: { event: 'abort' }, nativeError: { name: 'QuotaExceededError' } },
+            snapshot,
+            completion: { event: 'abort' },
+            error: { name: 'QuotaExceededError' },
+        }
+    }
+    const driver = {
+        native: true,
+        call: (instance, tab, step, input = {}) => dispatch(instance, tab, step, input),
+        async withQuota(instance, operation) {
+            const key = originOf(instance)
+            if (accessed.has(key) || overrides.has(key)) throw new Error(`quota lifecycle requires a never-used origin: ${instance}`)
+            overrides.set(key, { afterAccess: false, size: 32 * 1024 * 1024 })
+            try {
+                return await operation({ instance, origin: key, quotaSize: 32 * 1024 * 1024 })
+            } finally {
+                overrides.delete(key)
+            }
+        },
+        async quota(instance, tab, step, input = {}) { return cut(instance, tab, step, input) },
+        async reload(instance, tab) { clients.delete(`${instance}\u0000${tab}`) },
+        async restart() { throw new Error('native restart unavailable on this tier') },
+    }
+    const report = await runAcceptance(driver, { vectors, filter: name => name === 'native-quota-both-legs' })
+    assert.equal(report.summary.fail, 0, JSON.stringify(report.summary.failedAssertions, null, 2))
+    assert.equal(report.summary.status, 'PASS')
+
+    // Negative witness, same case: applying the override only after the origin
+    // was accessed must NOT pass. Without this, the positive run above could be
+    // green for an unrelated reason.
+    const stale = {
+        ...driver,
+        async withQuota(instance, operation) {
+            const key = originOf(instance)
+            accessed.add(key)
+            overrides.set(key, { afterAccess: true, size: 32 * 1024 * 1024 })
+            try { return await operation({ instance, origin: key, quotaSize: 32 * 1024 * 1024 }) } finally { overrides.delete(key) }
+        },
+    }
+    const staleReport = await runAcceptance(stale, { vectors, filter: name => name === 'native-quota-both-legs' })
+    assert.equal(staleReport.summary.fail, 1, 'a post-access override is not proof and must fail the cut')
+
+    // Reuse the adapter on a fresh image. Reject only after the callback
+    // completes, as a failed verification of the restored quota would.
+    for (const state of [factories, clients, accessed, overrides]) state.clear()
+    const events = []
+    const restoreFailure = 'synthetic quota restore verification rejected'
+    const rejectedRestore = {
+        ...driver,
+        async withQuota(instance, operation) {
+            await driver.withQuota(instance, operation)
+            events.push('restore:rejected')
+            throw new Error(restoreFailure)
+        },
+        async quota(instance, tab, step, input) {
+            const result = await driver.quota(instance, tab, step, input)
+            events.push(`cut:${step}`)
+            return result
+        },
+        async call(instance, tab, step, input) {
+            events.push(`call:${step}`)
+            return driver.call(instance, tab, step, input)
+        },
+        async reload() { events.push('reload') },
+    }
+    const restoreReport = await runAcceptance(rejectedRestore, { vectors, filter: name => name === 'native-quota-both-legs' })
+    assert.equal(restoreReport.summary.status, 'FAIL')
+    assert.ok(restoreReport.results[0].error?.includes(restoreFailure), 'the restore rejection is the reported failure')
+    assert.deepEqual(restoreReport.summary.failedAssertions.map(a => a.name), ['native-quota-both-legs: case completed'])
+    assert.deepEqual(events, ['call:setup', 'call:snapshot', 'cut:start', 'call:start', 'cut:finish', 'restore:rejected'],
+        'both cuts complete, but rejected restoration dispatches neither settlement nor reload')
+})
+
+test('quota runner: exact override across both cuts and bounded restoration on failure', async () => {
+    const cap = 32 * 1024 * 1024
+    const origin = 'http://127.0.0.1:9999'
+    const override = 'Storage.overrideQuotaForOrigin', read = 'Storage.getUsageAndQuota'
+    const apply = [override, { origin, quotaSize: cap }], restore = [override, { origin }], usage = [read, { origin }]
+    for (const [fault, reads, cuts, reason] of [
+        ['none', 4, ['start', 'finish'], null],
+        ['apply timeout', 1, [], /quota apply: .*timed out/],
+        ['bad initial readback', 2, [], /before first access/],
+        ['wrong start cap', 3, [], /at cut start/],
+        ['wrong finish cap', 4, ['start'], /at cut finish/],
+        ['unproven restore', 4, ['start', 'finish'], /not proven inactive/],
+        ['body timeout', 2, [], /quota lifecycle work timed out/],
+        ['checkpoint failure', 2, [], /checkpoint failed/],
+    ]) {
+        const commands = [], dispatched = []
+        const instance = 'native-quota'
+        const rec = { name: instance, urls: { root: `${origin}/` }, clients: new Map(), quotas: [] }
+        const evidence = { instances: {}, calls: [], tabs: {} }
+        let active = false, readCount = 0, checkpoint = 0
+        let releaseBody, body
+        const pendingBody = new Promise(resolve => { releaseBody = resolve })
+        const until = performance.now() + (fault === 'body timeout' ? 1400 : 5000)
+        const d = createQuotaDriver({
+            instanceOf: () => rec, evidence, matrixDeadline: () => until,
+            commandMs: fault === 'apply timeout' ? 25 : 500, restoreMs: 200,
+            writeEvidence() {
+                if (++checkpoint === 1 && fault === 'checkpoint failure') throw new Error('checkpoint failed')
+            },
+            cdp: { async send(method, params) {
+                commands.push([method, params])
+                if (method === override) {
+                    active = Object.hasOwn(params, 'quotaSize')
+                    if (active && fault === 'apply timeout') return new Promise(() => {})
+                    return {}
+                }
+                assert.equal(method, read)
+                readCount += 1
+                if (fault === 'bad initial readback' && readCount === 1) return null
+                if ((fault === 'wrong start cap' && readCount === 2) || (fault === 'wrong finish cap' && readCount === 3)) {
+                    return { overrideActive: true, quota: String(cap) }
+                }
+                return { overrideActive: active || fault === 'unproven restore', quota: cap }
+            } },
+            async invoke(_instance, _tab, step, input) {
+                assert.equal(active, true, 'dispatch stays inside the override')
+                assert.equal(input.fault, 'quota')
+                dispatched.push(step)
+            },
+        })
+        await assert.rejects(d.quota(instance, 'tab-1', 'start'), /requires an active/)
+        const lifecycle = d.withQuota(instance, () => {
+            assert.deepEqual(commands, [apply, usage], 'readback precedes any origin access')
+            d.assertCallAllowed(instance)
+            body = (async () => {
+                if (fault === 'body timeout') await pendingBody
+                await d.quota(instance, 'tab-1', 'start')
+                await d.quota(instance, 'tab-1', 'finish')
+            })()
+            return body
+        })
+        if (reason) {
+            await assert.rejects(lifecycle, reason, fault)
+            assert.throws(() => d.assertCallAllowed(instance), /requires an active/, fault)
+        } else {
+            await lifecycle
+            d.assertCallAllowed(instance)
+        }
+        if (fault === 'body timeout') {
+            releaseBody()
+            await assert.rejects(body, /requires an active/, 'timed-out work cannot dispatch a late cut')
+        }
+        await assert.rejects(d.quota(instance, 'tab-1', 'finish'), /requires an active/)
+        assert.deepEqual(dispatched, cuts, fault)
+        assert.deepEqual(commands, [apply, ...Array(reads - 1).fill(usage), restore, usage], fault)
+    }
+})
+
+test('quota: a persisted filler is bounded in receipts and blocks fresh admission', async () => {
+    const F = await loadIndexedDb()
+    const seen = []
+    // Observe puts on the fixture's OWN connection: the wrapper is installed
+    // when that open succeeds, before any transaction exists. Seeding through a
+    // separate connection would not be the handle the fixture later uses.
+    class ObservedFactory extends F {
+        open(name, version) {
+            const request = super.open(name, version)
+            request.addEventListener('success', () => {
+                const db = request.result
+                const transaction = db.transaction.bind(db)
+                db.transaction = (...args) => {
+                    const tx = transaction(...args)
+                    if (String(args[1]) !== 'readwrite') return tx
+                    const store = tx.objectStore.bind(tx)
+                    tx.objectStore = storeName => {
+                        const s = store(storeName)
+                        const put = s.put.bind(s)
+                        s.put = value => {
+                            if (value?.id?.[1] === 'quota-filler') {
+                                seen.push({ type: value.payload?.constructor?.name ?? typeof value.payload, bytes: value.payload?.byteLength ?? 0 })
+                            }
+                            return put(value)
+                        }
+                        return s
+                    }
+                    return tx
+                }
+            })
+            return request
+        }
+    }
+    const call = createFixture(new ObservedFactory())
+    await call('setup', { balance: 101 })
+    const cut = await call('start', { id: 'op-fill', stake: 25, fault: 'quota' })
+    assert.deepEqual(seen, [{ type: 'Uint8Array', bytes: 64 * 1024 * 1024 }], 'a real 64 MiB typed payload is put')
+    // fake-indexeddb enforces no storage quota, so this leg cannot abort: the
+    // claim under test is the payload the seam hands to the store, not the
+    // abort (the injected-DOMException case above covers the mapping, and the
+    // native case requires the key's absence independently).
+    assert.equal(seen.length, 1, 'exactly one filler put was issued')
+    const rows = cut.snapshot.rows
+    const filler = rows.find(row => row.id?.[1] === 'quota-filler')
+    assert.deepEqual(filler?.id, [1, 'quota-filler', 'op-fill'])
+    assert.deepEqual(filler?.payload, { transport: 'omitted', kind: 'Uint8Array', bytes: 64 * 1024 * 1024 })
+    const receipt = JSON.stringify(cut)
+    assert.ok(receipt.length < 32768, 'the failing image has a bounded receipt')
+    assert.deepEqual(JSON.parse(receipt).snapshot.rows, rows)
+    const refused = await call('start', { id: 'op-new', stake: 25 })
+    assert.deepEqual([refused.result.kind, refused.result.code], ['not-admitted', 'capacity'])
+    assert.deepEqual(refused.snapshot.rows, rows)
+    const replay = await call('start', { id: 'op-fill', stake: 25 })
+    assert.deepEqual(replay.result, { ...cut.result, replay: true })
+    assert.deepEqual(replay.snapshot.rows, rows)
+})
 // No browser, no bwrap: a controllable EventEmitter stands in for child stdio
 // while the shipped pipe and shutdown gates run unmodified.
 
@@ -276,7 +524,7 @@ import {
     shutdownAll, killBrowser, teardownFor, Browser, launchBrowser,
     registerBrowser, trackRegistryTask, browserRegistry, registryTasks,
     isShuttingDown, setSignalGroup, finalizeStatus, waitStreamEnd, createInitialBrowser,
-    writeReceipt,
+    writeReceipt, createQuotaDriver,
 } from './run.mjs'
 
 // The runner never signals an unowned group in tests: the injected recorder
@@ -926,12 +1174,18 @@ function controlledFactory({ existing = false, failPut = false } = {}) {
                 addEventListener(type, fn) { listeners.push({ type, fn }) },
                 abort() {
                     emit('abort-requested')
+                    // Chromium fires the versionchange transaction's abort
+                    // FIRST and the open request's AbortError AFTER it. They
+                    // are separate steps here so a test can prove the fixture
+                    // does not settle between them.
                     queues.set('abort-terminal', () => {
-                        request.error = { name: 'AbortError' }
                         emit('abort-terminal', () => {
                             for (const l of listeners) if (l.type === 'abort') l.fn()
-                            request.onerror?.()
                         })
+                    })
+                    queues.set('open-error', () => {
+                        request.error = { name: 'AbortError' }
+                        emit('open-error', () => request.onerror?.())
                     })
                 },
                 objectStore() {
@@ -947,15 +1201,21 @@ function controlledFactory({ existing = false, failPut = false } = {}) {
                             // native transaction then aborts on its own.
                             queues.set('put', () => {
                                 if (failPut) {
-                                    // Native behaviour: a failed request aborts
+                                    // Native behaviour: the failed request aborts
                                     // the transaction itself, with NO explicit
-                                    // abort() call from the fixture.
+                                    // abort() call from the fixture. The open
+                                    // request's terminal error still follows the
+                                    // transaction abort, as in Chromium.
                                     r.error = { name: 'DataError' }
                                     emit('put-error', () => r.onerror?.())
-                                    request.error = { name: 'AbortError' }
-                                    emit('auto-abort', () => {
-                                        for (const l of listeners) if (l.type === 'abort') l.fn()
-                                        request.onerror?.()
+                                    queues.set('auto-abort', () => {
+                                        emit('auto-abort', () => {
+                                            for (const l of listeners) if (l.type === 'abort') l.fn()
+                                        })
+                                    })
+                                    queues.set('open-error', () => {
+                                        request.error = { name: 'AbortError' }
+                                        emit('open-error', () => request.onerror?.())
                                     })
                                     return
                                 }
@@ -1164,6 +1424,10 @@ test('seam: a failed funding put is never certified as the requested abort', asy
     await Promise.resolve()
     factory.queues.get('upgrade')?.()
     factory.queues.get('put')?.()
+    // The failed put aborts the transaction; the open request's own terminal
+    // error must still arrive before the verdict is emitted.
+    factory.queues.get('auto-abort')?.()
+    factory.queues.get('open-error')?.()
     const outcome = await withTimeout(setup, 1500, 'setup with refused put')
     // The transaction did abort, but our put never succeeded, so the requested
     // post-put fault did not run and must not be reported as if it had.
@@ -1187,11 +1451,24 @@ test('seam: bootstrap abort waits for the native terminal before the reopen', as
     await new Promise(r => setTimeout(r, 20))
     assert.equal(settled, false, 'setup must not resolve on the abort request alone')
     assert.ok(factory.log.includes('abort-requested'))
+    // The transaction abort alone must NOT settle: the open request's own
+    // AbortError is still outstanding, and settling there released the handle
+    // while the request was live (the recorded owner-04 stall).
     factory.queues.get('abort-terminal')?.()
-    const outcome = await withTimeout(setup, 1500, 'setup after abort terminal')
+    await new Promise(r => setTimeout(r, 20))
+    assert.equal(settled, false, 'setup must not resolve on the transaction abort alone')
+    factory.queues.get('open-error')?.()
+    const outcome = await withTimeout(setup, 1500, 'setup after both terminals')
     assert.equal(outcome.result.kind, 'aborted')
     assert.equal(outcome.result.code, 'explicit-abort')
     assert.equal(outcome.result.completionObserved, true)
+    // The reopen must settle on the same instance: an open that still awaited
+    const reopening = fixture.open()
+    await Promise.resolve()
+    factory.queues.get('upgrade')?.()
+    factory.queues.get('open-success')?.()
+    const reopened = await withTimeout(reopening, 2000, 'reopen after both terminals')
+    assert.ok(reopened, 'the same instance reopened after both terminal witnesses')
 })
 
 // The native stall, expressed at the adapter's own terms. Chromium keeps a
@@ -1251,6 +1528,10 @@ function queuedFactory() {
             abort() {
                 if (aborted) return
                 aborted = true
+                // Chromium delivers the transaction abort first and the open
+                // request's AbortError after it; both are separate facts and
+                // the fixture must see the request error too.
+                req.error = { name: 'AbortError' }
                 setTimeout(() => { req.onabort?.(); req.onerror?.() }, 0)
             },
             addEventListener(type, fn) {
@@ -1540,6 +1821,37 @@ test('trace: the bootstrap abort path records the abort and the close', async ()
     const abortAt = events.findIndex(e => e.type === 'tx:abort')
     const closeAt = events.findIndex(e => e.type === 'connection:close:call')
     assert.ok(abortAt >= 0 && closeAt > abortAt, 'the close follows the abort it belongs to')
+})
+
+test('trace: bootstrap rollback reads the catalog on the original factory without another open', async () => {
+    const Factory = await loadIndexedDb()
+    for (const catalog of ['native', 'rejects', 'malformed', 'sparse', 'missing-version', 'invalid-version', 'present', 'unsupported']) {
+        let reads = 0
+        const events = []
+        class ReceiverCheckedFactory extends Factory {
+            async databases() {
+                assert.equal(this, source, 'catalog receiver must be the underlying factory')
+                reads += 1
+                if (catalog === 'rejects') throw new Error('catalog unavailable')
+                if (catalog === 'malformed') return [{}]
+                if (catalog === 'sparse') return Array(1)
+                if (catalog === 'missing-version') return [{ name: 'other' }]
+                if (catalog === 'invalid-version') return [{ name: 'other', version: 1.5 }]
+                if (catalog === 'present') return [{ name: DB_NAME, version: DB_VERSION }]
+                return super.databases()
+            }
+        }
+        const source = new ReceiverCheckedFactory()
+        if (catalog === 'unsupported') source.databases = undefined
+        const call = createFixture(traceFactory(source, event => events.push(event), 'catalog'))
+        const outcome = await call('setup', { balance: 101, fault: 'abort-after-put' })
+        assert.equal(outcome.result.code, 'explicit-abort', catalog)
+        assert.deepEqual(outcome.snapshot, catalog === 'native'
+            ? { status: 'absent', rows: [] }
+            : { status: 'unobserved', rows: null, state: null }, catalog)
+        assert.equal(reads, catalog === 'unsupported' ? 0 : 1, catalog)
+        assert.equal(events.filter(event => event.type === 'open:issued').length, 1, catalog)
+    }
 })
 
 test('trace: native wrapper installation is reported, not assumed', async () => {

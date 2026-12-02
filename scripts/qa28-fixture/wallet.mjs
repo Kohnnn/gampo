@@ -62,6 +62,25 @@ function openTimeoutMs() {
     return override > 0 ? override : DEFAULT_OPEN_TIMEOUT_MS
 }
 
+// Test-only real quota cut payload. The put must exceed the applied 32 MiB
+// origin quota so the native write aborts the transaction. A compressible
+// string is not enough: every level of the fake and native IDB path may
+// compress a long run of one character (Snappy is the observed case), so the
+// payload is a real Uint8Array of cryptographic random bytes. It is filled
+// synchronously in <=64 KiB subarrays both to stay clear of argument/stack
+// limits in `getRandomValues` and to keep the whole value allocated before the
+// transaction can time out. Never share one instance across legs: each put
+// builds its own value.
+const QUOTA_FILLER_BYTES = 64 * 1024 * 1024
+const QUOTA_FILLER_CHUNK = 64 * 1024
+function quotaFiller() {
+    const bytes = new Uint8Array(QUOTA_FILLER_BYTES)
+    for (let offset = 0; offset < bytes.length; offset += QUOTA_FILLER_CHUNK) {
+        globalThis.crypto.getRandomValues(bytes.subarray(offset, Math.min(offset + QUOTA_FILLER_CHUNK, bytes.length)))
+    }
+    return bytes
+}
+
 // ---------------------------------------------------------------------------
 // Pure helpers (no storage side effects)
 // ---------------------------------------------------------------------------
@@ -72,6 +91,36 @@ function isPlainObject(value) {
 
 function clone(value) {
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+}
+
+// Bounded transport projection. ONLY the test-only `quota-filler` row's
+// payload is ever replaced; its typed key is preserved verbatim and its size
+// is reported, so a projection can never excuse a mutation: a caller that
+// requires the key to be absent still sees it. Without this, cloning the
+// 64 MiB typed payload (JSON round-trip of a Uint8Array) both explodes memory
+// and makes the terminal receipt unstringifiable, which is how a faulty
+// commit previously produced a RangeError instead of parseable FAIL evidence.
+const TRANSPORT_TEXT_BYTES = 4096
+function boundedPayload(payload) {
+    if (payload === undefined) return { transport: 'absent' }
+    if (ArrayBuffer.isView(payload)) {
+        return { transport: 'omitted', kind: payload.constructor?.name ?? 'typed-array', bytes: payload.byteLength }
+    }
+    if (typeof payload === 'string' && payload.length > TRANSPORT_TEXT_BYTES) {
+        return { transport: 'omitted', kind: 'string', bytes: payload.length }
+    }
+    return clone(payload)
+}
+function isQuotaFiller(row) {
+    return Array.isArray(row?.id) && row.id[1] === 'quota-filler'
+}
+function transportRow(row) {
+    if (!isPlainObject(row) || !isQuotaFiller(row)) return clone(row)
+    const { payload, ...rest } = row
+    return { ...clone(rest), payload: boundedPayload(payload) }
+}
+function transportRows(rows) {
+    return Array.isArray(rows) ? rows.map(transportRow) : rows
 }
 
 function canonical(value) {
@@ -406,14 +455,15 @@ function verifyAcceptedImage({ rows, id, manifest, wallet, due, acceptedRow, res
 // they were read.
 function normalizedRows(rows) {
     if (!Array.isArray(rows)) return null
-    return rows.map(clone).sort((a, b) => canonical(a?.id).localeCompare(canonical(b?.id)))
+    return transportRows(rows).sort((a, b) => canonical(a?.id).localeCompare(canonical(b?.id)))
 }
 
 // Quota cuts must have no economic effect: the aborted transaction never
 // reaches a native complete and all retained rows remain byte-identical.
 function quotaHadNoEffect(before, after, completion, result) {
-    return result?.kind === 'aborted' && result?.code === 'quota'
-        && completion?.event === 'abort' && canonical(normalizedRows(before)) === canonical(normalizedRows(after))
+    return result?.kind === 'aborted' && result?.code === 'quota' && completion?.event === 'abort'
+        && Array.isArray(before) && Array.isArray(after) && !before.some(isQuotaFiller) && !after.some(isQuotaFiller)
+        && canonical(normalizedRows(before)) === canonical(normalizedRows(after))
 }
 
 // Readonly, single-scope preflight. No writable handle is opened for an
@@ -431,7 +481,7 @@ export async function preflight(factory, { allowAbsent = false } = {}) {
                 aborted: true, completion, completionObserved: true,
             })
         }
-        const state = classify(rows.map(clone))
+        const state = classify(transportRows(rows))
         if (!state.present) return { status: allowAbsent ? 'absent' : 'uninitialized', rows: state.rows, state }
         try {
             validateManifest(state.manifest, state.wallet, state.cursor, state.admission)
@@ -559,7 +609,7 @@ export class Fixture {
         // `complete` can fire in the same task as the request's success
         // dispatch; attaching afterwards would miss it and wait forever.
         const done = transactionDone(tx)
-        const rows = (await requestToPromise(tx.objectStore(STORE).getAll())).map(clone)
+        const rows = transportRows(await requestToPromise(tx.objectStore(STORE).getAll()))
         // A read that did not commit is not a snapshot. Returning rows here
         // would report state from a transaction that never completed.
         const completion = await done
@@ -707,9 +757,6 @@ export class Fixture {
             const request = this.factory.open(DB_NAME, DB_VERSION)
             let settled = false
             let timer = null
-            let terminalAttached = false
-            let putSucceeded = false
-            let abortRequested = false
             // The connection this request creates is ours alone. It must be
             // closed on EVERY exit path, or it keeps holding the database name
             // and the next open queues behind it forever with no event. The
@@ -717,6 +764,21 @@ export class Fixture {
             // Never read `request.result` below: the getter throws while the
             // request is pending, which would escape the timeout callback.
             let owned = null
+            let terminalAttached = false
+            let putSucceeded = false
+            let abortRequested = false
+            let schemaRejected = false
+            // Two DIFFERENT terminal facts are needed before an explicit abort
+            // may be certified: the versionchange transaction's own abort, and
+            // the open request's terminal error (`AbortError`). Chromium fires
+            // the transaction abort first and the request error after it, so
+            // settling on the transaction event alone released the handle while
+            // the open request was still pending: the same-document readback
+            // opened ahead of that error and every later open queued behind it
+            // with no event (the recorded owner-04 stall).
+            let txTerminal = null
+            let openErrorSeen = false
+            let openError = null
             const releaseOwned = () => {
                 const handle = owned
                 owned = null
@@ -731,17 +793,35 @@ export class Fixture {
                 releaseOwned()
                 resolve({ event })
             }
-            // Any abort we did not both fund and request is a failed put, never
-            // the requested fault.
-            const abortVerdict = () => (putSucceeded && abortRequested ? 'abort' : 'put-error')
+            // Only reachable once the open request's terminal has been observed.
+            // A funded, requested abort with any other request error is
+            // unproven, never certified and never relabelled put-error.
+            const terminalVerdict = () => {
+                if (schemaRejected) return 'incompatible-schema'
+                if (txTerminal === 'complete') return 'complete'
+                if (txTerminal !== 'abort') return 'unobserved'
+                if (putSucceeded && abortRequested) {
+                    return openError?.name === 'AbortError' ? 'abort' : 'unobserved'
+                }
+                return 'put-error'
+            }
+            const maybeSettleTerminal = () => {
+                if (txTerminal && openErrorSeen) settle(terminalVerdict())
+            }
             const attachTerminal = () => {
                 if (terminalAttached) return true
                 let transaction
                 try { transaction = request.transaction } catch { return false }
                 if (!transaction || typeof transaction.addEventListener !== 'function') return false
                 terminalAttached = true
-                transaction.addEventListener('abort', () => settle(abortVerdict()), { once: true })
-                transaction.addEventListener('complete', () => settle('complete'), { once: true })
+                transaction.addEventListener('abort', () => {
+                    txTerminal = 'abort'
+                    maybeSettleTerminal()
+                }, { once: true })
+                transaction.addEventListener('complete', () => {
+                    txTerminal = 'complete'
+                    settle('complete')
+                }, { once: true })
                 return true
             }
             // Existing database at DB_VERSION: no upgradeneeded, no transaction.
@@ -764,6 +844,7 @@ export class Fixture {
                 }
                 const terminalReady = attachTerminal()
                 if (event.oldVersion !== 0) {
+                    schemaRejected = true
                     try { request.transaction.abort() } catch { /* already aborted */ }
                     if (!terminalReady) settle('incompatible-schema')
                     return
@@ -781,12 +862,19 @@ export class Fixture {
                     } catch { /* the request was refused; not our abort */ }
                     if (!terminalReady && !attachTerminal()) settle('unobserved')
                 }
-                // Do not cancel the error: the native transaction aborts and
-                // the terminal listener reports 'put-error' because the put
-                // never succeeded. Settle early only if nothing else can.
+                // Do not cancel the error: the native transaction aborts and the
+                // request terminal below reports the verdict. Settle early only
+                // if nothing else can.
                 put.onerror = () => { if (!terminalReady && !attachTerminal()) settle('put-error') }
             }
-            request.onerror = () => settle('open-error')
+            // The open request's terminal error is retained rather than settled
+            // on directly: the abort verdict needs the transaction event too.
+            request.onerror = () => {
+                openError = request.error ?? null
+                openErrorSeen = true
+                if (terminalAttached) maybeSettleTerminal()
+                else settle('open-error')
+            }
             request.onblocked = () => settle('blocked')
             timer = setTimeout(() => settle('timeout'), bootstrapTimeoutMs())
         }).then(outcome => {
@@ -814,7 +902,7 @@ export class Fixture {
         try {
             const { value: result, completion } = await this.strict(async (tx, activeFault) => {
                 const store = tx.objectStore(STORE)
-                const rows = (await requestToPromise(store.getAll())).map(clone)
+                const rows = transportRows(await requestToPromise(store.getAll()))
                 beforeRows = rows
                 if (sessionGeneration !== this.session) {
                     return immutableRefusal(ADMISSION_REASON.staleWriter, { field: 'session' })
@@ -884,6 +972,11 @@ export class Fixture {
                 if (this.mode === 'recovery-only' || admission.closed || effectiveGeneration !== admission.generation) {
                     return immutableRefusal(ADMISSION_REASON.gateClosed, { field: 'mode', observedRevision: wallet.revision })
                 }
+                // A persisted test payload is not a normal authority image. The
+                // bounded receipt projection must never turn it into cheap capacity.
+                if (rows.some(isQuotaFiller)) {
+                    return immutableRefusal(ADMISSION_REASON.capacity, { field: 'records', observedRevision: wallet.revision })
+                }
                 const acceptedCount = new Set(rows.filter(row => Array.isArray(row.id) && row.id[1] === 'due')
                     .map(row => row.id[2])).size
                 const rejectionCount = rows.filter(row => Array.isArray(row.id) && row.id[1] === 'request').length
@@ -931,8 +1024,10 @@ export class Fixture {
                 store.put({ id: system('manifest'), ...clone(manifest), sequence })
                 if (activeFault === 'quota') {
                     // Real native constraint aborts the transaction; no
-                    // synthetic QuotaExceededError is ever fabricated.
-                    store.put({ id: opKey('quota-filler', id), payload: 'x'.repeat(64 * 1024 * 1024) })
+                    // synthetic QuotaExceededError is ever fabricated. Typed,
+                    // incompressible bytes keep the abort real; the key is
+                    // test-only and must never survive the abort.
+                    store.put({ id: opKey('quota-filler', id), payload: quotaFiller() })
                 }
                 if (activeFault === 'abort-after-put') {
                     // Fault only after a real IDB put has succeeded; the
@@ -983,7 +1078,7 @@ export class Fixture {
         try {
             const { value: result, completion } = await this.strict(async (tx, activeFault) => {
                 const store = tx.objectStore(STORE)
-                const rows = (await requestToPromise(store.getAll())).map(clone)
+                const rows = transportRows(await requestToPromise(store.getAll()))
                 beforeRows = rows
                 if (sessionGeneration !== this.session) {
                     return immutableRefusal(ADMISSION_REASON.staleWriter, { field: 'session' })
@@ -1044,7 +1139,8 @@ export class Fixture {
                 if (activeFault === 'quota') {
                     // Test-only real quota cut: native storage constraint must
                     // abort the transaction; never fabricate QuotaExceededError.
-                    store.put({ id: opKey('quota-filler', id, 'finish'), payload: 'x'.repeat(64 * 1024 * 1024) })
+                    // A fresh typed payload per leg keeps the abort real.
+                    store.put({ id: opKey('quota-filler', id, 'finish'), payload: quotaFiller() })
                 }
                 if (activeFault === 'abort-after-put') {
                     // Fault only after a real IDB put has succeeded; the
@@ -1186,7 +1282,7 @@ function describeError(error) {
     return error ? String(error?.stack || error?.message || error) : null
 }
 
-export { canonical, freezeDeep, clone, opKey, system, validateManifest }
+export { canonical, freezeDeep, clone, opKey, system, validateManifest, transportRows }
 // --- Compatibility surface ------------------------------------------------
 // The frozen fake-IDB reproducer opens with ensureFixtureDatabase(factory),
 // wraps the resulting db in FixtureDb, and constructs Wallet(db). These are
@@ -1241,7 +1337,7 @@ export class FixtureDb {
     }
 
     async readAll(tx) {
-        return (await requestToPromise(tx.objectStore(STORE).getAll())).map(clone)
+        return transportRows(await requestToPromise(tx.objectStore(STORE).getAll()))
     }
 
     async strict(names, fn, options = {}) {

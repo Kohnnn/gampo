@@ -58,13 +58,26 @@ function view(fixture) {
 // indistinguishable from "could not read".
 const FAULT_SNAPSHOT_TIMEOUT_MS = 2000
 const UNOBSERVED = Object.freeze({ status: 'unobserved', rows: null, state: null })
-function viewBounded(fixture) {
+function readBounded(read) {
     let timer = null
     const timeout = new Promise(resolve => {
         timer = setTimeout(() => resolve(UNOBSERVED), FAULT_SNAPSHOT_TIMEOUT_MS)
     })
-    return Promise.race([view(fixture).catch(() => UNOBSERVED), timeout])
+    return Promise.race([Promise.resolve().then(read).catch(() => UNOBSERVED), timeout])
         .finally(() => { if (timer !== null) clearTimeout(timer) })
+}
+
+async function observeBootstrapRollback(factory) {
+    // A read through Fixture.snapshot() can create a schema. Use the
+    // catalog to observe absence without issuing another open request.
+    if (typeof factory?.databases !== 'function') return UNOBSERVED
+    const entries = await factory.databases()
+    if (!Array.isArray(entries)) return UNOBSERVED
+    for (const entry of entries) {
+        if (typeof entry?.name !== 'string' || !Number.isSafeInteger(entry.version)
+            || entry.version < 1 || entry.name === DB_NAME) return UNOBSERVED
+    }
+    return { status: 'absent', rows: [] }
 }
 
 export function createFixture(factory, onWitness = () => {}) {
@@ -76,13 +89,14 @@ export function createFixture(factory, onWitness = () => {}) {
             case 'setup': {
                 const balance = Number.isSafeInteger(data.balance) ? data.balance : 101
                 const result = await fixture.setup({ balance, fault: data.fault })
-                // A fault run that never reached a native terminal leaves the
-                // database in an unknown state. Reading it back is bounded so
-                // the shipped call always returns an envelope instead of
-                // queueing another open behind a stuck one.
-                const snapshot = data.fault
-                    ? await viewBounded(fixture)
-                    : await view(fixture)
+                let snapshot
+                if (data.fault === 'abort-after-put' && result.result?.kind === 'aborted') {
+                    snapshot = await readBounded(() => observeBootstrapRollback(fixture.factory))
+                } else if (data.fault && result.result?.kind === 'unknown') {
+                    snapshot = UNOBSERVED
+                } else {
+                    snapshot = data.fault ? await readBounded(() => view(fixture)) : await view(fixture)
+                }
                 return { result: envelope(result.result), snapshot, error: envelope(result.error ?? null) }
             }
 
@@ -326,6 +340,8 @@ export function traceFactory(factory, emit = () => {}, label = 'fixture') {
     const open = factory.open.bind(factory)
     const traced = Object.create(factory)
     traced.open = (...args) => instrument(open(...args))
+    // Web IDL methods need the actual IDBFactory as their receiver.
+    if (typeof factory.databases === 'function') traced.databases = factory.databases.bind(factory)
     // Expose the drop counter so the receipt can state whether it truncated.
     traced.traceDropped = () => dropped
     return traced
