@@ -41,7 +41,8 @@ Netlify is configured by `netlify.toml`:
 - Build command: `npm run build`
 - Publish directory: `dist`
 - SPA fallback: `/* -> /index.html`
-- Node version: `20`
+- Node version: `24` (matches `package.json` engines and CI; guarded by
+  `npm run guard:runtime-version`)
 
 Use `npx netlify deploy --build` for a draft preview and `npx netlify deploy --build --prod` for production.
 

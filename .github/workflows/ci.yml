@@ -33,6 +33,12 @@ jobs:
       - name: RNG intent gate (per-call-site annotations + count lock)
         run: npm run lint:rng-intent
 
+      # Local, CI and deploy runtimes must agree. The drift that motivated this
+      # gate (Netlify 20 vs declared 24) still built, so nothing failed until an
+      # engine floor moved: only an explicit declaration check catches it.
+      - name: Runtime declaration consistency
+        run: npm run guard:runtime-version
+
       # Phase 5: the guards are only trustworthy if their own self-tests run.
       # Each of these proves its gate still FAILS on a planted violation, which
       # a green gate alone cannot demonstrate.
@@ -43,6 +49,7 @@ jobs:
           npm run lint:rng-intent-test
           npm run lint:ratchet:test
           npm run lint:react-test
+          npm run guard:runtime-version-test
 
       # QA28 durable-authority matrix on a fake IndexedDB. The oracle is the
       # synthetic vector file shipped beside the suite, not a machine path:
