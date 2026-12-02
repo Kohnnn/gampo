@@ -1,0 +1,718 @@
+{
+  "schema": "blackjack-observatory-mounted-evidence/v1",
+  "scope": "candidate-bound local production build; GC only; no cross-stream identity",
+  "source": "278f882b9920b131201da613e15b3d81b4fcacc6",
+  "tree": "6a5d13e489a2913845b10c81d441cd5b40f28997",
+  "distManifestSha256": "0457d2fc82b436af2dece64988007d62960170d3e15e4376eb0f3a7a8dd7d782",
+  "distFilesVerifiedBeforeAndAfter": 903,
+  "browser": {
+    "version": "Chrome/152.0.7977.54",
+    "executableSha256": "fc72abf84931a440c114f5eaf216433ca9b3ea051eafa6d6c5e9423848373ccd",
+    "viewport": [
+      1600,
+      1057
+    ],
+    "dpr": 1
+  },
+  "runner": {
+    "node": "v24.20.0",
+    "sandboxedLoopbackOnly": true,
+    "ownedPipe": true,
+    "succeeded": true,
+    "profileRemoved": true
+  },
+  "retainedSyntheticOracleSha256": "fed27be11eb72283181362393eb0e1555e0c3b7f86e8fcc4384de77d0d40e421",
+  "acceptedDealsObserved": 10,
+  "unfundedDealAttempts": 1,
+  "naturalsObserved": 0,
+  "opening": {
+    "route": "/blackjack",
+    "headerGC": "1000",
+    "persistedGC": null,
+    "walletRows": null,
+    "walletState": "absent",
+    "gameRows": null,
+    "gameState": "absent",
+    "visibleActivityRows": null,
+    "recentBlackjackNonce": 207
+  },
+  "unfunded": {
+    "input": "1e307",
+    "sameSampledFacts": true,
+    "after": {
+      "route": "/blackjack",
+      "headerGC": "1000",
+      "persistedGC": null,
+      "walletRows": null,
+      "walletState": "absent",
+      "gameRows": null,
+      "gameState": "absent",
+      "visibleActivityRows": null,
+      "recentBlackjackNonce": 207
+    }
+  },
+  "windows": [
+    {
+      "window": "play-1",
+      "actions": [
+        "Deal Hand",
+        "Surrender"
+      ],
+      "before": {
+        "route": "/blackjack",
+        "headerGC": "1000",
+        "persistedGC": null,
+        "walletRows": null,
+        "walletState": "absent",
+        "gameRows": null,
+        "gameState": "absent",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "after": {
+        "route": "/blackjack",
+        "headerGC": "1000",
+        "persistedGC": "1000",
+        "walletRows": 2,
+        "walletState": "retained",
+        "gameRows": 1,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "newWalletRows": [
+        {
+          "id": "W1",
+          "type": "bet",
+          "label": "Blackjack",
+          "amount": "-0.01",
+          "balance": "999.99"
+        },
+        {
+          "id": "W2",
+          "type": "win",
+          "label": "Blackjack return",
+          "amount": "0.01",
+          "balance": 1000
+        }
+      ],
+      "newGameRows": [
+        {
+          "id": "G1",
+          "stakeGC": "0.01",
+          "grossGC": "0.01",
+          "netGC": "0",
+          "handLabels": [
+            "Surrender"
+          ],
+          "insuranceReturnGC": "0"
+        }
+      ],
+      "walletDeltaGC": "0.00",
+      "crossStreamIdentity": "UNKNOWN",
+      "recentRngFootprint": "unchanged at sampled cuts"
+    },
+    {
+      "window": "play-2",
+      "actions": [
+        "Deal Hand",
+        "Insurance Yes",
+        "Hit",
+        "Stand after Hit"
+      ],
+      "before": {
+        "route": "/blackjack",
+        "headerGC": "1000",
+        "persistedGC": "1000",
+        "walletRows": 2,
+        "walletState": "retained",
+        "gameRows": 1,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "after": {
+        "route": "/blackjack",
+        "headerGC": "1002.51",
+        "persistedGC": "1002.51",
+        "walletRows": 5,
+        "walletState": "retained",
+        "gameRows": 2,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "newWalletRows": [
+        {
+          "id": "W3",
+          "type": "bet",
+          "label": "Blackjack",
+          "amount": -5,
+          "balance": 995
+        },
+        {
+          "id": "W4",
+          "type": "bet",
+          "label": "Blackjack insurance",
+          "amount": "-2.5",
+          "balance": "992.5"
+        },
+        {
+          "id": "W5",
+          "type": "win",
+          "label": "Blackjack return",
+          "amount": "10.01",
+          "balance": "1002.51"
+        }
+      ],
+      "newGameRows": [
+        {
+          "id": "G2",
+          "stakeGC": "7.505999999999999",
+          "grossGC": "10.01",
+          "netGC": "2.5",
+          "handLabels": [
+            "Win"
+          ],
+          "insuranceReturnGC": "0"
+        }
+      ],
+      "walletDeltaGC": "2.51",
+      "crossStreamIdentity": "UNKNOWN",
+      "recentRngFootprint": "unchanged at sampled cuts"
+    },
+    {
+      "window": "play-3",
+      "actions": [
+        "Deal Hand",
+        "Double"
+      ],
+      "before": {
+        "route": "/blackjack",
+        "headerGC": "1002.51",
+        "persistedGC": "1002.51",
+        "walletRows": 5,
+        "walletState": "retained",
+        "gameRows": 2,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "after": {
+        "route": "/blackjack",
+        "headerGC": "992.49",
+        "persistedGC": "992.49",
+        "walletRows": 7,
+        "walletState": "retained",
+        "gameRows": 3,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "newWalletRows": [
+        {
+          "id": "W6",
+          "type": "bet",
+          "label": "Blackjack",
+          "amount": "-5.01",
+          "balance": "997.5"
+        },
+        {
+          "id": "W7",
+          "type": "bet",
+          "label": "Blackjack double",
+          "amount": "-5.01",
+          "balance": "992.49"
+        }
+      ],
+      "newGameRows": [
+        {
+          "id": "G3",
+          "stakeGC": "10.02",
+          "grossGC": "0.00",
+          "netGC": "-10.02",
+          "handLabels": [
+            "Loss"
+          ],
+          "insuranceReturnGC": "0"
+        }
+      ],
+      "walletDeltaGC": "-10.02",
+      "crossStreamIdentity": "UNKNOWN",
+      "recentRngFootprint": "unchanged at sampled cuts"
+    },
+    {
+      "window": "play-4",
+      "actions": [
+        "Competing main controls (ordinary)"
+      ],
+      "before": {
+        "route": "/blackjack",
+        "headerGC": "992.49",
+        "persistedGC": "992.49",
+        "walletRows": 7,
+        "walletState": "retained",
+        "gameRows": 3,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "after": {
+        "route": "/blackjack",
+        "headerGC": "982.47",
+        "persistedGC": "982.47",
+        "walletRows": 9,
+        "walletState": "retained",
+        "gameRows": 5,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "newWalletRows": [
+        {
+          "id": "W8",
+          "type": "bet",
+          "label": "Blackjack",
+          "amount": "-5.01",
+          "balance": "987.48"
+        },
+        {
+          "id": "W9",
+          "type": "bet",
+          "label": "Blackjack double",
+          "amount": "-5.01",
+          "balance": "982.47"
+        }
+      ],
+      "newGameRows": [
+        {
+          "id": "G4",
+          "stakeGC": "5.01",
+          "grossGC": "0.00",
+          "netGC": "-5.01",
+          "handLabels": [
+            "Loss"
+          ],
+          "insuranceReturnGC": "0"
+        },
+        {
+          "id": "G5",
+          "stakeGC": "10.02",
+          "grossGC": "0.00",
+          "netGC": "-10.02",
+          "handLabels": [
+            "Bust"
+          ],
+          "insuranceReturnGC": "0"
+        }
+      ],
+      "walletDeltaGC": "-10.02",
+      "crossStreamIdentity": "UNKNOWN",
+      "recentRngFootprint": "unchanged at sampled cuts"
+    },
+    {
+      "window": "play-5",
+      "actions": [
+        "Deal Hand",
+        "Split",
+        "Stand split hand",
+        "Stand split hand"
+      ],
+      "before": {
+        "route": "/blackjack",
+        "headerGC": "982.47",
+        "persistedGC": "982.47",
+        "walletRows": 9,
+        "walletState": "retained",
+        "gameRows": 5,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "after": {
+        "route": "/blackjack",
+        "headerGC": "992.49",
+        "persistedGC": "992.49",
+        "walletRows": 12,
+        "walletState": "retained",
+        "gameRows": 6,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "newWalletRows": [
+        {
+          "id": "W10",
+          "type": "bet",
+          "label": "Blackjack",
+          "amount": "-5.01",
+          "balance": "977.46"
+        },
+        {
+          "id": "W11",
+          "type": "bet",
+          "label": "Blackjack split",
+          "amount": "-5.01",
+          "balance": "972.45"
+        },
+        {
+          "id": "W12",
+          "type": "win",
+          "label": "Blackjack return",
+          "amount": "20.04",
+          "balance": "992.49"
+        }
+      ],
+      "newGameRows": [
+        {
+          "id": "G6",
+          "stakeGC": "10.02",
+          "grossGC": "20.04",
+          "netGC": "10.02",
+          "handLabels": [
+            "Win",
+            "Win"
+          ],
+          "insuranceReturnGC": "0"
+        }
+      ],
+      "walletDeltaGC": "10.02",
+      "crossStreamIdentity": "UNKNOWN",
+      "recentRngFootprint": "unchanged at sampled cuts"
+    },
+    {
+      "window": "play-6",
+      "actions": [
+        "Deal Hand",
+        "Stand"
+      ],
+      "before": {
+        "route": "/blackjack",
+        "headerGC": "992.49",
+        "persistedGC": "992.49",
+        "walletRows": 12,
+        "walletState": "retained",
+        "gameRows": 6,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "after": {
+        "route": "/blackjack",
+        "headerGC": "987.48",
+        "persistedGC": "987.48",
+        "walletRows": 13,
+        "walletState": "retained",
+        "gameRows": 7,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "newWalletRows": [
+        {
+          "id": "W13",
+          "type": "bet",
+          "label": "Blackjack",
+          "amount": "-5.01",
+          "balance": "987.48"
+        }
+      ],
+      "newGameRows": [
+        {
+          "id": "G7",
+          "stakeGC": "5.01",
+          "grossGC": "0.00",
+          "netGC": "-5.01",
+          "handLabels": [
+            "Loss"
+          ],
+          "insuranceReturnGC": "0"
+        }
+      ],
+      "walletDeltaGC": "-5.01",
+      "crossStreamIdentity": "UNKNOWN",
+      "recentRngFootprint": "unchanged at sampled cuts"
+    },
+    {
+      "window": "play-7",
+      "actions": [
+        "Deal Hand",
+        "Stand"
+      ],
+      "before": {
+        "route": "/blackjack",
+        "headerGC": "987.48",
+        "persistedGC": "987.48",
+        "walletRows": 13,
+        "walletState": "retained",
+        "gameRows": 7,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "after": {
+        "route": "/blackjack",
+        "headerGC": "982.47",
+        "persistedGC": "982.47",
+        "walletRows": 14,
+        "walletState": "retained",
+        "gameRows": 8,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "newWalletRows": [
+        {
+          "id": "W14",
+          "type": "bet",
+          "label": "Blackjack",
+          "amount": "-5.01",
+          "balance": "982.47"
+        }
+      ],
+      "newGameRows": [
+        {
+          "id": "G8",
+          "stakeGC": "5.01",
+          "grossGC": "0.00",
+          "netGC": "-5.01",
+          "handLabels": [
+            "Loss"
+          ],
+          "insuranceReturnGC": "0"
+        }
+      ],
+      "walletDeltaGC": "-5.01",
+      "crossStreamIdentity": "UNKNOWN",
+      "recentRngFootprint": "unchanged at sampled cuts"
+    },
+    {
+      "window": "play-8",
+      "actions": [
+        "Deal Hand",
+        "Stand"
+      ],
+      "before": {
+        "route": "/blackjack",
+        "headerGC": "982.47",
+        "persistedGC": "982.47",
+        "walletRows": 14,
+        "walletState": "retained",
+        "gameRows": 8,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "after": {
+        "route": "/blackjack",
+        "headerGC": "977.46",
+        "persistedGC": "977.46",
+        "walletRows": 15,
+        "walletState": "retained",
+        "gameRows": 9,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "newWalletRows": [
+        {
+          "id": "W15",
+          "type": "bet",
+          "label": "Blackjack",
+          "amount": "-5.01",
+          "balance": "977.46"
+        }
+      ],
+      "newGameRows": [
+        {
+          "id": "G9",
+          "stakeGC": "5.01",
+          "grossGC": "0.00",
+          "netGC": "-5.01",
+          "handLabels": [
+            "Loss"
+          ],
+          "insuranceReturnGC": "0"
+        }
+      ],
+      "walletDeltaGC": "-5.01",
+      "crossStreamIdentity": "UNKNOWN",
+      "recentRngFootprint": "unchanged at sampled cuts"
+    },
+    {
+      "window": "play-9",
+      "actions": [
+        "Deal Hand",
+        "Insurance Decline",
+        "Stand"
+      ],
+      "before": {
+        "route": "/blackjack",
+        "headerGC": "977.46",
+        "persistedGC": "977.46",
+        "walletRows": 15,
+        "walletState": "retained",
+        "gameRows": 9,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "after": {
+        "route": "/blackjack",
+        "headerGC": "972.45",
+        "persistedGC": "972.45",
+        "walletRows": 16,
+        "walletState": "retained",
+        "gameRows": 10,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "newWalletRows": [
+        {
+          "id": "W16",
+          "type": "bet",
+          "label": "Blackjack",
+          "amount": "-5.01",
+          "balance": "972.45"
+        }
+      ],
+      "newGameRows": [
+        {
+          "id": "G10",
+          "stakeGC": "5.01",
+          "grossGC": "0.00",
+          "netGC": "-5.01",
+          "handLabels": [
+            "Loss"
+          ],
+          "insuranceReturnGC": "0"
+        }
+      ],
+      "walletDeltaGC": "-5.01",
+      "crossStreamIdentity": "UNKNOWN",
+      "recentRngFootprint": "unchanged at sampled cuts"
+    },
+    {
+      "window": "interruption",
+      "actions": [
+        "Navigation during ordinary completion"
+      ],
+      "before": {
+        "route": "/blackjack",
+        "headerGC": "972.45",
+        "persistedGC": "972.45",
+        "walletRows": 16,
+        "walletState": "retained",
+        "gameRows": 10,
+        "gameState": "retained",
+        "visibleActivityRows": null,
+        "recentBlackjackNonce": 207
+      },
+      "after": {
+        "route": "/activity",
+        "headerGC": "967.44",
+        "persistedGC": "967.44",
+        "walletRows": 17,
+        "walletState": "retained",
+        "gameRows": 10,
+        "gameState": "retained",
+        "visibleActivityRows": 17,
+        "recentBlackjackNonce": 207
+      },
+      "newWalletRows": [
+        {
+          "id": "W17",
+          "type": "bet",
+          "label": "Blackjack",
+          "amount": "-5.01",
+          "balance": "967.44"
+        }
+      ],
+      "newGameRows": [],
+      "walletDeltaGC": "-5.01",
+      "crossStreamIdentity": "UNKNOWN",
+      "recentRngFootprint": "unchanged at sampled cuts"
+    }
+  ],
+  "passiveTabEmptyBeforePlay": {
+    "route": "/activity",
+    "headerGC": "1000",
+    "persistedGC": null,
+    "walletRows": null,
+    "walletState": "absent",
+    "gameRows": null,
+    "gameState": "absent",
+    "visibleActivityRows": 0,
+    "recentBlackjackNonce": 207
+  },
+  "passiveTabAfterFourDeals": {
+    "route": "/activity",
+    "headerGC": "1000",
+    "persistedGC": "982.47",
+    "walletRows": 9,
+    "walletState": "retained",
+    "gameRows": 5,
+    "gameState": "retained",
+    "visibleActivityRows": 0,
+    "recentBlackjackNonce": 207
+  },
+  "activityBeforeReload": {
+    "route": "/activity",
+    "headerGC": "967.44",
+    "persistedGC": "967.44",
+    "walletRows": 17,
+    "walletState": "retained",
+    "gameRows": 10,
+    "gameState": "retained",
+    "visibleActivityRows": 17,
+    "recentBlackjackNonce": 207
+  },
+  "activityAfterReload": {
+    "route": "/activity",
+    "headerGC": "967.44",
+    "persistedGC": "967.44",
+    "walletRows": 17,
+    "walletState": "retained",
+    "gameRows": 10,
+    "gameState": "retained",
+    "visibleActivityRows": 17,
+    "recentBlackjackNonce": 207
+  },
+  "passiveTabAfterReload": {
+    "route": "/activity",
+    "headerGC": "967.44",
+    "persistedGC": "967.44",
+    "walletRows": 17,
+    "walletState": "retained",
+    "gameRows": 10,
+    "gameState": "retained",
+    "visibleActivityRows": 17,
+    "recentBlackjackNonce": 207
+  },
+  "reloadOwnStreamIdsAndAllowlistedFieldsStable": true,
+  "blackjackRemount": {
+    "cut": {
+      "route": "/blackjack",
+      "headerGC": "967.44",
+      "persistedGC": "967.44",
+      "walletRows": 17,
+      "walletState": "retained",
+      "gameRows": 10,
+      "gameState": "retained",
+      "visibleActivityRows": null,
+      "recentBlackjackNonce": 414
+    },
+    "displayIdleWithNoRecoveredHand": true,
+    "sameWalletAndGameRowsByID": true,
+    "recentNonceDelta": 207
+  },
+  "scopeLimits": [
+    "non-atomic legacy cuts, no commit sequence, no stable round/operation/hand/epoch IDs",
+    "no simultaneous admissions, crash, quota or failure injection",
+    "callback ordering not observed",
+    "no active seed or hidden card capture, telemetry-on/off not run",
+    "numeric and lifecycle synthetic vectors are not mounted outcomes"
+  ],
+  "receiptConsistencyChecks": 197
+}
