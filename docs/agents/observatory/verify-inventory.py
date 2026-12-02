@@ -234,8 +234,8 @@ MAIN = ('main-1', 'r1', 'debit', -1000)
 SIDE = ('insurance-1', 'r1', 'debit', -500)
 RETURN = ('terminal-1', 'r1', 'credit', 1500)
 INSURED = (MAIN, SIDE, RETURN)
-INSURED_FINAL = (('r1', 1500, 1500, 0),)
-DUE_FIRST_FINAL = (('r1', 1000, 0, -1000),)
+INSURED_FINAL = ((E1, 'r1', 1500, 1500, 0),)
+DUE_FIRST_FINAL = ((E1, 'r1', 1000, 0, -1000),)
 
 
 def rows(scope, *effects):
@@ -247,7 +247,7 @@ def safe_cents(value):
 
 
 def ledger(scope, opening, effects, terminals):
-    """Reconcile only independently tagged synthetic records; absent gross isn't settlement."""
+    """Reconcile independently tagged records; zero gross alone is not settlement."""
     require(safe_cents(opening) and opening >= 0, 'opening must be present and safe')
     accepted, gross, ids = Counter(), Counter(), set()
     closing = opening
@@ -267,7 +267,13 @@ def ledger(scope, opening, effects, terminals):
             require(kind == 'grant' and cents > 0 and obligation is None, 'unexpected effect kind/sign')
         closing += cents
         require(safe_cents(closing) and closing >= 0, 'unsafe balance')
-    finals = unique(((key, (stake, returned, net)) for key, stake, returned, net in terminals), 'terminal')
+
+    def terminal_pairs():
+        for domain, key, stake, returned, net in terminals:
+            require(domain == scope, f'terminal cross epoch/reset: {domain!r} != {scope!r}')
+            yield key, (stake, returned, net)
+
+    finals = unique(terminal_pairs(), 'terminal')
     for key, (stake, returned, net) in finals.items():
         require(all(map(safe_cents, (stake, returned, net))), 'unsafe terminal')
         require(key in accepted and (stake, returned, net) == (accepted[key], gross[key], gross[key] - accepted[key]),
@@ -304,7 +310,7 @@ def verify_accounting():
     equal(ledger(E1, 10000, rows(E1, MAIN), DUE_FIRST_FINAL), (9000, 1, 1, 1000, 1000, 0, 0, -1000), 'due-first')
     equal(ledger(E1, 10000, rows(E1, MAIN), ()), (9000, 1, 0, 1000, 0, 0, 1000, 0), 'same-close pending')
     wrong = (MAIN, ('terminal-1', 'r1', 'credit', 1000))
-    wrong_final = (('r1', 1000, 1000, 0),)
+    wrong_final = ((E1, 'r1', 1000, 1000, 0),)
     equal(ledger(E1, 10000, rows(E1, *wrong), wrong_final)[0], 10000, 'wrong trace also closes at opening')
     for name, actual, reference, rejected in (
         ('BJ-TRACE-002', (wrong, False, wrong_final), insured_reference, {'effects', 'insurance', 'terminal'}),
@@ -312,7 +318,7 @@ def verify_accounting():
         ('BJ-TRACE-004', (INSURED, True, INSURED_FINAL * 2), insured_reference, {'terminal'}),
         ('BJ-TRACE-005', ((SIDE, MAIN, RETURN), True, INSURED_FINAL), insured_reference, {'effects'}),
         ('BJ-TRACE-006', (INSURED, False, INSURED_FINAL), insured_reference, {'insurance'}),
-        ('false push', ((MAIN,), False, (('r1', 1000, 0, 0),)), due_reference, {'terminal'}),
+        ('false push', ((MAIN,), False, ((E1, 'r1', 1000, 0, 0),)), due_reference, {'terminal'}),
         ('pending as settled', ((MAIN,), False, ()), due_reference, {'terminal'}),
         ('missing terminal field', ((MAIN,), False), due_reference, {'shape'}),
         ('numeric side flag', ((MAIN,), 0, DUE_FIRST_FINAL), due_reference, {'shape'}),
@@ -321,18 +327,26 @@ def verify_accounting():
 
     grant_win_slice = rows(E1, ('grant-1', None, 'grant', 1000), ('main-1', 'r1', 'debit', -3200),
                            ('terminal-1', 'r1', 'credit', 6000))
-    equal(ledger(E1, 10000, grant_win_slice, (('r1', 3200, 6000, 2800),)),
+    grant_win_final = ((E1, 'r1', 3200, 6000, 2800),)
+    equal(ledger(E1, 10000, grant_win_slice, grant_win_final),
           (13800, 1, 1, 3200, 3200, 6000, 0, 2800), 'retained e1 grant/win slice')
     # A new synthetic open stake appended to the retained slice, not the historical e1 cut.
     open_stake = (E1, 4, 'open-1', 'r-open', 'debit', -800)
-    equal(ledger(E1, 10000, (*grant_win_slice, open_stake), (('r1', 3200, 6000, 2800),)),
+    equal(ledger(E1, 10000, (*grant_win_slice, open_stake), grant_win_final),
           (13000, 2, 1, 4000, 3200, 6000, 800, 2800), 'accepted/open versus settled cut')
     # Reset marker isn't a delta. Pre-reset retained facts do not become new-generation events.
     equal(ledger(RESET, 1000, (), ()), (1000, 0, 0, 0, 0, 0, 0, 0), 'separate reset opening')
     e2 = rows(E2, ('e2-main', 'r2', 'debit', -125), ('e2-terminal', 'r2', 'credit', 275))
-    equal(ledger(E2, 5000, e2, (('r2', 125, 275, 150),)), (5150, 1, 1, 125, 125, 275, 0, 150), 'e2')
+    equal(ledger(E2, 5000, e2, ((E2, 'r2', 125, 275, 150),)), (5150, 1, 1, 125, 125, 275, 0, 150), 'e2')
     require_rejection(lambda: ledger(E2, 5000, grant_win_slice, ()), 'cross epoch/reset')
     require_rejection(lambda: ledger(RESET, 1000, grant_win_slice, ()), 'cross epoch/reset')
+    # The prior no-return terminal matches ID, stake, gross and net; only provenance disqualifies it.
+    for current_scope in (E2, RESET):
+        current_debit = rows(current_scope, MAIN)
+        equal(ledger(current_scope, 10000, current_debit, ()),
+              (9000, 1, 0, 1000, 0, 0, 1000, 0), f'open debit in {current_scope!r}')
+        require_rejection(lambda: ledger(current_scope, 10000, current_debit, DUE_FIRST_FINAL),
+                          f'terminal cross epoch/reset: {E1!r} != {current_scope!r}')
     require_rejection(lambda: ledger(E1, None, (), ()), 'opening must be present')
     require_rejection(lambda: ledger(E1, 10000, rows(E1, MAIN, MAIN), ()), 'duplicate or conflicting effect')
     require_rejection(lambda: ledger(E1, 10000, rows(E1, *INSURED), ()), 'credit without terminal')
@@ -428,7 +442,8 @@ def verify_parity():
     for key, changed in (
         ('effects', rows(E1, MAIN, (*SIDE[:-1], -499), RETURN)),
         ('effects', tuple(reversed(CONTROL['effects']))),
-        ('terminals', (('r1', 1500, 1499, 0),)),
+        ('terminals', ((E1, 'r1', 1500, 1499, 0),)),
+        ('terminals', ((E2, 'r1', 1500, 1500, 0),)),
         ('transitions', ((1, 'stage', 'r1'), CONTROL['transitions'][1])),
         ('draws', tuple(reversed(CONTROL['draws']))),
         ('draws', (CONTROL['draws'][0], (*CONTROL['draws'][1][:-1], 9))),
