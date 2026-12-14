@@ -383,7 +383,7 @@
    but narrower; below 1281 we collapse aside under playfield. The wider 3-col
    threshold uses 1420 so the aside has at least 240px before collapsing. */
 
-@media (min-width: 1420px) {
+@media (min-width: 1560px) {
     .gs-layout {
         grid-template-columns: minmax(280px, 320px) minmax(0, 1fr) minmax(260px, 300px);
     }
@@ -413,7 +413,7 @@
     .so-card strong { font-size: 13px; }
 }
 
-@media (max-width: 1419px) {
+@media (max-width: 1559px) {
     .gs-layout {
         grid-template-columns: minmax(260px, 300px) minmax(0, 1fr);
     }
@@ -764,9 +764,7 @@ input:focus-visible,
     text-transform: uppercase;
     letter-spacing: 0.06em;
     box-shadow: 0 8px 24px color-mix(in srgb, var(--accent), transparent 50%), inset 0 1px 0 rgba(255, 255, 255, 0.3);
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
+    position: relative;
     overflow: hidden;
 }
 
@@ -810,7 +808,7 @@ input:focus-visible,
 .stats-overlay {
     flex: 1 1 auto;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
 }
 
@@ -821,6 +819,7 @@ input:focus-visible,
 }
 
 .so-card {
+    min-width: 0;
     background: rgba(0, 0, 0, 0.35);
     border: 1px solid rgba(255, 255, 255, 0.06);
     border-radius: 8px;
@@ -1125,8 +1124,7 @@ input:focus-visible,
     padding: clamp(16px, 4vw, 30px) clamp(24px, 6vw, 60px);
     max-width: calc(100vw - 24px);
     background: linear-gradient(180deg, rgba(15, 33, 46, 0.96), rgba(20, 39, 51, 0.96));
-    border: 4px solid;
-    border-image: linear-gradient(135deg, #ffe680, #b07a16 50%, #ffe680) 1;
+    border: 4px solid #e6be60;
     border-radius: 20px;
     box-shadow:
         0 0 80px rgba(255, 207, 90, 0.6),
@@ -1181,7 +1179,7 @@ input:focus-visible,
 .tier-huge .bigwin-mult { font-size: clamp(60px, 14vw, 128px); }
 .tier-huge .bigwin-tag { color: #ff7ab6; text-shadow: 0 0 18px rgba(255, 122, 182, 0.7); }
 .tier-huge .bigwin-content {
-    border-image: linear-gradient(135deg, #ff7ab6, #ad7cff 50%, #ff7ab6) 1;
+    border-color: #d77aff;
     box-shadow:
         0 0 90px rgba(255, 122, 182, 0.65),
         0 0 0 8px rgba(255, 122, 182, 0.18),
@@ -1225,7 +1223,7 @@ input:focus-visible,
     to { background-position: 300% 0; }
 }
 .tier-mega .bigwin-content {
-    border-image: linear-gradient(135deg, #ffe680, #ff7ab6 35%, #ad7cff 65%, #ffe680) 1;
+    border-color: #f2c96b;
     box-shadow:
         0 0 120px rgba(255, 207, 90, 0.75),
         0 0 0 10px rgba(173, 124, 255, 0.2),

@@ -11,8 +11,9 @@
 }
 
 .lot-tumbler {
-    width: 320px;
-    height: 96px;
+    width: min(360px, 100%);
+    min-height: 96px;
+    padding: 6px 14px;
     border-radius: 16px;
     background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02)),
@@ -57,8 +58,6 @@
     text-transform: uppercase;
     text-align: center;
     line-height: 1.1;
-    transform: rotate(0deg);
-    animation: lotDrumCounter 6s linear infinite;
 }
 
 .lot-drum-ball {

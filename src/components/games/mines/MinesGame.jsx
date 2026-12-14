@@ -353,7 +353,6 @@ export default function MinesGame() {
             <CoreStageFrame minHeight={520} maxWidth={920} loading={!preloader.ready} className="mines-stage-frame">
                 <div className={`mines-stage phase-${phase}`}>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
-                    <SimBetStrip rows={simFeed} title="Sim mines" />
                     <div className="mines-multiplier-row">
                         <MultiplierBadge label="Current" value={currentMult} state={inRound ? 'active' : phase === 'cashed' ? 'win' : phase === 'busted' ? 'bust' : 'idle'} size="sm" />
                         {nextMult !== null && <MultiplierBadge label="Next pick" value={nextMult} size="sm" />}
@@ -388,6 +387,7 @@ export default function MinesGame() {
                             )
                         })}
                     </div>
+                    <SimBetStrip rows={simFeed} title="Sim mines" />
                     {(phase === 'cashed' || phase === 'playing') && burstKey > 0 && <Particles key={burstKey} count={phase === 'cashed' ? 22 : 8} color={phase === 'cashed' ? '#6db7ff' : '#9bf08a'} />}
                     <ActionLockOverlay active={phase === 'busted'} label="Bust" />
                     {toast && <ResultToast result={toast} onDismiss={() => setToast(null)} />}

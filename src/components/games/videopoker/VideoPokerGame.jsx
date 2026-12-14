@@ -231,10 +231,10 @@ export default function VideoPokerGame() {
             <CoreStageFrame minHeight={520} maxWidth={920} loading={!preloader.ready} className="vp-stage-frame" mobileScrollable>
                 <div className="vp-stage">
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
+                    {phase === 'idle' && cards.length === 0 && (
+                        <div className="vp-empty-overlay">Click Deal to start</div>
+                    )}
                     <div className="vp-row" data-mobile-critical-surface>
-                        {phase === 'idle' && cards.length === 0 && (
-                            <div className="vp-empty-overlay">Click Deal to start</div>
-                        )}
                         {(cards.length ? cards : Array.from({ length: 5 }, () => null)).map((card, i) => (
                             <button
                                 key={`${dealKey}-${i}`}

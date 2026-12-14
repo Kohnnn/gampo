@@ -21,8 +21,7 @@
     font-weight: 950;
     background:
         radial-gradient(circle at 35% 30%, #41d6ff, #1475e1 48%, #0f212e 78%);
-    border: 16px solid;
-    border-image: linear-gradient(135deg, #41d6ff, #1475e1) 1;
+    border: 12px solid #2b9df4;
     box-shadow:
         0 32px 80px rgba(0, 0, 0, 0.5),
         inset 0 0 32px rgba(255, 255, 255, 0.1);

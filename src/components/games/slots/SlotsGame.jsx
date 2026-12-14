@@ -1398,7 +1398,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
         setSlotAssetsReady(false)
         const urls = Array.from(new Set([
             cover,
-            ...(config.symbols || []).map(item => item.asset),
+            ...(config.symbols || []).map(item => resolveImage(item.asset)),
         ].filter(Boolean)))
 
         const timeout = window.setTimeout(() => {

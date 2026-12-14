@@ -61,17 +61,18 @@
 }
 
 .vp-row {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 14px;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    justify-items: center;
+    width: 100%;
+    max-width: 560px;
+    gap: 8px;
     padding-bottom: 30px;
     position: relative;
 }
 
 .vp-empty-overlay {
-    position: absolute;
-    inset: 0;
+    position: static;
     display: grid;
     place-items: center;
     color: var(--text-muted);
@@ -84,6 +85,10 @@
 }
 
 .vp-card-slot {
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    justify-content: center;
     appearance: none;
     background: transparent;
     border: 2px solid transparent;

@@ -105,8 +105,10 @@ export default function ColorGame() {
             <CoreStageFrame minHeight={460} maxWidth={760} className="color-stage-frame">
             <div className={`color-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`} style={{ '--result-color': result?.color }}>
                 <RecentResultsStrip results={session.stats.lastResults} />
-                <div className="color-pointer" />
-                <div className="color-spectrum" data-mobile-critical-surface style={{ transform: `rotate(${rotation}deg)` }} />
+                <div className="color-wheel-wrap">
+                    <div className="color-pointer" />
+                    <div className="color-spectrum" data-mobile-critical-surface style={{ transform: `rotate(${rotation}deg)` }} />
+                </div>
                 <div className="color-result-label">{result?.label || 'Pick'}</div>
                 {lastWon && burstKey > 0 && <Particles key={burstKey} count={20} color={result?.color || '#fff'} />}
                 <ActionLockOverlay active={spinning} label="Spinning..." />

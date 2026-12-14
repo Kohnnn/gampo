@@ -107,13 +107,15 @@ export default function LotteryGame() {
                 <div className={`lot-tumbler ${drawing ? 'shaking' : ''} ${settling ? 'settling' : ''}`}>
                     {/* Idle: rotating drum with ghost balls so the panel is never empty. */}
                     {drawAnim.length === 0 && !drawing && (
-                        <div className="lot-drum" aria-hidden="true">
-                            <span className="lot-drum-ball b1">7</span>
-                            <span className="lot-drum-ball b2">14</span>
-                            <span className="lot-drum-ball b3">22</span>
-                            <span className="lot-drum-ball b4">31</span>
+                        <>
+                            <div className="lot-drum" aria-hidden="true">
+                                <span className="lot-drum-ball b1">7</span>
+                                <span className="lot-drum-ball b2">14</span>
+                                <span className="lot-drum-ball b3">22</span>
+                                <span className="lot-drum-ball b4">31</span>
+                            </div>
                             <span className="lot-tumbler-hint">Pick 5 · then Draw</span>
-                        </div>
+                        </>
                     )}
                     {drawAnim.map((n, i) => <span key={`${n}-${i}`} className="lot-ball">{n}</span>)}
                 </div>

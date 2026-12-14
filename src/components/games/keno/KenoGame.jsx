@@ -183,7 +183,6 @@ export default function KenoGame() {
             <CoreStageFrame minHeight={520} maxWidth={920} loading={!preloader.ready} className="keno-stage-frame" mobileScrollable>
                 <div className="keno-stage" ref={stageRef}>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
-                    <SimBetStrip rows={simFeed} title="Sim keno" />
                     <div className="keno-grid" data-mobile-critical-surface>
                         {Array.from({ length: 40 }, (_, i) => i + 1).map(n => {
                             const isSel = selected.includes(n)
@@ -198,6 +197,7 @@ export default function KenoGame() {
                             )
                         })}
                     </div>
+                    <SimBetStrip rows={simFeed} title="Sim keno" />
                     {burstKey > 0 && session.history[0]?.profit > 0 && <Particles key={burstKey} count={16} color="#ffcf5a" />}
                     <ActionLockOverlay active={drawing} label="Drawing..." />
                     <ResultToast result={toast} onDismiss={() => setToast(null)} />
