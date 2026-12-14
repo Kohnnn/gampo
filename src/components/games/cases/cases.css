@@ -172,6 +172,16 @@
     }
 }
 
+@container (max-width: 740px) {
+    .cases-category-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .cases-grid-search {
+        grid-column: 1 / -1;
+        min-width: 0;
+    }
+}
+
 .cases-selected-case {
     display: grid;
     grid-template-columns: 116px minmax(0, 1fr) minmax(120px, auto) auto;
@@ -3876,6 +3886,8 @@
     }
 
     .game-shell:has(.cases-stage-frame) .gs-layout {
+        flex: 1 1 auto;
+        grid-template-rows: minmax(0, 1fr);
         grid-template-columns: minmax(210px, 240px) minmax(0, 1fr) minmax(300px, 340px) !important;
         align-items: stretch;
         overflow: hidden;

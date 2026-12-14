@@ -242,9 +242,10 @@
     }
 }
 
-@media (min-width: 769px) and (max-width: 1419px) {
+@media (min-width: 769px) and (max-width: 1559px) {
     .game-shell[data-primary-stage] .gs-layout {
         grid-template-rows: var(--gs-primary-height, minmax(0, 1fr)) auto;
+        align-items: stretch;
     }
 }
 
@@ -427,9 +428,35 @@
         flex: 1 1 280px;
         min-width: 280px;
     }
+}
+
+@media (min-width: 769px) and (max-width: 1559px) {
     .game-shell {
+        height: 100%;
+        max-height: 100%;
+        overflow-y: auto;
+        overflow-x: hidden;
+        scrollbar-width: thin;
+    }
+    .gs-layout {
+        flex: 0 0 auto;
+        overflow: visible;
+        grid-template-rows: auto auto;
+        align-items: start;
+    }
+    .gs-panel {
         height: auto;
-        max-height: none;
+        overflow: visible;
+    }
+    .gs-panel .bp-panel {
+        height: auto;
+        overflow: visible;
+    }
+    .gs-playfield {
+        min-height: min(620px, calc(100dvh - 200px));
+        overflow-y: visible;
+    }
+    .gs-aside {
         overflow: visible;
     }
 }

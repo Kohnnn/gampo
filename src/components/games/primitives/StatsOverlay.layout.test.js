@@ -20,4 +20,12 @@ describe('Shared GameShell / StatsOverlay / circular wheel CSS contracts', () =>
             expect(css, rel).not.toContain('border-image:')
         }
     })
+
+    it('keeps 769px..1559px desktop game shells scrollable without crushing .gs-layout rows or /cases categories', () => {
+        const primitivesCss = fs.readFileSync(path.join(GAMES_DIR, 'primitives', 'primitives.css'), 'utf8')
+        expect(primitivesCss).toMatch(/@media\s*\(min-width:\s*769px\)\s*and\s*\(max-width:\s*1559px\)\s*\{[\s\S]*\.game-shell\[data-primary-stage\]\s*\.gs-layout/)
+        expect(primitivesCss).toMatch(/@media\s*\(min-width:\s*769px\)\s*and\s*\(max-width:\s*1559px\)\s*\{[\s\S]*grid-template-rows:\s*auto auto;/)
+        const casesCss = fs.readFileSync(path.join(GAMES_DIR, 'cases', 'cases.css'), 'utf8')
+        expect(casesCss).toMatch(/@container\s*\(max-width:\s*740px\)\s*\{[\s\S]*\.cases-category-row/)
+    })
 })
