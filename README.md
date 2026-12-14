@@ -2,7 +2,7 @@
 
 GamPo is a Vite + React fake-credit casino and sportsbook probability simulator. It is for education and UI/gameplay prototyping only: balances are local practice credits with no cash value, no accounts, no withdrawals, no transfers, and no real betting.
 
-Production: [https://gampo-educational-simulator.netlify.app](https://gampo-educational-simulator.netlify.app)
+Production: [https://gampo.vercel.app](https://gampo.vercel.app) (authoritative Vercel deploy)
 
 ## Current App
 
@@ -36,15 +36,14 @@ Browser smoke output is written under `output/browser-smoke/`.
 
 ## Deploy
 
-Netlify is configured by `netlify.toml`:
+Production is hosted on **Vercel** ([https://gampo.vercel.app](https://gampo.vercel.app)) via `vercel.json` and the Edge handler `api/sportsbook/free-feed.js`:
 
 - Build command: `npm run build`
-- Publish directory: `dist`
-- SPA fallback: `/* -> /index.html`
-- Node version: `24` (matches `package.json` engines and CI; guarded by
-  `npm run guard:runtime-version`)
+- Output directory: `dist`
+- SPA fallback & security/cache headers: `vercel.json`
+- Node version: `24.x` (matches `package.json` engines, `.github/workflows/ci.yml`, and `netlify.toml`; guarded by `npm run guard:runtime-version`)
 
-Use `npx netlify deploy --build` for a draft preview and `npx netlify deploy --build --prod` for production.
+`netlify.toml` and `netlify/functions/sportsbook-free-feed.mjs` remain maintained for secondary mirror compatibility and CI parity tests.
 
 ## Repository Hygiene
 

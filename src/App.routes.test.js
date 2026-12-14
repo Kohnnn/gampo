@@ -24,6 +24,7 @@ describe('app route contracts', () => {
         expect(appSource).toContain('path="slot-factory"')
         expect(appSource).toContain('to="/slots"')
         expect(appSource).toContain('path="pnl-stats"')
+        expect(appSource).toContain('path="observatory"')
         expect(appSource).toContain('to="/?dock=stats"')
     })
 

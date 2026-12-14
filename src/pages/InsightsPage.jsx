@@ -1,4 +1,5 @@
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
+const ObservatoryPanel = lazy(() => import('../components/observatory/ObservatoryPanel'))
 import { Link } from 'react-router-dom'
 import { BarChart3, TrendingUp, TrendingDown, Flame, Snowflake } from 'lucide-react'
 import { useGlobalPnl } from '../hooks/useGlobalPnl'
@@ -138,6 +139,10 @@ export default function InsightsPage() {
                     </section>
                 </>
             )}
+
+            <Suspense fallback={<section className="insights-panel"><p className="insights-help">Loading Observatory…</p></section>}>
+                <ObservatoryPanel />
+            </Suspense>
 
             <footer className="insights-foot">
                 <Link to="/sandbox" data-ux-primary-action>Try the challenges →</Link>

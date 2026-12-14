@@ -150,7 +150,8 @@ function App() {
                 <Route path="sandbox" element={lazied(<StrategySandboxPage />)} />
                 <Route path="strategy-sandbox" element={<Navigate to="/sandbox" replace />} />
                 <Route path="settings" element={lazied(<SettingsPage />)} />
-                <Route path="insights" element={lazied(<InsightsPage />)} />
+                <Route path="insights" element={lazied(<InsightsPage />, 'insights')} />
+                <Route path="observatory" element={lazied(<InsightsPage />, 'observatory')} />
                 {SLOT_TEMPLATE_ROUTES.map(route => (
                     <Route
                         key={route.id}
