@@ -39,4 +39,13 @@ describe('Shared GameShell / StatsOverlay / circular wheel CSS contracts', () =>
         expect(primitivesCss).toMatch(/@media\s*\(min-width:\s*769px\)\s*and\s*\(max-height:\s*920px\)/)
         expect(primitivesCss).toMatch(/@media\s*\(min-width:\s*769px\)\s*and\s*\(max-width:\s*1559px\)[\s\S]*\.game-shell\[data-primary-stage\]\s*\.gs-panel[\s\S]*overflow-y:\s*auto/)
     })
+
+    it('places compact @media (min-width: 769px) and (max-height: 920px) .bp-play rule after base .bp-play', () => {
+        const primitivesCss = fs.readFileSync(path.join(GAMES_DIR, 'primitives', 'primitives.css'), 'utf8')
+        const basePlayIdx = primitivesCss.indexOf('.bp-play {')
+        const compactIdx = primitivesCss.lastIndexOf('@media (min-width: 769px) and (max-height: 920px)')
+        expect(basePlayIdx).toBeGreaterThan(-1)
+        expect(compactIdx).toBeGreaterThan(basePlayIdx)
+        expect(primitivesCss.slice(compactIdx)).toMatch(/\.bp-play\s*\{/ )
+    })
 })
