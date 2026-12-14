@@ -28,4 +28,15 @@ describe('Shared GameShell / StatsOverlay / circular wheel CSS contracts', () =>
         const casesCss = fs.readFileSync(path.join(GAMES_DIR, 'cases', 'cases.css'), 'utf8')
         expect(casesCss).toMatch(/@container\s*\(max-width:\s*740px\)\s*\{[\s\S]*\.cases-category-row/)
     })
+
+    it('places /cases @container (max-width: 740px) after desktop columns and keeps [data-primary-stage] panel scrollable at 769px..1559px', () => {
+        const casesCss = fs.readFileSync(path.join(GAMES_DIR, 'cases', 'cases.css'), 'utf8')
+        const desktopIdx = casesCss.indexOf('repeat(4, minmax(122px, 1fr))')
+        const containerIdx = casesCss.indexOf('@container (max-width: 740px)')
+        expect(desktopIdx).toBeGreaterThan(-1)
+        expect(containerIdx).toBeGreaterThan(desktopIdx)
+        const primitivesCss = fs.readFileSync(path.join(GAMES_DIR, 'primitives', 'primitives.css'), 'utf8')
+        expect(primitivesCss).toMatch(/@media\s*\(min-width:\s*769px\)\s*and\s*\(max-height:\s*920px\)/)
+        expect(primitivesCss).toMatch(/@media\s*\(min-width:\s*769px\)\s*and\s*\(max-width:\s*1559px\)[\s\S]*\.game-shell\[data-primary-stage\]\s*\.gs-panel[\s\S]*overflow-y:\s*auto/)
+    })
 })

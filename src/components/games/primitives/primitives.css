@@ -394,7 +394,7 @@
    leaving the shell at 1314×870. The 3-col layout below should leave the
    playfield at least 720px wide and 700px tall. Tighten paddings + fonts so
    the playfield never needs to scroll for typical games. */
-@media (min-width: 1500px) and (max-height: 920px) {
+@media (min-width: 769px) and (max-height: 920px) {
     .game-shell { padding: 10px; gap: 8px; }
     .gs-titlebar {
         padding: 7px 14px;
@@ -458,6 +458,11 @@
     }
     .gs-aside {
         overflow: visible;
+    }
+    .game-shell[data-primary-stage] .gs-panel,
+    .game-shell[data-primary-stage] .gs-panel .bp-panel {
+        height: 100%;
+        overflow-y: auto;
     }
 }
 
