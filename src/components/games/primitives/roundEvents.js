@@ -95,7 +95,7 @@ export function useRoundMachine({ onEvent } = {}) {
         const ev = makeRoundEvent(Number.MAX_SAFE_INTEGER, ROUND_EVENTS.ROUND_RESULT, finalPayload, 0)
         setEvents(prev => [...prev, ev])
         if (onEvent) {
-            try { onEvent(ev) } catch (e) { /* ignore */ }
+            try { onEvent(ev) } catch { /* ignore */ }
         }
         setState(ROUND_STATES.RESULT)
     }, [clearTimers, onEvent])
@@ -109,7 +109,7 @@ export function useRoundMachine({ onEvent } = {}) {
             const t = setTimeout(() => {
                 if (cancelledRef.current) return
                 if (onEvent) {
-                    try { onEvent(ev) } catch (e) { /* ignore */ }
+                    try { onEvent(ev) } catch { /* ignore */ }
                 }
                 if (ev.type === ROUND_EVENTS.ROUND_RESULT) {
                     setState(ROUND_STATES.RESULT)

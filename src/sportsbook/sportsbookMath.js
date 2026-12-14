@@ -229,6 +229,7 @@ function firstNumber(values) {
     return null
 }
 
+/** @param {{marketType?: string, marketLabel?: string, marketId?: string}} [market] */
 function normalizeMarketType({ marketType, marketLabel, marketId } = {}) {
     const value = normalizeText([marketType, marketLabel, marketId].filter(Boolean).join(' '))
     // result + btts combo must be detected before plain btts/winner because its label contains both cues
@@ -607,6 +608,22 @@ export function settleTicketDeterministic({ ticketId, selections = [], stake = 0
     }
 }
 
+/**
+ * @typedef {Pick<import('./sportsbookTypes').Offer, 'canonicalEventId' | 'marketId' | 'outcome' | 'bookmaker' | 'provider'>
+ *     & {line?: number, sourceContext: unknown}} CashoutMarket
+ * @typedef {CashoutMarket
+ *     & Pick<import('./sportsbookTypes').Offer, 'decimalOdds' | 'observedAt' | 'freshness' | 'submittable' | 'ineligibilityReason'>
+ *     & {suspended: boolean}} CashoutOffer
+ * @typedef {Pick<import('./sportsbookTypes').TicketCombination, 'id' | 'mode' | 'selectionIds' | 'rawStake'>} CashoutCombination
+ * @typedef {Pick<import('./sportsbookTypes').Ticket, 'id' | 'status' | 'mode' | 'stake'> & {
+ *     selections: (CashoutMarket & {selectionId: string, acceptedOdds: number})[],
+ *     legs: {selectionId: string, status: string, reason?: string}[],
+ *     combinationDetails: CashoutCombination[],
+ *     quote: {combinationDetails: CashoutCombination[]}
+ * }} CashoutTicket
+ * @typedef {{ticket?: CashoutTicket, events?: {canonicalEventId: string, offers?: CashoutOffer[]}[]}} CashoutOptions
+ */
+
 export const SIMULATED_CASHOUT_HAIRCUT = 0.78
 
 const CASHOUT_REASONS = new Set([
@@ -760,6 +777,7 @@ function deriveCashoutCohort(selection, events) {
     return { ok: true, sorted, probability: probabilities[selectedIndex], sourceContext, line }
 }
 
+/** @param {CashoutOptions} [options] */
 export function deriveCashoutProbabilityInputs({ ticket, events } = {}) {
     const shape = acceptedCashoutShape(ticket)
     if (!shape) return { ok: false, reason: 'ticket-ineligible' }
@@ -889,6 +907,7 @@ export function isValidSimulatedCashoutValuation(ticket, valuation) {
     return cashoutValuationFingerprint(ticket, valuation) === valuation.valuationFingerprint
 }
 
+/** @param {CashoutOptions} [options] */
 export function valueSimulatedCashout({ ticket, events } = {}) {
     const shape = acceptedCashoutShape(ticket)
     if (!shape) return unavailableCashout('ticket-ineligible')

@@ -3,6 +3,7 @@ import { loadProviderFeed } from '../../server/sportsbookProviderProxy.js'
 const headers = {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
 }
 
 function publicFeed(value) {

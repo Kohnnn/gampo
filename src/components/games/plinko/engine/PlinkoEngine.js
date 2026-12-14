@@ -2,7 +2,7 @@
 // Uses pre-calculated X positions for natural ball trajectories.
 // Ball drops at a precise X → physics naturally guides it to the correct bin.
 
-import { Ball, pad, unpad } from './Ball';
+import { Ball, pad } from './Ball';
 import { BIN_PAYOUTS } from './constants';
 import { loadOutcomes, getCachedOutcomes } from './plinkoOutcomesLoader';
 import { clampDpr } from '../frameSize';

@@ -463,7 +463,6 @@ export function analyzeTicket({ selections = [], stake = 0, mode = BET_MODES.SIN
 }
 
 export function analyzeSettlement(ticket) {
-    const legs = ticket?.legs || []
     const legRows = settlementLegRows(ticket)
     const stake = finiteNumber(ticket?.stake)
     const payout = finiteNumber(ticket?.payout ?? ticket?.estimatedPayout)

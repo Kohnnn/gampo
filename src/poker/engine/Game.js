@@ -63,10 +63,6 @@ function nextActiveIndex(state, fromIndex) {
     return -1
 }
 
-function activeCount(state) {
-    return state.players.filter(p => p.status === 'active').length
-}
-
 function liveCount(state) {
     return state.players.filter(p => p.status !== 'folded' && p.status !== 'sittingOut').length
 }

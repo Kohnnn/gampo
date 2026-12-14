@@ -1,9 +1,7 @@
 // Stake-style Pump (Wave 3, plausible mechanic).
 //
-// Each pump multiplies the running multiplier by ~1.18x and faces a
-// ~12% bust risk. Player can cash out any time before the balloon
-// pops; one bad pump ends the round at -bet. Deterministic round
-// events drive the in-round CTA + result toast.
+// Each risky pump can burst the balloon or grow the multiplier. After a safe
+// pump, the player can cash out or continue. Round events drive the CTA and toast.
 
 import { useCallback, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
@@ -42,10 +40,13 @@ const PUMP_RTP = 0.96
 const STEP_RAMP = Number(((PUMP_RTP) / (1 - STEP_BUST_CHANCE)).toFixed(4))
 const MAX_PUMPS = 10
 const BASE_SIZE = 128
+const definition = {
+    ...(findGameDefinition('pump') || { name: 'Pump', category: 'Arcade originals' }),
+    lesson: `Each risky pump has a ${(STEP_BUST_CHANCE * 100).toFixed(0)}% chance to burst. A safe pump grows the multiplier by about ${STEP_RAMP.toFixed(2)}×. At the cap, Pump or Cashout pays the banked amount.`,
+}
 
 export default function PumpGame() {
     useGameBgm('pump', 'idle')
-    const definition = findGameDefinition('pump') || { name: 'Pump', category: 'Arcade originals' }
     const { balance, placeBet, addWinnings, showToast } = useCredits()
     const { play: playSound } = useAudio()
     const sfx = useSfx('pump')
@@ -235,7 +236,7 @@ export default function PumpGame() {
             </CoreStageFrame>
             <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={getBigWinThreshold('pump')} />
             <EducationPanel
-                definition={{ ...definition, lesson: 'Each risky pump increases the multiplier by about 1.09× with a 12% chance to burst. At the cap, Pump or Cashout pays the banked amount.' }}
+                definition={definition}
                 betAmount={inRound ? stake : selectedStake}
                 rtpLabel="RTP per risky pump"
                 rtpNote={atCap ? `Cap reached: Pump and Cashout both immediately return the banked ${currentMult.toFixed(4)}× multiplier without a burst. RTP and house edge describe a risky pump, not this cashout or a whole round.` : undefined}

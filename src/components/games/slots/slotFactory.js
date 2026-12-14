@@ -1795,7 +1795,6 @@ export function resolveSlotSpin(config, options = {}) {
 
     const coinMeter = config.features?.coinMeter
     let coinHits = 0
-    let coinMeterFilled = false
     if (coinMeter) {
         cells.forEach((item, index) => {
             if (item.id === coinMeter.symbolId) {
@@ -1812,7 +1811,6 @@ export function resolveSlotSpin(config, options = {}) {
         // tracked by the UI; here we award when enough coins land at once.)
         const fillTrigger = coinMeter.fillTrigger || Math.max(4, Math.round((coinMeter.target || 30) * 0.2))
         if (coinHits >= fillTrigger && !triggeredFreeSpins) {
-            coinMeterFilled = true
             triggeredFreeSpins = true
             const burst = coinMeter.burstFreeSpins || 5
             featureEvents.push({

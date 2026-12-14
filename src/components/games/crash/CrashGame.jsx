@@ -6,7 +6,7 @@
 // Visuals: canvas chart with rocket/exhaust sprites + explosion GIF on crash.
 // A small simulated "other players" strip is sampled per round.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -140,7 +140,7 @@ export default function CrashGame() {
     const [lastBet, setLastBet] = useState(null)
     const [players, setPlayers] = useState(() => simulatePlayers(2.2))
     const [bettingMs, setBettingMs] = useState(0)
-    const [pendingBet, setPendingBet] = useState(null)
+    const [, setPendingBet] = useState(null)
     const [toast, setToast] = useState(null)
 
     const tickRef = useRef(null)

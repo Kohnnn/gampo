@@ -48,7 +48,6 @@ async function loadBuffer(url) {
             const buf = await decode(ab)
             return buf || null
         } catch (e) {
-            // eslint-disable-next-line no-console
             console.warn('[bgm] load failed', url, e)
             return null
         }
@@ -96,8 +95,8 @@ function useBgmInner(url) {
                         oldGain.gain.setValueAtTime(oldGain.gain.value, ctx.currentTime)
                         oldGain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.4)
                     }
-                    setTimeout(() => { try { old.stop() } catch (_) { /* ignore */ } }, 450)
-                } catch (_) { /* ignore */ }
+                    setTimeout(() => { try { old.stop() } catch { /* ignore */ } }, 450)
+                } catch { /* ignore */ }
             }
 
             // Start new with fade-in.
@@ -114,7 +113,6 @@ function useBgmInner(url) {
                 sourceRef.current = src
                 fadeRef.current = gain
             } catch (e) {
-                // eslint-disable-next-line no-console
                 console.warn('[bgm] play failed', e)
             }
         }
@@ -135,8 +133,8 @@ function useBgmInner(url) {
                         fadeRef.current.gain.setValueAtTime(fadeRef.current.gain.value, ctx.currentTime)
                         fadeRef.current.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.3)
                     }
-                    setTimeout(() => { try { sourceRef.current?.stop() } catch (_) { /* ignore */ } }, 350)
-                } catch (_) { /* ignore */ }
+                    setTimeout(() => { try { sourceRef.current?.stop() } catch { /* ignore */ } }, 350)
+                } catch { /* ignore */ }
                 sourceRef.current = null
                 fadeRef.current = null
             }

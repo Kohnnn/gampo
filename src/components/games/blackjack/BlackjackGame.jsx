@@ -79,7 +79,6 @@ function suitGlyph(s) {
     if (s === 'C') return '\u2663'
     return s
 }
-function suitColor(s) { return (s === 'H' || s === 'D') ? 'red' : 'black' }
 
 export default function BlackjackGame() {
     useGameBgm('blackjack', 'idle')
@@ -96,7 +95,7 @@ export default function BlackjackGame() {
     const [hands, setHands] = useState([])
     const [activeHandIndex, setActiveHandIndex] = useState(0)
     const [dealer, setDealer] = useState([])
-    const [phase, setPhase] = useState('idle') // idle | playing
+    const [phase, setPhase] = useState('idle') // idle | playing | resolving
     const [activeBet, setActiveBet] = useState(0)
     const [originalBet, setOriginalBet] = useState(0)
     const [insurance, setInsurance] = useState(0)
@@ -203,24 +202,34 @@ export default function BlackjackGame() {
                 nextDealer.push(card)
             }
         }
+        setPhase('resolving')
         setDealer(nextDealer)
         setShoe(nextShoe)
         schedule(() => finishRound(finalHands, nextDealer), 220)
     }, [dealer, finishRound, hitsSoft17, schedule, shoe])
 
-    const advanceFromHand = useCallback((nextHands, nextShoe = shoe, completedIndex = activeHandIndex) => {
-        const nextIndex = nextPlayableHandIndex(nextHands, completedIndex)
+    const advanceFromHand = useCallback((nextHands, nextShoe = shoe, afterIndex = activeHandIndex) => {
+        let nextIndex = nextPlayableHandIndex(nextHands, afterIndex)
+        // Selecting a later tab can leave an earlier hand active.
+        if (nextIndex < 0 && afterIndex >= 0) nextIndex = nextPlayableHandIndex(nextHands)
         setHands(nextHands)
         setActiveBet(nextHands.reduce((sum, hand) => sum + (hand.wager || 0), 0))
         if (nextIndex >= 0) {
             setActiveHandIndex(nextIndex)
+            setPhase('playing')
             return
         }
         finishDealerAndSettle(nextHands, nextShoe)
     }, [activeHandIndex, finishDealerAndSettle, shoe])
 
+    const advanceAfterReveal = (nextHands, nextShoe) => {
+        // No other action may change the round while this snapshot is pending.
+        setPhase('resolving')
+        schedule(() => advanceFromHand(nextHands, nextShoe), 300)
+    }
+
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (phase === 'playing') { resolve({ profit: 0 }); return }
+        if (phase !== 'idle') { resolve({ profit: 0 }); return }
         if (!placeBet(betAmount, 'Blackjack')) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`)
             resolve({ profit: 0 })
@@ -283,7 +292,7 @@ export default function BlackjackGame() {
         countRef.current = observeCards(dealCards(countRef.current, [card]), [card])
         setShoe(nextShoe)
         if (nextHand.status === 'busted') {
-            schedule(() => advanceFromHand(nextHands, nextShoe), 300)
+            advanceAfterReveal(nextHands, nextShoe)
             return
         }
         setHands(nextHands)
@@ -320,7 +329,7 @@ export default function BlackjackGame() {
         const nextHands = hands.map((hand, index) => index === activeHandIndex ? nextHand : hand)
         countRef.current = observeCards(dealCards(countRef.current, [card]), [card])
         setShoe(nextShoe)
-        schedule(() => advanceFromHand(nextHands, nextShoe), 300)
+        advanceAfterReveal(nextHands, nextShoe)
     }
 
     const surrender = () => {
@@ -353,14 +362,7 @@ export default function BlackjackGame() {
         ]
         countRef.current = observeCards(dealCards(countRef.current, [firstCard, secondCard]), [firstCard, secondCard])
         setShoe(nextShoe)
-        setHands(nextHands)
-        setActiveBet(nextHands.reduce((sum, hand) => sum + (hand.wager || 0), 0))
-        const nextIndex = nextPlayableHandIndex(nextHands, activeHandIndex - 1)
-        if (nextIndex >= 0) {
-            setActiveHandIndex(nextIndex)
-            return
-        }
-        finishDealerAndSettle(nextHands, nextShoe)
+        advanceFromHand(nextHands, nextShoe, activeHandIndex - 1)
     }
 
     const takeInsurance = () => {
@@ -437,9 +439,9 @@ export default function BlackjackGame() {
         hitsSoft17,
         available: { hit: activeHand.status === 'active' && !activeHand.isSplitAces, stand: activeHand.status === 'active', split: canSplitActive, double: canDoubleActive, surrender: canSurrenderActive },
     })
-    const hint = phase === 'playing' ? recommendation.reason : 'Deal a hand to receive guidance.'
+    const inRound = phase !== 'idle'
+    const hint = inRound ? recommendation.reason : 'Deal a hand to receive guidance.'
     const recentProfit = useMemo(() => session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0), [session.history])
-    const inRound = phase === 'playing'
     const hintAction = recommendation.action
 
     // When a hand is dealt, bring the table/action stage into view so mobile
@@ -468,6 +470,7 @@ export default function BlackjackGame() {
                     playPhase={inRound ? 'in-round' : null}
                     playLabel={inRound ? 'Stand' : 'Deal Hand'}
                     onPlayPhaseAction={stand}
+                    playButtonProps={phase === 'resolving' ? { disabled: true } : undefined}
                 >
                     <div className="bp-section">
                         <label className="bp-label">Decks</label>
@@ -526,9 +529,9 @@ export default function BlackjackGame() {
                         </div>
                     </div>
                     <Hand
-                        label={`Dealer ${dealer.length && phase !== 'playing' ? scoreBlackjackHand(dealer) : phase === 'playing' && dealer[0] ? `(${dealerUpValue(dealer[0])})` : '--'}`}
+                        label={`Dealer ${dealer.length && !inRound ? scoreBlackjackHand(dealer) : inRound && dealer[0] ? `(${dealerUpValue(dealer[0])})` : '--'}`}
                         cards={dealer}
-                        hideHole={phase === 'playing'}
+                        hideHole={inRound}
                         emptyHint={phase === 'idle' ? 'Press Deal to start' : null}
                     />
                     {hands.length > 1 && (
@@ -575,8 +578,8 @@ export default function BlackjackGame() {
                     {insuranceOffered && (
                         <div className="bj-insurance">
                             <span>Dealer shows Ace · Insurance?</span>
-                            <button onClick={takeInsurance}>Yes ({formatCredits(originalBet / 2)})</button>
-                            <button onClick={() => setInsuranceOffered(false)}>Decline</button>
+                            <button disabled={phase !== 'playing'} onClick={takeInsurance}>Yes ({formatCredits(originalBet / 2)})</button>
+                            <button disabled={phase !== 'playing'} onClick={() => setInsuranceOffered(false)}>Decline</button>
                         </div>
                     )}
                     <p className="bj-hint">{hint}</p>

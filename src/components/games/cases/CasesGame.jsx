@@ -20,7 +20,7 @@
 // multiplier slightly so a Factory New 4× becomes 4.4× and a Battle-Scarred
 // 4× becomes 3.4× (cosmetic — keeps the math contract simple).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import { useCredits } from '../../../context/CreditContext'
@@ -46,7 +46,6 @@ import { getBigWinThreshold,
 } from '../primitives'
 import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreloader'
 import EducationPanel from '../../EducationPanel'
-import { getProvablyFair, getRecentRolls, maskSeed, setClientSeed } from '../../../utils/fairRng'
 import { haptic, cancelHaptics } from '../../../utils/haptics'
 import { useSettings } from '../../../hooks/useSettings'
 import {
@@ -66,7 +65,6 @@ import {
     getCaseReelStartOffset,
     hasReachedCasePhase,
     pickCelebrationDrop,
-    getRaritySfxRole,
     pickHighestRarityRole,
     shouldPlayRarityStinger,
 } from './casesAnimation'
@@ -74,9 +72,23 @@ import { createCaseOpeningRound } from './caseOpening'
 import CaseArt from './CaseArt'
 import { caseDisclosure } from './caseDisclosure'
 import { useCasesManifest } from './useCasesManifest'
+import { CaseCatalogBrowser, CaseCategorySummary, CaseDropOdds } from './CaseCatalogView'
+import CaseFairnessPanel from './CaseFairnessPanel'
+import CaseInventoryView from './CaseInventoryView'
+import { filterCasesForBrowser, getCaseReelPreview } from './caseCatalogViewModel'
+import {
+    filterHistoryDrops,
+    formatRelative,
+    getCaseSessionStats,
+    getInventoryFilterRows,
+    getInventoryPage,
+    getLockedPokedexSkins,
+    RARE_TIERS,
+    RARITY_FILTERS,
+    selectInventoryDrops,
+} from './caseCollectionViewModel'
 import {
     CASE_CATEGORIES,
-    caseCategoryCounts,
     caseCategoryStats,
     caseDropOdds,
     casePriceBand,
@@ -88,38 +100,16 @@ import './cases.css'
 import { useGameBgm } from '../../../audio/useBgm'
 import StreakGauge from './StreakGauge'
 const ROW_OPTIONS = [1, 3, 5, 10]
-const REEL_PREVIEW_ROWS = 5
-const REEL_PREVIEW_TILES = 18
 // C2: the reel travels this many px PAST its final resting offset, then eases
 // back, so the landing reads as momentum rather than a hard stop.
 const CASE_REEL_OVERSHOOT_PX = 46
-const CASE_REEL_SETTLE_MS = 360
 // C5: in a ×10 bulk open the rows settle in a staggered cascade (this many ms
 // apart) rather than all at once, so the grid resolves like a wave and the
 // best drop can finish with a finale pulse.
 const CASE_MULTI_SETTLE_STAGGER_MS = 110
-const RARE_TIERS = new Set(['Restricted', 'Classified', 'Covert', 'Remarkable', 'Exotic', 'Extraordinary', 'Contraband', '★'])
-const RARITY_FILTERS = [
-    { value: 'all', label: 'All', selectLabel: 'All rarities' },
-    { value: 'Mil-Spec Grade', label: 'Mil-Spec', selectLabel: 'Mil-Spec' },
-    { value: 'Restricted', label: 'Restricted', selectLabel: 'Restricted' },
-    { value: 'Classified', label: 'Classified', selectLabel: 'Classified' },
-    { value: 'Covert', label: 'Covert', selectLabel: 'Covert' },
-    { value: 'Extraordinary', label: 'Extraordinary', selectLabel: 'Extraordinary' },
-    { value: 'Contraband', label: 'Contraband', selectLabel: 'Contraband' },
-]
 
 function cubicOut(t) {
     return 1 - Math.pow(1 - t, 3)
-}
-
-function formatRelative(ts) {
-    if (!ts) return ''
-    const diff = Date.now() - ts
-    if (diff < 60_000) return 'just now'
-    if (diff < 3_600_000) return `${Math.round(diff / 60_000)}m`
-    if (diff < 86_400_000) return `${Math.round(diff / 3_600_000)}h`
-    return `${Math.round(diff / 86_400_000)}d`
 }
 
 export function CaseReelTile({
@@ -187,7 +177,10 @@ export function CaseMultiOpenGrid({
                         <div className="cases-mini-reel-frame">
                             <div
                                 className={`cases-carousel-track cases-mini-reel-track${rowSettled && !result ? ' is-settling' : ''}`}
-                                style={{ transform: `translate(${trackOffsets[rowIndex] || 0}px, -50%)` }}
+                                style={{
+                                    transform: `translate(${trackOffsets[rowIndex] || 0}px, -50%)`,
+                                    transition: result ? 'none' : undefined,
+                                }}
                             >
                                 {track.map((item, tileIndex) => {
                                     const isTarget = tileIndex === CASE_PRIZE_INDEX
@@ -510,95 +503,6 @@ function CaseRightPanel({
     )
 }
 
-// C-P0-1: surfaces the local provably-fair state. NOTE: cases roll via the
-// synchronous lightweight hash (`hmacRollSync`), so this is worded as a
-// deterministic seed+nonce ledger — it does NOT claim cryptographic SHA-256
-// verification of these specific rolls.
-function CaseFairnessPanel({ refreshKey }) {
-    const [state, setState] = useState(() => {
-        try { return getProvablyFair() } catch { return null }
-    })
-    const [recent, setRecent] = useState(() => {
-        try { return getRecentRolls() } catch { return [] }
-    })
-    const [seedDraft, setSeedDraft] = useState('')
-
-    const refresh = useCallback(() => {
-        try { setState(getProvablyFair()) } catch { /* ignore */ }
-        try { setRecent(getRecentRolls()) } catch { /* ignore */ }
-    }, [])
-
-    useEffect(() => { refresh() }, [refresh, refreshKey])
-
-    const applySeed = useCallback(() => {
-        const next = setClientSeed(seedDraft)
-        setSeedDraft('')
-        setState(next)
-        try { setRecent(getRecentRolls()) } catch { /* ignore */ }
-    }, [seedDraft])
-
-    const caseRolls = (recent || []).filter(roll => `${roll.gameId || ''}`.startsWith('cases')).slice(0, 6)
-
-    return (
-        <details className="cases-fairness" data-cases-fairness>
-            <summary>
-                <span>Fairness</span>
-                <small>deterministic seed + nonce</small>
-            </summary>
-            <div className="cases-fairness-body">
-                <p className="cases-fairness-note">
-                    Each drop is derived from a server seed, your client seed, and an
-                    incrementing nonce. Cases use a fast deterministic hash for the live
-                    roll — the seeds and nonces below are reproducible, but this panel does
-                    not perform cryptographic SHA-256 verification of these specific rolls.
-                </p>
-                <dl className="cases-fairness-grid">
-                    <div>
-                        <dt>Server seed (hashed)</dt>
-                        <dd>{state?.serverSeed ? maskSeed(state.serverSeed) : '—'}</dd>
-                    </div>
-                    <div>
-                        <dt>Current nonce</dt>
-                        <dd>{Number.isFinite(state?.nonce) ? state.nonce : '—'}</dd>
-                    </div>
-                </dl>
-                <label className="cases-fairness-seed">
-                    <span>Client seed</span>
-                    <div>
-                        <input
-                            type="text"
-                            value={seedDraft}
-                            onChange={e => setSeedDraft(e.target.value)}
-                            placeholder={state?.clientSeed || 'client seed'}
-                            aria-label="Client seed"
-                        />
-                        <button type="button" onClick={applySeed} disabled={!seedDraft.trim()} aria-label="Set client seed">
-                            Set
-                        </button>
-                    </div>
-                    <em>Active: {state?.clientSeed || '—'}</em>
-                </label>
-                <div className="cases-fairness-rolls" aria-label="Recent case rolls">
-                    <strong>Recent case rolls</strong>
-                    {caseRolls.length === 0 ? (
-                        <em>No case rolls yet</em>
-                    ) : (
-                        <ul>
-                            {caseRolls.map(roll => (
-                                <li key={roll.id}>
-                                    <b>#{roll.nonce}</b>
-                                    <span>{roll.gameId}</span>
-                                    <code>{(Number(roll.roll) || 0).toFixed(6)}</code>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </div>
-            </div>
-        </details>
-    )
-}
-
 export default function CasesGame() {
     const definition = findGameDefinition('cases') || { name: 'Cases', category: 'Arcade originals' }
     const { balance, placeBet, addWinnings, showToast } = useCredits()
@@ -639,28 +543,15 @@ export default function CasesGame() {
     const [celebrationDrop, setCelebrationDrop] = useState(null)
     const [shakeKey, setShakeKey] = useState(0) // B1: increment to re-trigger screen shake on Contraband
     const [settlementSummary, setSettlementSummary] = useState(null)
-    // QA041: a settled result belongs to the case it came from. Every path that
-    // changes the selected case must clear the result surfaces with it, or one
-    // case's drops are attributed to another. View-only: wallet, inventory and
-    // the recorded settlement are untouched.
-    const clearStaleResult = useCallback(() => {
-        setResults([])
-        setSettlementSummary(null)
-        setCelebrationDrop(null)
-    }, [])
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
-    const [lastBet, setLastBet] = useState(null)
+    const [, setLastBet] = useState(null)
     const [toast, setToast] = useState(null)
     const [view, setView] = useState('open') // 'open' | 'history' | 'pokedex' (Collection UI)
     // Wave 41: filter to also show locked silhouettes from the full catalog.
-    const [showLocked, setShowLocked] = useState(true)
+    const [showLocked] = useState(true)
     const [historyFilter, setHistoryFilter] = useState('')
-    const [pokedexFilter, setPokedexFilter] = useState('')
-    // C-P1-3: history owns its own rarity filter. The inventory/pokedex view
-    // filters by `inventoryRarity` (its existing chip control) so the two views
-    // no longer share one `rarityFilter` and leak into each other.
+    // The inventory and locked catalog share a rarity chip; history has its own.
     const [historyRarityFilter, setHistoryRarityFilter] = useState('all')
-    const [pokedexSort, setPokedexSort] = useState('value')
     const [caseGridSearch, setCaseGridSearch] = useState('')
     const [browserCollapsed, setBrowserCollapsed] = useState(false)
     const [caseSwitchSearch, setCaseSwitchSearch] = useState('')
@@ -688,6 +579,17 @@ export default function CasesGame() {
     const mobileOpenButtonRef = useRef(null)
     const initialCaseIdRef = useRef(searchParams.get('caseId'))
     const [dockPortal, setDockPortal] = useState(null)
+    // Clear the old reel and result together when case or quantity changes.
+    const clearStaleResult = useCallback(() => {
+        geometryRoundRef.current = null
+        setTracks([])
+        setTrackOffsets([])
+        setCasePhase('idle')
+        setResults([])
+        setSettlementSummary(null)
+        setCelebrationDrop(null)
+        setToast(null)
+    }, [])
     useEffect(() => { setDockPortal(document.body) }, [])
     const casesBgmMode = celebrationDrop ? 'bonus' : 'idle'
     useGameBgm('cases', casesBgmMode)
@@ -718,11 +620,10 @@ export default function CasesGame() {
         }
     }, [allCases, caseId, searchParams, running])
 
-    const categoryCases = useMemo(() => {
-        const list = filterCasesByCategory(allCases || [], category)
-        const q = caseGridSearch.trim().toLowerCase()
-        return q ? list.filter(c => c.name.toLowerCase().includes(q)) : list
-    }, [allCases, category, caseGridSearch])
+    const categoryCases = useMemo(
+        () => filterCasesForBrowser(allCases || [], category, caseGridSearch),
+        [allCases, category, caseGridSearch],
+    )
 
     const activeCase = useMemo(() => (allCases || []).find(c => c.id === caseId) || categoryCases[0], [allCases, caseId, categoryCases])
     const casesReady = manifestStatus === 'ready' && Boolean(activeCase) && preloader.ready
@@ -740,8 +641,8 @@ export default function CasesGame() {
     const totalStake = roundGc(casePrice * rows, casePrice)
 
     const machine = useRoundMachine({})
-    useEffect(() => {
-        if (!tracks.length || !stageRef.current) return undefined
+    useLayoutEffect(() => {
+        if (view !== 'open' || !tracks.length || !stageRef.current) return undefined
         const align = () => {
             const round = geometryRoundRef.current
             if (!round) return
@@ -760,7 +661,7 @@ export default function CasesGame() {
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(align)
         observer?.observe(stageRef.current)
         return () => { observer?.disconnect(); window.removeEventListener?.('resize', align) }
-    }, [tracks, casePhase])
+    }, [tracks, casePhase, view])
 
     const clearRevealTimers = useCallback(() => {
         revealTimersRef.current.forEach(id => window.clearTimeout(id))
@@ -1168,165 +1069,45 @@ export default function CasesGame() {
         </div>
     )
 
-    const pokedexList = useMemo(() => Object.values(collection.pokedex), [collection.pokedex])
-    const caseUxStats = useMemo(() => {
-        const drops = collection.drops || []
-        const spent = session.history.reduce((sum, item) => sum + (Number(item.betAmount) || 0), 0)
-        const profit = session.history.reduce((sum, item) => sum + (Number(item.profit) || 0), 0)
-        const returnPct = spent > 0 ? Math.max(0, ((spent + profit) / spent) * 100) : 0
-        const countBy = key => drops.reduce((acc, drop) => {
-            const value = drop?.[key] || 'Other'
-            acc[value] = (acc[value] || 0) + 1
-            return acc
-        }, {})
-        const rarityCounts = countBy('rarity')
-        const wearCounts = countBy('wearShort')
-        const rarityRows = ['Covert', 'Classified', 'Restricted', 'Mil-Spec Grade'].map(label => ({
-            label,
-            count: rarityCounts[label] || 0,
-            pct: drops.length ? ((rarityCounts[label] || 0) / drops.length) * 100 : 0,
-        }))
-        const wearRows = ['FN', 'MW', 'FT', 'WW', 'BS'].map(label => ({
-            label,
-            count: wearCounts[label] || 0,
-            pct: drops.length ? ((wearCounts[label] || 0) / drops.length) * 100 : 0,
-        }))
-        return {
-            best: drops.slice().sort((a, b) => (Number(b.valueGc) || 0) - (Number(a.valueGc) || 0)).slice(0, 3),
-            opened: drops.length,
-            profit,
-            rarityRows,
-            recent: drops.slice(0, 8),
-            returnPct,
-            spent,
-            wearRows,
-        }
-    }, [collection.drops, session.history])
-
-    const filteredDrops = useMemo(() => {
-        const q = historyFilter.trim().toLowerCase()
-        return collection.drops.filter(d => {
-            if (historyRarityFilter !== 'all' && d.rarity !== historyRarityFilter) return false
-            if (q && !(d.name || '').toLowerCase().includes(q) && !(d.caseName || '').toLowerCase().includes(q)) return false
-            return true
-        })
-    }, [collection.drops, historyFilter, historyRarityFilter])
-
-    const filteredPokedex = useMemo(() => {
-        const q = pokedexFilter.trim().toLowerCase()
-        const list = pokedexList.filter(s => {
-            if (inventoryRarity !== 'all' && s.rarity !== inventoryRarity) return false
-            if (q && !(s.name || '').toLowerCase().includes(q)) return false
-            return true
-        })
-        switch (pokedexSort) {
-            case 'recent':     return [...list].sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0))
-            case 'count':      return [...list].sort((a, b) => (b.count || 0) - (a.count || 0))
-            case 'name':       return [...list].sort((a, b) => a.name.localeCompare(b.name))
-            case 'wear':       return [...list].sort((a, b) => (a.float || 0) - (b.float || 0))
-            case 'value':      return [...list].sort((a, b) => (b.valueGc || 0) - (a.valueGc || 0))
-            case 'multiplier':
-            default:           return [...list].sort((a, b) => (b.multiplier || 0) - (a.multiplier || 0))
-        }
-    }, [pokedexList, pokedexFilter, inventoryRarity, pokedexSort])
-
-    // Wave 41: locked silhouettes from the full CS2 catalog. Skins not yet
-    // discovered show with greyscale + a lock icon; opening the matching
-    // case can reveal them.
-    const lockedSkins = useMemo(() => {
-        if (!showLocked || !csCatalog.loaded) return []
-        const discovered = new Set(pokedexList.map(s => s.skinId))
-        const q = pokedexFilter.trim().toLowerCase()
-        const list = []
-        for (const skin of Object.values(csCatalog.catalog.skins || {})) {
-            if (discovered.has(skin.id)) continue
-            if (inventoryRarity !== 'all' && skin.rarity?.name !== inventoryRarity) continue
-            if (q && !(skin.name || '').toLowerCase().includes(q)) continue
-            list.push({
-                key: `locked::${skin.id}`,
-                skinId: skin.id,
-                name: skin.name,
-                image: skin.image,
-                color: skin.rarity?.color || '#777',
-                rarity: skin.rarity?.name || 'Unknown',
-                locked: true,
-                multiplier: skin.rarity?.multiplier || 0,
-            })
-        }
-        // Cap to 240 locked rows so the grid stays performant.
-        return list.slice(0, 240)
-    }, [showLocked, csCatalog.loaded, csCatalog.catalog, pokedexList, inventoryRarity, pokedexFilter])
+    const caseUxStats = useMemo(
+        () => getCaseSessionStats(collection.drops || [], session.history),
+        [collection.drops, session.history],
+    )
+    const filteredDrops = useMemo(
+        () => filterHistoryDrops(collection.drops, historyFilter, historyRarityFilter),
+        [collection.drops, historyFilter, historyRarityFilter],
+    )
+    const lockedSkins = useMemo(
+        () => showLocked && csCatalog.loaded
+            ? getLockedPokedexSkins(csCatalog.catalog.skins || {}, collection.pokedex, inventoryRarity)
+            : [],
+        [showLocked, csCatalog.loaded, csCatalog.catalog, collection.pokedex, inventoryRarity],
+    )
     const collectionTotalSkins = csCatalog.loaded ? csCatalog.catalog.totalSkins : collection.summary.uniqueVariants
     const collectionLockedCount = Math.max(0, (collectionTotalSkins || 0) - collection.summary.uniqueVariants)
-    const inventoryRarityRows = useMemo(() => {
-        const activeDrops = (collection.drops || []).filter(drop => !drop.archived)
-        const counts = activeDrops.reduce((acc, drop) => {
-            const key = drop.rarity || 'Other'
-            acc[key] = (acc[key] || 0) + 1
-            return acc
-        }, {})
-        return RARITY_FILTERS.filter(option => option.value !== 'all').map(option => ({
-            ...option,
-            count: counts[option.value] || 0,
-        }))
-    }, [collection.drops])
-    const inventoryWearRows = useMemo(() => {
-        const activeDrops = (collection.drops || []).filter(drop => !drop.archived)
-        const counts = activeDrops.reduce((acc, drop) => {
-            const key = drop.wearShort || 'NA'
-            acc[key] = (acc[key] || 0) + 1
-            return acc
-        }, {})
-        return ['FN', 'MW', 'FT', 'WW', 'BS'].map(label => ({ label, count: counts[label] || 0 }))
-    }, [collection.drops])
-    const inventoryDrops = useMemo(() => {
-        const q = inventoryFilter.trim().toLowerCase()
-        const list = (collection.drops || []).filter(drop => {
-            if (inventoryShowArchived ? !drop.archived : drop.archived) return false
-            if (inventoryFavoritesOnly && !drop.favorite) return false
-            if (inventoryRarity !== 'all' && drop.rarity !== inventoryRarity) return false
-            if (inventoryWear !== 'all' && drop.wearShort !== inventoryWear) return false
-            if (q && !(drop.name || '').toLowerCase().includes(q) && !(drop.caseName || '').toLowerCase().includes(q)) return false
-            return true
-        })
-        switch (inventorySort) {
-            case 'value': return [...list].sort((a, b) => (Number(b.valueGc) || 0) - (Number(a.valueGc) || 0))
-            case 'profit': return [...list].sort((a, b) => (Number(b.profitGc) || 0) - (Number(a.profitGc) || 0))
-            case 'float': return [...list].sort((a, b) => (Number(a.float) || 0) - (Number(b.float) || 0))
-            case 'name': return [...list].sort((a, b) => (a.name || '').localeCompare(b.name || ''))
-            case 'case': return [...list].sort((a, b) => (a.caseName || '').localeCompare(b.caseName || ''))
-            case 'latest':
-            default: return [...list].sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0))
-        }
-    }, [collection.drops, inventoryFavoritesOnly, inventoryFilter, inventoryRarity, inventoryShowArchived, inventorySort, inventoryWear])
-    const inventoryPageSize = 48
-    const inventoryPageCount = Math.max(1, Math.ceil(inventoryDrops.length / inventoryPageSize))
-    const safeInventoryPage = Math.min(inventoryPage, inventoryPageCount)
-    const pagedInventoryDrops = inventoryDrops.slice((safeInventoryPage - 1) * inventoryPageSize, safeInventoryPage * inventoryPageSize)
+    const inventoryFilters = useMemo(() => ({
+        search: inventoryFilter,
+        sort: inventorySort,
+        rarity: inventoryRarity,
+        wear: inventoryWear,
+        favoritesOnly: inventoryFavoritesOnly,
+        showArchived: inventoryShowArchived,
+    }), [inventoryFilter, inventorySort, inventoryRarity, inventoryWear, inventoryFavoritesOnly, inventoryShowArchived])
+    const inventoryFilterRows = useMemo(() => getInventoryFilterRows(collection.drops || []), [collection.drops])
+    const inventoryDrops = useMemo(
+        () => selectInventoryDrops(collection.drops || [], inventoryFilters),
+        [collection.drops, inventoryFilters],
+    )
+    const inventoryPageData = useMemo(() => getInventoryPage(inventoryDrops, inventoryPage), [inventoryDrops, inventoryPage])
 
     useEffect(() => {
         setInventoryPage(1)
     }, [inventoryFavoritesOnly, inventoryFilter, inventoryRarity, inventoryShowArchived, inventorySort, inventoryWear])
 
-    const cases = allCases || []
-    const categoryCounts = useMemo(() => caseCategoryCounts(cases), [cases])
-    const categoryStats = useMemo(() => caseCategoryStats(cases), [cases])
+    const categoryStats = useMemo(() => caseCategoryStats(allCases || []), [allCases])
     const activeCategoryMeta = CASE_CATEGORIES.find(c => c.value === category) || CASE_CATEGORIES[0]
     const activeCategoryStats = categoryStats[category] || { count: 0, minPriceGc: 0, maxPriceGc: 0, avgPriceGc: 0, band: 'Budget' }
-    const reelPreviewRows = useMemo(() => {
-        if (!activeCase?.items?.length) return []
-        const premium = activeCase.items
-            .slice()
-            .sort((a, b) => (b.valueGc || b.multiplier || 0) - (a.valueGc || a.multiplier || 0))
-        const mixed = activeCase.items.slice()
-        return Array.from({ length: REEL_PREVIEW_ROWS }, (_, rowIndex) => (
-            Array.from({ length: REEL_PREVIEW_TILES }, (_, tileIndex) => {
-                const source = tileIndex % 5 === 0 ? premium : mixed
-                return source[(tileIndex * 3 + rowIndex * 5) % source.length]
-            })
-        ))
-    }, [activeCase])
-
+    const reelPreviewRows = useMemo(() => getCaseReelPreview(activeCase), [activeCase])
     const dropOdds = useMemo(() => (activeCase ? caseDropOdds(activeCase) : []), [activeCase])
 
     // C-P2-3: lifetime open stats for the active case (opens, total wagered,
@@ -1338,12 +1119,6 @@ export default function CasesGame() {
     )
 
     const educationMetrics = useMemo(() => caseDisclosure(activeCase, rows), [activeCase, rows])
-
-    const selectView = useCallback((nextView) => {
-        if (running || view === nextView) return
-        sfx.play('click', { volume: 0.34 })
-        setView(nextView)
-    }, [running, sfx, view])
 
     const selectCategory = useCallback((nextCategory) => {
         if (running || category === nextCategory) return
@@ -1627,44 +1402,8 @@ export default function CasesGame() {
                                     )}
                                 </section>
                             )}
-                            {activeCase && dropOdds.length > 0 && (
-                                <section className="cases-drop-odds" aria-label={`${activeCase.name} drop odds by rarity`}>
-                                    <header className="cases-drop-odds-head">
-                                        <strong>Drop odds</strong>
-                                        <small>chance per opened drop</small>
-                                    </header>
-                                    <ul className="cases-drop-odds-list">
-                                        {dropOdds.map(row => (
-                                            <li key={row.key} className="cases-drop-odds-row" style={{ '--rarity': row.color || 'var(--accent, #ffd166)' }}>
-                                                <span className="cases-drop-odds-label">
-                                                    <i aria-hidden="true" />
-                                                    {row.label}
-                                                </span>
-                                                <span className="cases-drop-odds-bar" aria-hidden="true">
-                                                    <b style={{ width: `${Math.min(100, Math.max(2, row.pct))}%` }} />
-                                                </span>
-                                                <strong className="cases-drop-odds-pct">{row.pct >= 0.1 ? row.pct.toFixed(2) : row.pct.toFixed(3)}%</strong>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </section>
-                            )}
-                            <div className="cases-room-summary" aria-live="polite">
-                                <div>
-                                    <span>{activeCategoryMeta.label}</span>
-                                    <strong>{activeCategoryStats.count} cases</strong>
-                                    <em>{activeCategoryMeta.description}</em>
-                                </div>
-                                <div className="cases-room-priceband">
-                                    <span>{activeCategoryStats.band}</span>
-                                    <strong>
-                                        {activeCategoryStats.minPriceGc > 0
-                                            ? `${formatCredits(activeCategoryStats.minPriceGc)} - ${formatCredits(activeCategoryStats.maxPriceGc)}`
-                                            : 'Loading'}
-                                    </strong>
-                                    <em>category price range</em>
-                                </div>
-                            </div>
+                            {activeCase && <CaseDropOdds caseName={activeCase.name} rows={dropOdds} />}
+                            <CaseCategorySummary category={activeCategoryMeta} stats={activeCategoryStats} />
                             <div className="cases-opening-timeline" aria-hidden={!running && results.length === 0}>
                                 {CASE_VISIBLE_PHASES.map(phase => (
                                     <span
@@ -1676,106 +1415,24 @@ export default function CasesGame() {
                                     </span>
                                 ))}
                             </div>
-                                <button
-                                    type="button"
-                                    className="cases-browser-toggle"
-                                    aria-expanded={!browserCollapsed}
-                                    aria-label={browserCollapsed ? 'Show case browser' : 'Hide case browser'}
-                                    onClick={() => setBrowserCollapsed(v => !v)}
-                                >
-                                    {browserCollapsed
-                                        ? `Change case (${activeCategoryStats.count} in ${activeCategoryMeta.label})`
-                                        : 'Hide case browser'}
-                                </button>
-                                {!browserCollapsed && (
-                                <>
-                                <div className="cases-category-row">
-                                    {CASE_CATEGORIES.map(c => (
-                                    <button key={c.value} className={`cases-category-chip ${category === c.value ? 'active' : ''}`} disabled={running} onClick={() => selectCategory(c.value)} aria-label={`${c.label} cases`} aria-pressed={category === c.value}>
-                                        <span>{c.label}</span>
-                                        <strong>{categoryCounts[c.value] || 0}</strong>
-                                        <em>{categoryStats[c.value]?.band || 'Budget'}</em>
-                                    </button>
-                                ))}
-                                <input
-                                    type="search"
-                                    className="cases-search cases-grid-search"
-                                    placeholder="Filter cases..."
-                                    aria-label="Filter cases"
-                                    value={caseGridSearch}
-                                    onChange={e => setCaseGridSearch(e.target.value)}
-                                />
-                            </div>
-                            {activeCase && reelPreviewRows.length > 0 && tracks.length === 0 && (
-                                <section className="cases-market-reel" aria-label={`${activeCase.name} drop reel preview`}>
-                                    <header className="cases-market-reel-head">
-                                        <span>{activeCase.items.length} possible drops</span>
-                                        <strong>{activeCase.name}</strong>
-                                        <em>{formatCredits(casePrice)} open · Base EV {formatCredits(activeCase.evGc || 0)}</em>
-                                    </header>
-                                    <div className="cases-market-reel-window" aria-hidden="true">
-                                        {reelPreviewRows.map((row, rowIndex) => (
-                                            <div
-                                                key={`preview-${activeCase.id}-${rowIndex}`}
-                                                className="cases-preview-row"
-                                                style={{
-                                                    '--row-offset': `${-56 - rowIndex * 22}px`,
-                                                    '--row-duration': `${34 + rowIndex * 5}s`,
-                                                }}
-                                            >
-                                                {row.map((item, itemIndex) => (
-                                                    <span
-                                                        key={`${rowIndex}-${itemIndex}-${item.id}`}
-                                                        className="cases-preview-tile"
-                                                        style={{ '--rarity': item.color }}
-                                                    >
-                                                        <CaseArt src={item.image} alt="" />
-                                                        <em>{formatCredits(item.valueGc || item.multiplier || 0)}</em>
-                                                    </span>
-                                                ))}
-                                            </div>
-                                        ))}
-                                        <span className="cases-market-pointer" />
-                                    </div>
-                                </section>
-                            )}
-                            <div className="cases-case-grid" aria-busy={stageLoading || !allCases}>
-                                {(stageLoading || !allCases) && categoryCases.length === 0 ? (
-                                    Array.from({ length: 8 }).map((_, i) => (
-                                        <div key={`case-skeleton-${i}`} className="cases-case-card cases-case-skeleton" aria-hidden="true">
-                                            <span className="cases-skeleton-img" />
-                                            <span className="cases-skeleton-line short" />
-                                            <span className="cases-skeleton-line" />
-                                        </div>
-                                    ))
-                                ) : categoryCases.map(c => (
-                                    <button
-                                        key={c.id}
-                                        className={`cases-case-card ${activeCase?.id === c.id ? 'active' : ''} ${(casePhase === 'arming' || casePhase === 'lid') && activeCase?.id === c.id ? 'is-lifting' : ''}`}
-                                        disabled={running}
-                                        onClick={() => selectCase(c.id)}
-                                        title={`${c.name} · ${formatCredits(c.openPriceGc || 0)} · ${c.items.length} items · EV ${formatCredits(c.evGc || 0)} · ${c.volatility?.label || 'volatility'}`}
-                                    >
-                                        <CaseArt src={c.image} alt={c.name} />
-                                        <strong className="cases-case-price">{formatCredits(c.openPriceGc || 0)}</strong>
-                                        <span title={c.name}>{c.name}</span>
-                                        <em>{casePriceBand(c.openPriceGc)} · {c.items.length} items · {c.type || 'Case'}</em>
-                                        <div className="cases-case-metrics" aria-label="Expected value and volatility">
-                                            <b>Base EV {formatCredits(c.evGc || 0)}</b>
-                                            <b>{c.volatility?.label || 'Stable'}</b>
-                                        </div>
-                                        <div className="cases-rare-preview" aria-label="Rare item preview">
-                                            {(c.rarePreview || []).slice(0, 3).map(item => (
-                                                <i key={item.id} title={`${item.name} · ${item.rarity || 'Rare'}`} style={{ '--rarity': item.color }}>
-                                                    <CaseArt src={item.image} alt="" />
-                                                </i>
-                                            ))}
-                                        </div>
-                                    </button>
-                                ))}
-                            </div>
-                            </>
-                            )}
+                            <CaseCatalogBrowser
+                                activeCase={activeCase}
+                                casePrice={casePrice}
+                                casePhase={casePhase}
+                                running={running}
+                                category={category}
+                                categoryLabel={activeCategoryMeta.label}
+                                categoryCases={categoryCases}
+                                categoryStats={categoryStats}
+                                collapsed={browserCollapsed}
+                                loading={stageLoading || !allCases}
+                                search={caseGridSearch}
+                                previewRows={tracks.length === 0 ? reelPreviewRows : null}
+                                onToggle={() => setBrowserCollapsed(v => !v)}
+                                onSearch={setCaseGridSearch}
+                                onCategory={selectCategory}
+                                onCase={selectCase}
+                            />
                             <div className="cases-reel-area" ref={reelAreaRef}>
                             {tracks.length > 0 && rows === 10 && (
                                 <CaseMultiOpenGrid
@@ -1794,7 +1451,10 @@ export default function CasesGame() {
                                         <div key={ti} className="cases-carousel-frame" data-case-row-index={ti}>
                                             <div
                                                 className={`cases-carousel-track${settling ? ' is-settling' : ''}`}
-                                                style={{ transform: `translate(${trackOffsets[ti] || 0}px, -50%)` }}
+                                                style={{
+                                                    transform: `translate(${trackOffsets[ti] || 0}px, -50%)`,
+                                                    transition: results.length ? 'none' : undefined,
+                                                }}
                                             >
                                                 {track.map((item, idx) => {
                                                     const isTarget = idx === CASE_PRIZE_INDEX
@@ -1967,149 +1627,27 @@ export default function CasesGame() {
                     )}
 
                     {view === 'pokedex' && (
-                        <div className="cases-inventory-view">
-                            <header className="cases-inventory-head">
-                                <div>
-                                    <strong>Inventory</strong>
-                                    <small>
-                                        {collection.summary.activeDrops} active drops · {collection.summary.archivedDrops} archived · {formatCredits(collection.summary.totalValueGc || 0)} lifetime value
-                                    </small>
-                                </div>
-                                <div className="cases-inventory-actions">
-                                    <button type="button" data-inventory-action="export" onClick={exportCaseInventory}>Export</button>
-                                    <label data-inventory-action="import">
-                                        Import
-                                        <input type="file" accept="application/json,.json" onChange={e => { importCaseInventory(e.target.files?.[0]); e.target.value = '' }} />
-                                    </label>
-                                    <button type="button" data-inventory-action="archive" onClick={() => collection.removeJunk()}>
-                                        Remove junk
-                                    </button>
-                                    {collection.drops.length > 0 && (
-                                        <button type="button" data-inventory-action="reset" onClick={() => collection.reset()}>Reset</button>
-                                    )}
-                                </div>
-                            </header>
-                            <div className="cases-inventory-kpis" aria-label="Inventory summary">
-                                <span><small>Items</small><strong>{collection.summary.activeDrops}</strong></span>
-                                <span><small>Favorites</small><strong>{collection.summary.favoriteDrops}</strong></span>
-                                <span><small>Archived</small><strong>{collection.summary.archivedDrops}</strong></span>
-                                <span><small>Variants</small><strong>{collection.summary.uniqueVariants}</strong></span>
-                                <span><small>Best</small><strong>{formatCredits(collection.summary.bestValueGc || 0)}</strong></span>
-                            </div>
-                            <div className="cases-inventory-chips" aria-label="Inventory rarity filters">
-                                <button type="button" className={inventoryRarity === 'all' ? 'active' : ''} onClick={() => setInventoryRarity('all')}>All</button>
-                                {inventoryRarityRows.map(row => (
-                                    <button key={row.value} type="button" className={inventoryRarity === row.value ? 'active' : ''} onClick={() => setInventoryRarity(row.value)}>
-                                        {row.label} <b>{row.count}</b>
-                                    </button>
-                                ))}
-                            </div>
-                            <div className="cases-inventory-chips wear" aria-label="Inventory wear filters">
-                                <button type="button" className={inventoryWear === 'all' ? 'active' : ''} onClick={() => setInventoryWear('all')}>All wear</button>
-                                {inventoryWearRows.map(row => (
-                                    <button key={row.label} type="button" className={inventoryWear === row.label ? 'active' : ''} onClick={() => setInventoryWear(row.label)}>
-                                        {row.label} <b>{row.count}</b>
-                                    </button>
-                                ))}
-                            </div>
-                            <div className="cases-inventory-toolbar">
-                                <input
-                                    type="search"
-                                    className="cases-search"
-                                    aria-label="Search inventory"
-                                    value={inventoryFilter}
-                                    onChange={e => setInventoryFilter(e.target.value)}
-                                    placeholder="Search inventory..."
-                                />
-                                <select className="cases-rarity-select" value={inventorySort} onChange={e => setInventorySort(e.target.value)} aria-label="Sort inventory">
-                                    <option value="latest">Latest</option>
-                                    <option value="value">Highest value</option>
-                                    <option value="profit">Best profit</option>
-                                    <option value="float">Lowest float</option>
-                                    <option value="name">Name</option>
-                                    <option value="case">Case source</option>
-                                </select>
-                                <button type="button" className={inventoryFavoritesOnly ? 'active' : ''} onClick={() => setInventoryFavoritesOnly(v => !v)}>
-                                    Favorites
-                                </button>
-                                <button type="button" className={inventoryShowArchived ? 'active' : ''} onClick={() => setInventoryShowArchived(v => !v)}>
-                                    Archive
-                                </button>
-                            </div>
-                            {pagedInventoryDrops.length === 0 ? (
-                                <p className="cases-empty">{collection.drops.length === 0 ? 'Inventory empty. Open cases to start collecting drops.' : 'No inventory items match those filters.'}</p>
-                            ) : (
-                                <>
-                                    <div className="cases-inventory-grid">
-                                        {pagedInventoryDrops.map(drop => (
-                                            <article
-                                                key={drop.dropId}
-                                                className={`cases-inventory-card ${RARE_TIERS.has(drop.rarity) ? 'rare' : ''} ${drop.favorite ? 'favorite' : ''} ${drop.archived ? 'archived' : ''}`}
-                                                style={{ '--rarity': drop.color }}
-                                                title={`${drop.name} · ${drop.wear} · ${drop.caseName || 'Case'}`}
-                                            >
-                                                <button
-                                                    type="button"
-                                                    className="cases-inventory-favorite"
-                                                    data-inventory-action="favorite"
-                                                    aria-pressed={!!drop.favorite}
-                                                    aria-label={drop.favorite ? 'Remove favorite' : 'Favorite item'}
-                                                    onClick={() => collection.toggleFavorite(drop.dropId)}
-                                                >
-                                                    {drop.favorite ? '★' : '☆'}
-                                                </button>
-                                                <strong>{formatCredits(drop.valueGc || 0)}</strong>
-                                                <CaseArt src={drop.image} alt={drop.name} />
-                                                <small>
-                                                    {drop.statTrak && <em className="cases-tag-st">ST™</em>}
-                                                    {drop.souvenir && <em className="cases-tag-sv">SV</em>}
-                                                    {drop.name}
-                                                </small>
-                                                <span className="cases-inventory-meta">
-                                                    <b>{drop.rarity}</b>
-                                                    <em>{drop.wearShort} · {drop.float?.toFixed(3) ?? '—'}</em>
-                                                </span>
-                                                <span className="cases-inventory-source">{drop.caseName || 'Case'} · {formatRelative(drop.ts)}</span>
-                                                <button
-                                                    type="button"
-                                                    className="cases-inventory-archive"
-                                                    data-inventory-action={drop.archived ? 'restore' : 'archive'}
-                                                    onClick={() => drop.archived ? collection.restoreDrop(drop.dropId) : collection.archiveDrop(drop.dropId)}
-                                                >
-                                                    {drop.archived ? 'Restore' : 'Archive'}
-                                                </button>
-                                            </article>
-                                        ))}
-                                    </div>
-                                    <div className="cases-inventory-pager">
-                                        <button type="button" disabled={safeInventoryPage <= 1} onClick={() => setInventoryPage(page => Math.max(1, page - 1))}>Prev</button>
-                                        <span>{safeInventoryPage} / {inventoryPageCount}</span>
-                                        <button type="button" disabled={safeInventoryPage >= inventoryPageCount} onClick={() => setInventoryPage(page => Math.min(inventoryPageCount, page + 1))}>Next</button>
-                                    </div>
-                                </>
-                            )}
-                            {showLocked && lockedSkins.length > 0 && (
-                                <details className="cases-locked-catalog">
-                                    <summary>{collectionLockedCount} locked catalog skins</summary>
-                                    <div className="cases-collection-grid">
-                                        {lockedSkins.slice(0, 48).map(skin => (
-                                            <div key={skin.key} className="cases-skin-card cases-skin-locked" style={{ '--rarity': skin.color }} aria-label={`Locked skin ${skin.name}`}>
-                                                <CaseArt src={skin.image} alt={skin.name} />
-                                                <small className="cases-locked-name">{skin.name}</small>
-                                                <span className="cases-skin-meta">
-                                                    <em>{skin.rarity}</em>
-                                                    <strong>locked</strong>
-                                                </span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </details>
-                            )}
-                        </div>
+                        <CaseInventoryView
+                            collection={collection}
+                            filters={inventoryFilters}
+                            filterRows={inventoryFilterRows}
+                            page={inventoryPageData}
+                            lockedSkins={lockedSkins}
+                            lockedCount={collectionLockedCount}
+                            onSearch={setInventoryFilter}
+                            onSort={setInventorySort}
+                            onRarity={setInventoryRarity}
+                            onWear={setInventoryWear}
+                            onToggleFavorites={() => setInventoryFavoritesOnly(v => !v)}
+                            onToggleArchive={() => setInventoryShowArchived(v => !v)}
+                            onPage={setInventoryPage}
+                            onExport={exportCaseInventory}
+                            onImport={importCaseInventory}
+                        />
                     )}
 
                     <ActionLockOverlay active={running} label={casePhaseLabel(casePhase, rows)} />
-                    <ResultToast result={toast} onDismiss={() => setToast(null)} />
+                    {toast && <ResultToast result={toast} onDismiss={() => setToast(null)} />}
                 </div>
             </CoreStageFrame>
             <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={getBigWinThreshold('cases')} />

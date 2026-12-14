@@ -79,6 +79,35 @@ describe('loadProviderFeed', () => {
         expect(joinedRefresh).toEqual(refreshed)
     })
 
+    it('discards upstream error bodies that can contain credentials', async () => {
+        const fetchMock = vi.fn(async () => Response.json({ message: 'authorization=fixture-token' }, { status: 500 }))
+        vi.stubGlobal('fetch', fetchMock)
+        const { loadProviderFeed } = await import('../../server/sportsbookProviderProxy.js')
+
+        expect((await loadProviderFeed(env)).errors).toEqual(['sportsGameOdds returned 500'])
+    })
+
+    it('bounds stalled response bodies and stops rotating keys at the refresh deadline', async () => {
+        vi.useRealTimers()
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+        const fetchMock = vi.fn(async (_url, { signal }) => new Response(new ReadableStream({
+            start(controller) {
+                signal.addEventListener('abort', () => controller.error(signal.reason), { once: true })
+            },
+        })))
+        vi.stubGlobal('fetch', fetchMock)
+        const { loadProviderFeed } = await import('../../server/sportsbookProviderProxy.js')
+        const feed = loadProviderFeed({ PANDASCORE_TOKEN: 'first,second,third,fourth' })
+
+        await vi.advanceTimersByTimeAsync(6_999)
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(fetchMock).toHaveBeenCalledTimes(2)
+        await vi.advanceTimersByTimeAsync(13_000)
+        expect(fetchMock).toHaveBeenCalledTimes(3)
+        await expect(feed).resolves.toMatchObject({ errors: ['pandascore timed out'] })
+    })
+
     it('allows another refresh immediately after an aggregation rejection', async () => {
         // This is valid JSON, but curation cannot convert this malformed sport ID to a string.
         const fetchMock = vi.fn()

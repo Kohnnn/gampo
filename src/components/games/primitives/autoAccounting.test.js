@@ -67,6 +67,25 @@ describe('accountAutoRound', () => {
         expect(refusalStop).toBe(true) // already at the limit before the refusal
     })
 
+    it.each([
+        [0.6, 0.3, 0.9, 'limitProfit'],
+        [-0.6, -0.3, -0.9, 'limitLoss'],
+    ])('reports %s plus %s at exactly %s GC without rounding the stop limit', (sessionProfit, profit, expected, limit) => {
+        const round = acceptedResult(profit)
+        expect(accountAutoRound(state({ sessionProfit, [limit]: 0.9 }), round)).toMatchObject({
+            stop: true, state: { sessionProfit: expected },
+        })
+        expect(accountAutoRound(state({ sessionProfit, [limit]: 0.901 }), round).stop).toBe(false)
+    })
+
+    it('preserves supplied finer-than-cent profit instead of rounding it to wallet precision', () => {
+        const { state: next, stop } = accountAutoRound(
+            state({ sessionProfit: 0.02, limitProfit: 0.023 }), acceptedResult(0.004),
+        )
+        expect(next.sessionProfit).toBe(0.024)
+        expect(stop).toBe(true)
+    })
+
     it('fires a per-win stop only on an accepted round at or above the threshold', () => {
         expect(accountAutoRound(state({ limitBigWin: 5 }), acceptedResult(5)).stop).toBe(true)
         expect(accountAutoRound(state({ limitBigWin: 5 }), acceptedResult(4.99)).stop).toBe(false)

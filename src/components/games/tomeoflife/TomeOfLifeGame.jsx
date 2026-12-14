@@ -202,19 +202,25 @@ export default function TomeOfLifeGame() {
         const totalReturn = round2(currentStake * mult)
         const profit = round2(totalReturn - currentStake)
         const settledMultiplier = currentStake > 0 ? totalReturn / currentStake : 0
-        setSettledResult({ multiplier: settledMultiplier, returnAmount: totalReturn, profit, state: profit > 0 ? 'win' : profit === 0 ? 'idle' : 'bust' })
+        const breakEven = profit === 0
+        setSettledResult({ multiplier: settledMultiplier, returnAmount: totalReturn, profit, state: profit > 0 ? 'win' : totalReturn > 0 ? 'idle' : 'bust' })
         setPendingDouble(false)
         addWinnings(totalReturn, 'Tome of Life return')
-        setToast({ kind: totalReturn > 0 ? 'cashout' : 'lose', multiplier: settledMultiplier, amount: profit, message: totalReturn > 0 ? `Tome ${settledMultiplier.toFixed(2)}×` : 'No payout' })
+        setToast({
+            kind: breakEven ? 'push' : totalReturn > 0 ? 'cashout' : 'lose',
+            multiplier: settledMultiplier,
+            amount: profit,
+            message: breakEven ? 'Break-even' : totalReturn > 0 ? 'Cashed out' : 'No payout',
+        })
         if (mult >= 5) {
             playSound('bigwin')
             setBigWin({ trigger: Date.now(), profit, multiplier: mult })
         } else if (profit > 0) {
             playSound('win')
         } else {
-            playSound('loss')
+            playSound(breakEven ? 'click' : 'loss')
         }
-        sfx.play(profit > 0 ? 'win' : 'lose')
+        if (!breakEven) sfx.play(profit > 0 ? 'win' : 'lose')
         session.record({
             id: crypto.randomUUID(),
             label: `${settledMultiplier.toFixed(2)}× page ${page}`,
@@ -222,7 +228,11 @@ export default function TomeOfLifeGame() {
             meta: { pageReached: page },
         })
         machine.finish({ kind: profit > 0 ? 'cashed' : 'lose', profit, multiplier: settledMultiplier, pageReached: page })
-        showToast(profit > 0 ? 'win' : 'loss', `Tome ${settledMultiplier.toFixed(2)}×`, `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`)
+        showToast(
+            breakEven ? 'bet' : profit > 0 ? 'win' : 'loss',
+            breakEven ? 'Tome break-even' : `Tome ${settledMultiplier.toFixed(2)}×`,
+            `${profit > 0 ? '+' : ''}${formatCredits(profit)}`,
+        )
         setPhase('cashed')
         schedule(() => setPhase('idle'), 1200)
     }
@@ -278,6 +288,14 @@ export default function TomeOfLifeGame() {
                         {pages.map((p, idx) => {
                             const isActive = inRound && idx === pageIndex && p === null
                             const isRevealed = p !== null
+                            let effectText
+                            if (p?.effect === 'add') effectText = `+${p.contribution.toFixed(2)}×`
+                            else if (p?.effect === 'bust') effectText = 'Bust'
+                            else if (p?.effect === 'double') {
+                                const nextPage = pages[idx + 1]
+                                if (nextPage) effectText = nextPage.effect === 'add' ? `Doubled ${nextPage.name}` : 'No bonus applied'
+                                else effectText = inRound && idx < PAGE_COUNT - 1 ? '×2 next Sun/Moon' : 'No next page'
+                            }
                             const cls = [
                                 isActive ? 'active' : '',
                                 isRevealed ? 'revealed' : '',
@@ -290,9 +308,7 @@ export default function TomeOfLifeGame() {
                                         <>
                                             <span className="tome-symbol">{p.icon}</span>
                                             <span className="tome-name">{p.name}</span>
-                                            <span className="tome-mult">
-                                                {p.id === 'skull' ? 'Bust' : p.id === 'star' ? (idx === PAGE_COUNT - 1 ? 'No next page' : '×2 next Sun/Moon') : `+${p.contribution.toFixed(2)}×`}
-                                            </span>
+                                            <span className="tome-mult">{effectText}</span>
                                         </>
                                     ) : (
                                         <>
@@ -306,7 +322,7 @@ export default function TomeOfLifeGame() {
                     </div>
                     <div className="tome-actions">
                         <StageActionButton disabled={!inRound || running || pageIndex >= PAGE_COUNT} onClick={readNextPage}>
-                            {pageIndex >= PAGE_COUNT ? 'Reading complete' : `Read page ${pageIndex + 1}`}
+                            {settledResult ? 'Reading complete' : `Read page ${pageIndex + 1}`}
                         </StageActionButton>
                     </div>
                     <div className="tome-paytable">
@@ -316,7 +332,7 @@ export default function TomeOfLifeGame() {
                     {!inRound && settledResult && <dl className="tome-result" aria-label="Settled gross return and net result">
                         <div><dt>Gross multiplier</dt><dd>{settledResult.multiplier.toFixed(2)}×</dd></div>
                         <div><dt>Gross return</dt><dd>{formatCredits(settledResult.returnAmount)}</dd></div>
-                        <div><dt>{settledResult.profit < 0 ? 'Net loss' : settledResult.profit > 0 ? 'Net profit' : 'Net result'}</dt><dd>{formatCredits(settledResult.profit)}</dd></div>
+                        <div><dt>{settledResult.profit < 0 ? 'Net loss' : settledResult.profit > 0 ? 'Net profit' : 'Break-even'}</dt><dd>{formatCredits(settledResult.profit)}</dd></div>
                     </dl>}
                     <ActionLockOverlay active={running} label="Reading..." />
                     <ResultToast result={toast} onDismiss={() => setToast(null)} />

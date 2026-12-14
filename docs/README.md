@@ -4,16 +4,17 @@ GamPo is an educational, fake-credit casino and sportsbook simulator. The goal i
 
 ## Index
 
-- `architecture.md` - app structure, routing, state, RNG model.
-- `lobby.md` - lobby rows, navigation, chat dock and race widget.
-- `compliance.md` - what is and is not permitted in this simulator.
-- `provably-fair.md` - seed/nonce model and the verify page.
-- `roadmap.md` - deferred work, including code splitting.
-- `changelog.md` - notable changes per pass.
-- `games/originals.md` - originals games, math, RTP, payouts.
-- `games/casino.md` - card and table games (blackjack, baccarat, roulette, war).
-- `games/slots.md` - slots variants, themes, math model.
-- `games/sportsbook.md` - fake-credit sportsbook, provider fallback, odds education, parlay/system math.
+- [Architecture](architecture.md) - app structure, routing, state, RNG model.
+- [Lobby](lobby.md) - lobby rows, navigation, chat dock and race widget.
+- [Compliance](compliance.md) - what is and is not permitted in this simulator.
+- [Provably fair](provably-fair.md) - seed/nonce model and the verify page.
+- [Roadmap](roadmap.md) - deferred work, including code splitting.
+- [Changelog](changelog.md) - notable changes per pass.
+- [Originals](games/originals.md) - originals games, math, RTP, payouts.
+- [Casino](games/casino.md) - card and table games (blackjack, baccarat, roulette, war).
+- [Slots](games/slots.md) - slots variants, themes, math model.
+- [Sportsbook](games/sportsbook.md) - fake-credit sportsbook, provider fallback, odds education, parlay/system math.
+- [Historical archive](archive/) - dated wave logs and evaluation notes.
 
 ## Read this first
 

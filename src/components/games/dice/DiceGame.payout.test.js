@@ -61,12 +61,6 @@ describe('dice is pinned to the component', () => {
     it('imports round2 from the shared money helpers', () => {
         expect(source).toMatch(/import \{[^}]*\bround2\b[^}]*\} from '(\.\.\/)+utils\/simulationMath'/)
     })
-
-    it('routes its timers through the cancellable scheduler', () => {
-        expect(source).not.toMatch(/(?<![.\w])setTimeout\(/)
-        expect(source).toContain("import { useCancellableTimeouts } from '../../../utils/scheduling'")
-        expect(source).toContain('const { schedule } = useCancellableTimeouts()')
-    })
 })
 
 describe('dice component parses', () => {

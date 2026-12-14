@@ -45,6 +45,14 @@
         "src/components/games/blackjack/blackjackCount.js",
         "src/components/games/blackjack/blackjackRules.js",
         "src/components/games/sicbo/bets.js",
-        "src/components/games/cases/caseEconomy.js"
+        "src/components/games/cases/caseEconomy.js",
+        "src/components/games/baccarat/autoBets.js",
+        "src/components/games/keno/drawEducationMath.js",
+        "src/components/games/plinko/plinkoRtp.js",
+        "src/components/games/primitives/autoAccounting.js",
+        "src/components/games/roulette/layout.js",
+        "src/sportsbook/sportsbookEducation.js",
+        "src/sportsbook/sportsbookMath.js",
+        "src/utils/blackjackStrategy.js"
     ]
 }

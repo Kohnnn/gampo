@@ -75,7 +75,7 @@ export default function DartsGame() {
 
     const [target, setTarget] = useState('bull') // 'bull' | sector index 0..11
     const [running, setRunning] = useState(false)
-    const [hit, setHit] = useState(null) // { kind, hitSector } | null
+    const [, setHit] = useState(null) // { kind, hitSector } | null
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [lastBet, setLastBet] = useState(null)
     const [toast, setToast] = useState(null)

@@ -39,9 +39,28 @@ export default defineConfig(({ mode }) => {
             cssCodeSplit: true,
             rollupOptions: {
                 output: {
-                    manualChunks: {
-                        'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-                        'chart': ['chart.js'],
+                    // Keep Rollup's automatic sharing for all unlisted modules.
+                    onlyExplicitManualChunks: true,
+                    manualChunks(id) {
+                        // React already needs Vite's CommonJS interop helper at startup.
+                        if (id === '\0commonjsHelpers.js') return 'react-vendor'
+
+                        const marker = '/node_modules/'
+                        const offset = id.lastIndexOf(marker)
+                        if (offset === -1) return
+                        const vendorPath = id.slice(offset + marker.length)
+
+                        if (/^(react|react-dom|react-router|react-router-dom|scheduler|@remix-run\/router)\//.test(vendorPath)) {
+                            return 'react-vendor'
+                        }
+                        // Share the icon renderer without loading icons used only by lazy pages.
+                        if (/^lucide-react\/dist\/esm\/(?:Icon\.js$|createLucideIcon\.js$|defaultAttributes\.js$|shared\/)/.test(vendorPath)) {
+                            return 'react-vendor'
+                        }
+                        // StatsPanel imports Chart.js on demand; keep its registration and color helper together.
+                        if (/^(chart\.js|@kurkle\/color)\//.test(vendorPath)) {
+                            return 'chart'
+                        }
                     },
                 },
             },

@@ -66,14 +66,12 @@ export function useOriginalsPreloader(slug) {
         // Warn about optional resources without a path.
         optional.forEach(r => {
             if (!r.url) {
-                // eslint-disable-next-line no-console
                 console.warn(`[useOriginalsPreloader] optional asset missing for ${slug}:${r.role}`)
             }
         })
         // Error for critical resources without a path.
         const missingCritical = critical.filter(r => !r.url).map(r => r.role)
         if (missingCritical.length > 0) {
-            // eslint-disable-next-line no-console
             console.error(`[useOriginalsPreloader] critical assets missing for ${slug}:`, missingCritical)
         }
         const promises = critical.filter(r => r.url).map(r => imagePromise(r.url).then(res => ({ ...r, ...res })))

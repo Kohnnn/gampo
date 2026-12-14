@@ -200,7 +200,6 @@ export default function BetPanel({
             )
             if (runId !== autoRunId.current) return
             if (raced.timedOut) {
-                // eslint-disable-next-line no-console
                 console.warn('[BetPanel] autoplay round timed out after', autoTimeoutMs, 'ms')
                 stopAuto()
                 break

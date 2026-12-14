@@ -35,7 +35,7 @@ import { getBigWinThreshold,
 import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreloader'
 import { useCancellableTimeouts } from '../../../utils/scheduling'
 import { plinkoBackingSize } from './frameSize'
-import { plinkoSettlementRtp } from './plinkoRtp'
+import { PLINKO_BALLS, plinkoSettlementRtp } from './plinkoRtp'
 import EducationPanel from '../../EducationPanel'
 import './plinko.css'
 import { useGameBgm } from '../../../audio/useBgm'
@@ -55,6 +55,12 @@ function loadEngine() {
 
 const ROW_OPTIONS = [8, 10, 12, 14, 16]
 const RISK_OPTIONS = ['low', 'medium', 'high']
+const QUICK_DROP_STAKE = 1
+const DROP_INTERVAL_MS = 500
+const DEFINITION = findGameDefinition('plinko') || { name: 'Plinko', category: 'Originals' }
+// The target-bin model cannot supply physical RTP or edge.
+const SHELL_DEFINITION = { ...DEFINITION, rtp: null, houseEdge: null }
+const PHYSICAL_ODDS = { label: 'Physical landing odds unavailable. See Game Info for the Galton target-bin model.' }
 
 // QA008: keep the canvas backing store equal to the rendered CSS box × clamped
 // DPR, so the fixed 760×570 model art never drifts out of its frame.
@@ -69,14 +75,19 @@ function sizeCanvasToFrame(engine, canvas) {
     engine.handleResize?.()
 }
 
-const BALL_TYPES = {
-    normal:   { id: 'normal',   name: 'Basic',    color: '#ff4d4f', image: '/images/coins/coin_original.svg', cost: 1,  bonus: 1  },
-    bronze:   { id: 'bronze',   name: 'Bronze',   color: '#cd7f32', image: '/images/coins/coin_bronze.svg',   cost: 2,  bonus: 2  },
-    silver:   { id: 'silver',   name: 'Silver',   color: '#bdc3c7', image: '/images/coins/coin_silver.svg',   cost: 3,  bonus: 3  },
-    emerald:  { id: 'emerald',  name: 'Emerald',  color: '#2ecc71', image: '/images/coins/coin_emerald.svg',  cost: 5,  bonus: 5  },
-    ruby:     { id: 'ruby',     name: 'Ruby',     color: '#e74c3c', image: '/images/coins/coin_ruby.svg',     cost: 10, bonus: 10 },
-    sapphire: { id: 'sapphire', name: 'Sapphire', color: '#3498db', image: '/images/coins/coin_sapphire.svg', cost: 20, bonus: 20 },
+const BALL_COLORS = {
+    normal: '#ff4d4f',
+    bronze: '#cd7f32',
+    silver: '#bdc3c7',
+    emerald: '#2ecc71',
+    ruby: '#e74c3c',
+    sapphire: '#3498db',
 }
+const BALL_TYPES = Object.fromEntries(PLINKO_BALLS.map(ball => [ball.id, {
+    ...ball,
+    color: BALL_COLORS[ball.id],
+    image: `/images/coins/coin_${ball.id === 'normal' ? 'original' : ball.id}.svg`,
+}]))
 
 export function expectedReturn(payouts) {
     const n = payouts.length - 1
@@ -95,7 +106,6 @@ export function plinkoReturn(betAmount, multiplier, cost) {
 
 export default function PlinkoGame() {
     useGameBgm('plinko', 'idle')
-    const definition = findGameDefinition('plinko') || { name: 'Plinko', category: 'Originals' }
     const { balance, placeBet, addWinnings, showToast } = useCredits()
     const { play: playSound } = useAudio()
     const sfx = useSfx('plinko')
@@ -109,11 +119,13 @@ export default function PlinkoGame() {
     const settleByIdRef = useRef(new Map())
     const lastBigWinAtRef = useRef(0)
     const simSeqRef = useRef(0)
+    const latestQuickDropRef = useRef(0)
 
     const [risk, setRisk] = useState('medium')
     const [rows, setRows] = useState(12)
     const [ballType, setBallType] = useState('normal')
     const [activeDrops, setActiveDrops] = useState(0)
+    const [quickDropStatus, setQuickDropStatus] = useState('')
     const boardRef = useRef(null)
     // Bring the board into view when balls are in flight (mobile reachability).
     useScrollActionIntoView(boardRef, activeDrops > 0, [activeDrops > 0], { block: 'nearest' })
@@ -154,6 +166,7 @@ export default function PlinkoGame() {
 
     useEffect(() => {
         if (!canvasRef.current) return
+        const pendingDrops = settleByIdRef.current
         let cancelled = false
         let resizeObserver = null
         let dprQuery = null
@@ -181,9 +194,9 @@ export default function PlinkoGame() {
                 riskLevel: risk,
                 betAmount: 1,
                 onBallEnterBin: ({ ballId, binIndex, payout }) => {
-                    const pending = settleByIdRef.current.get(ballId)
+                    const pending = pendingDrops.get(ballId)
                     if (pending) {
-                        settleByIdRef.current.delete(ballId)
+                        pendingDrops.delete(ballId)
                         pending.settle({ binIndex, multiplier: payout.multiplier })
                     }
                     if (!mountedRef.current) return
@@ -218,14 +231,13 @@ export default function PlinkoGame() {
             dprQuery = null
             if (engineRef.current) engineRef.current.stop()
             engineRef.current = null
-            // Each accepted drop already has its fair bin. Finish its accounting
-            // on navigation rather than abandoning the return with the canvas.
-            for (const [ballId, pending] of settleByIdRef.current) {
-                settleByIdRef.current.delete(ballId)
+            // Preserve the navigation payout rule: pending drops use the
+            // captured target, not an as-yet-unknown physical landing.
+            for (const [ballId, pending] of pendingDrops) {
+                pendingDrops.delete(ballId)
                 pending.settle({ binIndex: pending.binIndex, multiplier: pending.multiplier, background: true })
             }
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
     useEffect(() => {
@@ -249,23 +261,16 @@ export default function PlinkoGame() {
         engine.updateBallStyle(ball.color, ball.image)
     }, [ballType])
 
-    // Drop a ball — non-blocking. Uses per-ball image so concurrent drops of
-    // different types each keep their own art.
-    //
-    // QA v4 short-circuit: when called from the BetPanel autoplay loop
-    // (mode === 'auto'), resolve the promise immediately after dropping the
-    // ball so the loop ticks at its 500ms cadence and we get a continuous
-    // shower instead of one-ball-at-a-time. Settlement still resolves stats /
-    // bigwin via the per-ball settle map below.
-    const performPlay = useCallback(({ betAmount, mode }) => new Promise(resolve => {
+    // Admission is synchronous. A manual caller can also wait for the landing;
+    // timed drops settle through the same per-ball map without waiting.
+    const startDrop = useCallback((betAmount, resolve, quick = false) => {
         const engine = engineRef.current
-        if (!engine || !payouts) { resolve({ profit: 0 }); return }
+        if (!engine || !payouts) return false
         const ball = BALL_TYPES[ballType]
         const cost = betAmount * ball.cost
         if (!placeBet(cost, 'Plinko')) {
-            showToast('error', 'Not enough credits', `Need ${formatCredits(cost)}`)
-            resolve({ profit: 0 })
-            return
+            if (!quick) showToast('error', 'Not enough credits', `Need ${formatCredits(cost)}`)
+            return false
         }
         setLastBet(betAmount)
         setActiveDrops(n => n + 1)
@@ -291,17 +296,11 @@ export default function PlinkoGame() {
             { index: 2, type: ROUND_EVENTS.BET_ACCEPTED, payload: { betAmount: cost, ballId }, at: 0 },
         ], { autoFinish: false })
 
-        // For autoplay, resolve right away so the loop drops the next ball.
-        // Settlement runs async via the settle map below.
-        if (mode === 'auto') {
-            resolve({ profit: 0 })
-        }
-
         const settle = ({ binIndex: bi, multiplier: rawMult, cancelled, background = false }) => {
             // Engine emits cancelled events when row count changes mid-flight.
             if (cancelled) {
                 setActiveDrops(n => Math.max(0, n - 1))
-                if (mode !== 'auto') resolve({ profit: 0 })
+                resolve?.({ profit: 0 })
                 return
             }
             const mult = Number((rawMult * ball.bonus).toFixed(4))
@@ -315,7 +314,7 @@ export default function PlinkoGame() {
                 meta: { rows, risk, ballType, binIndex: bi },
             })
             if (background) {
-                if (mode !== 'auto') resolve({ profit })
+                resolve?.({ profit })
                 return
             }
             const now = Date.now()
@@ -340,34 +339,41 @@ export default function PlinkoGame() {
                 seed: `plinko:${simSeqRef.current}:${rows}:${risk}:${bi}:${mult}`,
             }), 14))
             setActiveDrops(n => Math.max(0, n - 1))
-            if (mode !== 'auto') resolve({ profit })
+            resolve?.({ profit })
         }
         settleByIdRef.current.set(ballId, { settle, binIndex, multiplier: payouts[binIndex] })
-    }), [payouts, ballType, rows, risk, placeBet, addWinnings, playSound, sfx, showToast, session, machine])
+        return true
+    }, [payouts, ballType, rows, risk, placeBet, addWinnings, playSound, sfx, showToast, session, machine])
 
-    // Quick-drop button — schedules N drops at 500ms each, regardless of the
-    // BetPanel's autoplay tab. Lets the player spam-drop a Ruby/Sapphire run
-    // without micromanaging autoplay.
-    const quickDrop = useCallback((count, betAmount = 1) => {
-        let dropped = 0
+    const performPlay = useCallback(({ betAmount, mode }) => new Promise(resolve => {
+        const auto = mode === 'auto'
+        const accepted = startDrop(betAmount, auto ? undefined : resolve)
+        if (auto || !accepted) resolve({ profit: 0 })
+    }), [startDrop])
+
+    // Keep each requested slot on its original cadence. A return can make a
+    // later slot affordable even after a refusal; only wallet admissions count.
+    const quickDrop = useCallback(count => {
+        const id = ++latestQuickDropRef.current
+        let attempted = 0
+        let accepted = 0
         const tick = () => {
-            if (dropped >= count) return
-            performPlay({ betAmount, mode: 'auto' })
-            dropped += 1
-            schedule(tick, 500)
+            if (startDrop(QUICK_DROP_STAKE, undefined, true)) accepted += 1
+            attempted += 1
+            if (id === latestQuickDropRef.current) {
+                setQuickDropStatus(`Latest quick drop: ${accepted} of ${count} accepted · ${attempted - accepted} not accepted · ${count - attempted} queued`)
+            }
+            if (attempted < count) schedule(tick, DROP_INTERVAL_MS)
         }
         tick()
-    }, [performPlay])
+    }, [startDrop, schedule])
 
     const lastResult = session.history[0]
     const lastMultiplier = lastResult?.multiplier ?? null
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
     const ball = BALL_TYPES[ballType]
-    // QA007: the quoted RTP must be what the player is actually credited, which
-    // depends on the accepted stake - `plinkoReturn` rounds to 0.01 GC, which turns
-    // some bins into pushes and half-bins into full refunds at small stakes. The
-    // binomial table is the board's payout schedule; `plinkoSettlementRtp` weights
-    // the real settlement over it at this stake, ball and row count.
+    // Use the actual per-bin credit rule, but model the target distribution:
+    // the engine can land a ball in a different bin than the walk selected.
     const quote = useMemo(() => plinkoSettlementRtp({
         rows,
         risk,
@@ -377,8 +383,9 @@ export default function PlinkoGame() {
 
     return (
         <GameShell
-            definition={definition}
+            definition={SHELL_DEFINITION}
             balance={balance}
+            odds={PHYSICAL_ODDS}
             accent="#ffcf5a"
             backdrop="/assets/games/backdrops/backdrop-felt-navy.png"
             variant="stake"
@@ -388,8 +395,8 @@ export default function PlinkoGame() {
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <SimBetStrip rows={simFeed} title="Sim drops" />
                     <EducationPanel
-                        definition={definition}
-                        betAmount={selectedBet * ball.cost}
+                        definition={DEFINITION}
+                        betAmount={quote?.cost ?? selectedBet * ball.cost}
                         winProbability={quote?.settlementWinChance}
                         // QA007: Plinko's payout is a discrete distribution with
                         // partial returns (0.5x), so bankrollRisk's binary
@@ -398,9 +405,9 @@ export default function PlinkoGame() {
                         // exactly as EducationPanel already does for other slots.
                         expectedGrossMultiplier={quote?.settlementRtp}
                         effectiveRtp={quote?.settlementRtp}
-                        rtpLabel="RTP (this stake)"
+                        rtpLabel="Galton model RTP"
                         rtpNote={quote
-                            ? `${rows} rows · ${risk} risk · ${ball.name} ball at ${formatCredits(selectedBet * ball.cost)}. ${(quote.pushChance * 100).toFixed(1)}% of drops return exactly the stake. Measured after rounding, not a theoretical ratio.`
+                            ? `${rows} rows · ${risk} risk · ${ball.name} ball: cost ${formatCredits(quote.cost)}; modeled gross ${formatCredits(quote.expectedReturnGc)} and net ${formatCredits(quote.expectedProfitGc)} per ball after payout rounding. These odds use the Galton target bins; completed animations pay the physical landing, which may differ from the target.`
                             : undefined}
                         balance={balance}
                         recentProfit={recentProfit}
@@ -416,7 +423,7 @@ export default function PlinkoGame() {
                     onPlay={performPlay}
                     lastBet={lastBet}
                     onStakeChange={setSelectedBet}
-                    autoIntervalMs={500}
+                    autoIntervalMs={DROP_INTERVAL_MS}
                     autoTimeoutMs={6000}
                 >
                     <div className="bp-section">
@@ -450,21 +457,26 @@ export default function PlinkoGame() {
                             ))}
                         </div>
                     </div>
+                    <div className="bp-bal-line"><span>Model gross (selected bet)</span><strong>{quote ? formatCredits(quote.expectedReturnGc) : '—'}</strong></div>
                     <div className="bp-section">
-                        <label className="bp-label">Quick drop (500ms each)</label>
+                        <label className="bp-label">Quick drop · {formatCredits(QUICK_DROP_STAKE * ball.cost)} per ball · {DROP_INTERVAL_MS} ms apart</label>
                         <div className="bp-row">
-                            <button className="bp-bet-btn" type="button" onClick={() => quickDrop(5, 1)}>+5</button>
-                            <button className="bp-bet-btn" type="button" onClick={() => quickDrop(10, 1)}>+10</button>
-                            <button className="bp-bet-btn" type="button" onClick={() => quickDrop(25, 1)}>+25</button>
+                            <button className="bp-bet-btn" type="button" disabled={!engineReady} onClick={() => quickDrop(5)}>+5</button>
+                            <button className="bp-bet-btn" type="button" disabled={!engineReady} onClick={() => quickDrop(10)}>+10</button>
+                            <button className="bp-bet-btn" type="button" disabled={!engineReady} onClick={() => quickDrop(25)}>+25</button>
                         </div>
+                        {quickDropStatus && <div className="bp-bal-line" role="status">{quickDropStatus}</div>}
                     </div>
-                    <div className="bp-bal-line"><span>Avg return</span><strong>{quote ? `${(quote.expectedReturnGc / quote.cost).toFixed(2)}×` : '—'}</strong></div>
                     <div className="bp-bal-line"><span>In flight</span><strong>{activeDrops}</strong></div>
                 </BetPanel>
             }
             aside={
                 <>
-                    <StatsOverlay stats={session.stats} definition={definition} />
+                    <StatsOverlay
+                        stats={session.stats}
+                        definition={SHELL_DEFINITION}
+                        aggregateRtpNote="Observed RTP combines past drops across stakes, ball types, rows and risks. Physical RTP is unavailable. See Game Info for the Galton target-bin model."
+                    />
                     <HistoryDrawer history={session.history} onClear={session.clear} />
                 </>
             }

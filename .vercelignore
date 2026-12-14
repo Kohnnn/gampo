@@ -27,6 +27,17 @@ node_modules
 dist
 output
 
+# Local planning, alternate deployment, and test fixtures
+netlify
+progress.md
+SWARM_READY.md
+DESIGN.md
+skills-lock.json
+scripts/qa28-fixture
+**/*.test.js
+**/*.test.jsx
+**/*.test.mjs
+
 # Local dev/preview logs
 *.log
 .vercel-deploy.log

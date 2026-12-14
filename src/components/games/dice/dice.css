@@ -70,7 +70,6 @@
     z-index: 3;
     top: -12px;
     transform: translateX(-50%);
-    transition: left 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .dice-marker span {
@@ -141,9 +140,25 @@
 }
 
 @keyframes diceBigWin {
-    0% { transform: scale(0.6); opacity: 0; }
-    50% { transform: scale(1.15); opacity: 1; }
-    100% { transform: scale(1); opacity: 1; }
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.15); }
+}
+
+:is(.gampo-reduce-motion, .gampo-no-animations) :is(.dice-stage, .dice-big.win, .dice-marker span) {
+    animation: none;
+}
+
+:is(.gampo-reduce-motion, .gampo-no-animations) .dice-stage .fx-particles {
+    display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dice-stage:is(.win-flash, .loss-flash), .dice-big.win, .dice-marker:is(.won, .lost) span {
+        animation: none;
+    }
+    .dice-stage .fx-particles {
+        display: none;
+    }
 }
 
 .dice-meta-row {

@@ -50,7 +50,7 @@ function readBool(key, fallback) {
         const v = localStorage.getItem(key)
         if (v === null) return fallback
         return v === '1'
-    } catch (e) {
+    } catch {
         return fallback
     }
 }
@@ -58,7 +58,7 @@ function readBool(key, fallback) {
 function writeBool(key, value) {
     try {
         localStorage.setItem(key, value ? '1' : '0')
-    } catch (e) {
+    } catch {
         // ignore
     }
 }
@@ -74,7 +74,7 @@ function readVolumes() {
             bgm: typeof parsed.bgm === 'number' ? parsed.bgm : 0.3,
             sfx: typeof parsed.sfx === 'number' ? parsed.sfx : 0.7,
         }
-    } catch (e) {
+    } catch {
         return null
     }
 }
@@ -82,7 +82,7 @@ function readVolumes() {
 function writeVolumes() {
     try {
         localStorage.setItem(VOLUME_STORAGE_KEY, JSON.stringify({ master: masterVolume, bgm: bgmVolume, sfx: sfxVolume }))
-    } catch (e) {
+    } catch {
         // ignore
     }
 }
@@ -127,7 +127,7 @@ export function subscribeAudio(listener) {
 
 function notify() {
     listeners.forEach(fn => {
-        try { fn() } catch (e) { /* ignore */ }
+        try { fn() } catch { /* ignore */ }
     })
 }
 
@@ -137,7 +137,7 @@ function applyGains() {
         if (masterGain) masterGain.gain.value = masterMuted ? 0 : masterVolume
         if (bgmGain) bgmGain.gain.value = bgmMuted ? 0 : bgmVolume
         if (sfxGain) sfxGain.gain.value = sfxMuted ? 0 : sfxVolume
-    } catch (e) {
+    } catch {
         // ignore
     }
 }
@@ -223,7 +223,6 @@ export async function unlockAudio() {
             }
             return ctx
         } catch (e) {
-            // eslint-disable-next-line no-console
             console.warn('[audio] unlock failed', e)
             return null
         } finally {
@@ -264,7 +263,6 @@ export async function loadBuffer(url) {
             const buf = await decode(ab)
             return buf || null
         } catch (e) {
-            // eslint-disable-next-line no-console
             console.warn('[audio] sample load failed', url, e)
             return null
         }
@@ -312,7 +310,6 @@ export async function playSample(url, { volume = 1, dedupeKey } = {}) {
         source.start(0)
         return true
     } catch (e) {
-        // eslint-disable-next-line no-console
         console.warn('[audio] sample play failed', url, e)
         return false
     }

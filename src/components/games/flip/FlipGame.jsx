@@ -35,7 +35,6 @@ import { useGameBgm } from '../../../audio/useBgm'
 
 const FLIP_DURATION_MS = 760
 const PAYOUT = 1.96 // ~2% house edge per Stake-style fair-coin product
-const HOUSE_EDGE = 1 - PAYOUT / 2
 
 export default function FlipGame() {
     useGameBgm('flip', 'idle')
@@ -49,7 +48,7 @@ export default function FlipGame() {
     const [side, setSide] = useState('heads')
     const [showSide, setShowSide] = useState('heads')
     const [running, setRunning] = useState(false)
-    const [lastResult, setLastResult] = useState(null) // 'heads' | 'tails' | null
+    const [, setLastResult] = useState(null) // 'heads' | 'tails' | null
     const [lastWon, setLastWon] = useState(null)
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [lastBet, setLastBet] = useState(null)

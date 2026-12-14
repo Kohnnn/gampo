@@ -49,6 +49,16 @@ export const acceptedResult = (profit, extra = {}) => ({ kind: 'committed', prof
 export const rejectedResult = (code, extra = {}) => ({ kind: 'rejected', code, profit: 0, ...extra })
 export const notAdmittedResult = (code, extra = {}) => ({ kind: 'not-admitted', code, profit: 0, ...extra })
 
+function addSessionProfit(total, roundProfit) {
+    const totalCents = Math.round(total * 100)
+    const roundCents = Math.round(roundProfit * 100)
+    // Sum cent-exact results without floating-point drift, but leave any
+    // finer-grained result (and the player-entered thresholds) unrounded.
+    return totalCents / 100 === total && roundCents / 100 === roundProfit
+        ? (totalCents + roundCents) / 100
+        : total + roundProfit
+}
+
 // One loop step. Pure: takes the loop state and one resolved round result,
 // returns the next state plus whether the loop should stop. `acceptedRounds`
 // is the count that must reconcile against debits; a refusal never increments
@@ -60,7 +70,7 @@ export function accountAutoRound(state, rawResult) {
         ...state,
         rounds: state.rounds + (accepted ? 1 : 0),
         refusals: state.refusals + (accepted ? 0 : 1),
-        sessionProfit: state.sessionProfit + (accepted ? profit : 0),
+        sessionProfit: accepted ? addSessionProfit(state.sessionProfit, profit) : state.sessionProfit,
         lastProfit: accepted ? profit : state.lastProfit,
         lastKind: kind,
     }

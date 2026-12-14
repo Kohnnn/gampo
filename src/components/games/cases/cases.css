@@ -138,7 +138,7 @@
     45% { opacity: 1; }
     100% { opacity: 0; transform: scale(1.14); }
 }
-.cases-case-card img {
+.cases-case-card .cases-art {
     width: 100%;
     height: 118px;
     object-fit: contain;
@@ -148,7 +148,7 @@
     border-radius: 10px;
     filter: drop-shadow(0 13px 18px rgba(0, 0, 0, 0.42));
 }
-.cases-case-card span {
+.cases-case-card > span:not(.cases-art) {
     display: block;
     margin-top: 4px;
     font-size: 11px;
@@ -173,7 +173,7 @@
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
     transition: transform 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
 }
-.cases-selected-case img {
+.cases-selected-case .cases-art {
     width: 116px;
     height: 88px;
     object-fit: contain;
@@ -188,7 +188,7 @@
     flex-direction: column;
     gap: 3px;
 }
-.cases-selected-case span {
+.cases-selected-copy > span {
     color: var(--accent, #ffd166);
     font-size: 10px;
     font-weight: 950;
@@ -393,7 +393,7 @@
     min-width: 0;
 }
 
-.cases-selected-rares span,
+.cases-selected-rares > span,
 .cases-rare-preview i {
     display: grid;
     place-items: center;
@@ -405,13 +405,13 @@
     overflow: hidden;
 }
 
-.cases-selected-rares span {
+.cases-selected-rares > span {
     width: 42px;
     height: 42px;
 }
 
-.cases-selected-rares img,
-.cases-rare-preview img {
+.cases-selected-rares .cases-art,
+.cases-rare-preview .cases-art {
     width: 100%;
     height: 100%;
     object-fit: contain;
@@ -495,7 +495,7 @@
     gap: 6px;
 }
 
-.cases-best-opened span,
+.cases-best-opened > span,
 .cases-recent-mini span {
     display: grid;
     align-items: center;
@@ -504,14 +504,14 @@
     background: rgba(255, 255, 255, 0.045);
 }
 
-.cases-best-opened span {
+.cases-best-opened > span {
     grid-template-columns: 26px 42px minmax(0, 1fr) auto;
     gap: 7px;
     padding: 5px 7px;
     border-radius: 10px;
 }
 
-.cases-best-opened img {
+.cases-best-opened .cases-art {
     width: 42px;
     height: 28px;
     object-fit: contain;
@@ -843,7 +843,7 @@
     animation: none !important;
 }
 
-.cases-carousel-tile img {
+.cases-carousel-tile .cases-art {
     width: 100%;
     height: min(76px, calc(100% - 34px));
     object-fit: contain;
@@ -957,13 +957,13 @@
     from { box-shadow: 0 0 18px -4px var(--rarity, rgba(255, 209, 102, 0.5)); }
     to { box-shadow: 0 0 28px 2px var(--rarity, rgba(255, 209, 102, 0.85)); }
 }
-.cases-result-card img {
+.cases-result-card .cases-art {
     width: 100%;
     height: 78px;
     object-fit: contain;
     filter: drop-shadow(0 10px 13px rgba(0, 0, 0, 0.55));
 }
-.cases-result-card.single img {
+.cases-result-card.single .cases-art {
     width: min(300px, 88%);
     height: 150px;
 }
@@ -1130,7 +1130,7 @@
     background: linear-gradient(90deg, rgba(255, 209, 102, 0.08), rgba(0, 0, 0, 0.32) 60%);
     border-color: var(--rarity, rgba(255, 209, 102, 0.5));
 }
-.cases-history-list li img {
+.cases-history-list li .cases-art {
     width: 36px;
     height: 36px;
     object-fit: contain;
@@ -1198,7 +1198,7 @@
 .cases-skin-card.rare {
     background: linear-gradient(180deg, rgba(255, 209, 102, 0.06), rgba(0, 0, 0, 0.32) 80%);
 }
-.cases-skin-card img {
+.cases-skin-card .cases-art {
     width: 100%;
     height: 64px;
     object-fit: contain;
@@ -1285,14 +1285,14 @@
 @media (min-width: 1500px) and (max-height: 920px) {
     .cases-stage { padding: 12px; gap: 12px; }
     .cases-selected-case { grid-template-columns: 104px minmax(0, 1fr) minmax(112px, auto) auto; padding: 10px 12px; }
-    .cases-selected-case img { width: 104px; height: 76px; }
+    .cases-selected-case .cases-art { width: 104px; height: 76px; }
     .cases-selected-case strong { font-size: 19px; }
     .cases-case-grid { grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); max-height: 330px; }
-    .cases-case-card img { height: 104px; }
+    .cases-case-card .cases-art { height: 104px; }
     .cases-carousel-frame { height: 126px; }
     .cases-stage { --case-tile-px: 104px !important; }
     .cases-carousel-tile { height: 108px; }
-    .cases-carousel-tile img { height: 66px; }
+    .cases-carousel-tile .cases-art { height: 66px; }
     .cases-history-list { max-height: 360px; }
     .cases-collection-grid { max-height: 380px; }
 }
@@ -1532,7 +1532,7 @@
     gap: 10px;
     padding: 9px 11px;
 }
-.cases-stage.has-result .cases-selected-case > img {
+.cases-stage.has-result .cases-selected-case > .cases-art {
     width: 72px;
     height: 52px;
 }
@@ -1555,7 +1555,7 @@
     min-width: 0;
     padding: 10px;
 }
-.cases-stage.has-result .cases-result-card img {
+.cases-stage.has-result .cases-result-card .cases-art {
     height: 92px;
 }
 .cases-stage.has-result .cases-result-card small {
@@ -1618,7 +1618,7 @@
     font-style: normal;
 }
 
-.cases-rare-preview i > img {
+.cases-rare-preview i > .cases-art {
     background: transparent;
     border-radius: 0;
     height: 100%;
@@ -1772,7 +1772,7 @@
         linear-gradient(180deg, rgba(25, 32, 47, 0.95), rgba(7, 10, 17, 0.96));
 }
 
-.cases-carousel-tile.is-mini img {
+.cases-carousel-tile.is-mini .cases-art {
     height: 50px;
     filter: drop-shadow(0 9px 11px rgba(0, 0, 0, 0.58));
 }
@@ -1808,7 +1808,7 @@
     border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-.cases-mini-result > img {
+.cases-mini-result > .cases-art {
     width: 58px;
     height: 46px;
     object-fit: contain;
@@ -2132,7 +2132,7 @@
         height: 76px;
     }
 
-    .cases-carousel-tile.is-mini img {
+    .cases-carousel-tile.is-mini .cases-art {
         height: 45px;
     }
 }
@@ -2196,7 +2196,7 @@
     .cases-selected-case {
         grid-template-columns: 64px minmax(0, 1fr);
     }
-    .cases-selected-case img {
+    .cases-selected-case .cases-art {
         width: 64px;
         height: 54px;
     }
@@ -2225,7 +2225,7 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
         max-height: 330px;
     }
-    .cases-case-card img {
+    .cases-case-card .cases-art {
         height: 84px;
     }
     .cases-case-metrics b {
@@ -2351,13 +2351,13 @@
     0%, 100% { transform: translateY(0) rotate(0deg); }
     50%       { transform: translateY(-10px) rotate(0.3deg); }
 }
-.cases-prize-card img {
+.cases-prize-card .cases-art {
     width: 100%;
     height: 116px;
     object-fit: contain;
     filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.45));
 }
-.cases-prize-card span:not(.cases-particles) {
+.cases-prize-card span:not(.cases-particles, .cases-art) {
     display: block;
     margin-top: 8px;
     color: var(--text-primary, #fff);
@@ -2488,7 +2488,7 @@
         text-align: left;
     }
 
-    .cases-stage:not(.is-opening):not(.has-result) .cases-case-card img {
+    .cases-stage:not(.is-opening):not(.has-result) .cases-case-card .cases-art {
         grid-row: 1 / 4;
         width: 72px;
         height: 58px;
@@ -2502,7 +2502,7 @@
         justify-self: end;
     }
 
-    .cases-stage:not(.is-opening):not(.has-result) .cases-case-card span,
+    .cases-stage:not(.is-opening):not(.has-result) .cases-case-card > span:not(.cases-art),
     .cases-stage:not(.is-opening):not(.has-result) .cases-case-card em,
     .cases-stage:not(.is-opening):not(.has-result) .cases-case-metrics {
         grid-column: 2 / 4;
@@ -2629,7 +2629,7 @@
     box-shadow: 0 0 14px -10px var(--rarity, #ffd166);
 }
 
-.cases-preview-tile img {
+.cases-preview-tile .cases-art {
     width: 32px;
     height: 22px;
     object-fit: contain;
@@ -2832,7 +2832,7 @@
     margin-bottom: 10px !important;
 }
 
-.cases-right-selected img {
+.cases-right-selected .cases-art {
     width: 54px;
     height: 42px;
     object-fit: contain;
@@ -2845,7 +2845,7 @@
     min-width: 0;
 }
 
-.cases-right-selected span,
+.cases-right-selected div > span,
 .cases-right-selected em {
     display: block;
     color: var(--text-secondary, #b1bad3);
@@ -3111,7 +3111,7 @@
     background: rgba(255, 209, 102, 0.12);
 }
 
-.cases-switcher-list img {
+.cases-switcher-list .cases-art {
     width: 44px;
     height: 34px;
     object-fit: contain;
@@ -3321,7 +3321,7 @@
     font-variant-numeric: tabular-nums;
 }
 
-.cases-inventory-card img {
+.cases-inventory-card .cases-art {
     width: 100%;
     height: 88px;
     object-fit: contain;
@@ -3540,7 +3540,7 @@
         margin-bottom: 0 !important;
     }
 
-    .cases-right-selected img {
+    .cases-right-selected .cases-art {
         width: 42px;
         height: 34px;
     }
@@ -3772,7 +3772,7 @@
         padding: 8px;
     }
 
-    .cases-inventory-card img {
+    .cases-inventory-card .cases-art {
         height: 72px;
     }
 }
@@ -3830,7 +3830,7 @@
     opacity: 0.78;
     border-style: dashed;
 }
-.cases-skin-card.cases-skin-locked img {
+.cases-skin-card.cases-skin-locked .cases-art {
     filter: grayscale(1) brightness(0.58) contrast(0.9);
 }
 .cases-skin-card.cases-skin-locked .cases-locked-name {
@@ -4218,20 +4218,15 @@
     }
 }
 
-/* QA037: a failed artwork request keeps the element's box and shows the item's
-   initial, so the grid and reel geometry do not reflow and the drop stays
-   identifiable. Colour comes from the surrounding `--rarity` variable. */
-.cases-art-fallback {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 100%;
-    min-height: 1.5em;
-    border-radius: 6px;
+/* Both states use the same artwork box; failure only changes its contents. */
+.cases-art {
+    display: block;
+}
+
+.cases-art.cases-art-fallback {
+    display: grid;
+    place-items: center;
     background: color-mix(in srgb, var(--rarity, #6b7280) 18%, transparent);
-    border: 1px dashed color-mix(in srgb, var(--rarity, #6b7280) 55%, transparent);
     color: var(--rarity, #9ca3af);
     font-weight: 800;
-    text-transform: uppercase;
 }

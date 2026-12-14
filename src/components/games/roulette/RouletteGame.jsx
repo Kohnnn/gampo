@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -136,15 +136,18 @@ export default function RouletteGame() {
     }
 
     const undo = () => {
+        if (roundLocked) return
         sfx.play('click', { volume: 0.28 })
         setBets(prev => prev.slice(0, -1))
     }
     const clear = () => {
+        if (roundLocked) return
         sfx.play('click', { volume: 0.28 })
         setBets([])
     }
 
     const restoreLastChips = () => {
+        if (roundLocked) return
         if (!lastChips.length) {
             showToast('error', 'No previous bets', 'Place chips to seed Rebet')
             return
@@ -372,9 +375,9 @@ export default function RouletteGame() {
                         </div>
                     </div>
                     <div className="bp-row">
-                        <button className="rou-undo" onClick={undo} disabled={!bets.length}>Undo</button>
-                        <button className="rou-clear" onClick={clear} disabled={!bets.length}>Clear</button>
-                        <button className="rou-undo" onClick={restoreLastChips} disabled={!lastChips.length}>Repeat</button>
+                        <button className="rou-undo" onClick={undo} disabled={roundLocked || !bets.length}>Undo</button>
+                        <button className="rou-clear" onClick={clear} disabled={roundLocked || !bets.length}>Clear</button>
+                        <button className="rou-undo" onClick={restoreLastChips} disabled={roundLocked || !lastChips.length}>Repeat</button>
                     </div>
                     <div className="rou-summary">
                         <span>Total: <strong>{formatCredits(totalStake)}</strong></span>

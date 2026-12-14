@@ -295,7 +295,7 @@ describe('BetPanel Auto reconciles Dice wallet and history callbacks (QA027)', (
 
     it.each([
         { boundary: 'an owned timeout', autoTimeoutMs: 100, manualStop: false },
-        { boundary: 'a stopped run timing out after restart', autoTimeoutMs: 970, manualStop: true },
+        { boundary: 'a stopped run timing out before restart is allowed', autoTimeoutMs: 970, manualStop: true },
     ])('keeps late Dice results out of replacement accounting after $boundary', async ({ autoTimeoutMs, manualStop }) => {
         fixture.rolls = [0.05, 0.1, 0.2]
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -314,7 +314,7 @@ describe('BetPanel Auto reconciles Dice wallet and history callbacks (QA027)', (
         expect(fixture.record).not.toHaveBeenCalled()
         expect(lateResult).not.toHaveBeenCalled()
 
-        // Dice unlocks at 960 ms, 20 ms before its accepted callback resolves.
+        // The previous gap advertised a restart while Dice still refused it.
         await vi.advanceTimersByTimeAsync(860)
         expect(game.onPlay.mock.calls).toEqual([autoRequest])
         expect(stopCallsAt100Ms).toBe(1)
@@ -323,31 +323,30 @@ describe('BetPanel Auto reconciles Dice wallet and history callbacks (QA027)', (
         expect(lateResult).not.toHaveBeenCalled()
         expect(fixture.record).toHaveBeenCalledTimes(1)
         expect(fixture.credit).toHaveBeenCalledExactlyOnceWith(1.98, 'Dice return')
-        const replacement = startAuto(game, { count: 2, stopProfit: 1.5 })
-        expect(game.onPlay.mock.calls).toEqual([autoRequest, autoRequest])
-        await expect(game.onPlay.mock.results[1].value).resolves.toMatchObject({ kind: 'rejected', code: 'active-obligation' })
+        expect(playButton(game.render()).props.disabled).toBe(true)
 
         await vi.advanceTimersByTimeAsync(20)
         await expect(original).resolves.toBeUndefined()
         expect(lateResult).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
             kind: 'committed', profit: 0.98, id: fixture.record.mock.calls[0][0].id,
         }))
-        expect(game.onPlay.mock.calls).toEqual([autoRequest, autoRequest])
+        expect(game.onPlay.mock.calls).toEqual([autoRequest])
         expect(fixture.debit).toHaveBeenCalledExactlyOnceWith(1, 'Dice')
         expect(fixture.credit).toHaveBeenCalledExactlyOnceWith(1.98, 'Dice return')
         expect(fixture.record).toHaveBeenCalledTimes(1)
         expect(game.onStop).toHaveBeenCalledTimes(1)
-        expect(playButton(game.render()).props.className).toContain('stop')
         expect(warn.mock.calls).toEqual(manualStop ? [] : [['[BetPanel] autoplay round timed out after', 100, 'ms']])
 
-        await vi.advanceTimersByTimeAsync(1080)
-        expect(game.onPlay.mock.calls).toEqual(Array(3).fill(autoRequest))
+        const replacement = startAuto(game, { count: 2, stopProfit: 1.5 })
+        expect(game.onPlay.mock.calls).toEqual([autoRequest, autoRequest])
+        await vi.advanceTimersByTimeAsync(980)
+        expect(game.onPlay.mock.calls).toEqual([autoRequest, autoRequest])
         expect(fixture.record).toHaveBeenCalledTimes(2)
         expect(game.onStop).toHaveBeenCalledTimes(1)
         expect(playButton(game.render()).props.className).toContain('stop')
         await vi.runAllTimersAsync()
         await replacement
-        expect(game.onPlay.mock.calls).toEqual(Array(4).fill(autoRequest))
+        expect(game.onPlay.mock.calls).toEqual(Array(3).fill(autoRequest))
         expect(game.onStop).toHaveBeenCalledTimes(2)
         expect(playButton(game.render()).props.className).not.toContain('stop')
         expectThreeWinningRounds()

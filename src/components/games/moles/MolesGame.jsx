@@ -8,7 +8,7 @@
 // Distinct from Mines: Mines is sequential reveal with cashout, this
 // is a single-batch reveal where the math is hypergeometric.
 
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'

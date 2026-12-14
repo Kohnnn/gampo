@@ -1822,18 +1822,19 @@
 }
 
 /* Keep the live region mounted without taking up a grid row while empty. */
-.slot-autoplay-status:empty {
+.slot-autoplay-status:empty,
+.slot-wanted-status:empty {
     position: absolute;
     padding: 0;
     border: 0;
 }
 
-/* Lift only the stop message above the bonus veil, not the stage controls. */
-.slot-stage-v2:has(> .slot-bonus-cine) > .slot-stage-header:has(> .slot-autoplay-status:not(:empty)) {
+/* Lift the notices above the bonus veil, not the stage controls. */
+.slot-stage-v2:has(> .slot-bonus-cine) > .slot-stage-header:has(> :is(.slot-autoplay-status, .slot-wanted-status):not(:empty)) {
     z-index: auto;
 }
 
-.slot-stage-v2:has(> .slot-bonus-cine) .slot-autoplay-status:not(:empty) {
+.slot-stage-v2:has(> .slot-bonus-cine) :is(.slot-autoplay-status, .slot-wanted-status):not(:empty) {
     position: relative;
     z-index: 41;
 }
@@ -2414,60 +2415,28 @@
     50% { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--slot-accent), white 28%), 0 0 28px 0 color-mix(in srgb, var(--slot-accent), transparent 35%); }
 }
 
-/* ---- Wanted-poster reveal (Wave 20) ---- */
+/* Wanted reveal: its own compact header row, including in reel fullscreen. */
+.slot-wanted-status {
+    grid-column: 1 / -1;
+    justify-self: start;
+}
 
-.slot-mystery-overlay.is-wanted-poster {
+.is-wanted-poster {
+    margin: 0;
+    padding: 2px 8px;
+    border: 1px solid #4a2a16;
     border-radius: 6px;
-    border: 3px solid #4a2a16;
-    background:
-        radial-gradient(circle at 50% 18%, rgba(255, 196, 110, 0.32), transparent 60%),
-        repeating-linear-gradient(90deg, rgba(255, 220, 160, 0.04) 0 4px, transparent 4px 6px),
-        linear-gradient(180deg, #f1d39c, #d6a25b);
+    background: linear-gradient(180deg, #f1d39c, #d6a25b);
     color: #2a1505;
-    padding: 18px 32px 16px;
-    box-shadow: 0 18px 38px rgba(0, 0, 0, 0.55), inset 0 0 30px rgba(74, 42, 22, 0.35);
-    text-align: center;
-    transform: translate(-50%, -50%) rotate(-1.4deg);
-    animation: slotWantedSlam 0.45s cubic-bezier(0.18, 0.95, 0.28, 1.1) both,
-        slotWantedHold 0.001s linear 1.5s forwards;
+    font: 700 12px/1.25 Georgia, serif;
+    white-space: nowrap;
+    animation: slotWantedReveal 0.45s cubic-bezier(0.18, 0.95, 0.28, 1.1) both;
 }
 
-.slot-wanted-eyebrow {
-    display: block;
-    font-family: 'Georgia', serif;
-    font-size: 28px;
-    font-weight: 950;
-    letter-spacing: 0.18em;
-    color: #2a1505;
-    text-shadow: 0 2px 0 rgba(255, 240, 200, 0.55);
+@keyframes slotWantedReveal {
+    from { opacity: 0; }
+    to { opacity: 1; }
 }
-
-.slot-wanted-name {
-    font-family: 'Georgia', serif;
-    font-size: 22px;
-    font-style: italic;
-    margin: 4px 0;
-    color: #4a2a16;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-}
-
-.slot-wanted-reward {
-    display: block;
-    font-style: normal;
-    font-size: 11px;
-    font-weight: 950;
-    letter-spacing: 0.16em;
-    color: #6a3a1a;
-    text-transform: uppercase;
-}
-
-@keyframes slotWantedSlam {
-    0% { opacity: 0; transform: translate(-50%, -50%) rotate(-12deg) scale(0.65); }
-    60% { opacity: 1; transform: translate(-50%, -50%) rotate(2.4deg) scale(1.08); }
-    100% { opacity: 1; transform: translate(-50%, -50%) rotate(-1.4deg) scale(1); }
-}
-@keyframes slotWantedHold { to { opacity: 1; } }
 
 /* ---- Multiplier wheel disc (Wave 20) ----
    Adds a spinning conic-gradient disc behind the value with a fixed pointer.
@@ -3063,7 +3032,7 @@
 /* Reduced motion guards for Wave 20 cosmetics */
 @media (prefers-reduced-motion: reduce) {
     .slot-cell.sticky,
-    .slot-mystery-overlay.is-wanted-poster,
+    .is-wanted-poster,
     .slot-wheel-disc,
     .slot-hold-slot.filled,
     .slot-hold-slot.filled.new-fill,
@@ -3080,7 +3049,7 @@
     }
 }
 .gampo-reduce-motion .slot-cell.sticky,
-.gampo-reduce-motion .slot-mystery-overlay.is-wanted-poster,
+.gampo-reduce-motion .is-wanted-poster,
 .gampo-reduce-motion .slot-wheel-disc,
 .gampo-reduce-motion .slot-hold-slot.filled,
 .gampo-reduce-motion .slot-hold-slot.filled.new-fill,
@@ -3560,9 +3529,17 @@
    never receives `lockedCols`, so this does not hold symbols into the result. */
 .slot-col-locks {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 4px;
     padding: 0 4px 4px;
     justify-content: center;
+}
+
+.slot-col-lock-note {
+    color: var(--slot-text-dim);
+    font-size: 10px;
+    line-height: 1.2;
 }
 
 .slot-col-lock {
@@ -3574,10 +3551,12 @@
     color: rgba(255, 255, 255, 0.5);
     font-size: 0.7rem;
     font-weight: 600;
+    padding: 0;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 2px;
     transition: all 0.15s;
     font-family: inherit;
 }

@@ -54,4 +54,20 @@ describe('StatsOverlay', () => {
         const small = renderToStaticMarkup(<StatsOverlay stats={makeStats(5)} definition={{ rtp: 0.96 }} />)
         expect(small).toContain('Gathering data')
     })
+
+    it('separates mixed history from the selected nominal model instead of judging variance', () => {
+        const html = renderToStaticMarkup(
+            <StatsOverlay
+                stats={{ ...makeStats(50, 0.8), wagered: 500, returned: 400, profit: -100 }}
+                definition={{ rtp: 1.0017, houseEdge: -0.0017 }}
+                aggregateRtpNote="History spans multiple templates and modes; the totals are not comparable to this selection."
+            />,
+        )
+        expect(html).toContain('<span>Aggregate observed RTP</span><strong class="">80.0%</strong>')
+        expect(html).toContain('<span>Selected nominal RTP</span><strong class="">100.17%</strong>')
+        expect(html).toContain('Selected house edge: -0.17%')
+        expect(html).toContain('the totals are not comparable to this selection')
+        expect(html).not.toContain('Running cold')
+        expect(html).not.toContain('data-ev-verdict')
+    })
 })

@@ -2,6 +2,7 @@ import { curateTopSportsbookItems, mergeMarqueeMetrics } from '../src/sportsbook
 
 const CACHE_TTL_MS = 5 * 60 * 1000
 const PROVIDER_TIMEOUT_MS = 7000
+const FEED_TIMEOUT_MS = 20_000
 const MIN_EVENTS_PER_SPORT = 5
 const MAX_EVENTS_PER_SPORT = 12
 const MAX_VISIBLE_EVENTS = 120
@@ -43,7 +44,7 @@ const PROVIDER_KEY_COOLDOWN = new Map()
 
 function envValue(env, names) {
     for (const name of names) {
-        const value = env?.[name] || process.env[name]
+        const value = env?.[name]
         if (value) return value
     }
     return ''
@@ -65,14 +66,12 @@ function quotaFromHeaders(headers, prefix) {
     return Object.keys(quota).length ? { [prefix]: quota } : {}
 }
 
-function compactProviderError(value) {
-    if (!value) return ''
-    return String(value).replace(/\s+/g, ' ').trim().slice(0, 180)
-}
-
-async function fetchJson(url, { headers = {}, label }) {
+async function fetchJson(url, { headers = {}, label, deadline }) {
+    const remaining = deadline - performance.now()
+    if (remaining <= 0) return { ok: false, error: `${label} timed out`, quotas: {} }
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS)
+    const { signal } = controller
+    const timeout = setTimeout(() => controller.abort(), Math.min(PROVIDER_TIMEOUT_MS, remaining))
     try {
         const response = await fetch(url, {
             method: 'GET',
@@ -80,30 +79,17 @@ async function fetchJson(url, { headers = {}, label }) {
                 accept: 'application/json',
                 ...headers,
             },
-            signal: controller.signal,
+            signal,
         })
 
-        if (response.status === 401 || response.status === 403) {
-            return { ok: false, error: `${label} auth rejected (${response.status})`, quotas: quotaFromHeaders(response.headers, label) }
-        }
-
-        if (response.status === 429) {
-            return { ok: false, error: `${label} rate limited`, quotas: quotaFromHeaders(response.headers, label) }
-        }
-
         if (!response.ok) {
-            let detail = ''
-            try {
-                const body = await response.json()
-                detail = compactProviderError(body?.error || body?.message)
-            } catch {
-                detail = ''
-            }
-            return {
-                ok: false,
-                error: `${label} returned ${response.status}${detail ? `: ${detail}` : ''}`,
-                quotas: quotaFromHeaders(response.headers, label),
-            }
+            // Upstream error bodies can contain request URLs or credentials.
+            void response.body?.cancel().catch(() => {})
+            const { status } = response
+            const error = status === 401 || status === 403
+                ? `${label} auth rejected (${status})`
+                : status === 429 ? `${label} rate limited` : `${label} returned ${status}`
+            return { ok: false, error, quotas: quotaFromHeaders(response.headers, label) }
         }
 
         return {
@@ -111,22 +97,23 @@ async function fetchJson(url, { headers = {}, label }) {
             data: await response.json(),
             quotas: quotaFromHeaders(response.headers, label),
         }
-    } catch (error) {
-        const message = error?.name === 'AbortError' ? `${label} timed out` : `${label} fetch failed`
+    } catch {
+        const message = signal.aborted ? `${label} timed out` : `${label} fetch failed`
         return { ok: false, error: message, quotas: {} }
     } finally {
         clearTimeout(timeout)
     }
 }
 
-async function fetchJsonWithRotatingKeys(keys, { label, makeUrl, makeHeaders }) {
+async function fetchJsonWithRotatingKeys(keys, { label, makeUrl, makeHeaders, deadline }) {
     if (!keys.length) return { ok: false, error: `${label} not configured`, data: null, quotas: {} }
     const now = Date.now()
     let lastError = `${label} unavailable`
     for (const key of keys) {
+        if (performance.now() >= deadline) return { ok: false, error: `${label} timed out`, data: null, quotas: {} }
         const cooldownKey = `${label}:${key}`
         if ((PROVIDER_KEY_COOLDOWN.get(cooldownKey) || 0) > now) continue
-        const result = await fetchJson(makeUrl(key), { label, headers: makeHeaders(key) })
+        const result = await fetchJson(makeUrl(key), { label, headers: makeHeaders(key), deadline })
         if (result.ok) return result
         lastError = result.error || lastError
         if (/auth rejected|rate limited|401|403|429/i.test(result.error || '')) {
@@ -136,7 +123,7 @@ async function fetchJsonWithRotatingKeys(keys, { label, makeUrl, makeHeaders }) 
     return { ok: false, error: lastError, data: null, quotas: {} }
 }
 
-async function loadPandaScore(keys) {
+async function loadPandaScore(keys, deadline) {
     if (!keys.length) return { matches: [], errors: [], quotas: {}, configured: false }
 
     const url = new URL('https://api.pandascore.co/matches/upcoming')
@@ -145,6 +132,7 @@ async function loadPandaScore(keys) {
 
     const result = await fetchJsonWithRotatingKeys(keys, {
         label: 'pandascore',
+        deadline,
         makeUrl: () => url,
         makeHeaders: key => ({ authorization: `Bearer ${key}` }),
     })
@@ -161,7 +149,7 @@ async function loadPandaScore(keys) {
     }
 }
 
-async function loadSportsGameOdds(token) {
+async function loadSportsGameOdds(token, deadline) {
     if (!token) return { events: [], errors: [], quotas: {}, configured: false }
 
     const url = new URL('https://api.sportsgameodds.com/v2/events')
@@ -174,6 +162,7 @@ async function loadSportsGameOdds(token) {
 
     const result = await fetchJson(url, {
         label: 'sportsGameOdds',
+        deadline,
         headers: { 'x-api-key': token },
     })
 
@@ -194,7 +183,7 @@ async function loadSportsGameOdds(token) {
     }
 }
 
-async function loadOddsApiIo(token) {
+async function loadOddsApiIo(token, deadline) {
     if (!token) return { events: [], odds: [], errors: [], quotas: {}, configured: false }
 
     const errors = []
@@ -208,7 +197,7 @@ async function loadOddsApiIo(token) {
         url.searchParams.set('status', 'pending,live')
         url.searchParams.set('limit', String(MAX_EVENTS_PER_SPORT))
 
-        const result = await fetchJson(url, { label: 'oddsApiIo' })
+        const result = await fetchJson(url, { label: 'oddsApiIo', deadline })
         Object.assign(quotas, result.quotas)
         if (result.ok && Array.isArray(result.data)) {
             events.push(...result.data)
@@ -225,7 +214,7 @@ async function loadOddsApiIo(token) {
         oddsUrl.searchParams.set('apiKey', token)
         oddsUrl.searchParams.set('eventIds', eventIds.join(','))
         oddsUrl.searchParams.set('bookmakers', ODDS_API_IO_BOOKMAKERS)
-        const result = await fetchJson(oddsUrl, { label: 'oddsApiIo' })
+        const result = await fetchJson(oddsUrl, { label: 'oddsApiIo', deadline })
         Object.assign(quotas, result.quotas)
         if (result.ok) {
             odds = Array.isArray(result.data) ? result.data : [result.data].filter(Boolean)
@@ -244,7 +233,7 @@ function isoDateOffset(days = 0) {
     return date.toISOString().slice(0, 10)
 }
 
-async function loadApiFootball(keys) {
+async function loadApiFootball(keys, deadline) {
     if (!keys.length) return { fixtures: [], odds: [], multiSport: [], errors: [], quotas: {}, configured: false }
 
     const errors = []
@@ -259,6 +248,7 @@ async function loadApiFootball(keys) {
         fixturesUrl.searchParams.set('date', date)
         const fixturesResult = await fetchJsonWithRotatingKeys(keys, {
             label: 'apiFootball',
+            deadline,
             makeUrl: () => fixturesUrl,
             makeHeaders: key => ({ 'x-apisports-key': key }),
         })
@@ -271,6 +261,7 @@ async function loadApiFootball(keys) {
         oddsUrl.searchParams.set('bet', '1')
         const oddsResult = await fetchJsonWithRotatingKeys(keys, {
             label: 'apiFootball',
+            deadline,
             makeUrl: () => oddsUrl,
             makeHeaders: key => ({ 'x-apisports-key': key }),
         })
@@ -289,6 +280,7 @@ async function loadApiFootball(keys) {
             else url.searchParams.set('date', date)
             const result = await fetchJsonWithRotatingKeys(keys, {
                 label: `apiSports-${sport.key}`,
+                deadline,
                 makeUrl: () => url,
                 makeHeaders: key => ({ 'x-apisports-key': key }),
             })
@@ -322,7 +314,7 @@ export async function loadProviderFeed(env) {
     if (cachedFeed && now - cachedFeed.ts < CACHE_TTL_MS) return { ...cachedFeed.value, cached: true }
     if (pendingFeed) return pendingFeed
 
-    pendingFeed = aggregateProviderFeed(env)
+    pendingFeed = aggregateProviderFeed(env, performance.now() + FEED_TIMEOUT_MS)
     try {
         const value = await pendingFeed
         cachedFeed = { ts: now, value }
@@ -332,7 +324,7 @@ export async function loadProviderFeed(env) {
     }
 }
 
-async function aggregateProviderFeed(env) {
+async function aggregateProviderFeed(env, deadline) {
     const tokens = {
         sportsGameOdds: envValue(env, ['SPORTSGAMEODDS_TOKEN', 'SportsGameOdds_token', 'sportsGameOdds_token']),
         pandascore: envValues(env, ['PANDASCORE_TOKEN', 'pandascore_token']),
@@ -341,10 +333,10 @@ async function aggregateProviderFeed(env) {
     }
 
     const [sportsGameOdds, pandascore, oddsApiIo, apiFootball] = await Promise.all([
-        loadSportsGameOdds(tokens.sportsGameOdds),
-        loadPandaScore(tokens.pandascore),
-        loadOddsApiIo(tokens.oddsApiIo),
-        loadApiFootball(tokens.apiFootball),
+        loadSportsGameOdds(tokens.sportsGameOdds, deadline),
+        loadPandaScore(tokens.pandascore, deadline),
+        loadOddsApiIo(tokens.oddsApiIo, deadline),
+        loadApiFootball(tokens.apiFootball, deadline),
     ])
 
     return {

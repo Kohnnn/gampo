@@ -7,19 +7,20 @@ import HomePage from './pages/HomePage'
 import { SLOT_TEMPLATE_ROUTES, SLOT_TEMPLATE_ROUTE_ALIASES } from './data/slotRoutes'
 import { legacySportsbookPath } from './sportsbook/sportsbookRoutes'
 
-// Casino lobby surfaces (small, eager)
-import {
-    ActivityPage,
-    LearnPage,
-    LiveStudioPage,
-    MissionsPage,
-    OriginalsPage,
-    SlotsLobbyPage,
-    VipPage,
-    VerifyPage,
-    RacePage,
-    PromotionsPage,
-} from './pages/CasinoPages'
+function lazyCasinoPage(name) {
+    return lazy(() => import('./pages/CasinoPages').then(pages => ({ default: pages[name] })))
+}
+
+const OriginalsPage = lazyCasinoPage('OriginalsPage')
+const SlotsLobbyPage = lazyCasinoPage('SlotsLobbyPage')
+const LiveStudioPage = lazyCasinoPage('LiveStudioPage')
+const MissionsPage = lazyCasinoPage('MissionsPage')
+const VipPage = lazyCasinoPage('VipPage')
+const LearnPage = lazyCasinoPage('LearnPage')
+const ActivityPage = lazyCasinoPage('ActivityPage')
+const VerifyPage = lazyCasinoPage('VerifyPage')
+const RacePage = lazyCasinoPage('RacePage')
+const PromotionsPage = lazyCasinoPage('PromotionsPage')
 
 // Heavy game pages: lazy-load
 const SportsPage = lazy(() => import('./pages/SportsPage'))
@@ -74,9 +75,9 @@ function RouteFallback() {
     )
 }
 
-function lazied(element) {
+function lazied(element, routeKey) {
     return (
-        <ErrorBoundary>
+        <ErrorBoundary key={routeKey}>
             <Suspense fallback={<RouteFallback />}>{element}</Suspense>
         </ErrorBoundary>
     )
@@ -92,16 +93,16 @@ function App() {
         <Routes>
             <Route path="/" element={<Layout />}>
                 <Route index element={<HomePage />} />
-                <Route path="originals" element={<OriginalsPage />} />
-                <Route path="slots-lobby" element={<SlotsLobbyPage />} />
-                <Route path="live" element={<LiveStudioPage />} />
-                <Route path="missions" element={<MissionsPage />} />
-                <Route path="vip" element={<VipPage />} />
-                <Route path="learn" element={<LearnPage />} />
-                <Route path="activity" element={<ActivityPage />} />
-                <Route path="verify" element={<VerifyPage />} />
-                <Route path="race" element={<RacePage />} />
-                <Route path="promotions" element={<PromotionsPage />} />
+                <Route path="originals" element={lazied(<OriginalsPage />, 'originals')} />
+                <Route path="slots-lobby" element={lazied(<SlotsLobbyPage />, 'slots-lobby')} />
+                <Route path="live" element={lazied(<LiveStudioPage />, 'live')} />
+                <Route path="missions" element={lazied(<MissionsPage />, 'missions')} />
+                <Route path="vip" element={lazied(<VipPage />, 'vip')} />
+                <Route path="learn" element={lazied(<LearnPage />, 'learn')} />
+                <Route path="activity" element={lazied(<ActivityPage />, 'activity')} />
+                <Route path="verify" element={lazied(<VerifyPage />, 'verify')} />
+                <Route path="race" element={lazied(<RacePage />, 'race')} />
+                <Route path="promotions" element={lazied(<PromotionsPage />, 'promotions')} />
                 <Route path="crash" element={lazied(<CrashGame />)} />
                 <Route path="plinko" element={lazied(<PlinkoGame />)} />
                 <Route path="dino" element={lazied(<DinoGame />)} />

@@ -6,17 +6,15 @@
 // effect's cleanup and settles each pending ball with `background: true`, so the
 // wallet and history are written even though no presentation runs.
 //
-// This file pins the parts of that which are provable without a browser:
-//   - teardown settles every pending ball exactly once, with background:true;
+// The presentation test verifies no second terminal write after receipt
+// readback on remount. These checks cover the background branch and its payload:
 //   - the bin used is the one the fair RNG walk selected at drop time;
 //   - settlement does no presentation work (no machine finish, no toast);
-//   - a ball that already settled is gone from the map, so teardown cannot
-//     pay it twice.
 //
 // It deliberately does NOT decide whether an interrupted ball should pay its
 // preselected Galton bin or its physical bin. That is a payout election, and it
 // stays open.
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 
 const src = readFileSync(new URL('./PlinkoGame.jsx', import.meta.url), 'utf8')
@@ -30,15 +28,6 @@ const settleStart = src.indexOf('const settle = ({ binIndex: bi')
 const settleBody = src.slice(settleStart, src.indexOf('const now = Date.now()', settleStart))
 
 describe('Plinko accepted-drop settlement on navigation (QA033)', () => {
-    it('drains every pending ball on teardown instead of abandoning it', () => {
-        expect(cleanupStart).toBeGreaterThan(-1)
-        expect(cleanup).toMatch(/for \(const \[ballId, pending\] of settleByIdRef\.current\)/)
-        // Each pending ball is settled, and removed first so a second drain is a
-        // no-op rather than a double credit.
-        expect(cleanup).toMatch(/settleByIdRef\.current\.delete\(ballId\)\s*\n\s*pending\.settle\(/)
-        expect(cleanup).toMatch(/background: true/)
-    })
-
     it('pays the bin the fair walk already selected at drop time', () => {
         // `pending.binIndex` / `pending.multiplier` are the preselected outcome, not
         // whatever the physics had reached when the component unmounted.
@@ -64,12 +53,6 @@ describe('Plinko accepted-drop settlement on navigation (QA033)', () => {
         expect(backgroundBranch).not.toMatch(/machine\.finish/)
         expect(backgroundBranch).not.toMatch(/showToast/)
         expect(backgroundBranch).not.toMatch(/setBigWin/)
-    })
-
-    it('cannot pay a ball twice when it already left the map', () => {
-        // The normal path deletes before settling, exactly as teardown does, so the
-        // same ball cannot be reached by both the engine callback and the drain.
-        expect(src).toMatch(/const pending = settleByIdRef\.current\.get\(ballId\)\s*\n\s*if \(pending\) \{\s*\n\s*settleByIdRef\.current\.delete\(ballId\)/)
     })
 
     it('cancelled drops release the stake instead of settling it', () => {

@@ -29,7 +29,8 @@ vi.mock('../primitives', () => {
         BetPanel: props => { fixture.play = props.onPlay; fixture.cashout = props.onPlayPhaseAction; fixture.panel = props.children; return props.children },
         CoreStageFrame: ({ children }) => { fixture.tree = children; return children },
         MultiplierBadge: ({ label, value }) => React.createElement('output', { 'aria-label': label }, value),
-        BigWinOverlay: Empty, HistoryDrawer: Empty, RecentResultsStrip: Empty, StatsOverlay: Empty, ResultToast: Empty, ActionLockOverlay: Empty, SimBetStrip: Empty,
+        ResultToast: ({ result }) => result && React.createElement('div', { role: 'status' }, result.message),
+        BigWinOverlay: Empty, HistoryDrawer: Empty, RecentResultsStrip: Empty, StatsOverlay: Empty, ActionLockOverlay: Empty, SimBetStrip: Empty,
         makeInitialSimBetRows: () => [], makeSimBetRow: () => ({}), prependSimBetRow: () => [],
     }
 })
@@ -106,6 +107,7 @@ describe('Mines next-pick availability', () => {
         const cashedHtml = render()
         expectNoNextPick(cashedHtml)
         expect(cashedHtml).toContain('<span>Current</span><strong>1.29×</strong>')
+        expect(cashedHtml).toContain('Mines cashed out')
 
         const bomb24 = bombButtons().find(btn => btn.props.children === 24)
         bomb24.props.onClick()
@@ -114,5 +116,10 @@ describe('Mines next-pick availability', () => {
         expect(after24Html).toContain('Bombs (24)')
         expect(after24Html).toContain('<span>Current</span><strong>1.00×</strong>')
         expect(after24Html).toContain('<output aria-label="Current">1</output>')
+        expect(after24Html).not.toContain('Mines cashed out')
+        expect(cells().every(cell => cell.props['aria-label'] === 'Hidden cell')).toBe(true)
+        expect(fixture.credit).toHaveBeenCalledExactlyOnceWith(6.43, 'Mines return')
+        await fixture.play({ betAmount: 5 })
+        expect(render()).toContain('<span>Next pick</span><strong>24.75×</strong>')
     })
 })

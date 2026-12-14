@@ -1,0 +1,206 @@
+import { Flame, Sparkles, Ticket, TrendingUp } from 'lucide-react'
+import { formatCredits } from '../../../utils/simulationMath'
+import { RecentResultsStrip } from '../primitives'
+import { winTier } from './slotWinPresentation'
+import { FEATURE_LABELS } from './slotFeaturePresentation'
+import FreeSpinCounter from './FreeSpinCounter'
+
+/** @typedef {{ totalAwarded: number, totalWin: number, retriggers: number, trail?: { win: number, mult: number }[] }} FreeSpinSession */
+/** @typedef {{ trigger: number, value: number }} WheelReveal */
+/** @typedef {{ trigger: number, award: { name: string, multiplier: number }, board: { size: number, startFilled: number, finalFilled: number, respins?: number } }} HoldReveal */
+/** @typedef {{ multiplier: number, returnAmount: number, moneyTotal?: number, moneyValues?: { index: number, value: number }[], cascadeSteps?: number, featureEvents?: import('./slotFeaturePresentation').SlotFeatureEvent[] }} SettledPresentation */
+
+/**
+ * Render secondary feature and settlement readouts. Raw multipliers never stand in for credited return.
+ * @param {{
+ *     config: import('./slotFeaturePresentation').SlotTemplate, freeSpins: number, freeSpinSession: FreeSpinSession | null,
+ *     persistentMultiplier: number, persistRamp: boolean, coinMeter: number, retriggering: boolean,
+ *     onFreeSpinsComplete: () => void, running: boolean, wheelReveal: WheelReveal | null, holdReveal: HoldReveal | null,
+ *     holdTiles: ReturnType<typeof import('./slotsMotion').buildHoldTileStates>,
+ *     lastResult: SettledPresentation | null, gummyTumbleTotal: number, cascadeReplayActive: boolean,
+ *     winRollup: { amount: number, target: number },
+ *     sparkline: ReturnType<typeof import('./slotSparkline').buildSparkline>,
+ *     visibleFeatureEvents: import('./slotFeaturePresentation').SlotFeatureEvent[],
+ *     recentResults: import('react').ComponentProps<typeof RecentResultsStrip>['results'],
+ * }} props
+ */
+export function renderSlotHud({
+    config, freeSpins, freeSpinSession, persistentMultiplier, persistRamp, coinMeter, retriggering, onFreeSpinsComplete,
+    running, wheelReveal, holdReveal, holdTiles, lastResult, gummyTumbleTotal, cascadeReplayActive, winRollup, sparkline, visibleFeatureEvents, recentResults,
+}) {
+    const meterTarget = config.features?.coinMeter?.target || 0
+    const meterPercent = meterTarget ? Math.round((coinMeter / meterTarget) * 100) : 0
+    const cascadeSteps = lastResult?.cascadeSteps || 0
+    const moneyTotal = lastResult?.moneyTotal || 0
+    return (
+        <>
+            <div className="slot-stage-pills">
+                {freeSpins > 0 && (
+                    <div className={`slot-pill slot-pill-fs ${retriggering ? 'is-retriggering' : ''}`}>
+                        <Ticket size={14} />
+                        <strong>{freeSpins}</strong>
+                        <small>free spins</small>
+                    </div>
+                )}
+                {persistentMultiplier > 0 && (
+                    <div className={`slot-pill slot-pill-mult slot-pill-persist ${persistRamp ? 'is-ramping' : ''}`}>
+                        <TrendingUp size={14} />
+                        <strong>{persistentMultiplier}×</strong>
+                        <small>persistent</small>
+                    </div>
+                )}
+                {meterTarget > 0 && (
+                    <div className={`slot-pill slot-pill-meter ${meterPercent >= 80 && meterPercent < 100 ? 'is-near-full' : ''} ${meterPercent >= 100 ? 'is-full' : ''}`}>
+                        <Sparkles size={14} />
+                        <strong>{coinMeter}/{meterTarget}</strong>
+                        <small>coins</small>
+                        <span className="slot-pill-fill" style={{ width: `${meterPercent}%` }} />
+                    </div>
+                )}
+                {cascadeSteps > 0 && (
+                    <div className="slot-pill slot-pill-cascade">
+                        <Flame size={14} />
+                        <strong>×{cascadeSteps + 1}</strong>
+                        <small>cascade</small>
+                    </div>
+                )}
+            </div>
+            <FreeSpinCounter
+                totalAwarded={freeSpinSession?.totalAwarded || 0}
+                remaining={freeSpins}
+                onComplete={onFreeSpinsComplete}
+            />
+            {wheelReveal && !running && (
+                <div className="slot-wheel-overlay" key={`wheel-${wheelReveal.trigger}`}>
+                    <span>Multiplier wheel</span>
+                    <div className="slot-wheel-disc" aria-hidden>
+                        <i className="slot-wheel-pointer" />
+                        <strong>{wheelReveal.value}×</strong>
+                    </div>
+                    <em>added to spin</em>
+                </div>
+            )}
+            {freeSpinSession && (
+                <div className="slot-bonus-banner-strip" aria-label="Free spin session">
+                    <span>FREE SPINS</span>
+                    <strong>{freeSpinSession.totalAwarded - freeSpins}/{freeSpinSession.totalAwarded}</strong>
+                    <em>CREDITED {formatCredits(freeSpinSession.totalWin)}</em>
+                    {freeSpinSession.retriggers > 0 && <i>+{freeSpinSession.retriggers} retrigger</i>}
+                    {freeSpinSession.trail?.length > 0 && (
+                        <div className="slot-fs-trail" aria-hidden>
+                            {freeSpinSession.trail.map((step, i) => (
+                                <span
+                                    key={i}
+                                    className={`slot-fs-trail-step ${step.win > 0 ? 'hit' : 'miss'}`}
+                                    title={step.win > 0 ? `${formatCredits(step.win)} (${step.mult.toFixed(1)}×)` : 'no win'}
+                                    style={{ '--bar': `${Math.min(100, Math.max(8, (step.mult || 0) * 8))}%` }}
+                                />
+                            ))}
+                            {persistentMultiplier > 0 && (
+                                <em className="slot-fs-trail-persist">×{persistentMultiplier}</em>
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
+            {holdReveal && !running && (
+                <div className="slot-hold-overlay" key={`hold-${holdReveal.trigger}`}>
+                    <header>
+                        <span>Hold &amp; Respin</span>
+                        <strong>{holdReveal.award.name}</strong>
+                        <em>{holdReveal.award.multiplier}×</em>
+                    </header>
+                    <div className="slot-hold-board">
+                        {holdTiles.map(tile => (
+                            <div
+                                key={tile.index}
+                                className={`slot-hold-slot ${tile.filled ? 'filled' : ''} ${tile.fresh ? 'new-fill' : ''}`}
+                                style={{ animationDelay: `${tile.delayMs}ms` }}
+                            />
+                        ))}
+                    </div>
+                    <div className="slot-hold-meta">
+                        <span>{holdReveal.board.startFilled} → {holdReveal.board.finalFilled} / {holdReveal.board.size}</span>
+                        <span>{holdReveal.board.respins} respins</span>
+                    </div>
+                </div>
+            )}
+
+            {/* Raw money-symbol values are pre-scalar multipliers, not
+                independently credited GC. The result banner owns paid GC. */}
+            {moneyTotal > 0 && !running && (config.id === 'bass-bayou' || config.skin === 'bayou') && (
+                <div className="slot-collect-overlay" key={`collect-${lastResult?.multiplier ?? 0}`}>
+                    <span>Raw collection</span>
+                    <strong>{moneyTotal.toFixed(2)}×</strong>
+                    <em>{lastResult?.moneyValues?.length || 0} prize symbols · raw bet multipliers, not GC</em>
+                    <small>Added to raw line wins, then payout scaling, caps and rounding determine the total paid return.</small>
+                </div>
+            )}
+
+            {/* Wave 20: gummy/bassline cluster cascade ladder — show the
+                cascade ladder on the side when at least 2 cascades happen. */}
+            {cascadeSteps >= 2 && !running && (
+                <div className="slot-cascade-overlay" key={`cascade-${cascadeSteps}`}>
+                    <span>Cascade chain</span>
+                    <strong>{cascadeSteps + 1}</strong>
+                    <em>raw win steps</em>
+                </div>
+            )}
+            {lastResult && !running && (lastResult.multiplier > 0 || gummyTumbleTotal > 0) && (() => {
+                // Use the live rollup amount only while it's tracking THIS
+                // result (matched by target); otherwise show the final total.
+                const rollupActive = winRollup.target === lastResult.returnAmount && winRollup.amount < winRollup.target
+                const shownWin = rollupActive ? winRollup.amount : lastResult.returnAmount
+                const tier = winTier(lastResult.multiplier)
+                return (
+                    <div className={`slot-result-banner ${config.features?.darkWinOverlay ? 'dark' : ''} tier-${tier.id} ${rollupActive ? 'is-rolling' : ''}`}>
+                        {tier.label && (
+                            <i className="slot-win-tier">{tier.label}</i>
+                        )}
+                        <span>Total paid return</span>
+                        <strong>{formatCredits(shownWin)}</strong>
+                        <em>{lastResult.multiplier.toFixed(2)}×</em>
+                        {moneyTotal > 0 && <i className="result-money">Raw collection {moneyTotal.toFixed(2)}× · not a separate credit</i>}
+                        {gummyTumbleTotal > 0 && !cascadeReplayActive && <i className="result-money">Raw tumble subtotal {gummyTumbleTotal.toFixed(2)}× · not GC</i>}
+                    </div>
+                )
+            })()}
+            {visibleFeatureEvents.length > 0 && (
+                <div className="slot-feature-callouts" aria-live="polite">
+                    {visibleFeatureEvents.map((event, index) => (
+                        <span key={`${event.type}-${index}`} className={`slot-feature-callout type-${event.type}`}>
+                            <em>{FEATURE_LABELS[event.type] || event.type}</em>
+                            <strong>{event.label || (event.freeSpins ? `+${event.freeSpins} spins` : 'Feature hit')}</strong>
+                        </span>
+                    ))}
+                </div>
+            )}
+
+            {lastResult?.featureEvents?.length > 0 && !running && (
+                <div className="slot-feature-events">
+                    {lastResult.featureEvents.map((event, index) => (
+                        <span key={`${event.type}-${index}`}>
+                            <strong>{FEATURE_LABELS[event.type] || event.type}</strong>
+                            {event.label}
+                        </span>
+                    ))}
+                </div>
+            )}
+            <div className="slot-stage-foot">
+                {sparkline.points.length > 1 && (
+                    <div className={`slot-bankroll-spark ${sparkline.net >= 0 ? 'pos' : 'neg'}`} title="Session net profit trail">
+                        <svg viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden>
+                            <line x1="0" y1={sparkline.zeroY} x2="120" y2={sparkline.zeroY} className="slot-spark-zero" />
+                            <path d={sparkline.path} className="slot-spark-line" fill="none" />
+                        </svg>
+                        <div className="slot-bankroll-spark-meta">
+                            <small>Session</small>
+                            <strong>{sparkline.net >= 0 ? '+' : ''}{formatCredits(sparkline.net)}</strong>
+                        </div>
+                    </div>
+                )}
+                <RecentResultsStrip results={recentResults} mode="multiplier" />
+            </div>
+        </>
+    )
+}

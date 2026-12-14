@@ -43,7 +43,6 @@ export default function BigWinOverlay({ profit, multiplier, trigger, threshold =
                 if (rampRef.current) window.cancelAnimationFrame(rampRef.current)
             }
         }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [trigger])
 
     // Dismissal keys are registered with the Escape-claim registry rather than

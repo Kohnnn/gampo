@@ -36,6 +36,10 @@ export function deriveBaccaratAutoBets({
     return { bets: {}, source: 'none', side: null }
 }
 
+/**
+ * @param {{currentBets?: Record<string, number>, lastChips?: Record<string, number>,
+ *     outcomes?: string[], mode?: string, betAmount?: number}} [options]
+ */
 export function resolveBaccaratTicket({ currentBets = {}, lastChips = {}, outcomes = [], mode, betAmount } = {}) {
     let bets = currentBets
     let stake = Object.values(bets).reduce((sum, amount) => sum + (amount || 0), 0)

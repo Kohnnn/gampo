@@ -116,6 +116,7 @@ export default function MinesGame() {
         setRevealed([])
         setBombSet(null)
         setSettledMult(null)
+        setToast(null)
         if (phase !== 'idle') setPhase('idle')
     }, [inRound, phase])
 
@@ -389,7 +390,7 @@ export default function MinesGame() {
                     </div>
                     {(phase === 'cashed' || phase === 'playing') && burstKey > 0 && <Particles key={burstKey} count={phase === 'cashed' ? 22 : 8} color={phase === 'cashed' ? '#6db7ff' : '#9bf08a'} />}
                     <ActionLockOverlay active={phase === 'busted'} label="Bust" />
-                    <ResultToast result={toast} onDismiss={() => setToast(null)} />
+                    {toast && <ResultToast result={toast} onDismiss={() => setToast(null)} />}
                 </div>
             </CoreStageFrame>
             <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={getBigWinThreshold('mines')} />

@@ -18,7 +18,7 @@ function readSlotCount() {
     return window.matchMedia(MOBILE_QUERY).matches ? SLOT_COUNT_MOBILE : SLOT_COUNT_DESKTOP
 }
 
-function describeDrop(slot, index, total) {
+function describeDrop(slot, index) {
     if (!slot) return ''
     const position = index + 1
     const rarity = slot.rarity || 'Drop'
@@ -80,13 +80,12 @@ export default function StreakGauge({ drops = [], className = '' }) {
             >
                 {slots.map((slot, idx) => {
                     const isFresh = idx === freshSlot
-                    const total = slots.length
                     return (
                         <li
                             key={`streak-${idx}-${slot?.dropId || slot?.key || 'empty'}`}
                             className={`cases-streak-slot${slot ? ' is-filled' : ' is-empty'}${isFresh ? ' is-fresh' : ''}`}
                             style={slot?.color ? { '--rarity': slot.color } : undefined}
-                            aria-label={describeDrop(slot, idx, total)}
+                            aria-label={describeDrop(slot, idx)}
                             data-slot-index={idx}
                             data-slot-rarity={slot?.rarity || 'empty'}
                         >

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const source = readFileSync(new URL('./CasesGame.jsx', import.meta.url), 'utf8')
+const inventory = readFileSync(new URL('./CaseInventoryView.jsx', import.meta.url), 'utf8')
 
 describe('cases x10 layout contract', () => {
     it('routes ten-row opens to the bulk mini-grid without replacing smaller reel layouts', () => {
@@ -49,10 +50,10 @@ describe('cases x10 layout contract', () => {
     })
 
     it('keeps inventory actions addressable for browser smoke tests', () => {
-        expect(source).toContain('data-inventory-action="favorite"')
-        expect(source).toContain("data-inventory-action={drop.archived ? 'restore' : 'archive'}")
-        expect(source).toContain('data-inventory-action="export"')
-        expect(source).toContain('data-inventory-action="import"')
+        expect(inventory).toContain('data-inventory-action="favorite"')
+        expect(inventory).toContain("data-inventory-action={drop.archived ? 'restore' : 'archive'}")
+        expect(inventory).toContain('data-inventory-action="export"')
+        expect(inventory).toContain('data-inventory-action="import"')
     })
 })
 

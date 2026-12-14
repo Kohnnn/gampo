@@ -2,7 +2,17 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const fixture = vi.hoisted(() => ({ play: null, settle: null, shell: null, roll: 0, credit: vi.fn(), record: vi.fn(), toast: vi.fn() }))
+const fixture = vi.hoisted(() => ({ state: [], cursor: 0, play: null, settle: null, shell: null, result: null, roll: 0, credit: vi.fn(), record: vi.fn(), toast: vi.fn() }))
+vi.mock('react', async original => ({
+    ...await original(),
+    useState(initial) {
+        const index = fixture.cursor++
+        if (!(index in fixture.state)) fixture.state[index] = initial
+        return [fixture.state[index], value => {
+            fixture.state[index] = typeof value === 'function' ? value(fixture.state[index]) : value
+        }]
+    },
+}))
 vi.mock('../../../context/CreditContext', () => ({ useCredits: () => ({ balance: 100, placeBet: () => true, addWinnings: fixture.credit, showToast: fixture.toast }) }))
 vi.mock('../../../audio/AudioProvider', () => ({ useAudio: () => ({ play: () => {} }) }))
 vi.mock('../../../audio/useSfx', () => ({ useSfx: () => ({ play: () => {} }) }))
@@ -19,16 +29,22 @@ vi.mock('../primitives', () => {
         GameShell: props => { fixture.shell = props; return React.createElement(React.Fragment, null, props.panel, props.children, props.secondary) },
         BetPanel: props => { fixture.play = props.onPlay; return props.children },
         CoreStageFrame: ({ children }) => children,
-        BigWinOverlay: Empty, HistoryDrawer: Empty, RecentResultsStrip: Empty, StatsOverlay: Empty, ResultToast: Empty, ActionLockOverlay: Empty,
+        ResultToast: ({ result }) => { fixture.result = result; return null },
+        BigWinOverlay: Empty, HistoryDrawer: Empty, RecentResultsStrip: Empty, StatsOverlay: Empty, ActionLockOverlay: Empty,
     }
 })
 import RpsGame from './RpsGame'
 
-beforeEach(() => { vi.clearAllMocks(); fixture.roll = 0; fixture.settle = null })
+beforeEach(() => { vi.clearAllMocks(); fixture.state = []; fixture.roll = 0; fixture.settle = null })
+
+function render() {
+    fixture.cursor = 0
+    return renderToStaticMarkup(React.createElement(RpsGame))
+}
 
 async function play(roll, betAmount = 7) {
     fixture.roll = roll
-    renderToStaticMarkup(React.createElement(RpsGame))
+    render()
     const round = fixture.play({ betAmount })
     fixture.settle()
     return round
@@ -57,7 +73,7 @@ describe('RPS public settlement receipts', () => {
     })
 
     it('renders actual transparent hand glyphs instead of the baked checkerboard images', () => {
-        const html = renderToStaticMarkup(React.createElement(RpsGame))
+        const html = render()
         expect(html).toContain('✊')
         expect(html).toContain('✋')
         expect(html).toContain('✌️')
@@ -66,7 +82,7 @@ describe('RPS public settlement receipts', () => {
     })
 
     it('keeps labeled gestures and the versus outcome ahead of secondary activity', () => {
-        renderToStaticMarkup(React.createElement(RpsGame))
+        render()
         expect(fixture.shell.primaryStage).toBe(true)
         const primary = renderToStaticMarkup(React.createElement(React.Fragment, null, fixture.shell.children))
         expect(primary).toContain('rps-versus phase-idle')
@@ -76,10 +92,17 @@ describe('RPS public settlement receipts', () => {
         expect(nodes[0].props.minHeight).toBeUndefined()
         expect(fixture.shell.secondary.props.children).toHaveLength(2)
     })
-    it('push stakes the wallet zero-net and updates history exactly once', async () => {
+    it('keeps the two played gestures and the gross push receipt while selecting the next round', async () => {
         await play(0)
-        expect(fixture.credit).toHaveBeenCalledExactlyOnceWith(7, 'RPS return')
-        expect(fixture.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ label: 'Push', profit: 0, betAmount: 7, multiplier: 1 }))
+        render()
+        const stage = React.Children.toArray(fixture.shell.children)[0].props.children
+        const choices = React.Children.toArray(stage.props.children).find(node => node.props?.className === 'rps-stage-choices')
+        choices.props.children[1].props.onClick()
+        const html = render()
+        expect(html).toMatch(/<span>You<\/span><span[^>]+aria-label="Rock"/)
+        expect(html).toMatch(/<span>Lab<\/span><span[^>]+aria-label="Rock"/)
+        expect(html).toContain('<span>Push return</span><strong>1.00×</strong>')
+        expect(fixture.result).toMatchObject({ kind: 'push', multiplier: 1, amount: 0, message: 'Push — GC 7.00 returned' })
     })
 })
 

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
 
 const fixture = vi.hoisted(() => ({ state: [], refs: [], stateCursor: 0, refCursor: 0, effects: [], outcome: null, fun: false, reduceMotion: false, animations: true, mobile: false, credit: vi.fn(), bet: vi.fn(() => true), record: vi.fn(), dialogOpener: null, resolverArgs: [] }))
 vi.mock('react', async () => ({
@@ -25,7 +26,7 @@ vi.mock('../../../utils/funMode', () => ({ FUN_PAYOUT_BOOST: 1.06, useFunMode: (
 vi.mock('../primitives/useNativeDialog', () => ({ default: (_open, _close, opener) => { fixture.dialogOpener = opener; return { current: null } } }))
 vi.mock('../primitives', () => {
     const Empty = () => null
-    return { Asset: Empty, BigWinOverlay: Empty, GameShell: Empty, HistoryDrawer: Empty, RecentResultsStrip: Empty, StatsOverlay: Empty, useGameSession: () => ({ history: [], stats: {}, record: fixture.record, clear: () => {} }) }
+    return { Asset: Empty, BigWinOverlay: Empty, GameShell: Empty, HistoryDrawer: Empty, RecentResultsStrip: Empty, StatsOverlay: Empty, useGameSession: () => ({ history: [], stats: { count: 50, wins: 23, returned: 200, wagered: 250, rtp: 0.8 }, record: fixture.record, clear: () => {} }) }
 })
 vi.mock('./slotFactory', async () => ({
     ...await vi.importActual('./slotFactory'),
@@ -34,8 +35,12 @@ vi.mock('./slotFactory', async () => ({
 }))
 
 import SlotsGame from './SlotsGame'
+import { SlotMobileBetSheet, SlotMobilePaytable, SlotStageControls } from './SlotControls'
+import { SlotCascadeReplay } from './SlotStageEffects'
 import EducationPanel from '../../EducationPanel'
+import OddsPopup from '../primitives/OddsPopup'
 import { SLOT_TEMPLATES, getSlotTemplate, resolveSlotSpin } from './slotFactory'
+import StatsOverlay from '../primitives/StatsOverlay'
 import WinPathOverlay from '../primitives/WinPathOverlay'
 import { buildCascadeTimeline, cascadeTimelineDurationMs } from './slotsMotion'
 import { claimEscape, dispatchEscape } from '../../../utils/escapeClaims'
@@ -44,10 +49,15 @@ function render(id) {
     fixture.stateCursor = 0; fixture.refCursor = 0; fixture.effects = []
     return SlotsGame({ initialTemplateId: id })
 }
+// These display modules have no hooks. Expand only them; GameShell and other
+// stateful primitives stay shallow so the tests can drive the slot host.
+const slotDisplayModules = new Set([SlotMobileBetSheet, SlotMobilePaytable, SlotStageControls, SlotCascadeReplay])
+
 function find(node, predicate) {
     if (!node || typeof node !== 'object') return null
     if (predicate(node)) return node
-    for (const child of [node.props?.panel, node.props?.secondary, ...[node.props?.children, node.children].flat(Infinity)]) {
+    if (slotDisplayModules.has(node.type)) return find(node.type(node.props), predicate)
+    for (const child of [node.props?.panel, node.props?.aside, node.props?.secondary, ...[node.props?.children, node.children].flat(Infinity)]) {
         const match = find(child, predicate)
         if (match) return match
     }
@@ -66,20 +76,69 @@ function autoplayStatus(tree) {
     return text(find(tree, node => node.props?.role === 'status' && node.props?.className === 'slot-autoplay-status'))
 }
 
+function expectHeaderOdds(tree, title, mode, rtp, edge) {
+    const { definition, odds } = tree.props
+    const popup = renderToStaticMarkup(<OddsPopup open definition={definition} odds={odds} />)
+    expect(popup).toContain(`<h2>${title}</h2>`)
+    expect(popup).toContain(`${mode} Mode · Configured nominal RTP`)
+    expect(popup).toContain(`<span>RTP</span><strong class="">${rtp}</strong>`)
+    expect(popup).toContain(`<span>House edge</span><strong class="">${edge}</strong>`)
+}
+
+const isWantedReveal = node => node.props?.className?.includes('is-wanted-poster')
+
 function startAutoplay(id) {
     const tree = render(id)
     find(tree, node => node.props?.['aria-label'] === 'Autoplay').props.onClick({ currentTarget: {} })
     find(render(id), node => node.props?.className === 'slot-auto-start').props.onClick()
     return render(id)
 }
+function filled(symbol, count) { return Array(count).fill(symbol) }
+
+// Use the shipped symbol weights and resolver; only the draws are scripted.
+async function fixtureRolls(id, boardAndRefills, tail) {
+    const factory = await vi.importActual('./slotFactory')
+    const config = factory.getSlotTemplate(id)
+    let prefix = 0
+    const total = config.symbols.reduce((sum, symbol) => sum + symbol.weight, 0)
+    const bySymbol = new Map(config.symbols.map(({ id: symbol, weight }) => {
+        const roll = (prefix + weight / 2) / total
+        prefix += weight
+        return [symbol, roll]
+    }))
+    const rolls = [...boardAndRefills.map(symbol => bySymbol.get(symbol)), ...tail]
+    vi.mocked(resolveSlotSpin).mockImplementationOnce((_config, options) => {
+        let cursor = 0
+        const settled = factory.resolveSlotSpin(config, { ...options, rng: () => {
+            const roll = rolls[cursor++]
+            if (roll === undefined) throw new Error(`Unexpected resolver draw ${cursor}: ${id}`)
+            return roll
+        } })
+        expect(cursor).toBe(rolls.length)
+        return settled
+    })
+}
+
+const paidReturn = tree => text(find(tree.props.secondary, node => node.props?.className?.startsWith('slot-result-banner')))
+const isRawCollection = node => node.props?.className === 'slot-collect-overlay'
+
 function outcome(id, extra = {}) {
     const config = getSlotTemplate(id)
     return { cells: Array(config.layout.rows * config.layout.cols).fill(config.symbols[0]), wins: [], winningIndexes: [], featureEvents: [], multiplier: 0, cascadeSteps: 0, coinHits: 0, triggeredFreeSpins: 0, ...extra }
 }
+function wantedRevealOutcome() {
+    return outcome('wanted-revelation', {
+        mysteryReveal: { id: 'badge', label: 'BADGE' },
+        featureEvents: [{ type: 'mystery', label: 'Mystery: BADGE', symbolId: 'badge' }],
+    })
+}
 async function spin(id) {
     let tree = render(id)
-    find(tree, node => node.props?.value === 'normal' && typeof node.props?.onChange === 'function').props.onChange('instant')
-    tree = render(id)
+    const speed = find(tree, node => node.props?.className === 'in-panel' && typeof node.props?.onChange === 'function')
+    if (speed.props.value !== 'instant') {
+        speed.props.onChange('instant')
+        tree = render(id)
+    }
     const settled = find(tree, node => node.props?.['data-slot-action'] === 'spin').props.onClick()
     vi.advanceTimersByTime(0)
     await settled
@@ -177,33 +236,75 @@ describe('settled slot presentation', () => {
     })
 
     for (const [mode, reduced, animations, duration] of [['normal', false, true, 1500], ['reduced', true, true, 450], ['off', false, false, 450]]) {
-        it(`unmounts the Wanted mystery reveal in ${mode} motion`, async () => {
+        it(`unmounts the Wanted reveal after ${duration}ms in ${mode} motion`, async () => {
             fixture.reduceMotion = reduced; fixture.animations = animations
-            const mysteryReveal = { id: 'badge', label: 'BADGE' }
-            fixture.outcome = outcome('wanted-revelation', { mysteryReveal })
-            let tree = await spin('wanted-revelation')
-            expect(find(tree, node => node.props?.className?.includes('is-wanted-poster'))).not.toBeNull()
-            const cleanup = fixture.effects.find(entry => entry.dependencies?.[0] === mysteryReveal).effect()
-            vi.advanceTimersByTime(duration)
-            tree = render('wanted-revelation')
-            expect(find(tree, node => node.props?.className?.includes('is-wanted-poster'))).toBeNull()
-            cleanup()
+            fixture.outcome = wantedRevealOutcome()
+            await spin('wanted-revelation')
+            cleanups.push(fixture.effects.find(entry => entry.dependencies?.[0] === fixture.outcome.mysteryReveal).effect())
+            vi.advanceTimersByTime(duration - 1)
+            expect(find(render('wanted-revelation'), isWantedReveal)).not.toBeNull()
+            vi.advanceTimersByTime(1)
+            expect(find(render('wanted-revelation'), isWantedReveal)).toBeNull()
         })
     }
 
-    it('labels Bass collection as raw multipliers while the result uses the actual credited amount', async () => {
-        fixture.outcome = outcome('bass-bayou', { multiplier: 0.6, moneyTotal: 6, moneyValues: [{ index: 0, value: 6 }], featureEvents: [{ type: 'money-collect', label: 'Collected 1 prizes', moneyTotal: 6 }] })
-        const tree = await spin('bass-bayou')
-        expect(text(find(tree, node => node.props?.className === 'slot-collect-overlay'))).toContain('Raw collection6.00×')
+    it('keeps Bass raw prizes separate from credited paid-spin and free-spin returns (QA024)', async () => {
+        const id = 'bass-bayou'
+        const symbols = ['rod', 'tackle', 'rank-a', 'rank-k', 'rank-q']
+        const filler = count => Array.from({ length: count }, (_, index) => symbols[index % symbols.length])
+        // A 6× prize plus three 1.1× scatters and no line win: 9.3× raw,
+        // 1.59× calibrated, GC 7.95 total at a 5 GC base bet.
+        await fixtureRolls(id, ['money', 'tag', 'tag', 'tag', ...filler(11)], [5 / 7])
+        let tree = await spin(id)
+        const raw = text(find(tree.props.secondary, isRawCollection))
+        expect(raw).toContain('Raw collection6.00×')
+        expect(raw).toContain('raw bet multipliers, not GC')
+        expect(raw).toContain('Added to raw line wins, then payout scaling, caps and rounding determine the total paid return')
+        expect(raw).not.toContain('Total paid return')
+        expect(raw).not.toMatch(/\bGC\s+\d/)
         expect(text(find(tree, node => node.props?.className === 'money-chip'))).toBe('6.00× raw')
-        const result = text(find(tree, node => node.props?.className?.startsWith('slot-result-banner')))
-        expect(result).toContain('GC 3.00')
-        expect(result).not.toContain('GC 6.00')
-        expect(fixture.credit).toHaveBeenCalledWith(3, 'Bass Bayou Collect return')
+        expect(paidReturn(tree)).toContain('Total paid returnGC 7.95')
+        expect(paidReturn(tree)).not.toContain('GC 6.00')
         const stage = find(tree, node => node.props?.className?.startsWith('slot-stage-v2'))
         expect(find(stage, node => node.props?.className?.startsWith('slot-result-banner'))).toBeNull()
-        expect(find(stage, node => node.props?.className === 'slot-collect-overlay')).toBeNull()
-        expect(find(tree.props.secondary, node => node.props?.className === 'slot-collect-overlay')).not.toBeNull()
+        expect(find(stage, isRawCollection)).toBeNull()
+        find(tree, node => node.props?.id === 'slot-bet').props.onChange({ target: { value: '9' } })
+        tree = render(id)
+        expect(paidReturn(tree)).toContain('Total paid returnGC 7.95')
+        expect(text(find(tree.props.secondary, isRawCollection))).toContain('Raw collection6.00×')
+        find(tree, node => node.props?.id === 'slot-bet').props.onChange({ target: { value: '5' } })
+
+        // A lone 3× prize on the free spin becomes 0.51×, or GC 2.55.
+        await fixtureRolls(id, ['money', ...filler(14)], [2 / 7])
+        tree = await spin(id)
+        expect(text(find(tree.props.secondary, isRawCollection))).toContain('Raw collection3.00×')
+        expect(text(find(tree, node => node.props?.className === 'money-chip'))).toBe('3.00× raw')
+        expect(paidReturn(tree)).toContain('Total paid returnGC 2.55')
+        expect(paidReturn(tree)).toContain('Raw collection 3.00× · not a separate credit')
+        expect(text(find(tree, node => node.props?.['aria-label'] === 'Free spin session'))).toContain('CREDITED GC 2.55')
+        await vi.runAllTimersAsync()
+        expect(fixture.bet.mock.calls).toEqual([[5, 'Bass Bayou Collect spin']])
+        expect(fixture.credit.mock.calls).toEqual([[7.95, 'Bass Bayou Collect return'], [2.55, 'Bass Bayou Collect return']])
+        expect(fixture.record).toHaveBeenCalledTimes(2)
+        expect(fixture.record).toHaveBeenNthCalledWith(1, expect.objectContaining({ betAmount: 5, profit: 2.95, meta: expect.objectContaining({ freeSpin: false }) }))
+        expect(fixture.record).toHaveBeenNthCalledWith(2, expect.objectContaining({ betAmount: 0, profit: 2.55, meta: expect.objectContaining({ freeSpin: true }) }))
+    })
+
+    it('omits the raw collection panel on a winning Bass spin with no prizes (QA024)', async () => {
+        const id = 'bass-bayou'
+        await fixtureRolls(id, filled('rod', 15), [])
+        const tree = await spin(id)
+        expect(paidReturn(tree)).toContain('Total paid return')
+        expect(find(tree.props.secondary, isRawCollection)).toBeNull()
+    })
+
+    it('omits the raw collection panel on a non-collection template (QA024)', async () => {
+        const id = 'bars'
+        // Supply a positive raw total to distinguish the template guard from the zero-prize guard.
+        fixture.outcome = outcome(id, { multiplier: 2, moneyTotal: 6, moneyValues: [{ index: 0, value: 6 }] })
+        const tree = await spin(id)
+        expect(paidReturn(tree)).toContain('Total paid return')
+        expect(find(tree.props.secondary, isRawCollection)).toBeNull()
     })
 
     it('closes the native autoplay modal from its cancel event', () => {
@@ -249,14 +350,17 @@ describe('settled slot presentation', () => {
         expect(props.rtpNote).toContain('Fun on')
     })
 
-    it('does not promise an outcome hold the resolver never receives (QA034)', () => {
-        // `resolveSlotSpin(config, {...})` is called without `lockedCols`, so a frozen
-        // column only stops its reel animation. Any "Hold"/"Lock" label would promise
-        // the player that symbols are carried into the next result. They are not.
-        const tree = render('bars')
-        expect(find(tree, node => node.props?.['aria-label'] === 'Freeze columns')).not.toBeNull()
-        expect(find(tree, node => typeof node.props?.['aria-label'] === 'string' && /^(Unlock|Lock) column/.test(node.props['aria-label']))).toBeNull()
-        expect(find(tree, node => node.props?.['aria-label'] === 'Freeze column 1 reels')).not.toBeNull()
+    it.each(['bars', 'phoenix-megaways'])('shows that %s column toggles only freeze animation (QA034)', template => {
+        const description = 'Animation only · symbols still change'
+        const controls = () => find(render(template), node => node.props?.['aria-label'] === 'Freeze columns')
+        expect(text(controls())).toContain(description)
+        const toggle = () => find(controls(), node => node.type === 'button' && node.props?.['aria-label']?.includes('column 1'))
+        expect(toggle().props).toMatchObject({
+            'aria-label': 'Freeze column 1 reel animation', 'aria-description': description, 'aria-pressed': false,
+        })
+        toggle().props.onClick()
+        expect(toggle().props).toMatchObject({ 'aria-label': 'Unfreeze column 1 reel animation', 'aria-pressed': true })
+        expect(text(toggle()).trim()).toBe('1')
     })
 
     it('exposes each Megaways reel column as a native toggle that cannot start a round', () => {
@@ -264,12 +368,12 @@ describe('settled slot presentation', () => {
         const column = () => find(render(template), node => node.props?.className?.split(' ').includes('slot-megaways-col'))
         const initial = column()
         expect(initial.type).toBe('button')
-        expect(initial.props).toMatchObject({ type: 'button', disabled: false, 'aria-label': 'Freeze column 1 reels' })
+        expect(initial.props).toMatchObject({ type: 'button', disabled: false, 'aria-label': 'Freeze column 1 reel animation', 'aria-pressed': false })
         initial.props.onClick()
         const frozen = column()
-        expect(frozen.props['aria-label']).toBe('Unfreeze column 1 reels')
+        expect(frozen.props).toMatchObject({ 'aria-label': 'Unfreeze column 1 reel animation', 'aria-pressed': true })
         frozen.props.onClick()
-        expect(column().props['aria-label']).toBe('Freeze column 1 reels')
+        expect(column().props['aria-label']).toBe('Freeze column 1 reel animation')
         expect(fixture.bet).not.toHaveBeenCalled()
         expect(fixture.record).not.toHaveBeenCalled()
         expect(fixture.resolverArgs).toHaveLength(0)
@@ -281,9 +385,9 @@ describe('settled slot presentation', () => {
         // a player control that has no economics behind it — the finding would
         // come back, and the payout math would silently change.
         let tree = render('bars')
-        find(tree, node => node.props?.['aria-label'] === 'Freeze column 1 reels').props.onClick()
+        find(tree, node => node.props?.['aria-label'] === 'Freeze column 1 reel animation').props.onClick()
         tree = render('bars')
-        expect(find(tree, node => node.props?.['aria-label'] === 'Unfreeze column 1 reels')).not.toBeNull()
+        expect(find(tree, node => node.props?.['aria-label'] === 'Unfreeze column 1 reel animation')).not.toBeNull()
         fixture.outcome = outcome('bars', { multiplier: 1 })
         await spin('bars')
         expect(fixture.resolverArgs).toHaveLength(1)
@@ -293,57 +397,58 @@ describe('settled slot presentation', () => {
         ])
     })
 
-    it('leaves no Wanted reveal over the board once the next spin runs and settles (QA023)', async () => {
-        // The historical finding: the poster stayed over a settled result. Two
-        // guarantees must both hold — the poster is gone for the whole of the
-        // next spin (it is suppressed while reels run), and it does not come
-        // back when the round settles without a new mystery symbol.
-        fixture.outcome = outcome('wanted-revelation', { mysteryReveal: { id: 'badge', label: 'BADGE' } })
+    it('clears the Wanted reveal during and after a spin without a new reveal (QA023)', async () => {
+        fixture.outcome = wantedRevealOutcome()
         let tree = await spin('wanted-revelation')
-        expect(find(tree, node => node.props?.className?.includes('is-wanted-poster'))).not.toBeNull()
-        // Animated path: the mode control is still the `spin()` helper's
-        // 'instant' pick, so switch it back and leave the reels mid-flight well
-        // inside the poster's 1500ms window.
-        tree = render('wanted-revelation')
+        expect(find(tree, isWantedReveal)).not.toBeNull()
+        // Observe both phases of the next spin before the old reveal could expire.
         find(tree, node => node.props?.value === 'instant' && typeof node.props?.onChange === 'function').props.onChange('normal')
         tree = render('wanted-revelation')
-        fixture.outcome = outcome('wanted-revelation', { multiplier: 0 })
-        find(tree, node => node.props?.['data-slot-action'] === 'spin').props.onClick()
+        fixture.outcome = outcome('wanted-revelation')
+        const settled = find(tree, node => node.props?.['data-slot-action'] === 'spin').props.onClick()
         vi.advanceTimersByTime(1)
         tree = render('wanted-revelation')
-        expect(find(tree, node => node.type === 'button' && node.props?.['aria-label'] === 'Skip animation')).not.toBeNull()
-        expect(find(tree, node => node.props?.className?.includes('is-wanted-poster'))).toBeNull()
-        // Settle it and step past the poster lifetime: still nothing over the board.
-        find(tree, node => node.type === 'button' && node.props?.['aria-label'] === 'Skip animation').props.onClick()
-        vi.advanceTimersByTime(1600)
-        tree = render('wanted-revelation')
-        expect(find(tree, node => node.props?.className?.includes('is-wanted-poster'))).toBeNull()
+        const skip = find(tree, node => node.type === 'button' && node.props?.['aria-label'] === 'Skip animation')
+        expect(skip).not.toBeNull()
+        expect(find(tree, isWantedReveal)).toBeNull()
+        skip.props.onClick()
+        await settled
+        expect(find(render('wanted-revelation'), isWantedReveal)).toBeNull()
     })
 
-    it('keeps the settled grid readable: the reveal is a sibling overlay, never a cell cover (QA023)', async () => {
-        // Structural half of the finding: the poster must never replace or wrap
-        // the settled cells, so the resolved symbols stay in the grid whatever
-        // the reveal is doing. Paint order and lifetime need a real browser.
-        fixture.outcome = outcome('wanted-revelation', { mysteryReveal: { id: 'badge', label: 'BADGE' } })
+    it('shows the Wanted reveal in the stage header without covering the reels or duplicating the announcement (QA023)', async () => {
+        fixture.outcome = wantedRevealOutcome()
         const tree = await spin('wanted-revelation')
-        const frame = find(tree, node => node.props?.className === 'slot-reel-frame-v2')
-        // The poster is a stage overlay, drawn outside the reel frame.
-        expect(find(tree, node => node.props?.className?.includes('is-wanted-poster'))).not.toBeNull()
-        expect(find(frame, node => node.props?.className?.includes('is-wanted-poster'))).toBeNull()
-        const cells = []
-        const collect = node => {
+        const header = find(tree.props.children, node => node.props?.className === 'slot-stage-header')
+        const badge = find(header, isWantedReveal)
+        expect(text(badge)).toBe('WANTED BADGE REVEALED')
+        expect(find(header, node => node.props?.role === 'status' && find(node, isWantedReveal) === badge)).not.toBeNull()
+        const frame = find(tree.props.children, node => node.props?.className === 'slot-reel-frame-v2')
+        expect(find(frame, isWantedReveal)).toBeNull()
+        expect(find(tree.props.secondary, isWantedReveal)).toBeNull()
+
+        const visit = (node, callback) => {
             if (!node || typeof node !== 'object') return
-            if (node.props?.['data-slot-cell-index'] !== undefined) cells.push(node)
-            ;[node.props?.panel, node.props?.secondary, ...[node.props?.children].flat(Infinity)].forEach(collect)
+            callback(node)
+            for (const child of [node.props?.panel, node.props?.secondary, ...[node.props?.children].flat(Infinity)]) visit(child, callback)
         }
-        collect(frame)
+        const announcements = []
+        visit(tree, node => {
+            if (node.props?.role === 'status' || ['polite', 'assertive'].includes(node.props?.['aria-live'])) {
+                const message = text(node)
+                if (message.includes('BADGE')) announcements.push(message)
+            }
+        })
+        expect(announcements).toEqual(['WANTED BADGE REVEALED'])
+        expect(text(find(tree.props.secondary, node => node.props?.className === 'slot-feature-events'))).toContain('Mystery: BADGE')
+
+        const cells = []
+        visit(frame, node => {
+            if (node.props?.['data-slot-cell-index'] !== undefined) cells.push(node)
+        })
         // 5x4 lines board: every cell still carries its own resolved symbol label.
         expect(cells).toHaveLength(20)
         expect(cells.filter(cell => find(cell, node => node.props?.['data-slot-symbol-label'] !== undefined))).toHaveLength(20)
-        // The reveal is drawn outside the grid element, so it cannot occupy a
-        // cell slot; it can only overlay the board while its timer runs.
-        const grid = find(frame, node => node.props?.className === 'slot-reel-grid')
-        expect(find(grid, node => node.props?.className?.includes('is-wanted-poster'))).toBeNull()
     })
 
     it('opens Autoplay as a native dialog with a persistent opener for focus return (QA026)', () => {
@@ -385,34 +490,82 @@ describe('settled slot presentation', () => {
                 const tree = render(template.id)
                 const config = getSlotTemplate(template.id)
                 const expected = config.rtpTarget * (fun ? 1.06 : 1)
+                const rtp = `${(expected * 100).toFixed(2)}%`
+                const edge = `${((1 - expected) * 100).toFixed(2)}%`
+                expectHeaderOdds(tree, config.title, fun ? 'Fun' : 'Serious', rtp, edge)
+                expect(text(tree.props.panel)).toContain(`Nominal RTP${fun ? ' · Fun' : ''}${rtp}`)
                 const education = find(tree, node => node.type === EducationPanel)
-                expect(tree.props.definition).toBe(education.props.definition)
-                expect(tree.props.definition.rtp).toBeCloseTo(expected, 12)
-                expect(tree.props.definition.houseEdge).toBeCloseTo(1 - expected, 12)
-                expect(education.props.effectiveRtp).toBe(expected)
-                expect(text(tree.props.panel)).toContain(`${(expected * 100).toFixed(2)}%`)
-                const infoToggle = find(tree, node => node.props?.className === 'slot-panel-info-toggle')
-                infoToggle.props.onClick()
+                const coach = text(EducationPanel(education.props))
+                expect(coach).toContain(`How to Play${config.title}`)
+                expect(coach).toContain(`Configured nominal RTP${rtp}`)
+                expect(coach).toContain(`House edge${edge}`)
+                const aside = find(tree, node => node.props?.aggregateRtpNote)
+                const stats = renderToStaticMarkup(<StatsOverlay {...aside.props} />)
+                expect(stats).toContain(`<span>Selected nominal RTP</span><strong class="">${rtp}</strong>`)
+                expect(stats).toContain(`Selected house edge: ${edge}`)
+                expect(stats).not.toContain('data-ev-verdict')
+                find(tree, node => node.props?.className === 'slot-panel-info-toggle').props.onClick()
                 const info = find(render(template.id), node => node.props?.rtpDisclosure)
-                expect(info.props.rtpDisclosure.rtp).toBe(expected)
-                expect(text(info.type(info.props))).toContain(`${(expected * 100).toFixed(2)}%`)
-                expect(text(EducationPanel(education.props))).toContain(`${((1 - expected) * 100).toFixed(2)}%`)
+                expect(text(info.type(info.props))).toContain(`Configured nominal RTP${rtp}House edge${edge}`)
+
+                fixture.mobile = true
+                find(render(template.id), node => node.props?.['aria-label'] === 'View paytable and rules').props.onClick()
+                const sheet = find(render(template.id), node => node.props?.['aria-label'] === `${config.title} paytable and rules`)
+                const mobileInfo = find(sheet, node => node.type === info.type)
+                expect(text(mobileInfo.type(mobileInfo.props))).toContain(`Configured nominal RTP${rtp}House edge${edge}`)
             })
         }
     }
 
-    it('labels Gummy tumble sums as raw multipliers and credits only the resolved return', async () => {
-        const cells = outcome('gummy-drops').cells
-        fixture.outcome = outcome('gummy-drops', { multiplier: 0.4, cascadeSteps: 1, cascadeFrames: [
-            { cells, winCells: [0], stepPayout: 81.75, stepMultiplier: 1 },
-            { cells, winCells: [], stepPayout: 0, stepMultiplier: 2 },
-        ] })
-        const tree = await spin('gummy-drops')
-        const raw = text(find(tree, node => node.props?.className === 'slot-cascade-mult'))
-        expect(raw).toContain('81.75× raw · not GC')
-        expect(raw).toContain('payout scaling, caps and rounding')
-        expect(raw).not.toContain('GC 81.75')
-        expect(fixture.credit).toHaveBeenCalledExactlyOnceWith(2, 'Gummy Drops return')
+    it('keeps Gummy tumble subtotals distinct from paid and free-spin credits, including a zero return (QA024)', async () => {
+        const id = 'gummy-drops'
+        const paySymbols = ['bear', 'heart', 'ring', 'rank-a', 'rank-k', 'rank-q', 'rank-j']
+        const filler = except => paySymbols.filter(symbol => symbol !== except).flatMap(symbol => filled(symbol, 7))
+        // Bear group pays 7×, the heart refill pays 7.60×, then the
+        // landed 100× orbs and five scatters scale to a 0.64× return.
+        await fixtureRolls(id, [
+            ...filled('bear', 8), ...filler('bear'), ...filled('lollipop', 5), ...filled('orb', 9),
+            'heart', ...filled('orb', 15),
+        ], filled(0.999, 24))
+        let tree = await spin(id)
+        const replay = page => text(find(page, node => node.props?.className === 'slot-cascade-mult'))
+        expect(replay(tree)).toContain('7.00× raw · not GC')
+        expect(replay(tree)).toContain('payout scaling, caps and rounding')
+        expect(paidReturn(tree)).toContain('Total paid returnGC 3.20')
+        await vi.runAllTimersAsync()
+        tree = render(id)
+        expect(replay(tree)).toBe('')
+        expect(paidReturn(tree)).toContain('Raw tumble subtotal 14.60× · not GC')
+
+        // Exact same three raw groups: 0.32× + 0.80× + 1.50×.
+        // Low orbs scale to zero; high orbs scale to 0.17×.
+        const freeBoard = [
+            ...filled('rank-j', 8), ...filler('rank-j'), ...filled('orb', 14),
+            'rank-q', ...filled('orb', 7), 'rank-k', ...filled('orb', 15),
+        ]
+        await fixtureRolls(id, freeBoard, filled(0, 36))
+        tree = await spin(id)
+        expect(replay(tree)).toContain('0.32× raw · not GC')
+        await vi.runAllTimersAsync()
+        tree = render(id)
+        expect(paidReturn(tree)).toContain('Total paid returnGC 0.00')
+        expect(paidReturn(tree)).toContain('Raw tumble subtotal 2.62× · not GC')
+        expect(text(find(tree, node => node.props?.className === 'slot-cascade-overlay'))).not.toContain('paid')
+        expect(fixture.credit).toHaveBeenCalledExactlyOnceWith(3.2, 'Gummy Drops return')
+
+        fixture.reduceMotion = true
+        await fixtureRolls(id, freeBoard, filled(0.999, 36))
+        tree = await spin(id)
+        expect(replay(tree)).toBe('')
+        expect(paidReturn(tree)).toContain('Total paid returnGC 0.85')
+        expect(paidReturn(tree)).toContain('Raw tumble subtotal 2.62× · not GC')
+        expect(text(find(tree, node => node.props?.['aria-label'] === 'Free spin session'))).toContain('CREDITED GC 0.85')
+        await vi.runAllTimersAsync()
+        expect(fixture.bet.mock.calls).toEqual([[5, 'Gummy Drops spin']])
+        expect(fixture.credit.mock.calls).toEqual([[3.2, 'Gummy Drops return'], [0.85, 'Gummy Drops return']])
+        expect(fixture.record).toHaveBeenCalledTimes(3)
+        expect(fixture.record).toHaveBeenNthCalledWith(2, expect.objectContaining({ betAmount: 0, profit: 0, meta: expect.objectContaining({ freeSpin: true }) }))
+        expect(fixture.record).toHaveBeenNthCalledWith(3, expect.objectContaining({ betAmount: 0, profit: 0.85, meta: expect.objectContaining({ freeSpin: true }) }))
     })
 
     for (const mode of ['normal', 'turbo', 'instant']) it(`counts ten accepted Mummy ${mode} rounds including free rounds, waiting through replay`, async () => {

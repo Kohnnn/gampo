@@ -30,6 +30,7 @@ export default function RpsGame() {
     const session = useGameSession('rps')
 
     const [choice, setChoice] = useState('rock')
+    const [playedChoice, setPlayedChoice] = useState(null)
     const [house, setHouse] = useState(null)
     const [phase, setPhase] = useState('idle')
     const [lastWon, setLastWon] = useState(null)
@@ -58,6 +59,7 @@ export default function RpsGame() {
         const profit = round2(returnAmount - betAmount)
         const multiplier = push ? 1 : won ? payout : 0
         playSound('tick')
+        setPlayedChoice(player)
         setToast(null)
         setPhase('slamming')
         schedule(() => {
@@ -78,7 +80,7 @@ export default function RpsGame() {
                 kind: won ? 'win' : push ? 'push' : 'lose',
                 multiplier,
                 amount: profit,
-                message: push ? 'Push — stake returned' : won ? 'RPS win' : 'RPS miss',
+                message: push ? `Push — ${formatCredits(returnAmount)} returned` : won ? 'RPS win' : 'RPS miss',
             })
             session.record({
                 id: crypto.randomUUID(),
@@ -92,6 +94,7 @@ export default function RpsGame() {
     })
 
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
+    const shownPlayer = playedChoice ?? OPTIONS.find(o => o.id === choice)
 
     return (
         <GameShell
@@ -117,7 +120,8 @@ export default function RpsGame() {
                             ))}
                         </div>
                     </div>
-                    <div className="bp-bal-line"><span>Payout</span><strong>{payout.toFixed(2)}×</strong></div>
+                    <div className="bp-bal-line"><span>Win return</span><strong>{payout.toFixed(2)}×</strong></div>
+                    <div className="bp-bal-line"><span>Push return</span><strong>1.00×</strong></div>
                 </BetPanel>
             }
             aside={<><StatsOverlay stats={session.stats} definition={definition} effectiveRtp={effectiveRtp} /><HistoryDrawer history={session.history} onClear={session.clear} /></>}
@@ -141,7 +145,7 @@ export default function RpsGame() {
                 <div className={`rps-versus phase-${phase}`}>
                     <div className={`rps-side player ${phase === 'won' ? 'winner' : phase === 'lost' ? 'loser' : ''}`}>
                         <span>You</span>
-                        <span className="rps-hand" role="img" aria-label={OPTIONS.find(o => o.id === choice).label}>{OPTIONS.find(o => o.id === choice).hand}</span>
+                        <span className="rps-hand" role="img" aria-label={shownPlayer.label}>{shownPlayer.hand}</span>
                     </div>
                     <strong className={`rps-vs ${phase === 'push' ? 'fx-shake' : ''}`}>VS</strong>
                     <div className={`rps-side dealer ${phase === 'lost' ? 'winner' : phase === 'won' ? 'loser' : ''}`}>

@@ -2,6 +2,7 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { round2 } from '../../../utils/simulationMath'
+import OddsPopup from '../primitives/OddsPopup'
 
 const fixture = vi.hoisted(() => ({
     states: [],
@@ -38,7 +39,9 @@ vi.mock('../primitives', () => {
         useRoundMachine: () => ({ start: () => {}, finish: () => {} }),
         getBigWinThreshold: () => 5,
         useGameSession: () => ({ record: fixture.record, history: [], stats: { lastResults: [] } }),
-        GameShell: ({ panel, children }) => React.createElement(React.Fragment, null, panel, children),
+        GameShell: ({ definition, panel, children }) => React.createElement(
+            React.Fragment, null, React.createElement(OddsPopup, { definition, open: true }), panel, children,
+        ),
         BetPanel: props => { fixture.play = props.onPlay; return props.children },
         CoreStageFrame: ({ children }) => children,
         MultiplierBadge: ({ label, value }) => React.createElement('output', { 'aria-label': label }, value),
@@ -91,6 +94,9 @@ describe('Diamonds displayed paytable and settlement alignment (QA015)', () => {
         fixture.boost = boost
         const html = render()
         expect(html).toContain('Best match pays · RTP-normalized gross return')
+        expect(html.includes('Fun Mode applied')).toBe(boost > 1)
+        expect(html).toContain(`<span>RTP</span><strong class="">${boost > 1 ? '100.00' : '96.00'}%</strong>`)
+        expect(html).toContain(`<span>House edge</span><strong class="">${boost > 1 ? '0.00' : '4.00'}%</strong>`)
         const rolls = [0.02, 0.08, 0.18, 0.34, 0.54, 0.83]
         for (let gemIndex = 0; gemIndex < GEMS.length; gemIndex += 1) {
             for (const count of [2, 3, 4, 5]) {

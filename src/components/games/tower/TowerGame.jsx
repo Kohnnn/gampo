@@ -55,7 +55,7 @@ export default function TowerGame() {
     const [level, setLevel] = useState(0)
     const [activeBet, setActiveBet] = useState(0)
     const [selectedStake, setSelectedStake] = useState(5)
-    const [phase, setPhase] = useState('idle') // idle | climbing
+    const [phase, setPhase] = useState('idle') // idle | climbing | bust
     const stageRef = useRef(null)
     // Bring the tower into view when a climb starts (mobile reachability).
     useScrollActionIntoView(stageRef, phase === 'climbing', [phase], { block: 'nearest' })
@@ -81,7 +81,7 @@ export default function TowerGame() {
     })
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (phase === 'climbing') { resolve({ profit: 0 }); return }
+        if (phase !== 'idle') { resolve({ profit: 0 }); return }
         if (!placeBet(betAmount, 'Tower Climb')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve({ profit: 0 }); return }
         setLastBet(betAmount)
         setToast(null)
@@ -113,6 +113,7 @@ export default function TowerGame() {
             setLadderPulseKey(key => key + 1)
             return
         }
+        setPhase('bust')
         playSound('explode')
         sfx.play('lose')
         setFellAt(level)
@@ -134,7 +135,7 @@ export default function TowerGame() {
     }
 
     const cashout = useCallback(() => {
-        if (level === 0) return
+        if (phase !== 'climbing' || level === 0) return
         const returnAmount = round2(activeBet * multiplier)
         const profit = round2(returnAmount - activeBet)
         addWinnings(returnAmount, 'Tower return')
@@ -158,7 +159,7 @@ export default function TowerGame() {
         setPhase('idle')
         setActiveBet(0)
         schedule(() => setLevel(0), 800)
-    }, [activeBet, addWinnings, level, machine, multiplier, playSound, risk, schedule, session, sfx, showToast])
+    }, [activeBet, addWinnings, level, machine, multiplier, phase, playSound, risk, schedule, session, sfx, showToast])
 
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
 
@@ -173,7 +174,7 @@ export default function TowerGame() {
                 <BetPanel
                     balance={balance}
                     initialBet={5}
-                    runningRound={false}
+                    runningRound={phase === 'bust'}
                     actionLabel="Start Tower"
                     onPlay={performPlay}
                     disableAuto
@@ -187,7 +188,7 @@ export default function TowerGame() {
                         <label className="bp-label">Difficulty</label>
                         <div className="bp-row">
                             {Object.entries(PRESETS).map(([k, p]) => (
-                                <button key={k} disabled={phase === 'climbing'} className={`bp-bet-btn ${risk === k ? 'active' : ''}`} onClick={() => setRisk(k)}>{p.label}</button>
+                                <button key={k} disabled={phase !== 'idle'} className={`bp-bet-btn ${risk === k ? 'active' : ''}`} onClick={() => setRisk(k)}>{p.label}</button>
                             ))}
                         </div>
                     </div>
@@ -231,7 +232,15 @@ export default function TowerGame() {
                 </div>
             </CoreStageFrame>
             <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={getBigWinThreshold('tower')} />
-            <EducationPanel definition={definition} betAmount={phase === 'climbing' ? activeBet : selectedStake} conditionalDecision={educationDecision} balance={balance} recentProfit={recentProfit} />
+            <EducationPanel
+                definition={definition}
+                betAmount={phase === 'climbing' ? activeBet : selectedStake}
+                rtpLabel="RTP per climb"
+                rtpNote="RTP and house edge describe one climb before rounding, not a whole round. Each further climb risks the amount you could cash out now."
+                conditionalDecision={educationDecision}
+                balance={balance}
+                recentProfit={recentProfit}
+            />
         </GameShell>
     )
 }

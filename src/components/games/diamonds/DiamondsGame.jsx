@@ -237,7 +237,7 @@ export default function DiamondsGame() {
 
     return (
         <GameShell
-            definition={definition}
+            definition={{ ...definition, rtp: effectiveRtp, houseEdge: 1 - effectiveRtp }}
             balance={balance}
             accent="#6fb6ff"
             backdrop="/assets/games/backdrops/backdrop-felt-navy.png"

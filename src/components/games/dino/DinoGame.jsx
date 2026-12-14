@@ -55,7 +55,7 @@ export default function DinoGame() {
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [burstKey, setBurstKey] = useState(0)
     const [lastBet, setLastBet] = useState(null)
-    const { schedule, cancelAll } = useCancellableTimeouts()
+    const { schedule } = useCancellableTimeouts()
 
     const config = PRESETS[difficulty]
     const multiplier = Number(Math.pow(config.growth, steps).toFixed(2))
@@ -209,7 +209,15 @@ export default function DinoGame() {
             </div>
             </CoreStageFrame>
             <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={getBigWinThreshold('dino')} />
-            <EducationPanel definition={definition} betAmount={inRound ? stake : selectedStake} conditionalDecision={educationDecision} balance={balance} recentProfit={recentProfit} />
+            <EducationPanel
+                definition={definition}
+                betAmount={inRound ? stake : selectedStake}
+                rtpLabel="RTP per jump"
+                rtpNote="RTP and house edge describe one jump before rounding, not a whole round. Each further jump risks the amount you could cash out now."
+                conditionalDecision={educationDecision}
+                balance={balance}
+                recentProfit={recentProfit}
+            />
         </GameShell>
     )
 }

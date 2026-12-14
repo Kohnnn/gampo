@@ -13,6 +13,17 @@ vi.mock('react', async original => {
         }
         return visit.hooks[index].value
     }
+    const effect = (fn, deps) => {
+        const visit = h.active, index = visit.cursor++, old = visit.hooks[index]
+        if (!old || !deps || deps.length !== old.deps?.length || deps.some((value, i) => !Object.is(value, old.deps?.[i]))) {
+            visit.pending.push(() => {
+                old?.cleanup?.()
+                const slot = { deps, setup: fn }
+                visit.hooks[index] = slot
+                slot.cleanup = fn()
+            })
+        }
+    }
     return {
         ...react,
         useState(initial) {
@@ -35,17 +46,8 @@ vi.mock('react', async original => {
         },
         useMemo: memo,
         useCallback: (fn, deps) => memo(() => fn, deps),
-        useEffect(fn, deps) {
-            const visit = h.active, index = visit.cursor++, old = visit.hooks[index]
-            if (!old || !deps || deps.length !== old.deps?.length || deps.some((value, i) => !Object.is(value, old.deps?.[i]))) {
-                visit.pending.push(() => {
-                    old?.cleanup?.()
-                    const slot = { deps, setup: fn }
-                    visit.hooks[index] = slot
-                    slot.cleanup = fn()
-                })
-            }
-        },
+        useEffect: effect,
+        useLayoutEffect: effect,
     }
 })
 vi.mock('react-dom', async original => ({
@@ -72,6 +74,8 @@ vi.mock('../primitives', async original => ({
 }))
 
 import CasesGame from './CasesGame'
+import { CaseCatalogBrowser, CaseCategorySummary, CaseDropOdds, CaseReelPreview } from './CaseCatalogView'
+import CaseInventoryView from './CaseInventoryView'
 import { CASE_CATEGORIES } from './caseEconomy'
 const CASE_CATEGORY_VALUES = CASE_CATEGORIES.map(entry => entry.value)
 import { useCasesManifest } from './useCasesManifest'
@@ -98,6 +102,10 @@ function mount(render = useCasesManifest) {
             if (++passes > 20) throw new Error('Unbounded Cases rerender')
             h.active = visit; visit.cursor = 0; visit.pending = []; visit.portals = []; visit.dirty = false
             visit.value = render()
+            if (h.env.stageNode) {
+                const stage = nodes(visit).find(node => node.type === 'div' && node.props.className?.startsWith('cases-stage '))
+                stage.ref.current = h.env.stageNode
+            }
             visit.pending.splice(0).forEach(effect => effect())
         } while (visit.dirty)
         return visit.value
@@ -121,12 +129,16 @@ async function settle(visit) {
     for (let i = 0; i < 12; i++) await Promise.resolve()
     if (visit.mounted) visit.render()
 }
-function nodes(visit, root = visit.value) {
+function nodes(visit, root = visit.value, includeReels = true) {
     const found = []
     const walk = node => {
         if (!React.isValidElement(node)) return
         found.push(node)
-        if (typeof node.type === 'function' && ['CaseRightPanel', 'CoreStageFrame'].includes(node.type.name)) {
+        if (typeof node.type === 'function' && (
+            [CaseCatalogBrowser, CaseCategorySummary, CaseDropOdds, CaseInventoryView, CaseReelPreview].includes(node.type)
+            || ['CaseRightPanel', 'CoreStageFrame'].includes(node.type.name)
+            || (includeReels && ['CaseMultiOpenGrid', 'CaseReelTile'].includes(node.type.name))
+        )) {
             walk(node.type(node.props))
             return
         }
@@ -138,24 +150,8 @@ function nodes(visit, root = visit.value) {
     if (root === visit.value) visit.portals.forEach(walk)
     return found
 }
-// Same as nodes(), but also descends into the stage frame children so controls
-// rendered outside CaseRightPanel (category chips, browser toggle) are reachable.
-function allNodes(visit) {
-    const found = []
-    const walk = node => {
-        if (!React.isValidElement(node)) return
-        found.push(node)
-        if (typeof node.type === 'function' && ['CaseRightPanel', 'CoreStageFrame'].includes(node.type.name)) {
-            walk(node.type(node.props)); return
-        }
-        React.Children.forEach(node.props.children, walk)
-        React.Children.forEach(node.props.aside, walk)
-        React.Children.forEach(node.props.panel, walk)
-    }
-    walk(visit.value)
-    visit.portals.forEach(node => walk(node))
-    return found
-}
+// Selection tests inspect the stage controls and layout, not the reel's tiles.
+const allNodes = visit => nodes(visit, visit.value, false)
 function find(visit, predicate) {
     const node = nodes(visit).find(predicate)
     expect(node, 'actual Cases control exists').toBeTruthy()
@@ -385,6 +381,51 @@ describe('Actual Cases controls and visible preparation slot', () => {
         expect(h.env.catalog.load).toHaveBeenCalledTimes(1)
     })
 
+    it('filters inventory drops without hiding unrelated locked skins or changing history filters', async () => {
+        const drop = { dropId: 'drop-one', key: 'opened-variant', name: 'Opened skin', rarity: 'Restricted', wearShort: 'FN' }
+        h.env.collection.drops = [drop]
+        h.env.collection.pokedex = { [drop.key]: { skinId: 'opened' } }
+        h.env.collection.summary = { uniqueVariants: 1, activeDrops: 1, archivedDrops: 0, favoriteDrops: 0 }
+        h.env.catalog.loaded = true
+        h.env.catalog.catalog = {
+            totalSkins: 3,
+            skins: {
+                opened: { id: 'opened', name: 'Opened skin', rarity: { name: 'Restricted' } },
+                locked: { id: 'locked', name: 'Locked purple', rarity: { name: 'Restricted' } },
+                other: { id: 'other', name: 'Locked pink', rarity: { name: 'Classified' } },
+            },
+        }
+        fetch.mockResolvedValueOnce(response(fixture()))
+        const visit = mount(CasesGame); await settle(visit)
+        const navigate = label => {
+            const switcher = find(visit, node => node.props['aria-label'] === 'Cases view')
+            nodes(visit, switcher).find(node => node.type === 'button' && text(node) === label).props.onClick()
+            visit.render()
+        }
+        const rarityChip = label => {
+            const group = find(visit, node => node.props['aria-label'] === 'Inventory rarity filters')
+            return nodes(visit, group).find(node => node.type === 'button' && text(node).startsWith(label))
+        }
+        const lockedNames = () => nodes(visit).map(node => node.props['aria-label']).filter(label => label?.startsWith('Locked skin '))
+
+        navigate('Inventory')
+        expect(lockedNames()).toEqual(['Locked skin Locked purple', 'Locked skin Locked pink'])
+        const search = find(visit, node => node.props['aria-label'] === 'Search inventory')
+        search.props.onChange({ target: { value: 'no matching names' } }); visit.render()
+        expect(text(find(visit, node => node.props.className === 'cases-empty'))).toBe('No inventory items match those filters.')
+        expect(lockedNames()).toEqual(['Locked skin Locked purple', 'Locked skin Locked pink'])
+        rarityChip('Classified').props.onClick(); visit.render()
+        expect(lockedNames()).toEqual(['Locked skin Locked pink'])
+
+        navigate('History')
+        expect(text(find(visit, node => node.props.className === 'cases-history-name'))).toBe('Opened skin')
+        const historyFilter = find(visit, node => node.type === 'select' && node.props['aria-label'] === 'Rarity filter')
+        historyFilter.props.onChange({ target: { value: 'Restricted' } }); visit.render()
+        navigate('Inventory')
+        expect(rarityChip('Classified').props.className).toBe('active')
+        expect(lockedNames()).toEqual(['Locked skin Locked pink'])
+    })
+
     it.each([false, true])('a deliberate ready %s Open reaches real round creation and the stake boundary', async useMobile => {
         fetch.mockResolvedValueOnce(response(fixture()))
         const visit = mount(CasesGame); await settle(visit)
@@ -501,6 +542,8 @@ describe('Actual Cases controls and visible preparation slot', () => {
             && String(node.props.className || '').startsWith('cases-stage '))
         const summaryBlocks = visit => allNodes(visit).filter(node =>
             String(node.props?.className || '').split(' ').includes('cases-round-summary'))
+        const reels = visit => allNodes(visit).filter(node => node.props['data-case-layout'])
+        const findToast = visit => allNodes(visit).find(node => node.type?.name === 'ResultToast')
         const runRound = visit => {
             desktop(visit).props.onClick(); visit.render()
             for (let i = 0; i < 40 && !String(stage(visit).props.className).includes('has-result'); i++) {
@@ -508,6 +551,8 @@ describe('Actual Cases controls and visible preparation slot', () => {
             }
             expect(stage(visit).props.className, 'round settled with a visible result').toContain('has-result')
             expect(summaryBlocks(visit), 'settlement summary must exist before selection').toHaveLength(1)
+            expect(reels(visit)).toHaveLength(1)
+            expect(findToast(visit)?.props.result?.message, 'settlement toast before selection').toBeTruthy()
         }
         const paths = {
             'direct case click': visit => {
@@ -550,11 +595,94 @@ describe('Actual Cases controls and visible preparation slot', () => {
             expect(visit.value.props.aside.props.activeCase.id, `${label}: selection changed`).not.toBe(before)
             expect(stage(visit).props.className, `${label}: stale result stage cleared`).not.toContain('has-result')
             expect(summaryBlocks(visit).length, `${label}: stale summary cleared`).toBe(0)
+            expect(reels(visit).length, `${label}: old winner reel cleared`).toBe(0)
+            expect(findToast(visit), `${label}: old toast unmounted`).toBeUndefined()
             expect(h.env.credits.placeBet, `${label}: selecting a case charges nothing`).not.toHaveBeenCalled()
             expect(h.env.credits.addWinnings.mock.calls.length, `${label}: settling already credited; selection adds none`)
                 .toBe(creditsAtSettle)
             visit.cleanup()
         }
+    })
+
+    it('clears a bulk result on a quantity-only change before the next opening (QA041)', async () => {
+        fetch.mockResolvedValueOnce(response(fixture()))
+        const visit = mount(CasesGame); await settle(visit)
+        const choose = label => {
+            find(visit, node => node.type === 'button' && text(node) === label).props.onClick()
+            visit.render()
+        }
+        const openAndSkip = () => {
+            desktop(visit).props.onClick(); visit.render()
+            choose('Skip')
+        }
+        const summary = () => nodes(visit).find(node => node.props.className === 'cases-round-summary')
+        const walletsAndRecords = [h.env.credits.placeBet, h.env.credits.addWinnings, h.env.collection.recordDrop, h.env.session.record]
+
+        choose('Bulk ×10')
+        openAndSkip()
+        expect(text(summary())).toContain('Rows10/10')
+        expect(h.env.collection.recordDrop).toHaveBeenCalledTimes(10)
+        expect(h.env.session.record.mock.calls[0][0].label).toBe('Test case x10')
+        const counts = walletsAndRecords.map(fn => fn.mock.calls.length)
+
+        choose('Multi ×3')
+        expect(summary()).toBeUndefined()
+        expect(nodes(visit).some(node => node.props['data-case-layout'] === 'stacked-rows')).toBe(false)
+        expect(walletsAndRecords.map(fn => fn.mock.calls.length)).toEqual(counts)
+
+        openAndSkip()
+        expect(text(summary())).toContain('Rows3/3')
+        expect(h.env.credits.placeBet).toHaveBeenCalledTimes(2)
+        expect(h.env.credits.addWinnings).toHaveBeenCalledTimes(2)
+        expect(h.env.collection.recordDrop).toHaveBeenCalledTimes(13)
+        const winners = nodes(visit).filter(node => node.props['data-case-target'] === 'true')
+        expect(winners.map(node => node.props['data-case-outcome-variant'])).toEqual(
+            h.env.collection.recordDrop.mock.calls.slice(10).map(([drop]) => drop.variantKey),
+        )
+        expect(h.env.session.record.mock.calls[1][0].label).toBe('Test case x3')
+    })
+
+    it.each([['Multi ×3', 3], ['Bulk ×10', 10]])('lands the displayed %s winners at the resized pointer on Skip (QA039)', async (mode, count) => {
+        let width = 104
+        h.env.stageNode = {
+            querySelector: () => ({ offsetWidth: width, offsetLeft: 0, nextElementSibling: { offsetLeft: width + 4 } }),
+        }
+        const resize = new EventTarget()
+        window.addEventListener = resize.addEventListener.bind(resize)
+        window.removeEventListener = resize.removeEventListener.bind(resize)
+        let wearRoll = 0
+        h.env.roll.mockImplementation(game => ({ roll: game === 'cases-wear' ? (wearRoll++ % 5) * 0.2 : 0.5 }))
+        fetch.mockResolvedValueOnce(response(fixture()))
+        const visit = mount(CasesGame); await settle(visit)
+        const choose = label => {
+            find(visit, node => node.type === 'button' && text(node) === label).props.onClick()
+            visit.render()
+        }
+        const tracks = () => nodes(visit).filter(node => node.props.className?.split(' ').includes('cases-carousel-track'))
+        const offsets = () => tracks().map(node => Number(node.props.style.transform.match(/^translate\(([-\d.]+)px/)[1]))
+        const variants = () => nodes(visit).filter(node => node.props['data-case-target'] === 'true')
+            .map(node => node.props['data-case-outcome-variant'])
+
+        choose(mode)
+        desktop(visit).props.onClick(); visit.render()
+        vi.advanceTimersByTime(420); visit.render()
+        expect(offsets()).toEqual(Array(count).fill(-432))
+        vi.advanceTimersByTime(180); visit.render()
+        width = 92; resize.dispatchEvent(new Event('resize'))
+        choose('Skip')
+        expect(offsets()).toEqual(Array(count).fill(-2734))
+        expect(tracks().map(node => node.props.style.transition)).toEqual(Array(count).fill('none'))
+        expect(variants()).toEqual(h.env.collection.recordDrop.mock.calls.map(([drop, provenance]) => {
+            expect(provenance).toMatchObject({ caseId: 'case-one', caseName: 'Test case' })
+            return drop.variantKey
+        }))
+        expect(h.env.machine.finish).toHaveBeenCalledWith(expect.objectContaining({ skipped: true }))
+
+        width = 104; resize.dispatchEvent(new Event('resize')); visit.render()
+        expect(offsets()).toEqual(Array(count).fill(-3076))
+        expect(h.env.credits.placeBet).toHaveBeenCalledTimes(1)
+        expect(h.env.credits.addWinnings).toHaveBeenCalledTimes(1)
+        expect(h.env.collection.recordDrop).toHaveBeenCalledTimes(count)
     })
 
     it('reopens a usable case browser after settlement without a reload (QA038)', async () => {
@@ -621,6 +749,52 @@ describe('Cases unmount settlement (QA040)', () => {
         // Teardown settles a round the player never saw finish.
         expect(h.env.machine.finish).toHaveBeenCalledTimes(1)
         expect(h.env.machine.finish.mock.calls[0][0]).toMatchObject({ skipped: true })
+    })
+
+    it('retains three selected drops and one batch without replay on same-document remount', async () => {
+        const catalog = fixture({ openPriceGc: 2.4 })
+        fetch.mockResolvedValue(response(catalog))
+        const wear = [0.01, 0.5, 0.99].values()
+        h.env.roll.mockImplementation(game => ({ roll: game === 'cases-wear' ? wear.next().value : 0.5 }))
+        h.env.credits.placeBet.mockImplementation(stake => { h.env.credits.balance -= stake; return true })
+        h.env.credits.addWinnings.mockImplementation(amount => { h.env.credits.balance += amount })
+        h.env.collection.recordDrop.mockImplementation((item, provenance) => h.env.collection.drops.push({ ...item, ...provenance }))
+        h.env.session.record.mockImplementation(entry => h.env.session.history.push(entry))
+
+        const visit = mount(CasesGame); await settle(visit)
+        find(visit, node => node.type === 'button' && text(node) === 'Multi ×3').props.onClick()
+        visit.render()
+        desktop(visit).props.onClick()
+        vi.advanceTimersByTime(420)
+        visit.render()
+        const selected = nodes(visit).filter(node => node.props['data-case-target'] === 'true')
+            .map(node => node.props['data-case-outcome-variant'])
+        expect(selected).toEqual(['skin-one:FN:0.035:REG:STD', 'skin-one:FT:0.265:REG:STD', 'skin-one:BS:0.725:REG:STD'])
+        expect(h.env.credits.placeBet.mock.calls).toEqual([[7.2, 'Cases']])
+        expect(h.env.credits.addWinnings).not.toHaveBeenCalled()
+        expect(h.env.session.history).toEqual([])
+        const drawsAtAccept = h.env.roll.mock.calls.length
+
+        visit.cleanup()
+        const returned = mount(CasesGame); await settle(returned)
+        vi.advanceTimersByTime(20000)
+        await settle(returned)
+
+        expect(returned.value.props.balance).toBeCloseTo(998.7, 10)
+        expect(returned.value.props.aside.props.caseUxStats).toMatchObject({ opened: 3, spent: 7.2, profit: -1.3 })
+        expect(nodes(returned).some(node => node.props['data-case-target'] === 'true')).toBe(false)
+        expect(h.env.credits.placeBet).toHaveBeenCalledTimes(1)
+        expect(h.env.credits.addWinnings.mock.calls).toEqual([[5.9, 'Cases return']])
+        expect(h.env.collection.drops.map(({ variantKey, valueGc, caseId }) => [variantKey, valueGc, caseId])).toEqual([
+            [selected[0], 2.2, 'case-one'], [selected[1], 2, 'case-one'], [selected[2], 1.7, 'case-one'],
+        ])
+        expect(h.env.progress.mock.calls.map(([item]) => item.variantKey)).toEqual(selected)
+        expect(h.env.session.history).toEqual([expect.objectContaining({ label: 'Test case x3', betAmount: 7.2, profit: -1.3 })])
+        expect(h.env.session.history[0].meta.picks.map(({ id, wear, valueGc }) => [id, wear, valueGc])).toEqual([
+            ['skin-one', 'Factory New', 2.2], ['skin-one', 'Field-Tested', 2], ['skin-one', 'Battle-Scarred', 1.7],
+        ])
+        expect(h.env.roll).toHaveBeenCalledTimes(drawsAtAccept)
+        expect(h.env.machine.finish).toHaveBeenCalledTimes(1)
     })
 
     it('does not double-pay when the reveal already landed', async () => {

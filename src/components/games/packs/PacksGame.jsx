@@ -128,7 +128,8 @@ export default function PacksGame() {
     const preloader = useOriginalsPreloader('packs')
 
     const [tier, setTier] = useState('common')
-    const [running, setRunning] = useState(false)
+    const [acceptedPack, setAcceptedPack] = useState(null)
+    const running = acceptedPack !== null
     const [revealed, setRevealed] = useState([null, null, null])
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [lastBet, setLastBet] = useState(null)
@@ -158,7 +159,7 @@ export default function PacksGame() {
         setLastBet(betAmount)
         setToast(null)
         setRevealed([null, null, null])
-        setRunning(true)
+        setAcceptedPack({ label: tierConf.label, stake })
         playSound('click')
         sfx.play('click')
 
@@ -190,11 +191,14 @@ export default function PacksGame() {
             if (returnAmount > 0) addWinnings(returnAmount, 'Packs return')
             const bestCardMult = picks.reduce((m, p) => Math.max(m, p.mult || 0), 0)
             const won = profit > 0
+            const totals = `Gross ${formatCredits(returnAmount)} · Net ${profit >= 0 ? '+' : ''}${formatCredits(profit)}`
+            const best = `Best card ×${bestCardMult.toFixed(2)}`
+            const names = picks.map(p => p.name)
             setToast({
                 kind: won ? 'win' : 'lose',
                 multiplier: totalMult,
                 amount: profit,
-                message: `Best card ×${bestCardMult.toFixed(2)} · Gross ${formatCredits(returnAmount)} · Net ${profit >= 0 ? '+' : ''}${formatCredits(profit)} · ${picks.map(p => p.name).join(' · ')}`,
+                message: `3-card mean · ${best} · ${totals} · Stake ${formatCredits(stake)}`,
             })
             if (won && totalMult >= 12) {
                 playSound('bigwin')
@@ -205,13 +209,13 @@ export default function PacksGame() {
             sfx.play(won ? 'win' : 'lose')
             session.record({
                 id: crypto.randomUUID(),
-                label: `${tierConf.label} · ${picks.map(p => p.name).join(', ')}`,
+                label: `${tierConf.label} · ${names.join(', ')}`,
                 profit, betAmount: stake, multiplier: totalMult,
-                meta: { tier, picks: picks.map(p => p.name) },
+                meta: { tier, picks: names },
             })
-            machine.finish({ kind: won ? 'win' : 'lose', profit, multiplier: totalMult, picks: picks.map(p => p.name) })
-            showToast(won ? 'win' : 'loss', `Packs ${tierConf.label} · ×${totalMult.toFixed(2)}`, `Gross ${formatCredits(returnAmount)} · Net ${profit >= 0 ? '+' : ''}${formatCredits(profit)} · Best card ×${bestCardMult.toFixed(2)}`)
-            setRunning(false)
+            machine.finish({ kind: won ? 'win' : 'lose', profit, multiplier: totalMult, picks: names })
+            showToast(won ? 'win' : 'loss', `Packs ${tierConf.label} · 3-card mean ×${totalMult.toFixed(2)}`, `${totals} · ${best} · Stake ${formatCredits(stake)}`)
+            setAcceptedPack(null)
             resolve({ profit })
         }, totalDelay)
     })
@@ -291,7 +295,7 @@ export default function PacksGame() {
                         ))}
                     </div>
                     <MultiplierBadge label="Tier" value={tierConf.cost} suffix="" size="sm" state={running ? 'active' : 'idle'} />
-                    <ActionLockOverlay active={running} label="Opening..." />
+                    {acceptedPack && <ActionLockOverlay active label={`Opening ${acceptedPack.label} · Accepted stake ${formatCredits(acceptedPack.stake)}`} />}
                     <ResultToast result={toast} onDismiss={() => setToast(null)} />
                 </div>
             </CoreStageFrame>

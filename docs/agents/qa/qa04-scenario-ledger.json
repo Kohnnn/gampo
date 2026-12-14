@@ -1,0 +1,2872 @@
+{
+  "schema": "gampo.qa04.scenario-ledger/v1",
+  "issue": 38,
+  "verificationIssue": 39,
+  "hostedIssue": 40,
+  "candidate": {
+    "repository": "Kohnnn/gampo",
+    "head": "16cbadbb9410b3548ed0dbd88cf69324faf6f578",
+    "source": "Local dirty QA04 candidate over HEAD plus pre-applied Wave 23 cumulative QA03/Observatory edits. No new source commit or produced/hosted build is identified by this ledger.",
+    "inputPatch": {
+      "base": "wave23",
+      "path": "evidence/gampo-wave23-obs-combined.patch",
+      "sha256": "31c0bf31982b9082dd7172169823b55a97815b8f2bd39137f4ca7604da576ff6"
+    },
+    "finalCandidateEvidence": {
+      "base": "wave23",
+      "path": "evidence/gampo-qa04-offline-lead.md"
+    }
+  },
+  "pathBases": {
+    "repository": "Checkout root",
+    "wave23": "Wave 23 evidence root",
+    "wave22": "Wave 22 evidence root",
+    "git": "Local Git object database in this checkout"
+  },
+  "census": {
+    "canonical": 57,
+    "ordinary": 33,
+    "poker": 1,
+    "cases": 1,
+    "slots": 21,
+    "sportsbook": 1,
+    "uniqueSlotTemplates": 20,
+    "familiesBeforeDedicatedSlotEntries": 37,
+    "rawGameDefinitions": 51,
+    "overlappingSlotIds": 15,
+    "slotCatalogEntries": 20,
+    "sportsbookCatalogEntries": 1,
+    "registeredPlayableBindings": 58,
+    "redirectBindings": 17,
+    "otherLeaves": 16,
+    "expandedLeaves": 91,
+    "expandedDeclarationsIncludingLayout": 92,
+    "catalogOnlyPaths": [],
+    "appOnlyCanonicalPaths": [],
+    "historicalOnlyPaths": [],
+    "newCanonicalPaths": [],
+    "sources": [
+      "src/App.jsx",
+      "src/data/gameDefinitions.js",
+      "src/data/casinoCatalog.js",
+      "src/data/slotRoutes.js",
+      "docs/agents/observatory/obs-01-inventory.md",
+      "docs/agents/observatory/obs50-capability-matrix.md"
+    ]
+  },
+  "notCanonical": {
+    "redirects": [
+      {
+        "path": "/hilocards",
+        "target": "/hilo"
+      },
+      {
+        "path": "/colorpick",
+        "target": "/color"
+      },
+      {
+        "path": "/casinowar",
+        "target": "/war"
+      },
+      {
+        "path": "/strategy-sandbox",
+        "target": "/sandbox"
+      },
+      {
+        "path": "/risk-academy",
+        "target": "/learn"
+      },
+      {
+        "path": "/vip-lab",
+        "target": "/vip"
+      },
+      {
+        "path": "/slot-factory",
+        "target": "/slots"
+      },
+      {
+        "path": "/pnl-stats",
+        "target": "/?dock=stats"
+      },
+      {
+        "path": "/scarab",
+        "target": "/scarab-spin"
+      },
+      {
+        "path": "/bass-bayou-collect",
+        "target": "/bass-bayou"
+      },
+      {
+        "path": "/bass-bayou-collection",
+        "target": "/bass-bayou"
+      },
+      {
+        "path": "/ghostblade",
+        "target": "/ghostblade-strike"
+      },
+      {
+        "path": "/miko-spirit-lanterns",
+        "target": "/miko-spirit"
+      },
+      {
+        "path": "/miko-spirit-laterns",
+        "target": "/miko-spirit"
+      },
+      {
+        "path": "/forge-of-the-anvil",
+        "target": "/forge-anvil"
+      },
+      {
+        "path": "/sports",
+        "target": "/sportsbook"
+      },
+      {
+        "path": "/sports/:viewOrSport",
+        "target": "/sportsbook/:viewOrSport"
+      }
+    ],
+    "nonPlayableLeaves": [
+      "/",
+      "/originals",
+      "/slots-lobby",
+      "/live",
+      "/missions",
+      "/vip",
+      "/learn",
+      "/activity",
+      "/verify",
+      "/race",
+      "/promotions",
+      "/collections",
+      "/sandbox",
+      "/settings",
+      "/insights",
+      "*"
+    ],
+    "stateExamples": [
+      {
+        "url": "/cases?caseId=crate-4001",
+        "row": "/cases",
+        "meaning": "Selects an eligible case after manifest load; case, quantities, views and cadence remain states."
+      },
+      {
+        "url": "/collections?view=items",
+        "row": null,
+        "meaning": "Ancillary inventory view, not a new game."
+      },
+      {
+        "url": "/?dock=stats",
+        "row": null,
+        "meaning": "Home dock query after /pnl-stats redirect, not a new game."
+      },
+      {
+        "url": "/sportsbook/my-bets",
+        "row": "/sportsbook",
+        "meaning": "Component view under one parameter binding; not an extra catalogue row."
+      }
+    ]
+  },
+  "laneDefinitions": {
+    "offline": {
+      "statusOwner": "Wave 23 QA04 integration owner",
+      "testPathBase": "repository",
+      "artifactPathBase": "wave23",
+      "artifacts": [
+        "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "evidence/gampo-qa04-gates/final/06-fast.log"
+      ],
+      "reason": "PASS covers only the named bounded Vitest witness, not all scenarios or a browser mount. No import-only, source-text, or copied arithmetic is treated as gameplay proof."
+    },
+    "native": {
+      "status": "BLOCKED",
+      "nextOwner": "Native QA runner owner / compute-01 sandbox maintainer",
+      "reason": "Prior qualified launch path failed closed before any product navigation: Chrome renderer did not add a seccomp filter over the runner. No fresh QA04 launch or route observation.",
+      "evidence": {
+        "base": "wave22",
+        "path": "evidence/gampo-obs51-native-16cbadb.json",
+        "sha256": "26f3f8fd92c297910927f51e18713f4300ab9f2ddaf57a9b0cef68d6674ff5c6",
+        "sourceSummary": "docs/agents/observatory/obs51-lifecycle-reconciliation.md",
+        "stage": "blank-browser-qualification",
+        "runnerExit": 1
+      }
+    },
+    "hosted40": {
+      "status": "NOT RUN",
+      "nextOwner": "Hosted #40 release/deployment owner",
+      "reason": "Offline work order permits neither deployment nor host access. Owner-attested deployed asset identity and authorized replay of that candidate are required.",
+      "evidence": null
+    },
+    "manual": {
+      "appliesTo": "Every canonical route; statuses below are independent of Vitest and the historical samples.",
+      "profiles": [
+        {
+          "id": "desktop",
+          "width": 1440,
+          "height": 960,
+          "dpr": [
+            1,
+            2
+          ]
+        },
+        {
+          "id": "phone",
+          "width": 390,
+          "height": 844,
+          "dpr": [
+            2,
+            3
+          ]
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024,
+          "dpr": [
+            1,
+            2
+          ]
+        },
+        {
+          "id": "intermediate",
+          "width": 1024,
+          "height": 768,
+          "dpr": [
+            1,
+            2
+          ]
+        },
+        {
+          "id": "landscape",
+          "width": 844,
+          "height": 390,
+          "dpr": [
+            2,
+            3
+          ]
+        }
+      ],
+      "multiViewport": {
+        "status": "NOT RUN",
+        "nextOwner": "Responsive QA owner",
+        "reason": "No qualified mounted browser or physical-device/responsive replay in this offline work order.",
+        "evidence": null
+      },
+      "dpr": {
+        "status": "NOT RUN",
+        "nextOwner": "Responsive QA owner",
+        "reason": "No candidate screenshot, bounding box or painted/canvas geometry at alternate DPR. Test-only metrics do not measure painted output.",
+        "evidence": null
+      },
+      "reducedMotion": {
+        "status": "NOT RUN",
+        "nextOwner": "Motion/accessibility QA owner",
+        "reason": "No mounted Normal, app Reduced, app Off or OS prefers-reduced-motion replay under a qualified renderer.",
+        "evidence": null
+      },
+      "keyboard": {
+        "status": "NOT RUN",
+        "nextOwner": "Accessibility QA owner",
+        "reason": "No real focus/trusted-key sequence or modal/shortcut verification on the candidate; historical #30 samples are separate.",
+        "evidence": null
+      },
+      "crossTab": {
+        "status": "NOT RUN",
+        "nextOwner": "Wallet/persistence QA owner (#28/#29)",
+        "reason": "No concurrent same-origin documents, native storage events or readback/recovery matrix. Legacy baseline expected failure is not a cross-tab pass.",
+        "evidence": null
+      }
+    }
+  },
+  "browserEffects": {
+    "baseline": "Use a disposable practice profile and owner-qualified candidate. Record before/after exact debit, gross, net, per-game receipt and relevant persisted wallet/history; do not join separate streams by amount/time. Refusal should add no result or money effect. Record active and settled state, chosen input/motion/DPR and real repeat/stop behavior.",
+    "exceptions": {
+      "/plinko": "Compare each admitted ball, bin, multiplier and result, not submission clicks. Resize and reload are separate cuts.",
+      "/blackjack": "Include original and accepted split/double/insurance debits and aggregate hand/insurance returns; summaries are not independently joined wallet IDs.",
+      "/war": "Tie asks for an action; include the extra War debit where accepted, or surrender return.",
+      "/poker": "Record buy-in/top-up/cashout or SNG prize in GC independently of hand chip flow; no route replay or persisted stack implied.",
+      "/cases": "One accepted batch debit/gross/summary, N item records and lifetime counters; distinguish retained result caps and concurrent/recovery cuts.",
+      "slots": "One paid/buy debit, zero new stake on a free spin, separate internal feature effects, queue/stop and settled summary.",
+      "/sportsbook": "One accepted ticket and per-combination leg/return state, including zero-credit outcomes and cashout; separate ticket/wallet keys and readback."
+    }
+  },
+  "historicalFindings": {
+    "scope": "41 applicable IDs; source crosswalk, not 41 re-runs or resolved findings. #38 live issue and full hosted ZIP were not read in zero-egress mode. Shared policy fix/overlap is preserved where available records do not establish a one-to-one ID/route mapping.",
+    "excluded": [
+      {
+        "id": "QA013",
+        "reason": "Excluded by the archived #38 scope summary; original private finding not reproduced here."
+      },
+      {
+        "id": "QA025",
+        "reason": "Excluded by the archived #38 scope summary; original private finding not reproduced here."
+      }
+    ],
+    "p1Controls": [
+      "QA001",
+      "QA021",
+      "QA027",
+      "QA028",
+      "QA033",
+      "QA040"
+    ],
+    "sources": {
+      "programMap": {
+        "base": "wave22",
+        "path": "evidence/gampo-spec-lead.md",
+        "locator": "Spec-gap map: product QA #28–#39"
+      },
+      "qa03Report": {
+        "base": "wave22",
+        "path": "evidence/gampo-qa03-lead.md",
+        "locator": "Issue audit and Native candidate evidence"
+      },
+      "issue34": {
+        "base": "wave22",
+        "path": "evidence/gampo-qa03-issue-34.txt"
+      },
+      "issue35": {
+        "base": "wave22",
+        "path": "evidence/gampo-qa03-issue-35.txt"
+      },
+      "issue36": {
+        "base": "wave22",
+        "path": "evidence/gampo-qa03-issue-36.txt"
+      },
+      "qa03Originals": {
+        "base": "wave22",
+        "path": "evidence/gampo-qa03-native-final-originals.log"
+      },
+      "qa03Final": {
+        "base": "wave22",
+        "path": "evidence/gampo-qa03-native-final-cases-edges-slots-slots-geometry-ticket-and-count.log"
+      },
+      "qa29": {
+        "base": "repository",
+        "path": "docs/agents/product-qa/QA29_PRODUCT_RECOVERY.md"
+      },
+      "qa028": {
+        "base": "repository",
+        "path": "docs/agents/product-qa/qa028-native-evidence.json"
+      },
+      "p1Map": {
+        "base": "repository",
+        "path": "scripts/qa23Identity.mjs",
+        "locator": "deriveP1Classifications"
+      },
+      "stageQuotes": {
+        "base": "git",
+        "revision": "e64ff5a"
+      },
+      "mathDisclosure": {
+        "base": "git",
+        "revision": "dd878d6"
+      }
+    },
+    "rows": [
+      {
+        "id": "QA001",
+        "issue": 29,
+        "routes": [
+          "/plinko"
+        ],
+        "scenario": "Quick-drop batch: reconcile each accepted ball and terminal debit/credit, not one result per batch button.",
+        "references": [
+          "qa29",
+          "p1Map"
+        ],
+        "historicalSeverity": "P1"
+      },
+      {
+        "id": "QA002",
+        "issue": 34,
+        "routes": [
+          "/dice"
+        ],
+        "scenario": "Rapid-repeat and exact reveal/lock alignment with wallet/history.",
+        "references": [
+          "issue34",
+          "qa03Originals"
+        ]
+      },
+      {
+        "id": "QA003",
+        "issue": 34,
+        "routes": [
+          "/coinflip"
+        ],
+        "scenario": "Both landed faces must agree with the reported side, including painted 3D face.",
+        "references": [
+          "issue34",
+          "qa03Final"
+        ]
+      },
+      {
+        "id": "QA004",
+        "issue": 34,
+        "routes": [
+          "/limbo"
+        ],
+        "scenario": "Keep the essential multiplier upright during active decorative motion.",
+        "references": [
+          "issue34",
+          "qa03Originals"
+        ]
+      },
+      {
+        "id": "QA005",
+        "issue": 35,
+        "routes": [
+          "/storm-banner",
+          "/vault-rush"
+        ],
+        "scenario": "Historical measured win-outline targets: Storm desktop and phone, Vault phone. Others are regression routes, not observations.",
+        "references": [
+          "issue35",
+          "qa03Final"
+        ]
+      },
+      {
+        "id": "QA006",
+        "issue": 31,
+        "routes": [
+          "/slots",
+          "/vault-rush",
+          "/river-catcher",
+          "/dust-rail",
+          "/storm-banner",
+          "/bassline-bonus",
+          "/scarab-spin",
+          "/bars",
+          "/blue-samurai",
+          "/wanted-revelation",
+          "/gates-ascent",
+          "/bass-bayou",
+          "/mummy-cascade",
+          "/phoenix-megaways",
+          "/mansion-megaways",
+          "/ghostblade-strike",
+          "/iron-fist",
+          "/coop-cluck",
+          "/miko-spirit",
+          "/forge-anvil",
+          "/gummy-drops"
+        ],
+        "scenario": "Common RTP disclosure basis for 20 configs in Serious/Fun Mode; 21 route entries share them.",
+        "references": [
+          "programMap"
+        ]
+      },
+      {
+        "id": "QA007",
+        "issue": 31,
+        "routes": [
+          "/plinko"
+        ],
+        "scenario": "Weighted gross and RTP match actual ball-adjusted cost and return.",
+        "references": [
+          "programMap",
+          "mathDisclosure"
+        ]
+      },
+      {
+        "id": "QA008",
+        "issue": 34,
+        "routes": [
+          "/plinko"
+        ],
+        "scenario": "Canvas/DPR ratio and actual ball/peg/bin alignment on live resize/scroll.",
+        "references": [
+          "issue34",
+          "qa03Originals"
+        ]
+      },
+      {
+        "id": "QA009",
+        "issue": 31,
+        "routes": [
+          "/dino",
+          "/tower",
+          "/pump"
+        ],
+        "scenario": "Grouped next-action education control: quote first/conditional next step and the banked alternative. Archive does not isolate a single route for this ID.",
+        "references": [
+          "programMap",
+          "stageQuotes"
+        ]
+      },
+      {
+        "id": "QA010",
+        "issue": 32,
+        "routes": [
+          "/mines"
+        ],
+        "scenario": "Finite next-pick/reset display after 3-bomb cashout then a 24-bomb choice.",
+        "references": [
+          "programMap",
+          "mathDisclosure"
+        ]
+      },
+      {
+        "id": "QA011",
+        "issue": 32,
+        "routes": [
+          "/rps"
+        ],
+        "scenario": "Push returns the full stake at 1.00× and zero net; distinguish from loss/win.",
+        "references": [
+          "programMap"
+        ]
+      },
+      {
+        "id": "QA012",
+        "issue": 34,
+        "routes": [
+          "/rps"
+        ],
+        "scenario": "Rock/Paper/Scissors art legibility: historic rock/scissors matte/checkerboard finding; QA03 native acceptance omitted RPS.",
+        "references": [
+          "issue34",
+          "qa03Report"
+        ]
+      },
+      {
+        "id": "QA014",
+        "issue": 34,
+        "routes": [
+          "/color"
+        ],
+        "scenario": "Reachable unclipped color choices, including Gold, and focus targets; QA03 native acceptance omitted Color Pick.",
+        "references": [
+          "issue34",
+          "qa03Report"
+        ]
+      },
+      {
+        "id": "QA015",
+        "issue": 32,
+        "routes": [
+          "/diamonds"
+        ],
+        "scenario": "Shown match-class paytable agrees with paid return, including Fun scaling.",
+        "references": [
+          "programMap",
+          "mathDisclosure"
+        ]
+      },
+      {
+        "id": "QA016",
+        "issue": 31,
+        "routes": [
+          "/dino",
+          "/tower",
+          "/pump"
+        ],
+        "scenario": "Grouped next-action education overlap (QA009/016); include Tower controlled first safe step. Archive does not isolate a one-to-one ID/route split.",
+        "references": [
+          "programMap",
+          "stageQuotes"
+        ]
+      },
+      {
+        "id": "QA017",
+        "issue": 32,
+        "routes": [
+          "/tomeoflife"
+        ],
+        "scenario": "Grouped Tome QA017/018 controls: symbol effects and legend; partial gross, break-even, and profit truth.",
+        "references": [
+          "programMap",
+          "mathDisclosure"
+        ]
+      },
+      {
+        "id": "QA018",
+        "issue": 32,
+        "routes": [
+          "/tomeoflife"
+        ],
+        "scenario": "Grouped Tome QA017/018 controls: distinguish gross multiplier/return from net, including 0.60× and bust.",
+        "references": [
+          "programMap",
+          "mathDisclosure"
+        ]
+      },
+      {
+        "id": "QA019",
+        "issue": 34,
+        "routes": [
+          "/roulette"
+        ],
+        "scenario": "All 37 numbers and outside bets must fit or be reachable under native phone pointer/keyboard input.",
+        "references": [
+          "issue34",
+          "qa03Final"
+        ]
+      },
+      {
+        "id": "QA020",
+        "issue": 34,
+        "routes": [
+          "/roulette",
+          "/baccarat",
+          "/sicbo"
+        ],
+        "scenario": "Chip-ticket total, undo/clear/repeat, accepted debit and active lock; QA03 native sample was Roulette only.",
+        "references": [
+          "issue34",
+          "qa03Final"
+        ]
+      },
+      {
+        "id": "QA021",
+        "issue": 30,
+        "routes": [
+          "/sicbo"
+        ],
+        "scenario": "Affordable fractional balance/second over-budget and exact-balance ticket controls; shared Auto accepted-round accounting is a companion control.",
+        "references": [
+          "programMap",
+          "p1Map"
+        ],
+        "historicalSeverity": "P1"
+      },
+      {
+        "id": "QA022",
+        "issue": 35,
+        "routes": [
+          "/bars",
+          "/coop-cluck"
+        ],
+        "scenario": "Bars BB/COIN and Coop BARN/COIN distinguishability; no economy change.",
+        "references": [
+          "issue35",
+          "qa03Final"
+        ]
+      },
+      {
+        "id": "QA023",
+        "issue": 35,
+        "routes": [
+          "/wanted-revelation"
+        ],
+        "scenario": "Mystery reveal remains readable without covering settled symbols in normal/instant and nominal/reduced/off motion.",
+        "references": [
+          "issue35",
+          "qa03Final"
+        ]
+      },
+      {
+        "id": "QA024",
+        "issue": 33,
+        "routes": [
+          "/bass-bayou",
+          "/gummy-drops"
+        ],
+        "scenario": "Distinguish raw money-symbol values from actually credited GC; base/free rounds and no double credit.",
+        "references": [
+          "programMap"
+        ]
+      },
+      {
+        "id": "QA026",
+        "issue": 35,
+        "routes": [
+          "/mummy-cascade"
+        ],
+        "scenario": "Autoplay modal; native Escape/Tab/focus/close and no spin.",
+        "references": [
+          "issue35",
+          "qa03Final"
+        ]
+      },
+      {
+        "id": "QA027",
+        "issue": 30,
+        "routes": [
+          "/dice"
+        ],
+        "scenario": "Configured accepted Auto count matches every debit/credit and result; stop/exhaustion/replace controls. Sic Bo has a related pre-submit affordability regression.",
+        "references": [
+          "programMap",
+          "p1Map"
+        ],
+        "historicalSeverity": "P1"
+      },
+      {
+        "id": "QA028",
+        "issue": 30,
+        "routes": [
+          "/rps",
+          "/dice",
+          "/sicbo",
+          "/pump",
+          "/plinko"
+        ],
+        "scenario": "P1 RPS focused tools versus playfield Space; retained shared shortcut regression sample also names Dice, Sic Bo, Pump and Plinko.",
+        "references": [
+          "p1Map",
+          "qa028"
+        ],
+        "historicalSeverity": "P1"
+      },
+      {
+        "id": "QA029",
+        "issue": 31,
+        "routes": [
+          "/keno",
+          "/lottery"
+        ],
+        "scenario": "Exact hit distributions and bounded bankroll-risk disclosure; do not interpret a quote as measured RTP.",
+        "references": [
+          "programMap",
+          "mathDisclosure"
+        ]
+      },
+      {
+        "id": "QA030",
+        "issue": 32,
+        "routes": [
+          "/dino",
+          "/tower",
+          "/pump"
+        ],
+        "scenario": "Pump per-step quote, cap and post-round reset; inherited next-action overlap includes Dino/Tower.",
+        "references": [
+          "programMap",
+          "stageQuotes"
+        ]
+      },
+      {
+        "id": "QA031",
+        "issue": 33,
+        "routes": [
+          "/packs"
+        ],
+        "scenario": "Grouped Packs QA031/032: live stake × tier quote and immutable accepted stake.",
+        "references": [
+          "programMap",
+          "mathDisclosure"
+        ]
+      },
+      {
+        "id": "QA032",
+        "issue": 33,
+        "routes": [
+          "/packs"
+        ],
+        "scenario": "Grouped Packs QA031/032: three-card mean headline, best pick labelled separately, and gross/net values.",
+        "references": [
+          "programMap",
+          "mathDisclosure"
+        ]
+      },
+      {
+        "id": "QA033",
+        "issue": 29,
+        "routes": [
+          "/plinko"
+        ],
+        "scenario": "Accepted drop during Hub/Back, reload and graceful restart; durable recovery is unproved by same-document cleanup.",
+        "references": [
+          "qa29",
+          "p1Map"
+        ],
+        "historicalSeverity": "P1"
+      },
+      {
+        "id": "QA034",
+        "issue": 35,
+        "routes": [
+          "/slots",
+          "/bars",
+          "/phoenix-megaways",
+          "/forge-anvil"
+        ],
+        "scenario": "Generic/Megaways animation-only freeze vs Forge internal feature; QA03 measured the Bars toggle, not a forced Forge board.",
+        "references": [
+          "issue35",
+          "qa03Final"
+        ]
+      },
+      {
+        "id": "QA035",
+        "issue": 35,
+        "routes": [
+          "/mummy-cascade"
+        ],
+        "scenario": "Instant Auto 10 counts accepted completed paid/free rounds, respects stops and leaves remaining queue; one historic natural run only.",
+        "references": [
+          "issue35",
+          "qa03Final"
+        ]
+      },
+      {
+        "id": "QA036",
+        "issue": 31,
+        "routes": [
+          "/cases"
+        ],
+        "scenario": "Disclosure distinguishes dropped item adjusted value, base/expected return, pricing fallback and quantity.",
+        "references": [
+          "programMap"
+        ]
+      },
+      {
+        "id": "QA037",
+        "issue": 36,
+        "routes": [
+          "/cases"
+        ],
+        "scenario": "Actual requested image success/error/aborted vs not-yet-requested lazy art and stable image/fallback box.",
+        "references": [
+          "issue36",
+          "qa03Final"
+        ]
+      },
+      {
+        "id": "QA038",
+        "issue": 36,
+        "routes": [
+          "/cases"
+        ],
+        "scenario": "Reopen browser after Normal, Quick and Skip with keyboard-reachable categories/cards.",
+        "references": [
+          "issue36",
+          "qa03Final"
+        ]
+      },
+      {
+        "id": "QA039",
+        "issue": 36,
+        "routes": [
+          "/cases"
+        ],
+        "scenario": "Settled first frame and resized pointer intersect actual winning target and match item identity.",
+        "references": [
+          "issue36",
+          "qa03Final"
+        ]
+      },
+      {
+        "id": "QA040",
+        "issue": 29,
+        "routes": [
+          "/cases"
+        ],
+        "scenario": "Accepted opening through same-document unmount vs reload/restart and immutable drop/counter effects.",
+        "references": [
+          "qa29",
+          "p1Map"
+        ],
+        "historicalSeverity": "P1"
+      },
+      {
+        "id": "QA041",
+        "issue": 36,
+        "routes": [
+          "/cases"
+        ],
+        "scenario": "Case/quantity changes clear or retain coherent prior result state without changing accepted batch effects.",
+        "references": [
+          "issue36",
+          "qa03Final"
+        ]
+      },
+      {
+        "id": "QA042",
+        "issue": 37,
+        "routes": [
+          "/sportsbook"
+        ],
+        "scenario": "Current/stale/empty/error feed presentation, long provider labels and real geometry; use local fixtures, not live providers.",
+        "references": [
+          "programMap"
+        ]
+      },
+      {
+        "id": "QA043",
+        "issue": 33,
+        "routes": [
+          "/sportsbook"
+        ],
+        "scenario": "Single/Multi/System 2 arithmetic, conditional pair returns on partial winners; no mounted oddsmaker/provider proof.",
+        "references": [
+          "programMap",
+          "mathDisclosure"
+        ]
+      }
+    ]
+  },
+  "slotOfflineScenarios": {
+    "test": "src/components/games/__tests__/qa04-slots.test.jsx",
+    "paidUrlRows": 21,
+    "freeSessionUrlRows": 18,
+    "freeSessionTemplates": 17,
+    "buyUrlTierRows": 33,
+    "buyTemplateTierRows": 30,
+    "sharedTests": 20,
+    "paid": "Fixed winning board for every URL; assert source resolution, paytable and paylines, highlighted symbols, debit, gross, receipt, PnL and balance.",
+    "free": "Actual scatter trigger, zero-stake continuation, partial then exhausted cap-20 retriggers, and expiry; config without a free session is N/A.",
+    "buy": "All configured tier prices, guaranteed scatters, base-bet gross and free-spin disposition; a disabled buy control is N/A.",
+    "shared": "Representative speed, reduced/decorative motion, Auto stops and queue retention, and Bassline/Gummy payout ceilings. Not a URL × speed × Auto-guard cross-product.",
+    "limits": "Node control and accounting, not painted pixels, native input or real tab durability. Dev fixture one-shot and pure FIFO are tested, not survival of several injected outcomes across mounted effect cleanup. The same-fake-millisecond receipt collision observed in a preliminary fixture is not covered by the final staggered-time assertions."
+  },
+  "routes": [
+    {
+      "path": "/crash",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "CrashGame",
+      "state": "Fresh round / fixed roll at 1× and near a multiplier threshold",
+      "action": "Resolve a bust multiplier; compare cent flooring and threshold behavior.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "production helper only",
+        "tests": [
+          "src/components/games/crash/crash.math.test.js"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Runs rollCrashMultiplier from crashMath.js on deterministic threshold vectors, not cashout timing or an accepted round."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/plinko",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "PlinkoGame",
+      "state": "Selected ball/risk/rows / one drop through land; committed drop at same-document exit",
+      "action": "Drop, resolve a fixture bin, and leave with multiple drops queued.",
+      "findings": [
+        "QA001",
+        "QA007",
+        "QA008",
+        "QA028",
+        "QA033"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/plinko/PlinkoGame.presentation.test.jsx",
+          "src/components/games/plinko/PlinkoGame.canvas.test.js"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Drives PlinkoGame stake/payout and settlement callbacks with a substituted engine; checks retained bin and one settlement per accepted drop. Canvas-size helper is not painted geometry."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/dino",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "DinoGame",
+      "state": "Fresh run / selected difficulty / jump or bust",
+      "action": "Start, advance a fixed jump, and inspect the next decision or terminal effect.",
+      "findings": [
+        "QA009",
+        "QA016",
+        "QA030"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior with real BetPanel and fixture wallet/history callbacks",
+        "tests": [
+          "src/components/games/__tests__/qa04-ordinary.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "One safe jump then 1.38× cashout; no canvas or crash branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/mines",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "MinesGame",
+      "state": "Manual board / selected bombs and safe picks; Auto depths on distinct boards",
+      "action": "Exercise cashout and bust at bounded depths; verify next-pick state when the board resets.",
+      "findings": [
+        "QA010"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/__tests__/qa04-rare.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Manual depths 1 and 5, auto-settlement on the unique safe cell with 24 bombs, and Auto depth-five or early bust. No browser input or every bomb/depth combination."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/dice",
+      "group": "ordinary",
+      "family": "Table math",
+      "component": "DiceGame",
+      "state": "Idle → rolling → revealed → unlocked; manual/Auto",
+      "action": "Submit once, attempt rapid repeats, settle and check wallet/history; include an interrupted Auto round.",
+      "findings": [
+        "QA002",
+        "QA027",
+        "QA028"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/dice/DiceGame.reveal.test.jsx",
+          "src/components/games/primitives/BetPanel.diceAutoJoin.test.js"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Exercises real Dice reveal/admission, no early history or double debit, and the Dice + BetPanel Auto debit/credit/record join with a controlled scheduler."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/limbo",
+      "group": "ordinary",
+      "family": "Table math",
+      "component": "LimboGame",
+      "state": "Fresh target and multiplier; fixed probability inputs",
+      "action": "Render the multiplier/target disclosure and vary the target at the probability seam.",
+      "findings": [
+        "QA004"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component presentation + helper",
+        "tests": [
+          "src/components/games/limbo/LimboGame.render.test.jsx",
+          "src/utils/simulationMath.test.js"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Executes LimboGame static markup and limboWinChance; does not simulate a Limbo wager or observe that the animated multiplier remains upright."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/keno",
+      "group": "ordinary",
+      "family": "Lottery math",
+      "component": "KenoGame",
+      "state": "Valid 1–10 pick state / fixed draw; invalid picks and refused debit as controls",
+      "action": "Submit known hit levels and verify rounded gross/result and refusal.",
+      "findings": [
+        "QA029"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/keno/KenoGame.payout.test.js",
+          "src/components/games/keno/drawEducation.math.test.js"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Executes the production caller with a fixed draw, quote updates and debit refusal; the distribution test is bounded rule evidence, not Quick Pick/mounted Auto coverage."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/wheel",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "WheelGame",
+      "state": "Selected Wheel risk / hit or blank",
+      "action": "Spin a fixed fixture and observe recorded segment and accounting.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior with real BetPanel and fixture wallet/history callbacks",
+        "tests": [
+          "src/components/games/__tests__/qa04-ordinary.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Serious mode segment 11 is revealed before its 4.43× settlement; no blank branch or painted wheel measurement."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/roulette",
+      "group": "ordinary",
+      "family": "Table math",
+      "component": "RouletteGame",
+      "state": "Staged chip ticket / idle controls and active lock; fixed outcome",
+      "action": "Exercise accessible board ticket controls and uncommon win/loss resolver cases.",
+      "findings": [
+        "QA019",
+        "QA020"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production resolver + component controls",
+        "tests": [
+          "src/components/games/__tests__/qa04-rare.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Straight zero and Zero sector, Tier and Orphelins staged and settled. The neighbour wrap is resolver-only; no native betting-board input or layout."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/blackjack",
+      "group": "ordinary",
+      "family": "Decision games",
+      "component": "BlackjackGame",
+      "state": "Dealt fixed shoe / eligible main and side actions",
+      "action": "Split, double, choose insurance, and surrender in separate eligible rounds; compare debit/gross/result where observed.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/__tests__/qa04-rare.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Frozen-shoe split, re-split, Double, insurance and Surrender, including tab ordering and single settlement under simulated reveal-delay inputs. No exhaustive deck/S17–H17 combinations, mounted browser input, or shoe persistence."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/coinflip",
+      "group": "ordinary",
+      "family": "Arcade classics",
+      "component": "CoinFlipGame",
+      "state": "Heads selected / forced Heads and Tails; active and settled face",
+      "action": "Flip and compare the recorded outcome, return, selected face markup and accessible label.",
+      "findings": [
+        "QA003"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/coinflip/CoinFlipGame.face.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Exercises real onPlay/settle behavior with fixed RNG and timers; validates settled art selection, not which pixels Chrome paints."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/rps",
+      "group": "ordinary",
+      "family": "Arcade classics",
+      "component": "RpsGame",
+      "state": "Player and opponent both Paper",
+      "action": "Resolve a fixed tie; check one debit, 1.00× return and push receipt with zero net.",
+      "findings": [
+        "QA011",
+        "QA012",
+        "QA028"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/__tests__/qa04-rare.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Paper push only; no native keyboard focus or sprite presentation."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/guess",
+      "group": "ordinary",
+      "family": "Arcade classics",
+      "component": "GuessGame",
+      "state": "Selected digit / deterministic match or miss",
+      "action": "Guess with a fixed outcome and check recorded result/accounting.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior with real BetPanel and fixture wallet/history callbacks",
+        "tests": [
+          "src/components/games/__tests__/qa04-ordinary.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Nondefault digit 3 is selected and receives a return only on reveal; no miss branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/hilo",
+      "group": "ordinary",
+      "family": "Card room",
+      "component": "HiloGame",
+      "state": "Current card / rank boundaries including Ace; higher, lower or equal",
+      "action": "Check valid high/low choices, ties or rank edges, and their terminal values.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/__tests__/qa04-rare.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Ace low, rank push across suits, King/Queen ordering and refusal of impossible guesses; no persisted streak proof."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/baccarat",
+      "group": "ordinary",
+      "family": "Card room",
+      "component": "BaccaratGame",
+      "state": "Scripted shoe / staged ordinary and rare wagers",
+      "action": "Resolve Tie, pairs and applicable Big/Small outcomes on held fixture cards.",
+      "findings": [
+        "QA020"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/__tests__/qa04-rare.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Tie refunds, both pairs, Big/Small, two third-card boundary cases and four-card termination on either side's natural. No browser road geometry or exhaustive card permutations."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/sicbo",
+      "group": "ordinary",
+      "family": "Dice table",
+      "component": "SicBoGame",
+      "state": "Controlled three dice / uncommon chip choices",
+      "action": "Settle an actual triple ticket and exercise total, single, double and combination bets via the production resolver.",
+      "findings": [
+        "QA020",
+        "QA021",
+        "QA028"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production resolver + component controls",
+        "tests": [
+          "src/components/games/__tests__/qa04-rare.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Triple settlement and exclusion branches run through the actual ticket; other listed rare bets run via the production evaluator. No affordability matrix, native keyboard or board geometry."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/videopoker",
+      "group": "ordinary",
+      "family": "Card room",
+      "component": "VideoPokerGame",
+      "state": "Dealt fixed cards / hold then draw",
+      "action": "Score fixed paytable hand classes and compare offered/settled outcome.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/__tests__/qa04-rare.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Royal Flush via actual discard replacement, plus fixed hands for each other paytable class and No Pay. No native card rendering or exhaustive combinations."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/color",
+      "group": "ordinary",
+      "family": "Arcade classics",
+      "component": "ColorGame",
+      "state": "Fresh picker / Red selected with Blue, Green and Gold available",
+      "action": "Render all four choices as enabled controls and verify selection state.",
+      "findings": [
+        "QA014"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component presentation only",
+        "tests": [
+          "src/components/games/color/ColorGame.render.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Executes ColorGame markup; no Color Pick settlement, viewport clipping, hit-target geometry or focus-ring measurement."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/tower",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "TowerGame",
+      "state": "New climb / known safe and bust rolls",
+      "action": "Bank two Easy/Medium safe steps; on Hard bust at the threshold after one safe step, reject cashout/climb/start during the reveal, and re-enable admission after reset.",
+      "findings": [
+        "QA009",
+        "QA016",
+        "QA030"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/__tests__/qa04-rare.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed scripted draws verify the actual action lock, loss receipt and next stake under fake timers; no painted or concurrent effects."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/lottery",
+      "group": "ordinary",
+      "family": "Lottery math",
+      "component": "LotteryGame",
+      "state": "Five picks in a 36-ball pool / fixed draw and rejected stake",
+      "action": "Submit representative hit levels and compare exact rounded result and wrong-pick/refusal controls.",
+      "findings": [
+        "QA029"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/lottery/LotteryGame.payout.test.js",
+          "src/components/games/keno/drawEducation.math.test.js"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Exercises real settlement callbacks and live quote state with a fixed draw, not native autoplay or Quick Pick interaction."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/war",
+      "group": "ordinary",
+      "family": "Card room",
+      "component": "CasinoWarGame",
+      "state": "Initial deal ties / surrender or War choice",
+      "action": "Choose half-return surrender or take the extra-stake War path; verify terminal branch.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/__tests__/qa04-rare.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Initial tie remains unsettled; assert surrender return, second tie payout and second-draw loss. No native reveal or shoe persistence."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/chickencross",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "ChickenCrossGame",
+      "state": "Selected lane risk / start then cross or splat",
+      "action": "Exercise one deterministic lane progression and its bounded round effect.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior with real BetPanel and fixture wallet/history callbacks",
+        "tests": [
+          "src/components/games/__tests__/qa04-ordinary.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "One safe crossing then splat, one terminal loss, no return, and reset to idle."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/flip",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "FlipGame",
+      "state": "Heads/tails selected / resolved coin flip",
+      "action": "Submit a fixed side and resolve its result on this route.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior with real BetPanel and fixture wallet/history callbacks",
+        "tests": [
+          "src/components/games/__tests__/qa04-ordinary.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Tails at the 0.5 boundary is displayed and recorded at 1.96× in Flip, not Coin Flip."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/diamonds",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "DiamondsGame",
+      "state": "Fresh five-gem selection / controlled marker rolls; Fun boost off/on",
+      "action": "Compare shown match-class payouts with actual credit and result across match classes.",
+      "findings": [
+        "QA015"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/diamonds/DiamondsGame.payout.test.js"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Runs real Diamonds settlement and compared displayed values with boost 1 and 1/0.96; the local arithmetic mirror is not the proof."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/darts",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "DartsGame",
+      "state": "Bull or numbered sector selected / fixed throw",
+      "action": "Submit a controlled throw and observe its terminal reward or loss.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior with real BetPanel and fixture wallet/history callbacks",
+        "tests": [
+          "src/components/games/__tests__/qa04-ordinary.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Sector 4 is revealed before the 1 GC stake settles at +0.60 GC; no Bull branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/pump",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "PumpGame",
+      "state": "Idle / controlled progression to 10 pumps and cashout",
+      "action": "Change stake, reach the cap and compare guaranteed gross quote and payout.",
+      "findings": [
+        "QA009",
+        "QA016",
+        "QA028",
+        "QA030"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/pump/PumpGame.payout.test.js"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Drives PumpGame handlers to the cap, evaluates available action and exact credited amount; source/arithmetical assertions are supplemental."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/slide",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "SlideGame",
+      "state": "Selected target centre and width / fixed marker roll",
+      "action": "Submit a fixed trial and observe a terminal result relative to the selected region.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior with real BetPanel and fixture wallet/history callbacks",
+        "tests": [
+          "src/components/games/__tests__/qa04-ordinary.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Exactly 90 pays for a selected 70–90 region; no off-target case."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/moles",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "MolesGame",
+      "state": "Prepared board / fixed rolls, repeated start in same tick",
+      "action": "Trigger two play attempts, settle the accepted one, then play again.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/moles/MolesGame.admission.test.js"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Uses actual Moles and BetPanel callbacks with a deferred result; checks one debit and one settled record from overlapping attempts."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/snakes",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "SnakesGame",
+      "state": "Selected snakes per rung / first step on fixed ladder",
+      "action": "Climb or bust and observe one accepted terminal round.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior with real BetPanel and fixture wallet/history callbacks",
+        "tests": [
+          "src/components/games/__tests__/qa04-ordinary.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "A generated ladder reveals the snake and enables the next rung; one safe rung banks at 1.44×."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/drill",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "DrillGame",
+      "state": "Fresh run / fixed layer depth and roll",
+      "action": "Start, resolve a layer and observe cashout or bust.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior with real BetPanel and fixture wallet/history callbacks",
+        "tests": [
+          "src/components/games/__tests__/qa04-ordinary.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "The same roll survives Topsoil and busts on Clay; records a loss without credit."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/packs",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "PacksGame",
+      "state": "Selected Common/Rare/Mythic tier / edited stake and fixed three picks",
+      "action": "Compare live quote, once-per-pack debit, three-card mean, credit and net; refuse an unfunded pack.",
+      "findings": [
+        "QA031",
+        "QA032"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/packs/PacksGame.payout.test.js"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Runs the real Packs handler and exposes actual quote/results, including positive gross with a net loss."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/tomeoflife",
+      "group": "ordinary",
+      "family": "Arcade originals",
+      "component": "TomeOfLifeGame",
+      "state": "Start fresh / chosen page sequence and Star, bust or cashout",
+      "action": "Compare live symbols, accumulated value and terminal gross/net at partial, break-even, winning and bust outcomes.",
+      "findings": [
+        "QA017",
+        "QA018"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "component behavior",
+        "tests": [
+          "src/components/games/tomeoflife/TomeOfLifeGame.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Exercises production page, continuation, cashout, and fixed result markup/record/credit, not native timing."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/tarot",
+      "group": "ordinary",
+      "family": "Card room",
+      "component": "TarotGame",
+      "state": "Chosen suit / deterministic three-card spread",
+      "action": "Draw without replacement and apply suit-conditioned contribution/reading values.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "production helper only",
+        "tests": [
+          "src/components/games/tarot/tarotModel.test.js"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Calls production drawSpread, contributionFor and readingFor; TarotGame.payout.test.js is a mirror, and no mounted debit/reveal is proved."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/poker",
+      "group": "poker",
+      "family": "Card room",
+      "component": "PokerGame",
+      "state": "Cash table or 6-max Sit-and-Go / selected buy-in and deterministic hand",
+      "action": "Enter the format; exercise representative player actions, chip transfer/top-up and cashout or prize as applicable.",
+      "findings": [],
+      "offline": {
+        "status": "PASS",
+        "scope": "engine + component behavior",
+        "tests": [
+          "src/components/games/__tests__/qa04-rare.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Cash and Sit-and-Go; real player Call, Check, Fold, Raise and All-in, buy-in, top-up, rebuy, cashout, abandon and first-place prize with scripted opponents. Table chips are not GC turnover; bot strategy and mounted persistence were not tested."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/cases",
+      "group": "cases",
+      "family": "Arcade originals",
+      "component": "CasesGame",
+      "state": "Open view / valid manifest caseId / 1, 3, 5 or 10 rows",
+      "action": "For every manifest case and quantity, open with manual Normal, manual Quick, in-flight Skip and Auto Turbo; reconcile the debit, terminal receipt, drop identity and lifetime counts. Exercise shared stop rules and retention separately.",
+      "findings": [
+        "QA036",
+        "QA037",
+        "QA038",
+        "QA039",
+        "QA040",
+        "QA041"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "bounded manifest and production opening/accounting",
+        "tests": [
+          "src/components/games/__tests__/qa04-cases.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Actual Cases handlers, timers, receipts and collection storage under a Node adapter with substituted random draws, wallet and browser interfaces. Pool endpoints, not every possible item. No browser paint, live RNG or wallet transaction proof."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" },
+      "caseVariants": {
+        "source": "public/data/cs-cases.json",
+        "familyResolver": "src/components/games/cases/caseEconomy.js#inferCaseCategory",
+        "caseIdQuery": "caseId",
+        "idCount": 60,
+        "rawTypes": 6,
+        "families": {
+          "weapon": [
+            {
+              "id": "crate-4668",
+              "name": "X-Ray P250 Package",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4001",
+              "name": "CS:GO Weapon Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4002",
+              "name": "eSports 2013 Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4011",
+              "name": "Operation Phoenix Weapon Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4009",
+              "name": "Winter Offensive Weapon Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4061",
+              "name": "Chroma Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4018",
+              "name": "Operation Breakout Weapon Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4029",
+              "name": "Operation Vanguard Weapon Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4004",
+              "name": "CS:GO Weapon Case 2",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4010",
+              "name": "CS:GO Weapon Case 3",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4019",
+              "name": "eSports 2014 Summer Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4091",
+              "name": "Falchion Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4187",
+              "name": "Operation Wildfire Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4186",
+              "name": "Revolver Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4089",
+              "name": "Chroma 2 Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4017",
+              "name": "Huntsman Weapon Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4003",
+              "name": "Operation Bravo Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4005",
+              "name": "eSports 2013 Winter Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4471",
+              "name": "Clutch Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4288",
+              "name": "Glove Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4717",
+              "name": "Operation Broken Fang Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4352",
+              "name": "Operation Hydra Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4846",
+              "name": "Recoil Case",
+              "type": "Case"
+            },
+            {
+              "id": "crate-4880",
+              "name": "Revolution Case",
+              "type": "Case"
+            }
+          ],
+          "souvenir": [
+            {
+              "id": "crate-5126_highlight",
+              "name": "Austin 2025 Train Souvenir Highlight Package",
+              "type": "Souvenir Highlight"
+            },
+            {
+              "id": "crate-5126",
+              "name": "Austin 2025 Train Souvenir Package",
+              "type": "Souvenir"
+            },
+            {
+              "id": "crate-5221_highlight",
+              "name": "Budapest 2025 Overpass Souvenir Highlight Package",
+              "type": "Souvenir Highlight"
+            },
+            {
+              "id": "crate-5221",
+              "name": "Budapest 2025 Overpass Souvenir Package",
+              "type": "Souvenir"
+            },
+            {
+              "id": "crate-5225_highlight",
+              "name": "Budapest 2025 Train Souvenir Highlight Package",
+              "type": "Souvenir Highlight"
+            },
+            {
+              "id": "crate-5225",
+              "name": "Budapest 2025 Train Souvenir Package",
+              "type": "Souvenir"
+            },
+            {
+              "id": "crate-4839",
+              "name": "Antwerp 2022 Ancient Souvenir Package",
+              "type": "Souvenir"
+            },
+            {
+              "id": "crate-4837",
+              "name": "Antwerp 2022 Dust II Souvenir Package",
+              "type": "Souvenir"
+            },
+            {
+              "id": "crate-4835",
+              "name": "Antwerp 2022 Inferno Souvenir Package",
+              "type": "Souvenir"
+            },
+            {
+              "id": "crate-4836",
+              "name": "Antwerp 2022 Mirage Souvenir Package",
+              "type": "Souvenir"
+            },
+            {
+              "id": "crate-4840",
+              "name": "Antwerp 2022 Nuke Souvenir Package",
+              "type": "Souvenir"
+            },
+            {
+              "id": "crate-4841",
+              "name": "Antwerp 2022 Vertigo Souvenir Package",
+              "type": "Souvenir"
+            },
+            {
+              "id": "crate-5124_highlight",
+              "name": "Austin 2025 Ancient Souvenir Highlight Package",
+              "type": "Souvenir Highlight"
+            },
+            {
+              "id": "crate-5124",
+              "name": "Austin 2025 Ancient Souvenir Package",
+              "type": "Souvenir"
+            }
+          ],
+          "stickers": [
+            {
+              "id": "crate-4847",
+              "name": "10 Year Birthday Sticker Capsule",
+              "type": "Sticker Capsule"
+            },
+            {
+              "id": "crate-4744",
+              "name": "2020 RMR Challengers",
+              "type": "Sticker Capsule"
+            },
+            {
+              "id": "crate-4745",
+              "name": "2020 RMR Contenders",
+              "type": "Sticker Capsule"
+            },
+            {
+              "id": "crate-4743",
+              "name": "2020 RMR Legends",
+              "type": "Sticker Capsule"
+            },
+            {
+              "id": "crate-4782",
+              "name": "2021 Community Sticker Capsule",
+              "type": "Sticker Capsule"
+            },
+            {
+              "id": "crate-4905",
+              "name": "Ambush Sticker Capsule",
+              "type": "Sticker Capsule"
+            },
+            {
+              "id": "crate-4833",
+              "name": "Antwerp 2022 Challengers Sticker Capsule",
+              "type": "Sticker Capsule"
+            }
+          ],
+          "autographs": [
+            {
+              "id": "crate-4816",
+              "name": "Stockholm 2021 Champions Autograph Capsule",
+              "type": "Autograph Capsule"
+            },
+            {
+              "id": "crate-4845",
+              "name": "Antwerp 2022 Champions Autograph Capsule",
+              "type": "Autograph Capsule"
+            },
+            {
+              "id": "crate-5134",
+              "name": "Austin 2025 Champions Autograph Capsule",
+              "type": "Autograph Capsule"
+            },
+            {
+              "id": "crate-5233",
+              "name": "Budapest 2025 Champions Autograph Capsule",
+              "type": "Autograph Capsule"
+            },
+            {
+              "id": "crate-4940",
+              "name": "Copenhagen 2024 Champions Autograph Capsule",
+              "type": "Autograph Capsule"
+            },
+            {
+              "id": "crate-4903",
+              "name": "Paris 2023 Champions Autograph Capsule",
+              "type": "Autograph Capsule"
+            },
+            {
+              "id": "crate-4870",
+              "name": "Rio 2022 Champions Autograph Capsule",
+              "type": "Autograph Capsule"
+            },
+            {
+              "id": "crate-4981",
+              "name": "Shanghai 2024 Champions Autograph Capsule",
+              "type": "Autograph Capsule"
+            },
+            {
+              "id": "crate-4843",
+              "name": "Antwerp 2022 Challengers Autograph Capsule",
+              "type": "Autograph Capsule"
+            }
+          ],
+          "music": [
+            {
+              "id": "crate-7019",
+              "name": "Deluge Music Kit Box",
+              "type": "Music Kit Box"
+            },
+            {
+              "id": "crate-4848",
+              "name": "Initiators Music Kit Box",
+              "type": "Music Kit Box"
+            },
+            {
+              "id": "crate-4946",
+              "name": "Masterminds 2 Music Kit Box",
+              "type": "Music Kit Box"
+            },
+            {
+              "id": "crate-4696",
+              "name": "Masterminds Music Kit Box",
+              "type": "Music Kit Box"
+            },
+            {
+              "id": "crate-4914",
+              "name": "NIGHTMODE Music Kit Box",
+              "type": "Music Kit Box"
+            },
+            {
+              "id": "crate-7021",
+              "name": "StatTrak™ Deluge Music Kit Box",
+              "type": "Music Kit Box"
+            }
+          ]
+        },
+        "quantities": [
+          {
+            "id": "single",
+            "count": 1,
+            "label": "Single"
+          },
+          {
+            "id": "multi",
+            "count": 3,
+            "label": "Multi ×3"
+          },
+          {
+            "id": "multi",
+            "count": 5,
+            "label": "Multi ×5"
+          },
+          {
+            "id": "bulk",
+            "count": 10,
+            "label": "Bulk ×10"
+          }
+        ],
+        "caseIdQuantityCells": 240,
+        "modeScenarios": [
+          "manual Normal",
+          "manual Quick",
+          "in-flight Skip",
+          "Auto Turbo"
+        ],
+        "modeScenarioCells": 960,
+        "deterministicDrops": 4560,
+        "otherAutoCadence": [
+          "normal",
+          "slow"
+        ],
+        "cadenceScope": "Auto Turbo is a 360 ms kickoff followed by a normally timed reveal; Auto Normal/Slow, Quick + Turbo and Stop are shared fixtures, not crossed with all IDs.",
+        "axes": {
+          "oneBatch": "One debit and one terminal summary per accepted opening; N independently identified drops, one effect on lifetime counters per drop.",
+          "provenance": "Compare accepted case/quantity and visible targets with retained item ID, variant, rarity, wear/float and StatTrak/Souvenir where applicable; verify fallback pricing and caps without treating retained history as lifetime totals.",
+          "notApplicable": "No quantity outside Single ×1, Multi ×3/×5 and Bulk ×10; no idle or settled Skip; no manual Turbo; no simultaneous rolled StatTrak and Souvenir. All five simulator families share the supported quantities and item modifiers. The one-item X-Ray pool has no distinct last-item draw."
+        }
+      }
+    },
+    {
+      "path": "/slots",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "default",
+      "templateId": "vault-rush",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "lite",
+          "costMultiplier": 30
+        },
+        {
+          "id": "std",
+          "costMultiplier": 45
+        },
+        {
+          "id": "super",
+          "costMultiplier": 90
+        }
+      ],
+      "state": "Vault Rush default entry / coin meter/burst and scatter chain",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006",
+        "QA034"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/vault-rush",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "vault-rush",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "lite",
+          "costMultiplier": 30
+        },
+        {
+          "id": "std",
+          "costMultiplier": 45
+        },
+        {
+          "id": "super",
+          "costMultiplier": 90
+        }
+      ],
+      "state": "Vault Rush dedicated entry / coin meter/burst and scatter chain",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA005",
+        "QA006"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/river-catcher",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "river-catcher",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "std",
+          "costMultiplier": 60
+        },
+        {
+          "id": "super",
+          "costMultiplier": 120
+        }
+      ],
+      "state": "River Catcher dedicated entry / shell scatter and wild boost",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/dust-rail",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "dust-rail",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "std",
+          "costMultiplier": 50
+        },
+        {
+          "id": "super",
+          "costMultiplier": 100
+        }
+      ],
+      "state": "Dust Rail Bounty dedicated entry / badge scatter and wild boost",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/storm-banner",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "storm-banner",
+      "freeSpinConfigured": true,
+      "buyTiers": [],
+      "state": "Storm Banner dedicated entry / rune scatter and wild multiplier",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA005",
+        "QA006"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/bassline-bonus",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "bassline-bonus",
+      "freeSpinConfigured": true,
+      "buyTiers": [],
+      "state": "Bassline Bonus dedicated entry / ticket scatter, tumble ladder and orbs",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/scarab-spin",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "scarab-spin",
+      "freeSpinConfigured": false,
+      "buyTiers": [],
+      "state": "Scarab Spin dedicated entry / internal Scarab locked respin",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/bars",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "bars",
+      "freeSpinConfigured": false,
+      "buyTiers": [],
+      "state": "Bars dedicated entry / three-reel ladder and jackpot",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006",
+        "QA022",
+        "QA034"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/blue-samurai",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "blue-samurai",
+      "freeSpinConfigured": false,
+      "buyTiers": [],
+      "state": "Blue Samurai dedicated entry / stacked and random wilds",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/wanted-revelation",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "wanted-revelation",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "lite",
+          "costMultiplier": 40
+        },
+        {
+          "id": "std",
+          "costMultiplier": 60
+        },
+        {
+          "id": "super",
+          "costMultiplier": 120
+        }
+      ],
+      "state": "Wanted Revelation dedicated entry / mystery reveal and star scatter",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006",
+        "QA023"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/gates-ascent",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "gates-ascent",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "std",
+          "costMultiplier": 100
+        },
+        {
+          "id": "super",
+          "costMultiplier": 220
+        }
+      ],
+      "state": "Gates of Ascent dedicated entry / gate scatter and persistent boost",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/bass-bayou",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "bass-bayou",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "std",
+          "costMultiplier": 80
+        },
+        {
+          "id": "super",
+          "costMultiplier": 160
+        }
+      ],
+      "state": "Bass Bayou Collect dedicated entry / tag scatter and collection values",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006",
+        "QA024"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/mummy-cascade",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "mummy-cascade",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "std",
+          "costMultiplier": 90
+        },
+        {
+          "id": "super",
+          "costMultiplier": 200
+        }
+      ],
+      "state": "Mummy Cascade dedicated entry / flame scatter, cascade and Auto stops",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006",
+        "QA026",
+        "QA035"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/phoenix-megaways",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "phoenix-megaways",
+      "freeSpinConfigured": true,
+      "buyTiers": [],
+      "state": "Phoenix Megaways dedicated entry / egg scatter, variable ways and cascade",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006",
+        "QA034"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/mansion-megaways",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "mansion-megaways",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "std",
+          "costMultiplier": 110
+        },
+        {
+          "id": "super",
+          "costMultiplier": 250
+        }
+      ],
+      "state": "Mansion Megaways dedicated entry / candle scatter, variable ways and persistent boost",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/ghostblade-strike",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "ghostblade-strike",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "std",
+          "costMultiplier": 80
+        },
+        {
+          "id": "super",
+          "costMultiplier": 180
+        }
+      ],
+      "state": "Ghostblade Strike dedicated entry / stacks, zones and random wild reel",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/iron-fist",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "iron-fist",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "std",
+          "costMultiplier": 70
+        },
+        {
+          "id": "super",
+          "costMultiplier": 180
+        }
+      ],
+      "state": "Iron Fist Demolition dedicated entry / gong scatter and multiplier wheel",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/coop-cluck",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "coop-cluck",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "std",
+          "costMultiplier": 80
+        },
+        {
+          "id": "super",
+          "costMultiplier": 180
+        }
+      ],
+      "state": "Coop Cluck Cluster dedicated entry / basket scatter and egg meter/burst",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006",
+        "QA022"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/miko-spirit",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "miko-spirit",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "std",
+          "costMultiplier": 70
+        },
+        {
+          "id": "super",
+          "costMultiplier": 160
+        }
+      ],
+      "state": "Miko Spirit Lanterns dedicated entry / torii scatter and sticky lanterns",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/forge-anvil",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "forge-anvil",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "std",
+          "costMultiplier": 90
+        },
+        {
+          "id": "super",
+          "costMultiplier": 220
+        }
+      ],
+      "state": "Forge of the Anvil dedicated entry / gem scatter and internal hold-and-respin board",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006",
+        "QA034"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/gummy-drops",
+      "group": "slots",
+      "family": "Slot templates",
+      "component": "SlotsGame",
+      "entry": "dedicated",
+      "templateId": "gummy-drops",
+      "freeSpinConfigured": true,
+      "buyTiers": [
+        {
+          "id": "std",
+          "costMultiplier": 100
+        },
+        {
+          "id": "super",
+          "costMultiplier": 250
+        }
+      ],
+      "state": "Gummy Drops dedicated entry / lollipop scatter, clusters, cascade and orbs",
+      "action": "Resolve a bounded paid-spin fixture, eligible free-chain and feature-buy paths where configured; inspect payout, queue/history, presentation and Auto controls within the listed proof.",
+      "findings": [
+        "QA006",
+        "QA024"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production slot resolver/accounting + bounded component fixtures",
+        "tests": [
+          "src/components/games/__tests__/qa04-slots.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/05-vitest.log",
+        "limit": "Fixed paid outcome and, where configured, free-session and every buy tier with real resolver/component receipts. Shared controls are representative; no native mount or natural RNG frequency inference. An empty buyTiers array or freeSpinConfigured=false is N/A for that economic branch."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" }
+    },
+    {
+      "path": "/sportsbook",
+      "group": "sportsbook",
+      "family": "Sports probability",
+      "component": "SportsPage",
+      "state": "Home or child view / local fixture only; eligible ticket selection",
+      "action": "Parse views; quote Single/Multi/System 2, settle or cash out deterministic tickets, and restore committed accounting.",
+      "findings": [
+        "QA042",
+        "QA043"
+      ],
+      "offline": {
+        "status": "PASS",
+        "scope": "production helpers + storage fixture",
+        "tests": [
+          "src/sportsbook/sportsbookRoutes.test.js",
+          "src/sportsbook/sportsbookMath.test.js",
+          "src/sportsbook/sportsbookState.test.js",
+          "src/sportsbook/sportsbookPersistence.test.js",
+          "src/sportsbook/sportsbookFeedLayout.render.test.jsx"
+        ],
+        "artifact": "evidence/gampo-qa04-gates/final/06-fast.log",
+        "limit": "Exercises real routing/state/persistence functions and fixture feed-status markup; no live feed, actual viewport, provider eligibility or deployed behavior."
+      },
+      "native": "BLOCKED",
+      "hosted40": "NOT RUN",
+      "manualMatrix": { "multiViewport": "NOT RUN", "dpr": "NOT RUN", "reducedMotion": "NOT RUN", "keyboard": "NOT RUN", "crossTab": "NOT RUN" },
+      "childState": {
+        "binding": "/sportsbook/:viewOrSport",
+        "views": [
+          "live",
+          "starting",
+          "all",
+          "my-bets"
+        ],
+        "viewSynonyms": {
+          "starting-soon": "starting"
+        },
+        "sportIds": [
+          "soccer",
+          "tennis",
+          "cricket",
+          "basketball",
+          "ice-hockey",
+          "baseball",
+          "football",
+          "handball",
+          "rugby",
+          "volleyball",
+          "formula-1",
+          "mma",
+          "dota-2",
+          "horse-racing",
+          "cs2",
+          "valorant",
+          "league-of-legends"
+        ],
+        "eventDetail": "In-app state; does not navigate to an event URL.",
+        "unknownSlug": "Sportsbook home state",
+        "ticketModes": [
+          "singles",
+          "multi",
+          "system-2"
+        ]
+      }
+    }
+  ]
+}

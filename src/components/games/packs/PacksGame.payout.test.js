@@ -4,16 +4,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatCredits } from '../../../utils/simulationMath'
 
 const h = vi.hoisted(() => ({
-    states: [], cursor: 0, timers: [], rolls: [], buttons: [], panel: null, result: null,
+    states: [], cursor: 0, scope: 'game', effects: [], timers: [], rolls: [], buttons: [], panel: null, result: null,
     balance: 1000, debit: vi.fn(), credit: vi.fn(), record: vi.fn(), toast: vi.fn(), finish: vi.fn(),
 }))
 vi.mock('react', async original => ({
     ...await original(),
     useState(initial) {
+        const state = h.states[h.scope] ??= []
         const index = h.cursor++
-        if (!(index in h.states)) h.states[index] = typeof initial === 'function' ? initial() : initial
-        return [h.states[index], value => { h.states[index] = typeof value === 'function' ? value(h.states[index]) : value }]
+        if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial
+        return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value }]
     },
+    useRef: initial => ({ current: initial }),
+    useCallback: callback => callback,
+    useId: () => 'packs-ticket',
+    useEffect: (effect, deps) => { h.effects.push({ effect, deps }) },
 }))
 vi.mock('../../../context/CreditContext', () => ({ useCredits: () => ({ balance: h.balance, placeBet: h.debit, addWinnings: h.credit, showToast: h.toast }) }))
 vi.mock('../../../audio/AudioProvider', () => ({ useAudio: () => ({ play: () => {} }) }))
@@ -23,7 +28,8 @@ vi.mock('../../../utils/fairRng', () => ({ nextRoll: () => ({ roll: h.rolls.shif
 vi.mock('../../../utils/scheduling', () => ({ useCancellableTimeouts: () => ({ schedule: callback => h.timers.push(callback) }) }))
 vi.mock('../../games/resources/useOriginalsPreloader', () => ({ useOriginalsPreloader: () => ({ ready: true }) }))
 vi.mock('../../EducationPanel', () => ({ default: () => null }))
-vi.mock('../primitives', () => {
+vi.mock('../primitives', async () => {
+    const { default: ActionLockOverlay } = await import('../primitives/ActionLockOverlay')
     const Empty = () => null
     function captureButtons(node) {
         React.Children.forEach(node, child => {
@@ -42,16 +48,66 @@ vi.mock('../primitives', () => {
         CoreStageFrame: ({ children }) => { captureButtons(children); return children },
         ResultToast: ({ result }) => { h.result = result; return null },
         BigWinOverlay: Empty, HistoryDrawer: Empty, RecentResultsStrip: Empty, StatsOverlay: Empty,
-        MultiplierBadge: Empty, ActionLockOverlay: Empty,
+        MultiplierBadge: Empty, ActionLockOverlay,
     }
 })
 
 import PacksGame from './PacksGame'
+import BetPanel from '../primitives/BetPanel'
+import ResultToast from '../primitives/ResultToast'
 
 function render() {
+    h.scope = 'game'
     h.cursor = 0
     h.buttons = []
     return renderToStaticMarkup(React.createElement(PacksGame))
+}
+
+function find(node, predicate) {
+    if (!React.isValidElement(node)) return null
+    if (predicate(node)) return node
+    for (const child of [node.props.children].flat(Infinity)) {
+        const result = find(child, predicate)
+        if (result) return result
+    }
+    return null
+}
+
+function panelTree() {
+    h.scope = 'panel'
+    h.cursor = 0
+    h.effects = []
+    return renderToStaticMarkup(React.createElement(BetPanelProbe))
+}
+function BetPanelProbe() {
+    const tree = BetPanel(h.panel)
+    h.controls = {
+        amount: find(tree, node => node.props.id === 'packs-ticket-bet-amount').props,
+        open: find(tree, node => node.props.className?.split(' ').includes('bp-play')).props,
+    }
+    return tree
+}
+function editBaseBet(amount) {
+    panelTree()
+    h.controls.amount.onChange({ target: { value: String(amount) } })
+    const panel = panelTree()
+    h.effects.find(({ deps }) => deps?.includes(h.panel.onStakeChange)).effect()
+    render()
+    return panel
+}
+
+function resultMarkup() {
+    h.scope = 'toast'
+    h.states.toast = []
+    h.cursor = 0
+    h.effects = []
+    const toast = React.createElement(ResultToast, { result: h.result })
+    renderToStaticMarkup(toast)
+    const cleanup = h.effects.find(({ deps }) => deps?.includes(h.result)).effect()
+    h.cursor = 0
+    const html = renderToStaticMarkup(toast)
+    cleanup()
+    return html
 }
 function selectTier(index) {
     h.buttons[index].onClick()
@@ -68,7 +124,8 @@ async function play(amount, rolls = [0, 0, 0]) {
 }
 
 beforeEach(() => {
-    h.states = []
+    h.states = {}
+    h.effects = []
     h.timers = []
     h.rolls = []
     h.balance = 1000
@@ -99,7 +156,33 @@ describe('Packs live quote and production settlement', () => {
         expect(h.debit).toHaveBeenLastCalledWith(1, 'Packs')
     })
 
-    it('reports the three-card mean (1.03), not the best card, with gross and net', async () => {
+    it('keeps the accepted Rare quote while a different base bet sets up the next pack (QA031)', async () => {
+        render()
+        selectTier(1)
+        expect(editBaseBet(7.127)).toContain('<span>Ticket stake</span><strong>GC 21.38</strong>')
+        expect(panelTree()).toContain('Open Rare (GC 21.38)')
+        h.rolls = [0.3, 0.3, 0.3]
+        expect(h.controls.open.disabled).toBe(false)
+        const pending = h.controls.open.onClick()
+        expect(render()).toContain('Opening Rare · Accepted stake GC 21.38')
+        expect(h.buttons.every(button => button.disabled)).toBe(true)
+        expect(editBaseBet(25)).toContain('<span>Ticket stake</span><strong>GC 75.00</strong>')
+        expect(render()).toContain('Opening Rare · Accepted stake GC 21.38')
+        expect(h.controls.open.disabled).toBe(true)
+        h.timers.shift()()
+        expect(render()).toContain('Opening Rare · Accepted stake GC 21.38')
+        expect(h.credit).not.toHaveBeenCalled()
+        h.timers.splice(0).forEach(callback => callback())
+        await pending
+        expect(render()).not.toContain('Opening Rare')
+        expect(panelTree()).toContain('Open Rare (GC 75.00)')
+        expect(h.debit).toHaveBeenCalledExactlyOnceWith(21.38, 'Packs')
+        expect(h.credit).toHaveBeenCalledExactlyOnceWith(21.38, 'Packs return')
+        expect(h.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ betAmount: 21.38, profit: 0, meta: expect.objectContaining({ tier: 'rare' }) }))
+        expect(h.toast.mock.lastCall[2]).toContain('Stake GC 21.38')
+    })
+
+    it('reports the three-card mean (1.03), not the best card, with gross and net (QA032)', async () => {
         render()
         // Common: Bronze 0.5, Silver 1, Gold 1.6 => mean 1.033333…
         const result = await play(5, [0.4, 0.6, 0.85])
@@ -108,10 +191,11 @@ describe('Packs live quote and production settlement', () => {
         expect(h.credit).toHaveBeenCalledExactlyOnceWith(5.17, 'Packs return')
         expect(h.record.mock.lastCall[0]).toMatchObject({ betAmount: 5, profit: 0.17, multiplier })
         expect(h.finish).toHaveBeenCalledWith(expect.objectContaining({ multiplier, profit: 0.17 }))
-        expect(h.result).toMatchObject({ multiplier, amount: 0.17, kind: 'win' })
-        expect(h.result.message).toContain('Best card ×1.60')
-        expect(h.result.message).toContain(`Gross ${formatCredits(5.17)} · Net +${formatCredits(0.17)}`)
-        expect(h.toast).toHaveBeenLastCalledWith('win', 'Packs Common · ×1.03', expect.stringContaining('Best card ×1.60'))
+        const toast = resultMarkup()
+        expect(toast).toContain('<strong class="rt-mult">1.03x</strong>')
+        expect(toast).toContain('3-card mean · Best card ×1.60')
+        expect(toast).toContain('Gross GC 5.17 · Net +GC 0.17 · Stake GC 5.00')
+        expect(h.toast).toHaveBeenLastCalledWith('win', 'Packs Common · 3-card mean ×1.03', expect.stringContaining('Best card ×1.60'))
     })
 
     it('keeps a high card separate from a losing aggregate, and books a zero return', async () => {

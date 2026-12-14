@@ -8,6 +8,7 @@ import { useCancellableTimeouts } from '../../../utils/scheduling'
 import { useScrollActionIntoView } from '../../../hooks/useScrollActionIntoView'
 import { useSfx } from '../../../audio/useSfx'
 import { getBigWinThreshold, BetPanel, BigWinOverlay, CoreStageFrame, GameShell, HistoryDrawer, RecentResultsStrip, StatsOverlay, useGameSession, ResultToast, ActionLockOverlay } from '../primitives'
+import { rejectedResult } from '../primitives/autoAccounting'
 import { Particles } from '../../fx'
 import { evaluate, rollDice, resolveSicBoTicket } from './bets'
 import SicBoDie from './SicBoDie'
@@ -90,9 +91,13 @@ export default function SicBoGame() {
 
     const performPlay = ({ mode } = {}) => new Promise(resolve => {
         const { bets: activeBets, stake } = resolveSicBoTicket(bets, lastChips, mode)
-        if (activeBets !== bets) setBets({ ...activeBets })
         if (stake <= 0) { showToast('error', 'No bets', 'Place chips first'); resolve({ profit: 0 }); return }
-        if (!placeBet(stake, 'Sic Bo')) { showToast('error', 'Not enough credits', `Need ${formatCredits(stake)}`); resolve({ profit: 0 }); return }
+        if (!placeBet(stake, 'Sic Bo')) {
+            showToast('error', 'Not enough credits', `Need ${formatCredits(stake)}`)
+            resolve(rejectedResult('insufficient-funds'))
+            return
+        }
+        if (activeBets !== bets) setBets({ ...activeBets })
         cancelAll()
         setLastChips({ ...activeBets })
         setLastTotal(stake)

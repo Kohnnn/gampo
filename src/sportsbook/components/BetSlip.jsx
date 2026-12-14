@@ -216,7 +216,7 @@ function BetSlip({ selections = [], tickets = [], events = [], cashoutValuations
                                     ) : (
                                         <>
                                             <p>{systemPairs.length} two-leg {systemPairs.length === 1 ? 'pair' : 'pairs'} · {formatGc(quote.stakePerCombo)} per pair</p>
-                                            <p>Each pair returns only if both picks win. Total return below assumes all legs win.</p>
+                                            <p>A losing pick makes its pair return zero; other pairs can still return credits. A void pick uses 1.00×; two void picks return that pair’s stake. Total return below assumes all legs win.</p>
                                             {systemPairs.map(pair => (
                                                 <article className="sb-slip-leg" key={pair.id}>
                                                     <strong>{pair.selectionIds.map(id => selections.find((selection, index) => String(selection.selectionId || selection.id || index) === id)?.label).join(' + ')}</strong>

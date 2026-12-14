@@ -14,6 +14,9 @@ import {
 import { SLOT_FEATURE_CONTRACTS, getFeatureContract } from '../../../data/slotFeatureContracts'
 
 const slotsGameSource = readFileSync(new URL('./SlotsGame.jsx', import.meta.url), 'utf8')
+const slotReelsSource = readFileSync(new URL('./SlotReels.jsx', import.meta.url), 'utf8')
+const slotStageEffectsSource = readFileSync(new URL('./SlotStageEffects.jsx', import.meta.url), 'utf8')
+const slotHudSource = readFileSync(new URL('./SlotHud.jsx', import.meta.url), 'utf8')
 const slotFactorySource = readFileSync(new URL('./slotFactory.js', import.meta.url), 'utf8')
 const slotsCssSource = readFileSync(new URL('./slots.css', import.meta.url), 'utf8')
 
@@ -158,10 +161,10 @@ describe('slotFactory layout helpers', () => {
         expect(makeInitialGrid(tall).length).not.toBe(getCellPositions(bars).length)
         expect(slotsGameSource).toContain('resetSlotTemplate')
         expect(slotsGameSource).toContain('displayGrid')
-        expect(slotsGameSource).toContain('cellPositions.map')
-        expect(slotsGameSource).toContain('cellPositions.map(({ col }, index)')
+        expect(slotReelsSource).toContain('cellPositions.map')
+        expect(slotReelsSource).toContain('cellPositions.map(({ col }, index)')
         expect(slotsGameSource).toContain('slot-panel-v2" style={{ \'--slot-accent\': config.accent }}')
-        expect(slotsGameSource).not.toContain('grid.map((item')
+        expect(slotReelsSource).not.toContain('grid.map((item')
     })
 
     it('renders a slot loading state while assets preload', () => {
@@ -624,8 +627,8 @@ describe('S-anim feature animations are wired', () => {
         expect(slotsGameSource).toContain('setFeatureAnnounce')
         expect(slotsGameSource).toContain('setCoinShower')
         // Render blocks exist.
-        expect(slotsGameSource).toContain('slot-feature-announce')
-        expect(slotsGameSource).toContain('slot-coin-shower')
+        expect(slotStageEffectsSource).toContain('slot-feature-announce')
+        expect(slotStageEffectsSource).toContain('slot-coin-shower')
         // Triggered off the new feature events.
         expect(slotsGameSource).toMatch(/multiplier-orbs[\s\S]*wild-multiplier[\s\S]*random-feature/)
         // Coin shower is gated on big win + reduced-motion off.
@@ -643,17 +646,17 @@ describe('S-anim feature animations are wired', () => {
 
     it('bonus-exit celebration, jackpot rays, retrigger pop and coin-meter burst are wired with motion fallbacks', () => {
         // Bonus-exit big-win celebration.
-        expect(slotsGameSource).toContain('slot-bonus-end-coins')
+        expect(slotStageEffectsSource).toContain('slot-bonus-end-coins')
         expect(slotsCssSource).toContain('@keyframes slotBonusEndCoinFall')
         // Jackpot cinematic.
-        expect(slotsGameSource).toContain('slot-event-flash-rays')
+        expect(slotStageEffectsSource).toContain('slot-event-flash-rays')
         expect(slotsCssSource).toContain('@keyframes slotJackpotRays')
         // Retrigger pop banner.
         expect(slotsGameSource).toContain('setRetriggerPop')
-        expect(slotsGameSource).toContain('slot-retrigger-pop')
+        expect(slotReelsSource).toContain('slot-retrigger-pop')
         expect(slotsCssSource).toContain('@keyframes slotRetriggerPop')
         // Coin-meter fill build-up + burst.
-        expect(slotsGameSource).toContain('is-near-full')
+        expect(slotHudSource).toContain('is-near-full')
         expect(slotsCssSource).toContain('@keyframes slotMeterBurst')
         // All four respect the no-animations master switch.
         expect(slotsCssSource).toMatch(/gampo-no-animations[\s\S]*slot-retrigger-pop/)
@@ -708,8 +711,8 @@ describe('S1 cascade half — UI consumes cascadeFrames deterministically', () =
         expect(slotsGameSource).toContain('buildCascadeLadderSteps')
         expect(slotsGameSource).toContain('sumCascadeStepPayouts')
         // The per-step multiplier overlay + ladder render.
-        expect(slotsGameSource).toContain('slot-cascade-mult')
-        expect(slotsGameSource).toContain('slot-cascade-ladder')
+        expect(slotStageEffectsSource).toContain('slot-cascade-mult')
+        expect(slotStageEffectsSource).toContain('slot-cascade-ladder')
         // The input-lock ref exists and gates slam-stop.
         expect(slotsGameSource).toContain('cascadeReplayRef')
         expect(slotsGameSource).toMatch(/cascadeReplayRef\.current\b[\s\S]{0,60}\breturn\b/)

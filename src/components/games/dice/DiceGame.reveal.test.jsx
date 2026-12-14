@@ -1,3 +1,4 @@
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({ states: [], refs: [], cursor: 0, refCursor: 0, effects: [], record: vi.fn(), toast: vi.fn(), sound: vi.fn(), credit: vi.fn(), debit: vi.fn(), roll: 0.1, balance: 100 }))
@@ -43,6 +44,7 @@ function find(node, predicate) {
 }
 const lock = tree => find(tree, node => node.props?.label === 'Rolling...').props.active
 const play = tree => tree.props.panel.props.onPlay
+const output = tree => renderToStaticMarkup(find(tree, node => node.props?.className?.startsWith('dice-big ')))
 function mount() {
     const tree = render()
     const cleanup = fixture.effects.map(effect => effect()).filter(Boolean)
@@ -54,9 +56,8 @@ beforeEach(() => {
     fixture.states = []; fixture.refs = []; fixture.roll = 0.1; fixture.balance = 100
     fixture.debit.mockImplementation(amount => { if (amount > fixture.balance) return false; fixture.balance -= amount; return true })
     fixture.credit.mockImplementation(amount => { fixture.balance += amount })
-    vi.stubGlobal('window', { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout })
 })
-afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals() })
+afterEach(() => { vi.clearAllTimers(); vi.useRealTimers() })
 
 describe('Dice reveal and settlement share one outcome', () => {
     it('publishes payout/history only when Rolling disappears and the exact final number is visible', async () => {
@@ -67,11 +68,14 @@ describe('Dice reveal and settlement share one outcome', () => {
         await vi.advanceTimersByTimeAsync(719)
         expect(fixture.credit).not.toHaveBeenCalled()
         expect(fixture.record).not.toHaveBeenCalled()
-        expect(lock(render())).toBe(true)
+        const rolling = render()
+        expect(lock(rolling)).toBe(true)
+        expect(output(rolling)).toContain('--.--')
+        expect(output(rolling)).not.toContain('10.00')
         await vi.advanceTimersByTimeAsync(1)
         const settled = render()
         expect(lock(settled)).toBe(false)
-        expect(find(settled, node => node.props?.className === 'dice-big win').props.children).toBe('10.00')
+        expect(output(settled)).toContain('>10.00<')
         expect(fixture.credit).toHaveBeenCalledExactlyOnceWith(9.9, 'Dice return')
         expect(fixture.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ label: '10.00', profit: 4.9, betAmount: 5 }))
         await vi.runAllTimersAsync(); await round; mounted.unmount()
@@ -144,8 +148,20 @@ describe('Dice reveal and settlement share one outcome', () => {
         // readable — the display must not imply the obligation ended.
         expect(lock(render())).toBe(false)
         await expect(play(render())({ betAmount: 7 })).resolves.toMatchObject({ kind: 'rejected', code: 'active-obligation' })
-        // 960 ms unlocks input; the obligation itself clears at 980 ms.
-        await vi.advanceTimersByTimeAsync(280)
+        // At the end of the visual hold, the action must stay disabled until
+        // the game can really accept it, even though the final value is visible.
+        await vi.advanceTimersByTimeAsync(257)
+        const holding = render()
+        expect(holding.props.panel.props.runningRound).toBe(true)
+        expect(find(holding, node => node.props?.id === 'dice-win-chance').props.disabled).toBe(true)
+        expect(find(holding, node => node.props?.value === 'under' && node.props?.options).props.options).toEqual([
+            expect.objectContaining({ value: 'under', disabled: true }),
+            expect.objectContaining({ value: 'over', disabled: true }),
+        ])
+        await expect(play(holding)({ betAmount: 7 })).resolves.toMatchObject({ kind: 'rejected', code: 'active-obligation' })
+        await vi.advanceTimersByTimeAsync(1)
+        expect(render().props.panel.props.runningRound).toBe(false)
+        await expect(round).resolves.toMatchObject({ kind: 'committed', profit: 4.9 })
 
         expect(fixture.debit).toHaveBeenCalledExactlyOnceWith(5, 'Dice')
         expect(fixture.credit).toHaveBeenCalledExactlyOnceWith(9.9, 'Dice return')
@@ -159,28 +175,17 @@ describe('Dice reveal and settlement share one outcome', () => {
         mounted.unmount()
     })
 
-    // QA002: reduced/off motion is a presentation preference, never a shortcut
-    // through the round. The coordination timeline is driven by the round event
-    // machine, so the same value, lock length and single settlement hold when
-    // the OS asks for reduced motion.
-    it('keeps the same reveal/settlement coordination under reduced motion', async () => {
-        vi.stubGlobal('window', {
-            setTimeout: globalThis.setTimeout,
-            clearTimeout: globalThis.clearTimeout,
-            matchMedia: () => ({ matches: true }),
-        })
+    it('does not repeat the settled receipt when navigating during the result hold', async () => {
         const mounted = mount()
         const round = play(mounted.tree)({ betAmount: 5 })
-        await vi.advanceTimersByTimeAsync(719)
-        expect(fixture.credit).not.toHaveBeenCalled()
-        expect(lock(render())).toBe(true)
-        await vi.advanceTimersByTimeAsync(1)
-        const settled = render()
-        expect(find(settled, node => node.props?.className === 'dice-big win').props.children).toBe('10.00')
-        expect(fixture.credit).toHaveBeenCalledExactlyOnceWith(9.9, 'Dice return')
+        await vi.advanceTimersByTimeAsync(720)
+        expect(output(render())).toContain('>10.00<')
         expect(fixture.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ label: '10.00', betAmount: 5 }))
-        await vi.runAllTimersAsync(); await round
-        expect(lock(render())).toBe(false)
         mounted.unmount()
+        await expect(round).resolves.toMatchObject({ kind: 'committed', profit: 4.9 })
+        await vi.runAllTimersAsync()
+        expect(fixture.credit).toHaveBeenCalledExactlyOnceWith(9.9, 'Dice return')
+        expect(fixture.record).toHaveBeenCalledTimes(1)
+        expect(fixture.toast).toHaveBeenCalledTimes(1)
     })
 })

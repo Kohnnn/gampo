@@ -4,7 +4,6 @@ import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
 import { findGameDefinition } from '../../../data/gameDefinitions'
 import { dicePayout, formatCredits, round2 } from '../../../utils/simulationMath'
-import { useCancellableTimeouts } from '../../../utils/scheduling'
 import { nextRoll } from '../../../utils/fairRng'
 import { getBigWinThreshold,
     BetPanel,
@@ -30,7 +29,7 @@ import { getBigWinThreshold,
 import { acceptedResult, rejectedResult } from '../primitives/autoAccounting'
 import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreloader'
 import { createRoundRng } from '../../../utils/roundRng'
-import { NumberRoll, Particles } from '../../fx'
+import { Particles } from '../../fx'
 import EducationPanel from '../../EducationPanel'
 import './dice.css'
 import { useGameBgm } from '../../../audio/useBgm'
@@ -65,7 +64,6 @@ export default function DiceGame() {
     const [stake, setStake] = useState(null)
     const [toast, setToast] = useState(null)
     const [simFeed, setSimFeed] = useState(() => makeInitialSimBetRows('dice', { count: 9, cap: 10 }))
-    const { schedule } = useCancellableTimeouts()
     const simSeqRef = useRef(0)
     const pendingRoundsRef = useRef(new Map())
     const currentRoundIdRef = useRef(null)
@@ -79,15 +77,6 @@ export default function DiceGame() {
     const handleEvent = useCallback((ev) => {
         if (!ev || ev.payload?.roundId !== currentRoundIdRef.current) return
         switch (ev.type) {
-            case ROUND_EVENTS.INPUT_LOCK:
-                setRunning(true)
-                break
-            case ROUND_EVENTS.RNG_REVEAL:
-                if (Number.isFinite(ev.payload?.roll)) {
-                    setLastRoll(ev.payload.roll)
-                }
-                sfx.play('tick')
-                break
             case ROUND_EVENTS.ANIMATION_CHECKPOINT:
                 sfx.play('tick')
                 break
@@ -118,6 +107,7 @@ export default function DiceGame() {
                 break
             }
             case ROUND_EVENTS.INPUT_UNLOCK:
+                pendingRoundsRef.current.get(ev.payload.roundId)?.finish()
                 setRunning(false)
                 break
             default:
@@ -179,7 +169,7 @@ export default function DiceGame() {
             for (let i = 1; i <= ticks; i += 1) {
                 api.push(ROUND_EVENTS.ANIMATION_CHECKPOINT, { roundId: entry.id, tick: i }, Math.round(DICE_ROLL_DURATION_MS * (i / (ticks + 1))))
             }
-            api.push(ROUND_EVENTS.RNG_REVEAL, { roundId: entry.id, roll }, DICE_ROLL_DURATION_MS - 80)
+            api.push(ROUND_EVENTS.ANIMATION_CHECKPOINT, { roundId: entry.id }, DICE_ROLL_DURATION_MS - 80)
             api.push(ROUND_EVENTS.ROUND_RESULT, {
                 roundId: entry.id,
                 roll,
@@ -190,11 +180,9 @@ export default function DiceGame() {
                 rollMode,
             }, DICE_ROLL_DURATION_MS)
             api.push(ROUND_EVENTS.PAYOUT_PREVIEW, { amount: returnAmount }, DICE_ROLL_DURATION_MS + 16)
-            api.push(ROUND_EVENTS.INPUT_UNLOCK, { roundId: entry.id }, DICE_ROLL_DURATION_MS + 240)
+            api.push(ROUND_EVENTS.INPUT_UNLOCK, { roundId: entry.id }, DICE_ROLL_DURATION_MS + 260)
         })
         machine.start(events, { autoFinish: false })
-
-        schedule(pending.finish, DICE_ROLL_DURATION_MS + 260)
     })
 
     const recentProfit = session.history.slice(0, 12).reduce((sum, item) => sum + (item.profit || 0), 0)
@@ -255,8 +243,8 @@ export default function DiceGame() {
                     <div className="bp-section">
                         <SegmentedModeTabs
                             options={[
-                                { value: 'under', label: 'Roll Under' },
-                                { value: 'over', label: 'Roll Over' },
+                                { value: 'under', label: 'Roll Under', disabled: running },
+                                { value: 'over', label: 'Roll Over', disabled: running },
                             ]}
                             value={rollMode}
                             onChange={mode => !running && setRollMode(mode)}
@@ -280,9 +268,7 @@ export default function DiceGame() {
                 <div className={`dice-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`}>
                     <div className="dice-outcome-wrap">
                         <div className={`dice-big ${lastWon === true ? 'win' : lastWon === false ? 'loss' : ''}`}>
-                            {lastWon === null
-                                ? <NumberRoll value={lastRoll === null ? 0 : Number(lastRoll.toFixed(2))} format={v => lastRoll === null ? '--.--' : v.toFixed(2)} />
-                                : lastRoll.toFixed(2)}
+                            {lastWon === null ? '--.--' : lastRoll.toFixed(2)}
                         </div>
                         {lastWon && burstKey > 0 && <Particles key={burstKey} count={20} color="#00e701" />}
                     </div>

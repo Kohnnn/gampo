@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { round2 } from '../../../utils/simulationMath'
+import OddsPopup from '../primitives/OddsPopup'
 
 // Exercise Pump with the real BetPanel and EducationPanel controls. Only the
 // unrelated providers, timing and RNG are replaced; each component keeps its
@@ -100,6 +101,23 @@ describe('Pump controls and education', () => {
         expect(educationHtml(game)).toContain('GC 5.00')
         await playButton(panel).props.onClick()
         expect(fixture.placeBet).toHaveBeenCalledWith(5, 'Pump')
+    })
+
+    it('explains the same ramp in game odds and quotes the banked amount after one safe pump', async () => {
+        let game = renderGame()
+        const odds = renderToStaticMarkup(OddsPopup({ open: true, definition: game.props.definition }))
+        expect(odds).toContain('1.09×')
+        expect(odds).not.toContain('1.18x')
+        const first = educationHtml(game)
+        expect(first).toContain('GC 5.45 · 1.09×')
+        expect(first).not.toContain('Cashout now')
+        await playButton(renderPanel(game)).props.onClick()
+        game = renderGame()
+        pumpButton(game).props.onClick()
+        const next = educationHtml(renderGame())
+        expect(next).toContain('88.00%')
+        expect(next).toContain('GC 5.95 · 1.19×')
+        expect(next).toContain('<span>Cashout now</span><strong>GC 5.45</strong>')
     })
 
     it.each(['Pump', 'Cashout'])('quotes the guaranteed 10-pump return before %s cashes out', async action => {

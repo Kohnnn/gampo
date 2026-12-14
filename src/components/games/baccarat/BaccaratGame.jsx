@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useScrollActionIntoView } from '../../../hooks/useScrollActionIntoView'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
@@ -59,17 +59,17 @@ function drawBaccaratHand() {
     const deck = newDeck()
     const player = [deck[0], deck[2]]
     const banker = [deck[1], deck[3]]
-    let nextIdx = 4
     const playerTotal = handTotal(player)
-    const bankerTotal = handTotal(banker)
+    const bScore = handTotal(banker)
+    if (playerTotal >= 8 || bScore >= 8) return { player, banker }
 
+    let nextIdx = 4
     let playerThird = null
-    if (playerTotal <= 5 && bankerTotal <= 7) {
+    if (playerTotal <= 5) {
         playerThird = deck[nextIdx++]
         player.push(playerThird)
     }
     // Banker rules
-    const bScore = handTotal(banker)
     let bankerDraws = false
     if (playerThird === null) {
         if (bScore <= 5) bankerDraws = true
@@ -85,8 +85,6 @@ function drawBaccaratHand() {
     return { player, banker }
 }
 
-function suitColor(s) { return (s === 'H' || s === 'D') ? 'red' : 'black' }
-function suitGlyph(s) { return s === 'H' ? '\u2665' : s === 'D' ? '\u2666' : s === 'S' ? '\u2660' : '\u2663' }
 function betLabel(key) {
     switch (key) {
         case 'banker': return 'Banker'

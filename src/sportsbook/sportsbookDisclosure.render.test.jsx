@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import BetSlip from './components/BetSlip'
-import { BET_MODES, quoteTicket } from './sportsbookMath'
+import { BET_MODES, quoteTicket, settleTicketByEventResults } from './sportsbookMath'
 import { DEFAULT_BETSLIP_SETTINGS } from './sportsbookState'
 
 const selections = [2, 3, 4].map((acceptedOdds, index) => ({
@@ -50,6 +50,22 @@ describe('rendered sportsbook ticket disclosures', () => {
         }
         expect(html).not.toContain('Total Odds')
         expect(section).toContain('Total return below assumes all legs win.')
+        expect(html).toContain('<span>Total return if all legs win</span><strong>GC 260.00</strong>')
+    })
+
+    it('explains partial and void System 2 returns without changing the all-win quote', () => {
+        const html = renderSlip(BET_MODES.SYSTEM_2)
+        const settle = statuses => settleTicketByEventResults({
+            selections: selections.map((selection, index) => ({ ...selection, status: statuses[index] })),
+            stake: 30,
+            mode: BET_MODES.SYSTEM_2,
+        })
+
+        expect(settle(['won', 'lost', 'won'])).toMatchObject({ payout: 80, profit: 50 })
+        expect(settle(['won', 'lost', 'void'])).toMatchObject({ payout: 20, profit: -10 })
+        expect(settle(['void', 'lost', 'void'])).toMatchObject({ payout: 10, profit: -20 })
+        expect(systemSection(html)).toContain('A losing pick makes its pair return zero; other pairs can still return credits.')
+        expect(systemSection(html)).toContain('A void pick uses 1.00×; two void picks return that pair’s stake.')
         expect(html).toContain('<span>Total return if all legs win</span><strong>GC 260.00</strong>')
     })
 

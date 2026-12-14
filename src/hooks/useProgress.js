@@ -182,7 +182,7 @@ export function recordRound({ gameId, profit = 0, betAmount = 0, multiplier = 0 
 // Slot/feature engagement counter. Games call this when a bonus feature
 // triggers (free spins, hold & respin, wheel, etc.) so feature-focused
 // achievements can unlock independently of raw round counts.
-export function recordFeatureEvent({ type = 'bonus', freeSpins = 0 } = {}) {
+export function recordFeatureEvent({ freeSpins = 0 } = {}) {
     stats = {
         ...stats,
         bonusRoundsTriggered: stats.bonusRoundsTriggered + 1,

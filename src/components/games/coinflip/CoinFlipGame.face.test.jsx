@@ -53,6 +53,8 @@ describe('Coin Flip landed face', () => {
         expect(settled).toContain(`data-landed-side="${side}"`)
         expect(settled).toContain(`aria-label="Landed ${label}"`)
         expect(settled).toContain(`--coin-landing:${rotation}`)
+        const face = side === 'head' ? 'front' : 'back'
+        expect(settled).toContain(`class="coin3d-face ${face}"><img src="/assets/games/coin/coin-${label.toLowerCase()}.`)
         expect(fixture.record).toHaveBeenCalledWith(expect.objectContaining({ profit: side === 'head' ? 4.8 : -5, multiplier: side === 'head' ? 1.96 : 0 }))
         if (side === 'head') expect(fixture.credit).toHaveBeenCalledExactlyOnceWith(9.8, 'Coin Flip return')
         else expect(fixture.credit).not.toHaveBeenCalled()

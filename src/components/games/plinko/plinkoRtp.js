@@ -1,18 +1,16 @@
-// QA007 (#31): the Plinko payout table is a discrete distribution, so its RTP is
-// an exact sum, not an estimate. Every drop is a fair Galton walk -
-// `PlinkoGame.jsx:275-279` adds 1 for each of `rows` independent rolls at
-// p=0.5 - so bin k has probability C(rows,k)/2^rows. The gross return is
-// sum(P(k) * payout(k)); the net return subtracts the accepted ball cost.
-//
-// The engine's physics only decides where the ball is *drawn*; the bin that
-// pays is chosen by the RNG walk before the ball is dropped. This module mirrors
-// that walk, so it can disagree with the engine only if the engine starts
-// steering the outcome, which would be a separate defect.
+// QA007 (#31): the Galton walk selects target bin k with probability
+// C(rows,k)/2^rows. The modeled gross is sum(P(k) * payout(k)); the net
+// subtracts the scaled ball cost. These are exact sums for the target-bin
+// model, not measured physical landing odds. Normal completion can pay a
+// different bin from the one selected by the walk.
 import { BIN_PAYOUTS } from './engine/constants'
 // The settlement's exact rounding, shared with `PlinkoGame.jsx`'s `plinkoReturn`.
 // A local copy can differ on signed zero, which would make a quote disagree with
 // production even where both round to the same magnitude.
 import { round2 } from '../../../utils/simulationMath'
+
+/** @typedef {{rows?: number | string, risk?: string, ballId?: string}} PlinkoTableOptions */
+/** @typedef {PlinkoTableOptions & {betAmount?: number | string}} PlinkoSettlementOptions */
 
 // Exact binomial weights: C(n,k) as an integer, so rows up to 16 stay exact.
 export function binomialWeights(rows) {
@@ -36,11 +34,9 @@ export function binProbabilities(rows) {
     return weights.map(w => w / total)
 }
 
-// A ball scales the payout as well as the cost. `PlinkoGame.jsx:73-79` gives
-// every premium ball `cost === bonus`, and `:300` multiplies the raw bin
-// multiplier by `bonus` before settling, so a bronze ball costs 2x and pays 2x:
-// its effective RTP equals the Basic RTP, it is not halved. Modelling only the
-// cost overstates the house edge on every premium ball.
+// A ball scales payout as well as cost. A Bronze ball costs 2x and pays 2x,
+// so its nominal RTP equals the Basic ball's. Credited-amount rounding may
+// still cause different ratios at the smallest stakes.
 export const PLINKO_BALLS = Object.freeze([
     { id: 'normal', name: 'Basic', cost: 1, bonus: 1 },
     { id: 'bronze', name: 'Bronze', cost: 2, bonus: 2 },
@@ -53,6 +49,7 @@ export const PLINKO_BALLS = Object.freeze([
 
 // Exact per-bin settlement for one ball at one stake. This is what the player
 // receives, including the ball bonus and the credited-amount rounding.
+/** @param {PlinkoSettlementOptions} [options] */
 export function plinkoSettlements({ rows, risk, betAmount, ballId = 'normal' } = {}) {
     const ball = PLINKO_BALLS.find(candidate => candidate.id === ballId)
     const payouts = BIN_PAYOUTS[rows]?.[risk]
@@ -62,7 +59,6 @@ export function plinkoSettlements({ rows, risk, betAmount, ballId = 'normal' } =
     if (!Number.isFinite(stake) || stake <= 0) return null
     const cost = stake * ball.cost
     return payouts.map((payout, index) => {
-        // `PlinkoGame.jsx:300`: mult = round4(rawMult * ball.bonus)
         const mult = Number((payout * ball.bonus).toFixed(4))
         const returnAmount = round2(stake * mult)
         return {
@@ -76,6 +72,7 @@ export function plinkoSettlements({ rows, risk, betAmount, ballId = 'normal' } =
 }
 
 // Gross return per 1.00 GC of ball cost, plus the exact net.
+/** @param {PlinkoTableOptions} [options] */
 export function plinkoRtp({ rows, risk, ballId = 'normal' } = {}) {
     const ball = PLINKO_BALLS.find(candidate => candidate.id === ballId)
     const payouts = BIN_PAYOUTS[rows]?.[risk]
@@ -131,11 +128,10 @@ export function plinkoRtpTable(ballId = 'normal') {
     return out
 }
 
-// Probability-weighted settlement at a real stake: what the player is actually
-// credited, after the ball bonus and the `round2` on both the return and the
-// profit. This is the figure a disclosure must quote - the nominal ratios above
-// describe intent, not outcome, once a stake is small enough for rounding to
-// turn a 1.1x bin into a 1.0x push (or a loss).
+// Target-probability-weighted settlement at a given stake. Unlike the nominal
+// ratios, it uses the credited amount for each bin after the ball bonus and
+// rounding, which can turn a 1.1x bin into a push at small stakes.
+/** @param {PlinkoSettlementOptions} [options] */
 export function plinkoSettlementRtp(options = {}) {
     const rows = plinkoSettlements(options)
     if (!rows) return null

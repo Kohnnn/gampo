@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { ChevronDown, Flame, Gauge, Info, Maximize2, Minimize2, Play, RotateCcw, Sparkles, Square, Ticket, TrendingUp, X } from 'lucide-react'
+import { ChevronDown, Gauge, Info, Maximize2, Minimize2, Play, RotateCcw, Sparkles, Ticket } from 'lucide-react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useBgm } from '../../../audio/useBgm'
@@ -11,16 +10,13 @@ import {
     BigWinOverlay,
     GameShell,
     HistoryDrawer,
-    RecentResultsStrip,
     StatsOverlay,
     useGameSession,
 } from '../primitives'
 import EducationPanel from '../../EducationPanel'
 import { claimEscape, overlayOwnsEscape } from '../../../utils/escapeClaims'
 import { useIsMobileViewport } from '../../../hooks/useIsMobileViewport'
-import WinPathOverlay from '../primitives/WinPathOverlay'
 import useNativeDialog from '../primitives/useNativeDialog'
-import { getFeatureContract } from '../../../data/slotFeatureContracts'
 import { recordFeatureEvent } from '../../../hooks/useProgress'
 import { useSettings } from '../../../hooks/useSettings'
 import { FEEDBACK_EVENTS, playFeedback } from '../../../utils/gameFeedback'
@@ -56,13 +52,20 @@ import {
 } from './slotsMotion'
 import { getBonusCinematic, BONUS_CINEMATIC_MS } from './slotBonusCinematics'
 import { winTier, SLOT_BIG_WIN_THRESHOLD, getSlotRtpDisclosure, rollupDurationMs, rollupFrame } from './slotWinPresentation'
-import { buildPaytable } from './slotPaytable'
 import { describePaylines } from './slotPaylines'
 import { createOutcomeQueue, validateFreeSpinSession } from './slotQaSeam'
 import { buildSparkline } from './slotSparkline'
-import FreeSpinCounter from './FreeSpinCounter'
 import { applyFreeSpinAward, getAutoplayStopReason } from './slotAccounting'
-import SlotSymbol from './SlotSymbol'
+import FeatureContractBody from './SlotFeatureContract'
+import { SlotMobileBetSheet, renderSlotMobileDock, SlotMobilePaytable, SlotStageControls, SpinModeControl } from './SlotControls'
+import { renderSlotAutoplayDialog, renderSlotAutoplayPill } from './SlotAutoplay'
+import { renderSlotBonusBuy } from './SlotBonusBuy'
+import { renderSlotBonusEnd, renderSlotStageEffects, SlotCascadeReplay } from './SlotStageEffects'
+import { renderSlotReels } from './SlotReels'
+import { renderSlotHud } from './SlotHud'
+import { autoplayLimitMessage, getAutoplayStopChips } from './slotAutoplayPresentation'
+import { evaluationLabel, getCascadeReplaySubtotal, getVisibleFeatureEvents } from './slotFeaturePresentation'
+import { getSlotDisplayGrid, getWildColumns } from './slotReelPresentation'
 import './slots.css'
 
 // Dev-only QA outcome queue. Module-level so the browser probe gets one stable
@@ -77,41 +80,7 @@ import './slots.css'
 // asserts that against real build output rather than trusting this comment.
 const qaOutcomeQueue = import.meta.env.DEV ? createOutcomeQueue() : null
 
-const FEATURE_LABELS = {
-    'coin-meter': 'Coin meter',
-    'coin-meter-fill': 'Vault burst',
-    'free-spins': 'Free spins',
-    wilds: 'Wild pulse',
-    'expanding-wilds': 'Expanding wild',
-    'stacked-wild': 'Wild reel',
-    'scarab-respin': 'Scarab respin',
-    jackpot: 'Jackpot',
-    'persistent-multiplier': 'Persistent ×',
-    cascade: 'Cascade',
-    'money-collect': 'Money collect',
-    mystery: 'Mystery',
-    'multiplier-zone': 'Multiplier zone',
-    'multiplier-wheel': 'Wheel',
-    'hold-and-respin': 'Hold & respin',
-}
-
-const AUTOPLAY_COUNTS = [10, 25, 50, 100]
 const AUTOPLAY_COUNT_COMPLETE = 'selected round count completed.'
-
-function autoplayLimitMessage(reason, stops, outcome) {
-    switch (reason) {
-        case 'feature': {
-            const feature = FEATURE_LABELS[outcome.featureEvents[0]?.type]
-            return feature ? `feature triggered (${feature}).` : 'feature triggered.'
-        }
-        case 'big-win': return `win multiplier reached ${stops.bigWinThreshold}×.`
-        case 'loss-percent': return `balance loss limit reached (${stops.lossPercent}%).`
-        case 'gain-percent': return `balance gain limit reached (${stops.gainPercent}%).`
-        case 'loss-credits': return `net loss limit reached (${formatCredits(stops.lossAbs)}).`
-        case 'gain-credits': return `net gain limit reached (${formatCredits(stops.gainAbs)}).`
-        case 'single-win': return `single-spin profit limit reached (${formatCredits(stops.singleWinAbs)}).`
-    }
-}
 
 const MOBILE_BET_BACKDROP_SELECTOR = '.slot-mobile-bet-sheet-backdrop'
 const MOBILE_PAYTABLE_BACKDROP_SELECTOR = '.slot-mobile-info-backdrop'
@@ -126,212 +95,14 @@ const MANUAL_SPIN_BLOCKING_DIALOG_SELECTOR = [
     'dialog[open]',
 ].join(', ')
 
-// Spin resolve speed cycle: Normal (full animation) → Turbo (sped-up reels) →
-// Instant (no reel animation, immediate result).
-const SPIN_MODE_ORDER = ['normal', 'turbo', 'instant']
-const SPIN_MODE_LABELS = { normal: 'Normal', turbo: 'Turbo', instant: 'Instant' }
-
-// Segmented spin-speed control: Normal / Turbo / Instant shown as three labeled
-// options with an active state, so the current mode AND the alternatives are
-// visible at a glance (replaces the old single cycling button). Renders on both
-// desktop (panel + in-stage quick controls) and the mobile options sheet. Keeps
-// `data-slot-spin-mode` on the wrapper for any external probes.
-function SpinModeControl({ value, onChange, disabled = false, className = '' }) {
-    return (
-        <div
-            className={`slot-spin-mode-seg ${className}`.trim()}
-            role="group"
-            aria-label="Spin speed"
-            data-slot-spin-mode={value}
-        >
-            {SPIN_MODE_ORDER.map(mode => (
-                <button
-                    key={mode}
-                    type="button"
-                    className={value === mode ? 'active' : ''}
-                    onClick={() => onChange(mode)}
-                    disabled={disabled}
-                    aria-pressed={value === mode}
-                    data-slot-spin-mode-option={mode}
-                >
-                    {SPIN_MODE_LABELS[mode]}
-                </button>
-            ))}
-        </div>
-    )
-}
-
-// Plain-language "How it plays" steps, generated from the template config so
-// every slot gets a jargon-free explainer regardless of contract copy depth.
-// A template may override with an explicit `howToPlay: string[]` on its
-// contract; otherwise we derive 3-5 short sentences from the layout + features.
-function buildHowToPlay(config, contract, rtpDisclosure) {
-    if (Array.isArray(contract?.howToPlay) && contract.howToPlay.length) return contract.howToPlay
-    const f = config.features || {}
-    const evalType = config.layout?.evaluation
-    const steps = []
-    steps.push('Pick your bet, then press spin — every spin is independent and uses the same odds a real machine would.')
-    if (evalType === 'cluster') {
-        steps.push(`Win by landing groups of ${config.features?.clusterMin || 5}+ matching symbols touching anywhere on the grid — no paylines.`)
-    } else if (evalType === 'ways') {
-        steps.push('Win when matching symbols line up from the left on adjacent reels — any position counts, so there are many ways to win.')
-    } else if (evalType === 'megaways') {
-        const columnRows = config.layout?.columnRows
-        const ways = Array.isArray(columnRows) && columnRows.length
-            ? columnRows.reduce((m, v) => m * v, 1)
-            : 0
-        steps.push(ways
-            ? `Each reel shows a different number of symbols, so there are ${ways.toLocaleString()} ways to win — match symbols left-to-right on adjacent reels.`
-            : 'Each reel shows a different number of symbols, giving far more ways to win than fixed lines — match symbols left-to-right on adjacent reels.')
-    } else if (evalType === 'pay-anywhere') {
-        steps.push('Matching symbols pay from anywhere on the screen — you do not need them on a line.')
-    } else {
-        steps.push('Win when matching symbols land on a payline reading left-to-right.')
-    }
-    if (f.cascade) steps.push('Winning symbols clear and new ones drop in, so one spin can pay several times in a row.')
-    if (f.scatter) {
-        const n = f.scatter.trigger || 3
-        const fs = f.scatter.awardFreeSpins
-        steps.push(`Land ${n}+ scatter symbols to ${fs ? `trigger ${fs} free spins` : 'trigger the bonus feature'}.`)
-    }
-    if (f.coinMeter) steps.push('Collect coin symbols to fill the meter — filling it unlocks the bonus.')
-    if (f.holdAndRespin) steps.push('In the hold & respin feature, money symbols lock in place while the rest respin.')
-    if (f.multiplierWheel) steps.push('Trigger the wheel to win a random multiplier applied to your win.')
-    if (f.buyBonus) steps.push('Prefer not to wait? Buy the bonus directly for a fixed multiple of your bet.')
-    steps.push(rtpDisclosure.rtp < 1
-        ? 'The configured nominal return is below the stake over many spins. Short-run results can differ sharply.'
-        : 'Fun mode boosts the configured nominal return. It does not guarantee a profit on any spin or session.')
-    return steps
-}
-
-// Shared feature-contract body: full paytable ladder + mechanics + bonus flow.
-// Rendered both inside the desktop panel (gated behind the showInfo toggle) and
-// inside the mobile paytable modal, so both surfaces derive identical data from
-// the same buildPaytable / getFeatureContract calls — no drift between views.
-function FeatureContractBody({ config, paylineMode, rtpDisclosure }) {
-    const contract = getFeatureContract(config.id)
-    const fullPaytable = buildPaytable(config)
-    // Prefer the engine's real max-win cap; fall back to an indicative estimate
-    // only when the template has no cap.
-    const topPay = fullPaytable.rows[0]?.pays?.slice(-1)[0]?.multiplier || 0
-    const featureFactor = config.features?.multiplierWheel ? 60
-        : config.features?.persistentMultiplier ? 50
-        : config.features?.cascade ? 40
-        : config.features?.holdAndRespin ? 30
-        : 20
-    const estMaxWin = topPay > 0 ? Math.round(topPay * featureFactor) : 0
-    const maxWin = fullPaytable.maxWin || estMaxWin
-    const maxWinExact = Boolean(fullPaytable.maxWin)
-    return (
-        <div className="slot-feature-contract">
-            <p className="slot-panel-note">{contract?.summary || config.featureText}</p>
-            <div className="slot-contract-block slot-howtoplay">
-                <h4>How it plays</h4>
-                <ol className="slot-howtoplay-steps">
-                    {buildHowToPlay(config, contract, rtpDisclosure).map((step, i) => (
-                        <li key={i}>{step}</li>
-                    ))}
-                </ol>
-            </div>
-            <div className="slot-contract-stats">
-                <span><small>{rtpDisclosure.label}</small><strong>{(rtpDisclosure.rtp * 100).toFixed(2)}%</strong></span>
-                <span><small>Volatility</small><strong>{config.volatility}</strong></span>
-                <span><small>Grid</small><strong>{config.layout.cols}×{config.layout.rows}</strong></span>
-                <span><small>Max win</small><strong>{maxWin ? `${maxWinExact ? '' : '~'}${maxWin.toLocaleString()}×` : '—'}</strong></span>
-            </div>
-            <p className="slot-panel-note">{rtpDisclosure.note}</p>
-            <div className="slot-tag-row">
-                <span>{paylineMode}</span>
-                <span>{config.volatility}</span>
-                {config.features?.scatter && <span>Scatter</span>}
-                {config.features?.coinMeter && <span>Coin collect</span>}
-                {config.features?.cascade && <span>Cascade</span>}
-                {config.features?.mysterySymbol && <span>Mystery</span>}
-                {config.features?.persistentMultiplier && <span>Persistent ×</span>}
-                {config.features?.holdAndRespin && <span>Hold &amp; respin</span>}
-                {config.features?.multiplierWheel && <span>Wheel</span>}
-                {config.features?.stackedWildReel && <span>Stacked wilds</span>}
-            </div>
-            {fullPaytable.rows.length > 0 && (
-                <div className="slot-contract-block">
-                    <h4>Paytable</h4>
-                    <div className="slot-paytable-ladder">
-                        <div className="slot-paytable-head">
-                            <span>Symbol</span>
-                            {fullPaytable.rungs.map(c => <em key={c}>{c}{fullPaytable.mode === 'cluster' || fullPaytable.mode === 'pay-anywhere' ? '+' : '×'}</em>)}
-                        </div>
-                        {fullPaytable.rows.map(row => (
-                            <div className="slot-paytable-row" key={row.id}>
-                                <span className="slot-paytable-sym">
-                                    <SlotSymbol symbol={config.symbols.find(symbol => symbol.id === row.id)} />
-                                    <small>{row.label}</small>
-                                </span>
-                                {row.pays.map(p => <em key={p.count}>{p.multiplier}×</em>)}
-                            </div>
-                        ))}
-                    </div>
-                    {config.symbols.filter(symbol => symbol.tokenLabel && !fullPaytable.rows.some(row => row.id === symbol.id)).map(symbol => (
-                        <div className="slot-paytable-sym" key={symbol.id}>
-                            <SlotSymbol symbol={symbol} />
-                            <small>{symbol.label} · collection symbol</small>
-                        </div>
-                    ))}
-                    <div className="slot-paytable-special">
-                        {fullPaytable.wild && <span><strong>Wild</strong> substitutes for pay symbols</span>}
-                        {fullPaytable.scatter && (
-                            <span><strong>Scatter</strong> {fullPaytable.scatter.trigger}+ triggers{fullPaytable.scatter.awardFreeSpins ? ` ${fullPaytable.scatter.awardFreeSpins} free spins` : ' the feature'}</span>
-                        )}
-                    </div>
-                </div>
-            )}
-            {contract?.mechanics && (
-                <div className="slot-contract-block">
-                    <h4>Mechanics</h4>
-                    <ul>
-                        {contract.mechanics.map((m, i) => (
-                            <li key={i}>
-                                <strong>{m.name}.</strong> <span>{m.detail}</span>
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            )}
-            {contract?.bonusEntry && (
-                <div className="slot-contract-block">
-                    <h4>Bonus entry</h4>
-                    <p>{contract.bonusEntry}</p>
-                    {contract.bonusFlow?.length > 0 && (
-                        <ul className="slot-contract-flow">
-                            {contract.bonusFlow.map((b, i) => <li key={i}>{b}</li>)}
-                        </ul>
-                    )}
-                </div>
-            )}
-            {contract?.volatility && (
-                <p className="slot-contract-note"><strong>Math:</strong> {contract.volatility}</p>
-            )}
-            {contract?.buyBonus && (
-                <p className="slot-contract-note"><strong>Bonus buy:</strong> {contract.buyBonus}</p>
-            )}
-        </div>
-    )
-}
-
-function evaluationLabel(evaluation) {
-    if (evaluation === 'cluster') return 'Cluster pays'
-    if (evaluation === 'megaways') return 'Megaways'
-    if (evaluation === 'pay-anywhere') return 'Pay anywhere'
-    if (evaluation === 'ways') return 'Ways pays'
-    return 'Line pays'
-}
-
 export default function SlotsGame({ initialTemplateId } = {}) {
     const definition = findGameDefinition('slots')
     const { balance, placeBet, addWinnings, showToast } = useCredits()
     const { play: playSound } = useAudio()
     const slotSfx = useSfx('slots')
     const { reduceMotion, animations, quickSpin, haptics } = useSettings()
-    const [funActive] = useFunMode()
+    const [funActive, , mode] = useFunMode()
+    const modeLabel = funActive ? 'Fun' : mode === 'story' ? 'Story' : 'Serious'
     // "Fast bonus": reduced-motion players skip the full bonus-entry cinematic.
     const bonusCineMs = reduceMotion ? 450 : BONUS_CINEMATIC_MS
     const session = useGameSession('slots')
@@ -1514,20 +1285,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
     }, [])
     const stopAutoplayManually = () => stopAutoplay('you pressed Stop.')
 
-    // Compact list of the currently-armed stop conditions, surfaced on the dock
-    // pill (not only inside the drawer) so a running session shows its guardrails.
-    const activeStopChips = useMemo(() => {
-        const s = advancedStops
-        const chips = []
-        if (s.stopOnFeature) chips.push('Feature')
-        if (s.stopOnBigWin) chips.push(`≥${s.bigWinThreshold}×`)
-        if (s.stopOnLoss) chips.push(`−${s.lossPercent}%`)
-        if (s.stopOnGain) chips.push(`+${s.gainPercent}%`)
-        if (s.stopOnLossAbs && s.lossAbs > 0) chips.push(`−${formatCredits(s.lossAbs)}`)
-        if (s.stopOnGainAbs && s.gainAbs > 0) chips.push(`+${formatCredits(s.gainAbs)}`)
-        if (s.stopOnSingleWin && s.singleWinAbs > 0) chips.push(`win ${formatCredits(s.singleWinAbs)}`)
-        return chips
-    }, [advancedStops])
+    const activeStopChips = useMemo(() => getAutoplayStopChips(advancedStops), [advancedStops])
 
     useEffect(() => {
         // A template reset effect can invalidate the run before this render's
@@ -1576,8 +1334,6 @@ export default function SlotsGame({ initialTemplateId } = {}) {
     }, [autoplayActive, autoplayRetry, betAmount, balance, canUseFreeSpin, cascadeStepIndex, performSpin, running, stopAutoplay])
 
     const recentProfit = session.history.slice(0, 12).reduce((sum, item) => sum + (item.profit || 0), 0)
-    const meterTarget = config.features?.coinMeter?.target || 0
-    const meterPercent = meterTarget ? Math.round((coinMeter / meterTarget) * 100) : 0
 
     const handleBuyButton = useCallback(() => {
         if (!buyTiers.length || canUseFreeSpin) return
@@ -1593,8 +1349,8 @@ export default function SlotsGame({ initialTemplateId } = {}) {
         setBonusBuyTierId(null)
     }, [])
 
-    const cascadeSteps = lastResult?.cascadeSteps || 0
-    const moneyTotal = lastResult?.moneyTotal || 0
+    const cascadeFrames = lastResult?.cascadeFrames
+    const gummyTumbleTotal = useMemo(() => config.id === 'gummy-drops' ? sumCascadeStepPayouts(cascadeFrames) : 0, [config.id, cascadeFrames])
     const holdTiles = useMemo(() => holdReveal ? buildHoldTileStates(holdReveal.board) : [], [holdReveal])
     const cascadeTraceCells = useMemo(() => {
         // Reduced-motion: skip the animated cascade trace dots entirely.
@@ -1613,21 +1369,8 @@ export default function SlotsGame({ initialTemplateId } = {}) {
         if (!lastResult?.cascadeFrames?.length) return []
         return buildCascadeLadderSteps(lastResult.cascadeFrames, { reduceMotion })
     }, [lastResult, reduceMotion])
-    // Per-step payout running total. We show the live running sum as the
-    // cascade timeline progresses (cascadeStepIndex >= 0) and fall back to the
-    // full chain sum once the timeline settles (cascadeStepIndex === -1).
-    const cascadeLivePayout = useMemo(() => {
-        const frames = lastResult?.cascadeFrames
-        if (!frames?.length) return 0
-        const sumTotal = sumCascadeStepPayouts(frames)
-        if (cascadeStepIndex < 0) return sumTotal
-        return frames
-            .slice(0, cascadeStepIndex + 1)
-            .reduce((total, frame) => {
-                const payout = Number(frame?.stepPayout)
-                return Number.isFinite(payout) ? total + payout : total
-            }, 0)
-    }, [lastResult, cascadeStepIndex])
+    // Raw bet-multiplier subtotal as the replay reveals each step.
+    const cascadeLivePayout = useMemo(() => getCascadeReplaySubtotal(cascadeFrames, cascadeStepIndex), [cascadeFrames, cascadeStepIndex])
     const cascadeActiveStep = cascadeStepIndex >= 0
         ? cascadeLadderSteps.find(step => step.index === cascadeStepIndex) || null
         : null
@@ -1635,27 +1378,10 @@ export default function SlotsGame({ initialTemplateId } = {}) {
     // pill below the reels remains; this is purely the per-step pulse so the
     // player sees the multiplier climb frame-by-frame.
     const cascadeReplayActive = cascadeStepIndex >= 0 && cascadeLadderSteps.length > 1
-    const visibleFeatureEvents = useMemo(() => {
-        if (running || !lastResult?.featureEvents?.length) return []
-        return lastResult.featureEvents.slice(0, 3)
-    }, [lastResult, running])
+    const visibleFeatureEvents = useMemo(() => getVisibleFeatureEvents(config.id, lastResult?.featureEvents, running), [config.id, lastResult, running])
     const cover = useMemo(() => resolveImage(`/images/covers/generated/${config.id}.png`), [config.id])
-    const displayGrid = useMemo(() => {
-        if (grid.length === cellPositions.length && grid.every(Boolean)) return grid
-        return makeInitialGrid(config)
-    }, [cellPositions.length, config, grid])
-
-    // Columns that became full wild this round (expanding / stacked-wild reels)
-    // so the reel renderer can glow them.
-    const wildColumns = useMemo(() => {
-        const cols = new Set()
-        for (const ev of lastResult?.featureEvents || []) {
-            if ((ev.type === 'expanding-wilds' || ev.type === 'stacked-wild') && Array.isArray(ev.columns)) {
-                ev.columns.forEach(c => cols.add(c))
-            }
-        }
-        return cols
-    }, [lastResult])
+    const displayGrid = useMemo(() => getSlotDisplayGrid(config, grid, cellPositions.length), [cellPositions.length, config, grid])
+    const wildColumns = useMemo(() => getWildColumns(lastResult?.featureEvents), [lastResult])
     const slotSpinLabel = canUseFreeSpin
         ? `Free Spin (${freeSpins})`
         : activeBuyTier
@@ -1699,6 +1425,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
             definition={educationDefinition}
             balance={balance}
             title="Gampo Slot Factory"
+            odds={{ label: `${modeLabel} Mode · ${rtpDisclosure.label}` }}
             accent={config.accent}
             backdrop={config.backdrop}
             primaryStage
@@ -1793,330 +1520,63 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                         <button type="button" className="slot-panel-info-toggle" onClick={() => setShowInfo(v => !v)}>
                             <Info size={14} /> Feature contract <ChevronDown size={14} className={showInfo ? 'rot' : ''} />
                         </button>
-                        {showInfo && <FeatureContractBody config={config} paylineMode={paylineMode} rtpDisclosure={rtpDisclosure} />}
+                        {showInfo && <FeatureContractBody config={config} paylineMode={paylineMode} rtpDisclosure={rtpDisclosure} houseEdge={educationDefinition.houseEdge} />}
                     </div>
                 </div>
             }
             aside={
                 <>
-                    <StatsOverlay stats={session.stats} definition={educationDefinition} />
+                    <StatsOverlay
+                        stats={session.stats}
+                        definition={educationDefinition}
+                        aggregateRtpNote="History may mix slot templates, modes and bonus purchases. This aggregate is not compared with the selected model."
+                    />
                     <HistoryDrawer history={session.history} onClear={session.clear} />
                 </>
             }
             secondary={
                 <div className="slot-secondary" style={{ '--slot-accent': config.accent }}>
-                    <div className="slot-stage-pills">
-                        {freeSpins > 0 && (
-                            <div className={`slot-pill slot-pill-fs ${retriggerFlyers.length ? 'is-retriggering' : ''}`}>
-                                <Ticket size={14} />
-                                <strong>{freeSpins}</strong>
-                                <small>free spins</small>
-                            </div>
-                        )}
-                        {persistentMultiplier > 0 && (
-                            <div className={`slot-pill slot-pill-mult slot-pill-persist ${persistRamp ? 'is-ramping' : ''}`}>
-                                <TrendingUp size={14} />
-                                <strong>{persistentMultiplier}×</strong>
-                                <small>persistent</small>
-                            </div>
-                        )}
-                        {meterTarget > 0 && (
-                            <div className={`slot-pill slot-pill-meter ${meterPercent >= 80 && meterPercent < 100 ? 'is-near-full' : ''} ${meterPercent >= 100 ? 'is-full' : ''}`}>
-                                <Sparkles size={14} />
-                                <strong>{coinMeter}/{meterTarget}</strong>
-                                <small>coins</small>
-                                <span className="slot-pill-fill" style={{ width: `${meterPercent}%` }} />
-                            </div>
-                        )}
-                        {cascadeSteps > 0 && (
-                            <div className="slot-pill slot-pill-cascade">
-                                <Flame size={14} />
-                                <strong>×{cascadeSteps + 1}</strong>
-                                <small>cascade</small>
-                            </div>
-                        )}
-                    </div>
-                <FreeSpinCounter
-                    totalAwarded={freeSpinSession?.totalAwarded || 0}
-                    remaining={freeSpins}
-                    onComplete={() => slotSfx?.play?.('slots-bonus')}
-                />
-                {wheelReveal && !running && (
-                    <div className="slot-wheel-overlay" key={`wheel-${wheelReveal.trigger}`}>
-                        <span>Multiplier wheel</span>
-                        <div className="slot-wheel-disc" aria-hidden>
-                            <i className="slot-wheel-pointer" />
-                            <strong>{wheelReveal.value}×</strong>
-                        </div>
-                        <em>added to spin</em>
-                    </div>
-                )}
-                {freeSpinSession && (
-                    <div className="slot-bonus-banner-strip" aria-label="Free spin session">
-                        <span>FREE SPINS</span>
-                        <strong>{freeSpinSession.totalAwarded - freeSpins}/{freeSpinSession.totalAwarded}</strong>
-                        <em>WON {formatCredits(freeSpinSession.totalWin)}</em>
-                        {freeSpinSession.retriggers > 0 && <i>+{freeSpinSession.retriggers} retrigger</i>}
-                        {freeSpinSession.trail?.length > 0 && (
-                            <div className="slot-fs-trail" aria-hidden>
-                                {freeSpinSession.trail.map((step, i) => (
-                                    <span
-                                        key={i}
-                                        className={`slot-fs-trail-step ${step.win > 0 ? 'hit' : 'miss'}`}
-                                        title={step.win > 0 ? `${formatCredits(step.win)} (${step.mult.toFixed(1)}×)` : 'no win'}
-                                        style={{ '--bar': `${Math.min(100, Math.max(8, (step.mult || 0) * 8))}%` }}
-                                    />
-                                ))}
-                                {persistentMultiplier > 0 && (
-                                    <em className="slot-fs-trail-persist">×{persistentMultiplier}</em>
-                                )}
-                            </div>
-                        )}
-                    </div>
-                )}
-                {holdReveal && !running && (
-                    <div className="slot-hold-overlay" key={`hold-${holdReveal.trigger}`}>
-                        <header>
-                            <span>Hold &amp; Respin</span>
-                            <strong>{holdReveal.award.name}</strong>
-                            <em>{holdReveal.award.multiplier}×</em>
-                        </header>
-                        <div className="slot-hold-board">
-                            {holdTiles.map(tile => (
-                                <div
-                                    key={tile.index}
-                                    className={`slot-hold-slot ${tile.filled ? 'filled' : ''} ${tile.fresh ? 'new-fill' : ''}`}
-                                    style={{ animationDelay: `${tile.delayMs}ms` }}
-                                />
-                            ))}
-                        </div>
-                        <div className="slot-hold-meta">
-                            <span>{holdReveal.board.startFilled} → {holdReveal.board.finalFilled} / {holdReveal.board.size}</span>
-                            <span>{holdReveal.board.respins} respins</span>
-                        </div>
-                    </div>
-                )}
-
-                {/* Raw money-symbol values are pre-scalar multipliers, not
-                    independently credited GC. The result banner owns paid GC. */}
-                {moneyTotal > 0 && !running && (config.id === 'bass-bayou' || config.skin === 'bayou') && (
-                    <div className="slot-collect-overlay" key={`collect-${lastResult?.multiplier ?? 0}`}>
-                        <span>Raw collection</span>
-                        <strong>{moneyTotal.toFixed(2)}×</strong>
-                        <em>{lastResult?.moneyValues?.length || 0} prize symbols · raw bet multipliers, not GC</em>
-                        <small>Added to raw line wins, then payout scaling, caps and rounding determine the total paid return.</small>
-                    </div>
-                )}
-
-                {/* Wave 20: gummy/bassline cluster cascade ladder — show the
-                    cascade ladder on the side when at least 2 cascades happen. */}
-                {cascadeSteps >= 2 && !running && (
-                    <div className="slot-cascade-overlay" key={`cascade-${cascadeSteps}`}>
-                        <span>Cascade chain</span>
-                        <strong>×{cascadeSteps + 1}</strong>
-                        <em>tumbles paid</em>
-                    </div>
-                )}
-                {lastResult?.multiplier > 0 && !running && (() => {
-                    // Use the live rollup amount only while it's tracking THIS
-                    // result (matched by target); otherwise show the final total.
-                    const rollupActive = winRollup.target === lastResult.returnAmount && winRollup.amount < winRollup.target
-                    const shownWin = rollupActive ? winRollup.amount : lastResult.returnAmount
-                    return (
-                    <div className={`slot-result-banner ${config.features?.darkWinOverlay ? 'dark' : ''} tier-${winTier(lastResult.multiplier).id} ${rollupActive ? 'is-rolling' : ''}`}>
-                        {winTier(lastResult.multiplier).label && (
-                            <i className="slot-win-tier">{winTier(lastResult.multiplier).label}</i>
-                        )}
-                        <span>Total paid return</span>
-                        <strong>{formatCredits(shownWin)}</strong>
-                        <em>{lastResult.multiplier.toFixed(2)}×</em>
-                        {moneyTotal > 0 && <i className="result-money">Raw collection {moneyTotal.toFixed(2)}× · included in total paid above</i>}
-                    </div>
-                    )
-                })()}
-                {visibleFeatureEvents.length > 0 && (
-                    <div className="slot-feature-callouts" aria-live="polite">
-                        {visibleFeatureEvents.map((event, index) => (
-                            <span key={`${event.type}-${index}`} className={`slot-feature-callout type-${event.type}`}>
-                                <em>{FEATURE_LABELS[event.type] || event.type}</em>
-                                <strong>{event.label || (event.freeSpins ? `+${event.freeSpins} spins` : 'Feature hit')}</strong>
-                            </span>
-                        ))}
-                    </div>
-                )}
-
-                {lastResult?.featureEvents?.length > 0 && !running && (
-                    <div className="slot-feature-events">
-                        {lastResult.featureEvents.map((event, index) => (
-                            <span key={`${event.type}-${index}`}>
-                                <strong>{FEATURE_LABELS[event.type] || event.type}</strong>
-                                {event.label}
-                            </span>
-                        ))}
-                    </div>
-                )}
-                <div className="slot-stage-foot">
-                    {sparkline.points.length > 1 && (
-                        <div className={`slot-bankroll-spark ${sparkline.net >= 0 ? 'pos' : 'neg'}`} title="Session net profit trail">
-                            <svg viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden>
-                                <line x1="0" y1={sparkline.zeroY} x2="120" y2={sparkline.zeroY} className="slot-spark-zero" />
-                                <path d={sparkline.path} className="slot-spark-line" fill="none" />
-                            </svg>
-                            <div className="slot-bankroll-spark-meta">
-                                <small>Session</small>
-                                <strong>{sparkline.net >= 0 ? '+' : ''}{formatCredits(sparkline.net)}</strong>
-                            </div>
-                        </div>
-                    )}
-                    <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
-                </div>
-            {!stageFullscreen && (() => {
-              const dock = (
-                <div
-                    className="slot-mobile-dock"
-                    style={{ '--slot-accent': config.accent }}
-                    data-slot-mobile-dock
-                    data-mobile-critical-surface
-                    data-ux-surface="dock"
-                >
-                <button
-                    type="button"
-                    className="slot-mobile-readout slot-mobile-bet"
-                    onClick={() => setShowMobileBet(true)}
-                    disabled={running || autoplayActive || canUseFreeSpin}
-                    aria-label="Edit bet"
-                    aria-haspopup="dialog"
-                >
-                    <span>{canUseFreeSpin ? 'Free' : 'Bet'}</span>
-                    <strong>{formatCredits(effectiveStake)}</strong>
-                </button>
-                <div className="slot-mobile-readout">
-                    <span>Win</span>
-                    <strong>{formatCredits(lastResult?.returnAmount || 0)}</strong>
-                </div>
-                <button
-                    type="button"
-                    className="slot-mobile-icon"
-                    onClick={() => setShowMobileInfo(true)}
-                    aria-label="View paytable and rules"
-                    aria-haspopup="dialog"
-                >
-                    <Info size={16} />
-                    <span>Info</span>
-                </button>
-                <button
-                    type="button"
-                    className={autoplayActive || showAutoplayDrawer ? 'slot-mobile-icon active' : 'slot-mobile-icon'}
-                    onClick={toggleAutoplay}
-                    disabled={running}
-                    aria-label="Autoplay"
-                >
-                    <RotateCcw size={16} />
-                    <span>Auto</span>
-                </button>
-                <button
-                    type="button"
-                    className="slot-mobile-spin"
-                    onClick={() => triggerManualSpin('stage')}
-                    disabled={autoplayActive}
-                    data-slot-action="spin"
-                    data-mobile-hit-target="primary"
-                    data-ux-primary-action
-                >
-                    <Play size={18} />
-                    {running ? 'Skip' : slotSpinLabel}
-                </button>
-              </div>
-              )
-              return dockPortal ? createPortal(dock, dockPortal) : dock
-            })()}
-
-            {showMobileBet && (
-                <div
-                    className="slot-mobile-bet-sheet-backdrop"
-                    onClick={() => setShowMobileBet(false)}
-                    role="dialog"
-                    aria-label="Adjust bet"
-                >
-                    <div className="slot-mobile-bet-sheet" onClick={e => e.stopPropagation()}>
-                        <header>
-                            <strong>Bet amount</strong>
-                            <button type="button" onClick={() => setShowMobileBet(false)} aria-label="Close"><X size={16} /></button>
-                        </header>
-                        <div className="slot-mobile-bet-value">{formatCredits(betAmount)}</div>
-                        <div className="slot-mobile-bet-steppers">
-                            <button type="button" className="stepper-minus" onClick={() => setBet(betAmount / 2)} disabled={running || autoplayActive} aria-label="Decrease bet">−</button>
-                            <button type="button" onClick={() => setBet(0.1)} disabled={running || autoplayActive}>Min</button>
-                            <button type="button" onClick={() => setBet(betAmount * 2)} disabled={running || autoplayActive}>2×</button>
-                            <button type="button" className="stepper-plus" onClick={() => setBet(Math.min(10000, balance || 10000))} disabled={running || autoplayActive} aria-label="Max bet">+</button>
-                        </div>
-                        <input
-                            type="number"
-                            className="slot-mobile-bet-input"
-                            min="0.1"
-                            max="10000"
-                            step="0.5"
-                            value={betAmount}
-                            onChange={e => setBet(e.target.value)}
-                            disabled={running || autoplayActive}
-                            aria-label="Bet amount"
+                    {renderSlotHud({
+                        config, freeSpins, freeSpinSession, persistentMultiplier, persistRamp, coinMeter,
+                        retriggering: retriggerFlyers.length > 0, onFreeSpinsComplete: () => slotSfx?.play?.('slots-bonus'),
+                        running, wheelReveal, holdReveal, holdTiles, lastResult, gummyTumbleTotal, cascadeReplayActive,
+                        winRollup, sparkline, visibleFeatureEvents, recentResults: session.stats.lastResults,
+                    })}
+                    {!stageFullscreen && renderSlotMobileDock({
+                        accent: config.accent, dockPortal, canUseFreeSpin, effectiveStake, lastReturn: lastResult?.returnAmount || 0,
+                        slotSpinLabel, running, autoplayActive, showAutoplayDrawer, toggleAutoplay,
+                        onEditBet: () => setShowMobileBet(true), onShowInfo: () => setShowMobileInfo(true),
+                        onSpin: () => triggerManualSpin('stage'),
+                    })}
+                    {showMobileBet && (
+                        <SlotMobileBetSheet
+                            betAmount={betAmount}
+                            balance={balance}
+                            running={running}
+                            autoplayActive={autoplayActive}
+                            setBet={setBet}
+                            spinMode={spinMode}
+                            setSpinMode={setSpinMode}
+                            onClose={() => setShowMobileBet(false)}
+                            onViewRules={() => { setShowMobileBet(false); setShowMobileInfo(true) }}
                         />
-                        <div className="slot-mobile-bet-speed">
-                            <span className="slot-mobile-bet-speed-label">Spin speed</span>
-                            <SpinModeControl
-                                value={spinMode}
-                                onChange={setSpinMode}
-                                disabled={running}
-                            />
-                        </div>
-                        <button
-                            type="button"
-                            className="slot-mobile-bet-info"
-                            onClick={() => { setShowMobileBet(false); setShowMobileInfo(true) }}
-                        >
-                            <Info size={14} /> View paytable &amp; rules
-                        </button>
-                    </div>
-                </div>
-            )}
-
-            {mobileInfoVisible && (
-                <div
-                    className="slot-mobile-info-backdrop"
-                    onClick={() => setShowMobileInfo(false)}
-                >
-                    <div
-                        className="slot-mobile-info-sheet"
-                        ref={mobileInfoSheetRef}
-                        onClick={e => e.stopPropagation()}
-                        role="dialog"
-                        aria-modal="true"
-                        aria-label={`${config.title} paytable and rules`}
-                        tabIndex={-1}
-                        style={{ '--slot-accent': config.accent }}
-                    >
-                        <header className="slot-mobile-info-head">
-                            <strong>Paytable &amp; rules</strong>
-                            <button type="button" onClick={() => setShowMobileInfo(false)} aria-label="Close"><X size={16} /></button>
-                        </header>
-                        <div className="slot-mobile-info-body">
-                            <FeatureContractBody config={config} paylineMode={paylineMode} rtpDisclosure={rtpDisclosure} />
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={SLOT_BIG_WIN_THRESHOLD} />
-            <EducationPanel
-                definition={educationDefinition}
-                betAmount={betAmount}
-                effectiveRtp={rtpDisclosure.rtp}
-                expectedGrossMultiplier={rtpDisclosure.rtp}
-                rtpLabel={rtpDisclosure.label}
-                rtpNote={`${rtpDisclosure.note} EV is the nominal base-spin model at the selected base bet, not a bonus-buy or free-spin quote.`}
-                balance={balance}
-                recentProfit={recentProfit}
-            />
+                    )}
+                    {mobileInfoVisible && (
+                        <SlotMobilePaytable title={config.title} accent={config.accent} sheetRef={mobileInfoSheetRef} onClose={() => setShowMobileInfo(false)}>
+                            <FeatureContractBody config={config} paylineMode={paylineMode} rtpDisclosure={rtpDisclosure} houseEdge={educationDefinition.houseEdge} />
+                        </SlotMobilePaytable>
+                    )}
+                    <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={SLOT_BIG_WIN_THRESHOLD} />
+                    <EducationPanel
+                        definition={educationDefinition}
+                        betAmount={betAmount}
+                        effectiveRtp={rtpDisclosure.rtp}
+                        expectedGrossMultiplier={rtpDisclosure.rtp}
+                        rtpLabel={rtpDisclosure.label}
+                        rtpNote={`${rtpDisclosure.note} EV is for a paid base spin and any free spins it triggers, not a bonus buy or an individual free spin.`}
+                        balance={balance}
+                        recentProfit={recentProfit}
+                    />
                 </div>
             }
         >
@@ -2170,222 +1630,26 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                             <span>{stageFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span>
                         </button>
                     )}
+                    {config.id === 'wanted-revelation' && (
+                        <div className="slot-wanted-status" role="status">
+                            {mysteryReveal && !running && (
+                                <p className="is-wanted-poster" key={mysteryReveal.id}>
+                                    WANTED <strong>{mysteryReveal.label}</strong> REVEALED
+                                </p>
+                            )}
+                        </div>
+                    )}
                     <p className="slot-autoplay-status" role="status" aria-live="polite" aria-atomic="true">
                         {autoplayStopMessage}
                     </p>
                 </header>
 
-                <div
-                    className="slot-reel-wrap"
-                    tabIndex={stageFullscreen ? 0 : undefined}
-                    role={stageFullscreen ? 'region' : undefined}
-                    aria-label={stageFullscreen ? 'Scrollable reel board' : undefined}
-                >
-                    <div
-                        className="slot-reel-frame-v2"
-                        ref={reelFrameRef}
-                        role="group"
-                        aria-label={`Slot reels, ${config.layout.cols} by ${config.layout.rows}`}
-                        aria-busy={running ? 'true' : undefined}
-                    >
-                        {config.layout.evaluation === 'megaways' ? (
-                            <>
-                                {/* QA034: this control freezes a column's reel animation only.
-                                    `resolveSlotSpin` is never given `lockedCols`, so the resolved
-                                    outcome is freshly drawn for every spin. Labelling it "Hold"
-                                    promised an outcome-level hold the resolver does not implement,
-                                    and adding one would change RNG consumption and payouts.
-                                    Relabelled to the behaviour that actually exists. */}
-                                <div className="slot-col-locks" aria-label="Freeze columns">
-                                    {Array.from({ length: config.layout.cols }).map((_, col) => (
-                                        <button
-                                            key={col}
-                                            type="button"
-                                            className={`slot-col-lock ${lockedCols.has(col) ? 'is-locked' : ''}`}
-                                            onClick={() => toggleColLock(col)}
-                                            disabled={running}
-                                            aria-label={`${lockedCols.has(col) ? 'Unfreeze' : 'Freeze'} column ${col + 1} reels`}
-                                            aria-pressed={lockedCols.has(col)}
-                                        >
-                                            {lockedCols.has(col) ? '🔒' : col + 1}
-                                        </button>
-                                    ))}
-                                </div>
-                                <div className="slot-megaways-grid" style={{ gridTemplateColumns: `repeat(${config.layout.cols}, minmax(0, 1fr))` }}>
-                                    {Array.from({ length: config.layout.cols }).map((_, col) => {
-                                        const colRows = getColumnRows(config, col)
-                                        const cellsInCol = []
-                                        let cursor = 0
-                                        for (let c = 0; c < col; c += 1) cursor += getColumnRows(config, c)
-                                        for (let r = 0; r < colRows; r += 1) cellsInCol.push({ index: cursor + r })
-                                        return (
-                                            <button
-                                                key={`col-${col}`}
-                                                type="button"
-                                                className={`slot-megaways-col ${anticipating && col >= config.layout.cols - 2 ? 'anticipating' : ''} ${!running && wildColumns.has(col) ? 'wild-column' : ''} ${lockedCols.has(col) ? 'is-locked' : ''}`}
-                                                onClick={() => toggleColLock(col)}
-                                                disabled={running}
-                                                aria-label={`${lockedCols.has(col) ? 'Unfreeze' : 'Freeze'} column ${col + 1} reels`}
-                                            >
-                                                {cellsInCol.map(({ index }) => {
-                                                    const item = displayGrid[index] || config.symbols?.[0]
-                                                    const spinning = running && col >= stoppedCols
-                                                    const winning = winningCells.includes(index)
-                                                    const popping = cascadePopCells.includes(index)
-                                                    const moneyValue = lastResult?.moneyValues?.find(m => m.index === index)?.value
-                                                    const orbValue = lastResult?.orbValues?.find(o => o.index === index)?.value
-                                                    return (
-                                                        <span
-                                                            key={`mw-${index}`}
-                                                            data-slot-cell-index={index}
-                                                            className={`slot-cell type-${item?.type || 'pay'} symbol-${item?.id || 'na'} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${orbValue ? 'orb-active' : ''}`}
-                                                        >
-                                                            <SlotSymbol symbol={item} />
-                                                            <em data-slot-symbol-label={item?.id}>{item?.label}</em>
-                                                            {moneyValue ? <i className="money-chip" aria-label={`Raw prize multiplier ${moneyValue}`}>{moneyValue.toFixed(2)}× raw</i> : null}
-                                                            {orbValue ? <i className="orb-chip" aria-hidden>×{orbValue}</i> : null}
-                                                        </span>
-                                                    )
-                                                })}
-                                            </button>
-                                        )
-                                    })}
-                                </div>
-                            </>
-                        ) : (
-                            <>
-                                <div className="slot-col-locks" aria-label="Freeze columns">
-                                    {Array.from({ length: config.layout.cols }).map((_, col) => (
-                                        <button
-                                            key={col}
-                                            type="button"
-                                            className={`slot-col-lock ${lockedCols.has(col) ? 'is-locked' : ''}`}
-                                            onClick={() => toggleColLock(col)}
-                                            disabled={running}
-                                            aria-label={`${lockedCols.has(col) ? 'Unfreeze' : 'Freeze'} column ${col + 1} reels`}
-                                            aria-pressed={lockedCols.has(col)}
-                                        >
-                                            {lockedCols.has(col) ? '🔒' : col + 1}
-                                        </button>
-                                    ))}
-                                </div>
-                                <div
-                                    className="slot-reel-grid"
-                                    style={{
-                                        gridTemplateColumns: `repeat(${config.layout.cols}, minmax(0, 1fr))`,
-                                        gridTemplateRows: `repeat(${config.layout.rows}, minmax(0, 1fr))`,
-                                    }}
-                                >
-                                    {cellPositions.map(({ col }, index) => {
-                                        const item = displayGrid[index] || config.symbols?.[0]
-                                        if (!item) return null
-                                        const spinning = running && col >= stoppedCols
-                                        const winning = winningCells.includes(index)
-                                        const popping = cascadePopCells.includes(index)
-                                        const inAnticipationCol = anticipating && col >= config.layout.cols - 2 && spinning
-                                        const moneyValue = lastResult?.moneyValues?.find(m => m.index === index)?.value
-                                        const orbValue = lastResult?.orbValues?.find(o => o.index === index)?.value
-                                        const isSticky = stickyWilds.includes(index)
-                                        return (
-                                            <div
-                                                key={index}
-                                                data-slot-cell-index={index}
-                                                className={`slot-cell type-${item.type || 'pay'} symbol-${item.id} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${orbValue ? 'orb-active' : ''} ${inAnticipationCol ? 'anticipating' : ''} ${isSticky ? 'sticky' : ''} ${!spinning && wildColumns.has(col) ? 'wild-column' : ''} ${lockedCols.has(col) ? 'is-locked-cell' : ''}`}
-                                                style={{ animationDelay: `${col * 45}ms` }}
-                                            >
-                                                <SlotSymbol symbol={item} />
-                                                <em data-slot-symbol-label={item.id}>{item.label}</em>
-                                                {moneyValue ? <i className="money-chip" aria-label={`Raw prize multiplier ${moneyValue}`}>{moneyValue.toFixed(2)}× raw</i> : null}
-                                                {orbValue ? <i className="orb-chip" aria-hidden>×{orbValue}</i> : null}
-                                                {isSticky && <span className="slot-cell-sticky-badge" aria-hidden>★</span>}
-                                            </div>
-                                        )
-                                    })}
-                                </div>
-                            </>
-                        )}
-                        {cascadeTraceCells.length > 0 && (
-                            <div className="slot-cascade-trace-layer" aria-hidden>
-                                {cascadeTraceCells.map(cell => (
-                                    <span
-                                        key={cell.id}
-                                        className="slot-cascade-trace-dot"
-                                        style={{
-                                            '--trace-x': `${cell.x}%`,
-                                            '--trace-y': `${cell.y}%`,
-                                            '--trace-delay': `${cell.delayMs}ms`,
-                                        }}
-                                    />
-                                ))}
-                            </div>
-                        )}
-                        {retriggerFlyers.length > 0 && (
-                            <div className="slot-retrigger-flyers" aria-hidden>
-                                {retriggerFlyers.map(flyer => (
-                                    <span
-                                        key={flyer.id}
-                                        className="slot-retrigger-flyer"
-                                        style={{
-                                            '--from-x': `${flyer.fromX}%`,
-                                            '--from-y': `${flyer.fromY}%`,
-                                            '--to-x': `${flyer.toX}%`,
-                                            '--to-y': `${flyer.toY}%`,
-                                            '--fly-delay': `${flyer.delayMs}ms`,
-                                        }}
-                                    >
-                                        +{flyer.amount}
-                                    </span>
-                                ))}
-                            </div>
-                        )}
-                        {retriggerPop && (
-                            <div className="slot-retrigger-pop" key={`rp-${retriggerPop.trigger}`} role="status" aria-label={`Retrigger plus ${retriggerPop.amount} free spins`}>
-                                <span>Retrigger</span>
-                                <strong>+{retriggerPop.amount}</strong>
-                                <em>Free spins</em>
-                            </div>
-                        )}
-                        {!running && cascadeStepIndex < 0 && lastResult?.wins?.length > 0 && !(lastResult.cascadeSteps > 0) && (
-                            <WinPathOverlay
-                                wins={lastResult.wins}
-                                cellPositions={cellPositions}
-                                layout={config.layout}
-                                gridRef={reelFrameRef}
-                                accent={config.accent}
-                            />
-                        )}
-                        {showPaylines && !running && (
-                            <div className="slot-howpay-overlay" aria-live="polite">
-                                {paylinesInfo.groups.length > 0 && (
-                                    <div className="slot-howpay-lines">
-                                        {paylinesInfo.groups.map((group, gi) => (
-                                            <span
-                                                key={gi}
-                                                className="slot-howpay-line"
-                                                style={{ '--line-top': `${((gi + 0.5) / paylinesInfo.groups.length) * 100}%` }}
-                                            />
-                                        ))}
-                                    </div>
-                                )}
-                                <p className="slot-howpay-explain">{paylinesInfo.explain}</p>
-                            </div>
-                        )}
-                        {anticipating && running && (
-                            <div className="slot-anticipation-callout" aria-live="polite">
-                                <span>Scatter watch</span>
-                                {anticipationScatters.need > 0 ? (
-                                    <strong>
-                                        {anticipationScatters.have}/{anticipationScatters.need}
-                                        {' · '}
-                                        {Math.max(1, anticipationScatters.need - anticipationScatters.have)} to go
-                                    </strong>
-                                ) : (
-                                    <strong>reels slowing</strong>
-                                )}
-                            </div>
-                        )}
-                    </div>
-                </div>
+                {renderSlotReels({
+                    config, stageFullscreen, reelFrameRef, running, stoppedCols, anticipating, anticipationScatters,
+                    lockedCols, toggleColLock, wildColumns, displayGrid, cellPositions, lastResult, winningCells,
+                    cascadePopCells, stickyWilds, cascadeStepIndex, cascadeTraceCells, retriggerFlyers, retriggerPop,
+                    showPaylines, paylinesInfo,
+                })}
 
                 {/* a11y: polite live region announcing each spin's outcome
                     (win tier + multiplier, or "No win") for screen readers. */}
@@ -2393,48 +1657,20 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                     {liveAnnounce}
                 </div>
 
-                <div className="slot-controls-v2">
-                    <div className="slot-control-readout">
-                        <small>{canUseFreeSpin ? 'Free' : activeBuyTier ? 'Feature cost' : 'Bet'}</small>
-                        <strong>{formatCredits(effectiveStake)}</strong>
-                    </div>
-                    <div className="slot-control-bet-stepper">
-                        <button type="button" onClick={() => setBet(betAmount / 2)} disabled={running || autoplayActive} aria-label="Halve bet">½</button>
-                        <button type="button" onClick={() => setBet(betAmount * 2)} disabled={running || autoplayActive} aria-label="Double bet">2×</button>
-                    </div>
-                    <button
-                        type="button"
-                        className={`slot-control-spin ${running ? 'slam' : ''}`}
-                        onClick={() => triggerManualSpin('stage')}
-                        disabled={autoplayActive}
-                        aria-label={running ? 'Skip animation' : 'Spin'}
-                        data-slot-action="spin"
-                        data-ux-primary-action
-                    >
-                        <span className="slot-control-spin-inner">
-                            {running ? <Square size={24} /> : <Play size={28} />}
-                        </span>
-                    </button>
-                    <div className="slot-control-quick">
-                        <SpinModeControl
-                            value={spinMode}
-                            onChange={setSpinMode}
-                            disabled={running}
-                            className="in-stage"
-                        />
-                        <button
-                            type="button"
-                            onClick={toggleAutoplay}
-                            className={autoplayActive ? 'active' : ''}
-                            disabled={running}
-                            aria-label="Autoplay"
-                        ><RotateCcw size={16} /></button>
-                    </div>
-                    <div className="slot-control-readout right">
-                        <small>Win</small>
-                        <strong>{formatCredits(lastResult?.returnAmount || 0)}</strong>
-                    </div>
-                </div>
+                <SlotStageControls
+                    canUseFreeSpin={canUseFreeSpin}
+                    buying={Boolean(activeBuyTier)}
+                    effectiveStake={effectiveStake}
+                    lastReturn={lastResult?.returnAmount || 0}
+                    betAmount={betAmount}
+                    setBet={setBet}
+                    running={running}
+                    autoplayActive={autoplayActive}
+                    onSpin={() => triggerManualSpin('stage')}
+                    spinMode={spinMode}
+                    setSpinMode={setSpinMode}
+                    toggleAutoplay={toggleAutoplay}
+                />
 
                 {showIntro && (
                     <div className="slot-intro-overlay">
@@ -2445,352 +1681,28 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                     </div>
                 )}
 
-                {bonusCine && !running && (
-                    <div
-                        className={`slot-bonus-cine cine-${bonusCine.family}`}
-                        key={`cine-${bonusCine.trigger}`}
-                        style={bonusCine.accent ? { '--slot-accent': bonusCine.accent } : undefined}
-                        aria-hidden="true"
-                    >
-                        <div className="slot-bonus-cine-veil" />
-                        <div className="slot-bonus-cine-gate slot-bonus-cine-gate-left" />
-                        <div className="slot-bonus-cine-gate slot-bonus-cine-gate-right" />
-                        <div className="slot-bonus-cine-sweep" />
-                        <div className="slot-bonus-cine-core">
-                            <span className="slot-bonus-cine-glyph">{bonusCine.glyph}</span>
-                            <span className="slot-bonus-cine-eyebrow">{bonusCine.eyebrow}</span>
-                            <strong className="slot-bonus-cine-title">{bonusCine.title}</strong>
-                            <em className="slot-bonus-cine-caption">{bonusCine.caption}</em>
-                            <i className="slot-bonus-cine-spins">{bonusCine.spinsLabel}</i>
-                        </div>
-                    </div>
+                {renderSlotStageEffects({
+                    running, reduceMotion, templateId: config.id, bonusCine, eventFlash,
+                    featureAnnounce, coinShower, nearMiss, mysteryReveal,
+                })}
+                {bonusEndBanner && renderSlotBonusEnd({ bonusEndBanner, reduceMotion })}
+                {cascadeReplayActive && (
+                    <SlotCascadeReplay
+                        cascadeActiveStep={cascadeActiveStep}
+                        cascadeLadderSteps={cascadeLadderSteps}
+                        cascadeStepIndex={cascadeStepIndex}
+                        cascadeLivePayout={cascadeLivePayout}
+                    />
                 )}
-
-                {eventFlash && !running && (
-                    <div className={`slot-event-flash ${eventFlash.kind === 'jackpot' ? 'is-jackpot' : ''}`} key={`flash-${eventFlash.trigger}`} aria-hidden="true">
-                        {eventFlash.kind === 'jackpot' && !reduceMotion && <span className="slot-event-flash-rays" />}
-                        <strong>{eventFlash.label}</strong>
-                    </div>
-                )}
-
-                {featureAnnounce && !running && (
-                    <div
-                        className={`slot-feature-announce kind-${featureAnnounce.kind}`}
-                        key={`feat-${featureAnnounce.trigger}`}
-                        aria-hidden="true"
-                    >
-                        <strong>{featureAnnounce.label}</strong>
-                    </div>
-                )}
-
-                {coinShower && !running && (
-                    <div className="slot-coin-shower" key={`coins-${coinShower.trigger}`} aria-hidden="true">
-                        {Array.from({ length: 18 }).map((_, i) => (
-                            <i
-                                key={i}
-                                className="slot-coin"
-                                style={{
-                                    '--coin-x': `${(i * 53) % 100}%`,
-                                    '--coin-delay': `${(i % 6) * 80}ms`,
-                                    '--coin-dur': `${900 + (i % 5) * 130}ms`,
-                                }}
-                            />
-                        ))}
-                    </div>
-                )}
-
-                {nearMiss && !running && (
-                    <div className="slot-near-miss" key={`near-${nearMiss.trigger}`} aria-hidden="true">
-                        <span>So close</span>
-                        <strong>{nearMiss.hits} / {nearMiss.need}</strong>
-                        <em>bonus just missed</em>
-                    </div>
-                )}
-
-                {mysteryReveal && !running && (
-                    <div
-                        className={`slot-mystery-overlay ${config.id === 'wanted-revelation' ? 'is-wanted-poster' : ''}`}
-                        key={mysteryReveal.id}
-                    >
-                        {config.id === 'wanted-revelation' ? (
-                            <>
-                                <span className="slot-wanted-eyebrow">WANTED</span>
-                                <strong className="slot-wanted-name">{mysteryReveal.label}</strong>
-                                <em className="slot-wanted-reward">REVEALED</em>
-                            </>
-                        ) : (
-                            <>
-                                <span>Mystery reveals</span>
-                                <strong>{mysteryReveal.label}</strong>
-                            </>
-                        )}
-                    </div>
-                )}
-
-
-                {bonusEndBanner && (
-                    <div
-                        className={`slot-bonus-end-banner ${bonusEndBanner.baseBet > 0 && (bonusEndBanner.totalWin / bonusEndBanner.baseBet) >= 20 ? 'is-bigwin' : ''}`}
-                        key={bonusEndBanner.trigger}
-                        role="status"
-                    >
-                        {!reduceMotion && bonusEndBanner.baseBet > 0 && (bonusEndBanner.totalWin / bonusEndBanner.baseBet) >= 20 && (
-                            <span className="slot-bonus-end-coins" aria-hidden>
-                                {Array.from({ length: 14 }).map((_, i) => (
-                                    <i key={i} style={{ '--i': i, left: `${(i * 7 + 4) % 96}%`, animationDelay: `${(i % 7) * 90}ms` }} />
-                                ))}
-                            </span>
-                        )}
-                        <span className="slot-bonus-end-kicker">{(bonusEndBanner.baseBet > 0 && (bonusEndBanner.totalWin / bonusEndBanner.baseBet) >= 20) ? 'Huge bonus!' : 'Bonus complete'}</span>
-                        <strong>{formatCredits(bonusEndBanner.totalWin)}</strong>
-                        <em>{bonusEndBanner.played} of {bonusEndBanner.totalAwarded} spins{bonusEndBanner.retriggers > 0 ? ` · ${bonusEndBanner.retriggers}× retrigger` : ''}</em>
-                        {bonusEndBanner.baseBet > 0 && (
-                            <i className="slot-bonus-end-mult">{(bonusEndBanner.totalWin / bonusEndBanner.baseBet).toFixed(2)}× of bet</i>
-                        )}
-                    </div>
-                )}
-
-
-
-                {/* S1 cascade half: per-step multiplier pulse + per-step payout
-                    running total. Renders while the cascade timeline is mid-replay
-                    (cascadeStepIndex >= 0). Reduced-motion collapses the helper
-                    output to a single final step, so this stays meaningful and
-                    deterministic for accessibility callers. */}
-                {cascadeReplayActive && cascadeActiveStep && (
-                    <div
-                        className="slot-cascade-mult"
-                        key={`cas-mult-${cascadeActiveStep.index}`}
-                        role="status"
-                        aria-live="polite"
-                        aria-label={`Tumble step ${cascadeActiveStep.index + 1} of ${cascadeLadderSteps.length}, multiplier ${cascadeActiveStep.multiplier} times`}
-                    >
-                        <span>Raw tumble subtotal</span>
-                        <strong>×{cascadeActiveStep.multiplier}</strong>
-                        <em>{cascadeLivePayout.toFixed(2)}× raw · not GC</em>
-                        <small>Feature multipliers, payout scaling, caps and rounding determine the total paid return.</small>
-                    </div>
-                )}
-                {/* Side ladder of every step's multiplier — fires while the
-                    timeline is replaying so the player sees the chain climb.
-                    Mirrors the same data as the slot-pill-cascade but per-step. */}
-                {cascadeReplayActive && cascadeLadderSteps.length > 1 && (
-                    <div className="slot-cascade-ladder" aria-hidden>
-                        {cascadeLadderSteps.map(step => (
-                            <span
-                                key={`ladder-${step.index}`}
-                                className={`slot-cascade-ladder-step ${step.index === cascadeStepIndex ? 'is-active' : ''} ${step.index < cascadeStepIndex ? 'is-done' : ''} ${step.isFinal ? 'is-final' : ''}`}
-                            >
-                                ×{step.multiplier}
-                            </span>
-                        ))}
-                    </div>
-                )}
-
-
-                {showAutoplayDrawer && !running && (
-                    <dialog
-                        ref={autoplayDialogRef}
-                        className="slot-autoplay-modal"
-                        aria-label="Autoplay configuration"
-                        onCancel={event => { event.preventDefault(); event.stopPropagation(); closeAutoplay() }}
-                        onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation() }}
-                    >
-                    <div className="slot-autoplay-drawer">
-                        <header>
-                            <strong>Autoplay</strong>
-                            <button type="button" onClick={closeAutoplay} aria-label="Close"><X size={16} /></button>
-                        </header>
-                        <p className="slot-auto-banner">Practice credits only. No real money.</p>
-                        <p className="slot-panel-note">Counts completed rounds, including free spins. Busy attempts do not count; unused free spins remain available after the selected count.</p>
-                        <div className="slot-auto-counts">
-                            {AUTOPLAY_COUNTS.map(count => (
-                                <button
-                                    key={count}
-                                    type="button"
-                                    className={!autoplayInfinite && autoplayCount === count ? 'active' : ''}
-                                    onClick={() => { setAutoplayCount(count); setAutoplayInfinite(false) }}
-                                >
-                                    {count}
-                                </button>
-                            ))}
-                            <button
-                                type="button"
-                                className={autoplayInfinite ? 'active' : ''}
-                                onClick={() => setAutoplayInfinite(value => !value)}
-                            >∞</button>
-                        </div>
-                        <details className="slot-auto-advanced">
-                            <summary>Advanced stop conditions</summary>
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    checked={advancedStops.stopOnFeature}
-                                    onChange={e => setAdvancedStops(s => ({ ...s, stopOnFeature: e.target.checked }))}
-                                />
-                                Stop on feature trigger
-                            </label>
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    checked={advancedStops.stopOnBigWin}
-                                    onChange={e => setAdvancedStops(s => ({ ...s, stopOnBigWin: e.target.checked }))}
-                                />
-                                Stop on win &ge;
-                                <input
-                                    type="number"
-                                    min="1"
-                                    step="1"
-                                    value={advancedStops.bigWinThreshold}
-                                    onChange={e => setAdvancedStops(s => ({ ...s, bigWinThreshold: Number(e.target.value) || 1 }))}
-                                />×
-                            </label>
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    checked={advancedStops.stopOnLoss}
-                                    onChange={e => setAdvancedStops(s => ({ ...s, stopOnLoss: e.target.checked }))}
-                                />
-                                Stop if balance drops by
-                                <input
-                                    type="number"
-                                    min="1"
-                                    max="99"
-                                    step="1"
-                                    value={advancedStops.lossPercent}
-                                    onChange={e => setAdvancedStops(s => ({ ...s, lossPercent: Number(e.target.value) || 1 }))}
-                                />%
-                            </label>
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    checked={advancedStops.stopOnGain}
-                                    onChange={e => setAdvancedStops(s => ({ ...s, stopOnGain: e.target.checked }))}
-                                />
-                                Stop if balance grows by
-                                <input
-                                    type="number"
-                                    min="1"
-                                    max="500"
-                                    step="1"
-                                    value={advancedStops.gainPercent}
-                                    onChange={e => setAdvancedStops(s => ({ ...s, gainPercent: Number(e.target.value) || 1 }))}
-                                />%
-                            </label>
-                            <div className="slot-auto-section">Absolute limits</div>
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    checked={advancedStops.stopOnLossAbs}
-                                    onChange={e => setAdvancedStops(s => ({ ...s, stopOnLossAbs: e.target.checked }))}
-                                />
-                                Stop after losing
-                                <input
-                                    type="number"
-                                    min="1"
-                                    step="1"
-                                    value={advancedStops.lossAbs}
-                                    onChange={e => setAdvancedStops(s => ({ ...s, lossAbs: Math.max(0, Number(e.target.value) || 0) }))}
-                                />
-                                credits
-                            </label>
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    checked={advancedStops.stopOnGainAbs}
-                                    onChange={e => setAdvancedStops(s => ({ ...s, stopOnGainAbs: e.target.checked }))}
-                                />
-                                Stop after winning
-                                <input
-                                    type="number"
-                                    min="1"
-                                    step="1"
-                                    value={advancedStops.gainAbs}
-                                    onChange={e => setAdvancedStops(s => ({ ...s, gainAbs: Math.max(0, Number(e.target.value) || 0) }))}
-                                />
-                                credits
-                            </label>
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    checked={advancedStops.stopOnSingleWin}
-                                    onChange={e => setAdvancedStops(s => ({ ...s, stopOnSingleWin: e.target.checked }))}
-                                />
-                                Stop on a single win over
-                                <input
-                                    type="number"
-                                    min="1"
-                                    step="1"
-                                    value={advancedStops.singleWinAbs}
-                                    onChange={e => setAdvancedStops(s => ({ ...s, singleWinAbs: Math.max(0, Number(e.target.value) || 0) }))}
-                                />
-                                credits
-                            </label>
-                        </details>
-                        {activeStopChips.length > 0 && (
-                            <div className="slot-auto-stopsummary" aria-label="Active stop conditions">
-                                <span>Stops:</span>
-                                {activeStopChips.map(chip => <em key={chip}>{chip}</em>)}
-                            </div>
-                        )}
-                        <div className="slot-auto-actions">
-                            <button type="button" className="slot-auto-start" onClick={startAutoplay} disabled={autoplayActive}>
-                                <Play size={14} /> Start
-                            </button>
-                            <button type="button" className="slot-auto-stop" onClick={stopAutoplayManually} disabled={!autoplayActive}>
-                                <Square size={14} /> Stop
-                            </button>
-                        </div>
-                    </div>
-                    </dialog>
-                )}
-
-                {autoplayActive && (
-                    <div className="slot-autoplay-pill">
-                        <RotateCcw size={14} />
-                        <strong>{autoplayRemaining === Infinity ? '∞' : autoplayRemaining}</strong>
-                        <span>autoplay</span>
-                        {activeStopChips.length > 0 && (
-                            <span className="slot-autoplay-stops" aria-label="Active stop conditions">
-                                {activeStopChips.join(' · ')}
-                            </span>
-                        )}
-                        <button type="button" onClick={stopAutoplayManually} aria-label="Stop autoplay"><Square size={12} /></button>
-                    </div>
-                )}
-
-                {showBuyModal && (
-                    <div className="slot-buy-modal" role="dialog" aria-label="Buy bonus tier">
-                        <header>
-                            <strong>Buy Bonus</strong>
-                            <button type="button" onClick={() => setShowBuyModal(false)} aria-label="Close"><X size={16} /></button>
-                        </header>
-                        <p>Pick a tier; cost multiplier applies to current bet.</p>
-                        <div className="slot-buy-tiers">
-                            {buyTiers.map(tier => {
-                                const cost = round2(betAmount * tier.costMultiplier)
-                                const spins = config.features?.scatter?.awardFreeSpins || config.features?.freeSpins?.count || 0
-                                return (
-                                    <button key={tier.id} type="button" onClick={() => handlePickTier(tier)}>
-                                        <div className="slot-buy-tier-head">
-                                            <strong>{tier.label}</strong>
-                                            <span>{tier.costMultiplier}× bet</span>
-                                        </div>
-                                        <div className="slot-buy-tier-meta">
-                                            {tier.guaranteedScatters && <em>{tier.guaranteedScatters} scatters{spins ? ` → ~${spins} spins` : ''}</em>}
-                                            {tier.persistentMultiplier ? <em>+{tier.persistentMultiplier}× persistent</em> : null}
-                                            <em>cost {formatCredits(cost)}</em>
-                                        </div>
-                                        <div className="slot-buy-tier-ev">
-                                            Base-spin {rtpDisclosure.label.toLowerCase()}: {(rtpDisclosure.rtp * 100).toFixed(2)}%{funActive ? ' (Fun on)' : ' (Fun off)'}. This is not a measured bonus-buy return; a bonus purchase does not guarantee profit.
-                                        </div>
-                                    </button>
-                                )
-                            })}
-                        </div>
-                    </div>
-                )}
-
+                {showAutoplayDrawer && !running && renderSlotAutoplayDialog({
+                    dialogRef: autoplayDialogRef, closeAutoplay, autoplayCount, setAutoplayCount, autoplayInfinite, setAutoplayInfinite,
+                    advancedStops, setAdvancedStops, activeStopChips, autoplayActive, startAutoplay, stopAutoplayManually,
+                })}
+                {autoplayActive && renderSlotAutoplayPill({ autoplayRemaining, activeStopChips, stopAutoplayManually })}
+                {showBuyModal && renderSlotBonusBuy({
+                    buyTiers, betAmount, approximateSpins: config.features?.scatter?.awardFreeSpins || config.features?.freeSpins?.count || 0,
+                    rtpDisclosure, funActive, onPickTier: handlePickTier, onClose: () => setShowBuyModal(false),
+                })}
             </div>
 
         </GameShell>

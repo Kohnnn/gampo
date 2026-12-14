@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -31,8 +31,6 @@ import { useGameBgm } from '../../../audio/useBgm'
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
 const SUITS = ['S', 'H', 'D', 'C']
 function rankValue(r) { return r === 'A' ? 14 : r === 'K' ? 13 : r === 'Q' ? 12 : r === 'J' ? 11 : Number(r) }
-function suitGlyph(s) { return s === 'H' ? '\u2665' : s === 'D' ? '\u2666' : s === 'S' ? '\u2660' : '\u2663' }
-function suitClass(s) { return (s === 'H' || s === 'D') ? 'red' : 'black' }
 
 function buildShuffledShoe() {
     const out = []
@@ -158,7 +156,6 @@ export default function CasinoWarGame() {
         }, 600)
     }
 
-    const renderCard = (c) => c ? <span><span>{c.rank}</span>{suitGlyph(c.suit)}</span> : '?'
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
 
     return (

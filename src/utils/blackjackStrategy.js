@@ -100,6 +100,7 @@ export const HI_LO_DEVIATION_PROVENANCE = {
     profiles: 'six decks; S17; DAS; late surrender; non-insurance I18/Fab 4 rows only',
 }
 
+/** @type {Array<[number | '10,10', number, number, string]>} */
 const HI_LO_DEVIATIONS = [
     [16, 10, 0, 'stand'], ['10,10', 5, 5, 'split'], ['10,10', 6, 4, 'split'],
     [10, 10, 4, 'double'], [12, 3, 2, 'stand'], [12, 2, 3, 'stand'], [11, 11, 1, 'double'],
@@ -117,6 +118,10 @@ function deviationEntry(player, dealerCard) {
     return HI_LO_DEVIATIONS.find(([total, upCard]) => total === hand && upCard === dealer)
 }
 
+/** @typedef {{rank: string | number}} StrategyCard */
+/** @typedef {{player?: StrategyCard[], dealerCard?: StrategyCard, decks?: number, hitsSoft17?: boolean}} BlackjackMatchup */
+
+/** @param {BlackjackMatchup & {trueCount?: number, doubleAfterSplit?: boolean, lateSurrender?: boolean}} [options] */
 export function recommendHiLoDeviation({ player, dealerCard, trueCount, decks, hitsSoft17, doubleAfterSplit = true, lateSurrender = true } = {}) {
     const applicable = decks === 6 && !hitsSoft17 && doubleAfterSplit && lateSurrender
     const base = {
@@ -147,6 +152,7 @@ export function recommendHiLoDeviation({ player, dealerCard, trueCount, decks, h
     }
 }
 
+/** @param {BlackjackMatchup & {available?: Record<string, boolean>}} [options] */
 export function recommendBlackjackAction({ player, dealerCard, decks = 4, hitsSoft17 = false, available = {} } = {}) {
     const profileId = sourceProfile(decks, hitsSoft17)
     if (!player?.length || !dealerCard) {

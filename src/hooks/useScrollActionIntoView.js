@@ -43,7 +43,6 @@ export function useScrollActionIntoView(ref, active, deps = [], options = {}) {
             ref.current?.scrollIntoView(plan)
         })
         return () => cancelAnimationFrame(raf)
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, deps)
 }
 
