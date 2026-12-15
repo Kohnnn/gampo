@@ -37,7 +37,20 @@ import { useGameBgm } from '../../../audio/useBgm'
 // round event machine. Stake guide section 7: deal 220-320ms travel,
 // flip 260-420ms 3D rotate.
 const FLIP_DURATION_MS = 380
+const HILO_RTP = 0.96
 const SUITS = ['S', 'H', 'D', 'C']
+
+export function hiloPayModel(rank, direction, effectiveRtp = HILO_RTP) {
+    const winChance = direction === 'higher' ? (13 - rank) / 13 : (rank - 1) / 13
+    // On Ace->Higher and King->Lower (12/13 win chance), a tie refund plus a
+    // >1.00x win payout would exceed 100% RTP. Treat equal-rank ties at those
+    // two boundaries as losses so every valid bet stays strictly RTP-locked.
+    const tieIsLoss = (direction === 'higher' && rank === 1) || (direction === 'lower' && rank === 13)
+    const pushChance = tieIsLoss ? 0 : (1 / 13)
+    const hiloTargetRtp = effectiveRtp - pushChance
+    const payout = winChance > 0 ? hiloTargetRtp / winChance : 0
+    return { winChance, tieIsLoss, pushChance, payout }
+}
 
 const renderRank = (v) => v === 1 ? 'A' : v === 11 ? 'J' : v === 12 ? 'Q' : v === 13 ? 'K' : String(v)
 
@@ -68,14 +81,8 @@ export default function HiloGame() {
     const [revealedFace, setRevealedFace] = useState(false)
     const { schedule } = useCancellableTimeouts()
 
-    const winChance = direction === 'higher' ? (13 - currentCard.rank) / 13 : (currentCard.rank - 1) / 13
-    // RTP-lock incl. the tie refund. P(tie)=1/13 refunds the stake (EV 1/13),
-    // so total RTP = winChance·payout + 1/13. Solve for the target so a tie
-    // no longer pushes RTP over 100%. payout = (rtp − 1/13)/winChance.
-    const HILO_RTP = 0.96
     const effectiveRtp = funBoostedRtp(HILO_RTP)
-    const hiloTargetRtp = effectiveRtp - (1 / 13)
-    const payout = winChance > 0 ? Math.max(1.01, hiloTargetRtp / winChance) : 0
+    const { winChance, tieIsLoss, payout } = hiloPayModel(currentCard.rank, direction, effectiveRtp)
 
     const handleEvent = useCallback((ev) => {
         if (!ev) return
@@ -125,7 +132,7 @@ export default function HiloGame() {
         sfx.play('click')
 
         const next = { rank: Math.floor(nextRoll('hilo').roll * 13) + 1, suit: pickSuit(() => nextRoll('hilo')) }
-        const push = next.rank === currentCard.rank
+        const push = !tieIsLoss && next.rank === currentCard.rank
         const won = direction === 'higher' ? next.rank > currentCard.rank : next.rank < currentCard.rank
         const returnAmount = push ? betAmount : won ? round2(betAmount * payout) : 0
         const profit = round2(returnAmount - betAmount)

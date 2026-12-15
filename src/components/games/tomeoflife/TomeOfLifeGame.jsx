@@ -8,7 +8,7 @@
 // Distinct from any other game in the catalog: per-page reveal with a
 // wild that affects only the *next* draw.
 
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -90,19 +90,22 @@ export default function TomeOfLifeGame() {
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [lastBet, setLastBet] = useState(null)
     const [toast, setToast] = useState(null)
-    const { schedule } = useCancellableTimeouts()
+    const { schedule, cancelAll } = useCancellableTimeouts()
+    const settledRef = useRef(false)
 
     const machine = useRoundMachine({})
 
     const inRound = phase === 'playing'
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (inRound) { resolve({ profit: 0 }); return }
+        if (inRound || running) { resolve({ profit: 0 }); return }
         if (!placeBet(betAmount, 'Tome of Life')) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`)
             resolve({ profit: 0 })
             return
         }
+        cancelAll?.()
+        settledRef.current = false
         setLastBet(betAmount)
         setStake(betAmount)
         setSettledResult(null)
@@ -119,6 +122,7 @@ export default function TomeOfLifeGame() {
             { index: 2, type: ROUND_EVENTS.BET_ACCEPTED, payload: { betAmount }, at: 0 },
         ], { autoFinish: false })
         setPhase('playing')
+        setRunning(true)
         // Auto-reveal page 0 immediately so the player has feedback.
         schedule(() => revealPage(0, betAmount, 0, false), REVEAL_DELAY_MS)
         resolve({ profit: 0 })
@@ -136,6 +140,9 @@ export default function TomeOfLifeGame() {
         sfx.play('reveal')
 
         if (pick.effect === 'bust') {
+            if (settledRef.current) return
+            settledRef.current = true
+            cancelAll?.()
             // Bust the round.
             sfx.play('lose')
             playSound('explode')
@@ -192,12 +199,15 @@ export default function TomeOfLifeGame() {
     }
 
     const cashOut = useCallback(() => {
-        if (!inRound) return
+        if (!inRound || running) return
         if (accumMult <= 0) return
         finishRound(accumMult, pageIndex, stake)
-    }, [inRound, accumMult, pageIndex, stake])
+    }, [inRound, running, accumMult, pageIndex, stake])
 
     const finishRound = (mult, page, currentStake) => {
+        if (settledRef.current) return
+        settledRef.current = true
+        cancelAll?.()
         // Round the paid return once; present the gross multiplier actually credited.
         const totalReturn = round2(currentStake * mult)
         const profit = round2(totalReturn - currentStake)
@@ -250,14 +260,14 @@ export default function TomeOfLifeGame() {
                 <BetPanel
                     balance={balance}
                     initialBet={5}
-                    runningRound={false}
+                    runningRound={running}
                     actionLabel="Place Bet"
                     onPlay={performPlay}
                     disableAuto
                     lastBet={lastBet}
                     onStakeChange={setSelectedStake}
-                    playPhase={inRound && accumMult > 0 ? 'in-round' : null}
-                    playLabel={inRound && accumMult > 0 ? `Cashout ${accumMult.toFixed(2)}×` : 'Place Bet'}
+                    playPhase={inRound && !running && accumMult > 0 ? 'in-round' : null}
+                    playLabel={inRound && !running && accumMult > 0 ? `Cashout ${accumMult.toFixed(2)}×` : 'Place Bet'}
                     onPlayPhaseAction={cashOut}
                 >
                     <div className="bp-bal-line">

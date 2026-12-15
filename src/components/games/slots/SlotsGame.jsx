@@ -1016,7 +1016,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
             playSound('bigwin')
             setBigWin({ trigger: Date.now(), profit, multiplier: result.multiplier })
             // P4: haptic pulse on tier 4+ big win
-            if (haptics) navigator.vibrate(80)
+            if (haptics) haptic(80, { enabled: haptics, force: true })
         } else {
             feedback(profit > 0 ? FEEDBACK_EVENTS.WIN : FEEDBACK_EVENTS.LOSE, { volume: profit > 0 ? 0.78 : 0.66 })
             playSound(profit > 0 ? 'win' : 'loss')
@@ -1449,7 +1449,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                             </select>
                             <ChevronDown size={14} />
                         </div>
-                        <p className="slot-panel-note">Benchmarked against {config.benchmark}.</p>
+                        <p className="slot-panel-note">{config.volatility} volatility · {config.layout.cols}×{config.layout.rows} · {(config.rtpTarget * 100).toFixed(1)}% base RTP</p>
                     </div>
 
                     <div className="slot-panel-card">
@@ -1600,7 +1600,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                 )}
                 <header className="slot-stage-header">
                     <div className="slot-stage-title">
-                        <span className="slot-benchmark-badge">Benchmark · {config.benchmark}</span>
+                        <span className="slot-benchmark-badge">Slot Studio · {config.volatility}</span>
                         <h2>{config.title}</h2>
                         <div className="slot-stage-meta">
                             <span><Gauge size={12} /> {config.volatility}</span>

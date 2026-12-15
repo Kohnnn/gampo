@@ -29,6 +29,12 @@ describe('BlackjackGame timer lifecycle', () => {
     it('declares schedule in the settle effect dep array', () => {
         expect(src).toContain('}, [dealer, finishRound, hitsSoft17, schedule, shoe])')
     })
+
+    it('locks phase to resolving on natural 21 and enforces >= 19 predeal shoe headroom', () => {
+        expect(src).toContain('const ensureShoe = (source) => (source.length < Math.max(decks * 13, 19)) ? resetShoe(decks) : source')
+        expect(src).toContain("if (isNatural) {")
+        expect(src).toContain("setPhase('resolving')")
+    })
 })
 
 describe('BlackjackGame settle rounding is handled at source', () => {

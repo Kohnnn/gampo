@@ -69,12 +69,20 @@ describe('limbo is pinned to the component', () => {
     })
 })
 
-describe('limbo component parses', () => {
+describe('limbo component parses and uses true Pareto distribution', () => {
     // The tests above read the component as text, so a syntax error would not
     // fail them. Importing makes a broken component fail here rather than only
     // in `npm run build`.
-    it('imports without a syntax or module-resolution error', async () => {
+    it('imports without a syntax or module-resolution error and rolls true Pareto multipliers', async () => {
         const mod = await import('./LimboGame.jsx')
         expect(typeof mod.default).toBe('function')
+        expect(typeof mod.rollLimboMultiplier).toBe('function')
+        // Median roll (r = 0.5) must be 1.98x regardless of target (no linear near-miss bias).
+        expect(mod.rollLimboMultiplier(0)).toBe(1)
+        expect(mod.rollLimboMultiplier(0.5)).toBe(1.98)
+        expect(mod.rollLimboMultiplier(0.505)).toBe(2)
+        expect(mod.rollLimboMultiplier(0.99)).toBe(99)
+        // Monotonic in r across [0, 1).
+        expect(mod.rollLimboMultiplier(0.75)).toBeGreaterThan(mod.rollLimboMultiplier(0.5))
     })
 })

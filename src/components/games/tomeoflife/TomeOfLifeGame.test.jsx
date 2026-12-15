@@ -11,7 +11,7 @@ vi.mock('../../../audio/AudioProvider', () => ({ useAudio: () => ({ play: () => 
 vi.mock('../../../audio/useSfx', () => ({ useSfx: () => ({ play: () => {} }) }))
 vi.mock('../../../audio/useBgm', () => ({ useGameBgm: () => {} }))
 vi.mock('../../../utils/fairRng', () => ({ nextRoll: () => ({ roll: f.rolls.shift() ?? 0 }) }))
-vi.mock('../../../utils/scheduling', () => ({ useCancellableTimeouts: () => ({ schedule: cb => f.timers.push(cb) }) }))
+vi.mock('../../../utils/scheduling', () => ({ useCancellableTimeouts: () => ({ schedule: cb => f.timers.push(cb), cancelAll: () => { f.timers = [] } }) }))
 vi.mock('../resources/useOriginalsPreloader', () => ({ useOriginalsPreloader: () => ({ ready: true }) }))
 vi.mock('../primitives', () => {
     const component = name => Object.assign(() => null, { displayName: name })
@@ -88,5 +88,40 @@ describe('Tome authoritative symbols and gross/net result', () => {
         expect(result).toContain(`<dt>${net}</dt><dd>GC ${profit.toFixed(2)}</dd>`)
         expect(result).not.toContain('NO PAYOUT')
         if (returned) expect(f.credit).toHaveBeenLastCalledWith(returned, 'Tome of Life return')
+    })
+
+    it('locks running during the initial page 0 reveal so Read page 1 cannot double-reveal', async () => {
+        f.rolls = [0, 0.4]
+        let tree = render()
+        await named(tree, 'BetPanel').props.onPlay({ betAmount: 5 })
+        tree = render()
+        expect(named(tree, 'StageActionButton').props.disabled).toBe(true)
+        expect(named(tree, 'BetPanel').props.runningRound).toBe(true)
+        // Attempting to force a second click during page 0 reveal must not schedule another timer.
+        named(tree, 'StageActionButton').props.onClick()
+        expect(f.timers).toHaveLength(1)
+        flush()
+        tree = render()
+        expect(named(tree, 'MultiplierBadge').props.value).toBe(0.6)
+        expect(f.records).toHaveLength(0)
+    })
+
+    it('blocks cashout while a page reveal is in flight so a round cannot double-settle', async () => {
+        f.rolls = [0, 0.99]
+        let tree = render()
+        await named(tree, 'BetPanel').props.onPlay({ betAmount: 5 })
+        flush()
+        tree = render()
+        // Start reading page 2 (which will bust on Skull), then attempt immediate cashout before reveal finishes.
+        named(tree, 'StageActionButton').props.onClick()
+        tree = render()
+        expect(named(tree, 'BetPanel').props.playPhase).toBeNull()
+        named(tree, 'BetPanel').props.onPlayPhaseAction()
+        expect(f.credit).not.toHaveBeenCalled()
+        expect(f.records).toHaveLength(0)
+        flush()
+        expect(f.records).toHaveLength(1)
+        expect(f.records[0]).toMatchObject({ profit: -5, multiplier: 0 })
+        expect(f.credit).not.toHaveBeenCalled()
     })
 })

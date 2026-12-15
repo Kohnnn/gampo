@@ -658,7 +658,7 @@ const rawGameDefinitions = [
         hitFrequency: 'Trigger gated',
         image: '/images/covers/generated/iron-fist.png',
         accent: '#ff7b3a',
-        lesson: 'Hacksaw-style multiplier wheel feature gate. Trigger 3+ gongs to spin a 5x to 100x multiplier ladder.',
+        lesson: 'Multiplier wheel feature gate. Trigger 3+ gongs to spin a 2x to 20x multiplier ladder.',
     },
     {
         id: 'coop-cluck',

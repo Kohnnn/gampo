@@ -73,6 +73,13 @@ describe('ChickenCrossGame settle source', () => {
     it('pins the RTP-locked growth derivation', () => {
         expect(src).toContain("easy: { safe: 0.85, growth: Number((CHICKEN_RTP / 0.85).toFixed(4)), label: 'Easy' }")
     })
+
+    it('locks phase to splat and blocks cross/cashout during the splat window', () => {
+        expect(src).toContain("setPhase('splat')")
+        expect(src).toContain("if (phase !== 'crossing' || splat) return")
+        expect(src).toContain("if (phase !== 'crossing' || splat || lane === 0) return")
+        expect(src).toContain("runningRound={phase === 'splat'}")
+    })
 })
 
 describe('ChickenCrossGame component parses', () => {

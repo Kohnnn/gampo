@@ -103,60 +103,60 @@ function App() {
                 <Route path="verify" element={lazied(<VerifyPage />, 'verify')} />
                 <Route path="race" element={lazied(<RacePage />, 'race')} />
                 <Route path="promotions" element={lazied(<PromotionsPage />, 'promotions')} />
-                <Route path="crash" element={lazied(<CrashGame />)} />
-                <Route path="plinko" element={lazied(<PlinkoGame />)} />
-                <Route path="dino" element={lazied(<DinoGame />)} />
-                <Route path="mines" element={lazied(<MinesGame />)} />
-                <Route path="sportsbook" element={lazied(<SportsPage />)} />
-                <Route path="sportsbook/:viewOrSport" element={lazied(<SportsPage />)} />
+                <Route path="crash" element={lazied(<CrashGame />, 'crash')} />
+                <Route path="plinko" element={lazied(<PlinkoGame />, 'plinko')} />
+                <Route path="dino" element={lazied(<DinoGame />, 'dino')} />
+                <Route path="mines" element={lazied(<MinesGame />, 'mines')} />
+                <Route path="sportsbook" element={lazied(<SportsPage />, 'sportsbook')} />
+                <Route path="sportsbook/:viewOrSport" element={lazied(<SportsPage />, 'sportsbook')} />
                 <Route path="sports" element={<SportsLegacyRedirect />} />
                 <Route path="sports/:viewOrSport" element={<SportsLegacyRedirect />} />
-                <Route path="dice" element={lazied(<DiceGame />)} />
-                <Route path="limbo" element={lazied(<LimboGame />)} />
-                <Route path="keno" element={lazied(<KenoGame />)} />
-                <Route path="wheel" element={lazied(<WheelGame />)} />
-                <Route path="roulette" element={lazied(<RouletteGame />)} />
-                <Route path="blackjack" element={lazied(<BlackjackGame />)} />
-                <Route path="slots" element={lazied(<SlotsGame />)} />
-                <Route path="coinflip" element={lazied(<CoinFlipGame />)} />
-                <Route path="rps" element={lazied(<RpsGame />)} />
-                <Route path="guess" element={lazied(<GuessGame />)} />
-                <Route path="hilo" element={lazied(<HiloGame />)} />
+                <Route path="dice" element={lazied(<DiceGame />, 'dice')} />
+                <Route path="limbo" element={lazied(<LimboGame />, 'limbo')} />
+                <Route path="keno" element={lazied(<KenoGame />, 'keno')} />
+                <Route path="wheel" element={lazied(<WheelGame />, 'wheel')} />
+                <Route path="roulette" element={lazied(<RouletteGame />, 'roulette')} />
+                <Route path="blackjack" element={lazied(<BlackjackGame />, 'blackjack')} />
+                <Route path="slots" element={lazied(<SlotsGame />, 'slots')} />
+                <Route path="coinflip" element={lazied(<CoinFlipGame />, 'coinflip')} />
+                <Route path="rps" element={lazied(<RpsGame />, 'rps')} />
+                <Route path="guess" element={lazied(<GuessGame />, 'guess')} />
+                <Route path="hilo" element={lazied(<HiloGame />, 'hilo')} />
                 <Route path="hilocards" element={<Navigate to="/hilo" replace />} />
-                <Route path="baccarat" element={lazied(<BaccaratGame />)} />
-                <Route path="sicbo" element={lazied(<SicBoGame />)} />
-                <Route path="videopoker" element={lazied(<VideoPokerGame />)} />
-                <Route path="color" element={lazied(<ColorGame />)} />
+                <Route path="baccarat" element={lazied(<BaccaratGame />, 'baccarat')} />
+                <Route path="sicbo" element={lazied(<SicBoGame />, 'sicbo')} />
+                <Route path="videopoker" element={lazied(<VideoPokerGame />, 'videopoker')} />
+                <Route path="color" element={lazied(<ColorGame />, 'color')} />
                 <Route path="colorpick" element={<Navigate to="/color" replace />} />
-                <Route path="tower" element={lazied(<TowerGame />)} />
-                <Route path="lottery" element={lazied(<LotteryGame />)} />
-                <Route path="war" element={lazied(<CasinoWarGame />)} />
+                <Route path="tower" element={lazied(<TowerGame />, 'tower')} />
+                <Route path="lottery" element={lazied(<LotteryGame />, 'lottery')} />
+                <Route path="war" element={lazied(<CasinoWarGame />, 'war')} />
                 <Route path="casinowar" element={<Navigate to="/war" replace />} />
-                <Route path="chickencross" element={lazied(<ChickenCrossGame />)} />
-                <Route path="poker" element={lazied(<PokerGame />)} />
-                <Route path="flip" element={lazied(<FlipGame />)} />
-                <Route path="diamonds" element={lazied(<DiamondsGame />)} />
-                <Route path="darts" element={lazied(<DartsGame />)} />
-                <Route path="pump" element={lazied(<PumpGame />)} />
-                <Route path="slide" element={lazied(<SlideGame />)} />
-                <Route path="moles" element={lazied(<MolesGame />)} />
-                <Route path="snakes" element={lazied(<SnakesGame />)} />
-                <Route path="cases" element={lazied(<CasesGame />)} />
-                <Route path="collections" element={lazied(<CollectionsPage />)} />
-                <Route path="drill" element={lazied(<DrillGame />)} />
-                <Route path="packs" element={lazied(<PacksGame />)} />
-                <Route path="tomeoflife" element={lazied(<TomeOfLifeGame />)} />
-                <Route path="tarot" element={lazied(<TarotGame />)} />
-                <Route path="sandbox" element={lazied(<StrategySandboxPage />)} />
+                <Route path="chickencross" element={lazied(<ChickenCrossGame />, 'chickencross')} />
+                <Route path="poker" element={lazied(<PokerGame />, 'poker')} />
+                <Route path="flip" element={lazied(<FlipGame />, 'flip')} />
+                <Route path="diamonds" element={lazied(<DiamondsGame />, 'diamonds')} />
+                <Route path="darts" element={lazied(<DartsGame />, 'darts')} />
+                <Route path="pump" element={lazied(<PumpGame />, 'pump')} />
+                <Route path="slide" element={lazied(<SlideGame />, 'slide')} />
+                <Route path="moles" element={lazied(<MolesGame />, 'moles')} />
+                <Route path="snakes" element={lazied(<SnakesGame />, 'snakes')} />
+                <Route path="cases" element={lazied(<CasesGame />, 'cases')} />
+                <Route path="collections" element={lazied(<CollectionsPage />, 'collections')} />
+                <Route path="drill" element={lazied(<DrillGame />, 'drill')} />
+                <Route path="packs" element={lazied(<PacksGame />, 'packs')} />
+                <Route path="tomeoflife" element={lazied(<TomeOfLifeGame />, 'tomeoflife')} />
+                <Route path="tarot" element={lazied(<TarotGame />, 'tarot')} />
+                <Route path="sandbox" element={lazied(<StrategySandboxPage />, 'sandbox')} />
                 <Route path="strategy-sandbox" element={<Navigate to="/sandbox" replace />} />
-                <Route path="settings" element={lazied(<SettingsPage />)} />
+                <Route path="settings" element={lazied(<SettingsPage />, 'settings')} />
                 <Route path="insights" element={lazied(<InsightsPage />, 'insights')} />
                 <Route path="observatory" element={lazied(<InsightsPage />, 'observatory')} />
                 {SLOT_TEMPLATE_ROUTES.map(route => (
                     <Route
                         key={route.id}
                         path={route.path.slice(1)}
-                        element={lazied(<SlotsGame initialTemplateId={route.id} />)}
+                        element={lazied(<SlotsGame initialTemplateId={route.id} />, `slot-${route.id}`)}
                     />
                 ))}
                 {SLOT_TEMPLATE_ROUTE_ALIASES.map(route => (

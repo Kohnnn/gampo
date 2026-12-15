@@ -626,7 +626,7 @@ export default function PokerGame() {
     }
 
     const cashOut = (force = false, afterCashout = null) => {
-        if (!state || !human) return
+        if (!state || !human || format === 'sng') return
         const midHand = state.street !== 'showdown' && state.street !== 'idle' && human.status !== 'folded'
         if (midHand && !force) {
             setConfirmCashout(true)
@@ -644,9 +644,14 @@ export default function PokerGame() {
         cashOut(true, () => completePendingExit(target))
     }
 
+    const forfeitSng = () => {
+        showToast('loss', 'Forfeited Sit-and-Go', 'Tournament chips cannot be cashed out')
+        setState(null); setSeated(false); setSngComplete(false); setConfirmCashout(false); setRebuyPrompt(false); setPendingExit(null)
+    }
+
     const abandonAndExit = () => {
         const target = pendingExit
-        showToast('loss', 'Left poker without cashing out', 'Table stack was abandoned')
+        showToast('loss', format === 'sng' ? 'Forfeited Sit-and-Go' : 'Left poker without cashing out', format === 'sng' ? 'Tournament entry was forfeited' : 'Table stack was abandoned')
         setState(null); setSeated(false); setSngComplete(false); setConfirmCashout(false); setRebuyPrompt(false); setPendingExit(null)
         schedule(() => completePendingExit(target), 0)
     }
@@ -870,9 +875,15 @@ export default function PokerGame() {
                                 Top Up
                             </button>
                         )}
-                        <button className="pk-info-cashout" onClick={() => cashOut(false)} aria-label="Cash out and leave the table">
-                            Cash Out
-                        </button>
+                        {format === 'cash' ? (
+                            <button className="pk-info-cashout" onClick={() => cashOut(false)} aria-label="Cash out and leave the table">
+                                Cash Out
+                            </button>
+                        ) : (
+                            <button className="pk-info-cashout" onClick={() => setConfirmCashout(true)} aria-label="Forfeit Sit-and-Go and leave the table">
+                                Forfeit SNG
+                            </button>
+                        )}
                     </div>
 
                     {rotationLog.length > 0 && (
@@ -887,12 +898,20 @@ export default function PokerGame() {
                     )}
 
                     {confirmCashout && (
-                        <div className="pk-cashout-confirm" role="dialog" aria-label="Confirm cash out">
-                            <strong>Cash out mid-hand?</strong>
-                            <p>You'll fold this hand and leave the table with {formatCredits(human?.stack || 0)}. Bets already in the pot stay there.</p>
+                        <div className="pk-cashout-confirm" role="dialog" aria-label={format === 'sng' ? 'Confirm forfeit Sit-and-Go' : 'Confirm cash out'}>
+                            <strong>{format === 'sng' ? 'Forfeit Sit-and-Go?' : 'Cash out mid-hand?'}</strong>
+                            <p>
+                                {format === 'sng'
+                                    ? 'Tournament chips cannot be cashed out into practice credits. Leaving now forfeits your entry with no payout.'
+                                    : `You'll fold this hand and leave the table with ${formatCredits(human?.stack || 0)}. Bets already in the pot stay there.`}
+                            </p>
                             <div className="pk-cashout-actions">
                                 <button className="pk-act" onClick={() => setConfirmCashout(false)}>Stay seated</button>
-                                <button className="pk-act primary" onClick={() => cashOut(true)}>Cash out & leave</button>
+                                {format === 'sng' ? (
+                                    <button className="pk-act fold" onClick={forfeitSng}>Forfeit SNG</button>
+                                ) : (
+                                    <button className="pk-act primary" onClick={() => cashOut(true)}>Cash out & leave</button>
+                                )}
                             </div>
                         </div>
                     )}
@@ -909,14 +928,18 @@ export default function PokerGame() {
                     )}
 
                     {pendingExit && (
-                        <div className="pk-exit-guard" role="dialog" aria-modal="true" aria-label="Cash out before leaving poker">
+                        <div className="pk-exit-guard" role="dialog" aria-modal="true" aria-label={format === 'sng' ? 'Forfeit Sit-and-Go before leaving poker' : 'Cash out before leaving poker'}>
                             <div className="pk-exit-guard-card">
-                                <strong>Cash out before leaving?</strong>
-                                <p>Your current table stack is {formatCredits(human?.stack || 0)}. Leaving without cashing out abandons those table chips and they will not return to your practice balance.</p>
+                                <strong>{format === 'sng' ? 'Forfeit Sit-and-Go before leaving?' : 'Cash out before leaving?'}</strong>
+                                <p>
+                                    {format === 'sng'
+                                        ? 'Tournament chips cannot be cashed out. Leaving early forfeits your Sit-and-Go seat with no payout.'
+                                        : `Your current table stack is ${formatCredits(human?.stack || 0)}. Leaving without cashing out abandons those table chips and they will not return to your practice balance.`}
+                                </p>
                                 <div className="pk-exit-guard-actions">
                                     <button className="pk-act" onClick={() => setPendingExit(null)}>Stay seated</button>
-                                    <button className="pk-act fold" onClick={abandonAndExit}>Leave without cashout</button>
-                                    <button className="pk-act primary" onClick={cashOutAndExit}>Cash out & leave</button>
+                                    <button className="pk-act fold" onClick={abandonAndExit}>{format === 'sng' ? 'Forfeit SNG & leave' : 'Leave without cashout'}</button>
+                                    {format === 'cash' && <button className="pk-act primary" onClick={cashOutAndExit}>Cash out & leave</button>}
                                 </div>
                             </div>
                         </div>
@@ -1022,7 +1045,7 @@ export default function PokerGame() {
                                             })}
                                         </div>
                                         <button className="pk-act primary" onClick={nextHand}>Next hand</button>
-                                        <button className="pk-act" onClick={() => cashOut(true)}>Cash out</button>
+                                        {format === 'cash' && <button className="pk-act" onClick={() => cashOut(true)}>Cash out</button>}
                                     </>
                                 ) : (
                                     <>

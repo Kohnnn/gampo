@@ -1,9 +1,18 @@
 import { loadProviderFeed } from '../../server/sportsbookProviderProxy.js'
 
-const headers = {
+const baseHeaders = {
     'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
+}
+
+const okHeaders = {
+    ...baseHeaders,
+    'cache-control': 'public, s-maxage=60, stale-while-revalidate=300',
+}
+
+const errorHeaders = {
+    ...baseHeaders,
+    'cache-control': 'no-store',
 }
 
 function publicFeed(value) {
@@ -17,13 +26,13 @@ function publicFeed(value) {
 export function createFreeFeedHandler({ loadFeed = loadProviderFeed, env = process.env } = {}) {
     return async function fetch(request) {
         if (request.method !== 'GET') {
-            return Response.json({ errors: ['method not allowed'] }, { status: 405, headers: { ...headers, allow: 'GET' } })
+            return Response.json({ errors: ['method not allowed'] }, { status: 405, headers: { ...errorHeaders, allow: 'GET' } })
         }
 
         try {
-            return Response.json(publicFeed(await loadFeed(env)), { status: 200, headers })
+            return Response.json(publicFeed(await loadFeed(env)), { status: 200, headers: okHeaders })
         } catch {
-            return Response.json({ errors: ['sportsbook provider proxy failed'] }, { status: 502, headers })
+            return Response.json({ errors: ['sportsbook provider proxy failed'] }, { status: 502, headers: errorHeaders })
         }
     }
 }

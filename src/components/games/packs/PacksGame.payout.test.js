@@ -52,7 +52,7 @@ vi.mock('../primitives', async () => {
     }
 })
 
-import PacksGame from './PacksGame'
+import PacksGame, { TIERS, tierMetrics } from './PacksGame'
 import BetPanel from '../primitives/BetPanel'
 import ResultToast from '../primitives/ResultToast'
 
@@ -161,7 +161,7 @@ describe('Packs live quote and production settlement', () => {
         selectTier(1)
         expect(editBaseBet(7.127)).toContain('<span>Ticket stake</span><strong>GC 21.38</strong>')
         expect(panelTree()).toContain('Open Rare (GC 21.38)')
-        h.rolls = [0.3, 0.3, 0.3]
+        h.rolls = [0.7, 0.7, 0.7]
         expect(h.controls.open.disabled).toBe(false)
         const pending = h.controls.open.onClick()
         expect(render()).toContain('Opening Rare · Accepted stake GC 21.38')
@@ -232,5 +232,12 @@ describe('Packs live quote and production settlement', () => {
         expect(h.record).not.toHaveBeenCalled()
         expect(h.timers).toHaveLength(0)
         expect(h.toast).toHaveBeenCalledWith('error', 'Invalid bet amount', expect.any(String))
+    })
+
+    it('normalizes Common, Rare, and Mythic prize pools to exact 92% RTP against tier stake', () => {
+        for (const [key, tier] of Object.entries(TIERS)) {
+            const metrics = tierMetrics(tier.pool)
+            expect(metrics.expectedMult, `${key} tier RTP`).toBeCloseTo(0.92, 6)
+        }
     })
 })

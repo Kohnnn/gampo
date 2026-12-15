@@ -72,4 +72,10 @@ describe('CasinoWarGame source pins', () => {
         expect(src).toContain('const { schedule, cancelAll } = useCancellableTimeouts()')
         expect(src).not.toMatch(/window\.setTimeout\(/)
     })
+
+    it('lazy-initializes the shoe ref and guards Auto mode during ties', () => {
+        expect(src).toContain('const shoeRef = useRef(null)')
+        expect(src).not.toContain('useRef(buildShuffledShoe())')
+        expect(src).toContain("if (slamming || phase === 'tied') { resolve(notAdmittedResult('in-round', { stopAuto: true })); return }")
+    })
 })

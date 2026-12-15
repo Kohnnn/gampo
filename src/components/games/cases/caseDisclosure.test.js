@@ -13,7 +13,7 @@ it('derives priced final EV from every production rounded payout without RNG', (
     expect(one.grossEv).toBeCloseTo(expected, 12)
     expect(one.netEv).toBeCloseTo(expected - data.openPriceGc, 12)
     expect(one.rtp).toBeCloseTo(expected / data.openPriceGc, 12)
-    expect(one.rtp).toBeGreaterThan(1)
+    expect(one.rtp).toBeLessThan(1)
     for (const rows of [3, 5, 10]) {
         expect(caseDisclosure(data, rows).grossEv).toBeCloseTo(expected * rows, 12)
         expect(caseDisclosure(data, rows).netEv).toBeCloseTo(one.netEv * rows, 12)

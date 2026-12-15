@@ -34,4 +34,15 @@ describe('app route contracts', () => {
         expect(notFoundSource).toContain('Slot route not found')
         expect(notFoundSource).toContain('Progress route not found')
     })
+
+    it('passes an explicit routeKey to every lazied() game and page route so ErrorBoundary resets on navigation', () => {
+        const calls = appSource
+            .split(/\r?\n/)
+            .map(line => line.match(/element=\{lazied\((.+)\)\}/)?.[1])
+            .filter(Boolean)
+        expect(calls.length).toBeGreaterThan(40)
+        for (const args of calls) {
+            expect(args, `lazied(${args}) must pass explicit routeKey`).toMatch(/,\s*(?:'[^']+'|`[^`]+`)\s*$/)
+        }
+    })
 })

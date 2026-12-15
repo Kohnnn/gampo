@@ -82,74 +82,74 @@ const caseById = new Map(manifest.map(entry => [entry.id, entry]))
 // pool size]. The highlights are distinct ids within the Souvenir family.
 const families = {
     weapon: [
-        ['crate-4668', 'X-Ray P250 Package', 313, 1],
-        ['crate-4001', 'CS:GO Weapon Case', 240, 18],
-        ['crate-4002', 'eSports 2013 Case', 240, 18],
-        ['crate-4011', 'Operation Phoenix Weapon Case', 213, 18],
-        ['crate-4009', 'Winter Offensive Weapon Case', 213, 18],
-        ['crate-4061', 'Chroma Case', 195, 18],
-        ['crate-4018', 'Operation Breakout Weapon Case', 195, 18],
-        ['crate-4029', 'Operation Vanguard Weapon Case', 195, 18],
-        ['crate-4004', 'CS:GO Weapon Case 2', 193, 18],
-        ['crate-4010', 'CS:GO Weapon Case 3', 193, 18],
-        ['crate-4019', 'eSports 2014 Summer Case', 184, 18],
-        ['crate-4091', 'Falchion Case', 183, 18],
-        ['crate-4187', 'Operation Wildfire Case', 183, 18],
-        ['crate-4186', 'Revolver Case', 183, 18],
-        ['crate-4089', 'Chroma 2 Case', 182, 18],
-        ['crate-4017', 'Huntsman Weapon Case', 182, 18],
-        ['crate-4003', 'Operation Bravo Case', 182, 18],
-        ['crate-4005', 'eSports 2013 Winter Case', 181, 18],
-        ['crate-4471', 'Clutch Case', 179, 18],
-        ['crate-4288', 'Glove Case', 179, 18],
-        ['crate-4717', 'Operation Broken Fang Case', 179, 18],
-        ['crate-4352', 'Operation Hydra Case', 179, 18],
-        ['crate-4846', 'Recoil Case', 179, 18],
-        ['crate-4880', 'Revolution Case', 179, 18],
+        ['crate-4668', 'X-Ray P250 Package', 370, 1],
+        ['crate-4001', 'CS:GO Weapon Case', 283, 18],
+        ['crate-4002', 'eSports 2013 Case', 283, 18],
+        ['crate-4011', 'Operation Phoenix Weapon Case', 252, 18],
+        ['crate-4009', 'Winter Offensive Weapon Case', 252, 18],
+        ['crate-4061', 'Chroma Case', 230, 18],
+        ['crate-4018', 'Operation Breakout Weapon Case', 230, 18],
+        ['crate-4029', 'Operation Vanguard Weapon Case', 230, 18],
+        ['crate-4004', 'CS:GO Weapon Case 2', 228, 18],
+        ['crate-4010', 'CS:GO Weapon Case 3', 228, 18],
+        ['crate-4019', 'eSports 2014 Summer Case', 218, 18],
+        ['crate-4091', 'Falchion Case', 216, 18],
+        ['crate-4187', 'Operation Wildfire Case', 216, 18],
+        ['crate-4186', 'Revolver Case', 216, 18],
+        ['crate-4089', 'Chroma 2 Case', 215, 18],
+        ['crate-4017', 'Huntsman Weapon Case', 215, 18],
+        ['crate-4003', 'Operation Bravo Case', 215, 18],
+        ['crate-4005', 'eSports 2013 Winter Case', 214, 18],
+        ['crate-4471', 'Clutch Case', 211, 18],
+        ['crate-4288', 'Glove Case', 211, 18],
+        ['crate-4717', 'Operation Broken Fang Case', 211, 18],
+        ['crate-4352', 'Operation Hydra Case', 211, 18],
+        ['crate-4846', 'Recoil Case', 211, 18],
+        ['crate-4880', 'Revolution Case', 211, 18],
     ],
     souvenir: [
-        ['crate-5126_highlight', 'Austin 2025 Train Souvenir Highlight Package', 154, 16],
-        ['crate-5126', 'Austin 2025 Train Souvenir Package', 154, 16],
-        ['crate-5221_highlight', 'Budapest 2025 Overpass Souvenir Highlight Package', 154, 16],
-        ['crate-5221', 'Budapest 2025 Overpass Souvenir Package', 154, 16],
-        ['crate-5225_highlight', 'Budapest 2025 Train Souvenir Highlight Package', 154, 16],
-        ['crate-5225', 'Budapest 2025 Train Souvenir Package', 154, 16],
-        ['crate-4839', 'Antwerp 2022 Ancient Souvenir Package', 139, 18],
-        ['crate-4837', 'Antwerp 2022 Dust II Souvenir Package', 139, 18],
-        ['crate-4835', 'Antwerp 2022 Inferno Souvenir Package', 139, 18],
-        ['crate-4836', 'Antwerp 2022 Mirage Souvenir Package', 139, 18],
-        ['crate-4840', 'Antwerp 2022 Nuke Souvenir Package', 139, 18],
-        ['crate-4841', 'Antwerp 2022 Vertigo Souvenir Package', 139, 18],
-        ['crate-5124_highlight', 'Austin 2025 Ancient Souvenir Highlight Package', 139, 18],
-        ['crate-5124', 'Austin 2025 Ancient Souvenir Package', 139, 18],
+        ['crate-5126_highlight', 'Austin 2025 Train Souvenir Highlight Package', 181, 16],
+        ['crate-5126', 'Austin 2025 Train Souvenir Package', 181, 16],
+        ['crate-5221_highlight', 'Budapest 2025 Overpass Souvenir Highlight Package', 181, 16],
+        ['crate-5221', 'Budapest 2025 Overpass Souvenir Package', 181, 16],
+        ['crate-5225_highlight', 'Budapest 2025 Train Souvenir Highlight Package', 181, 16],
+        ['crate-5225', 'Budapest 2025 Train Souvenir Package', 181, 16],
+        ['crate-4839', 'Antwerp 2022 Ancient Souvenir Package', 164, 18],
+        ['crate-4837', 'Antwerp 2022 Dust II Souvenir Package', 164, 18],
+        ['crate-4835', 'Antwerp 2022 Inferno Souvenir Package', 164, 18],
+        ['crate-4836', 'Antwerp 2022 Mirage Souvenir Package', 164, 18],
+        ['crate-4840', 'Antwerp 2022 Nuke Souvenir Package', 164, 18],
+        ['crate-4841', 'Antwerp 2022 Vertigo Souvenir Package', 164, 18],
+        ['crate-5124_highlight', 'Austin 2025 Ancient Souvenir Highlight Package', 164, 18],
+        ['crate-5124', 'Austin 2025 Ancient Souvenir Package', 164, 18],
     ],
     autographs: [
-        ['crate-4816', 'Stockholm 2021 Champions Autograph Capsule', 180, 15],
-        ['crate-4845', 'Antwerp 2022 Champions Autograph Capsule', 127, 18],
-        ['crate-5134', 'Austin 2025 Champions Autograph Capsule', 127, 18],
-        ['crate-5233', 'Budapest 2025 Champions Autograph Capsule', 127, 18],
-        ['crate-4940', 'Copenhagen 2024 Champions Autograph Capsule', 127, 18],
-        ['crate-4903', 'Paris 2023 Champions Autograph Capsule', 127, 18],
-        ['crate-4870', 'Rio 2022 Champions Autograph Capsule', 127, 18],
-        ['crate-4981', 'Shanghai 2024 Champions Autograph Capsule', 127, 18],
-        ['crate-4843', 'Antwerp 2022 Challengers Autograph Capsule', 100, 18],
+        ['crate-4816', 'Stockholm 2021 Champions Autograph Capsule', 212, 15],
+        ['crate-4845', 'Antwerp 2022 Champions Autograph Capsule', 150, 18],
+        ['crate-5134', 'Austin 2025 Champions Autograph Capsule', 150, 18],
+        ['crate-5233', 'Budapest 2025 Champions Autograph Capsule', 150, 18],
+        ['crate-4940', 'Copenhagen 2024 Champions Autograph Capsule', 150, 18],
+        ['crate-4903', 'Paris 2023 Champions Autograph Capsule', 150, 18],
+        ['crate-4870', 'Rio 2022 Champions Autograph Capsule', 150, 18],
+        ['crate-4981', 'Shanghai 2024 Champions Autograph Capsule', 150, 18],
+        ['crate-4843', 'Antwerp 2022 Challengers Autograph Capsule', 109, 18],
     ],
     stickers: [
-        ['crate-4847', '10 Year Birthday Sticker Capsule', 100, 18],
-        ['crate-4744', '2020 RMR Challengers', 100, 18],
-        ['crate-4745', '2020 RMR Contenders', 100, 18],
-        ['crate-4743', '2020 RMR Legends', 100, 18],
-        ['crate-4782', '2021 Community Sticker Capsule', 100, 18],
-        ['crate-4905', 'Ambush Sticker Capsule', 100, 18],
-        ['crate-4833', 'Antwerp 2022 Challengers Sticker Capsule', 100, 18],
+        ['crate-4847', '10 Year Birthday Sticker Capsule', 109, 18],
+        ['crate-4744', '2020 RMR Challengers', 109, 18],
+        ['crate-4745', '2020 RMR Contenders', 109, 18],
+        ['crate-4743', '2020 RMR Legends', 109, 18],
+        ['crate-4782', '2021 Community Sticker Capsule', 109, 18],
+        ['crate-4905', 'Ambush Sticker Capsule', 109, 18],
+        ['crate-4833', 'Antwerp 2022 Challengers Sticker Capsule', 109, 18],
     ],
     music: [
-        ['crate-7019', 'Deluge Music Kit Box', 100, 10],
-        ['crate-4848', 'Initiators Music Kit Box', 100, 6],
-        ['crate-4946', 'Masterminds 2 Music Kit Box', 100, 8],
-        ['crate-4696', 'Masterminds Music Kit Box', 100, 7],
-        ['crate-4914', 'NIGHTMODE Music Kit Box', 100, 6],
-        ['crate-7021', 'StatTrak™ Deluge Music Kit Box', 100, 10],
+        ['crate-7019', 'Deluge Music Kit Box', 109, 10],
+        ['crate-4848', 'Initiators Music Kit Box', 109, 6],
+        ['crate-4946', 'Masterminds 2 Music Kit Box', 109, 8],
+        ['crate-4696', 'Masterminds Music Kit Box', 109, 7],
+        ['crate-4914', 'NIGHTMODE Music Kit Box', 109, 6],
+        ['crate-7021', 'StatTrak™ Deluge Music Kit Box', 109, 10],
     ],
 }
 const variants = Object.entries(families).flatMap(([family, entries]) => entries.map(([id, name, unitCents, itemCount]) => ({ family, id, name, unitCents, itemCount })))
@@ -654,19 +654,19 @@ describe('QA04 Cases shared rules', () => {
     it('derives and shows the offline fallback stake when the manifest has no usable price', async () => {
         const raw = fixture('ev', [fixtureItem('common', 2), fixtureItem('uncommon', 20, 'Restricted')], 0)
         // 78.92 parts at GC 2 and 15.98 at GC 20: GC 5.031... base EV,
-        // less the 8% fallback discount gives GC 4.6285..., or GC 4.63.
-        expect(deriveOpenPriceGc(raw)).toEqual({ value: 4.63, source: 'fallback-ev' })
+        // divided by 0.92 house-edge pricing gives GC 5.468..., or GC 5.47.
+        expect(deriveOpenPriceGc(raw)).toEqual({ value: 5.47, source: 'fallback-ev' })
         expect(deriveOpenPriceGc(single('minimum', 0.5), { 'QA minimum': { median_price: 0.5 } })).toEqual({ value: 1, source: 'csmarket' })
-        expect(deriveOpenPriceGc({ items: [{ id: 'bad-price', valueGc: -1, multiplier: 0 }] })).toEqual({ value: 1, source: 'fallback-ev' })
+        expect(deriveOpenPriceGc({ items: [{ id: 'bad-price', valueGc: -1, multiplier: 0 }] })).toEqual({ value: 1.09, source: 'fallback-ev' })
         const odds = caseDropOdds(raw)
         expect(odds.map(row => row.label)).toEqual(['Mil-Spec Grade', 'Restricted'])
         expect(odds[0].pct).toBeCloseTo(83.16, 2)
         await mountAuto(raw)
         click(button(commands(), 'Multi ×5'))
-        expect(text(openButton())).toContain('GC 23.15')
+        expect(text(openButton())).toContain('GC 27.35')
         click(openButton())
         click(skipButton())
-        expect(receipts()[0]).toMatchObject({ betAmount: 23.15, profit: -13.15 })
+        expect(receipts()[0]).toMatchObject({ betAmount: 27.35, profit: -17.35 })
         expect(h.credits.addWinnings).toHaveBeenCalledExactlyOnceWith(10, 'Cases return')
     })
 
@@ -685,11 +685,11 @@ describe('QA04 Cases shared rules', () => {
         click(openButton())
         click(skipButton())
         expect(stored('gampo_cases_drops_v2')).toMatchObject([
-            { skinId: 'skin-bf9a7895026e', caseId: 'crate-5126', caseName: 'Austin 2025 Train Souvenir Package', valueGc: 0.6, openPriceGc: 1.54 },
-            { skinId: 'skin-bf9a7895026e', caseId: 'crate-5126_highlight', caseName: 'Austin 2025 Train Souvenir Highlight Package', valueGc: 0.6, openPriceGc: 1.54 },
+            { skinId: 'skin-bf9a7895026e', caseId: 'crate-5126', caseName: 'Austin 2025 Train Souvenir Package', valueGc: 0.6, openPriceGc: 1.81 },
+            { skinId: 'skin-bf9a7895026e', caseId: 'crate-5126_highlight', caseName: 'Austin 2025 Train Souvenir Highlight Package', valueGc: 0.6, openPriceGc: 1.81 },
         ])
-        expect(caseStatsFor('crate-5126')).toMatchObject({ opens: 1, netGc: -0.94 })
-        expect(caseStatsFor('crate-5126_highlight')).toMatchObject({ opens: 1, netGc: -0.94 })
+        expect(caseStatsFor('crate-5126')).toMatchObject({ opens: 1, netGc: -1.21 })
+        expect(caseStatsFor('crate-5126_highlight')).toMatchObject({ opens: 1, netGc: -1.21 })
         expect(JSON.parse(exportInventory()).pokedex['skin-bf9a7895026e::Field-Tested::reg::std']).toMatchObject({ count: 2, totalValueGc: 1.2 })
     })
 

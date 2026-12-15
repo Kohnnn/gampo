@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { round2 } from '../../../utils/simulationMath'
-import HiloGame from './HiloGame.jsx'
+import HiloGame, { hiloPayModel } from './HiloGame.jsx'
 import BetPanel from '../primitives/BetPanel.jsx'
 import { accountAutoRound } from '../primitives/autoAccounting'
 
@@ -147,6 +147,28 @@ describe('hi-lo payout rounding', () => {
             expect(returnAmount).toBe(stake)
             expect(profit).toBe(0)
         }
+    })
+
+    it('keeps every playable rank and direction strictly at 96% RTP with no +EV boundary clamp', () => {
+        for (let rank = 1; rank <= 13; rank += 1) {
+            for (const direction of ['higher', 'lower']) {
+                const { winChance, pushChance, payout } = hiloPayModel(rank, direction, 0.96)
+                if (winChance <= 0) {
+                    expect(payout).toBe(0)
+                    continue
+                }
+                const totalRtp = winChance * payout + pushChance
+                expect(totalRtp, `rank=${rank} dir=${direction}`).toBeCloseTo(0.96, 10)
+                expect(payout, `rank=${rank} dir=${direction}`).toBeGreaterThan(1)
+            }
+        }
+        // Explicitly verify the previously +EV boundaries: Ace->Higher & King->Lower pay 1.04x with no push refund.
+        const aceHigher = hiloPayModel(1, 'higher', 0.96)
+        expect(aceHigher).toMatchObject({ tieIsLoss: true, pushChance: 0 })
+        expect(aceHigher.payout).toBeCloseTo(1.04, 12)
+        const kingLower = hiloPayModel(13, 'lower', 0.96)
+        expect(kingLower).toMatchObject({ tieIsLoss: true, pushChance: 0 })
+        expect(kingLower.payout).toBeCloseTo(1.04, 12)
     })
 })
 

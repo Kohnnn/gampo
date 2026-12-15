@@ -73,6 +73,13 @@ describe('TowerGame settle source', () => {
     it('pins the RTP-locked growth derivation', () => {
         expect(src).toContain("easy: { safe: 0.85, growth: Number((TOWER_RTP / 0.85).toFixed(4)), label: 'Easy' }")
     })
+
+    it('lights tiles bottom-up using tileLevel and caps climb at HEIGHT', () => {
+        expect(src).toContain('const isLit = tileLevel <= level')
+        expect(src).toContain('const isFallen = fellAt !== null && tileLevel === fellAt + 1')
+        expect(src).toContain("if (phase !== 'climbing' || level >= HEIGHT) return")
+        expect(src).toContain('if (nextLevel >= HEIGHT) {')
+    })
 })
 
 describe('TowerGame component parses', () => {

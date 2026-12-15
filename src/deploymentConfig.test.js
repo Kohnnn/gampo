@@ -37,6 +37,10 @@ describe('Vercel deployment configuration', () => {
             expect(headersFor(path)['cache-control']).toBe('public, max-age=0, must-revalidate')
         }
         expect(headersFor('/api/(.*)')['cache-control']).toBe('no-store')
+        expect(headersFor('/api/sportsbook/free-feed')['cache-control']).toBe('public, s-maxage=60, stale-while-revalidate=300')
+        const apiIdx = config.headers.findIndex(rule => rule.source === '/api/(.*)')
+        const feedIdx = config.headers.findIndex(rule => rule.source === '/api/sportsbook/free-feed')
+        expect(feedIdx).toBeGreaterThan(apiIdx)
     })
 
     it('does not deploy the debug probe, historical docs, planning store, or alternate hosting files', () => {

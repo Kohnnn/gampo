@@ -372,9 +372,14 @@ describe('QA04 /blackjack', () => {
         recorded({ label: 'H1 Bust', betAmount: 15, profit: 0, meta: expect.objectContaining({ insuranceReturn: 15 }) })
     })
 
-    it('keeps the dealer hole hidden until a natural pays 3:2', async () => {
+    it('keeps the dealer hole hidden, locks controls during resolving, and pays 3:2 once on a natural', async () => {
         const game = blackjack('AS 10H KS 8H')
         await play(game, 10)
+        expect(panel(game()).playButtonProps?.disabled).toBe(true)
+        expect(button(game(), 'Hit').props.disabled).toBe(true)
+        expect(button(game(), 'Stand').props.disabled).toBe(true)
+        // Attempt competing action during the 320ms natural window; must be ignored.
+        panel(game()).onPlayPhaseAction()
         await tick(319)
         expect(h.record).not.toHaveBeenCalled()
         expect(dealerHand(game()).props.hideHole).toBe(true)
@@ -486,11 +491,14 @@ describe('QA04 /poker', () => {
         expect(text(byAria(game(), 'Hand info'))).toContain('Players left6 / 6')
         expect(text(byAria(game(), 'Hand info'))).toContain('GC 10.00 / GC 20.00')
         expect(button(game(), 'Top up to full buy-in')).toBeUndefined()
+        expect(button(game(), 'Cash out and leave the table')).toBeUndefined()
+        expect(button(game(), 'Forfeit Sit-and-Go and leave the table')).toBeDefined()
         await opponents(game, 4)
         raise(game, 'All-in')
         await opponents(game, 5)
         expect(text(byAria(game(), 'Simulated poker table status'))).toContain('StreetShowdown')
         expect(text(game())).toContain('You won GC 6,000.00')
+        expect(button(game(), 'Cash out')).toBeUndefined()
         expect(h.credit).not.toHaveBeenCalled()
         click(button(game(), 'Next hand'))
         expect(text(game())).toContain('In the money — 1st of 6')
@@ -854,36 +862,41 @@ describe('QA04 /mines', () => {
 })
 
 describe('QA04 /hilo', () => {
-    it('treats ace low, pushes equal ranks across suits, and refuses impossible directions at ace and king', async () => {
-        rolls('hilo', [0.5 / 13, 0.1, 0.5 / 13, 0.4, 12.5 / 13, 0.6, 11.5 / 13, 0.8])
+    it('treats ace low, pushes equal ranks across suits, locks boundary RTP without +EV clamp, and refuses impossible directions at ace and king', async () => {
+        rolls('hilo', [6.5 / 13, 0.4, 0.5 / 13, 0.1, 0.5 / 13, 0.4, 12.5 / 13, 0.6, 11.5 / 13, 0.8])
         const game = mount(HiloGame)
         const guess = async profit => {
             const round = play(game, 10)
             await tick(620)
             await expect(round).resolves.toEqual({ profit })
         }
+        // Rank 7 -> 7 across suits pushes back exact stake.
         click(button(game(), 'Lower'))
+        await guess(0)
+        expect(result(game())).toMatchObject({ kind: 'push', amount: 0 })
+        expect(h.record.mock.calls[0][0].meta).toMatchObject({ current: { suit: 'S' }, next: { suit: 'H' } })
+        // Rank 7 -> Ace wins Lower.
         await guess(9.13)
         expect(result(game())).toMatchObject({ kind: 'win', message: 'Hi-Lo hit A' })
         await expect(play(game, 10)).resolves.toMatchObject({ kind: 'not-admitted', code: 'no-winning-cards' })
-        expect(h.debit).toHaveBeenCalledTimes(1)
-        expect(h.record).toHaveBeenCalledTimes(1)
+        expect(h.debit).toHaveBeenCalledTimes(2)
+        expect(h.record).toHaveBeenCalledTimes(2)
+        // Ace -> Higher boundary: equal-rank Ace loses (eliminating the +EV clamp) and wins pay 1.04x.
         click(button(game(), 'Higher'))
-        await guess(0)
-        expect(result(game())).toMatchObject({ kind: 'push', amount: 0 })
-        await guess(0.1)
+        await guess(-10)
+        expect(result(game())).toMatchObject({ kind: 'lose', amount: -10 })
+        await guess(0.4)
         expect(result(game())).toMatchObject({ kind: 'win', message: 'Hi-Lo hit K' })
         await expect(play(game, 10)).resolves.toMatchObject({ kind: 'not-admitted', code: 'no-winning-cards' })
-        expect(h.debit).toHaveBeenCalledTimes(3)
-        expect(h.record).toHaveBeenCalledTimes(3)
+        expect(h.debit).toHaveBeenCalledTimes(4)
+        expect(h.record).toHaveBeenCalledTimes(4)
         click(button(game(), 'Lower'))
-        await guess(0.1)
+        await guess(0.4)
         expect(result(game())).toMatchObject({ kind: 'win', message: 'Hi-Lo hit Q' })
-        expect(h.debit.mock.calls).toEqual(Array.from({ length: 4 }, () => [10, 'Hi-Lo']))
-        expect(h.credit.mock.calls).toEqual([19.13, 10, 10.1, 10.1].map(amount => [amount, 'Hi-Lo return']))
+        expect(h.debit.mock.calls).toEqual(Array.from({ length: 5 }, () => [10, 'Hi-Lo']))
+        expect(h.credit.mock.calls).toEqual([10, 19.13, 10.4, 10.4].map(amount => [amount, 'Hi-Lo return']))
         expect(h.record.mock.calls.map(([row]) => [row.label, row.profit, row.betAmount, row.meta.current.rank, row.meta.next.rank])).toEqual([
-            ['Win → A', 9.13, 10, 7, 1], ['Push', 0, 10, 1, 1], ['Win → K', 0.1, 10, 1, 13], ['Win → Q', 0.1, 10, 13, 12],
+            ['Push', 0, 10, 7, 7], ['Win → A', 9.13, 10, 7, 1], ['Miss → A', -10, 10, 1, 1], ['Win → K', 0.4, 10, 1, 13], ['Win → Q', 0.4, 10, 13, 12],
         ])
-        expect(h.record.mock.calls[1][0].meta).toMatchObject({ current: { suit: 'S' }, next: { suit: 'H' } })
     })
 })

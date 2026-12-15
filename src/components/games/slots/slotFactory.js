@@ -173,7 +173,7 @@ export const SLOT_TEMPLATES = [
     {
         id: 'bassline-bonus',
         title: 'Bassline Bonus',
-        benchmark: 'Big Bass Rock and Roll',
+        benchmark: 'Cluster rhythm collect',
         skin: 'rock',
         accent: '#ff5fb7',
         rtpTarget: 0.94,
@@ -212,7 +212,7 @@ export const SLOT_TEMPLATES = [
     {
         id: 'scarab-spin',
         title: 'Scarab Spin',
-        benchmark: 'Stake Scarab Spin',
+        benchmark: 'Classic scarab lines',
         skin: 'mythic',
         accent: '#ffcf5a',
         rtpTarget: 0.945,
@@ -239,7 +239,7 @@ export const SLOT_TEMPLATES = [
     {
         id: 'bars',
         title: 'Bars',
-        benchmark: 'Stake Bars',
+        benchmark: 'Classic 3-reel bars',
         skin: 'classic',
         accent: '#ffd166',
         rtpTarget: 0.95,
@@ -264,7 +264,7 @@ export const SLOT_TEMPLATES = [
     {
         id: 'blue-samurai',
         title: 'Blue Samurai',
-        benchmark: 'Stake Blue Samurai',
+        benchmark: 'Classic samurai lines',
         skin: 'cyber',
         accent: '#4cc9f0',
         rtpTarget: 0.945,
@@ -375,7 +375,7 @@ export const SLOT_TEMPLATES = [
     {
         id: 'bass-bayou',
         title: 'Bass Bayou Collect',
-        benchmark: 'Big Bass collect variant',
+        benchmark: 'Bayou fish collect',
         skin: 'bayou',
         accent: '#9bd86b',
         rtpTarget: 0.945,
@@ -562,7 +562,7 @@ export const SLOT_TEMPLATES = [
         volatility: 'Very high',
         layout: { rows: 4, cols: 5, evaluation: 'ways' },
         backdrop: '/assets/games/backdrops/backdrop-parchment.png',
-        featureText: 'Hacksaw-style multiplier wheel feature gate. Trigger 3+ gongs to spin a 2x to 20x multiplier.',
+        featureText: 'Multiplier wheel feature gate. Trigger 3+ gongs to spin a 2x to 20x multiplier.',
         controls: { buyBonus: true, turbo: true, auto: true },
         features: {
             scatter: { symbolId: 'gong', trigger: 3, awardFreeSpins: 6, pay: 1.4 },

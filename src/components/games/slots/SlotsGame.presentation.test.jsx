@@ -513,6 +513,8 @@ describe('settled slot presentation', () => {
                 const sheet = find(render(template.id), node => node.props?.['aria-label'] === `${config.title} paytable and rules`)
                 const mobileInfo = find(sheet, node => node.type === info.type)
                 expect(text(mobileInfo.type(mobileInfo.props))).toContain(`Configured nominal RTP${rtp}House edge${edge}`)
+                const renderedUi = `${text(tree.props.panel)} ${text(tree.props.children)}`
+                expect(renderedUi).not.toMatch(/Benchmark ·|Benchmarked against|Hacksaw-style|Stake Scarab|Stake Bars|Stake Blue|Big Bass/i)
             })
         }
     }

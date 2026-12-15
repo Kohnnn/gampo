@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchFreeProviderFeed, loadSportsbookFeed } from './sportsbookFeed'
+import { fetchFreeProviderFeed, loadSportsbookFeed, sportIdFromTitle } from './sportsbookFeed'
 
 const shellSource = readFileSync(new URL('./SportsbookShell.jsx', import.meta.url), 'utf8')
 const netlifyToml = readFileSync(new URL('../../netlify.toml', import.meta.url), 'utf8')
@@ -166,5 +166,14 @@ describe('fetchFreeProviderFeed', () => {
         expect(sportsbookFeedSource).toContain('feedEvents = filtered.items.slice(0, 120)')
         expect(sportsHomeSource).toContain('Real-event feed guard active')
         expect(sportsHomeSource).not.toMatch(/MatchdaySpotlight|Big Match Only/)
+    })
+
+    it('infers sport IDs from titles without throwing on alias lookup', () => {
+        expect(sportIdFromTitle('NBA Playoffs')).toBe('basketball')
+        expect(sportIdFromTitle('CS2 Major')).toBe('cs2')
+        expect(sportIdFromTitle('UFC Fight Night')).toBe('mma')
+        expect(sportIdFromTitle('Formula 1 Grand Prix')).toBe('formula-1')
+        expect(sportIdFromTitle('NHL Stanley Cup')).toBe('ice-hockey')
+        expect(sportIdFromTitle('Unknown Exhibition')).toBe('soccer')
     })
 })

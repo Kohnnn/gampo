@@ -250,7 +250,7 @@ export const SLOT_FEATURE_CONTRACTS = {
         buyBonus: 'Spirit (80x), Ronin (180x + 2x persistent).',
     },
     'iron-fist': {
-        summary: 'Hacksaw-style multiplier wheel slot. Trigger 3+ gongs to spin for 2x to 20x.',
+        summary: 'Multiplier wheel slot. Trigger 3+ gongs to spin for 2x to 20x.',
         mechanics: [
             { name: 'Multiplier wheel', detail: '3+ gongs spin a 2/3/5/10/20x wheel. Wheel weights bias toward 2x and 3x; 20x is rare. The wheel multiplier applies across the free-spin session.' },
             { name: 'Ways pays', detail: 'Pays anywhere a matching symbol appears in 3+ adjacent columns left-to-right across the 5×4 grid.' },

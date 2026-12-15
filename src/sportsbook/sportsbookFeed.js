@@ -23,7 +23,7 @@ const SPORT_ALIASES = [
 
 export function sportIdFromTitle(title = '') {
     const text = String(title).toLowerCase()
-    const found = SPORT_ALIASES.find(([ tokens]) => tokens.some(token => text.includes(token)))
+    const found = SPORT_ALIASES.find(([, tokens]) => tokens.some(token => text.includes(token)))
     return found?.[0] || 'soccer'
 }
 

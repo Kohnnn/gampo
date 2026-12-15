@@ -21,6 +21,7 @@ import { getBigWinThreshold,
     ROUND_EVENTS,
     useRoundMachine,
 } from '../primitives'
+import { notAdmittedResult } from '../primitives/autoAccounting'
 import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreloader'
 import { Particles } from '../../fx'
 import CardFace, { CardBack } from '../../ui/CardFace'
@@ -53,10 +54,10 @@ export default function CasinoWarGame() {
     const session = useGameSession('war')
     const preloader = useOriginalsPreloader('war')
 
-    const shoeRef = useRef(buildShuffledShoe())
+    const shoeRef = useRef(null)
     const drawCard = () => {
-        // Reshuffle when fewer than 6 cards remain so a tie + war never runs the shoe dry.
-        if (shoeRef.current.length < 6) shoeRef.current = buildShuffledShoe()
+        // Lazy-init and reshuffle when fewer than 6 cards remain so re-renders burn zero RNG.
+        if (!shoeRef.current || shoeRef.current.length < 6) shoeRef.current = buildShuffledShoe()
         return shoeRef.current.pop()
     }
 
@@ -74,6 +75,7 @@ export default function CasinoWarGame() {
     const machine = useRoundMachine({})
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
+        if (slamming || phase === 'tied') { resolve(notAdmittedResult('in-round', { stopAuto: true })); return }
         if (!placeBet(betAmount, 'Casino War')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve({ profit: 0 }); return }
         cancelAll()
         setLastBet(betAmount)

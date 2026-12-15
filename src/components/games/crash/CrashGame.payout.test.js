@@ -60,9 +60,31 @@ describe('CrashGame settle source', () => {
     })
 })
 
-describe('CrashGame component parses', () => {
-    it('imports without a syntax error', async () => {
+describe('CrashGame component parses and recovers auto-cashout on tab resume', () => {
+    it('imports without a syntax error and resolves auto-cashout before bust on visibility return', async () => {
         const mod = await import('./CrashGame.jsx')
         expect(typeof mod.default).toBe('function')
+        expect(typeof mod.resolveCrashVisibilityRecovery).toBe('function')
+        // Tab returns past bust=3.50x while auto-cashout target was 2.00x: must auto-cash out first.
+        expect(mod.resolveCrashVisibilityRecovery({
+            multiplier: 5.0,
+            bust: 3.5,
+            autoTarget: 2.0,
+            alreadyCashed: false,
+        })).toEqual({ shouldAutoCash: true, hasBusted: true })
+        // Bust occurred below target: must bust without cashing out.
+        expect(mod.resolveCrashVisibilityRecovery({
+            multiplier: 5.0,
+            bust: 1.5,
+            autoTarget: 2.0,
+            alreadyCashed: false,
+        })).toEqual({ shouldAutoCash: false, hasBusted: true })
+        // Already cashed out before backgrounding: must not cash out twice.
+        expect(mod.resolveCrashVisibilityRecovery({
+            multiplier: 5.0,
+            bust: 3.5,
+            autoTarget: 2.0,
+            alreadyCashed: true,
+        })).toEqual({ shouldAutoCash: false, hasBusted: true })
     })
 })

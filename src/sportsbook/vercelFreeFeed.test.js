@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createFreeFeedHandler } from '../../api/sportsbook/free-feed.js'
 
-function expectSafeHeaders(response) {
-    expect(response.headers.get('cache-control')).toBe('no-store')
+function expectSafeHeaders(response, cacheControl = 'no-store') {
+    expect(response.headers.get('cache-control')).toBe(cacheControl)
     expect(response.headers.get('x-content-type-options')).toBe('nosniff')
 }
 
@@ -31,7 +31,7 @@ describe('Vercel Edge free feed', () => {
         const response = await createFreeFeedHandler({ loadFeed, env: {} })(request())
 
         expect(response.status).toBe(200)
-        expectSafeHeaders(response)
+        expectSafeHeaders(response, 'public, s-maxage=60, stale-while-revalidate=300')
         expect(await response.json()).toEqual({ sources, pandascore, errors: [], quotas: {} })
     })
 

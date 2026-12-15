@@ -818,7 +818,7 @@ export default function CasesGame() {
         else if (won) haptic('win', { enabled: hapticsEnabled, force: true })
         // P4: stronger vibration on Contraband / ★ tier drops
         const isTopTier = picks.some(p => p.rarity === 'Contraband' || p.rarity === '★')
-        if (isTopTier && hapticsEnabled) navigator.vibrate(80)
+        if (isTopTier) haptic(80, { enabled: hapticsEnabled, force: true })
         // Wave 31: extra fanfare variants for special results.
         const knifeOrGloves = picks.some(p => /knife|gloves|bayonet|karambit|huntsman|talon/i.test(p.name || ''))
         if (knifeOrGloves) sfx.play('knife', { volume: 1 })

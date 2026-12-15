@@ -97,8 +97,8 @@ export default function ObservatoryPanel({ initialMode = 'local' } = {}) {
                     </strong>
                     <em>
                         {viewMode === 'local'
-                            ? `${localSnapshot.legacyRoundCount} local history entries (legacy partial)`
-                            : 'Synthetic authority cut'}
+                            ? `${localSnapshot.legacyRoundCount} local browser history entries`
+                            : 'Sample reference walkthrough'}
                     </em>
                 </div>
                 <div className="observatory-card">
@@ -117,7 +117,7 @@ export default function ObservatoryPanel({ initialMode = 'local' } = {}) {
                     <em>
                         {reconciliation?.residualCents != null
                             ? `Residual: ${fmtSignedCents(reconciliation.residualCents)}`
-                            : 'Authority cut required for exact residual'}
+                            : 'Durable ledger required for exact reconciliation'}
                     </em>
                 </div>
             </div>

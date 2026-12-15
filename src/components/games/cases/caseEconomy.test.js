@@ -38,8 +38,10 @@ describe('case economy helpers', () => {
         expect(price).toEqual({ value: 2.45, source: 'csmarket' })
     })
 
-    it('falls back to weighted contained-item EV when no market price exists', () => {
-        expect(fallbackOpenPriceGc(weaponCase)).toBeGreaterThanOrEqual(1)
+    it('falls back to weighted contained-item EV with house edge (ev / 0.92) when no market price exists', () => {
+        const price = fallbackOpenPriceGc(weaponCase)
+        expect(price).toBeGreaterThanOrEqual(1)
+        expect(price).toBeGreaterThan(caseExpectedValueGc(weaponCase))
         expect(deriveOpenPriceGc(weaponCase, {}).source).toBe('fallback-ev')
     })
 

@@ -43,7 +43,7 @@ describe('blackjackCount', () => {
         expect(gameSource).toContain('const countRef = useRef(createBlackjackCount(4 * 52))')
         expect(gameSource).toContain('const resetShoe = (deckCount) => {')
         expect(gameSource).toContain('countRef.current = createBlackjackCount(deckCount * 52)')
-        expect(gameSource).toContain('const ensureShoe = (source) => (source.length < decks * 13) ? resetShoe(decks) : source')
+        expect(gameSource).toContain('const ensureShoe = (source) => (source.length < Math.max(decks * 13, 19)) ? resetShoe(decks) : source')
         expect(gameSource).toContain('const onDecks = (n) => { setDecks(n); setShoe(resetShoe(n)) }')
         const studyStart = gameSource.indexOf('const runStudy =')
         const study = gameSource.slice(studyStart, gameSource.indexOf('const activeHand =', studyStart))

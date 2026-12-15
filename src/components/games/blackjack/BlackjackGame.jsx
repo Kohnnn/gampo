@@ -135,12 +135,15 @@ export default function BlackjackGame() {
 
     const machine = useRoundMachine({ onEvent: handleEvent })
 
-    const drawTop = (sourceShoe) => [sourceShoe[0], sourceShoe.slice(1)]
+    const drawTop = (sourceShoe) => {
+        const active = sourceShoe.length > 0 ? sourceShoe : resetShoe(decks)
+        return [active[0], active.slice(1)]
+    }
     const resetShoe = (deckCount) => {
         countRef.current = createBlackjackCount(deckCount * 52)
         return buildShoe(deckCount)
     }
-    const ensureShoe = (source) => (source.length < decks * 13) ? resetShoe(decks) : source
+    const ensureShoe = (source) => (source.length < Math.max(decks * 13, 19)) ? resetShoe(decks) : source
 
     const finishRound = useCallback((finalHands, finalDealer) => {
         countRef.current = observeCards(countRef.current, finalDealer)
@@ -266,11 +269,14 @@ export default function BlackjackGame() {
         setOriginalBet(betAmount)
         setOutcomeSummary(null)
         triggerChipSlide(betAmount)
-        setPhase('playing')
+        const isNatural = scoreBlackjackHand(initialPlayer) === 21
         setInsurance(0)
-        setInsuranceOffered(initialDealer[0]?.rank === 'A')
-        if (scoreBlackjackHand(initialPlayer) === 21) {
+        setInsuranceOffered(!isNatural && initialDealer[0]?.rank === 'A')
+        if (isNatural) {
+            setPhase('resolving')
             schedule(() => finishRound(initialHands, initialDealer), 320)
+        } else {
+            setPhase('playing')
         }
         resolve({ profit: 0 })
     })

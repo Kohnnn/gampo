@@ -83,6 +83,7 @@ export default function TowerGame() {
     const performPlay = ({ betAmount }) => new Promise(resolve => {
         if (phase !== 'idle') { resolve({ profit: 0 }); return }
         if (!placeBet(betAmount, 'Tower Climb')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve({ profit: 0 }); return }
+        cancelAll?.()
         setLastBet(betAmount)
         setToast(null)
         playSound('click')
@@ -103,14 +104,46 @@ export default function TowerGame() {
         resolve({ profit: 0 })
     })
 
+    const settleCashout = useCallback((targetLevel, multiplier) => {
+        cancelAll?.()
+        const returnAmount = round2(activeBet * multiplier)
+        const profit = round2(returnAmount - activeBet)
+        addWinnings(returnAmount, 'Tower return')
+        if (multiplier >= 5) {
+            playSound('bigwin')
+            setBigWin({ trigger: Date.now(), profit, multiplier })
+        } else {
+            playSound('win')
+        }
+        sfx.play('cashout')
+        setBurstKey(k => k + 1)
+        session.record({
+            id: crypto.randomUUID(),
+            label: `${multiplier}×`,
+            profit, betAmount: activeBet, multiplier,
+            meta: { risk, level: targetLevel },
+        })
+        setToast({ kind: 'cashout', multiplier, amount: profit, message: targetLevel >= HEIGHT ? 'Tower summit cleared' : 'Tower cashed out' })
+        machine.finish({ kind: 'cashed', profit, multiplier, level: targetLevel })
+        showToast('win', targetLevel >= HEIGHT ? 'Tower summit cleared' : 'Tower cashed out', `+${formatCredits(profit)}`)
+        setPhase('idle')
+        setActiveBet(0)
+        schedule(() => setLevel(0), 800)
+    }, [activeBet, addWinnings, cancelAll, machine, playSound, risk, schedule, session, sfx, showToast])
+
     const climb = () => {
-        if (phase !== 'climbing') return
+        if (phase !== 'climbing' || level >= HEIGHT) return
         const safe = nextRoll('tower').roll < config.safe
         if (safe) {
+            const nextLevel = level + 1
             playSound('flip')
             sfx.play('reveal')
-            setLevel(prev => prev + 1)
+            setLevel(nextLevel)
             setLadderPulseKey(key => key + 1)
+            if (nextLevel >= HEIGHT) {
+                const summitMultiplier = Number(Math.pow(config.growth, nextLevel).toFixed(2))
+                settleCashout(nextLevel, summitMultiplier)
+            }
             return
         }
         setPhase('bust')
@@ -136,30 +169,8 @@ export default function TowerGame() {
 
     const cashout = useCallback(() => {
         if (phase !== 'climbing' || level === 0) return
-        const returnAmount = round2(activeBet * multiplier)
-        const profit = round2(returnAmount - activeBet)
-        addWinnings(returnAmount, 'Tower return')
-        if (multiplier >= 5) {
-            playSound('bigwin')
-            setBigWin({ trigger: Date.now(), profit, multiplier })
-        } else {
-            playSound('win')
-        }
-        sfx.play('cashout')
-        setBurstKey(k => k + 1)
-        session.record({
-            id: crypto.randomUUID(),
-            label: `${multiplier}×`,
-            profit, betAmount: activeBet, multiplier,
-            meta: { risk, level },
-        })
-        setToast({ kind: 'cashout', multiplier, amount: profit, message: 'Tower cashed out' })
-        machine.finish({ kind: 'cashed', profit, multiplier, level })
-        showToast('win', 'Tower cashed out', `+${formatCredits(profit)}`)
-        setPhase('idle')
-        setActiveBet(0)
-        schedule(() => setLevel(0), 800)
-    }, [activeBet, addWinnings, level, machine, multiplier, phase, playSound, risk, schedule, session, sfx, showToast])
+        settleCashout(level, multiplier)
+    }, [level, multiplier, phase, settleCashout])
 
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
 
@@ -208,8 +219,8 @@ export default function TowerGame() {
                         {Array.from({ length: HEIGHT }, (_, index) => {
                             const tileLevel = HEIGHT - index
                             const isCurrent = tileLevel === level + 1 && phase === 'climbing'
-                            const isLit = index < level
-                            const isFallen = fellAt !== null && index === fellAt
+                            const isLit = tileLevel <= level
+                            const isFallen = fellAt !== null && tileLevel === fellAt + 1
                             return (
                                 <span
                                     key={`${index}-${ladderPulseKey}`}
@@ -224,7 +235,7 @@ export default function TowerGame() {
                     <p className="bp-bal-line" style={{ color: 'var(--text-secondary)' }}>Level <strong>{level}</strong> · Multiplier <strong>{multiplier.toFixed(2)}×</strong></p>
                     <MultiplierBadge label="Climb" value={multiplier} state={phase === 'climbing' ? 'active' : fellAt !== null ? 'bust' : 'idle'} size="sm" />
                     <div className="tower-action-btns">
-                        <StageActionButton disabled={phase !== 'climbing'} onClick={climb}>Climb up</StageActionButton>
+                        <StageActionButton disabled={phase !== 'climbing' || level >= HEIGHT} onClick={climb}>Climb up</StageActionButton>
                     </div>
                     {burstKey > 0 && phase === 'idle' && session.history[0]?.profit > 0 && <Particles key={burstKey} count={18} color="#41d6ff" />}
                     <ActionLockOverlay active={fellAt !== null} label="Fell" />

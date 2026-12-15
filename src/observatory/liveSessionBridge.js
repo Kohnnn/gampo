@@ -104,7 +104,7 @@ export function adaptLegacyHistoryToObservatory({
         protection,
         capabilities,
         coverageNotice:
-            'Read-only local session observation (partial coverage). Durable authority cutover remains gated under #50/#51/#62.',
+            'Read-only local browser session summary (partial coverage — durable ledger not yet connected).',
     }
 }
 
@@ -270,6 +270,6 @@ export function buildBlackjackReferenceSample() {
         reconciliation: dashboard.reconciliation,
         math,
         coverageNotice:
-            'Synthetic Blackjack reference cut exercising OBS-03..OBS-11. Not live wallet evidence (#50/#51/#62 remain open).',
+            'Interactive sample Blackjack walkthrough using deterministic reference rounds (not live wallet history).',
     }
 }

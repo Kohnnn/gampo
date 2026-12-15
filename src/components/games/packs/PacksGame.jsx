@@ -43,7 +43,7 @@ const PACK_REVEAL_DELAY_MS = 320
 
 const packStake = (amount, cost) => Math.max(1, Math.round(amount * cost * 100) / 100)
 
-const TIERS = {
+export const TIERS = {
     common: {
         label: 'Common',
         cost: 1,
@@ -52,34 +52,34 @@ const TIERS = {
             { name: 'Bronze Coin', icon: '🪙', color: '#cd7f32', mult: 0.5, weight: 28 },
             { name: 'Silver Coin', icon: '⚪', color: '#bdc3c7', mult: 1, weight: 22 },
             { name: 'Gold Coin', icon: '🟡', color: '#ffd166', mult: 1.6, weight: 14 },
-            { name: 'Ruby', icon: '🔴', color: '#ff6b6b', mult: 3.5, weight: 5 },
-            { name: 'Emerald Charm', icon: '💚', color: '#4cffa6', mult: 8, weight: 1 },
+            { name: 'Ruby', icon: '🔴', color: '#ff6b6b', mult: 4.32, weight: 5 },
+            { name: 'Emerald Charm', icon: '💚', color: '#4cffa6', mult: 12, weight: 1 },
         ],
     },
     rare: {
         label: 'Rare',
         cost: 3,
         pool: [
-            { name: 'Bronze Idol', icon: '🟫', color: '#cd7f32', mult: 0.5, weight: 22 },
-            { name: 'Silver Idol', icon: '⚪', color: '#bdc3c7', mult: 1, weight: 26 },
-            { name: 'Gold Idol', icon: '🟡', color: '#ffd166', mult: 1.8, weight: 22 },
-            { name: 'Ruby Mask', icon: '💎', color: '#ff6b6b', mult: 3.6, weight: 16 },
-            { name: 'Sapphire Mask', icon: '🔷', color: '#4cc9f0', mult: 6, weight: 10 },
-            { name: 'Emerald Mask', icon: '💚', color: '#4cffa6', mult: 12, weight: 3 },
-            { name: 'Mythic Sigil', icon: '✨', color: '#b478ff', mult: 28, weight: 1 },
+            { name: 'Bronze Idol', icon: '🟫', color: '#cd7f32', mult: 0, weight: 42 },
+            { name: 'Silver Idol', icon: '⚪', color: '#bdc3c7', mult: 0.4, weight: 25 },
+            { name: 'Gold Idol', icon: '🟡', color: '#ffd166', mult: 1, weight: 17 },
+            { name: 'Ruby Mask', icon: '💎', color: '#ff6b6b', mult: 2, weight: 9 },
+            { name: 'Sapphire Mask', icon: '🔷', color: '#4cc9f0', mult: 3.5, weight: 4 },
+            { name: 'Emerald Mask', icon: '💚', color: '#4cffa6', mult: 6.5, weight: 2 },
+            { name: 'Mythic Sigil', icon: '✨', color: '#b478ff', mult: 20, weight: 1 },
         ],
     },
     mythic: {
         label: 'Mythic',
         cost: 8,
         pool: [
-            { name: 'Lesser Charm', icon: '🪙', color: '#bdc3c7', mult: 0.6, weight: 18 },
-            { name: 'Greater Charm', icon: '🟡', color: '#ffd166', mult: 1.8, weight: 22 },
-            { name: 'Heart of Stone', icon: '🪨', color: '#9aa3b3', mult: 3, weight: 22 },
-            { name: 'Heart of Fire', icon: '🔥', color: '#ff7a7c', mult: 6.5, weight: 18 },
-            { name: 'Heart of Stars', icon: '⭐', color: '#ffd166', mult: 12, weight: 12 },
-            { name: 'Mythic Crown', icon: '👑', color: '#b478ff', mult: 28, weight: 6 },
-            { name: 'Eldritch Crown', icon: '🌌', color: '#ff4cfa', mult: 80, weight: 2 },
+            { name: 'Lesser Charm', icon: '🪙', color: '#bdc3c7', mult: 0, weight: 121 },
+            { name: 'Greater Charm', icon: '🟡', color: '#ffd166', mult: 0.25, weight: 32 },
+            { name: 'Heart of Stone', icon: '🪨', color: '#9aa3b3', mult: 1, weight: 22 },
+            { name: 'Heart of Fire', icon: '🔥', color: '#ff7a7c', mult: 2.5, weight: 12 },
+            { name: 'Heart of Stars', icon: '⭐', color: '#ffd166', mult: 4.5, weight: 8 },
+            { name: 'Mythic Crown', icon: '👑', color: '#b478ff', mult: 12, weight: 4 },
+            { name: 'Eldritch Crown', icon: '🌌', color: '#ff4cfa', mult: 40, weight: 1 },
         ],
     },
 }
@@ -101,7 +101,7 @@ function weightedPick(pool) {
 //     this same value, i.e. the tier RTP.
 //   - winProbability: P(profit > 0) = P(mean of 3 picks > 1) = P(sum > 3),
 //     computed exactly by enumerating the 3-pick distribution over the pool.
-function tierMetrics(pool) {
+export function tierMetrics(pool) {
     const total = pool.reduce((s, p) => s + p.weight, 0)
     const dist = pool.map(p => ({ mult: p.mult, prob: p.weight / total }))
     const expectedMult = dist.reduce((s, d) => s + d.prob * d.mult, 0)

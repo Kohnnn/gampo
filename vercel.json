@@ -29,6 +29,10 @@
         {
             "source": "/api/(.*)",
             "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+        },
+        {
+            "source": "/api/sportsbook/free-feed",
+            "headers": [{ "key": "Cache-Control", "value": "public, s-maxage=60, stale-while-revalidate=300" }]
         }
     ],
     "rewrites": [

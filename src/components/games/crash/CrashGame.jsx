@@ -54,6 +54,12 @@ function multiplierAt(t) {
     return Math.pow(1.07, 5) * Math.pow(1.10, t - 5)
 }
 
+export function resolveCrashVisibilityRecovery({ multiplier, bust, autoTarget, alreadyCashed }) {
+    const shouldAutoCash = !alreadyCashed && autoTarget > 1.0 && bust >= autoTarget && multiplier >= autoTarget
+    const hasBusted = multiplier >= bust
+    return { shouldAutoCash, hasBusted }
+}
+
 // Inverse of multiplierAt. Used to bake a deterministic event timeline
 // when we know the bust target up front.
 function solveBustTimeSec(bust) {
@@ -154,6 +160,9 @@ export default function CrashGame() {
     const bettingDeadlineRef = useRef(0)
     const bettingTickRef = useRef(null)
     const pendingResolveRef = useRef(null)
+    const targetRef = useRef(target)
+    const cashRoundRef = useRef(null)
+    targetRef.current = target
     const { schedule, cancelAll } = useCancellableTimeouts()
     const crashBgmMode = phase === 'running' && multiplier >= 5 ? 'bonus' : 'idle'
     useGameBgm('crash', crashBgmMode)
@@ -187,28 +196,51 @@ export default function CrashGame() {
 
     useEffect(() => () => {
         if (tickRef.current) window.cancelAnimationFrame(tickRef.current)
+        if (bettingTickRef.current) window.cancelAnimationFrame(bettingTickRef.current)
     }, [])
 
     // QA v4: visibility recovery. Browsers throttle requestAnimationFrame to
     // ~1Hz when the tab is backgrounded. Without this, returning to the tab
-    // mid-round leaves the multiplier stuck. We snapshot the wall-clock and
-    // when the tab returns, fast-forward to the live multiplier (capped at
-    // bust + 2s to avoid surprise huge bust reveal).
+    // mid-round leaves the multiplier stuck. Check auto-cashout before bust so
+    // a winning target reached while backgrounded is never forfeited.
     useEffect(() => {
         const onVisible = () => {
             if (document.visibilityState !== 'visible') return
             if (phase !== 'running' || !settleRef.current) return
             const t = (performance.now() - startTsRef.current) / 1000
             const m = multiplierAt(t)
-            if (m >= bustRef.current) {
+            const { shouldAutoCash, hasBusted } = resolveCrashVisibilityRecovery({
+                multiplier: m,
+                bust: bustRef.current,
+                autoTarget: targetRef.current,
+                alreadyCashed: Boolean(cashoutRef.current),
+            })
+            if (shouldAutoCash) {
+                cashRoundRef.current?.(targetRef.current)
+            }
+            if (hasBusted) {
                 setMultiplier(bustRef.current)
                 setCrashedAt(bustRef.current)
-                settleRef.current?.({ cashed: false, effective: bustRef.current, profit: -stakeRef.current })
+                if (cashoutRef.current) {
+                    setMissedAt(bustRef.current)
+                    playSound('explode')
+                    settleRef.current = null
+                    cashRoundRef.current = null
+                    if (tickRef.current) { window.cancelAnimationFrame(tickRef.current); tickRef.current = null }
+                    schedule(() => setPhase('idle'), 2200)
+                    const cashedProfit = cashoutRef.current.profit
+                    cashoutRef.current = null
+                    const pendingResolve = pendingResolveRef.current
+                    pendingResolveRef.current = null
+                    pendingResolve?.({ profit: cashedProfit })
+                } else {
+                    settleRef.current?.({ cashed: false, effective: bustRef.current, profit: -stakeRef.current })
+                }
             }
         }
         document.addEventListener('visibilitychange', onVisible)
         return () => document.removeEventListener('visibilitychange', onVisible)
-    }, [phase])
+    }, [phase, playSound, schedule])
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
         // QA021: a refusal must be distinguishable from a settled round, or Auto
@@ -285,6 +317,7 @@ export default function CrashGame() {
 
             settleRef.current = (outcome) => {
                 settleRef.current = null
+                cashRoundRef.current = null
                 if (tickRef.current) { window.cancelAnimationFrame(tickRef.current); tickRef.current = null }
                 const profit = outcome.profit
                 const eff = outcome.effective
@@ -349,6 +382,7 @@ export default function CrashGame() {
                 showToast('win', 'Cashed out', `+${formatCredits(profit)}`)
                 return true
             }
+            cashRoundRef.current = cashRound
 
             const tick = () => {
                 const now = performance.now()
@@ -365,6 +399,7 @@ export default function CrashGame() {
                         setMissedAt(bustRef.current)
                         playSound('explode')
                         settleRef.current = null
+                        cashRoundRef.current = null
                         if (tickRef.current) { window.cancelAnimationFrame(tickRef.current); tickRef.current = null }
                         schedule(() => setPhase('idle'), 2200)
                         const cashedProfit = cashoutRef.current.profit

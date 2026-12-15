@@ -39,6 +39,13 @@ import { useGameBgm } from '../../../audio/useBgm'
 
 const RAMP_DURATION_MS = 720
 const RAMP_TICKS = 8
+const LIMBO_HOUSE_EDGE = 0.01
+
+export function rollLimboMultiplier(roll, houseEdge = LIMBO_HOUSE_EDGE) {
+    const u = Math.min(0.999999, Math.max(0, Number(roll) || 0))
+    const raw = (1 - houseEdge) / Math.max(1e-9, 1 - u)
+    return Math.min(10000, Math.max(1, Math.floor(raw * 100 + 1e-9) / 100))
+}
 
 export default function LimboGame() {
     useGameBgm('limbo', 'idle')
@@ -101,6 +108,7 @@ export default function LimboGame() {
     const machine = useRoundMachine({ onEvent: handleEvent })
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
+        if (running) { resolve({ profit: 0 }); return }
         if (!placeBet(betAmount, 'Limbo')) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`)
             resolve({ profit: 0 })
@@ -113,13 +121,9 @@ export default function LimboGame() {
         sfx.play('click')
 
         const { roll: r } = nextRoll('limbo')
-        const won = r < chance
-        // Reveal multiplier: on win the actual payout target; on loss a
-        // value below target proportional to how close the random roll
-        // was to the win threshold.
-        const multiplier = won
-            ? target
-            : 1 + (1 - Math.min(0.999, r)) * Math.max(0.1, target - 1)
+        // True Pareto multiplier (1 - edge) / (1 - r) without artificial near-miss bias.
+        const multiplier = rollLimboMultiplier(r)
+        const won = multiplier >= target
         const returnAmount = won ? round2(betAmount * target) : 0
         const profit = round2(returnAmount - betAmount)
 

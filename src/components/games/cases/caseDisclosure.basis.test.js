@@ -6,6 +6,7 @@
 // shown on incompatible bases. The production model is `caseDisclosure`; this file
 // pins the remaining edges: fallback item prices, the per-row basis of a bulk open,
 // and what the disclosure must refuse to quote.
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { caseDisclosure } from './caseDisclosure'
 import { normalizeCaseForRuntime } from './caseEconomy'
@@ -67,5 +68,15 @@ describe('QA036 Cases disclosure basis', () => {
         // Net EV is exactly gross minus the stake, the only honest bridge between them.
         expect(disclosure.netEv).toBeCloseTo(disclosure.grossEv - data.openPriceGc, 12)
         expect(disclosure.rtp).toBeCloseTo(disclosure.grossEv / data.openPriceGc, 12)
+    })
+
+    it('keeps every shipped case in cs-cases.json strictly house-edged (RTP < 1)', () => {
+        const cases = JSON.parse(readFileSync(new URL('../../../../public/data/cs-cases.json', import.meta.url), 'utf8'))
+        expect(cases).toHaveLength(60)
+        for (const entry of cases) {
+            const disclosure = caseDisclosure(entry, 1)
+            expect(disclosure, entry.id).not.toBeNull()
+            expect(disclosure.rtp, `${entry.id} RTP ${disclosure.rtp}`).toBeLessThan(1)
+        }
     })
 })

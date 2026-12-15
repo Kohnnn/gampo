@@ -51,7 +51,7 @@ export default function ChickenCrossGame() {
     const [risk, setRisk] = useState('medium')
     const [lane, setLane] = useState(0)
     const [activeBet, setActiveBet] = useState(0)
-    const [phase, setPhase] = useState('idle') // idle | crossing
+    const [phase, setPhase] = useState('idle') // idle | crossing | splat
     const roadRef = useRef(null)
     // Bring the road into view when a crossing starts (mobile reachability).
     useScrollActionIntoView(roadRef, phase === 'crossing', [phase], { block: 'nearest' })
@@ -70,8 +70,9 @@ export default function ChickenCrossGame() {
     const multiplier = Number(Math.pow(config.growth, lane).toFixed(2))
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (phase === 'crossing') { resolve({ profit: 0 }); return }
+        if (phase !== 'idle') { resolve({ profit: 0 }); return }
         if (!placeBet(betAmount, 'Chicken Cross')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve({ profit: 0 }); return }
+        cancelAll()
         setLastBet(betAmount)
         setToast(null)
         playSound('click')
@@ -90,6 +91,7 @@ export default function ChickenCrossGame() {
     })
 
     const cross = () => {
+        if (phase !== 'crossing' || splat) return
         if (lane >= LANES) { cashout(); return }
         // Cosmetic-only car flyby (independent of game outcome).
         // gampo:allow-math-random-visual — triggers a decorative car sprite, not the lane result.
@@ -105,6 +107,7 @@ export default function ChickenCrossGame() {
         }
         playSound('explode')
         sfx.play('lose')
+        setPhase('splat')
         setSplat(true)
         session.record({ id: crypto.randomUUID(), label: `Splat L${lane}`, profit: -activeBet, betAmount: activeBet, meta: { risk, lane } })
         setToast({ kind: 'lose', amount: -activeBet, message: `Splat lane ${lane}` })
@@ -119,7 +122,8 @@ export default function ChickenCrossGame() {
     }
 
     const cashout = useCallback(() => {
-        if (lane === 0) return
+        if (phase !== 'crossing' || splat || lane === 0) return
+        cancelAll()
         const returnAmount = round2(activeBet * multiplier)
         const profit = round2(returnAmount - activeBet)
         addWinnings(returnAmount, 'Chicken Cross return')
@@ -138,7 +142,7 @@ export default function ChickenCrossGame() {
         setPhase('idle')
         setActiveBet(0)
         schedule(() => setLane(0), 800)
-    }, [activeBet, addWinnings, lane, machine, multiplier, playSound, risk, schedule, session, sfx, showToast])
+    }, [activeBet, addWinnings, cancelAll, lane, machine, multiplier, phase, playSound, risk, schedule, session, sfx, showToast, splat])
 
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
 
@@ -153,7 +157,7 @@ export default function ChickenCrossGame() {
                 <BetPanel
                     balance={balance}
                     initialBet={5}
-                    runningRound={false}
+                    runningRound={phase === 'splat'}
                     actionLabel="Start Crossing"
                     onPlay={performPlay}
                     disableAuto
@@ -166,7 +170,7 @@ export default function ChickenCrossGame() {
                         <label className="bp-label">Difficulty</label>
                         <div className="bp-row">
                             {Object.entries(PRESETS).map(([k, p]) => (
-                                <button key={k} disabled={phase === 'crossing'} className={`bp-bet-btn ${risk === k ? 'active' : ''}`} onClick={() => setRisk(k)}>{p.label}</button>
+                                <button key={k} disabled={phase !== 'idle'} className={`bp-bet-btn ${risk === k ? 'active' : ''}`} onClick={() => setRisk(k)}>{p.label}</button>
                             ))}
                         </div>
                     </div>
@@ -189,7 +193,7 @@ export default function ChickenCrossGame() {
                                     {i === 0 && phase === 'idle' && (
                                         <span className="cc-chicken idle" aria-hidden="true">{'\uD83D\uDC25'}</span>
                                     )}
-                                    {i === lane && phase === 'crossing' && (
+                                    {i === lane && (phase === 'crossing' || phase === 'splat') && (
                                         <span className={`cc-chicken ${splat ? 'splatted' : 'hopping'}`}>{splat ? '\uD83D\uDCA5' : '\uD83D\uDC25'}</span>
                                     )}
                                     <span className="cc-mult">{Math.pow(config.growth, i).toFixed(2)}×</span>
@@ -199,7 +203,7 @@ export default function ChickenCrossGame() {
                         {carKey > 0 && phase === 'crossing' && <span key={`car-${carKey}`} className="cc-car" />}
                     </div>
                     <div className="cc-action-btns">
-                        <StageActionButton disabled={phase !== 'crossing'} onClick={cross}>Cross next</StageActionButton>
+                        <StageActionButton disabled={phase !== 'crossing' || splat} onClick={cross}>Cross next</StageActionButton>
                     </div>
                     <p className="bp-bal-line" style={{ color: 'var(--text-secondary)' }}>Lane <strong>{lane}/{LANES}</strong></p>
                     <MultiplierBadge label="Current" value={multiplier} state={phase === 'crossing' ? 'active' : 'idle'} size="sm" />

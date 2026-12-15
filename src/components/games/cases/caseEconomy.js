@@ -149,7 +149,7 @@ export function fallbackOpenPriceGc(caseData = {}, priceMap = {}) {
         return acc
     }, { value: 0, weight: 0 })
     const ev = weighted.weight > 0 ? weighted.value / weighted.weight : 1
-    return Math.max(1, roundGc(ev * 0.92, 1))
+    return Math.max(1, roundGc(ev / 0.92, 1))
 }
 
 // Pricing decision (C-P2-4): GamPo intentionally prices every case from its
