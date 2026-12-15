@@ -1,7 +1,7 @@
 import { Search, Trophy } from 'lucide-react'
 import EventList from './EventList'
 
-function SportsHome({ events, sports, leagues, feedSource = 'fallback', selectedIds, onToggleSelection, onOpenEvent, onOpenSearch, onNavigate }) {
+function SportsHome({ events, sports, leagues, feedSource = 'fallback', loading = false, selectedIds, onToggleSelection, onOpenEvent, onOpenSearch, onNavigate }) {
     const providerFeed = feedSource !== 'fallback'
 
     return (
@@ -43,6 +43,7 @@ function SportsHome({ events, sports, leagues, feedSource = 'fallback', selected
                 title="Fixture board"
                 events={events}
                 leagues={leagues}
+                loading={loading}
                 selectedIds={selectedIds}
                 onToggleSelection={onToggleSelection}
                 onOpenEvent={onOpenEvent}

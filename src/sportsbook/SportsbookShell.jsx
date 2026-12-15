@@ -449,6 +449,7 @@ function SportsbookShell() {
                         sports={sports}
                         leagues={leagues}
                         feedSource={feedSource}
+                        loading={shellState.state === 'loading'}
                         selectedIds={selectedIds}
                         onToggleSelection={handleToggleSelection}
                         onOpenEvent={openEvent}
@@ -471,6 +472,7 @@ function SportsbookShell() {
                         title={titleForView(viewState, sports)}
                         events={visibleEvents}
                         leagues={leagues}
+                        loading={shellState.state === 'loading'}
                         selectedIds={selectedIds}
                         onToggleSelection={handleToggleSelection}
                         onOpenEvent={openEvent}

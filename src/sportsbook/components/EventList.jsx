@@ -14,7 +14,7 @@ function groupEvents(events) {
     }, {})
 }
 
-function EventList({ title = 'Events', events, leagues, selectedIds, onToggleSelection, onOpenEvent }) {
+function EventList({ title = 'Events', events, leagues, loading = false, selectedIds, onToggleSelection, onOpenEvent }) {
     const leagueMap = new Map(leagues.map(league => [league.id, league]))
     const groups = Object.values(groupEvents(events))
 
@@ -24,7 +24,16 @@ function EventList({ title = 'Events', events, leagues, selectedIds, onToggleSel
                 <CalendarDays size={18} />
                 <h2>{title}</h2>
             </div>
-            {groups.length === 0 ? (
+            {loading && groups.length === 0 ? (
+                <div className="sb-skeleton-list" role="status" aria-live="polite" aria-label="Loading live fixtures">
+                    {[0, 1, 2, 3].map(idx => (
+                        <div key={idx} className="sb-skeleton-row">
+                            <span className="sb-skeleton-bar is-wide" />
+                            <span className="sb-skeleton-bar" />
+                        </div>
+                    ))}
+                </div>
+            ) : groups.length === 0 ? (
                 <div className="sb-empty-panel">No events in this view.</div>
             ) : groups.map(group => {
                 const league = leagueMap.get(group.leagueId)

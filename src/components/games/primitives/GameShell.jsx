@@ -10,7 +10,6 @@ import { Link } from 'react-router-dom'
 import { formatCredits } from '../../../utils/simulationMath'
 import { resolveImage } from '../../../utils/assetPaths'
 import GameToolbar from './GameToolbar'
-import AudioToggle from './AudioToggle'
 
 export default function GameShell({
     definition,
@@ -146,10 +145,7 @@ export default function GameShell({
     const extras = titleBarExtras !== undefined
         ? titleBarExtras
         : (
-            <>
-                <GameToolbar helpHref={helpHref} definition={definition} balance={balance} odds={odds} betAmount={betAmount} />
-                <AudioToggle />
-            </>
+            <GameToolbar helpHref={helpHref} definition={definition} balance={balance} odds={odds} betAmount={betAmount} />
         )
     const safeVariant = variant === 'rainbet' ? 'rainbet' : 'stake'
     const playfieldLabel = `${title || definition?.name || 'Game'} playfield`

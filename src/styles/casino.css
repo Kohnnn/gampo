@@ -187,7 +187,8 @@
     font-weight: 950;
     text-shadow: 0 0 24px rgba(255, 215, 0, 0.3);
 }
-.casino-balance-card .balance-claim-btn {
+.casino-balance-card .balance-claim-btn,
+.casino-bank-panel .balance-claim-btn {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -202,7 +203,8 @@
     cursor: pointer;
     transition: filter 0.15s, box-shadow 0.15s;
 }
-.casino-balance-card .balance-claim-btn:hover {
+.casino-balance-card .balance-claim-btn:hover,
+.casino-bank-panel .balance-claim-btn:hover {
     filter: brightness(1.1);
     box-shadow: 0 4px 16px rgba(255, 215, 0, 0.3);
 }
@@ -313,8 +315,7 @@
     pointer-events: none;
 }
 .casino-live-ticker::before {
-    left: 0;
-    background: linear-gradient(90deg, var(--bg-primary), transparent);
+    display: none;
 }
 .casino-live-ticker::after {
     right: 0;
@@ -324,7 +325,7 @@
     display: flex;
     gap: 12px;
     overflow-x: auto;
-    padding: 8px 0;
+    padding: 8px 40px 8px 4px;
     scrollbar-width: none;
 }
 .casino-live-ticker-inner::-webkit-scrollbar { display: none; }

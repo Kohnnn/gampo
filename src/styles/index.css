@@ -2,8 +2,30 @@
 @import url('../components/games/primitives/primitives.css');
 @import url('../components/ui/card-face.css');
 
+*::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.24);
+    border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+    background: rgba(148, 163, 184, 0.42);
+}
+
 /* ===== CSS Variables - Exact GamPo Colors ===== */
 :root {
+    color-scheme: dark;
+    scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+    scrollbar-width: thin;
+
     /* GamPo base palette */
     --bg-primary: #0a0f1a;
     --bg-secondary: #111827;

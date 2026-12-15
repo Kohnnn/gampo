@@ -1,7 +1,7 @@
 .chat-dock {
     position: fixed;
     right: 16px;
-    bottom: 16px;
+    bottom: 44px;
     width: 400px;
     max-height: 78vh;
     background: linear-gradient(180deg, rgba(15, 33, 46, 0.98), rgba(20, 39, 51, 0.98));
@@ -33,7 +33,7 @@
 .chat-dock-fab {
     position: fixed;
     right: 16px;
-    bottom: 16px;
+    bottom: 44px;
     width: 48px;
     height: 48px;
     border-radius: 50%;
@@ -108,7 +108,7 @@
 .chat-dock-mini {
     position: fixed;
     right: 16px;
-    bottom: 16px;
+    bottom: 44px;
     height: 36px;
     padding: 0 14px;
     border-radius: 18px;
