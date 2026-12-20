@@ -2,7 +2,7 @@
 // persisted Blackjack rounds. All storage access routes through
 // `src/utils/storage.js` so quota/availability rules stay centralised.
 
-import { readRaw, removeKey, writeJson } from '../../../utils/storage'
+import { readRaw, removeKey, writeJson, writeRaw } from '../../../utils/storage'
 import { rollFromKey } from '../../../utils/fairRng'
 import { scoreBlackjackHand } from '../../../utils/simulationMath'
 
@@ -314,6 +314,50 @@ export function isRoundSettledInStorage(roundId) {
     if (!parsed.ok || !Array.isArray(parsed.value)) return false
     const settleId = `${roundId}:settle`
     return parsed.value.some(row => isPlainObject(row) && row.id === settleId)
+}
+
+/**
+ * Atomically persist credits, history receipt, and active Blackjack snapshot
+ * (or clear the snapshot + record settlement marker), rolling back all touched
+ * keys if any write fails (e.g. storage quota exhaustion).
+ */
+export function commitBlackjackStorageAtomic({ nextBalance, nextTransactions, snapshot = null, clearRoundId = null }) {
+    const prevCredits = readRaw(BLACKJACK_CREDIT_KEY, null)
+    const prevHistory = readRaw(BLACKJACK_HISTORY_KEY, null)
+    const prevRound = readRaw(BLACKJACK_ACTIVE_ROUND_KEY, null)
+    const prevSettled = readRaw(BLACKJACK_SETTLED_ROUNDS_KEY, null)
+
+    const rollback = () => {
+        if (prevCredits === null) removeKey(BLACKJACK_CREDIT_KEY)
+        else writeRaw(BLACKJACK_CREDIT_KEY, prevCredits)
+        if (prevHistory === null) removeKey(BLACKJACK_HISTORY_KEY)
+        else writeRaw(BLACKJACK_HISTORY_KEY, prevHistory)
+        if (prevRound === null) removeKey(BLACKJACK_ACTIVE_ROUND_KEY)
+        else writeRaw(BLACKJACK_ACTIVE_ROUND_KEY, prevRound)
+        if (prevSettled === null) removeKey(BLACKJACK_SETTLED_ROUNDS_KEY)
+        else writeRaw(BLACKJACK_SETTLED_ROUNDS_KEY, prevSettled)
+    }
+
+    if (!writeRaw(BLACKJACK_CREDIT_KEY, nextBalance)) {
+        rollback()
+        return { ok: false, code: 'storage-write-failed' }
+    }
+    if (!writeJson(BLACKJACK_HISTORY_KEY, nextTransactions)) {
+        rollback()
+        return { ok: false, code: 'storage-write-failed' }
+    }
+    if (snapshot !== null) {
+        if (!writeSavedBlackjackRound(snapshot)) {
+            rollback()
+            return { ok: false, code: 'storage-write-failed' }
+        }
+    } else if (clearRoundId !== null) {
+        if (!markRoundSettledInStorage(clearRoundId) || !clearSavedBlackjackRound()) {
+            rollback()
+            return { ok: false, code: 'storage-write-failed' }
+        }
+    }
+    return { ok: true }
 }
 
 /**

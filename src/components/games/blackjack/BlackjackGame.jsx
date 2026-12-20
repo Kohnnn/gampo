@@ -53,6 +53,7 @@ import {
     RANKS,
     SUITS,
     clearSavedBlackjackRound,
+    commitBlackjackStorageAtomic,
     inspectSavedBlackjackRound,
     isRoundStillActiveInStorage,
     markRoundSettledInStorage,
@@ -126,6 +127,11 @@ export default function BlackjackGame() {
     const stageRef = useRef(null)
     const roundIdRef = useRef(initialSavedRound?.roundId || null)
     const persistedRoundRef = useRef(Boolean(initialSavedRound))
+    const preRoundBalanceRef = useRef(
+        initialSavedRound
+            ? Number((balance + initialSavedRound.activeBet + initialSavedRound.insurance).toFixed(2))
+            : null,
+    )
     const shoeStartNonceRef = useRef(
         initialSavedRound?.shoeStartNonce
         ?? (initialSavedRound
@@ -139,6 +145,7 @@ export default function BlackjackGame() {
     const resetTableToIdle = useCallback(() => {
         roundIdRef.current = null
         persistedRoundRef.current = false
+        preRoundBalanceRef.current = null
         setPhase('idle')
         setHands([])
         setDealer([])
@@ -187,19 +194,26 @@ export default function BlackjackGame() {
         return () => window.removeEventListener('storage', onStorage)
     }, [resetTableToIdle])
 
-    const acceptRoundDebit = useCallback((amount, label, txId, snapshot) => {
+    const acceptRoundDebit = useCallback((amount, label, txId, snapshot, { isInitialDeal = false } = {}) => {
         if (typeof placeBetTransactional === 'function') {
-            const res = placeBetTransactional(amount, label, txId, () => {
-                if (!writeSavedBlackjackRound(snapshot)) return { ok: false, code: 'storage-write-failed' }
+            const res = placeBetTransactional(amount, label, txId, ({ nextBalance, nextTransactions }) => {
+                const atomic = commitBlackjackStorageAtomic({ nextBalance, nextTransactions, snapshot })
+                if (!atomic.ok) return atomic
                 persistedRoundRef.current = true
+                if (isInitialDeal) {
+                    preRoundBalanceRef.current = Number((nextBalance + amount).toFixed(2))
+                }
                 return { ok: true }
             })
             return res?.ok === true
         }
         if (!placeBet(amount, label)) return false
+        if (isInitialDeal) {
+            preRoundBalanceRef.current = Number(balance.toFixed(2))
+        }
         persistedRoundRef.current = writeSavedBlackjackRound(snapshot)
         return true
-    }, [placeBet, placeBetTransactional])
+    }, [balance, placeBet, placeBetTransactional])
 
     useEffect(() => () => {
         if (chipSlideTimer.current) window.clearTimeout(chipSlideTimer.current)
@@ -257,13 +271,15 @@ export default function BlackjackGame() {
                     settlement.totalReturn,
                     'Blackjack return',
                     settleTxId,
-                    () => {
+                    ({ nextBalance, nextTransactions }) => {
                         if (!isRoundStillActiveInStorage(currentRoundId)) {
                             return { ok: false, code: 'already-settled' }
                         }
-                        markRoundSettledInStorage(currentRoundId)
-                        clearSavedBlackjackRound()
-                        return { ok: true }
+                        return commitBlackjackStorageAtomic({
+                            nextBalance,
+                            nextTransactions,
+                            clearRoundId: currentRoundId,
+                        })
                     },
                 )
                 settledCommitted = txResult?.ok === true
@@ -286,13 +302,15 @@ export default function BlackjackGame() {
         if (currentRoundId) settledRoundIdsRef.current.add(currentRoundId)
         roundIdRef.current = null
         persistedRoundRef.current = false
+        const capturedPreRoundBalance = preRoundBalanceRef.current
+        preRoundBalanceRef.current = null
         if (currentRoundId) {
             const totalStake = settlement.wagered + insurance
             void recordBlackjackAuthorityFinal({
                 roundId: currentRoundId,
                 stake: totalStake,
                 payout: settlement.totalReturn,
-                balanceBeforeRound: balance + totalStake,
+                balanceBeforeRound: capturedPreRoundBalance ?? Number((balance + totalStake).toFixed(2)),
                 selected: {
                     hands: settlement.hands.map(hand => ({
                         cards: hand.cards,
@@ -492,7 +510,7 @@ export default function BlackjackGame() {
             insurance: 0,
             insuranceOffered: nextInsuranceOffered,
         }
-        if (!acceptRoundDebit(betAmount, 'Blackjack', `${roundId}:deal`, roundSnapshot)) {
+        if (!acceptRoundDebit(betAmount, 'Blackjack', `${roundId}:deal`, roundSnapshot, { isInitialDeal: true })) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`)
             resolve({ profit: 0 })
             return
@@ -612,7 +630,7 @@ export default function BlackjackGame() {
             insurance,
             insuranceOffered,
         }
-        if (!acceptRoundDebit(activeHand.wager, 'Blackjack double', `${snapshot.roundId}:double:${activeHandIndex}`, snapshot)) {
+        if (!acceptRoundDebit(activeHand.wager, 'Blackjack double', `${snapshot.roundId}:double:${activeHand.id}`, snapshot)) {
             showToast('error', 'Not enough credits', 'Cannot double')
             return
         }
@@ -663,7 +681,7 @@ export default function BlackjackGame() {
             insurance,
             insuranceOffered,
         }
-        if (!acceptRoundDebit(activeHand.wager, 'Blackjack split', `${snapshot.roundId}:split:${activeHandIndex}`, snapshot)) {
+        if (!acceptRoundDebit(activeHand.wager, 'Blackjack split', `${snapshot.roundId}:split:${activeHand.id}`, snapshot)) {
             showToast('error', 'Not enough credits', 'Cannot split')
             return
         }

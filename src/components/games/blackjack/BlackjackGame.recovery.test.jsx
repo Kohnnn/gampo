@@ -335,4 +335,21 @@ describe('BlackjackGame durable reload recovery and quarantine (#28/#50/#51)', (
         expect(Number(localStorage.getItem(CREDIT_STORAGE_KEY))).toBe(1000)
         expect(localStorage.getItem(BLACKJACK_ACTIVE_ROUND_KEY)).toBeNull()
     })
+
+    it('rolls back credits and snapshot when history receipt write rejects under quota', async () => {
+        const tree = renderTree()
+        const panel = find(tree, n => n.props?.actionLabel === 'Deal Hand')
+        const realSetItem = globalThis.localStorage.setItem
+        globalThis.localStorage.setItem = (k, v) => {
+            if (k === HISTORY_STORAGE_KEY) throw new Error('QuotaExceededError')
+            return realSetItem(k, v)
+        }
+
+        await panel.props.onPlay({ betAmount: 50 })
+
+        expect(fixture.balance).toBe(1000)
+        expect(Number(localStorage.getItem(CREDIT_STORAGE_KEY))).toBe(1000)
+        expect(localStorage.getItem(HISTORY_STORAGE_KEY)).toBeNull()
+        expect(localStorage.getItem(BLACKJACK_ACTIVE_ROUND_KEY)).toBeNull()
+    })
 })
