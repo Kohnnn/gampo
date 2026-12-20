@@ -184,11 +184,12 @@ async function loadSportsGameOdds(token, deadline) {
 }
 
 async function loadOddsApiIo(token, deadline) {
-    if (!token) return { events: [], odds: [], errors: [], quotas: {}, configured: false }
+    if (!token) return { events: [], odds: [], errors: [], quotas: {}, configured: false, authRejected: false }
 
     const errors = []
     const quotas = {}
     const events = []
+    let authRejected = false
 
     for (const sport of ODDS_API_IO_SPORTS) {
         const url = new URL('https://api.odds-api.io/v3/events')
@@ -202,6 +203,11 @@ async function loadOddsApiIo(token, deadline) {
         if (result.ok && Array.isArray(result.data)) {
             events.push(...result.data)
         } else if (!result.ok) {
+            if (/auth rejected|returned 40[13]/i.test(result.error || '')) {
+                authRejected = true
+                errors.push(result.error)
+                break
+            }
             errors.push(result.error)
         }
     }
@@ -209,7 +215,7 @@ async function loadOddsApiIo(token, deadline) {
     const filtered = curateTopSportsbookItems(events, { perSport: MAX_EVENTS_PER_SPORT, minimumVisible: MIN_EVENTS_PER_SPORT, maximumVisible: MAX_VISIBLE_EVENTS })
     const eventIds = filtered.items.map(event => event?.id).filter(Boolean).slice(0, 10)
     let odds = []
-    if (eventIds.length) {
+    if (!authRejected && eventIds.length) {
         const oddsUrl = new URL('https://api.odds-api.io/v3/odds/multi')
         oddsUrl.searchParams.set('apiKey', token)
         oddsUrl.searchParams.set('eventIds', eventIds.join(','))
@@ -223,7 +229,7 @@ async function loadOddsApiIo(token, deadline) {
         }
     }
 
-    return { events: filtered.items, odds, errors, quotas, configured: true, marquee: filtered.metrics }
+    return { events: filtered.items, odds, errors, quotas, configured: true, authRejected, marquee: filtered.metrics }
 }
 
 
@@ -339,6 +345,14 @@ async function aggregateProviderFeed(env, deadline) {
         loadApiFootball(tokens.apiFootball, deadline),
     ])
 
+    const hasHealthyPrimaryEvents = (
+        sportsGameOdds.events.length
+        + pandascore.matches.length
+        + apiFootball.fixtures.length
+        + apiFootball.multiSport.length
+    ) > 0
+    const oddsApiIoPublicErrors = oddsApiIo.authRejected && hasHealthyPrimaryEvents ? [] : oddsApiIo.errors
+
     return {
         generatedAt: new Date().toISOString(),
         cached: false,
@@ -356,6 +370,7 @@ async function aggregateProviderFeed(env, deadline) {
             },
             oddsApiIo: {
                 configured: oddsApiIo.configured,
+                ...(oddsApiIo.authRejected ? { authRejected: true } : {}),
                 eventCount: oddsApiIo.events.length,
                 oddsCount: oddsApiIo.odds.length,
                 marquee: oddsApiIo.marquee,
@@ -387,7 +402,7 @@ async function aggregateProviderFeed(env, deadline) {
         errors: [
             ...sportsGameOdds.errors,
             ...pandascore.errors,
-            ...oddsApiIo.errors,
+            ...oddsApiIoPublicErrors,
             ...apiFootball.errors,
         ].filter(Boolean),
     }

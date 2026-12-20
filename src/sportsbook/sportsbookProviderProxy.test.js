@@ -124,4 +124,26 @@ describe('loadProviderFeed', () => {
         })
         expect(fetchMock).toHaveBeenCalledTimes(2)
     })
+
+    it('short-circuits oddsApiIo after a single 401 and suppresses top-level noise when primary events load', async () => {
+        const fetchMock = vi.fn(async (url) => {
+            const href = String(url)
+            if (href.includes('api.odds-api.io')) {
+                return Response.json({ error: 'invalid key' }, { status: 401 })
+            }
+            return providerResponse({ eventID: 'primary-ok', sportID: 'BASKETBALL' })
+        })
+        vi.stubGlobal('fetch', fetchMock)
+        const { loadProviderFeed } = await import('../../server/sportsbookProviderProxy.js')
+
+        const feed = await loadProviderFeed({
+            SPORTSGAMEODDS_TOKEN: 'fixture-token',
+            ODDS_API_IO_TOKEN: 'expired-token',
+        })
+        const oddsApiCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes('api.odds-api.io'))
+        expect(oddsApiCalls).toHaveLength(1)
+        expect(feed.sources.oddsApiIo).toMatchObject({ configured: true, authRejected: true, eventCount: 0 })
+        expect(feed.errors).toEqual([])
+        expect(feed.sportsGameOdds.events).toHaveLength(1)
+    })
 })

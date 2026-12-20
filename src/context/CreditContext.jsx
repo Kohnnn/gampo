@@ -175,6 +175,30 @@ export function CreditProvider({ children }) {
         return Number.isFinite(stored) ? roundCredits(stored) : balanceRef.current
     }, [])
 
+    // Keep balance and history synchronized across browser tabs when another document updates credits.
+    useEffect(() => {
+        if (typeof window === 'undefined') return undefined
+        const onStorage = (event) => {
+            if (event.key === CREDIT_STORAGE_KEY) {
+                const synced = readNumber(CREDIT_STORAGE_KEY, NaN)
+                if (!Number.isFinite(synced)) return
+                const rounded = roundCredits(synced)
+                balanceRef.current = rounded
+                persistFailedRef.current = false
+                setBalance(rounded)
+                return
+            }
+            if (event.key === HISTORY_STORAGE_KEY) {
+                const syncedHistory = readStoredHistory()
+                if (!Array.isArray(syncedHistory)) return
+                transactionsRef.current = syncedHistory
+                setTransactions(syncedHistory)
+            }
+        }
+        window.addEventListener('storage', onStorage)
+        return () => window.removeEventListener('storage', onStorage)
+    }, [readStoredHistory])
+
     const updateBalance = useCallback((newBalance, reason = 'adjustment') => {
         const rounded = roundCredits(Number(newBalance) || 0)
         balanceRef.current = rounded
@@ -185,9 +209,24 @@ export function CreditProvider({ children }) {
 
     const placeBet = useCallback((amount, label = 'Practice bet') => {
         const amt = Number(amount)
-        const available = currentBalance()
-        if (!Number.isFinite(amt) || amt <= 0 || amt > available) {
+        if (!Number.isFinite(amt) || amt <= 0) {
             return false
+        }
+        let available = currentBalance()
+        if (amt > available) {
+            return false
+        }
+        // Compare-and-swap re-read guard: if an interleaved peer mutated
+        // `gampo_credits` during the first read, re-evaluate against the latest
+        // committed balance rather than overwriting the peer's debit.
+        const verified = currentBalance()
+        if (verified !== available) {
+            available = verified
+            if (amt > available) {
+                balanceRef.current = available
+                setBalance(available)
+                return false
+            }
         }
 
         const nextBalance = roundCredits(available - amt)

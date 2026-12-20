@@ -45,6 +45,14 @@ export function sanitizeUpstreamFailure(error, env = {}) {
     return { name, ...(code ? { code } : {}), message }
 }
 
+function publicFeed(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return { errors: [], quotas: {} }
+    const feed = { ...value }
+    delete feed.errors
+    delete feed.quotas
+    return { ...feed, errors: [], quotas: {} }
+}
+
 export async function handler(event) {
     if (event.httpMethod !== 'GET') {
         return {
@@ -59,7 +67,7 @@ export async function handler(event) {
         return {
             statusCode: 200,
             headers,
-            body: JSON.stringify(feed),
+            body: JSON.stringify(publicFeed(feed)),
         }
     } catch (error) {
         console.error('sportsbook upstream failure', sanitizeUpstreamFailure(error, process.env))

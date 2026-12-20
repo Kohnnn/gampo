@@ -45,9 +45,22 @@ import {
 } from './blackjackRules'
 import './blackjack.css'
 import { useGameBgm } from '../../../audio/useBgm'
+import { recordBlackjackAuthorityFinal } from '../../../authority/blackjackLedger'
+import {
+    BLACKJACK_ACTIVE_ROUND_KEY,
+    BLACKJACK_HISTORY_KEY,
+    BLACKJACK_SETTLED_ROUNDS_KEY,
+    RANKS,
+    SUITS,
+    clearSavedBlackjackRound,
+    inspectSavedBlackjackRound,
+    isRoundStillActiveInStorage,
+    markRoundSettledInStorage,
+    readRawFairNonce,
+    writeSavedBlackjackRound,
+} from './blackjackRecovery'
 
-const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']
-const SUITS = ['S', 'H', 'D', 'C']
+export { BLACKJACK_ACTIVE_ROUND_KEY }
 
 // Published basic-strategy outcome split for a single hand vs dealer:
 // ~43.3% win, ~8.7% push, ~48.0% loss. We use the win frequency as the
@@ -83,34 +96,110 @@ function suitGlyph(s) {
 export default function BlackjackGame() {
     useGameBgm('blackjack', 'idle')
     const definition = findGameDefinition('blackjack') || { name: 'Blackjack', category: 'Tables' }
-    const { balance, placeBet, addWinnings, showToast } = useCredits()
+    const { balance, placeBet, placeBetTransactional, addWinnings, addWinningsTransactional, showToast } = useCredits()
     const { play: playSound } = useAudio()
     const sfx = useSfx('blackjack')
     const session = useGameSession('blackjack')
     const preloader = useOriginalsPreloader('blackjack')
 
-    const [decks, setDecks] = useState(4)
-    const [hitsSoft17, setHitsSoft17] = useState(false)
-    const [shoe, setShoe] = useState(() => buildShoe(4))
-    const [hands, setHands] = useState([])
-    const [activeHandIndex, setActiveHandIndex] = useState(0)
-    const [dealer, setDealer] = useState([])
-    const [phase, setPhase] = useState('idle') // idle | playing | resolving
-    const [activeBet, setActiveBet] = useState(0)
-    const [originalBet, setOriginalBet] = useState(0)
-    const [insurance, setInsurance] = useState(0)
-    const [insuranceOffered, setInsuranceOffered] = useState(false)
+    const initialRecovery = useMemo(() => inspectSavedBlackjackRound(), [])
+    const initialSavedRound = initialRecovery.status === 'admitted' ? initialRecovery.round : null
+    const [decks, setDecks] = useState(() => initialSavedRound?.decks || 4)
+    const [hitsSoft17, setHitsSoft17] = useState(() => Boolean(initialSavedRound?.hitsSoft17))
+    const [shoe, setShoe] = useState(() => initialSavedRound?.shoe || [])
+    const [hands, setHands] = useState(() => initialSavedRound?.hands || [])
+    const [activeHandIndex, setActiveHandIndex] = useState(() => initialSavedRound?.activeHandIndex || 0)
+    const [dealer, setDealer] = useState(() => initialSavedRound?.dealer || [])
+    const [phase, setPhase] = useState(() => initialSavedRound?.phase || 'idle') // idle | playing | resolving
+    const [activeBet, setActiveBet] = useState(() => initialSavedRound?.activeBet || 0)
+    const [originalBet, setOriginalBet] = useState(() => initialSavedRound?.originalBet || 0)
+    const [insurance, setInsurance] = useState(() => initialSavedRound?.insurance || 0)
+    const [insuranceOffered, setInsuranceOffered] = useState(() => Boolean(initialSavedRound?.insuranceOffered))
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [studyRunning, setStudyRunning] = useState(false)
     const [studyResults, setStudyResults] = useState(null)
-    const [lastBet, setLastBet] = useState(null)
+    const [lastBet, setLastBet] = useState(() => initialSavedRound?.originalBet || null)
     const [toast, setToast] = useState(null)
     const [outcomeSummary, setOutcomeSummary] = useState(null)
     const [chipSlide, setChipSlide] = useState(null)
     const chipSlideTimer = useRef(null)
     const stageRef = useRef(null)
+    const roundIdRef = useRef(initialSavedRound?.roundId || null)
+    const persistedRoundRef = useRef(Boolean(initialSavedRound))
+    const shoeStartNonceRef = useRef(
+        initialSavedRound?.shoeStartNonce
+        ?? (initialSavedRound
+            ? Math.max(0, (readRawFairNonce() ?? 0) - (initialSavedRound.decks * 52 - 1))
+            : null),
+    )
+    const settledRoundIdsRef = useRef(new Set())
     const countRef = useRef(createBlackjackCount(4 * 52))
     const { schedule } = useCancellableTimeouts()
+
+    const resetTableToIdle = useCallback(() => {
+        roundIdRef.current = null
+        persistedRoundRef.current = false
+        setPhase('idle')
+        setHands([])
+        setDealer([])
+        setActiveHandIndex(0)
+        setActiveBet(0)
+        setOriginalBet(0)
+        setInsurance(0)
+        setInsuranceOffered(false)
+    }, [])
+
+    const ensureActiveRoundOwned = useCallback(() => {
+        const currentRoundId = roundIdRef.current
+        if (!currentRoundId) return true
+        if (settledRoundIdsRef.current.has(currentRoundId)) {
+            resetTableToIdle()
+            showToast('info', 'Blackjack hand already settled', 'This hand was settled in another tab.')
+            return false
+        }
+        if (persistedRoundRef.current && !isRoundStillActiveInStorage(currentRoundId)) {
+            settledRoundIdsRef.current.add(currentRoundId)
+            resetTableToIdle()
+            showToast('info', 'Blackjack hand already settled', 'This hand was settled in another tab.')
+            return false
+        }
+        return true
+    }, [resetTableToIdle, showToast])
+
+    // Sync cross-tab settlement immediately so a peer tab holding the same
+    // resumed hand returns to idle instead of presenting stale actions.
+    useEffect(() => {
+        if (typeof window === 'undefined') return undefined
+        const onStorage = (event) => {
+            if (
+                event.key !== BLACKJACK_ACTIVE_ROUND_KEY
+                && event.key !== BLACKJACK_SETTLED_ROUNDS_KEY
+                && event.key !== BLACKJACK_HISTORY_KEY
+            ) return
+            const currentRoundId = roundIdRef.current
+            if (!currentRoundId || !persistedRoundRef.current) return
+            if (!isRoundStillActiveInStorage(currentRoundId)) {
+                settledRoundIdsRef.current.add(currentRoundId)
+                resetTableToIdle()
+            }
+        }
+        window.addEventListener('storage', onStorage)
+        return () => window.removeEventListener('storage', onStorage)
+    }, [resetTableToIdle])
+
+    const acceptRoundDebit = useCallback((amount, label, txId, snapshot) => {
+        if (typeof placeBetTransactional === 'function') {
+            const res = placeBetTransactional(amount, label, txId, () => {
+                if (!writeSavedBlackjackRound(snapshot)) return { ok: false, code: 'storage-write-failed' }
+                persistedRoundRef.current = true
+                return { ok: true }
+            })
+            return res?.ok === true
+        }
+        if (!placeBet(amount, label)) return false
+        persistedRoundRef.current = writeSavedBlackjackRound(snapshot)
+        return true
+    }, [placeBet, placeBetTransactional])
 
     useEffect(() => () => {
         if (chipSlideTimer.current) window.clearTimeout(chipSlideTimer.current)
@@ -141,20 +230,84 @@ export default function BlackjackGame() {
     }
     const resetShoe = (deckCount) => {
         countRef.current = createBlackjackCount(deckCount * 52)
-        return buildShoe(deckCount)
+        const beforeNonce = readRawFairNonce()
+        const freshShoe = buildShoe(deckCount)
+        shoeStartNonceRef.current = beforeNonce ?? 0
+        return freshShoe
     }
     const ensureShoe = (source) => (source.length < Math.max(decks * 13, 19)) ? resetShoe(decks) : source
 
     const finishRound = useCallback((finalHands, finalDealer) => {
+        const currentRoundId = roundIdRef.current
+        const isPersisted = persistedRoundRef.current
+        if (currentRoundId && (settledRoundIdsRef.current.has(currentRoundId) || (isPersisted && !isRoundStillActiveInStorage(currentRoundId)))) {
+            settledRoundIdsRef.current.add(currentRoundId)
+            resetTableToIdle()
+            return
+        }
         countRef.current = observeCards(countRef.current, finalDealer)
         const settlement = settleBlackjackHands(finalHands, finalDealer, insurance)
         const bestMultiplier = settlement.hands.reduce((best, hand) => Math.max(best, hand.result?.multiplier || 0), 0)
         const labels = settlement.hands.map((hand, index) => `H${index + 1} ${hand.result?.label || 'Loss'}`).join(' · ')
-        if (settlement.totalReturn > 0) addWinnings(settlement.totalReturn, 'Blackjack return')
+        const settleTxId = currentRoundId ? `${currentRoundId}:settle` : null
+        let settledCommitted = true
+        if (settlement.totalReturn > 0) {
+            if (typeof addWinningsTransactional === 'function' && settleTxId && isPersisted) {
+                const txResult = addWinningsTransactional(
+                    settlement.totalReturn,
+                    'Blackjack return',
+                    settleTxId,
+                    () => {
+                        if (!isRoundStillActiveInStorage(currentRoundId)) {
+                            return { ok: false, code: 'already-settled' }
+                        }
+                        markRoundSettledInStorage(currentRoundId)
+                        clearSavedBlackjackRound()
+                        return { ok: true }
+                    },
+                )
+                settledCommitted = txResult?.ok === true
+            } else {
+                if (currentRoundId && isPersisted) markRoundSettledInStorage(currentRoundId)
+                clearSavedBlackjackRound()
+                addWinnings(settlement.totalReturn, 'Blackjack return')
+            }
+        } else if (currentRoundId && isPersisted && !isRoundStillActiveInStorage(currentRoundId)) {
+            settledCommitted = false
+        } else {
+            if (currentRoundId && isPersisted) markRoundSettledInStorage(currentRoundId)
+            clearSavedBlackjackRound()
+        }
+        if (!settledCommitted) {
+            if (currentRoundId) settledRoundIdsRef.current.add(currentRoundId)
+            resetTableToIdle()
+            return
+        }
+        if (currentRoundId) settledRoundIdsRef.current.add(currentRoundId)
+        roundIdRef.current = null
+        persistedRoundRef.current = false
+        if (currentRoundId) {
+            const totalStake = settlement.wagered + insurance
+            void recordBlackjackAuthorityFinal({
+                roundId: currentRoundId,
+                stake: totalStake,
+                payout: settlement.totalReturn,
+                balanceBeforeRound: balance + totalStake,
+                selected: {
+                    hands: settlement.hands.map(hand => ({
+                        cards: hand.cards,
+                        wager: hand.wager,
+                        result: hand.result,
+                    })),
+                    dealer: finalDealer,
+                    insurance,
+                },
+            })
+        }
         setHands(settlement.hands)
         setOutcomeSummary(settlement)
         session.record({
-            id: crypto.randomUUID(),
+            id: currentRoundId || crypto.randomUUID(),
             label: labels || 'Blackjack',
             profit: settlement.profit,
             betAmount: settlement.wagered + insurance,
@@ -185,9 +338,22 @@ export default function BlackjackGame() {
         setOriginalBet(0)
         setInsurance(0)
         setInsuranceOffered(false)
-    }, [addWinnings, insurance, machine, playSound, session, showToast, sfx])
+    }, [addWinnings, addWinningsTransactional, balance, insurance, machine, playSound, resetTableToIdle, session, showToast, sfx])
 
     const finishDealerAndSettle = useCallback((finalHands, sourceShoe = shoe) => {
+        if (roundIdRef.current && persistedRoundRef.current && !isRoundStillActiveInStorage(roundIdRef.current)) {
+            roundIdRef.current = null
+            persistedRoundRef.current = false
+            setPhase('idle')
+            setHands([])
+            setDealer([])
+            setActiveHandIndex(0)
+            setActiveBet(0)
+            setOriginalBet(0)
+            setInsurance(0)
+            setInsuranceOffered(false)
+            return
+        }
         let nextShoe = sourceShoe
         const nextDealer = [...dealer]
         const dealerShouldPlay = finalHands.some(hand => hand.status !== 'surrendered' && scoreBlackjackHand(hand.cards) <= 21)
@@ -208,18 +374,81 @@ export default function BlackjackGame() {
         setPhase('resolving')
         setDealer(nextDealer)
         setShoe(nextShoe)
+        if (roundIdRef.current && isRoundStillActiveInStorage(roundIdRef.current)) {
+            writeSavedBlackjackRound({
+                roundId: roundIdRef.current,
+                decks,
+                hitsSoft17,
+                shoe: nextShoe,
+                ...(shoeStartNonceRef.current !== null ? { shoeStartNonce: shoeStartNonceRef.current } : {}),
+                hands: finalHands,
+                activeHandIndex,
+                dealer: nextDealer,
+                phase: 'resolving',
+                activeBet: finalHands.reduce((sum, hand) => sum + (hand.wager || 0), 0),
+                originalBet,
+                insurance,
+                insuranceOffered: false,
+            })
+        }
         schedule(() => finishRound(finalHands, nextDealer), 220)
     }, [dealer, finishRound, hitsSoft17, schedule, shoe])
+
+    const recoveredRef = useRef(false)
+    useEffect(() => {
+        if (recoveredRef.current) return
+        if (initialRecovery.status === 'quarantined') {
+            recoveredRef.current = true
+            showToast('error', 'Saved Blackjack round quarantined', 'Incomplete or mismatched round data was left unchanged.')
+            return
+        }
+        if (!initialSavedRound) return
+        recoveredRef.current = true
+        if (initialSavedRound.decks && initialSavedRound.decks !== 4) {
+            countRef.current = createBlackjackCount(initialSavedRound.decks * 52)
+        }
+        if (initialSavedRound.phase === 'playing') {
+            showToast('info', 'Blackjack hand restored', 'Resumed your interrupted round with practice credits preserved.')
+        } else if (initialSavedRound.phase === 'resolving') {
+            schedule(() => {
+                const stillPlayable = nextPlayableHandIndex(initialSavedRound.hands, initialSavedRound.activeHandIndex)
+                if (stillPlayable >= 0) {
+                    setActiveHandIndex(stillPlayable)
+                    setPhase('playing')
+                } else {
+                    finishDealerAndSettle(initialSavedRound.hands, initialSavedRound.shoe)
+                }
+            }, 60)
+        }
+    }, [finishDealerAndSettle, initialRecovery.status, initialSavedRound, schedule, showToast])
 
     const advanceFromHand = useCallback((nextHands, nextShoe = shoe, afterIndex = activeHandIndex) => {
         let nextIndex = nextPlayableHandIndex(nextHands, afterIndex)
         // Selecting a later tab can leave an earlier hand active.
         if (nextIndex < 0 && afterIndex >= 0) nextIndex = nextPlayableHandIndex(nextHands)
         setHands(nextHands)
-        setActiveBet(nextHands.reduce((sum, hand) => sum + (hand.wager || 0), 0))
+        const nextTotalBet = nextHands.reduce((sum, hand) => sum + (hand.wager || 0), 0)
+        setActiveBet(nextTotalBet)
         if (nextIndex >= 0) {
             setActiveHandIndex(nextIndex)
             setPhase('playing')
+            if (roundIdRef.current && isRoundStillActiveInStorage(roundIdRef.current)) {
+                writeSavedBlackjackRound({
+                    roundId: roundIdRef.current,
+                    decks,
+                    hitsSoft17,
+                    shoe: nextShoe,
+                    ...(shoeStartNonceRef.current !== null ? { shoeStartNonce: shoeStartNonceRef.current } : {}),
+                    hands: nextHands,
+                    activeHandIndex: nextIndex,
+                    dealer,
+                    phase: 'playing',
+                    activeBet: nextTotalBet,
+                    originalBet,
+                    insurance,
+                    insuranceOffered,
+                })
+            }
             return
         }
         finishDealerAndSettle(nextHands, nextShoe)
@@ -233,21 +462,6 @@ export default function BlackjackGame() {
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
         if (phase !== 'idle') { resolve({ profit: 0 }); return }
-        if (!placeBet(betAmount, 'Blackjack')) {
-            showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`)
-            resolve({ profit: 0 })
-            return
-        }
-        setLastBet(betAmount)
-        setToast(null)
-        playSound('deal')
-        sfx.play('click')
-        machine.start([
-            { index: 0, type: ROUND_EVENTS.ROUND_START, payload: { betAmount, decks, hitsSoft17 }, at: 0 },
-            { index: 1, type: ROUND_EVENTS.INPUT_LOCK, payload: {}, at: 0 },
-            { index: 2, type: ROUND_EVENTS.BET_ACCEPTED, payload: { betAmount }, at: 0 },
-            { index: 3, type: ROUND_EVENTS.STAGE_SELECT, payload: { kind: 'deal' }, at: 60 },
-        ], { autoFinish: false })
         let nextShoe = ensureShoe(shoe)
         const initialPlayer = []
         const initialDealer = []
@@ -258,10 +472,45 @@ export default function BlackjackGame() {
             ;[card, nextShoe] = drawTop(nextShoe)
             initialDealer.push(card)
         }
+        const roundId = `bj-${crypto.randomUUID()}`
+        const initialHands = [makeBlackjackHand({ cards: initialPlayer, wager: betAmount, id: `hand-${Date.now()}` })]
+        const isNatural = scoreBlackjackHand(initialPlayer) === 21
+        const nextPhase = isNatural ? 'resolving' : 'playing'
+        const nextInsuranceOffered = !isNatural && initialDealer[0]?.rank === 'A'
+        const roundSnapshot = {
+            roundId,
+            decks,
+            hitsSoft17,
+            shoe: nextShoe,
+            ...(shoeStartNonceRef.current !== null ? { shoeStartNonce: shoeStartNonceRef.current } : {}),
+            hands: initialHands,
+            activeHandIndex: 0,
+            dealer: initialDealer,
+            phase: nextPhase,
+            activeBet: betAmount,
+            originalBet: betAmount,
+            insurance: 0,
+            insuranceOffered: nextInsuranceOffered,
+        }
+        if (!acceptRoundDebit(betAmount, 'Blackjack', `${roundId}:deal`, roundSnapshot)) {
+            showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`)
+            resolve({ profit: 0 })
+            return
+        }
+        roundIdRef.current = roundId
+        setLastBet(betAmount)
+        setToast(null)
+        playSound('deal')
+        sfx.play('click')
+        machine.start([
+            { index: 0, type: ROUND_EVENTS.ROUND_START, payload: { betAmount, decks, hitsSoft17 }, at: 0 },
+            { index: 1, type: ROUND_EVENTS.INPUT_LOCK, payload: {}, at: 0 },
+            { index: 2, type: ROUND_EVENTS.BET_ACCEPTED, payload: { betAmount }, at: 0 },
+            { index: 3, type: ROUND_EVENTS.STAGE_SELECT, payload: { kind: 'deal' }, at: 60 },
+        ], { autoFinish: false })
         countRef.current = dealCards(countRef.current, [...initialPlayer, ...initialDealer])
         countRef.current = observeCards(countRef.current, [...initialPlayer, initialDealer[0]])
         setShoe(nextShoe)
-        const initialHands = [makeBlackjackHand({ cards: initialPlayer, wager: betAmount, id: `hand-${Date.now()}` })]
         setHands(initialHands)
         setActiveHandIndex(0)
         setDealer(initialDealer)
@@ -269,9 +518,8 @@ export default function BlackjackGame() {
         setOriginalBet(betAmount)
         setOutcomeSummary(null)
         triggerChipSlide(betAmount)
-        const isNatural = scoreBlackjackHand(initialPlayer) === 21
         setInsurance(0)
-        setInsuranceOffered(!isNatural && initialDealer[0]?.rank === 'A')
+        setInsuranceOffered(nextInsuranceOffered)
         if (isNatural) {
             setPhase('resolving')
             schedule(() => finishRound(initialHands, initialDealer), 320)
@@ -283,6 +531,7 @@ export default function BlackjackGame() {
 
     const hit = () => {
         if (phase !== 'playing') return
+        if (!ensureActiveRoundOwned()) return
         const activeHand = hands[activeHandIndex]
         if (!activeHand || activeHand.status !== 'active' || activeHand.isSplitAces) return
         playSound('flip')
@@ -297,6 +546,23 @@ export default function BlackjackGame() {
         const nextHands = hands.map((hand, index) => index === activeHandIndex ? nextHand : hand)
         countRef.current = observeCards(dealCards(countRef.current, [card]), [card])
         setShoe(nextShoe)
+        if (roundIdRef.current && isRoundStillActiveInStorage(roundIdRef.current)) {
+            writeSavedBlackjackRound({
+                roundId: roundIdRef.current,
+                decks,
+                hitsSoft17,
+                shoe: nextShoe,
+                ...(shoeStartNonceRef.current !== null ? { shoeStartNonce: shoeStartNonceRef.current } : {}),
+                hands: nextHands,
+                activeHandIndex,
+                dealer,
+                phase: nextHand.status === 'busted' ? 'resolving' : 'playing',
+                activeBet,
+                originalBet,
+                insurance,
+                insuranceOffered,
+            })
+        }
         if (nextHand.status === 'busted') {
             advanceAfterReveal(nextHands, nextShoe)
             return
@@ -306,6 +572,7 @@ export default function BlackjackGame() {
 
     const stand = () => {
         if (phase !== 'playing') return
+        if (!ensureActiveRoundOwned()) return
         const activeHand = hands[activeHandIndex]
         if (!activeHand || activeHand.status !== 'active') return
         playSound('click')
@@ -315,13 +582,9 @@ export default function BlackjackGame() {
 
     const doubleDown = () => {
         if (phase !== 'playing') return
+        if (!ensureActiveRoundOwned()) return
         const activeHand = hands[activeHandIndex]
         if (!canDoubleHand(activeHand)) return
-        if (!placeBet(activeHand.wager, 'Blackjack double')) {
-            showToast('error', 'Not enough credits', 'Cannot double')
-            return
-        }
-        playSound('deal')
         let nextShoe = shoe; let card
         ;[card, nextShoe] = drawTop(nextShoe)
         const nextCards = [...activeHand.cards, card]
@@ -333,6 +596,27 @@ export default function BlackjackGame() {
             status: scoreBlackjackHand(nextCards) > 21 ? 'busted' : 'standing',
         }
         const nextHands = hands.map((hand, index) => index === activeHandIndex ? nextHand : hand)
+        const nextTotalBet = nextHands.reduce((sum, hand) => sum + (hand.wager || 0), 0)
+        const snapshot = {
+            roundId: roundIdRef.current || `bj-${Date.now()}`,
+            decks,
+            hitsSoft17,
+            shoe: nextShoe,
+            ...(shoeStartNonceRef.current !== null ? { shoeStartNonce: shoeStartNonceRef.current } : {}),
+            hands: nextHands,
+            activeHandIndex,
+            dealer,
+            phase: 'resolving',
+            activeBet: nextTotalBet,
+            originalBet,
+            insurance,
+            insuranceOffered,
+        }
+        if (!acceptRoundDebit(activeHand.wager, 'Blackjack double', `${snapshot.roundId}:double:${activeHandIndex}`, snapshot)) {
+            showToast('error', 'Not enough credits', 'Cannot double')
+            return
+        }
+        playSound('deal')
         countRef.current = observeCards(dealCards(countRef.current, [card]), [card])
         setShoe(nextShoe)
         advanceAfterReveal(nextHands, nextShoe)
@@ -340,6 +624,7 @@ export default function BlackjackGame() {
 
     const surrender = () => {
         if (phase !== 'playing') return
+        if (!ensureActiveRoundOwned()) return
         const activeHand = hands[activeHandIndex]
         if (!canSurrenderHand(activeHand, activeHandIndex, hands)) return
         playSound('click')
@@ -349,13 +634,9 @@ export default function BlackjackGame() {
 
     const split = () => {
         if (phase !== 'playing') return
+        if (!ensureActiveRoundOwned()) return
         const activeHand = hands[activeHandIndex]
         if (!canSplitHand(activeHand, hands)) return
-        if (!placeBet(activeHand.wager, 'Blackjack split')) {
-            showToast('error', 'Not enough credits', 'Cannot split')
-            return
-        }
-        playSound('deal')
         let nextShoe = shoe
         let firstCard; let secondCard
         ;[firstCard, nextShoe] = drawTop(nextShoe)
@@ -366,6 +647,27 @@ export default function BlackjackGame() {
             ...splitHands,
             ...hands.slice(activeHandIndex + 1),
         ]
+        const nextTotalBet = nextHands.reduce((sum, hand) => sum + (hand.wager || 0), 0)
+        const snapshot = {
+            roundId: roundIdRef.current || `bj-${Date.now()}`,
+            decks,
+            hitsSoft17,
+            shoe: nextShoe,
+            ...(shoeStartNonceRef.current !== null ? { shoeStartNonce: shoeStartNonceRef.current } : {}),
+            hands: nextHands,
+            activeHandIndex,
+            dealer,
+            phase: 'playing',
+            activeBet: nextTotalBet,
+            originalBet,
+            insurance,
+            insuranceOffered,
+        }
+        if (!acceptRoundDebit(activeHand.wager, 'Blackjack split', `${snapshot.roundId}:split:${activeHandIndex}`, snapshot)) {
+            showToast('error', 'Not enough credits', 'Cannot split')
+            return
+        }
+        playSound('deal')
         countRef.current = observeCards(dealCards(countRef.current, [firstCard, secondCard]), [firstCard, secondCard])
         setShoe(nextShoe)
         advanceFromHand(nextHands, nextShoe, activeHandIndex - 1)
@@ -373,8 +675,24 @@ export default function BlackjackGame() {
 
     const takeInsurance = () => {
         if (!insuranceOffered || phase !== 'playing') return
+        if (!ensureActiveRoundOwned()) return
         const cost = originalBet / 2
-        if (!placeBet(cost, 'Blackjack insurance')) {
+        const snapshot = {
+            roundId: roundIdRef.current || `bj-${Date.now()}`,
+            decks,
+            hitsSoft17,
+            shoe,
+            ...(shoeStartNonceRef.current !== null ? { shoeStartNonce: shoeStartNonceRef.current } : {}),
+            hands,
+            activeHandIndex,
+            dealer,
+            phase: 'playing',
+            activeBet,
+            originalBet,
+            insurance: cost,
+            insuranceOffered: false,
+        }
+        if (!acceptRoundDebit(cost, 'Blackjack insurance', `${snapshot.roundId}:insurance`, snapshot)) {
             showToast('error', 'Not enough credits', 'Cannot insure')
             return
         }

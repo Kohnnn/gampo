@@ -17,13 +17,17 @@ function randomHex(length = 32) {
     return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
 }
 
-function loadState() {
+function loadStateRecord() {
     try {
         const raw = localStorage.getItem(STORAGE_KEY)
-        if (!raw) return null
-        return JSON.parse(raw)
+        if (raw == null || raw === '') return { present: false, state: null }
+        const parsed = JSON.parse(raw)
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return { present: true, state: null }
+        }
+        return { present: true, state: parsed }
     } catch {
-        return null
+        return { present: true, state: null }
     }
 }
 
@@ -36,15 +40,16 @@ function saveState(state) {
 }
 
 export function getProvablyFair() {
-    let state = loadState()
+    const { present, state } = loadStateRecord()
     if (!state || !state.serverSeed || !state.clientSeed) {
-        state = {
+        const fresh = {
             serverSeed: randomHex(16),
             previousServerSeed: null,
             clientSeed: randomHex(8),
             nonce: 0,
         }
-        saveState(state)
+        if (!present) saveState(fresh)
+        return fresh
     }
     return state
 }
