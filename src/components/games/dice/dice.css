@@ -128,6 +128,14 @@
     font-variant-numeric: tabular-nums;
 }
 
+.dice-big.idle {
+    font-size: clamp(32px, min(9vw, 42cqh), 72px);
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    color: rgba(186, 206, 224, 0.36);
+    text-shadow: none;
+}
+
 .dice-big.win {
     color: var(--accent-green);
     text-shadow: 0 0 40px rgba(0, 231, 1, 0.7), 0 8px 24px rgba(0, 0, 0, 0.5);

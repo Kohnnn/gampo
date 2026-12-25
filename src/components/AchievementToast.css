@@ -2,7 +2,7 @@
 
 .ach-toast {
     position: fixed;
-    top: 16px;
+    top: 76px;
     right: 16px;
     z-index: var(--z-toast, 1600);
     display: grid;

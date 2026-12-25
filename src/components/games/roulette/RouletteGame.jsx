@@ -352,7 +352,7 @@ export default function RouletteGame() {
         <GameShell
             definition={definition}
             balance={balance}
-            accent="#9f252a"
+            accent="#f05252"
             backdrop="/assets/games/roulette/roulette-felt.png"
             panel={
                 <BetPanel

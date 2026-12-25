@@ -2063,9 +2063,9 @@ body {
 
     .mobile-bottom-nav {
         position: fixed;
-        left: 8px;
-        right: 8px;
-        bottom: max(6px, env(safe-area-inset-bottom));
+        left: 0;
+        right: 0;
+        bottom: 0;
         z-index: var(--z-mobile-nav);
         min-height: calc(var(--mobile-nav-height) - 8px);
         display: grid;
@@ -2076,10 +2076,10 @@ body {
            flexible tracks keep a single row at every supported width. */
         grid-template-columns: repeat(6, minmax(0, 1fr));
         gap: 4px;
-        padding: 6px;
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        border-radius: 18px;
-        background: linear-gradient(180deg, rgba(15, 33, 46, 0.98), rgba(20, 39, 51, 0.98));
+        padding: 6px 8px max(6px, env(safe-area-inset-bottom));
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 16px 16px 0 0;
+        background: linear-gradient(180deg, rgba(15, 33, 46, 0.99), rgba(14, 28, 39, 0.99));
         box-shadow: 0 -12px 38px rgba(0, 0, 0, 0.55);
         backdrop-filter: blur(14px);
     }

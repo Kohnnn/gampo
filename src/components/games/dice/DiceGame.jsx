@@ -267,7 +267,7 @@ export default function DiceGame() {
             <CoreStageFrame maxWidth={920} loading={!preloader.ready} className="dice-stage-frame gs-primary-stage">
                 <div className={`dice-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`}>
                     <div className="dice-outcome-wrap">
-                        <div className={`dice-big ${lastWon === true ? 'win' : lastWon === false ? 'loss' : ''}`}>
+                        <div className={`dice-big ${lastWon === true ? 'win' : lastWon === false ? 'loss' : 'idle'}`}>
                             {lastWon === null ? '--.--' : lastRoll.toFixed(2)}
                         </div>
                         {lastWon && burstKey > 0 && <Particles key={burstKey} count={20} color="#00e701" />}

@@ -2,10 +2,10 @@
     width: 100%;
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 12px;
     align-items: center;
     transition: box-shadow 0.4s ease;
-    padding: 24px 12px;
+    padding: 14px 12px;
     border-radius: 16px;
 }
 
@@ -13,13 +13,13 @@
     width: min(440px, 90vw);
     display: flex;
     flex-direction: column-reverse;
-    gap: 8px;
+    gap: 6px;
     transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
     perspective: 800px;
 }
 
 .tower-tile {
-    min-height: 56px;
+    min-height: 44px;
     display: grid;
     place-items: center;
     border-radius: 10px;
@@ -30,7 +30,7 @@
         radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.12), transparent 50%);
     color: var(--text-secondary);
     font-weight: 950;
-    font-size: 18px;
+    font-size: 16px;
     border: 1px solid rgba(255, 255, 255, 0.12);
     box-shadow:
         0 8px 16px rgba(0, 0, 0, 0.4),
@@ -112,6 +112,22 @@
         transform: translateY(0) scale(1);
         filter: brightness(1);
     }
+}
+
+.tower-status-line {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.tower-status-line strong {
+    color: var(--text-primary);
+    font-weight: 900;
 }
 
 .tower-action-btns {

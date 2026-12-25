@@ -64,7 +64,10 @@ function Header() {
     const searchRef = useRef(null)
 
     const isPlaySurface = GAME_PATHS.some(path => location.pathname.startsWith(path))
+        || fullGameCatalog.some(game => game.path && location.pathname === game.path)
         || SLOT_TEMPLATE_ROUTES.some(route => location.pathname === route.path)
+        || location.pathname.startsWith('/observatory')
+        || location.pathname.startsWith('/insights')
     const searchResults = useMemo(() => searchGames(fullGameCatalog, searchQuery, 8), [searchQuery])
     const formattedBalance = balance.toLocaleString('en-US', {
         minimumFractionDigits: 2,

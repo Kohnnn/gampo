@@ -249,7 +249,7 @@ export default function BaccaratGame() {
         <GameShell
             definition={definition}
             balance={balance}
-            accent="#9f252a"
+            accent="#f05252"
             backdrop="/assets/games/backdrops/backdrop-felt-green.png"
             variant="stake"
             panel={

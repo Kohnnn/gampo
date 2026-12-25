@@ -971,9 +971,10 @@
         height: 28px;
     }
 
-    .pk-seat-info { min-width: 0; }
-    .pk-seat-line { gap: 0; }
-    .pk-name { overflow: visible; text-overflow: clip; }
+    .pk-seat-info { min-width: 0; overflow: hidden; }
+    .pk-seat-line { gap: 3px; flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+    .pk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .pk-seat:not(.is-human) .pk-style { flex: 0 0 auto; }
     .pk-seat-cards {
         grid-column: 1 / -1;
         justify-self: center;
@@ -1092,22 +1093,22 @@
 
     .pk-seat {
         position: absolute;
-        width: 172px;
+        width: 214px;
         flex-direction: row;
         align-items: center;
         gap: 8px;
         transform: translate(-50%, -50%);
     }
-    .pk-seat .pk-seat-info { flex: 1 1 auto; min-width: 64px; }
+    .pk-seat .pk-seat-info { flex: 1 1 auto; min-width: 82px; overflow: hidden; }
     .pk-seat .pk-seat-cards { flex: 0 0 auto; flex-wrap: nowrap; }
 
     /* Human bottom-centre, then clockwise around the oval. */
     .pk-seat.seat-0 { top: 86%; left: 50%; }
-    .pk-seat.seat-1 { top: 66%; left: 8%; }
-    .pk-seat.seat-2 { top: 20%; left: 12%; }
+    .pk-seat.seat-1 { top: 66%; left: 14%; }
+    .pk-seat.seat-2 { top: 20%; left: 15%; }
     .pk-seat.seat-3 { top: 6%;  left: 50%; }
-    .pk-seat.seat-4 { top: 20%; left: 88%; }
-    .pk-seat.seat-5 { top: 66%; left: 92%; }
+    .pk-seat.seat-4 { top: 20%; left: 85%; }
+    .pk-seat.seat-5 { top: 66%; left: 86%; }
 
     .poker-page .pk-seat.is-human .pk-seat-cards .pk-card {
         width: 62px;

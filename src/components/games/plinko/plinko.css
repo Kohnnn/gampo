@@ -165,6 +165,11 @@
 
 .plinko-ball-chip:disabled { opacity: 0.55; cursor: not-allowed; }
 
+@media (min-width: 769px) and (max-height: 920px) {
+    .plinko-ball-chip { padding: 4px; }
+    .plinko-ball-chip img { height: 20px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .plinko-bin-chip.hit { animation: none; }
 }

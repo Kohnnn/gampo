@@ -212,7 +212,7 @@ export default function TowerGame() {
                 </>
             }
         >
-            <CoreStageFrame minHeight={620} maxWidth={760} loading={!preloader.ready} className="tower-stage-frame">
+            <CoreStageFrame minHeight={520} maxWidth={760} loading={!preloader.ready} className="tower-stage-frame">
                 <div ref={stageRef} className={`tower-stage ${fellAt !== null ? 'loss-flash' : ''}`}>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div className="tower-stack" data-mobile-critical-surface style={{ transform: `translateY(${level * 4}px)` }}>
@@ -232,7 +232,7 @@ export default function TowerGame() {
                             )
                         })}
                     </div>
-                    <p className="bp-bal-line" style={{ color: 'var(--text-secondary)' }}>Level <strong>{level}</strong> · Multiplier <strong>{multiplier.toFixed(2)}×</strong></p>
+                    <p className="tower-status-line"><span>Level <strong>{level}</strong></span><span aria-hidden="true">·</span><span>Multiplier <strong>{multiplier.toFixed(2)}×</strong></span></p>
                     <MultiplierBadge label="Climb" value={multiplier} state={phase === 'climbing' ? 'active' : fellAt !== null ? 'bust' : 'idle'} size="sm" />
                     <div className="tower-action-btns">
                         <StageActionButton disabled={phase !== 'climbing' || level >= HEIGHT} onClick={climb}>Climb up</StageActionButton>
