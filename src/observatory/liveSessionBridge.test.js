@@ -184,4 +184,60 @@ describe('liveSessionBridge', () => {
         expect(view.reconciliation.status).not.toBe('balanced')
         expect(view.math).toBeNull()
     })
+
+    it('degrades an unreadable authority snapshot to corrupt coverage with a COVERAGE_GAP incident and no invented totals', () => {
+        const view = adaptAuthoritySnapshotToObservatory(
+            {
+                hasDatabase: true,
+                storageError: 'Unable to read authority database',
+                meta: null,
+                wallet: null,
+                operations: [],
+                rounds: [],
+                finals: [],
+            },
+            { balanceCredits: 1000 },
+        )
+        expect(view.mode).toBe('authority-live')
+        expect(view.hasDatabase).toBe(true)
+        expect(view.storageError).toBe('Unable to read authority database')
+        expect(view.authorityRoundCount).toBe(0)
+        expect(view.explorer.rounds).toEqual([])
+        expect(view.reconciliation.coverage).toBe('corrupt')
+        expect(view.reconciliation.status).toBe('incomplete')
+        expect(view.reconciliation.residualCents).toBeNull()
+        expect(view.dashboard.overview.cards.accepted.value).toBeNull()
+        expect(view.dashboard.overview.cards.settled.value).toBeNull()
+        expect(view.dashboard.overview.cards.net.value).toBeNull()
+        expect(view.math).toBeNull()
+        expect(view.coverageNotice).toContain('Unable to read authority database')
+        const gap = view.incidents.find((inc) => inc.code === 'COVERAGE_GAP')
+        // Reconciliation-derived gaps are confirmed observations; only fault signals are attempts.
+        expect(gap).toMatchObject({ severity: 'warning', certainty: 'confirmed', state: 'active' })
+    })
+
+    it('treats a malformed authority operation row as corrupt rather than dropping it silently', () => {
+        const view = adaptAuthoritySnapshotToObservatory({
+            hasDatabase: true,
+            storageError: null,
+            meta: { id: 'current', epoch: 'e1', nextSequence: 1, writerSessionId: 'bj-malformed' },
+            wallet: { id: 'current', balance: 1000, revision: 0 },
+            operations: [
+                {
+                    id: 'e1\u0000bj-bad-1',
+                    sequence: 0,
+                    revision: 1,
+                    result: { kind: 'committed', milestone: 'settled-result', value: null },
+                },
+            ],
+            rounds: [],
+            finals: [],
+        })
+        expect(view.authorityRoundCount).toBe(0)
+        expect(view.explorer.rounds).toEqual([])
+        expect(view.reconciliation.coverage).toBe('corrupt')
+        expect(view.reconciliation.status).toBe('incomplete')
+        expect(view.math).toBeNull()
+        expect(view.incidents.some((inc) => inc.code === 'COVERAGE_GAP')).toBe(true)
+    })
 })
