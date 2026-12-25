@@ -52,3 +52,20 @@ Source: `16cbadbb9410b3548ed0dbd88cf69324faf6f578`, tree `601b247e522821e662ba59
 - `W-QUOTA`: native mounted legacy wallet/history quota/refusal, unrelated corruption, and partial write/readback **not run**. Reuse the supplied Dec 2 QA28 native fixture PASS (`48c20c9`, 11/11 scenarios, 216 assertions) as standalone evidence only. It does not qualify mounted localStorage. Route this gap to the #28 wallet/native QA owner for an exact-candidate verdict or approved unsupported path.
 - [Validate contract and literal negative controls](obs-01-inventory.md#validate-contract): `verify-inventory.py` exited 0 against an exported tracked `16cbadb` source snapshot. It checked the census, detached accounting/transition/identity/fault/parity controls and binding of the inherited #51 receipt; it did not exercise a browser or the new OBS-04 code. [#51 native receipt](obs51-evidence.json) and [QA29 recovery](../product-qa/QA29_PRODUCT_RECOVERY.md) are bounded historical local observations, not full matrix or hosted coverage. Paired OFF/ON trace and a non-creating, atomic/presence-aware source reader remain later integration gates.
 - No `CODEOWNERS` at this pin; ticket lanes are not people. #49/#28/#24 must record an accountable wallet/authority custodian and independent evidence reviewer; #51 lifecycle/depletion/precision needs the policy owner. Require explicit wallet-owner approval of source, identity, precision, coverage and failure dispositions before any #52 mount. Real-reader parity belongs to #52/#54/#58; full variant and hosted outcomes stay #39/#40. No changes to product, no issue closure or release approval.
+
+## 2026-12-25 Evening Wave — Current Authority Coverage & Route Census
+
+Reconciled against current `src/App.jsx` and `src/data/casinoCatalog.js` (updating the earlier 92-binding / 16-other-leaf count after `/observatory` was mounted):
+
+- **Exact route and catalog denominators:**
+  - `src/App.jsx` declares **68** JSX `<Route>` nodes expanding to **93** route bindings (`66` literal including layout parent + `20` dedicated slot template routes + `7` slot aliases) = **92** expanded leaf patterns:
+    - **58** playable patterns = **57** fixed playable URLs + `/sportsbook/:viewOrSport`
+    - **17** redirect leaves (zero new games or settlement grains)
+    - **17** non-playable leaves (the prior `16` leaves plus mounted `/observatory`)
+  - Browse catalog resolves **57** entries (`51` raw game definitions − `15` overlapping slot IDs + `20` dedicated slot template entries + `1` Sportsbook; `37` base families before the `20` dedicated slot routes).
+  - **Slots:** **21** playable URLs (`/slots` defaulting to `vault-rush` + `20` dedicated template URLs), **20** distinct template configs, **67** configured economic cells (`20` paid + `17` free-spin chains + `30` buy tiers across `14` templates).
+  - **Cases:** **1** route, **60** selectable manifest IDs (`24` weapon, `14` souvenir including `4` highlights, `7` sticker, `9` autograph, `6` music) × **4** open quantities (`1`, `3`, `5`, `10`) = **240** selector cells (`960` deterministic opens / `4,560` drop checks in `qa04-cases.test.jsx`).
+  - **Sportsbook:** **3** ticket modes (`singles`, `multi`, `system-2`), **17** sport slugs, **4** canonical non-home views (`live`, `starting`, `all`, `my-bets`, plus `starting-soon` synonym).
+- **Mounted live authority vs. legacy boundary:**
+  - **Blackjack (`/blackjack` → `/observatory` `Live Authority`):** Active read-only authority mirror verified in Chromium and Firefox (natural-pending reload `GC 995.00 -> 1,007.50`, two-tab + reload settlement `GC 995.00 -> 1,005.00` with `Residual: GC 0.00` and `Integrity Incidents (0)`, `MANDATORY_DRAW_EXHAUSTED` preservation, `1e307` pre-debit refusal, and `0` `gampo_authority` IndexedDB creations on fresh uninitialized profiles).
+  - **Remaining 56 fixed playable routes:** Still operate on legacy `CreditProvider` localStorage persistence (`L`/`P`/`S` capabilities above); cross-game authority cutover remains `BLOCKED` pending owner approval of `#50` `W-PEER`/`W-QUOTA` dispositions and `#51` lifecycle sign-off. Issue `#50` stays `OPEN`.

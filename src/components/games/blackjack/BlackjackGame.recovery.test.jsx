@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CREDIT_STORAGE_KEY, HISTORY_STORAGE_KEY } from '../../../context/CreditContext'
+import { MAX_SAFE_BLACKJACK_WAGER } from './blackjackRules'
 import { reconstructShoeDetached } from './blackjackRecovery'
 import { scoreBlackjackHand } from '../../../utils/simulationMath'
 
@@ -177,6 +178,12 @@ describe('BlackjackGame durable reload recovery and quarantine (#28/#50/#51)', (
             removeItem: (k) => { store.delete(k) },
         }
         globalThis.crypto ||= { randomUUID: () => 'uuid-test' }
+        vi.stubGlobal('window', {
+            setTimeout: () => 0,
+            clearTimeout: () => {},
+            addEventListener: () => {},
+            removeEventListener: () => {},
+        })
         fixture.balance = 1000
         fixture.transactions = []
         fixture.record.mockReset()
@@ -351,5 +358,209 @@ describe('BlackjackGame durable reload recovery and quarantine (#28/#50/#51)', (
         expect(Number(localStorage.getItem(CREDIT_STORAGE_KEY))).toBe(1000)
         expect(localStorage.getItem(HISTORY_STORAGE_KEY)).toBeNull()
         expect(localStorage.getItem(BLACKJACK_ACTIVE_ROUND_KEY)).toBeNull()
+    })
+
+    it('settles a reloaded natural-finish pending round at 2.5x without drawing dealer cards or allowing competing actions', () => {
+        // Find a deterministic shoe whose opening deal is a player natural 21
+        // against a dealer soft/hard <= 16 where the next card would help the dealer.
+        let naturalFixture = null
+        for (let i = 0; i < 4000; i += 1) {
+            const candidate = buildValidPredecessorFixture({ wager: 5, roundId: 'bj-nat-reload-1', clientSeed: `nat-seed-${i}` })
+            const pScore = scoreBlackjackHand(candidate.savedRound.hands[0].cards)
+            const dScore = scoreBlackjackHand(candidate.savedRound.dealer)
+            const topShoe = candidate.savedRound.shoe[0]
+            if (
+                candidate.savedRound.phase === 'resolving'
+                && pScore === 21
+                && dScore < 17
+                && topShoe
+                && scoreBlackjackHand([...candidate.savedRound.dealer, topShoe]) === 21
+            ) {
+                naturalFixture = candidate
+                break
+            }
+        }
+        expect(naturalFixture).not.toBeNull()
+        seedFixture(naturalFixture)
+
+        const tree = renderTree()
+        const panel = find(tree, n => n.props?.actionLabel === 'Deal Hand')
+        const hitBtn = find(tree, n => n.props?.children === 'Hit')
+        const standBtn = find(tree, n => n.props?.children === 'Stand')
+        const doubleBtn = find(tree, n => n.props?.children === 'Double')
+        const splitBtn = find(tree, n => n.props?.children === 'Split')
+        const surrenderBtn = find(tree, n => n.props?.children === 'Surrender')
+
+        expect(panel.props.playButtonProps?.disabled).toBe(true)
+        expect(hitBtn.props.disabled).toBe(true)
+        expect(standBtn.props.disabled).toBe(true)
+        expect(doubleBtn.props.disabled).toBe(true)
+        expect(splitBtn.props.disabled).toBe(true)
+        expect(surrenderBtn.props.disabled).toBe(true)
+
+        // Attempt competing actions while natural is pending in resolving phase.
+        hitBtn.props.onClick()
+        standBtn.props.onClick()
+        doubleBtn.props.onClick()
+        splitBtn.props.onClick()
+        surrenderBtn.props.onClick()
+        expect(fixture.balance).toBe(995)
+
+        // Run mount effects (schedules natural settlement) and flush scheduled callback.
+        for (const eff of fixture.effects) eff()
+        expect(fixture.scheduled.length).toBeGreaterThan(0)
+        while (fixture.scheduled.length) fixture.scheduled.shift()()
+
+        // Dealer must NOT have drawn the next shoe card; natural pays 2.5x (995 + 12.50 = 1007.50).
+        expect(fixture.balance).toBe(1007.5)
+        expect(Number(localStorage.getItem(CREDIT_STORAGE_KEY))).toBe(1007.5)
+        expect(localStorage.getItem(BLACKJACK_ACTIVE_ROUND_KEY)).toBeNull()
+        expect(fixture.record).toHaveBeenCalledTimes(1)
+        expect(fixture.record.mock.calls[0][0].profit).toBe(7.5)
+        expect(fixture.record.mock.calls[0][0].meta.dealerScore).toBe(scoreBlackjackHand(naturalFixture.savedRound.dealer))
+    })
+
+    it('blocks competing same-tick actions (Stand + Double, double Deal, double Insurance) synchronously', async () => {
+        // 1) Same-tick Stand + Double on a valid active hand
+        let activeSeed = null
+        for (let i = 0; i < 500; i += 1) {
+            const candidate = buildValidPredecessorFixture({ wager: 5, roundId: 'bj-race-1', clientSeed: `race-seed-${i}` })
+            const pScore = scoreBlackjackHand(candidate.savedRound.hands[0].cards)
+            const dScore = scoreBlackjackHand(candidate.savedRound.dealer)
+            if (candidate.savedRound.phase === 'playing' && pScore >= 12 && pScore <= 19 && dScore >= 17) {
+                activeSeed = candidate
+                break
+            }
+        }
+        expect(activeSeed).not.toBeNull()
+        seedFixture(activeSeed)
+
+        const tree = renderTree()
+        const standBtn = find(tree, n => n.props?.children === 'Stand')
+        const doubleBtn = find(tree, n => n.props?.children === 'Double')
+        standBtn.props.onClick()
+        doubleBtn.props.onClick() // Same tick before re-render: must be ignored synchronously!
+        while (fixture.scheduled.length) fixture.scheduled.shift()()
+
+        const historyAfterRace = JSON.parse(localStorage.getItem(HISTORY_STORAGE_KEY))
+        expect(historyAfterRace.filter(row => row.label === 'Blackjack double')).toHaveLength(0)
+        expect(fixture.record).toHaveBeenCalledTimes(1)
+
+        // 2) Same-tick double Deal from idle
+        store.clear()
+        fixture.balance = 1000
+        fixture.transactions = []
+        fixture.record.mockReset()
+        localStorage.setItem(CREDIT_STORAGE_KEY, '1000')
+        resetMount()
+
+        const idleTree = renderTree()
+        const panel = find(idleTree, n => n.props?.actionLabel === 'Deal Hand')
+        await Promise.all([
+            panel.props.onPlay({ betAmount: 10 }),
+            panel.props.onPlay({ betAmount: 10 }),
+        ])
+        expect(fixture.balance).toBe(990)
+
+        // 3) Same-tick double Insurance click on Ace up-card
+        let aceSeed = null
+        for (let i = 0; i < 500; i += 1) {
+            const candidate = buildValidPredecessorFixture({ wager: 10, roundId: 'bj-ins-race-1', clientSeed: `ins-seed-${i}` })
+            if (candidate.savedRound.phase === 'playing' && candidate.savedRound.insuranceOffered) {
+                aceSeed = candidate
+                break
+            }
+        }
+        expect(aceSeed).not.toBeNull()
+        store.clear()
+        resetMount()
+        seedFixture(aceSeed)
+
+        const insTree = renderTree()
+        const yesBtn = find(insTree, n => typeof n.props?.children === 'object' && Array.isArray(n.props.children) && n.props.children[0] === 'Yes (')
+        expect(yesBtn).not.toBeNull()
+        yesBtn.props.onClick()
+        yesBtn.props.onClick() // Same tick before re-render: must debit insurance at most once!
+        expect(fixture.balance).toBe(985)
+        const insHistory = JSON.parse(localStorage.getItem(HISTORY_STORAGE_KEY))
+        expect(insHistory.filter(row => row.label === 'Blackjack insurance')).toHaveLength(1)
+    })
+
+    it('rejects finite arithmetic overflow wagers (1e307 and > MAX_SAFE_BLACKJACK_WAGER) before debit or RNG mutation', async () => {
+        fixture.balance = 1e308
+        localStorage.setItem(CREDIT_STORAGE_KEY, String(1e308))
+        localStorage.setItem('gampo_pf_state', JSON.stringify({ serverSeed: 's', clientSeed: 'c', nonce: 10 }))
+
+        const tree = renderTree()
+        const panel = find(tree, n => n.props?.actionLabel === 'Deal Hand')
+
+        await panel.props.onPlay({ betAmount: 1e307 })
+        await panel.props.onPlay({ betAmount: MAX_SAFE_BLACKJACK_WAGER + 1 })
+
+        expect(fixture.balance).toBe(1e308)
+        expect(JSON.parse(localStorage.getItem('gampo_pf_state')).nonce).toBe(10)
+        expect(localStorage.getItem(BLACKJACK_ACTIVE_ROUND_KEY)).toBeNull()
+        expect(fixture.record).not.toHaveBeenCalled()
+    })
+
+    it('preserves accepted obligation without silent reshuffle or invented terminal when mandatory dealer draw hits empty shoe', () => {
+        const stream = { serverSeed: 'exhaust-seed', clientSeed: 'exhaust-client', nonce: 207 }
+        const fullShoe = reconstructShoeDetached(4, stream, 0)
+        // Construct a valid persisted active hand with shoeStartNonce=0 and exhausted shoe=[].
+        const savedRound = {
+            version: 1,
+            roundId: 'bj-exhaust-1',
+            decks: 4,
+            hitsSoft17: false,
+            shoeStartNonce: 0,
+            shoe: [],
+            hands: [{
+                id: 'hand-1',
+                cards: [{ rank: '10', suit: 'S' }, { rank: '8', suit: 'H' }],
+                wager: 5,
+                status: 'active',
+                doubled: false,
+                surrendered: false,
+                isSplitAces: false,
+                fromSplit: false,
+            }],
+            activeHandIndex: 0,
+            dealer: [{ rank: '6', suit: 'D' }, { rank: '5', suit: 'C' }],
+            phase: 'playing',
+            activeBet: 5,
+            originalBet: 5,
+            insurance: 0,
+            insuranceOffered: false,
+        }
+        const history = [{
+            id: 'bj-exhaust-1:deal',
+            timestamp: '2026-12-25T00:00:00.000Z',
+            type: 'bet',
+            label: 'Blackjack',
+            amount: -5,
+            balance: 995,
+        }]
+        expect(fullShoe.length).toBe(208)
+        seedFixture({ stream, savedRound, history, balance: 995 })
+
+        let tree = renderTree()
+        const standBtn = find(tree, n => n.props?.children === 'Stand')
+        standBtn.props.onClick()
+        while (fixture.scheduled.length) fixture.scheduled.shift()()
+
+        // Zero extra RNG rolls, zero fabricated settlement/refund, active round preserved!
+        expect(JSON.parse(localStorage.getItem('gampo_pf_state')).nonce).toBe(207)
+        expect(fixture.balance).toBe(995)
+        expect(localStorage.getItem(BLACKJACK_ACTIVE_ROUND_KEY)).not.toBeNull()
+        expect(fixture.record).not.toHaveBeenCalled()
+
+        tree = renderTree()
+        const alertBanner = find(tree, n => n.props?.role === 'alert')
+        expect(alertBanner).not.toBeNull()
+        const text = JSON.stringify(alertBanner.props.children)
+        expect(text).toContain('MANDATORY_DRAW_EXHAUSTED')
+        expect(text).toContain('bj-exhaust-1')
+        expect(text).toContain('GC 5.00')
+        expect(text).toContain('unknown')
     })
 })

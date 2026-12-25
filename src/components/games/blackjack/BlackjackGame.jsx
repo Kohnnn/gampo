@@ -38,6 +38,8 @@ import {
     canDoubleHand,
     canSplitHand,
     canSurrenderHand,
+    isNaturalBlackjack,
+    isSafeBlackjackWager,
     makeBlackjackHand,
     nextPlayableHandIndex,
     settleBlackjackHands,
@@ -122,9 +124,12 @@ export default function BlackjackGame() {
     const [lastBet, setLastBet] = useState(() => initialSavedRound?.originalBet || null)
     const [toast, setToast] = useState(null)
     const [outcomeSummary, setOutcomeSummary] = useState(null)
+    const [blockedIncident, setBlockedIncident] = useState(null)
     const [chipSlide, setChipSlide] = useState(null)
     const chipSlideTimer = useRef(null)
     const stageRef = useRef(null)
+    const phaseRef = useRef(initialSavedRound?.phase || 'idle')
+    const insuranceOfferedRef = useRef(Boolean(initialSavedRound?.insuranceOffered))
     const roundIdRef = useRef(initialSavedRound?.roundId || null)
     const persistedRoundRef = useRef(Boolean(initialSavedRound))
     const preRoundBalanceRef = useRef(
@@ -146,6 +151,8 @@ export default function BlackjackGame() {
         roundIdRef.current = null
         persistedRoundRef.current = false
         preRoundBalanceRef.current = null
+        phaseRef.current = 'idle'
+        insuranceOfferedRef.current = false
         setPhase('idle')
         setHands([])
         setDealer([])
@@ -154,6 +161,7 @@ export default function BlackjackGame() {
         setOriginalBet(0)
         setInsurance(0)
         setInsuranceOffered(false)
+        setBlockedIncident(null)
     }, [])
 
     const ensureActiveRoundOwned = useCallback(() => {
@@ -261,6 +269,19 @@ export default function BlackjackGame() {
         }
         countRef.current = observeCards(countRef.current, finalDealer)
         const settlement = settleBlackjackHands(finalHands, finalDealer, insurance)
+        if (settlement.arithmeticOverflow) {
+            phaseRef.current = 'resolving'
+            setPhase('resolving')
+            setBlockedIncident({
+                code: 'ARITHMETIC_RANGE',
+                roundId: currentRoundId,
+                acceptedStake: (Number.isFinite(settlement.wagered) ? settlement.wagered : activeBet) + (Number.isFinite(insurance) ? insurance : 0),
+                phase: 'resolving',
+                age: 'unknown',
+            })
+            showToast('error', 'Blackjack settlement blocked', 'Arithmetic range exceeded; accepted obligation preserved.')
+            return
+        }
         const bestMultiplier = settlement.hands.reduce((best, hand) => Math.max(best, hand.result?.multiplier || 0), 0)
         const labels = settlement.hands.map((hand, index) => `H${index + 1} ${hand.result?.label || 'Loss'}`).join(' · ')
         const settleTxId = currentRoundId ? `${currentRoundId}:settle` : null
@@ -351,17 +372,22 @@ export default function BlackjackGame() {
         })
         machine.finish({ kind: settlement.profit > 0 ? 'win' : settlement.profit === 0 ? 'push' : 'lose', profit: settlement.profit, multiplier: bestMultiplier, dealerScore: settlement.dealerScore })
         showToast(settlement.profit >= 0 ? 'win' : settlement.profit === 0 ? 'bet' : 'loss', 'Blackjack settled', `${settlement.profit >= 0 ? '+' : ''}${formatCredits(settlement.profit)}`)
+        phaseRef.current = 'idle'
+        insuranceOfferedRef.current = false
         setPhase('idle')
         setActiveBet(0)
         setOriginalBet(0)
         setInsurance(0)
         setInsuranceOffered(false)
+        setBlockedIncident(null)
     }, [addWinnings, addWinningsTransactional, balance, insurance, machine, playSound, resetTableToIdle, session, showToast, sfx])
 
     const finishDealerAndSettle = useCallback((finalHands, sourceShoe = shoe) => {
         if (roundIdRef.current && persistedRoundRef.current && !isRoundStillActiveInStorage(roundIdRef.current)) {
             roundIdRef.current = null
             persistedRoundRef.current = false
+            phaseRef.current = 'idle'
+            insuranceOfferedRef.current = false
             setPhase('idle')
             setHands([])
             setDealer([])
@@ -370,8 +396,10 @@ export default function BlackjackGame() {
             setOriginalBet(0)
             setInsurance(0)
             setInsuranceOffered(false)
+            setBlockedIncident(null)
             return
         }
+        phaseRef.current = 'resolving'
         let nextShoe = sourceShoe
         const nextDealer = [...dealer]
         const dealerShouldPlay = finalHands.some(hand => hand.status !== 'surrendered' && scoreBlackjackHand(hand.cards) <= 21)
@@ -383,6 +411,22 @@ export default function BlackjackGame() {
         }
         if (dealerShouldPlay) {
             while (dealerKeepHitting()) {
+                if (nextShoe.length === 0) {
+                    const acceptedStake = finalHands.reduce((sum, hand) => sum + (hand.wager || 0), 0) + insurance
+                    phaseRef.current = 'resolving'
+                    setPhase('resolving')
+                    setDealer(nextDealer)
+                    setShoe(nextShoe)
+                    setBlockedIncident({
+                        code: 'MANDATORY_DRAW_EXHAUSTED',
+                        roundId: roundIdRef.current,
+                        acceptedStake,
+                        phase: 'resolving',
+                        age: 'unknown',
+                    })
+                    showToast('error', 'Mandatory dealer draw blocked', 'Shoe exhausted before mandatory dealer draw; accepted obligation preserved.')
+                    return
+                }
                 let card
                 ;[card, nextShoe] = drawTop(nextShoe)
                 countRef.current = dealCards(countRef.current, [card])
@@ -429,8 +473,14 @@ export default function BlackjackGame() {
             showToast('info', 'Blackjack hand restored', 'Resumed your interrupted round with practice credits preserved.')
         } else if (initialSavedRound.phase === 'resolving') {
             schedule(() => {
+                const isPendingNatural = initialSavedRound.hands.length === 1 && isNaturalBlackjack(initialSavedRound.hands[0])
+                if (isPendingNatural) {
+                    finishRound(initialSavedRound.hands, initialSavedRound.dealer)
+                    return
+                }
                 const stillPlayable = nextPlayableHandIndex(initialSavedRound.hands, initialSavedRound.activeHandIndex)
                 if (stillPlayable >= 0) {
+                    phaseRef.current = 'playing'
                     setActiveHandIndex(stillPlayable)
                     setPhase('playing')
                 } else {
@@ -438,7 +488,7 @@ export default function BlackjackGame() {
                 }
             }, 60)
         }
-    }, [finishDealerAndSettle, initialRecovery.status, initialSavedRound, schedule, showToast])
+    }, [finishDealerAndSettle, finishRound, initialRecovery.status, initialSavedRound, schedule, showToast])
 
     const advanceFromHand = useCallback((nextHands, nextShoe = shoe, afterIndex = activeHandIndex) => {
         let nextIndex = nextPlayableHandIndex(nextHands, afterIndex)
@@ -448,6 +498,7 @@ export default function BlackjackGame() {
         const nextTotalBet = nextHands.reduce((sum, hand) => sum + (hand.wager || 0), 0)
         setActiveBet(nextTotalBet)
         if (nextIndex >= 0) {
+            phaseRef.current = 'playing'
             setActiveHandIndex(nextIndex)
             setPhase('playing')
             if (roundIdRef.current && isRoundStillActiveInStorage(roundIdRef.current)) {
@@ -474,12 +525,18 @@ export default function BlackjackGame() {
 
     const advanceAfterReveal = (nextHands, nextShoe) => {
         // No other action may change the round while this snapshot is pending.
+        phaseRef.current = 'resolving'
         setPhase('resolving')
         schedule(() => advanceFromHand(nextHands, nextShoe), 300)
     }
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (phase !== 'idle') { resolve({ profit: 0 }); return }
+        if (phase !== 'idle' || phaseRef.current !== 'idle' || roundIdRef.current) { resolve({ profit: 0 }); return }
+        if (!isSafeBlackjackWager(betAmount)) {
+            showToast('error', 'Invalid wager', 'Wager exceeds safe practice-credit range.')
+            resolve({ profit: 0 })
+            return
+        }
         let nextShoe = ensureShoe(shoe)
         const initialPlayer = []
         const initialDealer = []
@@ -516,6 +573,9 @@ export default function BlackjackGame() {
             return
         }
         roundIdRef.current = roundId
+        phaseRef.current = nextPhase
+        insuranceOfferedRef.current = nextInsuranceOffered
+        setBlockedIncident(null)
         setLastBet(betAmount)
         setToast(null)
         playSound('deal')
@@ -548,10 +608,14 @@ export default function BlackjackGame() {
     })
 
     const hit = () => {
-        if (phase !== 'playing') return
+        if (phase !== 'playing' || phaseRef.current !== 'playing') return
         if (!ensureActiveRoundOwned()) return
         const activeHand = hands[activeHandIndex]
         if (!activeHand || activeHand.status !== 'active' || activeHand.isSplitAces) return
+        if (shoe.length < 1) {
+            showToast('error', 'Hit unavailable', 'No cards remaining in the active shoe.')
+            return
+        }
         playSound('flip')
         let nextShoe = shoe; let card
         ;[card, nextShoe] = drawTop(nextShoe)
@@ -589,20 +653,29 @@ export default function BlackjackGame() {
     }
 
     const stand = () => {
-        if (phase !== 'playing') return
+        if (phase !== 'playing' || phaseRef.current !== 'playing') return
         if (!ensureActiveRoundOwned()) return
         const activeHand = hands[activeHandIndex]
         if (!activeHand || activeHand.status !== 'active') return
+        phaseRef.current = 'resolving'
         playSound('click')
         const nextHands = hands.map((hand, index) => index === activeHandIndex ? { ...hand, status: 'standing' } : hand)
         advanceFromHand(nextHands, shoe)
     }
 
     const doubleDown = () => {
-        if (phase !== 'playing') return
+        if (phase !== 'playing' || phaseRef.current !== 'playing') return
         if (!ensureActiveRoundOwned()) return
         const activeHand = hands[activeHandIndex]
         if (!canDoubleHand(activeHand)) return
+        if (shoe.length < 1) {
+            showToast('error', 'Double unavailable', 'No cards remaining in the active shoe.')
+            return
+        }
+        if (!isSafeBlackjackWager(activeBet + activeHand.wager + insurance)) {
+            showToast('error', 'Invalid wager', 'Double exceeds safe practice-credit range.')
+            return
+        }
         let nextShoe = shoe; let card
         ;[card, nextShoe] = drawTop(nextShoe)
         const nextCards = [...activeHand.cards, card]
@@ -634,6 +707,7 @@ export default function BlackjackGame() {
             showToast('error', 'Not enough credits', 'Cannot double')
             return
         }
+        phaseRef.current = 'resolving'
         playSound('deal')
         countRef.current = observeCards(dealCards(countRef.current, [card]), [card])
         setShoe(nextShoe)
@@ -641,20 +715,29 @@ export default function BlackjackGame() {
     }
 
     const surrender = () => {
-        if (phase !== 'playing') return
+        if (phase !== 'playing' || phaseRef.current !== 'playing') return
         if (!ensureActiveRoundOwned()) return
         const activeHand = hands[activeHandIndex]
         if (!canSurrenderHand(activeHand, activeHandIndex, hands)) return
+        phaseRef.current = 'resolving'
         playSound('click')
         const nextHands = hands.map((hand, index) => index === activeHandIndex ? { ...hand, status: 'surrendered', surrendered: true } : hand)
         advanceFromHand(nextHands, shoe)
     }
 
     const split = () => {
-        if (phase !== 'playing') return
+        if (phase !== 'playing' || phaseRef.current !== 'playing') return
         if (!ensureActiveRoundOwned()) return
         const activeHand = hands[activeHandIndex]
         if (!canSplitHand(activeHand, hands)) return
+        if (shoe.length < 2) {
+            showToast('error', 'Split unavailable', 'Insufficient cards remaining in the active shoe.')
+            return
+        }
+        if (!isSafeBlackjackWager(activeBet + activeHand.wager + insurance)) {
+            showToast('error', 'Invalid wager', 'Split exceeds safe practice-credit range.')
+            return
+        }
         let nextShoe = shoe
         let firstCard; let secondCard
         ;[firstCard, nextShoe] = drawTop(nextShoe)
@@ -685,6 +768,7 @@ export default function BlackjackGame() {
             showToast('error', 'Not enough credits', 'Cannot split')
             return
         }
+        phaseRef.current = 'resolving'
         playSound('deal')
         countRef.current = observeCards(dealCards(countRef.current, [firstCard, secondCard]), [firstCard, secondCard])
         setShoe(nextShoe)
@@ -692,9 +776,13 @@ export default function BlackjackGame() {
     }
 
     const takeInsurance = () => {
-        if (!insuranceOffered || phase !== 'playing') return
+        if (!insuranceOffered || !insuranceOfferedRef.current || phase !== 'playing' || phaseRef.current !== 'playing') return
         if (!ensureActiveRoundOwned()) return
         const cost = originalBet / 2
+        if (!isSafeBlackjackWager(cost) || !isSafeBlackjackWager(activeBet + cost)) {
+            showToast('error', 'Invalid wager', 'Insurance exceeds safe practice-credit range.')
+            return
+        }
         const snapshot = {
             roundId: roundIdRef.current || `bj-${Date.now()}`,
             decks,
@@ -714,6 +802,7 @@ export default function BlackjackGame() {
             showToast('error', 'Not enough credits', 'Cannot insure')
             return
         }
+        insuranceOfferedRef.current = false
         playSound('click')
         setInsurance(cost)
         setInsuranceOffered(false)
@@ -921,7 +1010,15 @@ export default function BlackjackGame() {
                         <div className="bj-insurance">
                             <span>Dealer shows Ace · Insurance?</span>
                             <button disabled={phase !== 'playing'} onClick={takeInsurance}>Yes ({formatCredits(originalBet / 2)})</button>
-                            <button disabled={phase !== 'playing'} onClick={() => setInsuranceOffered(false)}>Decline</button>
+                            <button disabled={phase !== 'playing'} onClick={() => { insuranceOfferedRef.current = false; setInsuranceOffered(false) }}>Decline</button>
+                        </div>
+                    )}
+                    {blockedIncident && (
+                        <div className="bj-blocked-alert" role="alert" aria-live="assertive">
+                            <strong>Blocked obligation ({blockedIncident.code})</strong>
+                            <span>
+                                {' '}Round {blockedIncident.roundId || 'unknown'} · Accepted stake {formatCredits(blockedIncident.acceptedStake)} · Phase {blockedIncident.phase} · Age: {blockedIncident.age}
+                            </span>
                         </div>
                     )}
                     <p className="bj-hint">{hint}</p>

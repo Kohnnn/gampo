@@ -238,12 +238,13 @@ function normalizedEvent({ id, providerEventId: suppliedProviderEventId, sportId
             const freshness = freshnessFor(observation, referenceAt)
             const model = estimated || selection.estimated || selection.source === 'synthetic-estimate'
             const eligibility = eligibilityFor({ bookmaker, decimalOdds: selection.decimalOdds, freshness, model })
-            const canonicalOutcome = ['home', 'away'].includes(selection.side)
+            const canonicalSide = normalizeIdentity(selection.side)
+            const canonicalOutcomeKey = ['home', 'away'].includes(selection.side)
                 ? normalizeIdentity(selection.side === 'home' ? home : away)
-                : normalizeIdentity(selection.side)
+                : canonicalSide
             const common = {
                 ...selection,
-                id: `${identity.id}-${slugify(source)}-${slugify(providerEventId)}-${group.id}-${slugify(canonicalOutcome)}-${slugify(selection.line ?? 'no-line')}-${slugify(bookmaker || 'unknown-bookmaker')}`,
+                id: `${identity.id}-${slugify(source)}-${slugify(providerEventId)}-${group.id}-${slugify(canonicalOutcomeKey)}-${slugify(selection.line ?? 'no-line')}-${slugify(bookmaker || 'unknown-bookmaker')}`,
                 eventId: identity.id,
                 canonicalEventId: identity.id,
                 provider: model ? 'gampo-model' : source,
@@ -251,7 +252,7 @@ function normalizedEvent({ id, providerEventId: suppliedProviderEventId, sportId
                 bookmaker: model ? null : bookmaker,
                 marketId: group.id,
                 marketLabel: group.label,
-                outcome: canonicalOutcome,
+                outcome: canonicalSide,
                 observedAt: observation || null,
                 freshness,
                 sourceContext: { payloadGroup: sourceContext || source, observationSource: selection.observedAt ? 'bookmaker' : observedAt ? 'provider-event' : referenceAt ? 'payload-generated-at' : 'unknown' },

@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+    BLACKJACK_SHOE_ACTION_RESERVE,
+    MAX_SAFE_BLACKJACK_WAGER,
     canDoubleHand,
     canSplitHand,
+    hasSufficientShoeForAction,
+    isSafeBlackjackWager,
     makeBlackjackHand,
     settleBlackjackHands,
     splitBlackjackHand,
@@ -44,7 +48,43 @@ describe('blackjack split rules', () => {
 
         expect(naturalResult.hands[0].result.multiplier).toBe(2.5)
         expect(naturalResult.profit).toBe(15)
+        expect(naturalResult.arithmeticOverflow).toBe(false)
         expect(splitResult.hands[0].result.multiplier).toBe(2)
         expect(splitResult.profit).toBe(10)
+        expect(splitResult.arithmeticOverflow).toBe(false)
+    })
+})
+
+describe('blackjack #51 safety helpers and overflow guards', () => {
+    it('enforces safe finite wager boundaries', () => {
+        expect(isSafeBlackjackWager(0.01)).toBe(true)
+        expect(isSafeBlackjackWager(5.004)).toBe(true)
+        expect(isSafeBlackjackWager(MAX_SAFE_BLACKJACK_WAGER)).toBe(true)
+        expect(isSafeBlackjackWager(0)).toBe(false)
+        expect(isSafeBlackjackWager(-5)).toBe(false)
+        expect(isSafeBlackjackWager(NaN)).toBe(false)
+        expect(isSafeBlackjackWager(Infinity)).toBe(false)
+        expect(isSafeBlackjackWager(1e307)).toBe(false)
+        expect(isSafeBlackjackWager(MAX_SAFE_BLACKJACK_WAGER + 1)).toBe(false)
+    })
+
+    it('checks exact-count vs one-short shoe reserves across Deal/Stand/Hit/Double/Split', () => {
+        expect(BLACKJACK_SHOE_ACTION_RESERVE).toEqual({ deal: 19, stand: 15, hit: 16, double: 16, split: 17 })
+        for (const [action, minCards] of Object.entries(BLACKJACK_SHOE_ACTION_RESERVE)) {
+            expect(hasSufficientShoeForAction(minCards, action), `${action} exact`).toBe(true)
+            expect(hasSufficientShoeForAction(minCards - 1, action), `${action} one-short`).toBe(false)
+        }
+    })
+
+    it('flags arithmeticOverflow on detached 1e307 settlement without returning Infinity or false push 0', () => {
+        const overflowHand = makeBlackjackHand({ cards: [c('A'), c('K')], wager: 1e307, id: 'overflow' })
+        const result = settleBlackjackHands([overflowHand], [c('9'), c('7')], 0)
+
+        expect(result.arithmeticOverflow).toBe(true)
+        expect(result.totalReturn).toBeNull()
+        expect(result.profit).toBeNull()
+        expect(result.insuranceReturn).toBeNull()
+        expect(result.hands[0].result.returnAmount).toBeNull()
+        expect(result.hands[0].result.profit).toBeNull()
     })
 })
