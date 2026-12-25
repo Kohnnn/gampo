@@ -99,9 +99,15 @@ export default function useGameSession(gameId) {
                     profit: entry.profit,
                     betAmount: entry.betAmount,
                 })
-                // Durable Observatory authority mirror for migrated core routes
+                // Durable Observatory authority mirror for migrated playable routes
                 // (Blackjack and Poker settle directly with bespoke round/session boundaries).
-                if (isAuthorityMigratedGame(gameId) && gameId !== 'blackjack' && gameId !== 'poker') {
+                const slotTemplate = gameId === 'slots' && typeof entry.meta?.slotTemplate === 'string'
+                    ? entry.meta.slotTemplate
+                    : null
+                const authorityGameId = slotTemplate && isAuthorityMigratedGame(slotTemplate)
+                    ? slotTemplate
+                    : gameId
+                if (isAuthorityMigratedGame(authorityGameId) && authorityGameId !== 'blackjack' && authorityGameId !== 'poker') {
                     const stake = round2(Number(entry.betAmount))
                     const profit = round2(Number(entry.profit))
                     if (Number.isFinite(stake) && stake >= 0 && Number.isFinite(profit)) {
@@ -111,16 +117,19 @@ export default function useGameSession(gameId) {
                             ? round2(Math.max(0, currentCredits - profit))
                             : stake
                         const baseId = entry.id || (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${++fallbackRoundSeq}`)
-                        const roundId = String(baseId).startsWith(`${gameId}-`) ? String(baseId) : `${gameId}-${baseId}`
+                        const roundId = String(baseId).startsWith(`${authorityGameId}-`) ? String(baseId) : `${authorityGameId}-${baseId}`
                         void recordGameAuthorityFinal({
-                            gameId,
+                            gameId: authorityGameId,
                             roundId,
-                            label: gameId,
+                            label: authorityGameId,
                             stake,
                             payout,
                             balanceBeforeRound,
                             selected: {
-                                gameId,
+                                gameId: authorityGameId,
+                                ...(slotTemplate ? { slotTemplate } : {}),
+                                ...(entry.meta?.freeSpin ? { freeSpin: true } : {}),
+                                ...(entry.meta?.bonusBuy ? { bonusBuy: true } : {}),
                                 label: typeof entry.label === 'string' ? entry.label : '',
                                 multiplier: Number.isFinite(Number(entry.multiplier)) ? Number(entry.multiplier) : null,
                             },

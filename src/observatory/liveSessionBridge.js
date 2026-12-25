@@ -7,7 +7,12 @@ import { classifyIntegrityIncidents } from './incidentConsole.js'
 import { buildPersonalProtection } from './personalProtection.js'
 import { CROSS_GAME_CAPABILITIES } from './crossGameAdapters.js'
 import { analyzeBlackjackMath } from './mathLab.js'
-import { AUTHORITY_MIGRATED_GAMES } from '../authority/gameLedger.js'
+import {
+    AUTHORITY_EXCLUDED_ROUTES,
+    AUTHORITY_MIGRATED_GAMES,
+    AUTHORITY_MIGRATED_ROUTES,
+    AUTHORITY_TOTAL_PLAYABLE_ROUTES,
+} from '../authority/gameLedger.js'
 
 const safeIdRe = /^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,127}$/
 
@@ -585,7 +590,7 @@ export function adaptAuthoritySnapshotToObservatory(snapshot = null, { balanceCr
     const coverageNotice = storageError
         ? `Read-only live authority snapshot unavailable (${storageError}).`
         : !hasDatabase
-            ? 'No durable authority ledger exists in this browser yet — settle a round on any migrated core route to populate live read-only reconciliation.'
+            ? 'No durable authority ledger exists in this browser yet — settle a round on any migrated playable route (56/57 routes live; Sportsbook remains on V2 atomic localStorage) to populate live read-only reconciliation.'
             : coverage === 'complete-within-cut'
                 ? multiGame
                     ? `Read-only live authority ledger (${committedOps.length} settled round${committedOps.length === 1 ? '' : 's'} across ${distinctGames.length} game${distinctGames.length === 1 ? '' : 's'}, revision ${cutRevision}, complete-within-cut).`
@@ -603,6 +608,9 @@ export function adaptAuthoritySnapshotToObservatory(snapshot = null, { balanceCr
         authorityRounds,
         distinctGames,
         migratedGames: AUTHORITY_MIGRATED_GAMES,
+        migratedRoutes: AUTHORITY_MIGRATED_ROUTES,
+        excludedRoutes: AUTHORITY_EXCLUDED_ROUTES,
+        totalPlayableRoutes: AUTHORITY_TOTAL_PLAYABLE_ROUTES,
         cut,
         explorer,
         incidents,

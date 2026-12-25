@@ -1,12 +1,15 @@
-// Authoritative IndexedDB ledger bridge for migrated core casino routes.
+// Authoritative IndexedDB ledger bridge for 56/57 fixed playable routes
+// (all Originals, Table & Card Games, Poker sessions, Cases, Packs, and 21
+// Slots URLs; Sportsbook remains on its V2 atomic localStorage contract).
 // Opened lazily ONLY when recording a genuine settled round — never on page
 // mount, never on Observatory read, and never on quarantined predecessor storage
 // — so fresh or malformed profiles never instantiate the `gampo_authority` DB.
 
 import { Authority } from './authority.js'
 import { DB_NAME, txDone } from './idb.js'
+import { SLOT_TEMPLATE_ROUTES } from '../data/slotRoutes.js'
 
-export const AUTHORITY_MIGRATED_GAMES = Object.freeze([
+export const AUTHORITY_MIGRATED_BASE_GAMES = Object.freeze([
     'blackjack',
     'roulette',
     'baccarat',
@@ -21,7 +24,46 @@ export const AUTHORITY_MIGRATED_GAMES = Object.freeze([
     'rps',
     'videopoker',
     'sicbo',
+    'chickencross',
+    'coinflip',
+    'color',
+    'darts',
+    'diamonds',
+    'dino',
+    'drill',
+    'flip',
+    'guess',
+    'keno',
+    'limbo',
+    'lottery',
+    'moles',
+    'packs',
+    'pump',
+    'slide',
+    'snakes',
+    'tarot',
+    'tomeoflife',
+    'wheel',
+    'cases',
+    'slots',
 ])
+
+export const AUTHORITY_MIGRATED_SLOT_TEMPLATES = Object.freeze(
+    SLOT_TEMPLATE_ROUTES.map((route) => route.id)
+)
+
+export const AUTHORITY_MIGRATED_GAMES = Object.freeze([
+    ...AUTHORITY_MIGRATED_BASE_GAMES,
+    ...AUTHORITY_MIGRATED_SLOT_TEMPLATES,
+])
+
+export const AUTHORITY_MIGRATED_ROUTES = Object.freeze([
+    ...AUTHORITY_MIGRATED_BASE_GAMES.map((id) => `/${id}`),
+    ...SLOT_TEMPLATE_ROUTES.map((route) => route.path),
+])
+
+export const AUTHORITY_EXCLUDED_ROUTES = Object.freeze(['/sportsbook'])
+export const AUTHORITY_TOTAL_PLAYABLE_ROUTES = 57
 
 const MIGRATED_SET = new Set(AUTHORITY_MIGRATED_GAMES)
 

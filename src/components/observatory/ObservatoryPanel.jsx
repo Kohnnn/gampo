@@ -225,8 +225,7 @@ export default function ObservatoryPanel({ initialMode = 'local', authoritySnaps
                                 : `Blackjack Round Explorer (${authorityView.explorer.rounds.length} live rounds)`}
                         </h3>
                         <p className="insights-help">
-                            Core routes on live authority ({authorityView.migratedGames?.length ?? 14}):{' '}
-                            {(authorityView.migratedGames || []).join(', ')}.
+                            Live authority coverage: {authorityView.migratedRoutes?.length ?? 56}/{authorityView.totalPlayableRoutes ?? 57} playable routes (Originals, Table &amp; Card Games, Poker sessions, Cases, Packs, and 21 Slots URLs; Sportsbook remains on V2 atomic localStorage).
                         </p>
                         {authorityView.explorer.rounds.length === 0 ? (
                             <p className="insights-help">
