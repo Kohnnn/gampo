@@ -436,7 +436,9 @@ export default function SlotsGame({ initialTemplateId } = {}) {
         setHoldReveal(null)
         setRetriggerFlyers([])
         setFreeSpinSession(null)
+        setBonusCine(null)
         setBonusEndBanner(null)
+        setShowAutoplayDrawer(false)
         if (clearStats) session.clear()
     }, [clearLocks, clearTimers, session.clear, setStoppedColumnState])
 
@@ -1027,7 +1029,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
             `${config.title} ${label}`,
             `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`,
         )
-        resolve({ profit, multiplier: result.multiplier, featureEvents: result.featureEvents })
+        resolve({ profit, multiplier: result.multiplier, featureEvents: result.featureEvents, displayedFeatureEvents })
     }, [addWinnings, cellPositions, clearTimers, config, feedback, freeSpinSession, playSound, reduceMotion, session, showToast, slotSfx])
 
     const performSpin = useCallback(({ source = 'manual', bet = betAmount, free = canUseFreeSpin, tierId = null } = {}) => (
@@ -1054,6 +1056,8 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                 return
             }
             if (source !== 'auto') setAutoplayStopMessage(null)
+            setShowAutoplayDrawer(false)
+            setBonusCine(null)
 
             clearTimers()
             // Fun Mode (free-play only) inflates the calibrated scalar so wins
@@ -1142,10 +1146,9 @@ export default function SlotsGame({ initialTemplateId } = {}) {
             setSpinPhase(source === 'stage' ? 'stage-spin' : 'spinning')
             setWinningCells([])
             setCascadePopCells([])
-            const locked = lockedColsRef.current
-            // Start from the highest locked column so only unlocked reels spin.
-            const startCol = locked.size > 0 ? Math.max(...locked) + 1 : 0
-            setStoppedColumnState(startCol)
+            // Track column stop progress from column 0; individually frozen columns
+            // stay still via lockedCols while unlocked columns to their left spin.
+            setStoppedColumnState(0)
             setMysteryReveal(null)
             setRetriggerFlyers([])
             setRetriggerPop(null)
@@ -1173,7 +1176,8 @@ export default function SlotsGame({ initialTemplateId } = {}) {
             }
 
             for (const stop of stopSchedule.stops) {
-                if (lockedColsRef.current.has(stop.col)) continue
+                const colIdx = stop.col - 1
+                if (lockedColsRef.current.has(colIdx)) continue
                 motion.current.schedule(() => {
                     playSound('flip')
                     feedback(FEEDBACK_EVENTS.REEL_STOP, { volume: 0.62 })
@@ -1183,8 +1187,10 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                         setAnticipationScatters({ have: scatterEarlyCount, need: scatterTrigger })
                     }
                     setStoppedColumnState(stop.col)
+                    const locked = lockedColsRef.current
                     setGrid(prev => prev.map((cell, index) => {
                         const { col: itemCol } = cellPositions[index]
+                        if (locked.has(itemCol)) return cell
                         return itemCol < stop.col ? result.cells[index] : cell
                     }))
                 }, stop.atMs)
@@ -1321,8 +1327,9 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                 const stops = stopsRef.current
                 const baseline = autoplayBaselineRef.current ?? balance
                 const settledBalance = balance + outcome.profit
-                const reason = getAutoplayStopReason({ baseline, settledBalance, outcome, stops })
-                if (reason) stopAutoplay(autoplayLimitMessage(reason, stops, outcome))
+                const stopOutcome = { ...outcome, featureEvents: outcome.displayedFeatureEvents ?? outcome.featureEvents }
+                const reason = getAutoplayStopReason({ baseline, settledBalance, outcome: stopOutcome, stops })
+                if (reason) stopAutoplay(autoplayLimitMessage(reason, stops, stopOutcome))
                 else if (autoplayRemainingRef.current <= 0 && autoplayRemainingRef.current !== Infinity) stopAutoplay(AUTOPLAY_COUNT_COMPLETE)
             }, error => {
                 console.error('Slots autoplay spin failed', error)
@@ -1425,7 +1432,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
             definition={educationDefinition}
             balance={balance}
             title="Gampo Slot Factory"
-            odds={{ label: `${modeLabel} Mode · ${rtpDisclosure.label}` }}
+            odds={{ label: `${modeLabel} Mode · ${rtpDisclosure.label}`, note: rtpDisclosure.note }}
             accent={config.accent}
             backdrop={config.backdrop}
             primaryStage
@@ -1488,7 +1495,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                             type="button"
                             className={showAutoplayDrawer ? 'active' : ''}
                             onClick={toggleAutoplay}
-                            disabled={running}
+                            disabled={running || autoplayActive}
                         >
                             <RotateCcw size={14} /> Autoplay
                         </button>

@@ -10,10 +10,10 @@
 export const FRAME = {
     width: 760,
     height: 570,
-    // The `68px` in `.plinko-canvas-wrap` = board gap (8) + bin height (28) +
-    // both paddings (18 + 14); the container-height branch of the CSS `calc()`
-    // subtracts it.
-    reserved: 8 + 28 + 18 + 14,
+    // The `70px` in `.plinko-canvas-wrap` = board gap (8) + bin height (28) +
+    // both paddings (18 + 14) + top/bottom border (2); the container-height
+    // branch of the CSS `calc()` subtracts it.
+    reserved: 8 + 28 + 18 + 14 + 2,
 }
 
 // `.plinko-canvas-wrap` padding sits outside the canvas on every side.
@@ -42,5 +42,5 @@ export function frameWidthForBoard(boardWidth = FRAME.width) {
 }
 
 export function frameHeightForBoard(boardWidth = FRAME.width) {
-    return (boardWidth * FRAME.height) / FRAME.width + FRAME_INSET_Y + FRAME.reserved
+    return (boardWidth * FRAME.height) / FRAME.width + FRAME.reserved
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -6,7 +6,7 @@ import { findGameDefinition } from '../../../data/gameDefinitions'
 import { formatCredits, round2 } from '../../../utils/simulationMath'
 import { useCancellableTimeouts } from '../../../utils/scheduling'
 import { nextRoll } from '../../../utils/fairRng'
-import { funBoostedRtp } from '../../../utils/funMode'
+import { useFunMode, funBoostedRtp } from '../../../utils/funMode'
 import { getBigWinThreshold, BetPanel, BigWinOverlay, CoreStageFrame, GameShell, HistoryDrawer, RecentResultsStrip, StatsOverlay, useGameSession, ResultToast, ActionLockOverlay } from '../primitives'
 import { acceptedResult, rejectedResult } from '../primitives/autoAccounting'
 import { Particles } from '../../fx'
@@ -37,19 +37,33 @@ export default function RpsGame() {
     const [burstKey, setBurstKey] = useState(0)
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [lastBet, setLastBet] = useState(null)
+    const [selectedStake, setSelectedStake] = useState(5)
     const [toast, setToast] = useState(null)
+    const inFlightRef = useRef(false)
+    const pendingSettleRef = useRef(null)
+    useFunMode()
+    useEffect(() => () => {
+        const settlePending = pendingSettleRef.current
+        if (settlePending) {
+            pendingSettleRef.current = null
+            inFlightRef.current = false
+            settlePending(true)
+        }
+    }, [])
     // RTP-lock: P(win)=P(push)=1/3. A push refunds the stake (EV-neutral 1/3),
     // so RTP = payout/3 + 1/3. Solving for 97% RTP → payout = 1.91 (was 2.91,
     // which combined with the push refund gave a player-favourable 130% RTP).
     const RPS_RTP = 0.97
     const effectiveRtp = funBoostedRtp(RPS_RTP)
     const payout = round2(effectiveRtp * 3 - 1)
+    const liveDefinition = { ...definition, rtp: effectiveRtp, houseEdge: 1 - effectiveRtp }
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
         // A round is already in flight: the handler-level guard stops the key
         // path from starting a second paid round that the button already blocks.
-        if (phase === 'slamming') { resolve(rejectedResult('active-obligation')); return }
+        if (phase === 'slamming' || inFlightRef.current) { resolve(rejectedResult('active-obligation')); return }
         if (!placeBet(betAmount, 'RPS')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve(rejectedResult('insufficient-funds')); return }
+        inFlightRef.current = true
         setLastBet(betAmount)
         const player = OPTIONS.find(o => o.id === choice)
         const dealer = OPTIONS[Math.floor(nextRoll('rps').roll * 3)]
@@ -60,16 +74,32 @@ export default function RpsGame() {
         const multiplier = push ? 1 : won ? payout : 0
         playSound('tick')
         setPlayedChoice(player)
+        setHouse(null)
         setToast(null)
         setPhase('slamming')
-        schedule(() => {
+        let settled = false
+        const settleRound = (background = false) => {
+            if (settled) return
+            settled = true
+            pendingSettleRef.current = null
+            inFlightRef.current = false
             if (returnAmount > 0) addWinnings(returnAmount, 'RPS return')
+            session.record({
+                id: crypto.randomUUID(),
+                label: push ? 'Push' : won ? 'Win' : 'Miss',
+                profit, betAmount, multiplier,
+                meta: { player: player.id, dealer: dealer.id },
+            })
+            if (background) {
+                resolve(acceptedResult(profit, { multiplier, outcome: push ? 'push' : won ? 'win' : 'loss' }))
+                return
+            }
             setHouse(dealer)
             setLastWon(push ? null : won)
             setBurstKey(k => k + 1)
             setPhase(push ? 'push' : won ? 'won' : 'lost')
             if (won) {
-                playSound('bigwin')
+                playSound('win')
                 sfx.play('win')
                 setBigWin({ trigger: Date.now(), profit, multiplier: payout })
             } else {
@@ -82,15 +112,11 @@ export default function RpsGame() {
                 amount: profit,
                 message: push ? `Push — ${formatCredits(returnAmount)} returned` : won ? 'RPS win' : 'RPS miss',
             })
-            session.record({
-                id: crypto.randomUUID(),
-                label: push ? 'Push' : won ? 'Win' : 'Miss',
-                profit, betAmount, multiplier,
-                meta: { player: player.id, dealer: dealer.id },
-            })
-            showToast(won ? 'win' : push ? 'bet' : 'loss', push ? 'Push' : won ? 'RPS win' : 'RPS miss', `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`)
+            showToast(won ? 'win' : push ? 'bet' : 'loss', push ? 'Push' : won ? 'RPS win' : 'RPS miss', `${profit > 0 ? '+' : ''}${formatCredits(profit)}`)
             resolve(acceptedResult(profit, { multiplier, outcome: push ? 'push' : won ? 'win' : 'loss' }))
-        }, 600)
+        }
+        pendingSettleRef.current = settleRound
+        schedule(() => settleRound(false), 600)
     })
 
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
@@ -98,17 +124,17 @@ export default function RpsGame() {
 
     return (
         <GameShell
-            definition={definition}
+            definition={liveDefinition}
             balance={balance}
             accent="#ef476f"
             backdrop="/assets/games/backdrops/backdrop-neon-grid.png"
             primaryStage
             secondary={<>
                 <RecentResultsStrip results={session.stats.lastResults} />
-                <EducationPanel definition={definition} effectiveRtp={effectiveRtp} betAmount={5} winProbability={1 / 3} payoutMultiplier={payout} balance={balance} recentProfit={recentProfit} />
+                <EducationPanel definition={liveDefinition} effectiveRtp={effectiveRtp} expectedGrossMultiplier={effectiveRtp} betAmount={selectedStake} winProbability={1 / 3} payoutMultiplier={payout} balance={balance} recentProfit={recentProfit} />
             </>}
             panel={
-                <BetPanel balance={balance} initialBet={5} runningRound={phase === 'slamming'} actionLabel="Play Round" mobilePlayLabel="Play" onPlay={performPlay} lastBet={lastBet}>
+                <BetPanel balance={balance} initialBet={5} onStakeChange={setSelectedStake} runningRound={phase === 'slamming'} actionLabel="Play Round" mobilePlayLabel="Play" onPlay={performPlay} lastBet={lastBet}>
                     <div className="bp-section">
                         <label className="bp-label">Pick</label>
                         <div className="rps-choices">

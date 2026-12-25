@@ -56,7 +56,7 @@ class PlinkoEngine {
         // Wave 9 lazy outcomes: only the active row count's table is loaded.
         this.outcomesByRow = {};
         this.outcomesReady = false;
-        this._kickOutcomesLoad(this.rowCount);
+        this.outcomesReadyPromise = this._kickOutcomesLoad(this.rowCount);
 
         // Handle high DPI displays (Retina/4K) for crisp rendering
         this._setupCanvasHDPI();
@@ -70,13 +70,14 @@ class PlinkoEngine {
         if (cached) {
             this.outcomesByRow[rowCount] = cached;
             this.outcomesReady = true;
-            return;
+            return Promise.resolve(cached);
         }
-        loadOutcomes(rowCount).then(data => {
-            if (!data) return;
+        return loadOutcomes(rowCount).then(data => {
+            if (!data) return null;
             this.outcomesByRow[rowCount] = data;
             this.outcomesReady = true;
-        }).catch(() => { /* swallow; engine falls back to center drop */ });
+            return data;
+        }).catch(() => null);
     }
 
     _setupCanvasHDPI() {
@@ -106,21 +107,30 @@ class PlinkoEngine {
         const targetHeight = Math.max(1, Math.round(height * ratio));
         if (this.canvas.width === targetWidth && this.canvas.height === targetHeight) return false;
 
-        // Assigning width/height clears the backing store. Keep the current
-        // frame so a resize mid-drop does not blink the board.
-        let previous = null;
+        // Assigning width/height clears the backing store. Snapshot into an
+        // offscreen canvas first so a resize mid-drop does not blink the board.
+        let snapshot = null;
         try {
-            if (this.canvas.width > 0 && this.canvas.height > 0) previous = this.canvas;
-        } catch { previous = null; }
+            if (this.canvas.width > 0 && this.canvas.height > 0 && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+                const offscreen = document.createElement('canvas');
+                offscreen.width = this.canvas.width;
+                offscreen.height = this.canvas.height;
+                const offCtx = offscreen.getContext?.('2d');
+                if (offCtx) {
+                    offCtx.drawImage(this.canvas, 0, 0);
+                    snapshot = offscreen;
+                }
+            }
+        } catch { snapshot = null; }
 
         this.canvas.width = targetWidth;
         this.canvas.height = targetHeight;
         this.view = { scaleX: targetWidth / WIDTH, scaleY: targetHeight / HEIGHT };
         this.ctx.setTransform?.(this.view.scaleX, 0, 0, this.view.scaleY, 0, 0);
 
-        if (previous) {
+        if (snapshot) {
             try {
-                this.ctx.drawImage(previous, 0, 0, WIDTH, HEIGHT);
+                this.ctx.drawImage(snapshot, 0, 0, WIDTH, HEIGHT);
             } catch { /* detached or tainted canvas: the next frame repaints anyway */ }
         }
         return true;
@@ -156,10 +166,12 @@ class PlinkoEngine {
      */
     _getDropXForBin(binIndex) {
         const rowOutcomes = this.outcomesByRow[this.rowCount] || getCachedOutcomes(this.rowCount);
-        if (!rowOutcomes) return pad(WIDTH / 2);
+        // Offset fallback slightly off exact center (WIDTH/2) so a ball never
+        // balances infinitely on the center top pin if outcomes fail to load.
+        if (!rowOutcomes) return pad(WIDTH / 2 + 1.5);
 
         const positions = rowOutcomes[binIndex];
-        if (!positions || positions.length === 0) return pad(WIDTH / 2);
+        if (!positions || positions.length === 0) return pad(WIDTH / 2 + 1.5);
 
         // Random pick from valid X positions for this bin
         // The payout bin is selected downstream via nextRoll('plinko') in PlinkoGame.jsx.

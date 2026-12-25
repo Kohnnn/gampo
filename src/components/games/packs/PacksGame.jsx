@@ -36,6 +36,7 @@ import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreload
 import { useCancellableTimeouts } from '../../../utils/scheduling'
 import EducationPanel from '../../EducationPanel'
 import './packs.css'
+import { notAdmittedResult, rejectedResult } from '../primitives/autoAccounting'
 import { useGameBgm } from '../../../audio/useBgm'
 
 const REVEAL_STAGGER_MS = 220
@@ -144,16 +145,16 @@ export default function PacksGame() {
     const tierStats = useMemo(() => tierMetrics(tierConf.pool), [tierConf])
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (running) { resolve({ profit: 0 }); return }
+        if (running) { resolve(rejectedResult('active-obligation')); return }
         if (!Number.isFinite(betAmount) || betAmount <= 0) {
             showToast('error', 'Invalid bet amount', 'Enter a positive, finite amount')
-            resolve({ profit: 0 })
+            resolve(notAdmittedResult('invalid-input', { stopAuto: true }))
             return
         }
         const stake = packStake(betAmount, tierConf.cost)
         if (!placeBet(stake, 'Packs')) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(stake)}`)
-            resolve({ profit: 0 })
+            resolve(rejectedResult('insufficient-funds'))
             return
         }
         setLastBet(betAmount)
@@ -191,11 +192,12 @@ export default function PacksGame() {
             if (returnAmount > 0) addWinnings(returnAmount, 'Packs return')
             const bestCardMult = picks.reduce((m, p) => Math.max(m, p.mult || 0), 0)
             const won = profit > 0
-            const totals = `Gross ${formatCredits(returnAmount)} · Net ${profit >= 0 ? '+' : ''}${formatCredits(profit)}`
+            const push = profit === 0
+            const totals = `Gross ${formatCredits(returnAmount)} · Net ${profit > 0 ? '+' : ''}${formatCredits(profit)}`
             const best = `Best card ×${bestCardMult.toFixed(2)}`
             const names = picks.map(p => p.name)
             setToast({
-                kind: won ? 'win' : 'lose',
+                kind: won ? 'win' : push ? 'push' : 'lose',
                 multiplier: totalMult,
                 amount: profit,
                 message: `3-card mean · ${best} · ${totals} · Stake ${formatCredits(stake)}`,
@@ -204,7 +206,7 @@ export default function PacksGame() {
                 playSound('bigwin')
                 setBigWin({ trigger: Date.now(), profit, multiplier: totalMult })
             } else {
-                playSound(won ? 'win' : 'loss')
+                playSound(won ? 'win' : push ? 'click' : 'loss')
             }
             sfx.play(won ? 'win' : 'lose')
             session.record({
@@ -213,8 +215,8 @@ export default function PacksGame() {
                 profit, betAmount: stake, multiplier: totalMult,
                 meta: { tier, picks: names },
             })
-            machine.finish({ kind: won ? 'win' : 'lose', profit, multiplier: totalMult, picks: names })
-            showToast(won ? 'win' : 'loss', `Packs ${tierConf.label} · 3-card mean ×${totalMult.toFixed(2)}`, `${totals} · ${best} · Stake ${formatCredits(stake)}`)
+            machine.finish({ kind: won ? 'win' : push ? 'push' : 'lose', profit, multiplier: totalMult, picks: names })
+            showToast(won ? 'win' : push ? 'bet' : 'loss', `Packs ${tierConf.label} · 3-card mean ×${totalMult.toFixed(2)}`, `${totals} · ${best} · Stake ${formatCredits(stake)}`)
             setAcceptedPack(null)
             resolve({ profit })
         }, totalDelay)
@@ -308,6 +310,7 @@ export default function PacksGame() {
             <EducationPanel
                 definition={definition}
                 betAmount={packStake(betAmount, tierConf.cost)}
+                expectedGrossMultiplier={tierStats.expectedMult}
                 winProbability={tierStats.winProbability}
                 payoutMultiplier={tierStats.winProbability > 0 ? tierStats.expectedMult / tierStats.winProbability : tierStats.expectedMult}
                 balance={balance}

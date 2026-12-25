@@ -20,7 +20,7 @@ const SHORTCUTS = [
 
 const INTERACTIVE_HOTKEY_ROLES = new Set([
     'button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'option',
-    'menuitem', 'menuitemcheckbox', 'menuitemradio', 'slider', 'combobox', 'listbox',
+    'menu', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'slider', 'combobox', 'listbox',
 ])
 
 export function isEditableHotkeyTarget(target) {
@@ -60,7 +60,7 @@ export function hasVisibleDialog(selector, root = typeof document !== 'undefined
 }
 
 export function isOpenDialogPresent(root) {
-    return hasVisibleDialog('[role="dialog"], [aria-modal="true"], dialog[open]', root)
+    return hasVisibleDialog('[role="dialog"], [aria-modal="true"], dialog[open], .gt-popover[role="menu"]', root)
 }
 
 function getEnterPressCode({ key, code, location, keyCode }) {

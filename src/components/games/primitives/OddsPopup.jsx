@@ -84,6 +84,11 @@ export default function OddsPopup({ open, onClose, definition, odds, betAmount, 
                     <Card label="Volatility" value={definition?.volatility || '—'} />
                     <Card label="20-play risk" value={pct(ruin)} />
                 </div>
+                {odds?.note && (
+                    <p className="odds-popup-lesson" data-odds-note>
+                        {odds.note}
+                    </p>
+                )}
                 {definition?.lesson && (
                     <p className="odds-popup-lesson">
                         <strong>Lesson:</strong> {definition.lesson}

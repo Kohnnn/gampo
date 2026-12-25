@@ -159,7 +159,7 @@ describe('roulette timer and frame lifecycle', () => {
     it('refuses to start a second spin while one is in flight', () => {
         const play = source.slice(source.indexOf('const performPlay'))
         const guard = play.slice(0, play.indexOf('cancelAll()'))
-        expect(guard).toContain('if (spinning)')
-        expect(guard).toContain('resolve({ profit: 0 })')
+        expect(guard).toContain('if (roundLocked || inFlightRef.current)')
+        expect(guard).toContain("resolve(rejectedResult('active-obligation'))")
     })
 })

@@ -3,7 +3,7 @@
 // Wave 2 retrofit: drives multiplier ramp + result toast + sfx through the
 // round event machine. Math (limboWinChance, target multiplier) unchanged.
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -33,6 +33,7 @@ import { getBigWinThreshold,
 } from '../primitives'
 import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreloader'
 import { NumberRoll, Particles } from '../../fx'
+import { rejectedResult } from '../primitives/autoAccounting'
 import EducationPanel from '../../EducationPanel'
 import './limbo.css'
 import { useGameBgm } from '../../../audio/useBgm'
@@ -67,6 +68,16 @@ export default function LimboGame() {
     const [simFeed, setSimFeed] = useState(() => makeInitialSimBetRows('limbo', { count: 9, cap: 10 }))
     const { schedule } = useCancellableTimeouts()
     const simSeqRef = useRef(0)
+    const inFlightRef = useRef(false)
+    const pendingSettleRef = useRef(null)
+    useEffect(() => () => {
+        const settlePending = pendingSettleRef.current
+        if (settlePending) {
+            pendingSettleRef.current = null
+            inFlightRef.current = false
+            settlePending(true)
+        }
+    }, [])
     const chance = limboWinChance(target)
 
     const handleEvent = useCallback((ev) => {
@@ -108,12 +119,13 @@ export default function LimboGame() {
     const machine = useRoundMachine({ onEvent: handleEvent })
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (running) { resolve({ profit: 0 }); return }
+        if (running || inFlightRef.current) { resolve(rejectedResult('active-obligation')); return }
         if (!placeBet(betAmount, 'Limbo')) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`)
-            resolve({ profit: 0 })
+            resolve(rejectedResult('insufficient-funds'))
             return
         }
+        inFlightRef.current = true
         setLastBet(betAmount)
         setToast(null)
         setLastWon(null)
@@ -148,20 +160,33 @@ export default function LimboGame() {
         })
         machine.start(events, { autoFinish: false })
 
-        if (won) addWinnings(returnAmount, 'Limbo return')
-        if (won && target >= 5) {
-            playSound('bigwin')
-            setBigWin({ trigger: Date.now(), profit, multiplier: target })
-        } else {
-            playSound(won ? 'win' : 'loss')
+        let settled = false
+        const settleRound = (background = false) => {
+            if (settled) return
+            settled = true
+            pendingSettleRef.current = null
+            inFlightRef.current = false
+            if (won) addWinnings(returnAmount, 'Limbo return')
+            session.record({ id: crypto.randomUUID(), label: `${multiplier.toFixed(2)}×`, profit, betAmount, multiplier: won ? target : 0, meta: { target } })
+            if (background) {
+                resolve({ profit })
+                return
+            }
+            if (won && target >= 5) {
+                playSound('bigwin')
+                setBigWin({ trigger: Date.now(), profit, multiplier: target })
+            } else {
+                playSound(won ? 'win' : 'loss')
+            }
+            showToast(won ? 'win' : 'loss', won ? 'Target cleared' : 'Below target', `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`)
+            simSeqRef.current += 1
+            setSimFeed(prev => prependSimBetRow(prev, makeSimBetRow('limbo', {
+                seed: `limbo:${simSeqRef.current}:${target}:${multiplier.toFixed(2)}`,
+            }), 10))
         }
-        session.record({ id: crypto.randomUUID(), label: `${multiplier.toFixed(2)}×`, profit, betAmount, multiplier: won ? target : 0, meta: { target } })
-        showToast(won ? 'win' : 'loss', won ? 'Target cleared' : 'Below target', `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`)
-        simSeqRef.current += 1
-        setSimFeed(prev => prependSimBetRow(prev, makeSimBetRow('limbo', {
-            seed: `limbo:${simSeqRef.current}:${target}:${multiplier.toFixed(2)}`,
-        }), 10))
+        pendingSettleRef.current = settleRound
 
+        schedule(() => settleRound(false), RAMP_DURATION_MS)
         schedule(() => resolve({ profit }), RAMP_DURATION_MS + 260)
     })
 

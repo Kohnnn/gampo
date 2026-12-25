@@ -275,9 +275,11 @@ export default function DiceGame() {
                     <div className="dice-track" data-mobile-critical-surface>
                         <div className="dice-rule">{Array.from({ length: 11 }, (_, i) => <span key={i} data-n={i * 10} style={{ left: `${i * 10}%` }} />)}</div>
                         <div className="dice-safe-zone" style={rollMode === 'under' ? { width: `${winChance}%` } : { left: `${100 - winChance}%`, width: `${winChance}%` }} />
-                        <div className={`dice-marker ${lastWon === true ? 'won' : lastWon === false ? 'lost' : ''}`} style={{ left: `${lastRoll ?? 50}%` }}>
-                            <span />
-                        </div>
+                        {!(running && lastWon === null) && (
+                            <div className={`dice-marker ${lastWon === true ? 'won' : lastWon === false ? 'lost' : ''}`} style={{ left: `${lastRoll ?? 50}%` }}>
+                                <span />
+                            </div>
+                        )}
                     </div>
                     <div className="dice-meta-row">
                         <div className="dice-meta-card target">

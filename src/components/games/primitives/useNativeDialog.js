@@ -52,7 +52,10 @@ export default function useNativeDialog(open, onClose, openerRef) {
         const restoreFocus = () => {
             const candidates = [openerRef?.current, returnTo]
             const target = candidates.find(
-                (node) => node && typeof node.focus === 'function' && document.contains(node)
+                (node) => node
+                    && typeof node.focus === 'function'
+                    && document.contains(node)
+                    && (typeof node.getClientRects !== 'function' || node.getClientRects().length > 0)
             )
             if (target) target.focus()
         }

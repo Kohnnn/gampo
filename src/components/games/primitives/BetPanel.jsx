@@ -22,6 +22,7 @@ import { isInteractiveHotkeyTarget, isOpenDialogPresent } from './HotkeyHelp'
 export function shouldHandleShortcut(event, { dialogOpen = false } = {}) {
     if (!event || event.defaultPrevented) return false
     if (event.ctrlKey || event.metaKey || event.altKey) return false
+    if (event.key === ' ' && event.shiftKey) return false
     // A held/repeating key must not fire a second paid action.
     if (event.repeat) return false
     return !dialogOpen && !isInteractiveHotkeyTarget(event.target)
@@ -151,9 +152,15 @@ export default function BetPanel({
             if (onPlayPhaseAction) await onPlayPhaseAction()
             return
         }
+        // If Auto is live, clicking the CTA or pressing Space stops Auto even
+        // if the player switched tabs to Manual to tweak parameters.
+        if (autoRunning.current) {
+            stopAuto()
+            return
+        }
         // A locked round blocks a fresh paid start for every game, not only the
-        // ticket games. The Auto loop is the one caller allowed through.
-        if (!(tab === 'auto' && autoRunning.current) && (runningRound || (hasTicketStake && !ticketIsFunded))) return
+        // ticket games.
+        if (runningRound || (hasTicketStake && !ticketIsFunded)) return
         if (tab === 'manual') {
             if (!onPlay) return
             await onPlay({ betAmount: effectiveBetAmount, mode: 'manual' })
@@ -163,10 +170,6 @@ export default function BetPanel({
             // Strategy is just a single play with the strategy hint passed through
             if (!onPlay) return
             await onPlay({ betAmount: effectiveBetAmount, mode: 'strategy', strategy })
-            return
-        }
-        if (autoRunning.current) {
-            stopAuto()
             return
         }
         const runId = ++autoRunId.current
@@ -218,7 +221,7 @@ export default function BetPanel({
             if (step.stop) { stopAuto(); break }
             if (!step.accepted) {
                 // Retry temporary refusals; terminal refusals stop without consuming a round.
-                if (raced.value?.stopAuto === true || raced.value?.code === 'insufficient-funds' || lastKind === 'unknown' || lastKind === 'aborted') { stopAuto(); break }
+                if (raced.value?.stopAuto === true || raced.value?.code === 'insufficient-funds' || lastKind === 'unknown' || lastKind === 'aborted' || lastKind === 'superseded') { stopAuto(); break }
                 await new Promise(res => setTimeout(res, autoIntervalMs))
                 if (runId !== autoRunId.current) return
                 continue
@@ -347,7 +350,7 @@ export default function BetPanel({
         return () => window.removeEventListener('keydown', onKey)
     }, [handlePlay, stopAuto, lastBet, rebet, half, double, maxBet, minBet])
 
-    const isAutoLive = tab === 'auto' && autoActive
+    const isAutoLive = autoActive
     const inRound = playPhase === 'in-round'
     const playButtonLabel = (() => {
         if (inRound) return playLabel || 'Continue'

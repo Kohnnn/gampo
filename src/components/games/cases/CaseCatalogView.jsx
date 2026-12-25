@@ -153,13 +153,15 @@ export function CaseCatalogBrowser({
                                     <span className="cases-skeleton-line" />
                                 </div>
                             ))
+                        ) : categoryCases.length === 0 ? (
+                            <p className="cases-empty-grid" role="status">No cases match this search or category.</p>
                         ) : categoryCases.map(c => (
                             <button
                                 key={c.id}
                                 className={`cases-case-card ${activeCase?.id === c.id ? 'active' : ''} ${(casePhase === 'arming' || casePhase === 'lid') && activeCase?.id === c.id ? 'is-lifting' : ''}`}
                                 disabled={running}
                                 onClick={() => onCase(c.id)}
-                                title={`${c.name} · ${formatCredits(c.openPriceGc || 0)} · ${c.items.length} items · EV ${formatCredits(c.evGc || 0)} · ${c.volatility?.label || 'volatility'}`}
+                                title={`${c.name} · ${formatCredits(c.openPriceGc || 0)} · ${c.items.length} items · Base EV ${formatCredits(c.evGc || 0)} · ${c.volatility?.label || 'volatility'}`}
                             >
                                 <CaseArt src={c.image} alt={c.name} />
                                 <strong className="cases-case-price">{formatCredits(c.openPriceGc || 0)}</strong>

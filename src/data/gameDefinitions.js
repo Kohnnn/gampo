@@ -392,7 +392,7 @@ const rawGameDefinitions = [
         hitFrequency: 'Step dependent',
         image: '/images/covers/generated/tower.png',
         accent: '#ff8ad4',
-        lesson: 'Each pump multiplies your stake by 1.18x but adds a 12% chance to burst. Cashing out trades upside for survival.',
+        lesson: 'Each risky pump grows your multiplier by about 1.09× with a 12% chance to burst. Cashing out trades upside for survival.',
     },
     {
         id: 'slide',
@@ -588,7 +588,7 @@ const rawGameDefinitions = [
         hitFrequency: 'Reel dependent',
         image: '/images/covers/generated/bass-bayou.png',
         accent: '#9bd86b',
-        lesson: 'Money symbols carry attached prize values. Free spins collect every value via the angler.',
+        lesson: 'Money symbols carry raw bet-multiplier values that collect in both base and free spins after game scaling and rounding.',
     },
     {
         id: 'mummy-cascade',

@@ -168,12 +168,20 @@ function settlementMovementReview(ticket) {
     }).join('; ')
 }
 
+function legOutcome(leg = {}) {
+    if (leg.status === 'won' || leg.status === 'lost' || leg.status === 'void') return leg.status
+    if (leg.won === true) return 'won'
+    if (leg.won === false) return 'lost'
+    return 'lost'
+}
+
 function settlementLegRows(ticket) {
     const legs = ticket?.legs || []
     const selections = ticket?.selections || []
     const stake = finiteNumber(ticket?.stake)
     const mode = ticket?.mode || ticket?.quote?.mode || BET_MODES.SINGLES
-    const allLegsWon = legs.length > 0 && legs.every(leg => leg.won)
+    const outcomes = legs.map(legOutcome)
+    const allLegsPaid = legs.length > 0 && outcomes.every(status => status === 'won' || status === 'void')
     const totalPayout = finiteNumber(ticket?.payout ?? ticket?.estimatedPayout)
     const stakePerLeg = mode === BET_MODES.SINGLES && legs.length ? stake / legs.length : 0
     const systemComboCount = mode === BET_MODES.SYSTEM_2 && legs.length >= 2 ? (legs.length * (legs.length - 1)) / 2 : 0
@@ -182,17 +190,19 @@ function settlementLegRows(ticket) {
         const selection = selections.find(item => item.selectionId === leg.selectionId)
             || selections.find(item => item.label === leg.label)
             || {}
-        const acceptedOdds = finiteNumber(leg.odds ?? selection.acceptedOdds ?? selection.currentOdds)
+        const acceptedOdds = finiteNumber(leg.acceptedOdds ?? leg.odds ?? selection.acceptedOdds ?? selection.currentOdds)
         const probability = finiteNumber(leg.trueProbability ?? selection.trueProbability)
         const roll = finiteNumber(leg.roll)
+        const result = outcomes[index]
+        const paid = result === 'won' || result === 'void'
         let returnRole = 'GC 0.00'
 
         if (mode === BET_MODES.SINGLES) {
-            returnRole = gc(leg.won ? stakePerLeg * acceptedOdds : 0)
+            returnRole = gc(result === 'won' ? stakePerLeg * acceptedOdds : result === 'void' ? stakePerLeg : 0)
         } else if (mode === BET_MODES.MULTI) {
-            returnRole = allLegsWon ? `all-leg ticket ${gc(totalPayout)}` : (leg.won ? 'won leg, ticket blocked' : 'blocked ticket')
+            returnRole = allLegsPaid ? `all-leg ticket ${gc(totalPayout)}` : (paid ? `${result} leg, ticket blocked` : 'blocked ticket')
         } else if (mode === BET_MODES.SYSTEM_2) {
-            const paidCombos = legs.filter((other, otherIndex) => otherIndex !== index && leg.won && other.won).length
+            const paidCombos = outcomes.filter((otherStatus, otherIndex) => otherIndex !== index && paid && (otherStatus === 'won' || otherStatus === 'void')).length
             returnRole = `${paidCombos}/${Math.max(0, legs.length - 1)} paid combos`
             if (systemComboCount > 0 && paidCombos > 0) {
                 returnRole += `, stake base ${gc(stake / systemComboCount)}`
@@ -204,7 +214,7 @@ function settlementLegRows(ticket) {
             acceptedOdds,
             probability,
             roll,
-            result: leg.won ? 'won' : 'lost',
+            result,
             returnRole,
         }
     })

@@ -220,7 +220,9 @@
 .bac-bet-cell.player { background: linear-gradient(135deg, #1475e1, #0a4787); border-color: #062f5b; }
 .bac-bet-cell.tie { background: linear-gradient(135deg, #14a050, #0a6633); border-color: #054020; }
 
-.bac-bet-cell:hover { filter: brightness(1.2); transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); }
+.bac-bet-cell:hover:not(:disabled) { filter: brightness(1.2); transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); }
+.bac-bet-cell:focus-visible { outline: 3px solid #ffe6a8; outline-offset: 2px; }
+.bac-bet-cell:disabled { opacity: 0.48; cursor: not-allowed; }
 .bac-bet-cell.has-bet { box-shadow: inset 0 0 0 2px var(--bet-marker), 0 0 16px rgba(109, 183, 255, 0.4); }
 
 .bac-roads {

@@ -5,14 +5,15 @@
 // rather than copied from Stake; the audit only captured the control
 // panel.
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
 import { findGameDefinition } from '../../../data/gameDefinitions'
 import { formatCredits, round2 } from '../../../utils/simulationMath'
 import { useCancellableTimeouts } from '../../../utils/scheduling'
-import { funBoostFactor } from '../../../utils/funMode'
+import { useFunMode, funBoostFactor } from '../../../utils/funMode'
+import { rejectedResult } from '../primitives/autoAccounting'
 import { nextRoll } from '../../../utils/fairRng'
 import { getBigWinThreshold,
     BetPanel,
@@ -132,8 +133,21 @@ export default function DiamondsGame() {
     const [selectedStake, setSelectedStake] = useState(5)
     const [toast, setToast] = useState(null)
     const [lastMultiplier, setLastMultiplier] = useState(0)
+    const [lastProfit, setLastProfit] = useState(0)
+    const inFlightRef = useRef(false)
+    const pendingSettleRef = useRef(null)
+    useFunMode()
     const funBoost = funBoostFactor(DIAMONDS_RTP)
     const effectiveRtp = DIAMONDS_RTP * funBoost
+
+    useEffect(() => () => {
+        const settlePending = pendingSettleRef.current
+        if (settlePending) {
+            pendingSettleRef.current = null
+            inFlightRef.current = false
+            settlePending(true)
+        }
+    }, [])
 
     const handleEvent = useCallback((ev) => {
         if (!ev) return
@@ -148,14 +162,17 @@ export default function DiamondsGame() {
                 break
             case ROUND_EVENTS.ROUND_RESULT: {
                 const { won, multiplier, profit } = ev.payload || {}
+                const netWin = profit > 0
+                const netPush = profit === 0
                 setLastMultiplier(multiplier || 0)
+                setLastProfit(profit || 0)
                 setToast({
-                    kind: won ? 'win' : 'lose',
+                    kind: netWin ? 'win' : netPush ? 'push' : 'lose',
                     multiplier: won ? multiplier : null,
                     amount: profit,
-                    message: won ? 'Diamonds match' : 'No match',
+                    message: netWin ? 'Diamonds match' : won ? 'Partial return' : 'No match',
                 })
-                if (won) sfx.play('win'); else sfx.play('lose')
+                if (netWin) sfx.play('win'); else sfx.play('lose')
                 break
             }
             case ROUND_EVENTS.INPUT_UNLOCK:
@@ -169,12 +186,13 @@ export default function DiamondsGame() {
     const machine = useRoundMachine({ onEvent: handleEvent })
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (running) { resolve({ profit: 0 }); return }
+        if (running || inFlightRef.current) { resolve(rejectedResult('active-obligation')); return }
         if (!placeBet(betAmount, 'Diamonds')) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`)
-            resolve({ profit: 0 })
+            resolve(rejectedResult('insufficient-funds'))
             return
         }
+        inFlightRef.current = true
         setLastBet(betAmount)
         setToast(null)
         setMatchedIndex(null)
@@ -196,6 +214,7 @@ export default function DiamondsGame() {
         const multiplier = payoutFor(bestCount, bestIdx === -1 ? GEMS.length - 1 : bestIdx, funBoost)
         const { won, returnAmount, profit } = diamondsReturn(betAmount, multiplier)
         const matchedGemIndex = won ? bestIdx : null
+        const label = won ? `${bestCount}x ${GEMS[bestIdx].label}` : 'No match'
 
         const events = buildEvents(api => {
             api.push(ROUND_EVENTS.ROUND_START, { betAmount }, 0)
@@ -214,22 +233,36 @@ export default function DiamondsGame() {
         })
         machine.start(events, { autoFinish: false })
 
-        if (returnAmount > 0) addWinnings(returnAmount, 'Diamonds return')
-        if (won && multiplier >= 12) {
-            playSound('bigwin')
-            setBigWin({ trigger: Date.now(), profit, multiplier })
-        } else {
-            playSound(won ? 'win' : 'loss')
+        let settled = false
+        const settleRound = (background = false) => {
+            if (settled) return
+            settled = true
+            pendingSettleRef.current = null
+            inFlightRef.current = false
+            if (returnAmount > 0) addWinnings(returnAmount, 'Diamonds return')
+            session.record({
+                id: crypto.randomUUID(),
+                label,
+                profit, betAmount, multiplier: won ? multiplier : 0,
+                meta: { drawn, bestIdx, bestCount },
+            })
+            if (background) {
+                resolve({ profit })
+                return
+            }
+            if (profit > 0 && multiplier >= 12) {
+                playSound('bigwin')
+                setBigWin({ trigger: Date.now(), profit, multiplier })
+            } else {
+                playSound(profit > 0 ? 'win' : profit === 0 ? 'click' : 'loss')
+            }
+            showToast(profit > 0 ? 'win' : profit === 0 ? 'bet' : 'loss', label, `${profit > 0 ? '+' : ''}${formatCredits(profit)}`)
         }
-        const label = won ? `${bestCount}x ${GEMS[bestIdx].label}` : 'No match'
-        session.record({
-            id: crypto.randomUUID(),
-            label,
-            profit, betAmount, multiplier: won ? multiplier : 0,
-            meta: { drawn, bestIdx, bestCount },
-        })
-        showToast(profit >= 0 ? 'win' : 'loss', label, `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`)
+        pendingSettleRef.current = settleRound
 
+        schedule(() => {
+            settleRound(false)
+        }, REVEAL_MS)
         schedule(() => resolve({ profit }), REVEAL_MS + 240)
     })
 
@@ -255,7 +288,7 @@ export default function DiamondsGame() {
                     <p className="bp-hint">Best match across 5 gems pays. Diamond is rarest.</p>
                     {Number.isFinite(lastMultiplier) && lastMultiplier > 0 && (
                         <div className="bp-section">
-                            <MultiplierBadge label="Last hit" value={lastMultiplier} state="win" size="sm" />
+                            <MultiplierBadge label="Last hit" value={lastMultiplier} state={lastProfit > 0 ? 'win' : 'idle'} size="sm" />
                         </div>
                     )}
                 </BetPanel>

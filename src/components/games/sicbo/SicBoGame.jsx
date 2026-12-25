@@ -8,7 +8,7 @@ import { useCancellableTimeouts } from '../../../utils/scheduling'
 import { useScrollActionIntoView } from '../../../hooks/useScrollActionIntoView'
 import { useSfx } from '../../../audio/useSfx'
 import { getBigWinThreshold, BetPanel, BigWinOverlay, CoreStageFrame, GameShell, HistoryDrawer, RecentResultsStrip, StatsOverlay, useGameSession, ResultToast, ActionLockOverlay } from '../primitives'
-import { rejectedResult } from '../primitives/autoAccounting'
+import { notAdmittedResult, rejectedResult } from '../primitives/autoAccounting'
 import { Particles } from '../../fx'
 import { evaluate, rollDice, resolveSicBoTicket } from './bets'
 import SicBoDie from './SicBoDie'
@@ -43,12 +43,14 @@ export default function SicBoGame() {
 
     const [chip, setChip] = useState(5)
     const [bets, setBets] = useState({}) // key: 'big', 'total:8', 'single:3', 'pair:5', 'triple:any', 'triple:6', 'combo:1-2'
+    const [betStack, setBetStack] = useState([])
     const [dice, setDice] = useState([1, 2, 3])
     // QA v4: dice start revealed so the user always sees a real pip face
     // pre-roll instead of "?" placeholders.
     const [revealed, setRevealed] = useState([true, true, true])
     const [shaking, setShaking] = useState(false)
     const [running, setRunning] = useState(false)
+    const runningRef = useRef(false)
     const [lastWon, setLastWon] = useState(null)
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [burstKey, setBurstKey] = useState(0)
@@ -64,15 +66,43 @@ export default function SicBoGame() {
 
     const totalStake = Object.values(bets).reduce((s, v) => s + v, 0)
     const addBet = (key) => {
-        setBets(prev => applySicBoChipAdd(prev, key, chip, running, balance))
+        if (running || runningRef.current) return
+        setBets(prev => {
+            const next = applySicBoChipAdd(prev, key, chip, running, balance)
+            if (next !== prev) setBetStack(stack => [...stack, { key, amount: chip }])
+            return next
+        })
     }
-    const clear = () => setBets({})
+    const undo = () => {
+        if (running || runningRef.current || !betStack.length) return
+        const last = betStack[betStack.length - 1]
+        setBetStack(stack => stack.slice(0, -1))
+        setBets(prev => {
+            const nextAmount = round2((prev[last.key] || 0) - last.amount)
+            const copy = { ...prev }
+            if (nextAmount > 0) copy[last.key] = nextAmount
+            else delete copy[last.key]
+            return copy
+        })
+    }
+    const clear = () => {
+        if (running || runningRef.current) return
+        setBets({})
+        setBetStack([])
+    }
     const restoreLast = () => {
+        if (running || runningRef.current) return
         if (!Object.keys(lastChips).length) {
             showToast('error', 'No previous bets', 'Place chips to seed Repeat')
             return
         }
+        const repeatStake = Object.values(lastChips).reduce((sum, amount) => sum + (Number(amount) || 0), 0)
+        if (repeatStake > balance) {
+            showToast('error', 'Not enough credits', `Need ${formatCredits(repeatStake)}`)
+            return
+        }
         setBets({ ...lastChips })
+        setBetStack(Object.entries(lastChips).map(([key, amount]) => ({ key, amount })))
     }
 
     const settleBet = (key, d) => {
@@ -90,8 +120,16 @@ export default function SicBoGame() {
     }
 
     const performPlay = ({ mode } = {}) => new Promise(resolve => {
+        if (running || runningRef.current) {
+            resolve(rejectedResult('active-obligation'))
+            return
+        }
         const { bets: activeBets, stake } = resolveSicBoTicket(bets, lastChips, mode)
-        if (stake <= 0) { showToast('error', 'No bets', 'Place chips first'); resolve({ profit: 0 }); return }
+        if (stake <= 0) {
+            showToast('error', 'No bets', 'Place chips first')
+            resolve(notAdmittedResult('invalid-input', { stopAuto: true }))
+            return
+        }
         if (!placeBet(stake, 'Sic Bo')) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(stake)}`)
             resolve(rejectedResult('insufficient-funds'))
@@ -103,6 +141,7 @@ export default function SicBoGame() {
         setLastTotal(stake)
         playSound('tick')
         setToast(null)
+        runningRef.current = true
         setRunning(true)
         setShaking(true)
         setRevealed([false, false, false])
@@ -149,6 +188,8 @@ export default function SicBoGame() {
                 })
                 showToast(profit >= 0 ? 'win' : 'loss', `Sic Bo ${next.reduce((a, b) => a + b, 0)}`, `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`)
                 setBets({})
+                setBetStack([])
+                runningRef.current = false
                 setRunning(false)
                 resolve({ profit })
             }, 520)
@@ -179,13 +220,18 @@ export default function SicBoGame() {
                         <label className="bp-label">Chip</label>
                         <div className="bp-row">
                             {[1, 5, 25, 100, 500].map(v => (
-                                <button key={v} className={`bp-bet-btn ${chip === v ? 'active' : ''}`} onClick={() => setChip(v)}>{v}</button>
+                                <button key={v} type="button" className={`bp-bet-btn ${chip === v ? 'active' : ''}`} disabled={running} onClick={() => setChip(v)}>{v}</button>
                             ))}
                         </div>
                     </div>
+                    <div className="bp-bal-line">
+                        <span>Ticket total</span>
+                        <strong>{formatCredits(totalStake)}</strong>
+                    </div>
                     <div className="bp-row">
-                        <button className="bp-bet-btn" onClick={clear} disabled={!totalStake}>Clear</button>
-                        <button className="bp-bet-btn" onClick={restoreLast} disabled={!Object.keys(lastChips).length}>Repeat</button>
+                        <button type="button" className="bp-bet-btn" onClick={undo} disabled={running || !betStack.length}>Undo</button>
+                        <button type="button" className="bp-bet-btn" onClick={clear} disabled={running || !totalStake}>Clear</button>
+                        <button type="button" className="bp-bet-btn" onClick={restoreLast} disabled={running || !Object.keys(lastChips).length}>Repeat</button>
                     </div>
                 </BetPanel>
             }

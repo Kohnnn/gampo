@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -9,7 +9,8 @@ import { getBigWinThreshold, BetPanel, BigWinOverlay, CoreStageFrame, GameShell,
 import { Particles } from '../../fx'
 import { useCancellableTimeouts } from '../../../utils/scheduling'
 import DrawEducation from '../keno/DrawEducation'
-import { LOTTERY_PAYOUTS } from '../keno/drawEducationMath'
+import { LOTTERY_PAYOUTS, drawDistribution } from '../keno/drawEducationMath'
+import { notAdmittedResult, rejectedResult } from '../primitives/autoAccounting'
 import './lottery.css'
 import { useGameBgm } from '../../../audio/useBgm'
 
@@ -45,8 +46,9 @@ export default function LotteryGame() {
     }
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (selected.length !== 5) { showToast('error', 'Pick 5 numbers', 'Lottery requires 5 picks'); resolve({ profit: 0 }); return }
-        if (!placeBet(betAmount, 'Lottery')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve({ profit: 0 }); return }
+        if (drawing) { resolve(rejectedResult('active-obligation')); return }
+        if (selected.length !== 5) { showToast('error', 'Pick 5 numbers', 'Lottery requires 5 picks'); resolve(notAdmittedResult('invalid-input', { stopAuto: true })); return }
+        if (!placeBet(betAmount, 'Lottery')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve(rejectedResult('insufficient-funds')); return }
         setLastBet(betAmount)
         playSound('tick')
         setToast(null)
@@ -86,10 +88,15 @@ export default function LotteryGame() {
     })
 
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
+    const liveDist = useMemo(() => drawDistribution('lottery', selected.length, stake), [selected.length, stake])
+    const liveRtp = liveDist?.effectiveRtp ?? definition?.rtp
+    const liveDefinition = useMemo(() => (
+        Number.isFinite(liveRtp) ? { ...definition, rtp: liveRtp, houseEdge: 1 - liveRtp } : definition
+    ), [definition, liveRtp])
 
     return (
         <GameShell
-            definition={definition}
+            definition={liveDefinition}
             balance={balance}
             accent="#ffcf5a"
             backdrop="/assets/games/backdrops/backdrop-felt-navy.png"
@@ -99,7 +106,7 @@ export default function LotteryGame() {
                     <div className="bp-bal-line"><span>Selected</span><strong>{selected.length}/5</strong></div>
                 </BetPanel>
             }
-            aside={<><StatsOverlay stats={session.stats} definition={definition} /><HistoryDrawer history={session.history} onClear={session.clear} /></>}
+            aside={<><StatsOverlay stats={session.stats} definition={liveDefinition} effectiveRtp={liveRtp} /><HistoryDrawer history={session.history} onClear={session.clear} /></>}
         >
             <CoreStageFrame minHeight={520} maxWidth={780} mobileScrollable className="lottery-stage-frame">
             <div className="lottery-stage">

@@ -88,7 +88,7 @@ export function SlotStageControls({ canUseFreeSpin, buying, effectiveStake, last
                     type="button"
                     onClick={toggleAutoplay}
                     className={autoplayActive ? 'active' : ''}
-                    disabled={running}
+                    disabled={running || autoplayActive}
                     aria-label="Autoplay"
                 ><RotateCcw size={16} /></button>
             </div>
@@ -146,7 +146,7 @@ export function renderSlotMobileDock({ accent, dockPortal, canUseFreeSpin, effec
                 type="button"
                 className={autoplayActive || showAutoplayDrawer ? 'slot-mobile-icon active' : 'slot-mobile-icon'}
                 onClick={toggleAutoplay}
-                disabled={running}
+                disabled={running || autoplayActive}
                 aria-label="Autoplay"
             >
                 <RotateCcw size={16} />

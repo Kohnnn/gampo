@@ -90,7 +90,7 @@ export function renderSlotReels({
                                 >
                                     {cellsInCol.map(({ index }) => {
                                         const item = displayGrid[index] || config.symbols?.[0]
-                                        const spinning = running && col >= stoppedCols
+                                        const spinning = running && col >= stoppedCols && !lockedCols.has(col)
                                         const winning = winningCells.includes(index)
                                         const popping = cascadePopCells.includes(index)
                                         const moneyValue = lastResult?.moneyValues?.find(m => m.index === index)?.value
@@ -123,7 +123,7 @@ export function renderSlotReels({
                         {cellPositions.map(({ col }, index) => {
                             const item = displayGrid[index] || config.symbols?.[0]
                             if (!item) return null
-                            const spinning = running && col >= stoppedCols
+                            const spinning = running && col >= stoppedCols && !lockedCols.has(col)
                             const winning = winningCells.includes(index)
                             const popping = cascadePopCells.includes(index)
                             const inAnticipationCol = anticipating && col >= config.layout.cols - 2 && spinning

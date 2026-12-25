@@ -819,6 +819,7 @@
     position: absolute;
     right: 2px;
     bottom: 2px;
+    z-index: 4;
     padding: 2px 4px;
     border: 1px solid #f3deb4;
     border-radius: 3px;
@@ -3444,7 +3445,7 @@
     }
 
     .slot-hold-board {
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 3px;
         margin-bottom: 6px;
     }

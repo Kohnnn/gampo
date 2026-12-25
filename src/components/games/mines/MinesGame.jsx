@@ -37,6 +37,7 @@ import { getBigWinThreshold,
 } from '../primitives'
 import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreloader'
 import { Particles } from '../../fx'
+import { nextStepQuote, rejectedResult } from '../primitives/autoAccounting'
 import EducationPanel from '../../EducationPanel'
 import './mines.css'
 import { useGameBgm } from '../../../audio/useBgm'
@@ -80,6 +81,7 @@ export default function MinesGame() {
     const [bombSet, setBombSet] = useState(null)
     const [revealed, setRevealed] = useState([])
     const [stake, setStake] = useState(0)
+    const [selectedStake, setSelectedStake] = useState(5)
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [settledMult, setSettledMult] = useState(null)
     const [burstKey, setBurstKey] = useState(0)
@@ -107,6 +109,20 @@ export default function MinesGame() {
         return 1
     }, [inRound, phase, picks, bombs, settledMult])
     const nextMult = inRound && picks < GRID - bombs ? multiplierFor(picks + 1, bombs) : null
+    const educationDecision = useMemo(() => {
+        const remainingTiles = GRID - picks
+        const remainingSafe = Math.max(0, GRID - bombs - picks)
+        if (inRound && remainingSafe === 0) {
+            return { label: 'Cashout', probability: 1, payoutMultiplier: currentMult, cashoutMultiplier: currentMult }
+        }
+        const targetMult = inRound ? nextMult : multiplierFor(1, bombs)
+        if (!Number.isFinite(targetMult)) return undefined
+        return nextStepQuote({
+            probability: remainingTiles > 0 ? remainingSafe / remainingTiles : 0,
+            payoutMultiplier: targetMult,
+            cashoutMultiplier: inRound && picks > 0 ? currentMult : undefined,
+        })
+    }, [bombs, currentMult, inRound, nextMult, picks])
     const minesBgmMode = inRound && currentMult >= 3 ? 'bonus' : 'idle'
     useGameBgm('mines', minesBgmMode)
 
@@ -121,8 +137,8 @@ export default function MinesGame() {
     }, [inRound, phase])
 
     const performPlay = ({ betAmount, mode }) => new Promise(resolve => {
-        if (inRound) { resolve({ profit: 0 }); return }
-        if (!placeBet(betAmount, 'Mines')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve({ profit: 0 }); return }
+        if (inRound) { resolve(rejectedResult('active-obligation')); return }
+        if (!placeBet(betAmount, 'Mines')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve(rejectedResult('insufficient-funds')); return }
         cancelAll()
         setLastBet(betAmount)
         setStake(betAmount)
@@ -320,6 +336,7 @@ export default function MinesGame() {
                         </div>
                     }
                     lastBet={lastBet}
+                    onStakeChange={setSelectedStake}
                     playPhase={inRound && picks > 0 ? 'in-round' : null}
                     playLabel={inRound && picks > 0 ? `Cashout ${currentMult.toFixed(2)}×` : 'Place Bet'}
                     onPlayPhaseAction={() => cashOut()}
@@ -329,7 +346,7 @@ export default function MinesGame() {
                         <input id="mines-bomb-count" type="range" min="1" max="24" value={bombs} disabled={inRound} onChange={e => changeBombs(Number(e.target.value))} className="dice-slider" />
                         <div className="bp-quick-actions">
                             {[1, 3, 5, 10, 24].map(b => (
-                                <button key={b} onClick={() => changeBombs(b)}>{b}</button>
+                                <button key={b} type="button" disabled={inRound} onClick={() => changeBombs(b)}>{b}</button>
                             ))}
                         </div>
                     </div>
@@ -394,7 +411,13 @@ export default function MinesGame() {
                 </div>
             </CoreStageFrame>
             <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={getBigWinThreshold('mines')} />
-            <EducationPanel definition={definition} betAmount={5} winProbability={(GRID - bombs) / GRID} payoutMultiplier={currentMult} balance={balance} recentProfit={recentProfit} />
+            <EducationPanel
+                definition={definition}
+                betAmount={inRound ? stake : selectedStake}
+                conditionalDecision={educationDecision}
+                balance={balance}
+                recentProfit={recentProfit}
+            />
         </GameShell>
     )
 }

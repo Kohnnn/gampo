@@ -35,6 +35,7 @@ import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreload
 import { useCancellableTimeouts } from '../../../utils/scheduling'
 import EducationPanel from '../../EducationPanel'
 import './moles.css'
+import { notAdmittedResult, rejectedResult } from '../primitives/autoAccounting'
 import { useGameBgm } from '../../../audio/useBgm'
 
 const GRID = 9
@@ -140,11 +141,11 @@ export default function MolesGame() {
         // `running` is React state and flushes late, so it alone cannot stop two
         // calls in the same tick. The ref decides admission: without it the second
         // call would charge and then cancel the first round's payment timer.
-        if (inFlightRef.current || running) { resolve({ profit: 0 }); return }
-        if (picks.length === 0) { showToast('error', 'No picks', 'Tap holes to pick first'); resolve({ profit: 0 }); return }
+        if (inFlightRef.current || running) { resolve(rejectedResult('active-obligation')); return }
+        if (picks.length === 0) { showToast('error', 'No picks', 'Tap holes to pick first'); resolve(notAdmittedResult('invalid-input', { stopAuto: true })); return }
         if (!placeBet(betAmount, 'Moles')) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`)
-            resolve({ profit: 0 })
+            resolve(rejectedResult('insufficient-funds'))
             return
         }
         inFlightRef.current = true

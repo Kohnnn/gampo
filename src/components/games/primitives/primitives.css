@@ -2234,6 +2234,7 @@ dialog.odds-popup-backdrop::backdrop {
     .game-shell {
         padding: 8px;
         padding-bottom: calc(var(--mobile-safe-bottom, 0px) + 8px);
+        scroll-padding-bottom: calc(var(--mobile-safe-bottom, 146px) + 16px);
         overflow-y: auto;
         overflow-x: hidden;
         scrollbar-width: thin;

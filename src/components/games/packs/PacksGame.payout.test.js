@@ -217,7 +217,7 @@ describe('Packs live quote and production settlement', () => {
         selectTier(2)
         expect(h.panel.ticketStake({ betAmount: 5 })).toBe(40)
         expect(h.panel.ticketStake({ betAmount: 5 })).toBeGreaterThan(h.panel.balance)
-        await expect(h.panel.onPlay({ betAmount: 5 })).resolves.toEqual({ profit: 0 })
+        await expect(h.panel.onPlay({ betAmount: 5 })).resolves.toMatchObject({ kind: 'rejected', code: 'insufficient-funds', profit: 0 })
         expect(h.debit).toHaveBeenCalledExactlyOnceWith(40, 'Packs')
         expect(h.credit).not.toHaveBeenCalled()
         expect(h.record).not.toHaveBeenCalled()
@@ -226,7 +226,7 @@ describe('Packs live quote and production settlement', () => {
 
     it.each([NaN, Infinity, -Infinity, -5, 0])('rejects invalid amount %s before debit or settlement', async amount => {
         render()
-        await expect(h.panel.onPlay({ betAmount: amount })).resolves.toEqual({ profit: 0 })
+        await expect(h.panel.onPlay({ betAmount: amount })).resolves.toMatchObject({ kind: 'not-admitted', code: 'invalid-input', profit: 0 })
         expect(h.debit).not.toHaveBeenCalled()
         expect(h.credit).not.toHaveBeenCalled()
         expect(h.record).not.toHaveBeenCalled()

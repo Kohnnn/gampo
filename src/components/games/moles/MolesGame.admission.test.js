@@ -133,7 +133,7 @@ describe('Moles double admission', () => {
         // or a pumped Auto loop would produce.
         const first = play({ betAmount: 5 })
         const second = play({ betAmount: 5 })
-        await expect(second).resolves.toEqual({ profit: 0 })
+        await expect(second).resolves.toMatchObject({ kind: 'rejected', code: 'active-obligation', profit: 0 })
         expect(h.env.credits.placeBet, 'one debit only').toHaveBeenCalledTimes(1)
         vi.advanceTimersByTime(10000)
         visit.render()

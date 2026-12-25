@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 /** @param {Omit<import('react').ComponentPropsWithoutRef<'img'>, 'src'> & {src?: string | null}} props */
-export default function CaseArt({ src, alt = '', className = '', style, ...rest }) {
+export default function CaseArt({ src, alt = '', className = '', style, loading = 'lazy', ...rest }) {
     // Keyed by source, not a bare boolean: the selected-case slot reuses this
     // component as `activeCase` changes, and a sticky flag would let one broken
     // image permanently mask every later valid one.
@@ -28,7 +28,7 @@ export default function CaseArt({ src, alt = '', className = '', style, ...rest 
             alt={alt}
             className={artClass}
             style={style}
-            loading="lazy"
+            loading={loading}
             onError={() => setFailedSrc(src)}
             data-case-art="true"
             {...rest}

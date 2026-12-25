@@ -83,6 +83,14 @@
 
 .rps-versus.phase-slamming .rps-side.player { animation: rpsSlamLeft 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .rps-versus.phase-slamming .rps-side.dealer { animation: rpsSlamRight 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) {
+    .rps-versus.phase-slamming .rps-side.player,
+    .rps-versus.phase-slamming .rps-side.dealer { animation: none; }
+}
+.gampo-reduce-motion .rps-versus.phase-slamming .rps-side.player,
+.gampo-reduce-motion .rps-versus.phase-slamming .rps-side.dealer,
+.gampo-no-animations .rps-versus.phase-slamming .rps-side.player,
+.gampo-no-animations .rps-versus.phase-slamming .rps-side.dealer { animation: none; }
 @keyframes rpsSlamLeft {
     from { transform: translateX(-120px) scale(0.7); opacity: 0; }
     to { transform: translateX(0) scale(1); opacity: 1; }
@@ -125,6 +133,11 @@
     color: var(--text-primary);
     border-color: #ef476f;
     transform: translateY(-2px);
+}
+.rps-choice:focus-visible,
+.rps-stage-choices button:focus-visible {
+    outline: 2px solid #ffe6a8;
+    outline-offset: 2px;
 }
 
 .rps-choice.active {
@@ -221,6 +234,19 @@
 .rps-stage .rps-side .rps-hand {
     width: min(180px, 80cqw, 70cqh);
     font-size: min(140px, 70cqw, 65cqh);
+}
+
+@media (max-width: 768px) {
+    .rps-stage .rps-side {
+        height: auto;
+        min-height: 150px;
+        padding: 12px 8px;
+        gap: 8px;
+    }
+
+    .rps-stage .rps-side.winner {
+        transform: scale(1.04);
+    }
 }
 
 @media (min-width: 561px) and (max-width: 768px) and (max-height: 520px) and (orientation: landscape) {

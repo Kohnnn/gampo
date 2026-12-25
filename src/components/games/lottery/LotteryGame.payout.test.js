@@ -88,7 +88,7 @@ describe('Lottery production settlement and live disclosure', () => {
     })
     it('does not settle or credit a refused debit', async () => {
         render(); fixture.debit.mockReturnValue(false)
-        await expect(fixture.panel.onPlay({ betAmount: 5 })).resolves.toEqual({ profit: 0 })
+        await expect(fixture.panel.onPlay({ betAmount: 5 })).resolves.toMatchObject({ kind: 'rejected', code: 'insufficient-funds', profit: 0 })
         expect(fixture.timers).toHaveLength(0)
         expect(fixture.credit).not.toHaveBeenCalled()
         expect(fixture.record).not.toHaveBeenCalled()

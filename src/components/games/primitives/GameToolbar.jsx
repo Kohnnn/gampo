@@ -87,13 +87,18 @@ export default function GameToolbar({ helpHref, definition, balance, odds, betAm
     // the same time as the mobile drawer, so one Escape closed both the popover
     // and the drawer; registering a handler makes it the single owner when it is
     // the topmost layer.
+    const closePopover = useCallback((restoreFocus = false) => {
+        setPopoverOpen(false)
+        if (restoreFocus) triggerRef.current?.focus?.()
+    }, [])
+
     useEffect(() => {
         if (!popoverOpen) return undefined
         return claimEscape(() => {
-            setPopoverOpen(false)
+            closePopover(true)
             return true
         })
-    }, [popoverOpen])
+    }, [popoverOpen, closePopover])
 
     const toggleFullscreen = useCallback(() => {
         try {
@@ -174,7 +179,7 @@ export default function GameToolbar({ helpHref, definition, balance, odds, betAm
                     <span>Game help</span>
                 </a>
             )}
-            <button type="button" className="gt-popover-close" onClick={() => setPopoverOpen(false)} aria-label="Close menu">
+            <button type="button" className="gt-popover-close" onClick={() => closePopover(true)} aria-label="Close menu">
                 <X size={12} />
             </button>
         </div>,

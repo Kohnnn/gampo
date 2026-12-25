@@ -90,7 +90,7 @@ export function accountAutoRound(state, rawResult) {
 // five steps into a ladder. Pure, so it is checkable without a DOM.
 export function nextStepQuote({ probability, payoutMultiplier, cashoutMultiplier }) {
     const finite = value => Number.isFinite(value) && value >= 0
-    if (!finite(probability) || !finite(payoutMultiplier)) return null
+    if (!finite(probability) || probability > 1 || !finite(payoutMultiplier)) return null
     return {
         probability,
         payoutMultiplier,

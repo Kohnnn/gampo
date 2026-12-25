@@ -1,3 +1,9 @@
+import {
+    clearPendingCaseRound,
+    hasSettledCaseRound,
+    markSettledCaseRound,
+} from './casePendingRecovery'
+
 export const CASE_LID_LIFT_MS = 420
 export const CASE_REVEAL_MS = 5200
 export const CASE_SETTLE_PAD_MS = 180
@@ -159,8 +165,13 @@ export function applyCaseAccounting(pendingRound, {
     skipped = false, newId = () => crypto.randomUUID(),
 } = {}) {
     const pending = pendingRound
+    if (pending?.id && hasSettledCaseRound(pending.id)) {
+        clearPendingCaseRound(pending.id)
+        return null
+    }
     if (!claimCaseSettlement(pending)) return null
 
+    const roundId = pending.id || newId()
     const picks = Array.isArray(pending.picks) ? pending.picks : []
     const caseData = pending.caseData || {}
     const stake = Number(pending.stake) || 0
@@ -180,7 +191,7 @@ export function applyCaseAccounting(pendingRound, {
     // History is the player's durable round ledger, so it must survive a leave
     // even though the reveal never was shown.
     session.record({
-        id: newId(),
+        id: roundId,
         label: `${caseData.name} x${rows}`,
         profit, betAmount: stake, multiplier: averageMultiplier,
         meta: {
@@ -191,6 +202,8 @@ export function applyCaseAccounting(pendingRound, {
             })),
         },
     })
+    markSettledCaseRound(roundId)
+    clearPendingCaseRound(roundId)
     machine.finish({
         kind: won ? 'win' : 'lose',
         profit,

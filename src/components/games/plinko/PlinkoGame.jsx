@@ -36,6 +36,16 @@ import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreload
 import { useCancellableTimeouts } from '../../../utils/scheduling'
 import { plinkoBackingSize } from './frameSize'
 import { PLINKO_BALLS, plinkoSettlementRtp } from './plinkoRtp'
+import { acceptedResult, rejectedResult } from '../primitives/autoAccounting'
+import {
+    addPendingPlinkoDrop,
+    hasSettledPlinkoDrop,
+    markSettledPlinkoDrop,
+    readPendingPlinkoDrops,
+    removePendingPlinkoDrop,
+} from './plinkoPendingRecovery'
+import { readRaw } from '../../../utils/storage'
+import { CREDIT_STORAGE_KEY } from '../../../context/CreditContext'
 import EducationPanel from '../../EducationPanel'
 import './plinko.css'
 import { useGameBgm } from '../../../audio/useBgm'
@@ -185,6 +195,37 @@ export default function PlinkoGame() {
             armDpr()
         }
         mountedRef.current = true
+        // QA033: recover any accepted drops persisted before a reload or
+        // browser restart. Each drop settles once on its committed Galton
+        // target tuple and is cleared so reentry never double-credits.
+        const recoveredDrops = readPendingPlinkoDrops()
+        if (recoveredDrops.length > 0) {
+            for (const drop of recoveredDrops) {
+                if (hasSettledPlinkoDrop(drop.id)) {
+                    removePendingPlinkoDrop(drop.id)
+                    continue
+                }
+                const mult = Number((drop.multiplier * drop.ballBonus).toFixed(4))
+                const { returnAmount, profit } = plinkoReturn(drop.betAmount, mult, drop.cost)
+                if (returnAmount > 0) addWinnings(returnAmount, 'Plinko return')
+                session.record({
+                    id: drop.id,
+                    label: `${mult.toFixed(2)}× bin ${drop.binIndex}`,
+                    profit,
+                    betAmount: drop.cost,
+                    multiplier: mult,
+                    meta: {
+                        rows: drop.rows,
+                        risk: drop.risk,
+                        ballType: drop.ballType,
+                        binIndex: drop.binIndex,
+                        recovered: true,
+                    },
+                })
+                markSettledPlinkoDrop(drop.id)
+                removePendingPlinkoDrop(drop.id)
+            }
+        }
         loadEngine().then(async ({ PlinkoEngine, constants }) => {
             if (cancelled) return
             const { BIN_PAYOUTS, getBinColors } = await constants
@@ -207,6 +248,15 @@ export default function PlinkoGame() {
             })
             engine.start()
             engineRef.current = engine
+            // Wait briefly for the active row outcomes table so the very first
+            // drop uses a valid precomputed drop X rather than fallback center.
+            if (engine.outcomesReadyPromise) {
+                await Promise.race([
+                    engine.outcomesReadyPromise,
+                    new Promise(resolve => window.setTimeout(resolve, 1500)),
+                ])
+            }
+            if (cancelled) return
             // QA008: the backing store is sized from the rendered box, so it has
             // to follow the frame (rotation, window resize, panel reflow) and
             // DPR changes. Without this the buffer kept its mount size and the
@@ -287,6 +337,19 @@ export default function PlinkoGame() {
         engine.updateBetAmount(betAmount)
         const droppedBall = engine.dropBall(binIndex, ballType, { color: ball.color, image: ball.image })
         const ballId = droppedBall.id
+        const roundId = crypto.randomUUID()
+        addPendingPlinkoDrop({
+            id: roundId,
+            betAmount,
+            cost,
+            ballType,
+            ballBonus: ball.bonus,
+            rows,
+            risk,
+            binIndex,
+            multiplier: payouts[binIndex],
+            createdAt: Date.now(),
+        })
 
         // Lightweight Wave 2 round events: start + lock at drop time. The
         // result event fires at bucket-hit settlement below.
@@ -299,7 +362,13 @@ export default function PlinkoGame() {
         const settle = ({ binIndex: bi, multiplier: rawMult, cancelled, background = false }) => {
             // Engine emits cancelled events when row count changes mid-flight.
             if (cancelled) {
+                removePendingPlinkoDrop(roundId)
                 setActiveDrops(n => Math.max(0, n - 1))
+                resolve?.({ profit: 0 })
+                return
+            }
+            if (hasSettledPlinkoDrop(roundId)) {
+                removePendingPlinkoDrop(roundId)
                 resolve?.({ profit: 0 })
                 return
             }
@@ -307,33 +376,43 @@ export default function PlinkoGame() {
 
             const { returnAmount, profit } = plinkoReturn(betAmount, mult, cost)
             if (returnAmount > 0) addWinnings(returnAmount, 'Plinko return')
+            let otherInFlightStake = 0
+            for (const [otherId, entry] of settleByIdRef.current) {
+                if (otherId !== ballId && Number.isFinite(entry?.cost)) otherInFlightStake += entry.cost
+            }
+            const storedCredits = Number(readRaw(CREDIT_STORAGE_KEY, NaN))
+            const balanceBeforeRound = Number.isFinite(storedCredits)
+                ? round2(Math.max(cost, storedCredits + otherInFlightStake - profit))
+                : undefined
             session.record({
-                id: crypto.randomUUID(),
+                id: roundId,
                 label: `${mult.toFixed(2)}× bin ${bi}`,
                 profit, betAmount: cost, multiplier: mult,
-                meta: { rows, risk, ballType, binIndex: bi },
+                meta: { rows, risk, ballType, binIndex: bi, ...(balanceBeforeRound !== undefined ? { balanceBeforeRound } : {}) },
             })
+            markSettledPlinkoDrop(roundId)
+            removePendingPlinkoDrop(roundId)
             if (background) {
                 resolve?.({ profit })
                 return
             }
             const now = Date.now()
-            if (mult >= 15 && now - lastBigWinAtRef.current > 4500) {
+            if (rawMult >= 15 && profit > 0 && now - lastBigWinAtRef.current > 4500) {
                 lastBigWinAtRef.current = now
                 playSound('bigwin')
                 setBigWin({ trigger: now, profit, multiplier: mult })
             } else {
-                playSound(profit > 0 ? 'win' : 'loss')
+                playSound(profit > 0 ? 'win' : profit === 0 ? 'click' : 'loss')
             }
             sfx.play(profit > 0 ? 'win' : 'lose')
             machine.finish({ won: profit > 0, profit, multiplier: mult, binIndex: bi })
             setToast({
-                kind: profit > 0 ? 'win' : 'lose',
+                kind: profit > 0 ? 'win' : profit === 0 ? 'push' : 'lose',
                 multiplier: mult,
                 amount: profit,
                 message: `Plinko bin ${bi}`,
             })
-            showToast(profit >= 0 ? 'win' : 'loss', `Plinko ${mult.toFixed(2)}×`, `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`)
+            showToast(profit > 0 ? 'win' : profit === 0 ? 'bet' : 'loss', `Plinko ${mult.toFixed(2)}×`, `${profit > 0 ? '+' : ''}${formatCredits(profit)}`)
             simSeqRef.current += 1
             setSimFeed(prev => prependSimBetRow(prev, makeSimBetRow('plinko', {
                 seed: `plinko:${simSeqRef.current}:${rows}:${risk}:${bi}:${mult}`,
@@ -341,14 +420,18 @@ export default function PlinkoGame() {
             setActiveDrops(n => Math.max(0, n - 1))
             resolve?.({ profit })
         }
-        settleByIdRef.current.set(ballId, { settle, binIndex, multiplier: payouts[binIndex] })
+        settleByIdRef.current.set(ballId, { settle, binIndex, multiplier: payouts[binIndex], cost, roundId })
         return true
     }, [payouts, ballType, rows, risk, placeBet, addWinnings, playSound, sfx, showToast, session, machine])
 
     const performPlay = useCallback(({ betAmount, mode }) => new Promise(resolve => {
         const auto = mode === 'auto'
         const accepted = startDrop(betAmount, auto ? undefined : resolve)
-        if (auto || !accepted) resolve({ profit: 0 })
+        if (!accepted) {
+            resolve(rejectedResult('insufficient-funds'))
+            return
+        }
+        if (auto) resolve(acceptedResult(0))
     }), [startDrop])
 
     // Keep each requested slot on its original cadence. A return can make a
@@ -407,7 +490,7 @@ export default function PlinkoGame() {
                         effectiveRtp={quote?.settlementRtp}
                         rtpLabel="Galton model RTP"
                         rtpNote={quote
-                            ? `${rows} rows · ${risk} risk · ${ball.name} ball: cost ${formatCredits(quote.cost)}; modeled gross ${formatCredits(quote.expectedReturnGc)} and net ${formatCredits(quote.expectedProfitGc)} per ball after payout rounding. These odds use the Galton target bins; completed animations pay the physical landing, which may differ from the target.`
+                            ? `${rows} rows · ${risk} risk · ${ball.name} ball: cost ${formatCredits(quote.cost)}; modeled gross ${formatCredits(quote.expectedReturnGc)} and net ${formatCredits(quote.expectedProfitGc)} per ball after payout rounding. Win means credited return strictly above accepted ball cost (break-even push chance ${(quote.pushChance * 100).toFixed(2)}% and partial returns excluded). These odds use the Galton target bins; completed animations pay the physical landing, which may differ from the target.`
                             : undefined}
                         balance={balance}
                         recentProfit={recentProfit}
@@ -418,6 +501,7 @@ export default function PlinkoGame() {
                 <BetPanel
                     balance={balance}
                     initialBet={5}
+                    ticketStake={({ betAmount: amt }) => round2((Number(amt) || 0) * ball.cost)}
                     runningRound={!engineReady}
                     actionLabel={engineReady ? 'Drop Ball' : 'Loading…'}
                     onPlay={performPlay}
@@ -502,7 +586,7 @@ export default function PlinkoGame() {
                         </div>
                     </div>
                     <div className="plinko-meta">
-                        <MultiplierBadge label="Last" value={Number(lastMultiplier) || 0} state={lastMultiplier && lastMultiplier > 1 ? 'win' : 'idle'} size="sm" />
+                        <MultiplierBadge label="Last" value={Number(lastMultiplier) || 0} state={(lastResult?.profit ?? 0) > 0 ? 'win' : 'idle'} size="sm" />
                         <span>Rows <strong>{rows}</strong></span>
                         <span>Risk <strong>{risk}</strong></span>
                         <span>In flight <strong>{activeDrops}</strong></span>

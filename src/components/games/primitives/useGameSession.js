@@ -113,11 +113,23 @@ export default function useGameSession(gameId) {
                     if (Number.isFinite(stake) && stake >= 0 && Number.isFinite(profit)) {
                         const payout = round2(Math.max(0, stake + profit))
                         const currentCredits = readCurrentCredits()
-                        const balanceBeforeRound = currentCredits !== null
-                            ? round2(Math.max(0, currentCredits - profit))
-                            : stake
+                        const explicitBefore = Number(entry.meta?.balanceBeforeRound)
+                        const balanceBeforeRound = Number.isFinite(explicitBefore) && explicitBefore >= stake
+                            ? round2(explicitBefore)
+                            : currentCredits !== null
+                                ? round2(Math.max(0, currentCredits - profit))
+                                : stake
                         const baseId = entry.id || (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${++fallbackRoundSeq}`)
                         const roundId = String(baseId).startsWith(`${authorityGameId}-`) ? String(baseId) : `${authorityGameId}-${baseId}`
+                        const casesPicks = authorityGameId === 'cases' && Array.isArray(entry.meta?.picks)
+                            ? entry.meta.picks.map(p => ({
+                                id: typeof p?.id === 'string' ? p.id : '',
+                                rarity: typeof p?.rarity === 'string' ? p.rarity : '',
+                                valueGc: Number.isFinite(Number(p?.valueGc)) ? round2(Number(p.valueGc)) : 0,
+                                wear: typeof p?.wear === 'string' ? p.wear : '',
+                                statTrak: Boolean(p?.statTrak),
+                            }))
+                            : null
                         void recordGameAuthorityFinal({
                             gameId: authorityGameId,
                             roundId,
@@ -128,6 +140,7 @@ export default function useGameSession(gameId) {
                             selected: {
                                 gameId: authorityGameId,
                                 ...(slotTemplate ? { slotTemplate } : {}),
+                                ...(casesPicks ? { picks: casesPicks } : {}),
                                 ...(entry.meta?.freeSpin ? { freeSpin: true } : {}),
                                 ...(entry.meta?.bonusBuy ? { bonusBuy: true } : {}),
                                 label: typeof entry.label === 'string' ? entry.label : '',

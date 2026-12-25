@@ -89,11 +89,11 @@ describe('Plinko canvas backing store (QA008)', () => {
         const rules = [...css.matchAll(/width: min\(100cqw, calc\(\(100cqh - (\d+)px\) \* 4 \/ 3 \+ (\d+)px\)\)/g)]
         expect(rules).toHaveLength(3)
         const [desktop, phone, landscape] = rules.map(([, reserve, inset]) => ({ reserve: Number(reserve), inset: Number(inset) }))
-        // Desktop reserves the bin row + padding + gap; phone reserves the same
-        // minus the tight 8px padding; landscape drops to 3px padding.
+        // Desktop reserves the bin row + padding + gap + 2px border; phone
+        // reserves the same with tight 8px padding; landscape drops to 3px.
         expect(desktop).toEqual({ reserve: FRAME.reserved, inset: 34 })
-        expect(phone).toEqual({ reserve: 6 + 20 + 8 + 8, inset: 14 })
-        expect(landscape).toEqual({ reserve: 5 + 20 + 3 + 3, inset: 6 })
+        expect(phone).toEqual({ reserve: 5 + 20 + 8 + 8 + 2, inset: 14 })
+        expect(landscape).toEqual({ reserve: 4 + 20 + 3 + 3 + 2, inset: 6 })
 
         for (const rule of [desktop, phone, landscape]) {
             for (const [cqw, cqh] of [[1200, 900], [390, 700], [740, 360], [320, 480], [1920, 420]]) {

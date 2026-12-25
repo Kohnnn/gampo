@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -7,6 +7,7 @@ import { formatCredits, round2 } from '../../../utils/simulationMath'
 import { useCancellableTimeouts } from '../../../utils/scheduling'
 import { nextRoll } from '../../../utils/fairRng'
 import { BetPanel, BigWinOverlay, CoreStageFrame, GameShell, HistoryDrawer, RecentResultsStrip, StatsOverlay, useGameSession, Asset, ResultToast, ActionLockOverlay, getBigWinThreshold } from '../primitives'
+import { rejectedResult } from '../primitives/autoAccounting'
 import { Particles } from '../../fx'
 import EducationPanel from '../../EducationPanel'
 import './coinflip.css'
@@ -26,27 +27,52 @@ export default function CoinFlipGame() {
 
     const [choice, setChoice] = useState('head')
     const [flipping, setFlipping] = useState(false)
+    const [spinTarget, setSpinTarget] = useState('head')
     const [landedSide, setLandedSide] = useState(null)
     const [lastWon, setLastWon] = useState(null)
     const [burstKey, setBurstKey] = useState(0)
     const [lastBet, setLastBet] = useState(null)
     const [toast, setToast] = useState(null)
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
+    const inFlightRef = useRef(false)
+    const pendingSettleRef = useRef(null)
     const { schedule } = useCancellableTimeouts()
     const payout = 1.96
 
+    useEffect(() => () => {
+        const settlePending = pendingSettleRef.current
+        if (settlePending) {
+            pendingSettleRef.current = null
+            inFlightRef.current = false
+            settlePending(true)
+        }
+    }, [])
+
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (!placeBet(betAmount, 'Coin Flip')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve({ profit: 0 }); return }
+        if (flipping || inFlightRef.current) { resolve(rejectedResult('active-obligation')); return }
+        if (!placeBet(betAmount, 'Coin Flip')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve(rejectedResult('insufficient-funds')); return }
+        inFlightRef.current = true
         setLastBet(betAmount)
         setToast(null)
         playSound('flip')
-        setFlipping(true)
         const next = nextRoll('coinflip').roll < 0.5 ? 'head' : 'tail'
         const won = next === choice
         const returnAmount = won ? round2(betAmount * payout) : 0
         const profit = round2(returnAmount - betAmount)
-        schedule(() => {
+        setSpinTarget(next)
+        setFlipping(true)
+        let settled = false
+        const settleRound = (background = false) => {
+            if (settled) return
+            settled = true
+            pendingSettleRef.current = null
+            inFlightRef.current = false
             if (returnAmount > 0) addWinnings(returnAmount, 'Coin Flip return')
+            session.record({ id: crypto.randomUUID(), label: next, profit, betAmount, multiplier: won ? payout : 0 })
+            if (background) {
+                resolve({ profit })
+                return
+            }
             setLastWon(won)
             setLandedSide(next)
             setBurstKey(k => k + 1)
@@ -60,10 +86,11 @@ export default function CoinFlipGame() {
                 amount: profit,
                 message: won ? 'Coin matched' : 'Coin missed',
             })
-            session.record({ id: crypto.randomUUID(), label: next, profit, betAmount, multiplier: won ? payout : 0 })
             showToast(won ? 'win' : 'loss', won ? 'Coin matched' : 'Coin missed', `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`)
             resolve({ profit })
-        }, 900)
+        }
+        pendingSettleRef.current = settleRound
+        schedule(() => settleRound(false), 900)
     })
 
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
@@ -79,11 +106,11 @@ export default function CoinFlipGame() {
                     <div className="bp-section">
                         <label className="bp-label">Pick</label>
                         <div className="coin-choices">
-                            <button className={`coin-choice ${choice === 'head' ? 'active' : ''}`} disabled={flipping} onClick={() => setChoice('head')}>
-                                <Asset src={HEAD} fallback={<span style={{ fontSize: 32 }}>👑</span>} /><span>Heads</span>
+                            <button className={`coin-choice heads ${choice === 'head' ? 'active' : ''}`} disabled={flipping} onClick={() => setChoice('head')}>
+                                <span className="coin-choice-disc"><Asset src={HEAD} fallback={<span style={{ fontSize: 32 }}>👑</span>} /></span><span>Heads</span>
                             </button>
-                            <button className={`coin-choice ${choice === 'tail' ? 'active' : ''}`} disabled={flipping} onClick={() => setChoice('tail')}>
-                                <Asset src={TAIL} fallback={<span style={{ fontSize: 32 }}>✦</span>} /><span>Tails</span>
+                            <button className={`coin-choice tails ${choice === 'tail' ? 'active' : ''}`} disabled={flipping} onClick={() => setChoice('tail')}>
+                                <span className="coin-choice-disc"><Asset src={TAIL} fallback={<span style={{ fontSize: 32 }}>✦</span>} /></span><span>Tails</span>
                             </button>
                         </div>
                     </div>
@@ -104,7 +131,7 @@ export default function CoinFlipGame() {
                     </button>
                 </div>
                 <div className={`coin3d-stage ${flipping ? 'flipping' : ''}`} data-landed-side={landedSide} role="img" aria-label={flipping ? 'Coin flipping' : landedSide ? `Landed ${landedSide === 'head' ? 'Heads' : 'Tails'}` : 'Coin ready'}>
-                    <div className="coin3d" style={{ '--coin-landing': landedSide === 'tail' ? '180deg' : '0deg' }}>
+                    <div className="coin3d" style={{ '--coin-landing': landedSide === 'tail' ? '180deg' : '0deg', '--coin-spin-end': spinTarget === 'tail' ? '900deg' : '720deg' }}>
                         <div className="coin3d-face front"><Asset src={HEAD} fallback={<span style={{ fontSize: 48 }}>👑</span>} /></div>
                         <div className="coin3d-face back"><Asset src={TAIL} fallback={<span style={{ fontSize: 48 }}>✦</span>} /></div>
                         <div className="coin3d-edge" />

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -9,6 +9,7 @@ import { useCancellableFrames, useCancellableTimeouts } from '../../../utils/sch
 import { useScrollActionIntoView } from '../../../hooks/useScrollActionIntoView'
 import { resolveImage } from '../../../utils/assetPaths'
 import { getBigWinThreshold, BetPanel, BigWinOverlay, CoreStageFrame, GameShell, HistoryDrawer, RecentResultsStrip, StatsOverlay, useGameSession, ResultToast } from '../primitives'
+import { notAdmittedResult, rejectedResult } from '../primitives/autoAccounting'
 import { WHEEL_ORDER, buildRouletteCoverage, colorOf, makeBet, resolveRouletteTicket } from './layout'
 import EducationPanel from '../../EducationPanel'
 import './roulette.css'
@@ -108,9 +109,19 @@ export default function RouletteGame() {
     const [ballRadius, setBallRadius] = useState('46%')
     const [bettingMs, setBettingMs] = useState(0)
     const bettingTickRef = useRef(null)
+    const inFlightRef = useRef(false)
+    const pendingSettleRef = useRef(null)
     const { schedule, cancelAll } = useCancellableTimeouts()
     const { requestFrame, cancelFrames } = useCancellableFrames()
     const wheelAreaRef = useRef(null)
+    useEffect(() => () => {
+        const settlePending = pendingSettleRef.current
+        if (settlePending) {
+            pendingSettleRef.current = null
+            inFlightRef.current = false
+            settlePending(true)
+        }
+    }, [])
     const [history, setHistory] = useState([])
     const [lastWon, setLastWon] = useState(null)
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
@@ -157,12 +168,9 @@ export default function RouletteGame() {
     }
 
     const performPlay = ({ mode } = {}) => new Promise(resolve => {
-        // A spin already in flight owns the scheduled settle. Starting another
-        // would queue a second settle against the same wheel and pay twice.
-        // BetPanel blocks this via `runningRound`, but the autoplay loop calls
-        // onPlay directly, so the guard has to live here too.
-        if (spinning) {
-            resolve({ profit: 0 })
+        // A spin (or 6s betting countdown) already in flight owns the scheduled settle.
+        if (roundLocked || inFlightRef.current) {
+            resolve(rejectedResult('active-obligation'))
             return
         }
         // Any timers/frames left over from a previous round are dead weight the
@@ -176,15 +184,16 @@ export default function RouletteGame() {
         if (activeBets !== bets) setBets(activeBets)
         if (!activeBets.length) {
             showToast('error', 'No bets', 'Place at least one chip on the board')
-            resolve({ profit: 0 })
+            resolve(notAdmittedResult('invalid-input', { stopAuto: true }))
             return
         }
         const stake = ticket.stake
         if (!placeBet(stake, 'Roulette')) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(stake)}`)
-            resolve({ profit: 0 })
+            resolve(rejectedResult('insufficient-funds'))
             return
         }
+        inFlightRef.current = true
         // Snapshot for Rebet/Auto.
         setLastChips(activeBets.map(b => ({ type: b.type, params: b.params, amount: b.amount })))
         setLastTotal(stake)
@@ -199,6 +208,61 @@ export default function RouletteGame() {
         const { roll: r } = nextRoll('roulette')
         const number = Math.floor(r * 37)
         setSimPlayers(makeSimPlayers(number))
+
+        let settled = false
+        const settleRound = (background = false) => {
+            if (settled) return
+            settled = true
+            pendingSettleRef.current = null
+            inFlightRef.current = false
+            let rawReturn = 0
+            for (const bet of activeBets) {
+                const m = makeBet(bet.type, bet.params)
+                if (m.numbers.includes(number)) rawReturn += bet.amount * m.payout
+            }
+            // Racetrack/sector bets pay 36/n, which is not exact in binary
+            // (Voisins is 36/17 = 2.1176...). Round the return once, here,
+            // so the credited amount, the recorded profit, and the number
+            // shown in the toast are all the same value.
+            const totalReturn = round2(rawReturn)
+            const profit = round2(totalReturn - stake)
+            if (totalReturn > 0) addWinnings(totalReturn, 'Roulette return')
+            const effectiveMult = stake > 0 ? totalReturn / stake : 0
+            session.record({
+                id: crypto.randomUUID(),
+                label: `${number} ${colorOf(number)}`,
+                profit, betAmount: stake,
+                meta: { number, color: colorOf(number), legs: activeBets.length },
+            })
+            if (background) {
+                resolve({ profit })
+                return
+            }
+            setResult(number)
+            setLastWon(profit > 0)
+            setSpinning(false)
+            setSpinPhase('settled')
+            sfx.play('land', { volume: 0.78 })
+            setHistory(prev => [number, ...prev].slice(0, 18))
+            if (effectiveMult >= 5) {
+                playSound('bigwin')
+                setBigWin({ trigger: Date.now(), profit, multiplier: effectiveMult })
+            } else {
+                playSound(profit > 0 ? 'win' : 'loss')
+            }
+            sfx.play(profit > 0 ? 'win' : 'lose', { volume: profit > 0 ? 0.72 : 0.5 })
+            setToast({
+                kind: profit > 0 ? 'win' : profit === 0 ? 'push' : 'lose',
+                multiplier: effectiveMult > 0 ? effectiveMult : null,
+                amount: profit,
+                message: `Landed ${number} ${colorOf(number)}`,
+            })
+            showToast(profit >= 0 ? 'win' : 'loss', `Roulette ${number}`, `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`)
+            setBets([]) // clear placed bets after spin; lastChips snapshot keeps Auto/Rebet alive
+            schedule(() => setSpinPhase('idle'), 900)
+            resolve({ profit })
+        }
+        pendingSettleRef.current = settleRound
 
         // Begin spin animation.
         const beginSpin = () => {
@@ -226,49 +290,7 @@ export default function RouletteGame() {
                 sfx.play('tick', { volume: 0.58 })
             }, reducedMotion ? 40 : 1500)
             schedule(() => {
-                // settle
-                let rawReturn = 0
-                for (const bet of activeBets) {
-                    const m = makeBet(bet.type, bet.params)
-                    if (m.numbers.includes(number)) rawReturn += bet.amount * m.payout
-                }
-                // Racetrack/sector bets pay 36/n, which is not exact in binary
-                // (Voisins is 36/17 = 2.1176...). Round the return once, here,
-                // so the credited amount, the recorded profit, and the number
-                // shown in the toast are all the same value.
-                const totalReturn = round2(rawReturn)
-                const profit = round2(totalReturn - stake)
-                if (totalReturn > 0) addWinnings(totalReturn, 'Roulette return')
-                const effectiveMult = stake > 0 ? totalReturn / stake : 0
-                setResult(number)
-                setLastWon(profit > 0)
-                setSpinning(false)
-                setSpinPhase('settled')
-                sfx.play('land', { volume: 0.78 })
-                setHistory(prev => [number, ...prev].slice(0, 18))
-                if (effectiveMult >= 5) {
-                    playSound('bigwin')
-                    setBigWin({ trigger: Date.now(), profit, multiplier: effectiveMult })
-                } else {
-                    playSound(profit > 0 ? 'win' : 'loss')
-                }
-                sfx.play(profit > 0 ? 'win' : 'lose', { volume: profit > 0 ? 0.72 : 0.5 })
-                setToast({
-                    kind: profit > 0 ? 'win' : profit === 0 ? 'push' : 'lose',
-                    multiplier: effectiveMult > 0 ? effectiveMult : null,
-                    amount: profit,
-                    message: `Landed ${number} ${colorOf(number)}`,
-                })
-                session.record({
-                    id: crypto.randomUUID(),
-                    label: `${number} ${colorOf(number)}`,
-                    profit, betAmount: stake,
-                    meta: { number, color: colorOf(number), legs: activeBets.length },
-                })
-                showToast(profit >= 0 ? 'win' : 'loss', `Roulette ${number}`, `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`)
-                setBets([]) // clear placed bets after spin; lastChips snapshot keeps Auto/Rebet alive
-                schedule(() => setSpinPhase('idle'), 900)
-                resolve({ profit })
+                settleRound(false)
             }, spinMs)
         }
 

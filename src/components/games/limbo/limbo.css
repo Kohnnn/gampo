@@ -106,6 +106,17 @@
     animation: limboRingSpin 12s linear infinite;
 }
 
+.limbo-ring::after {
+    content: '';
+    position: absolute;
+    inset: 14px;
+    border-radius: inherit;
+    background: radial-gradient(circle at 50% 35%, rgba(22, 42, 58, 0.96), rgba(10, 22, 32, 0.98) 78%);
+    box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+    z-index: 0;
+}
+
 @keyframes limboRingSpin {
     to { transform: rotate(360deg); }
 }
@@ -213,12 +224,22 @@
             0 20px 46px rgba(0, 0, 0, 0.45);
     }
 
-    .limbo-ring.won,
+    .limbo-ring::after {
+        inset: 10px;
+    }
+
+    .limbo-ring.won {
+        --limbo-shadow:
+            inset 0 0 0 10px var(--bg-secondary),
+            inset 0 0 24px rgba(255, 255, 255, 0.06),
+            0 0 46px rgba(0, 231, 1, 0.55);
+    }
+
     .limbo-ring.lost {
         --limbo-shadow:
             inset 0 0 0 10px var(--bg-secondary),
             inset 0 0 24px rgba(255, 255, 255, 0.06),
-            0 0 46px color-mix(in srgb, var(--accent), transparent 40%);
+            0 0 46px rgba(237, 66, 69, 0.5);
     }
 
     .limbo-target-label {

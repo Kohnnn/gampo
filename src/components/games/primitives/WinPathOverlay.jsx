@@ -106,7 +106,14 @@ export default function WinPathOverlay({ wins = [], cellPositions = [], layout, 
             aria-hidden
         >
             <defs>
-                <filter id="slot-winpath-glow" x="-20%" y="-20%" width="140%" height="140%">
+                <filter
+                    id="slot-winpath-glow"
+                    filterUnits="userSpaceOnUse"
+                    x={-20}
+                    y={-20}
+                    width={(geometry.w || 1) + 40}
+                    height={(geometry.h || 1) + 40}
+                >
                     <feGaussianBlur stdDeviation="3" result="b" />
                     <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
                 </filter>

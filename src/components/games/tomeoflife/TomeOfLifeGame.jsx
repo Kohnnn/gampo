@@ -35,6 +35,7 @@ import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreload
 import { useCancellableTimeouts } from '../../../utils/scheduling'
 import EducationPanel from '../../EducationPanel'
 import './tomeoflife.css'
+import { rejectedResult } from '../primitives/autoAccounting'
 import { useGameBgm } from '../../../audio/useBgm'
 
 const REVEAL_DELAY_MS = 380
@@ -98,10 +99,10 @@ export default function TomeOfLifeGame() {
     const inRound = phase === 'playing'
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (inRound || running) { resolve({ profit: 0 }); return }
+        if (inRound || running) { resolve(rejectedResult('active-obligation')); return }
         if (!placeBet(betAmount, 'Tome of Life')) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`)
-            resolve({ profit: 0 })
+            resolve(rejectedResult('insufficient-funds'))
             return
         }
         cancelAll?.()
@@ -179,7 +180,8 @@ export default function TomeOfLifeGame() {
 
     const advanceOrFinish = (idx, currentAccum, justSetPendingDouble, currentStake) => {
         if (idx >= PAGE_COUNT - 1) {
-            // Last page reached: auto cashout.
+            // Last page reached: update Pages readout to 3 / 3 and auto cashout.
+            setPageIndex(PAGE_COUNT)
             finishRound(currentAccum, idx + 1, currentStake)
             return
         }

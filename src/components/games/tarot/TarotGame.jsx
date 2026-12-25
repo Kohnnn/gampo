@@ -32,6 +32,7 @@ import EducationPanel from '../../EducationPanel'
 import TarotCardArt from './TarotCardArt'
 import { contributionFor, drawSpread, expectedMultiplierForSuit, MATCH_BONUS, readingFor, SUITS, TARGET_RTP, topContributionForSuit } from './tarotModel'
 import './tarot.css'
+import { rejectedResult } from '../primitives/autoAccounting'
 import { useGameBgm } from '../../../audio/useBgm'
 
 const REVEAL_DELAY_MS = 360
@@ -62,10 +63,10 @@ export default function TarotGame() {
     useGameBgm('tarot', bgmMode)
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (running) { resolve({ profit: 0 }); return }
+        if (running) { resolve(rejectedResult('active-obligation')); return }
         if (!placeBet(betAmount, 'Tarot')) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`)
-            resolve({ profit: 0 })
+            resolve(rejectedResult('insufficient-funds'))
             return
         }
         setLastBet(betAmount)

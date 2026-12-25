@@ -10,6 +10,7 @@ import { getBigWinThreshold, BetPanel, BigWinOverlay, CoreStageFrame, GameShell,
 import { NumberRoll, Particles } from '../../fx'
 import EducationPanel from '../../EducationPanel'
 import './guess.css'
+import { rejectedResult } from '../primitives/autoAccounting'
 import { useGameBgm } from '../../../audio/useBgm'
 
 export default function GuessGame() {
@@ -32,7 +33,8 @@ export default function GuessGame() {
     const payout = 9.4
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (!placeBet(betAmount, 'Guess Number')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve({ profit: 0 }); return }
+        if (spinning) { resolve(rejectedResult('active-obligation')); return }
+        if (!placeBet(betAmount, 'Guess Number')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve(rejectedResult('insufficient-funds')); return }
         setLastBet(betAmount)
         playSound('tick')
         setToast(null)

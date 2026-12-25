@@ -90,7 +90,7 @@ function TicketCard({ ticket, eventMap, cashoutValuation, onCashOut }) {
             </div>
             <footer>
                 <span>Stake {formatGc(ticket.stake)}</span>
-                <span>{settled ? `Returned ${formatGc(ticket.payout)}` : `Est. ${formatGc(ticket.estimatedPayout)}`}</span>
+                <span>{settled ? `Returned ${formatGc(ticket.payout)}` : ticket.mode === 'system-2' ? `All legs win: ${formatGc(ticket.estimatedPayout)}` : `Est. ${formatGc(ticket.estimatedPayout)}`}</span>
                 {settled ? (
                     <strong className={profit >= 0 ? 'is-positive' : 'is-negative'}>
                         {profit >= 0 ? '+' : ''}{formatGc(profit)}

@@ -107,8 +107,8 @@ export class Ball {
         for (let i = 0; i < this.sinks.length; i++) {
             const sink = this.sinks[i];
             if (
-                ux > sink.x - sink.width / 2 &&
-                ux < sink.x + sink.width / 2 &&
+                ux >= sink.x - sink.width / 2 &&
+                ux <= sink.x + sink.width / 2 &&
                 (uy + this.radius) > (sink.y - sink.height / 2)
             ) {
                 this.vx = 0;
@@ -117,6 +117,24 @@ export class Ball {
                 this.onFinish(i);
                 break;
             }
+        }
+
+        // Safety floor: if a ball bounces past the outermost sink edges,
+        // settle it into the nearest sink instead of falling to +Infinity forever.
+        if (!this.finished && this.sinks.length > 0 && (uy + this.radius) > (this.sinks[0].y + this.sinks[0].height)) {
+            let nearest = 0;
+            let bestDist = Infinity;
+            for (let i = 0; i < this.sinks.length; i++) {
+                const d = Math.abs(ux - this.sinks[i].x);
+                if (d < bestDist) {
+                    bestDist = d;
+                    nearest = i;
+                }
+            }
+            this.vx = 0;
+            this.vy = 0;
+            this.finished = true;
+            this.onFinish(nearest);
         }
     }
 

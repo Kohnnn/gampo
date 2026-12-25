@@ -111,7 +111,7 @@ export function renderSlotBonusEnd({ bonusEndBanner, reduceMotion }) {
             )}
             <span className="slot-bonus-end-kicker">{bigWin ? 'Huge bonus!' : 'Bonus complete'}</span>
             <strong>{formatCredits(totalWin)}</strong>
-            <em>{bonusEndBanner.played} of {bonusEndBanner.totalAwarded} spins{bonusEndBanner.retriggers > 0 ? ` · ${bonusEndBanner.retriggers}× retrigger` : ''}</em>
+            <em>{bonusEndBanner.played} of {bonusEndBanner.totalAwarded} spins{bonusEndBanner.retriggers > 0 ? ` · ${bonusEndBanner.retriggers}× retrigger` : ''} · Already credited across spins</em>
             {baseBet > 0 && (
                 <i className="slot-bonus-end-mult">{multiplier.toFixed(2)}× of bet</i>
             )}

@@ -59,12 +59,17 @@ export default function BigWinOverlay({ profit, multiplier, trigger, threshold =
     useEffect(() => {
         if (!visible) return
         const onKey = (e) => {
-            // Escape is routed through the registry above; this listener keeps
-            // only the confirm keys so it cannot double-dismiss with it.
-            if (e.key === 'Enter' || e.key === ' ') setVisible(false)
+            // Escape is routed through the registry above; capture Enter/Space
+            // before BetPanel so dismissing a Big Win never places a paid bet.
+            if (e.repeat) return
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                e.stopImmediatePropagation()
+                setVisible(false)
+            }
         }
-        window.addEventListener('keydown', onKey)
-        return () => window.removeEventListener('keydown', onKey)
+        window.addEventListener('keydown', onKey, true)
+        return () => window.removeEventListener('keydown', onKey, true)
     }, [visible])
 
     useEffect(() => {
@@ -85,7 +90,7 @@ export default function BigWinOverlay({ profit, multiplier, trigger, threshold =
     const particleCount = tier === 'mega' ? 48 : tier === 'huge' ? 32 : 24
 
     return (
-        <div className={`bigwin-overlay tier-${tier}`} aria-live="polite" onClick={() => setVisible(false)} data-ux-surface="toast">
+        <div className={`bigwin-overlay tier-${tier}`} role="dialog" aria-modal="true" aria-label="Big win" aria-live="polite" onClick={() => setVisible(false)} data-ux-surface="toast">
             <div className="bigwin-rays" />
             <div className="bigwin-shockwave" />
             <div className="bigwin-content">

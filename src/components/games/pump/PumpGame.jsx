@@ -28,7 +28,7 @@ import { getBigWinThreshold,
 } from '../primitives'
 import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreloader'
 import { useCancellableTimeouts } from '../../../utils/scheduling'
-import { nextStepQuote } from '../primitives/autoAccounting'
+import { nextStepQuote, rejectedResult } from '../primitives/autoAccounting'
 import EducationPanel from '../../EducationPanel'
 import './pump.css'
 import { useGameBgm } from '../../../audio/useBgm'
@@ -61,7 +61,7 @@ export default function PumpGame() {
     const [lastBet, setLastBet] = useState(null)
     const [selectedStake, setSelectedStake] = useState(5)
     const [toast, setToast] = useState(null)
-    const { schedule } = useCancellableTimeouts()
+    const { schedule, cancelAll } = useCancellableTimeouts()
 
     const machine = useRoundMachine({})
 
@@ -88,12 +88,13 @@ export default function PumpGame() {
             cashoutMultiplier: livePumps > 0 ? multiplierAt(livePumps) : undefined,
         })
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (inRound) { resolve({ profit: 0 }); return }
+        if (phase !== 'idle') { resolve(rejectedResult('active-obligation')); return }
         if (!placeBet(betAmount, 'Pump')) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`)
-            resolve({ profit: 0 })
+            resolve(rejectedResult('insufficient-funds'))
             return
         }
+        cancelAll?.()
         setLastBet(betAmount)
         setStake(betAmount)
         setPumps(0)
@@ -177,7 +178,7 @@ export default function PumpGame() {
                 <BetPanel
                     balance={balance}
                     initialBet={5}
-                    runningRound={false}
+                    runningRound={phase !== 'idle' && !(inRound && pumps > 0)}
                     actionLabel="Place Bet"
                     onPlay={performPlay}
                     disableAuto

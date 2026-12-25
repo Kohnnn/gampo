@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -7,6 +7,7 @@ import { formatCredits, round2 } from '../../../utils/simulationMath'
 import { useCancellableTimeouts } from '../../../utils/scheduling'
 import { nextRoll } from '../../../utils/fairRng'
 import { getBigWinThreshold, BetPanel, BigWinOverlay, CoreStageFrame, GameShell, HistoryDrawer, RecentResultsStrip, StatsOverlay, useGameSession, ResultToast, ActionLockOverlay } from '../primitives'
+import { rejectedResult } from '../primitives/autoAccounting'
 import { Particles } from '../../fx'
 import EducationPanel from '../../EducationPanel'
 import './color.css'
@@ -36,11 +37,24 @@ export default function ColorGame() {
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [lastBet, setLastBet] = useState(null)
     const [toast, setToast] = useState(null)
+    const inFlightRef = useRef(false)
+    const pendingSettleRef = useRef(null)
     const { schedule } = useCancellableTimeouts()
     const payout = 3.84
 
+    useEffect(() => () => {
+        const settlePending = pendingSettleRef.current
+        if (settlePending) {
+            pendingSettleRef.current = null
+            inFlightRef.current = false
+            settlePending(true)
+        }
+    }, [])
+
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (!placeBet(betAmount, 'Color Pick')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve({ profit: 0 }); return }
+        if (spinning || inFlightRef.current) { resolve(rejectedResult('active-obligation')); return }
+        if (!placeBet(betAmount, 'Color Pick')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve(rejectedResult('insufficient-funds')); return }
+        inFlightRef.current = true
         setLastBet(betAmount)
         playSound('tick')
         setToast(null)
@@ -53,8 +67,18 @@ export default function ColorGame() {
         const segAngle = 360 / COLORS.length
         const target = 5 * 360 + (360 - idx * segAngle - segAngle / 2)
         setRotation(prev => prev + (target - (prev % 360)))
-        schedule(() => {
+        let settled = false
+        const settleRound = (background = false) => {
+            if (settled) return
+            settled = true
+            pendingSettleRef.current = null
+            inFlightRef.current = false
             if (returnAmount > 0) addWinnings(returnAmount, 'Color Pick return')
+            session.record({ id: crypto.randomUUID(), label: next.label, profit, betAmount, multiplier: won ? payout : 0 })
+            if (background) {
+                resolve({ profit })
+                return
+            }
             setResult(next)
             setLastWon(won)
             setBurstKey(k => k + 1)
@@ -73,10 +97,11 @@ export default function ColorGame() {
                 amount: profit,
                 message: `Landed ${next.label}`,
             })
-            session.record({ id: crypto.randomUUID(), label: next.label, profit, betAmount, multiplier: won ? payout : 0 })
             showToast(won ? 'win' : 'loss', `Color ${next.label}`, `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`)
             resolve({ profit })
-        }, 1900)
+        }
+        pendingSettleRef.current = settleRound
+        schedule(() => settleRound(false), 1900)
     })
 
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
@@ -93,7 +118,7 @@ export default function ColorGame() {
                         <label className="bp-label">Color</label>
                         <div className="color-choices">
                             {COLORS.map(c => (
-                                <button key={c.id} className={`color-choice ${choice === c.id ? 'active' : ''}`} style={{ '--swatch': c.color }} disabled={spinning} onClick={() => setChoice(c.id)}>{c.label}</button>
+                                <button key={c.id} type="button" className={`color-choice ${choice === c.id ? 'active' : ''}`} style={{ '--swatch': c.color }} data-color-id={c.id} aria-pressed={choice === c.id} disabled={spinning} onClick={() => setChoice(c.id)}>{c.label}</button>
                             ))}
                         </div>
                     </div>
@@ -105,6 +130,22 @@ export default function ColorGame() {
             <CoreStageFrame minHeight={460} maxWidth={760} className="color-stage-frame">
             <div className={`color-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`} style={{ '--result-color': result?.color }}>
                 <RecentResultsStrip results={session.stats.lastResults} />
+                <div className="color-stage-choices" data-mobile-critical-surface role="group" aria-label="Pick a color">
+                    {COLORS.map(c => (
+                        <button
+                            key={c.id}
+                            type="button"
+                            className={`color-stage-btn ${choice === c.id ? 'active' : ''}`}
+                            style={{ '--swatch': c.color }}
+                            data-color-id={c.id}
+                            aria-pressed={choice === c.id}
+                            disabled={spinning}
+                            onClick={() => setChoice(c.id)}
+                        >
+                            {c.label}
+                        </button>
+                    ))}
+                </div>
                 <div className="color-wheel-wrap">
                     <div className="color-pointer" />
                     <div className="color-spectrum" data-mobile-critical-surface style={{ transform: `rotate(${rotation}deg)` }} />

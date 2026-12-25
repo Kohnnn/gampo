@@ -256,9 +256,9 @@ export const SLOT_TEMPLATES = [
             symbol('bar3', 'BBB', `${classic}/slot-classic-bar.png`, 6, 6, { barCount: 3 }),
             symbol('bar2', 'BB', `${classic}/slot-classic-bar.png`, 8, 3.2, { barCount: 2 }),
             symbol('bar1', 'B', `${classic}/slot-classic-bar.png`, 12, 1.6, { barCount: 1 }),
-            symbol('bell', 'BELL', `${classic}/slot-classic-bell.png`, 14, 1.1),
-            symbol('cherry', 'CHRY', `${classic}/slot-classic-cherry.png`, 18, 0.7),
-            symbol('coin', 'COIN', `${classic}/slot-classic-coin.png`, 22, 0.4),
+            symbol('bell', 'BELL', `${classic}/slot-classic-bell.png`, 14, 1.1, { tokenLabel: 'BELL' }),
+            symbol('cherry', 'CHRY', `${classic}/slot-classic-cherry.png`, 18, 0.7, { tokenLabel: 'CHRY' }),
+            symbol('coin', 'COIN', `${classic}/slot-classic-coin.png`, 22, 0.4, { tokenLabel: 'COIN' }),
         ],
     },
     {
@@ -382,7 +382,7 @@ export const SLOT_TEMPLATES = [
         volatility: 'Medium high',
         layout: { rows: 3, cols: 5, evaluation: 'lines' },
         backdrop: '/assets/games/backdrops/backdrop-felt-green.png',
-        featureText: 'Money symbols carry attached prizes. Free spins collect every money value via the angler.',
+        featureText: 'Money symbols carry raw bet-multiplier values that collect in both base and free spins after game scaling and rounding.',
         controls: { buyBonus: true, turbo: true, auto: true },
         features: {
             scatter: { symbolId: 'tag', trigger: 3, awardFreeSpins: 8, pay: 1.1 },
@@ -889,6 +889,13 @@ export function applyRankArt(config) {
         let mid1Assigned = false
         let mid2Assigned = false
         for (const sym of sortedTheme) {
+            if (config.id === 'bars') {
+                if (sym.id === 'seven') { themeAssetMap[sym.id] = heroAssets.hero; continue }
+                if (sym.id === 'bar3') { themeAssetMap[sym.id] = heroAssets.mid1; continue }
+                if (sym.id === 'bell') { themeAssetMap[sym.id] = heroAssets.mid2; continue }
+                if (sym.id === 'cherry') { themeAssetMap[sym.id] = heroAssets.bonus; continue }
+                if (sym.id === 'coin') { themeAssetMap[sym.id] = heroAssets.mid1; continue }
+            }
             if (sym.type === 'scatter' || sym.type === 'wild' || sym.type === 'mystery') {
                 themeAssetMap[sym.id] = heroAssets.bonus
                 continue

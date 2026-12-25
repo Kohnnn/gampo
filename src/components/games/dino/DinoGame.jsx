@@ -16,7 +16,7 @@ import { nextRoll } from '../../../utils/fairRng'
 import { useCancellableTimeouts } from '../../../utils/scheduling'
 import { getBigWinThreshold, BetPanel, BigWinOverlay, CoreStageFrame, GameShell, HistoryDrawer, RecentResultsStrip, StatsOverlay, useGameSession } from '../primitives'
 import { Particles } from '../../fx'
-import { nextStepQuote } from '../primitives/autoAccounting'
+import { nextStepQuote, rejectedResult } from '../primitives/autoAccounting'
 import EducationPanel from '../../EducationPanel'
 import DinoEngine from './engine/DinoEngine'
 import './dino.css'
@@ -55,7 +55,7 @@ export default function DinoGame() {
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [burstKey, setBurstKey] = useState(0)
     const [lastBet, setLastBet] = useState(null)
-    const { schedule } = useCancellableTimeouts()
+    const { schedule, cancelAll } = useCancellableTimeouts()
 
     const config = PRESETS[difficulty]
     const multiplier = Number(Math.pow(config.growth, steps).toFixed(2))
@@ -83,11 +83,12 @@ export default function DinoGame() {
     }, [])
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (inRound) { resolve({ profit: 0 }); return }
+        if (phase !== 'idle') { resolve(rejectedResult('active-obligation')); return }
         if (!placeBet(betAmount, 'Dino')) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`)
-            resolve({ profit: 0 }); return
+            resolve(rejectedResult('insufficient-funds')); return
         }
+        cancelAll?.()
         setLastBet(betAmount)
         setStake(betAmount)
         setSteps(0)
@@ -167,7 +168,7 @@ export default function DinoGame() {
                 <BetPanel
                     balance={balance}
                     initialBet={5}
-                    runningRound={false}
+                    runningRound={phase !== 'idle' && !(inRound && steps > 0)}
                     actionLabel="Start Run"
                     onPlay={performPlay}
                     disableAuto

@@ -3,7 +3,7 @@
 // Wave 2 retrofit: drives draw animation + result toast + sfx through the
 // round event machine. Math (kenoPayout) is unchanged.
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useScrollActionIntoView } from '../../../hooks/useScrollActionIntoView'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
@@ -35,6 +35,8 @@ import { getBigWinThreshold,
 import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreloader'
 import { Particles } from '../../fx'
 import DrawEducation from './DrawEducation'
+import { drawDistribution } from './drawEducationMath'
+import { notAdmittedResult, rejectedResult } from '../primitives/autoAccounting'
 import './keno.css'
 import { useGameBgm } from '../../../audio/useBgm'
 
@@ -102,8 +104,9 @@ export default function KenoGame() {
     }
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (selected.length === 0) { resolve({ profit: 0 }); return }
-        if (!placeBet(betAmount, 'Keno')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve({ profit: 0 }); return }
+        if (drawing) { resolve(rejectedResult('active-obligation')); return }
+        if (selected.length === 0) { resolve(notAdmittedResult('invalid-input', { stopAuto: true })); return }
+        if (!placeBet(betAmount, 'Keno')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve(rejectedResult('insufficient-funds')); return }
         setLastBet(betAmount)
         setToast(null)
         playSound('tick')
@@ -159,10 +162,15 @@ export default function KenoGame() {
     })
 
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
+    const liveDist = useMemo(() => drawDistribution('keno', selected.length, stake), [selected.length, stake])
+    const liveRtp = liveDist?.effectiveRtp ?? definition?.rtp
+    const liveDefinition = useMemo(() => (
+        Number.isFinite(liveRtp) ? { ...definition, rtp: liveRtp, houseEdge: 1 - liveRtp } : definition
+    ), [definition, liveRtp])
 
     return (
         <GameShell
-            definition={definition}
+            definition={liveDefinition}
             balance={balance}
             accent="#ffcf5a"
             backdrop="/assets/games/backdrops/backdrop-felt-navy.png"
@@ -178,7 +186,7 @@ export default function KenoGame() {
                     )}
                 </BetPanel>
             }
-            aside={<><StatsOverlay stats={session.stats} definition={definition} /><HistoryDrawer history={session.history} onClear={session.clear} /></>}
+            aside={<><StatsOverlay stats={session.stats} definition={liveDefinition} effectiveRtp={liveRtp} /><HistoryDrawer history={session.history} onClear={session.clear} /></>}
         >
             <CoreStageFrame minHeight={520} maxWidth={920} loading={!preloader.ready} className="keno-stage-frame" mobileScrollable>
                 <div className="keno-stage" ref={stageRef}>

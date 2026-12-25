@@ -110,7 +110,7 @@ describe('darts is pinned to the component', () => {
     })
 
     it('guards against a second round starting mid-throw', () => {
-        expect(source).toContain("if (running) { resolve({ profit: 0 }); return }")
+        expect(source).toContain("if (running) { resolve(rejectedResult('active-obligation')); return }")
     })
 })
 

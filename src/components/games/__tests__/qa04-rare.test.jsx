@@ -541,7 +541,7 @@ describe('QA04 /baccarat', () => {
         return mount(BaccaratGame)
     }
     function bet(game, label) {
-        click(find(game(), node => node.type === 'div' && node.props.onClick && text(node) === label))
+        click(find(game(), node => node.type === 'button' && node.props.onClick && text(node) === label))
     }
 
     it('refunds Banker and Player on a natural tie while paying both pairs, Tie and Small', async () => {

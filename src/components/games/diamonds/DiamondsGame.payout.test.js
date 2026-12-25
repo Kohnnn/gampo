@@ -27,7 +27,7 @@ vi.mock('../../../audio/AudioProvider', () => ({ useAudio: () => ({ play: () => 
 vi.mock('../../../audio/useSfx', () => ({ useSfx: () => ({ play: () => {} }) }))
 vi.mock('../../../audio/useBgm', () => ({ useGameBgm: () => {} }))
 vi.mock('../../../utils/fairRng', () => ({ nextRoll: () => ({ roll: fixture.rolls.shift() ?? 0 }) }))
-vi.mock('../../../utils/funMode', () => ({ funBoostFactor: () => fixture.boost }))
+vi.mock('../../../utils/funMode', () => ({ funBoostFactor: () => fixture.boost, useFunMode: () => [fixture.boost > 1, () => {}, fixture.boost > 1 ? 'fun' : 'serious'] }))
 vi.mock('../../../utils/scheduling', () => ({ useCancellableTimeouts: () => ({ schedule: callback => fixture.timers.push(callback) }) }))
 vi.mock('../resources/useOriginalsPreloader', () => ({ useOriginalsPreloader: () => ({ ready: true }) }))
 vi.mock('../../EducationPanel', () => ({ default: () => null }))

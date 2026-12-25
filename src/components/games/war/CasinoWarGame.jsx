@@ -21,7 +21,7 @@ import { getBigWinThreshold,
     ROUND_EVENTS,
     useRoundMachine,
 } from '../primitives'
-import { notAdmittedResult } from '../primitives/autoAccounting'
+import { notAdmittedResult, rejectedResult } from '../primitives/autoAccounting'
 import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreloader'
 import { Particles } from '../../fx'
 import CardFace, { CardBack } from '../../ui/CardFace'
@@ -76,7 +76,7 @@ export default function CasinoWarGame() {
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
         if (slamming || phase === 'tied') { resolve(notAdmittedResult('in-round', { stopAuto: true })); return }
-        if (!placeBet(betAmount, 'Casino War')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve({ profit: 0 }); return }
+        if (!placeBet(betAmount, 'Casino War')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve(rejectedResult('insufficient-funds')); return }
         cancelAll()
         setLastBet(betAmount)
         setToast(null)

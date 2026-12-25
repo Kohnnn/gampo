@@ -24,7 +24,7 @@ vi.mock('../audio/useSfx', () => ({ useSfx: () => ({ play: () => {} }) }))
 vi.mock('../audio/useBgm', () => ({ useGameBgm: () => {} }))
 vi.mock('../hooks/useScrollActionIntoView', () => ({ useScrollActionIntoView: () => {} }))
 vi.mock('../utils/fairRng', () => ({ nextRoll: () => ({ roll: fixture.rolls.shift() ?? 0 }) }))
-vi.mock('../utils/funMode', () => ({ funBoostFactor: () => fixture.boost }))
+vi.mock('../utils/funMode', () => ({ funBoostFactor: () => fixture.boost, useFunMode: () => [fixture.boost > 1, () => {}, fixture.boost > 1 ? 'fun' : 'serious'] }))
 vi.mock('../utils/scheduling', () => ({ useCancellableTimeouts: () => ({ schedule: callback => fixture.timers.push(callback), cancelAll: () => {} }) }))
 vi.mock('./games/resources/useOriginalsPreloader', () => ({ useOriginalsPreloader: () => ({ ready: true }) }))
 vi.mock('./games/primitives', () => {
@@ -228,6 +228,7 @@ describe('Diamonds canonical visible paytable', () => {
                 for (const count of [2, 3, 4, 5]) {
                     fixture.rolls = [...Array(count).fill(rolls[gem]), ...rolls.filter((_, index) => index !== gem).slice(0, 5 - count)]
                     named(tree, 'BetPanel').props.onPlay({ betAmount: 7 })
+                    fixture.timers.splice(0).forEach(cb => cb())
                     const record = fixture.records[0]
                     const cell = find(paytable, node => node.props?.['data-gem-index'] === gem && node.props?.['data-match-count'] === count)
                     expect(cell.props.children).toBe(`${record.multiplier.toFixed(2)}×`)

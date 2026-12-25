@@ -31,6 +31,7 @@ import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreload
 import { Particles } from '../../fx'
 import EducationPanel from '../../EducationPanel'
 import './wheel.css'
+import { rejectedResult } from '../primitives/autoAccounting'
 import { useGameBgm } from '../../../audio/useBgm'
 
 // Wave 2 retrofit. Spin animation timing stays at 2.2s; events emit at
@@ -118,9 +119,10 @@ export default function WheelGame() {
     const machine = useRoundMachine({ onEvent: handleEvent })
 
     const performPlay = ({ betAmount }) => new Promise(resolve => {
+        if (spinning) { resolve(rejectedResult('active-obligation')); return }
         if (!placeBet(betAmount, 'Wheel')) {
             showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`)
-            resolve({ profit: 0 })
+            resolve(rejectedResult('insufficient-funds'))
             return
         }
         setLastBet(betAmount)

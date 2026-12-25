@@ -97,6 +97,12 @@ import {
     roundSignedGc,
 } from './caseEconomy'
 import './cases.css'
+import {
+    clearPendingCaseRound,
+    hasSettledCaseRound,
+    readPendingCaseRound,
+    writePendingCaseRound,
+} from './casePendingRecovery'
 import { useGameBgm } from '../../../audio/useBgm'
 import StreakGauge from './StreakGauge'
 const ROW_OPTIONS = [1, 3, 5, 10]
@@ -131,7 +137,11 @@ export function CaseReelTile({
             data-case-outcome-id={item.skinId || item.id}
             data-case-outcome-variant={item.variantKey || ''}
         >
-            <CaseArt src={item.image} alt={item.name} />
+            <CaseArt
+                src={item.image}
+                alt={item.name}
+                loading={tileIndex >= CASE_PRIZE_INDEX - 4 && tileIndex <= CASE_PRIZE_INDEX + 4 ? 'eager' : 'lazy'}
+            />
             <small>{displayName}</small>
             {item.valueGc != null && (
                 <em className="cases-carousel-value">{formatCredits(item.valueGc)}</em>
@@ -568,6 +578,8 @@ export default function CasesGame() {
     const autoTimerRef = useRef(null)
     const autoRollTimerRef = useRef(null) // P4: long-press auto-roll
     const pendingRoundRef = useRef(null)
+    const recoveredOnMountRef = useRef(false)
+    const settledRowsRef = useRef([])
     const geometryRoundRef = useRef(null)
     const celebrationTimerRef = useRef(null)
     const resultsPanelRef = useRef(null)
@@ -581,9 +593,17 @@ export default function CasesGame() {
     const [dockPortal, setDockPortal] = useState(null)
     // Clear the old reel and result together when case or quantity changes.
     const clearStaleResult = useCallback(() => {
+        if (celebrationTimerRef.current) {
+            window.clearTimeout(celebrationTimerRef.current)
+            celebrationTimerRef.current = null
+        }
         geometryRoundRef.current = null
+        settledRowsRef.current = []
         setTracks([])
         setTrackOffsets([])
+        setSettledRows([])
+        setFinaleRow(-1)
+        setSettling(false)
         setCasePhase('idle')
         setResults([])
         setSettlementSummary(null)
@@ -654,7 +674,16 @@ export default function CasesGame() {
             round.entries.forEach((entry, index) => {
                 round.offsets[index] = finalPrizeOffset(entry.jitter, entry.targetIndex, tilePx, gapPx)
             })
-            if (!pendingRoundRef.current || ['land', 'reveal', 'settled'].includes(casePhase)) setTrackOffsets([...round.offsets])
+            if (casePhase === 'land' && pendingRoundRef.current?.rows === 10) {
+                const settledSet = new Set(settledRowsRef.current)
+                if (settledSet.size > 0) {
+                    setTrackOffsets(prev => (Array.isArray(prev)
+                        ? prev.map((value, idx) => (settledSet.has(idx) ? round.offsets[idx] : value))
+                        : [...round.offsets]))
+                }
+            } else if (!pendingRoundRef.current || ['land', 'reveal', 'settled'].includes(casePhase)) {
+                setTrackOffsets([...round.offsets])
+            }
         }
         align()
         window.addEventListener?.('resize', align)
@@ -691,6 +720,18 @@ export default function CasesGame() {
             pendingRoundRef.current = null
             applyCaseAccounting(pending, { addWinnings, collection, recordProgressCaseDrop, session, machine, skipped: true })
         }
+    }, [addWinnings, collection, recordProgressCaseDrop, session, machine])
+
+    useEffect(() => {
+        if (recoveredOnMountRef.current) return
+        recoveredOnMountRef.current = true
+        const recovered = readPendingCaseRound()
+        if (!recovered) return
+        if (hasSettledCaseRound(recovered.id)) {
+            clearPendingCaseRound(recovered.id)
+            return
+        }
+        applyCaseAccounting(recovered, { addWinnings, collection, recordProgressCaseDrop, session, machine, skipped: true })
     }, [addWinnings, collection, recordProgressCaseDrop, session, machine])
 
     useEffect(() => () => {
@@ -905,7 +946,18 @@ export default function CasesGame() {
         const newTracks = round.tracks
         const finalOffsets = round.offsets
         const roundNearMiss = Boolean(round.nearMiss)
+        const roundId = crypto.randomUUID()
+        settledRowsRef.current = []
+        writePendingCaseRound({
+            id: roundId,
+            caseData: { id: activeCase.id, name: activeCase.name, openPriceGc: activeCase.openPriceGc },
+            rows,
+            stake,
+            picks,
+            createdAt: Date.now(),
+        })
         pendingRoundRef.current = {
+            id: roundId,
             caseData: activeCase,
             entries: round.entries,
             offsets: finalOffsets,
@@ -982,20 +1034,24 @@ export default function CasesGame() {
                     finalOffsets.forEach((offset, ri) => {
                         queueRevealTimer(() => {
                             if (!pendingRoundRef.current || pendingRoundRef.current.settled) return
+                            const liveOffset = geometryRoundRef.current?.offsets?.[ri] ?? offset
+                            if (!settledRowsRef.current.includes(ri)) settledRowsRef.current = [...settledRowsRef.current, ri]
                             setTrackOffsets(prev => {
                                 const next = Array.isArray(prev) ? [...prev] : []
-                                next[ri] = offset
+                                next[ri] = liveOffset
                                 return next
                             })
                             setSettledRows(prev => (prev.includes(ri) ? prev : [...prev, ri]))
                         }, ri * CASE_MULTI_SETTLE_STAGGER_MS)
                     })
                 } else {
-                    setTrackOffsets(finalOffsets)
+                    setTrackOffsets(geometryRoundRef.current?.offsets ? [...geometryRoundRef.current.offsets] : finalOffsets)
                 }
             } else {
-                setTrackOffsets(finalOffsets)
-                setSettledRows(finalOffsets.map((_, ri) => ri))
+                const liveOffsets = geometryRoundRef.current?.offsets ? [...geometryRoundRef.current.offsets] : finalOffsets
+                settledRowsRef.current = liveOffsets.map((_, ri) => ri)
+                setTrackOffsets(liveOffsets)
+                setSettledRows(settledRowsRef.current)
             }
         }, lidMs + Math.max(80, revealMs - sweepLeadMs))
 
@@ -1268,9 +1324,15 @@ export default function CasesGame() {
         </>
     )
 
+    const casesDefinition = useMemo(() => (
+        educationMetrics
+            ? { ...definition, rtp: educationMetrics.rtp, houseEdge: 1 - educationMetrics.rtp }
+            : { ...definition, rtp: null, houseEdge: null }
+    ), [definition, educationMetrics])
+
     return (
         <GameShell
-            definition={definition}
+            definition={casesDefinition}
             balance={balance}
             accent="#ffd166"
             backdrop="/assets/games/backdrops/backdrop-felt-navy.png"
@@ -1651,7 +1713,7 @@ export default function CasesGame() {
                 </div>
             </CoreStageFrame>
             <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={getBigWinThreshold('cases')} />
-            <EducationPanel definition={{ ...definition, rtp: educationMetrics?.rtp, houseEdge: educationMetrics ? 1 - educationMetrics.rtp : undefined }} betAmount={totalStake} winProbability={educationMetrics?.winChance} expectedGrossMultiplier={educationMetrics?.rtp} effectiveRtp={educationMetrics?.rtp} rtpLabel="Final payout RTP" rtpNote={educationMetrics ? `Base item EV ${formatCredits(educationMetrics.baseEv)} per drop, before modifiers. Final gross EV ${formatCredits(educationMetrics.grossEv)} and net EV ${formatCredits(educationMetrics.netEv)} for ${rows} row(s) at ${formatCredits(totalStake)}. Includes weighted wear, 10% StatTrak and 6% souvenir conditional on no StatTrak, with each payout rounded to 0.01 GC. Float does not change value; simulator modifiers apply to every item. Win means strictly above price (single drop only). ${activeCase.priceSource === 'fallback-ev' ? 'Fallback/manifest EV-based price, floored at 1 GC; not a target 92% RTP or live market quote.' : 'Uses the displayed opening price and normalized item values.'}` : 'Final payout expectation unavailable until a case loads.'} balance={balance} recentProfit={recentProfit} />
+            <EducationPanel definition={casesDefinition} betAmount={totalStake} winProbability={educationMetrics?.winChance} expectedGrossMultiplier={educationMetrics?.rtp} effectiveRtp={educationMetrics?.rtp} rtpLabel="Final payout RTP" rtpNote={educationMetrics ? `Base item EV ${formatCredits(educationMetrics.baseEv)} per drop, before modifiers. Final gross EV ${formatCredits(educationMetrics.grossEv)} and net EV ${formatCredits(educationMetrics.netEv)} for ${rows} row(s) at ${formatCredits(totalStake)}. Includes weighted wear, 10% StatTrak and 6% souvenir conditional on no StatTrak, with each payout rounded to 0.01 GC. Float does not change value; simulator modifiers apply to every item. Win means strictly above price (single drop only). ${activeCase.priceSource === 'fallback-ev' ? 'Fallback/manifest EV-based price, floored at 1 GC; not a target 92% RTP or live market quote.' : 'Uses the displayed opening price and normalized item values.'}` : 'Final payout expectation unavailable until a case loads.'} balance={balance} recentProfit={recentProfit} />
             {dockPortal && view === 'open' && createPortal(
                 <div className="cases-mobile-dock" data-cases-mobile-dock data-ux-surface="dock">
                     <button

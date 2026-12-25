@@ -22,8 +22,9 @@ function EducationPanel({
     rtpLabel = 'RTP',
     rtpNote,
 }) {
-    const rtp = Number.isFinite(effectiveRtp) ? effectiveRtp : (definition?.rtp ?? 0.99)
-    const edge = Number.isFinite(effectiveRtp) ? 1 - effectiveRtp : (definition?.houseEdge ?? (1 - rtp))
+    const hasExplicitNullRtp = !Number.isFinite(effectiveRtp) && definition?.rtp === null
+    const rtp = Number.isFinite(effectiveRtp) ? effectiveRtp : (hasExplicitNullRtp ? null : (definition?.rtp ?? 0.99))
+    const edge = rtp === null ? null : (Number.isFinite(effectiveRtp) ? 1 - effectiveRtp : (definition?.houseEdge ?? (1 - rtp)))
     const decision = conditionalDecision && !conditionalDecision.settled ? conditionalDecision : null
     const settled = conditionalDecision?.settled === true
     const probability = decision?.probability ?? winProbability
@@ -32,12 +33,14 @@ function EducationPanel({
     const successReturn = decision ? round2(betAmount * decision.payoutMultiplier) : 0
     const cashoutReturn = decision?.cashoutMultiplier != null ? round2(betAmount * decision.cashoutMultiplier) : null
     const ev = settled ? null : decision
-        ? round2(probability * successReturn - (cashoutReturn ?? betAmount))
+        ? (hasProbability ? round2(probability * successReturn - (cashoutReturn ?? betAmount)) : null)
         : distribution
             ? round2((expectedGrossMultiplier - 1) * betAmount)
-            : Number.isFinite(effectiveRtp) || !hasProbability
-                ? round2((rtp - 1) * betAmount)
-                : expectedValue({ betAmount, winProbability: probability, payoutMultiplier: payoutMultiplier ?? (rtp / Math.max(0.01, probability)) })
+            : rtp === null
+                ? null
+                : Number.isFinite(effectiveRtp) || !hasProbability
+                    ? round2((rtp - 1) * betAmount)
+                    : expectedValue({ betAmount, winProbability: probability, payoutMultiplier: payoutMultiplier ?? (rtp / Math.max(0.01, probability)) })
     const ruin = hasProbability && !conditionalDecision && !distribution ? bankrollRisk({
         bankroll: balance,
         betAmount,
@@ -59,11 +62,11 @@ function EducationPanel({
             <div className="education-grid">
                 <div>
                     <span>{rtpLabel}</span>
-                    <strong>{percent(rtp)}</strong>
+                    <strong>{rtp === null ? 'Unavailable' : percent(rtp)}</strong>
                 </div>
                 <div>
                     <span>House edge</span>
-                    <strong>{percent(edge)}</strong>
+                    <strong>{edge === null ? 'Unavailable' : percent(edge)}</strong>
                 </div>
                 {!settled && <div>
                     <span>{decision ? `${decision.label || 'Next action'} success` : 'Win chance'}</span>

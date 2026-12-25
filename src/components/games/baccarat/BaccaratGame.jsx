@@ -21,6 +21,7 @@ import { getBigWinThreshold,
     ROUND_EVENTS,
     useRoundMachine,
 } from '../primitives'
+import { notAdmittedResult, rejectedResult } from '../primitives/autoAccounting'
 import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreloader'
 import { Particles } from '../../fx'
 import { buildBigEyeBoy, buildBigRoad, buildCockroachPig, buildSmallRoad, latestBigRoadPosition, tailRoadColumns, tailRoadDots } from './roads'
@@ -108,6 +109,7 @@ export default function BaccaratGame() {
     const preloader = useOriginalsPreloader('baccarat')
 
     const [bets, setBets] = useState({}) // { banker: amount, player: amount, tie: amount, pair_p: amount, pair_b: amount, big: amount, small: amount }
+    const [betStack, setBetStack] = useState([])
     const [chip, setChip] = useState(5)
     const [hand, setHand] = useState(null)
     // Hydrate the road-map outcomes list from persisted session history so the
@@ -138,26 +140,66 @@ export default function BaccaratGame() {
     const machine = useRoundMachine({})
 
     const totalStake = Object.values(bets).reduce((s, v) => s + (v || 0), 0)
-    const addBet = (key) => setBets(prev => ({ ...prev, [key]: (prev[key] || 0) + chip }))
-    const clear = () => setBets({})
+    const canAddBaccaratChip = !running && Number.isFinite(balance) && totalStake + chip <= balance
+    const addBet = (key) => {
+        if (!canAddBaccaratChip) return
+        setBets(prev => {
+            const currentTotal = Object.values(prev).reduce((s, v) => s + (v || 0), 0)
+            if (currentTotal + chip > balance) return prev
+            setBetStack(stack => [...stack, { key, amount: chip }])
+            return { ...prev, [key]: (prev[key] || 0) + chip }
+        })
+    }
+    const undo = () => {
+        if (running || !betStack.length) return
+        const last = betStack[betStack.length - 1]
+        setBetStack(stack => stack.slice(0, -1))
+        setBets(prev => {
+            const nextAmount = round2((prev[last.key] || 0) - last.amount)
+            const copy = { ...prev }
+            if (nextAmount > 0) copy[last.key] = nextAmount
+            else delete copy[last.key]
+            return copy
+        })
+    }
+    const clear = () => {
+        if (running) return
+        setBets({})
+        setBetStack([])
+    }
     const restoreLast = () => {
+        if (running) return
         if (!Object.keys(lastChips).length) {
             showToast('error', 'No previous bets', 'Place chips to seed Repeat')
             return
         }
+        const repeatStake = Object.values(lastChips).reduce((sum, amount) => sum + (Number(amount) || 0), 0)
+        if (repeatStake > balance) {
+            showToast('error', 'Not enough credits', `Need ${formatCredits(repeatStake)}`)
+            return
+        }
         setBets({ ...lastChips })
+        setBetStack(Object.entries(lastChips).map(([key, amount]) => ({ key, amount })))
     }
 
     const performPlay = ({ mode, betAmount } = {}) => new Promise(resolve => {
+        if (running) {
+            resolve(rejectedResult('active-obligation'))
+            return
+        }
         const { bets: activeBets, stake, source } = resolveBaccaratTicket({ currentBets: bets, lastChips, outcomes, mode, betAmount })
         if (activeBets !== bets && stake > 0) setBets({ ...activeBets })
         setAutoBetSource(source)
         if (stake <= 0) {
             showToast('error', 'No bets', mode === 'auto' ? 'Select Banker or Player to seed Auto' : 'Place chips first')
-            resolve({ profit: 0 })
+            resolve(notAdmittedResult('invalid-input', { stopAuto: true }))
             return
         }
-        if (!placeBet(stake, 'Baccarat')) { showToast('error', 'Not enough credits', `Need ${formatCredits(stake)}`); resolve({ profit: 0 }); return }
+        if (!placeBet(stake, 'Baccarat')) {
+            showToast('error', 'Not enough credits', `Need ${formatCredits(stake)}`)
+            resolve(rejectedResult('insufficient-funds'))
+            return
+        }
         setLastChips({ ...activeBets })
         setLastTotal(stake)
         setToast(null)
@@ -226,6 +268,7 @@ export default function BaccaratGame() {
         })
         showToast(profit >= 0 ? 'win' : 'loss', `Baccarat ${outcome === 'B' ? 'Banker' : outcome === 'P' ? 'Player' : 'Tie'}`, `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`)
         setBets({})
+        setBetStack([])
         setRunning(false)
         resolve({ profit })
     })
@@ -267,13 +310,14 @@ export default function BaccaratGame() {
                         <label className="bp-label">Chip</label>
                         <div className="bp-row">
                             {[1, 5, 25, 100, 500].map(v => (
-                                <button key={v} className={`bp-bet-btn ${chip === v ? 'active' : ''}`} onClick={() => setChip(v)}>{v}</button>
+                                <button key={v} type="button" className={`bp-bet-btn ${chip === v ? 'active' : ''}`} disabled={running} onClick={() => setChip(v)}>{v}</button>
                             ))}
                         </div>
                     </div>
                     <div className="bp-row">
-                        <button className="bp-bet-btn" onClick={clear} disabled={!totalStake}>Clear</button>
-                        <button className="bp-bet-btn" onClick={restoreLast} disabled={!Object.keys(lastChips).length}>Repeat</button>
+                        <button type="button" className="bp-bet-btn" onClick={undo} disabled={running || !betStack.length}>Undo</button>
+                        <button type="button" className="bp-bet-btn" onClick={clear} disabled={running || !totalStake}>Clear</button>
+                        <button type="button" className="bp-bet-btn" onClick={restoreLast} disabled={running || !Object.keys(lastChips).length}>Repeat</button>
                     </div>
                 </BetPanel>
             }
@@ -351,9 +395,9 @@ export default function BaccaratGame() {
                             { key: 'big', label: 'Big 1.54×', cls: 'tie' },
                             { key: 'small', label: 'Small 2.5×', cls: 'tie' },
                         ].map(b => (
-                            <div key={b.key} className={`bac-bet-cell ${b.cls} ${bets[b.key] ? 'has-bet' : ''}`} onClick={() => addBet(b.key)}>
+                            <button key={b.key} type="button" className={`bac-bet-cell ${b.cls} ${bets[b.key] ? 'has-bet' : ''}`} aria-pressed={Boolean(bets[b.key])} disabled={!canAddBaccaratChip} onClick={() => addBet(b.key)}>
                                 {b.label}{bets[b.key] ? ` · ${formatCredits(bets[b.key])}` : ''}
-                            </div>
+                            </button>
                         ))}
                     </div>
 
