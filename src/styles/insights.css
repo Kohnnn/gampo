@@ -153,6 +153,14 @@
     font-variant-numeric: tabular-nums;
 }
 .insights-th { background: transparent; color: var(--text-muted, #909cb0); font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; }
+.observatory-table-5col .insights-tr {
+    grid-template-columns: minmax(0, 1.8fr) 0.85fr 0.85fr 0.85fr 0.85fr;
+}
+.observatory-table-5col .insights-tr > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 .insights-tr .pos { color: var(--accent-green, #00e701); }
 .insights-tr .neg { color: var(--accent-red, #ff5562); }
 
@@ -168,6 +176,7 @@
     .insights-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .insights-hero h1 { font-size: 20px; }
     .insights-tr { grid-template-columns: minmax(0, 1.6fr) 0.7fr 0.8fr 1fr; font-size: 12px; }
+    .observatory-table-5col .insights-tr { grid-template-columns: minmax(0, 1.3fr) 0.8fr 0.75fr 0.85fr 0.85fr; font-size: 11px; gap: 5px; }
     .insights-page { padding-bottom: calc(var(--mobile-nav-height, 64px) + max(8px, env(safe-area-inset-bottom)) + 8px); }
 }
 

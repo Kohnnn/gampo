@@ -16,6 +16,7 @@ import RangeBrowser from './RangeBrowser'
 import HandHistoryTab, { recordHand } from './HandHistoryTab'
 import { useScrollActionIntoView } from '../../../hooks/useScrollActionIntoView'
 import { useCancellableFrames, useCancellableTimeouts } from '../../../utils/scheduling'
+import { recordGameAuthorityFinal } from '../../../authority/gameLedger'
 import './PokerGame.css'
 import { resolveImage } from '../../../utils/assetPaths'
 
@@ -203,6 +204,9 @@ export default function PokerGame() {
     const heroStartStackRef = useRef(0)
     const lastHandStartHistoryLen = useRef(-1)
     const initialBuyInRef = useRef(0)
+    const pokerSessionIdRef = useRef(null)
+    const pokerSessionStakeRef = useRef(0)
+    const pokerSessionBalanceBeforeRef = useRef(0)
     const eliminatedRef = useRef({})
     const placementOrderRef = useRef([])
     const handStartStacksRef = useRef({})
@@ -273,7 +277,11 @@ export default function PokerGame() {
             showToast('error', `Need ${formatCredits(selectedBuyIn)}`, 'Add credits to sit down')
             return
         }
+        const balanceBefore = balance
         if (!placeBet(selectedBuyIn, 'Poker buy-in')) return
+        pokerSessionIdRef.current = `poker-${selectedFormat}-${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Date.now()}`
+        pokerSessionStakeRef.current = selectedBuyIn
+        pokerSessionBalanceBeforeRef.current = balanceBefore
         const blindLevel = selectedFormat === 'cash' ? cashGameLevel() : blindLevelForHand(1)
         const personas = samplePersonas()
         const seats = [
@@ -549,12 +557,31 @@ export default function PokerGame() {
         return next
     }
 
+    const settlePokerAuthoritySession = (payout, exitReason) => {
+        const roundId = pokerSessionIdRef.current
+        if (!roundId) return
+        pokerSessionIdRef.current = null
+        const stake = pokerSessionStakeRef.current
+        const balanceBeforeRound = pokerSessionBalanceBeforeRef.current
+        pokerSessionStakeRef.current = 0
+        void recordGameAuthorityFinal({
+            gameId: 'poker',
+            roundId,
+            label: format === 'sng' ? 'Poker SNG' : 'Poker Cash',
+            stake,
+            payout,
+            balanceBeforeRound,
+            selected: { gameId: 'poker', format, exitReason },
+        })
+    }
+
     // Award the SNG prize pool by finishing place (top 3 pay 50/30/20).
     const finishSng = (placements, heroPlace) => {
         const pool = prizePoolRef.current || 0
         const payoutFrac = SNG_PAYOUTS[heroPlace - 1] || 0
         const prize = Math.round(pool * payoutFrac)
         if (prize > 0) addWinnings(prize, `Poker SNG — ${ordinal(heroPlace)} place`)
+        settlePokerAuthoritySession(prize, `sng-place-${heroPlace}`)
         setSngPlacements(placements)
         setSngResult({ place: heroPlace, prize, seats: SNG_SEATS, pool })
         setSngComplete(true)
@@ -634,6 +661,7 @@ export default function PokerGame() {
         }
         const finalStack = human.stack || 0
         if (finalStack > 0) addWinnings(finalStack, 'Poker cashout')
+        settlePokerAuthoritySession(finalStack, 'cashout')
         showToast('bet', 'Left the table', `Cashed out ${formatCredits(finalStack)}`)
         setState(null); setSeated(false); setSngComplete(false); setConfirmCashout(false); setRebuyPrompt(false)
         if (afterCashout) schedule(afterCashout, 0)
@@ -645,12 +673,14 @@ export default function PokerGame() {
     }
 
     const forfeitSng = () => {
+        settlePokerAuthoritySession(0, 'sng-forfeit')
         showToast('loss', 'Forfeited Sit-and-Go', 'Tournament chips cannot be cashed out')
         setState(null); setSeated(false); setSngComplete(false); setConfirmCashout(false); setRebuyPrompt(false); setPendingExit(null)
     }
 
     const abandonAndExit = () => {
         const target = pendingExit
+        settlePokerAuthoritySession(0, format === 'sng' ? 'sng-forfeit' : 'abandoned')
         showToast('loss', format === 'sng' ? 'Forfeited Sit-and-Go' : 'Left poker without cashing out', format === 'sng' ? 'Tournament entry was forfeited' : 'Table stack was abandoned')
         setState(null); setSeated(false); setSngComplete(false); setConfirmCashout(false); setRebuyPrompt(false); setPendingExit(null)
         schedule(() => completePendingExit(target), 0)
@@ -669,6 +699,7 @@ export default function PokerGame() {
             return
         }
         if (!placeBet(need, 'Poker top-up')) return
+        pokerSessionStakeRef.current += need
         setState(prev => {
             if (!prev) return prev
             const next = structuredClone(prev)
@@ -690,6 +721,7 @@ export default function PokerGame() {
             return
         }
         if (!placeBet(buyAmount, 'Poker rebuy')) return
+        pokerSessionStakeRef.current += buyAmount
         setState(prev => {
             if (!prev) return prev
             const next = structuredClone(prev)
@@ -705,6 +737,7 @@ export default function PokerGame() {
     }
 
     const declineRebuy = () => {
+        settlePokerAuthoritySession(0, 'busted')
         showToast('loss', 'Busted', 'Buy-in lost')
         setState(null); setSeated(false); setRebuyPrompt(false); setConfirmCashout(false)
     }

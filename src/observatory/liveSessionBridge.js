@@ -7,6 +7,7 @@ import { classifyIntegrityIncidents } from './incidentConsole.js'
 import { buildPersonalProtection } from './personalProtection.js'
 import { CROSS_GAME_CAPABILITIES } from './crossGameAdapters.js'
 import { analyzeBlackjackMath } from './mathLab.js'
+import { AUTHORITY_MIGRATED_GAMES } from '../authority/gameLedger.js'
 
 const safeIdRe = /^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,127}$/
 
@@ -319,7 +320,7 @@ export function adaptAuthoritySnapshotToObservatory(snapshot = null, { balanceCr
         return sa - sb
     })
 
-    /** @type {Array<{ seq: number, rev: number, roundId: string, operationId: string, stakeCents: number, grossCents: number, balanceAfterCents: number, handOutcome: HandOutcome | null }>} */
+    /** @type {Array<{ seq: number, rev: number, roundId: string, operationId: string, gameId: string, stakeCents: number, grossCents: number, balanceAfterCents: number, handOutcome: HandOutcome | null }>} */
     const committedOps = []
     /** @type {Array<{ seq: number, rev: number }>} */
     const rejectedOps = []
@@ -378,6 +379,10 @@ export function adaptAuthoritySnapshotToObservatory(snapshot = null, { balanceCr
             }
             seenRoundIds.add(baseRoundId)
             const operationId = safeId(val.operationId, `auth-op-${seq}`)
+            const selectedObj = val.selected && typeof val.selected === 'object' && !Array.isArray(val.selected)
+                ? /** @type {Record<string, unknown>} */ (val.selected)
+                : null
+            const gameId = safeId(selectedObj?.gameId, 'blackjack')
             const rawExit = typeof val.exitKind === 'string' ? val.exitKind : null
             const handOutcome = rawExit && validHandOutcomes.has(/** @type {HandOutcome} */ (rawExit))
                 ? /** @type {HandOutcome} */ (rawExit)
@@ -388,6 +393,7 @@ export function adaptAuthoritySnapshotToObservatory(snapshot = null, { balanceCr
                 rev,
                 roundId: baseRoundId,
                 operationId,
+                gameId,
                 stakeCents,
                 grossCents,
                 balanceAfterCents,
@@ -514,9 +520,9 @@ export function adaptAuthoritySnapshotToObservatory(snapshot = null, { balanceCr
         roundFacts.push({
             roundId: item.roundId,
             sessionId,
-            game: 'blackjack',
+            game: item.gameId,
             mode: 'manual',
-            model: 'bj-v1',
+            model: `${item.gameId}-v1`,
         })
     }
 
@@ -565,13 +571,28 @@ export function adaptAuthoritySnapshotToObservatory(snapshot = null, { balanceCr
     const math = null
     const protection = buildPersonalProtection({ settlementCoverage: coverage })
 
+    const distinctGames = [...new Set(committedOps.map(item => item.gameId))]
+    const multiGame = distinctGames.some(g => g !== 'blackjack')
+    const authorityRounds = committedOps.map(item => ({
+        roundId: item.roundId,
+        gameId: item.gameId,
+        disposition: /** @type {const} */ ('settled'),
+        acceptedStakeCents: item.stakeCents,
+        committedGrossCents: item.grossCents,
+        netCents: item.grossCents - item.stakeCents,
+    }))
+
     const coverageNotice = storageError
         ? `Read-only live authority snapshot unavailable (${storageError}).`
         : !hasDatabase
-            ? 'No durable Blackjack authority ledger exists in this browser yet — settle a Blackjack round to populate live read-only reconciliation.'
+            ? 'No durable authority ledger exists in this browser yet — settle a round on any migrated core route to populate live read-only reconciliation.'
             : coverage === 'complete-within-cut'
-                ? `Read-only live Blackjack authority ledger (${committedOps.length} settled round${committedOps.length === 1 ? '' : 's'}, revision ${cutRevision}, complete-within-cut).`
-                : `Read-only live Blackjack authority ledger (${committedOps.length} settled round${committedOps.length === 1 ? '' : 's'}, coverage: ${coverage}).`
+                ? multiGame
+                    ? `Read-only live authority ledger (${committedOps.length} settled round${committedOps.length === 1 ? '' : 's'} across ${distinctGames.length} game${distinctGames.length === 1 ? '' : 's'}, revision ${cutRevision}, complete-within-cut).`
+                    : `Read-only live Blackjack authority ledger (${committedOps.length} settled round${committedOps.length === 1 ? '' : 's'}, revision ${cutRevision}, complete-within-cut).`
+                : multiGame
+                    ? `Read-only live authority ledger (${committedOps.length} settled round${committedOps.length === 1 ? '' : 's'} across ${distinctGames.length} game${distinctGames.length === 1 ? '' : 's'}, coverage: ${coverage}).`
+                    : `Read-only live Blackjack authority ledger (${committedOps.length} settled round${committedOps.length === 1 ? '' : 's'}, coverage: ${coverage}).`
 
     return {
         mode: /** @type {const} */ ('authority-live'),
@@ -579,6 +600,9 @@ export function adaptAuthoritySnapshotToObservatory(snapshot = null, { balanceCr
         hasDatabase,
         storageError,
         authorityRoundCount: committedOps.length,
+        authorityRounds,
+        distinctGames,
+        migratedGames: AUTHORITY_MIGRATED_GAMES,
         cut,
         explorer,
         incidents,

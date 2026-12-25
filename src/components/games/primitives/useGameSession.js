@@ -7,9 +7,27 @@ import { recordRound as recordProgressRound } from '../../../hooks/useProgress'
 import { recordMissionRound } from '../../../hooks/useMissions'
 import { recordXpRound } from '../../../hooks/useXp'
 import { recordGuardRound } from '../../../hooks/useSessionGuard'
+import { isAuthorityMigratedGame, recordGameAuthorityFinal } from '../../../authority/gameLedger'
 
 const HISTORY_LIMIT = 200
+const CREDIT_KEY = 'gampo_credits'
 const mirroredIds = new Set()
+let fallbackRoundSeq = 0
+
+function round2(value) {
+    return Math.round(value * 100) / 100
+}
+
+function readCurrentCredits() {
+    try {
+        const raw = localStorage.getItem(CREDIT_KEY)
+        if (raw === null || raw === '') return null
+        const num = Number(raw)
+        return Number.isFinite(num) && num >= 0 ? num : null
+    } catch {
+        return null
+    }
+}
 
 function readArr(key) {
     try {
@@ -81,6 +99,34 @@ export default function useGameSession(gameId) {
                     profit: entry.profit,
                     betAmount: entry.betAmount,
                 })
+                // Durable Observatory authority mirror for migrated core routes
+                // (Blackjack and Poker settle directly with bespoke round/session boundaries).
+                if (isAuthorityMigratedGame(gameId) && gameId !== 'blackjack' && gameId !== 'poker') {
+                    const stake = round2(Number(entry.betAmount))
+                    const profit = round2(Number(entry.profit))
+                    if (Number.isFinite(stake) && stake >= 0 && Number.isFinite(profit)) {
+                        const payout = round2(Math.max(0, stake + profit))
+                        const currentCredits = readCurrentCredits()
+                        const balanceBeforeRound = currentCredits !== null
+                            ? round2(Math.max(0, currentCredits - profit))
+                            : stake
+                        const baseId = entry.id || (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${++fallbackRoundSeq}`)
+                        const roundId = String(baseId).startsWith(`${gameId}-`) ? String(baseId) : `${gameId}-${baseId}`
+                        void recordGameAuthorityFinal({
+                            gameId,
+                            roundId,
+                            label: gameId,
+                            stake,
+                            payout,
+                            balanceBeforeRound,
+                            selected: {
+                                gameId,
+                                label: typeof entry.label === 'string' ? entry.label : '',
+                                multiplier: Number.isFinite(Number(entry.multiplier)) ? Number(entry.multiplier) : null,
+                            },
+                        })
+                    }
+                }
             }
         } catch { /* ignore */ }
     }, [key, gameId])

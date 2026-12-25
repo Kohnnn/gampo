@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { ShieldCheck, Layers, AlertTriangle, Activity } from 'lucide-react'
 import { useGlobalPnl } from '../../hooks/useGlobalPnl'
 import CreditContext from '../../context/CreditContext'
-import { readBlackjackAuthoritySnapshot } from '../../authority/blackjackLedger'
+import { readAuthoritySnapshot } from '../../authority/gameLedger'
 import {
     adaptAuthoritySnapshotToObservatory,
     adaptLegacyHistoryToObservatory,
@@ -57,7 +57,7 @@ export default function ObservatoryPanel({ initialMode = 'local', authoritySnaps
             return undefined
         }
         let cancelled = false
-        void readBlackjackAuthoritySnapshot().then((snapshot) => {
+        void readAuthoritySnapshot().then((snapshot) => {
             if (!cancelled) setLiveAuthorityRaw(snapshot)
         })
         return () => {
@@ -219,24 +219,33 @@ export default function ObservatoryPanel({ initialMode = 'local', authoritySnaps
                 <div className="observatory-subgrid">
                     <div className="observatory-box">
                         <h3>
-                            <Layers size={15} /> Blackjack Round Explorer ({authorityView.explorer.rounds.length} live rounds)
+                            <Layers size={15} />{' '}
+                            {(authorityView.distinctGames || []).some(g => g !== 'blackjack')
+                                ? `Live Authority Round Explorer (${authorityView.authorityRounds.length} live rounds · ${authorityView.distinctGames.length} games)`
+                                : `Blackjack Round Explorer (${authorityView.explorer.rounds.length} live rounds)`}
                         </h3>
+                        <p className="insights-help">
+                            Core routes on live authority ({authorityView.migratedGames?.length ?? 14}):{' '}
+                            {(authorityView.migratedGames || []).join(', ')}.
+                        </p>
                         {authorityView.explorer.rounds.length === 0 ? (
                             <p className="insights-help">
                                 No durable Blackjack rounds recorded in this browser yet.{' '}
                                 <Link to="/blackjack">Open Blackjack practice table →</Link> to settle a round into the read-only authority ledger.
                             </p>
                         ) : (
-                            <div className="insights-table" role="table" aria-label="Live Authority Blackjack rounds">
+                            <div className="insights-table observatory-table-5col" role="table" aria-label="Live Authority Blackjack rounds">
                                 <div className="insights-tr insights-th" role="row">
                                     <span role="columnheader">Round</span>
+                                    <span role="columnheader">Game</span>
                                     <span role="columnheader">Disposition</span>
                                     <span role="columnheader">Stake</span>
                                     <span role="columnheader">Gross</span>
                                 </div>
-                                {authorityView.explorer.rounds.map(round => (
+                                {(authorityView.authorityRounds?.length ? authorityView.authorityRounds : authorityView.explorer.rounds).map(round => (
                                     <div className="insights-tr" role="row" key={round.roundId}>
                                         <span role="cell">{round.roundId}</span>
+                                        <span role="cell">{round.gameId || 'blackjack'}</span>
                                         <span role="cell">{round.disposition}</span>
                                         <span role="cell">{fmtCents(round.acceptedStakeCents)}</span>
                                         <span role="cell">{fmtCents(round.committedGrossCents)}</span>
