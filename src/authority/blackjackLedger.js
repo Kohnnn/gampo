@@ -4,8 +4,141 @@
 // instantiate the `gampo_authority` database.
 
 import { Authority } from './authority.js'
+import { DB_NAME, txDone } from './idb.js'
 
 let authorityPromise = null
+
+function requestToPromise(request) {
+    return new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+    })
+}
+
+function emptyAuthoritySnapshot(storageError = null) {
+    return {
+        hasDatabase: false,
+        storageError,
+        meta: null,
+        wallet: null,
+        operations: [],
+        rounds: [],
+        finals: [],
+    }
+}
+
+/**
+ * Non-creating, strictly read-only snapshot of the `gampo_authority` IndexedDB
+ * database for the Observatory UI. Checks `indexedDB.databases()` BEFORE
+ * opening so fresh or malformed-predecessor profiles NEVER instantiate or
+ * mutate `gampo_authority`.
+ */
+export async function readBlackjackAuthoritySnapshot(idbFactory = globalThis.indexedDB) {
+    if (!idbFactory || typeof idbFactory.open !== 'function' || typeof idbFactory.databases !== 'function') {
+        return emptyAuthoritySnapshot(null)
+    }
+
+    let databases
+    try {
+        databases = await idbFactory.databases()
+    } catch (err) {
+        return emptyAuthoritySnapshot(err instanceof Error ? err.message : 'Unable to enumerate IndexedDB')
+    }
+
+    if (!Array.isArray(databases) || !databases.some((entry) => entry && entry.name === DB_NAME)) {
+        return emptyAuthoritySnapshot(null)
+    }
+
+    let db = null
+    try {
+        db = await new Promise((resolve, reject) => {
+            const req = idbFactory.open(DB_NAME)
+            req.onupgradeneeded = () => {
+                // Defensive abort: read-only inspection must never create or upgrade schema.
+                try {
+                    req.transaction?.abort()
+                } catch {
+                    /* ignore */
+                }
+            }
+            req.onsuccess = () => resolve(req.result)
+            req.onerror = () => reject(req.error || new Error('Unable to open authority database'))
+            req.onblocked = () => reject(new Error('Authority database open blocked'))
+        })
+
+        const storeNames = ['meta', 'wallet', 'operations', 'rounds', 'finals'].filter((name) =>
+            db.objectStoreNames.contains(name)
+        )
+        if (storeNames.length === 0) {
+            return {
+                hasDatabase: true,
+                storageError: null,
+                meta: null,
+                wallet: null,
+                operations: [],
+                rounds: [],
+                finals: [],
+            }
+        }
+
+        const tx = db.transaction(storeNames, 'readonly')
+        const done = txDone(tx)
+        done.catch(() => {})
+
+        const metaReq = storeNames.includes('meta')
+            ? requestToPromise(tx.objectStore('meta').get('current'))
+            : Promise.resolve(null)
+        const walletReq = storeNames.includes('wallet')
+            ? requestToPromise(tx.objectStore('wallet').get('current'))
+            : Promise.resolve(null)
+        const opsReq = storeNames.includes('operations')
+            ? requestToPromise(tx.objectStore('operations').getAll())
+            : Promise.resolve([])
+        const roundsReq = storeNames.includes('rounds')
+            ? requestToPromise(tx.objectStore('rounds').getAll())
+            : Promise.resolve([])
+        const finalsReq = storeNames.includes('finals')
+            ? requestToPromise(tx.objectStore('finals').getAll())
+            : Promise.resolve([])
+
+        const [meta, wallet, operations, rounds, finals] = await Promise.all([
+            metaReq,
+            walletReq,
+            opsReq,
+            roundsReq,
+            finalsReq,
+        ])
+        await done
+
+        return {
+            hasDatabase: true,
+            storageError: null,
+            meta: meta ?? null,
+            wallet: wallet ?? null,
+            operations: Array.isArray(operations) ? operations : [],
+            rounds: Array.isArray(rounds) ? rounds : [],
+            finals: Array.isArray(finals) ? finals : [],
+        }
+    } catch (err) {
+        return {
+            hasDatabase: true,
+            storageError: err instanceof Error ? err.message : 'Unable to read authority database',
+            meta: null,
+            wallet: null,
+            operations: [],
+            rounds: [],
+            finals: [],
+        }
+    } finally {
+        if (db && typeof db.close === 'function') {
+            try {
+                db.close()
+            } catch {
+                /* ignore */
+            }
+        }
+    }
+}
 
 async function openSharedAuthority() {
     if (typeof globalThis.indexedDB === 'undefined') return null

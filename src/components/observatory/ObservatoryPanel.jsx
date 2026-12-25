@@ -1,9 +1,14 @@
-import { useContext, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ShieldCheck, Layers, AlertTriangle, Activity } from 'lucide-react'
 import { useGlobalPnl } from '../../hooks/useGlobalPnl'
 import CreditContext from '../../context/CreditContext'
-import { adaptLegacyHistoryToObservatory, buildBlackjackReferenceSample } from '../../observatory'
+import { readBlackjackAuthoritySnapshot } from '../../authority/blackjackLedger'
+import {
+    adaptAuthoritySnapshotToObservatory,
+    adaptLegacyHistoryToObservatory,
+    buildBlackjackReferenceSample,
+} from '../../observatory'
 
 function fmtCents(cents) {
     if (cents == null || !Number.isFinite(cents)) return 'Unknown'
@@ -29,12 +34,36 @@ function fmtCardValue(card) {
     return String(card.value)
 }
 
-export default function ObservatoryPanel({ initialMode = 'local' } = {}) {
+function normalizeInitialMode(initialMode) {
+    if (initialMode === 'reference' || initialMode === 'authority') return initialMode
+    return 'local'
+}
+
+export default function ObservatoryPanel({ initialMode = 'local', authoritySnapshot } = {}) {
     const { history } = useGlobalPnl()
     const creditCtx = useContext(CreditContext)
     const balance = creditCtx?.balance ?? null
 
-    const [viewMode, setViewMode] = useState(initialMode === 'reference' ? 'reference' : 'local')
+    const [viewMode, setViewMode] = useState(() => normalizeInitialMode(initialMode))
+    const [liveAuthorityRaw, setLiveAuthorityRaw] = useState(
+        authoritySnapshot === undefined ? null : authoritySnapshot
+    )
+
+    const alltimeCount = Array.isArray(history?.alltime) ? history.alltime.length : 0
+
+    useEffect(() => {
+        if (authoritySnapshot !== undefined) {
+            setLiveAuthorityRaw(authoritySnapshot)
+            return undefined
+        }
+        let cancelled = false
+        void readBlackjackAuthoritySnapshot().then((snapshot) => {
+            if (!cancelled) setLiveAuthorityRaw(snapshot)
+        })
+        return () => {
+            cancelled = true
+        }
+    }, [authoritySnapshot, alltimeCount, balance])
 
     const localSnapshot = useMemo(
         () =>
@@ -46,9 +75,21 @@ export default function ObservatoryPanel({ initialMode = 'local' } = {}) {
         [history.alltime, history.session, balance]
     )
 
+    const authorityView = useMemo(
+        () =>
+            adaptAuthoritySnapshotToObservatory(liveAuthorityRaw, {
+                balanceCredits: balance,
+            }),
+        [liveAuthorityRaw, balance]
+    )
+
     const referenceSnapshot = useMemo(() => buildBlackjackReferenceSample(), [])
 
-    const active = viewMode === 'reference' ? referenceSnapshot : localSnapshot
+    const active = viewMode === 'reference'
+        ? referenceSnapshot
+        : viewMode === 'authority'
+            ? authorityView
+            : localSnapshot
     const cards = active.dashboard.overview.cards
     const reconciliation = active.reconciliation
 
@@ -80,6 +121,15 @@ export default function ObservatoryPanel({ initialMode = 'local' } = {}) {
                     <button
                         type="button"
                         role="tab"
+                        aria-selected={viewMode === 'authority'}
+                        className={viewMode === 'authority' ? 'active' : ''}
+                        onClick={() => setViewMode('authority')}
+                    >
+                        Live Authority ({authorityView.authorityRoundCount})
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
                         aria-selected={viewMode === 'reference'}
                         className={viewMode === 'reference' ? 'active' : ''}
                         onClick={() => setViewMode('reference')}
@@ -98,7 +148,9 @@ export default function ObservatoryPanel({ initialMode = 'local' } = {}) {
                     <em>
                         {viewMode === 'local'
                             ? `${localSnapshot.legacyRoundCount} local browser history entries`
-                            : 'Sample reference walkthrough'}
+                            : viewMode === 'authority'
+                                ? `${authorityView.authorityRoundCount} live authority settled rounds`
+                                : 'Sample reference walkthrough'}
                     </em>
                 </div>
                 <div className="observatory-card">
@@ -155,6 +207,54 @@ export default function ObservatoryPanel({ initialMode = 'local' } = {}) {
                         ) : (
                             <ul className="observatory-list">
                                 {referenceSnapshot.incidents.map(inc => (
+                                    <li key={inc.incidentId}>
+                                        <strong>{inc.code}</strong> ({inc.severity}) · {inc.roundId ?? 'cut'} — {inc.state}
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                </div>
+            ) : viewMode === 'authority' ? (
+                <div className="observatory-subgrid">
+                    <div className="observatory-box">
+                        <h3>
+                            <Layers size={15} /> Blackjack Round Explorer ({authorityView.explorer.rounds.length} live rounds)
+                        </h3>
+                        {authorityView.explorer.rounds.length === 0 ? (
+                            <p className="insights-help">
+                                No durable Blackjack rounds recorded in this browser yet.{' '}
+                                <Link to="/blackjack">Open Blackjack practice table →</Link> to settle a round into the read-only authority ledger.
+                            </p>
+                        ) : (
+                            <div className="insights-table" role="table" aria-label="Live Authority Blackjack rounds">
+                                <div className="insights-tr insights-th" role="row">
+                                    <span role="columnheader">Round</span>
+                                    <span role="columnheader">Disposition</span>
+                                    <span role="columnheader">Stake</span>
+                                    <span role="columnheader">Gross</span>
+                                </div>
+                                {authorityView.explorer.rounds.map(round => (
+                                    <div className="insights-tr" role="row" key={round.roundId}>
+                                        <span role="cell">{round.roundId}</span>
+                                        <span role="cell">{round.disposition}</span>
+                                        <span role="cell">{fmtCents(round.acceptedStakeCents)}</span>
+                                        <span role="cell">{fmtCents(round.committedGrossCents)}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="observatory-box">
+                        <h3>
+                            <AlertTriangle size={15} /> Integrity Incidents ({authorityView.incidents.length})
+                        </h3>
+                        {authorityView.incidents.length === 0 ? (
+                            <p className="insights-help">No unresolved obligations detected.</p>
+                        ) : (
+                            <ul className="observatory-list">
+                                {authorityView.incidents.map(inc => (
                                     <li key={inc.incidentId}>
                                         <strong>{inc.code}</strong> ({inc.severity}) · {inc.roundId ?? 'cut'} — {inc.state}
                                     </li>

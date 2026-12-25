@@ -13,13 +13,18 @@
   - `POST`: `HTTP/2 405`, `allow: GET`, `cache-control: no-store`, `x-content-type-options: nosniff`.
 - **Headless Chromium Visual Inspection:** Verified desktop (`1440x900`) rendering on `/`, `/sportsbook`, and `/insights` — practice balance (`GC 1,000.00`), onboarding disclosure modal, fixture board, and variance page all rendered without blank frames or overlays.
 
-## 2. Integrated Read-Only Observatory Vertical Slice
+## 2. Integrated Read-Only Observatory Vertical Slice & Live Authority Readback
 
-- **Bridge (`src/observatory/liveSessionBridge.js`):** Pure read-only adapters `adaptLegacyHistoryToObservatory` (converts `useGlobalPnl()` local practice history to `legacy-game` schema-v1 events with `partial` coverage, zero storage/wallet writes) and `buildBlackjackReferenceSample` (deterministic synthetic authority cut + `buildBlackjackExplorer` + `classifyIntegrityIncidents` + `reconcilePracticeCredits` + `analyzeBlackjackMath`).
-- **Lazy UI (`src/components/observatory/ObservatoryPanel.jsx`):** Lazily loaded on `/insights` and `/observatory` (`src/App.jsx`), keeping the startup bundle (`dist/assets/index-*.js`) unchanged and free of eager Observatory imports.
+- **Non-Creating Read-Only Ledger Reader (`src/authority/blackjackLedger.js`):** Added `readBlackjackAuthoritySnapshot()`, which checks `indexedDB.databases()` for `gampo_authority` before opening (and aborts `onupgradeneeded` defensively) so fresh or malformed-predecessor profiles never instantiate or mutate IndexedDB. When present, reads `meta`, `wallet`, `operations`, `rounds`, and `finals` in a single `readonly` transaction and closes the connection cleanly.
+- **Pure Bridge (`src/observatory/liveSessionBridge.js`):**
+  - `adaptLegacyHistoryToObservatory`: converts `useGlobalPnl()` local practice history to `legacy-game` schema-v1 events with `partial` coverage (zero storage/wallet writes).
+  - `adaptAuthoritySnapshotToObservatory`: projects committed `gampo_authority` IndexedDB snapshots into live Observatory cuts, `Blackjack Round Explorer` rows, `Integrity Incidents`, and exact practice-credit reconciliation (`complete-within-cut` / `balanced` only when consecutive revisions `1..N` match `wallet.revision`; degrades cleanly to `absent`/`partial`/`corrupt` otherwise, never fabricating synthetic Math Lab cohorts).
+  - `buildBlackjackReferenceSample`: deterministic synthetic authority walkthrough (explicitly labeled non-authoritative).
+- **Lazy UI (`src/components/observatory/ObservatoryPanel.jsx`):** Lazily loaded on `/insights` and `/observatory` (`src/App.jsx`), exposing `Local Session`, `Live Authority`, and `Blackjack Reference Slice (Synthetic)` tabs with zero write paths (`guard:storage-writers` `0` new debt, `guard:qa-seam` `0` violations).
+- **2026-12-25 Verification Summary:** `2,602/2,602` Vitest tests passed, `0` ESLint errors on touched files, `0` `wording:scan` violations, `0` Trivy HIGH/CRITICAL vulnerabilities on `package-lock.json`, `122/122` native Chromium route checks (`57` playable + `4` observatory/activity routes at `1440×960` and `390×844`), `27/27` malformed-predecessor quarantine checks (`0` DB creations on `/blackjack` and `/observatory`), and Chromium + Firefox two-tab + reload + live `/observatory` balanced reconciliation (`GC 995.00 -> GC 1,005.00`, `Residual: GC 0.00`, `Integrity Incidents (0)`).
 
 ## 3. Remaining Owner-Gated / Open Release Items
 
-- **Wallet Authority Cutover (`#50`, `#51`, `#62`):** Mounted UI remains explicitly labeled read-only (`authoritative: false`). Live `CreditContext` / IndexedDB settlement writers remain untouched (`PROTECTED_DIFF=0`); promoting durable authority facts over legacy `localStorage` remains gated on `#50` / `#51` / `#62` owner sign-off.
+- **Full Multi-Game Wallet Authority Migration (`#50`, `#51`, `#62`):** Blackjack settled finals now feed the read-only `Live Authority` Observatory view without mutating or creating `gampo_authority` on uninitialized/malformed profiles. Migrating the remaining non-Blackjack game writers off legacy `localStorage` remains gated on explicit owner sign-off.
 - **Hosted Edge Acceptance (`#40`):** Live multi-provider rotation and hosted soak remain external to offline CI.
 - **Repository Protection:** `main` branch protection requires admin authorization by repo owner `Kohnnn`.

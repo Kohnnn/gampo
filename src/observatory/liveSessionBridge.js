@@ -273,3 +273,320 @@ export function buildBlackjackReferenceSample() {
             'Interactive sample Blackjack walkthrough using deterministic reference rounds (not live wallet history).',
     }
 }
+
+/** @typedef {'natural'|'win'|'loss'|'push'|'bust'|'surrender'} HandOutcome */
+/** @type {ReadonlySet<HandOutcome>} */
+const validHandOutcomes = new Set(['natural', 'win', 'loss', 'push', 'bust', 'surrender'])
+
+/**
+ * Pure read-only adapter projecting a `gampo_authority` IndexedDB snapshot into
+ * live Observatory projections, Blackjack explorer, integrity incidents, and
+ * exact practice-credit reconciliation. Performs zero storage or clock writes.
+ * @param {{
+ *   hasDatabase?: boolean,
+ *   storageError?: string | null,
+ *   meta?: Record<string, unknown> | null,
+ *   wallet?: Record<string, unknown> | null,
+ *   operations?: readonly Record<string, unknown>[],
+ *   rounds?: readonly Record<string, unknown>[],
+ *   finals?: readonly Record<string, unknown>[],
+ * } | null} [snapshot]
+ * @param {{ balanceCredits?: number | null }} [options]
+ */
+export function adaptAuthoritySnapshotToObservatory(snapshot = null, { balanceCredits = null } = {}) {
+    const hasDatabase = Boolean(snapshot?.hasDatabase)
+    const storageError = typeof snapshot?.storageError === 'string' && snapshot.storageError.length > 0
+        ? snapshot.storageError
+        : null
+    const meta = snapshot?.meta && typeof snapshot.meta === 'object' ? snapshot.meta : null
+    const wallet = snapshot?.wallet && typeof snapshot.wallet === 'object' ? snapshot.wallet : null
+    const rawOps = Array.isArray(snapshot?.operations) ? snapshot.operations : []
+
+    const capabilities = Object.entries(CROSS_GAME_CAPABILITIES).map(([family, spec]) => ({
+        family,
+        modes: spec.modes,
+        authoritySupport: spec.authoritySupport,
+        unavailable: spec.unavailable,
+    }))
+
+    const epoch = hasDatabase
+        ? safeId(meta?.epoch, 'e1')
+        : 'gampo-authority-uninitialized'
+
+    const sortedOps = [...rawOps].sort((a, b) => {
+        const sa = typeof a?.sequence === 'number' ? a.sequence : Number.MAX_SAFE_INTEGER
+        const sb = typeof b?.sequence === 'number' ? b.sequence : Number.MAX_SAFE_INTEGER
+        return sa - sb
+    })
+
+    /** @type {Array<{ seq: number, rev: number, roundId: string, operationId: string, stakeCents: number, grossCents: number, balanceAfterCents: number, handOutcome: HandOutcome | null }>} */
+    const committedOps = []
+    /** @type {Array<{ seq: number, rev: number }>} */
+    const rejectedOps = []
+    let hasInvalidRow = false
+    let maxRevision = 0
+    /** @type {Set<string>} */
+    const seenRoundIds = new Set()
+
+    for (let i = 0; i < sortedOps.length; i += 1) {
+        const op = sortedOps[i]
+        if (!op || typeof op !== 'object') {
+            hasInvalidRow = true
+            continue
+        }
+        const seq = op.sequence
+        const rev = op.revision
+        const result = op.result && typeof op.result === 'object'
+            ? /** @type {Record<string, unknown>} */ (op.result)
+            : null
+        if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) {
+            hasInvalidRow = true
+            continue
+        }
+        if (typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 0) {
+            hasInvalidRow = true
+            continue
+        }
+        if (!result) {
+            hasInvalidRow = true
+            continue
+        }
+
+        if (result.kind === 'committed' && result.milestone === 'settled-result') {
+            const val = result.value && typeof result.value === 'object'
+                ? /** @type {Record<string, unknown>} */ (result.value)
+                : null
+            if (!val) {
+                hasInvalidRow = true
+                continue
+            }
+            const stakeCents = toCents(Number(val.stake))
+            const grossCents = toCents(Number(val.payout))
+            const balanceAfterCents = toCents(Number(val.balanceAfter))
+            if (
+                stakeCents === null || stakeCents < 0
+                || grossCents === null || grossCents < 0
+                || balanceAfterCents === null || balanceAfterCents < 0
+            ) {
+                hasInvalidRow = true
+                continue
+            }
+            const baseRoundId = safeId(val.roundId ?? op.roundId, `auth-round-${seq}`)
+            if (seenRoundIds.has(baseRoundId)) {
+                hasInvalidRow = true
+                continue
+            }
+            seenRoundIds.add(baseRoundId)
+            const operationId = safeId(val.operationId, `auth-op-${seq}`)
+            const rawExit = typeof val.exitKind === 'string' ? val.exitKind : null
+            const handOutcome = rawExit && validHandOutcomes.has(/** @type {HandOutcome} */ (rawExit))
+                ? /** @type {HandOutcome} */ (rawExit)
+                : null
+            maxRevision = Math.max(maxRevision, rev)
+            committedOps.push({
+                seq,
+                rev,
+                roundId: baseRoundId,
+                operationId,
+                stakeCents,
+                grossCents,
+                balanceAfterCents,
+                handOutcome,
+            })
+        } else if (result.kind === 'rejected') {
+            maxRevision = Math.max(maxRevision, rev)
+            rejectedOps.push({ seq, rev })
+        } else {
+            hasInvalidRow = true
+        }
+    }
+
+    const walletRevision = typeof wallet?.revision === 'number' && Number.isSafeInteger(wallet.revision) && wallet.revision >= 0
+        ? wallet.revision
+        : null
+    const walletBalanceCents = wallet ? toCents(Number(wallet.balance)) : null
+    const fallbackClosingCents = toCents(balanceCredits)
+    const closingCents = walletBalanceCents !== null && walletBalanceCents >= 0
+        ? walletBalanceCents
+        : (!hasDatabase && fallbackClosingCents !== null && fallbackClosingCents >= 0 ? fallbackClosingCents : null)
+
+    /** @type {import('./schema.js').Coverage} */
+    let coverage = 'absent'
+    if (storageError || hasInvalidRow) {
+        coverage = 'corrupt'
+    } else if (!hasDatabase) {
+        coverage = 'absent'
+    } else if (committedOps.length === 0) {
+        coverage = walletRevision === 0 ? 'complete-within-cut' : 'partial'
+    } else if (
+        committedOps.every((item, idx) => item.rev === idx + 1)
+        && walletRevision !== null
+        && walletRevision === committedOps.length
+    ) {
+        coverage = 'complete-within-cut'
+    } else {
+        coverage = 'partial'
+    }
+
+    /** @type {number | null} */
+    let openingCents = null
+    if (coverage === 'complete-within-cut') {
+        if (committedOps.length > 0) {
+            const first = committedOps[0]
+            const derivedOpening = first.balanceAfterCents + first.stakeCents - first.grossCents
+            if (Number.isSafeInteger(derivedOpening) && derivedOpening >= 0) {
+                openingCents = derivedOpening
+            } else {
+                coverage = 'partial'
+            }
+        } else if (walletBalanceCents !== null && walletBalanceCents >= 0) {
+            openingCents = walletBalanceCents
+        }
+    }
+
+    const cutRevision = Math.max(maxRevision, walletRevision ?? 0)
+    const unknownClock = /** @type {const} */ ({ kind: 'unknown', timestampMs: null })
+    /** @type {Array<Record<string, unknown>>} */
+    const events = []
+    /** @type {Array<import('./blackjackExplorer.js').Annotation>} */
+    const annotations = []
+    /** @type {Array<{ roundId: string, sessionId: string, game: string, mode: string, model: string }>} */
+    const roundFacts = []
+
+    const sessionId = safeId(meta?.writerSessionId, 'live-authority-session')
+
+    for (const item of committedOps) {
+        const acceptId = `auth-acc-${item.seq}`
+        const settleId = `auth-set-${item.seq}`
+        events.push({
+            schemaVersion: 1,
+            eventId: acceptId,
+            source: 'authority',
+            epoch,
+            sequence: item.seq * 2,
+            revision: item.rev,
+            clockProvenance: unknownClock,
+            coverage,
+            payload: {
+                kind: 'committed',
+                milestone: 'accepted-start',
+                roundId: item.roundId,
+                stakeCents: item.stakeCents,
+            },
+        })
+        events.push({
+            schemaVersion: 1,
+            eventId: settleId,
+            source: 'authority',
+            epoch,
+            sequence: item.seq * 2 + 1,
+            revision: item.rev,
+            clockProvenance: unknownClock,
+            coverage,
+            payload: {
+                kind: 'committed',
+                milestone: 'settled-result',
+                roundId: item.roundId,
+                stakeCents: item.stakeCents,
+                grossCents: item.grossCents,
+            },
+        })
+
+        /** @type {{ handResult?: HandOutcome, handStakeCents: number, handGrossCents: number }} */
+        const details = {
+            handStakeCents: item.stakeCents,
+            handGrossCents: item.grossCents,
+        }
+        if (item.handOutcome !== null) {
+            details.handResult = item.handOutcome
+        }
+        annotations.push({
+            epoch,
+            cutRevision,
+            source: 'authority',
+            eventId: settleId,
+            roundId: item.roundId,
+            operationId: item.operationId,
+            handId: 'h-1',
+            creditRecordId: `cr-${item.seq}`,
+            details,
+        })
+        roundFacts.push({
+            roundId: item.roundId,
+            sessionId,
+            game: 'blackjack',
+            mode: 'manual',
+            model: 'bj-v1',
+        })
+    }
+
+    for (const rej of rejectedOps) {
+        events.push({
+            schemaVersion: 1,
+            eventId: `auth-rej-${rej.seq}`,
+            source: 'authority',
+            epoch,
+            sequence: rej.seq * 2,
+            revision: rej.rev,
+            clockProvenance: unknownClock,
+            coverage,
+            payload: { kind: 'rejected' },
+        })
+    }
+
+    const cut = createObservatoryCut({ epoch, cutRevision, events })
+    const explorerReconciliation = {
+        openingCents,
+        closingCents,
+        coverage,
+    }
+    const reconciliation = reconcilePracticeCredits({
+        cut,
+        openingCents,
+        closingCents,
+        coverage,
+    })
+    const explorer = buildBlackjackExplorer({
+        cut,
+        annotations,
+        reconciliation: explorerReconciliation,
+    })
+    const incidents = classifyIntegrityIncidents({ explorer })
+    const dashboard = buildObservatoryDashboard({
+        cut,
+        reconciliation: {
+            ...explorerReconciliation,
+            ...(openingCents !== null ? { openingRecordId: 'auth-open' } : {}),
+            ...(closingCents !== null ? { closingRecordId: 'auth-close' } : {}),
+        },
+        roundFacts,
+        incidents,
+    })
+    const math = null
+    const protection = buildPersonalProtection({ settlementCoverage: coverage })
+
+    const coverageNotice = storageError
+        ? `Read-only live authority snapshot unavailable (${storageError}).`
+        : !hasDatabase
+            ? 'No durable Blackjack authority ledger exists in this browser yet — settle a Blackjack round to populate live read-only reconciliation.'
+            : coverage === 'complete-within-cut'
+                ? `Read-only live Blackjack authority ledger (${committedOps.length} settled round${committedOps.length === 1 ? '' : 's'}, revision ${cutRevision}, complete-within-cut).`
+                : `Read-only live Blackjack authority ledger (${committedOps.length} settled round${committedOps.length === 1 ? '' : 's'}, coverage: ${coverage}).`
+
+    return {
+        mode: /** @type {const} */ ('authority-live'),
+        authoritative: true,
+        hasDatabase,
+        storageError,
+        authorityRoundCount: committedOps.length,
+        cut,
+        explorer,
+        incidents,
+        reconciliation,
+        dashboard,
+        math,
+        protection,
+        capabilities,
+        coverageNotice,
+    }
+}

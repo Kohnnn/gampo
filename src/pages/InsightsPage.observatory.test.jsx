@@ -65,4 +65,75 @@ describe('InsightsPage & ObservatoryPanel vertical slice', () => {
         expect(html).not.toContain('#50/#51/#62')
         expect(html).not.toContain('OBS-03')
     })
+
+    it('renders ObservatoryPanel cleanly in Live Authority mode when database is absent', () => {
+        const html = renderToStaticMarkup(
+            <MemoryRouter>
+                <ObservatoryPanel
+                    initialMode="authority"
+                    authoritySnapshot={{
+                        hasDatabase: false,
+                        storageError: null,
+                        meta: null,
+                        wallet: null,
+                        operations: [],
+                        rounds: [],
+                        finals: [],
+                    }}
+                />
+            </MemoryRouter>
+        )
+        expect(html).toContain('Live Authority (0)')
+        expect(html).toContain('Blackjack Round Explorer (0 live rounds)')
+        expect(html).toContain('No durable Blackjack rounds recorded in this browser yet.')
+        expect(html).not.toContain('#50/#51/#62')
+        expect(html).not.toContain('OBS-03')
+    })
+
+    it('renders ObservatoryPanel cleanly in Live Authority mode with settled rounds', () => {
+        const html = renderToStaticMarkup(
+            <MemoryRouter>
+                <ObservatoryPanel
+                    initialMode="authority"
+                    authoritySnapshot={{
+                        hasDatabase: true,
+                        storageError: null,
+                        meta: { id: 'current', epoch: 'e1', nextSequence: 1, writerSessionId: 'bj-live' },
+                        wallet: { id: 'current', balance: 1005, revision: 1 },
+                        operations: [
+                            {
+                                id: 'e1\u0000bj-round-1',
+                                sequence: 0,
+                                revision: 1,
+                                roundId: 'e1:round:bj-round-1',
+                                result: {
+                                    kind: 'committed',
+                                    milestone: 'settled-result',
+                                    sequence: 0,
+                                    revision: 1,
+                                    value: {
+                                        operationId: 'bj-round-1',
+                                        roundId: 'e1:round:bj-round-1',
+                                        exitKind: 'win',
+                                        stake: 5,
+                                        payout: 10,
+                                        profit: 5,
+                                        balanceAfter: 1005,
+                                    },
+                                },
+                            },
+                        ],
+                        rounds: [{ id: 'e1:round:bj-round-1', status: 'win', exitKind: 'win', revision: 1 }],
+                        finals: [{ id: 'e1:round:bj-round-1:win', roundId: 'e1:round:bj-round-1', exitKind: 'win' }],
+                    }}
+                />
+            </MemoryRouter>
+        )
+        expect(html).toContain('Live Authority (1)')
+        expect(html).toContain('Blackjack Round Explorer (1 live rounds)')
+        expect(html).toContain('e1:round:bj-round-1')
+        expect(html).toContain('balanced')
+        expect(html).not.toContain('#50/#51/#62')
+        expect(html).not.toContain('OBS-03')
+    })
 })

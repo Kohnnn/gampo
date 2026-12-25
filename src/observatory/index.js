@@ -11,4 +11,8 @@ export { buildObservatoryDashboard } from './dashboardModel.js'
 export { buildPersonalProtection, PERSONAL_PROTECTION_DEFAULTS } from './personalProtection.js'
 export { adaptCrossGame, createCrossGameFixtures, CROSS_GAME_CAPABILITIES } from './crossGameAdapters.js'
 export { measureReliabilityBench, runReliabilityBench } from './reliabilityBench.js'
-export { adaptLegacyHistoryToObservatory, buildBlackjackReferenceSample } from './liveSessionBridge.js'
+export {
+    adaptAuthoritySnapshotToObservatory,
+    adaptLegacyHistoryToObservatory,
+    buildBlackjackReferenceSample,
+} from './liveSessionBridge.js'
