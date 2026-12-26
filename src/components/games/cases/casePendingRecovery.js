@@ -3,6 +3,18 @@ import { readJson, writeJson, removeKey } from '../../../utils/storage'
 export const CASES_PENDING_KEY = 'gampo_cases_pending_v1'
 export const CASES_SETTLED_IDS_KEY = 'gampo_cases_settled_ids_v1'
 const MAX_SETTLED_IDS = 64
+const fallbackSettledIds = []
+
+function recordFallbackSettledId(id) {
+    const existingIdx = fallbackSettledIds.indexOf(id)
+    if (existingIdx !== -1) fallbackSettledIds.splice(existingIdx, 1)
+    fallbackSettledIds.push(id)
+    while (fallbackSettledIds.length > MAX_SETTLED_IDS) fallbackSettledIds.shift()
+}
+
+export function resetCaseRecoveryFallbackForTests() {
+    fallbackSettledIds.length = 0
+}
 
 function isValidPick(pick) {
     return Boolean(pick && typeof pick === 'object' && typeof pick.skinId === 'string' && Number.isFinite(Number(pick.valueGc)))
@@ -16,7 +28,7 @@ function isValidPendingRound(raw) {
     const rows = Number(raw.rows)
     if (!Number.isFinite(stake) || stake <= 0) return null
     if (!Number.isInteger(rows) || rows <= 0) return null
-    if (!Array.isArray(raw.picks) || raw.picks.length === 0 || !raw.picks.every(isValidPick)) return null
+    if (!Array.isArray(raw.picks) || raw.picks.length === 0 || raw.picks.length !== rows || !raw.picks.every(isValidPick)) return null
     return {
         id: raw.id,
         caseData: {
@@ -58,7 +70,7 @@ function readSettledIds() {
 
 export function hasSettledCaseRound(id) {
     if (typeof id !== 'string' || !id) return false
-    return readSettledIds().includes(id)
+    return readSettledIds().includes(id) || fallbackSettledIds.includes(id)
 }
 
 export function markSettledCaseRound(id) {
@@ -66,5 +78,7 @@ export function markSettledCaseRound(id) {
     const ids = readSettledIds().filter(existing => existing !== id)
     ids.push(id)
     const trimmed = ids.length > MAX_SETTLED_IDS ? ids.slice(ids.length - MAX_SETTLED_IDS) : ids
-    return writeJson(CASES_SETTLED_IDS_KEY, trimmed)
+    const saved = writeJson(CASES_SETTLED_IDS_KEY, trimmed)
+    if (!saved) recordFallbackSettledId(id)
+    return saved
 }

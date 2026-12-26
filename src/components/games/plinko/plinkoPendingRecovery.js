@@ -3,6 +3,18 @@ import { readJson, writeJson, removeKey } from '../../../utils/storage'
 export const PLINKO_PENDING_KEY = 'gampo_plinko_pending_v1'
 export const PLINKO_SETTLED_IDS_KEY = 'gampo_plinko_settled_ids_v1'
 const MAX_SETTLED_IDS = 128
+const fallbackSettledIds = []
+
+function recordFallbackSettledId(id) {
+    const existingIdx = fallbackSettledIds.indexOf(id)
+    if (existingIdx !== -1) fallbackSettledIds.splice(existingIdx, 1)
+    fallbackSettledIds.push(id)
+    while (fallbackSettledIds.length > MAX_SETTLED_IDS) fallbackSettledIds.shift()
+}
+
+export function resetPlinkoRecoveryFallbackForTests() {
+    fallbackSettledIds.length = 0
+}
 
 function normalizePendingDrop(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -17,7 +29,7 @@ function normalizePendingDrop(raw) {
     if (!Number.isFinite(cost) || cost <= 0) return null
     if (!Number.isFinite(ballBonus) || ballBonus <= 0) return null
     if (!Number.isInteger(rows) || rows <= 0) return null
-    if (!Number.isInteger(binIndex) || binIndex < 0) return null
+    if (!Number.isInteger(binIndex) || binIndex < 0 || binIndex > rows) return null
     if (!Number.isFinite(multiplier) || multiplier < 0) return null
     if (typeof raw.ballType !== 'string' || !raw.ballType) return null
     if (typeof raw.risk !== 'string' || !raw.risk) return null
@@ -38,7 +50,15 @@ function normalizePendingDrop(raw) {
 export function readPendingPlinkoDrops() {
     const raw = readJson(PLINKO_PENDING_KEY, null)
     if (!Array.isArray(raw)) return []
-    return raw.map(normalizePendingDrop).filter(Boolean)
+    const seen = new Set()
+    const normalized = []
+    for (const item of raw) {
+        const drop = normalizePendingDrop(item)
+        if (!drop || seen.has(drop.id)) continue
+        seen.add(drop.id)
+        normalized.push(drop)
+    }
+    return normalized
 }
 
 export function addPendingPlinkoDrop(drop) {
@@ -65,7 +85,7 @@ function readSettledIds() {
 
 export function hasSettledPlinkoDrop(id) {
     if (typeof id !== 'string' || !id) return false
-    return readSettledIds().includes(id)
+    return readSettledIds().includes(id) || fallbackSettledIds.includes(id)
 }
 
 export function markSettledPlinkoDrop(id) {
@@ -73,5 +93,7 @@ export function markSettledPlinkoDrop(id) {
     const ids = readSettledIds().filter(existing => existing !== id)
     ids.push(id)
     const trimmed = ids.length > MAX_SETTLED_IDS ? ids.slice(ids.length - MAX_SETTLED_IDS) : ids
-    return writeJson(PLINKO_SETTLED_IDS_KEY, trimmed)
+    const saved = writeJson(PLINKO_SETTLED_IDS_KEY, trimmed)
+    if (!saved) recordFallbackSettledId(id)
+    return saved
 }

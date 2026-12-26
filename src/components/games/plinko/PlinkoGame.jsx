@@ -200,14 +200,24 @@ export default function PlinkoGame() {
         // target tuple and is cleared so reentry never double-credits.
         const recoveredDrops = readPendingPlinkoDrops()
         if (recoveredDrops.length > 0) {
+            const unsettledDrops = []
             for (const drop of recoveredDrops) {
                 if (hasSettledPlinkoDrop(drop.id)) {
                     removePendingPlinkoDrop(drop.id)
-                    continue
+                } else {
+                    unsettledDrops.push(drop)
                 }
+            }
+            for (let i = 0; i < unsettledDrops.length; i += 1) {
+                const drop = unsettledDrops[i]
+                const remainingStake = unsettledDrops.slice(i + 1).reduce((sum, item) => sum + item.cost, 0)
                 const mult = Number((drop.multiplier * drop.ballBonus).toFixed(4))
                 const { returnAmount, profit } = plinkoReturn(drop.betAmount, mult, drop.cost)
                 if (returnAmount > 0) addWinnings(returnAmount, 'Plinko return')
+                const storedCredits = Number(readRaw(CREDIT_STORAGE_KEY, NaN))
+                const balanceBeforeRound = Number.isFinite(storedCredits)
+                    ? round2(Math.max(drop.cost, storedCredits + remainingStake - profit))
+                    : undefined
                 session.record({
                     id: drop.id,
                     label: `${mult.toFixed(2)}× bin ${drop.binIndex}`,
@@ -220,6 +230,7 @@ export default function PlinkoGame() {
                         ballType: drop.ballType,
                         binIndex: drop.binIndex,
                         recovered: true,
+                        ...(balanceBeforeRound !== undefined ? { balanceBeforeRound } : {}),
                     },
                 })
                 markSettledPlinkoDrop(drop.id)
@@ -316,13 +327,16 @@ export default function PlinkoGame() {
     const startDrop = useCallback((betAmount, resolve, quick = false) => {
         const engine = engineRef.current
         if (!engine || !payouts) return false
+        const numericBet = Number(betAmount)
+        if (!Number.isFinite(numericBet) || numericBet <= 0) return false
         const ball = BALL_TYPES[ballType]
-        const cost = betAmount * ball.cost
+        const cost = round2(numericBet * ball.cost)
+        if (!Number.isFinite(cost) || cost <= 0) return false
         if (!placeBet(cost, 'Plinko')) {
             if (!quick) showToast('error', 'Not enough credits', `Need ${formatCredits(cost)}`)
             return false
         }
-        setLastBet(betAmount)
+        setLastBet(numericBet)
         setActiveDrops(n => n + 1)
         playSound('tick')
         sfx.play('click')
@@ -334,13 +348,13 @@ export default function PlinkoGame() {
             if (roll >= 0.5) binIndex += 1
         }
 
-        engine.updateBetAmount(betAmount)
+        engine.updateBetAmount(numericBet)
         const droppedBall = engine.dropBall(binIndex, ballType, { color: ball.color, image: ball.image })
         const ballId = droppedBall.id
         const roundId = crypto.randomUUID()
         addPendingPlinkoDrop({
             id: roundId,
-            betAmount,
+            betAmount: numericBet,
             cost,
             ballType,
             ballBonus: ball.bonus,
@@ -354,11 +368,12 @@ export default function PlinkoGame() {
         // Lightweight Wave 2 round events: start + lock at drop time. The
         // result event fires at bucket-hit settlement below.
         machine.start([
-            { index: 0, type: ROUND_EVENTS.ROUND_START, payload: { ballId, rows, risk, ballType, betAmount }, at: 0 },
+            { index: 0, type: ROUND_EVENTS.ROUND_START, payload: { ballId, rows, risk, ballType, betAmount: numericBet }, at: 0 },
             { index: 1, type: ROUND_EVENTS.INPUT_LOCK, payload: { ballId }, at: 0 },
             { index: 2, type: ROUND_EVENTS.BET_ACCEPTED, payload: { betAmount: cost, ballId }, at: 0 },
         ], { autoFinish: false })
 
+        let settled = false
         const settle = ({ binIndex: bi, multiplier: rawMult, cancelled, background = false }) => {
             // Engine emits cancelled events when row count changes mid-flight.
             if (cancelled) {
@@ -367,14 +382,15 @@ export default function PlinkoGame() {
                 resolve?.({ profit: 0 })
                 return
             }
-            if (hasSettledPlinkoDrop(roundId)) {
+            if (settled || hasSettledPlinkoDrop(roundId)) {
                 removePendingPlinkoDrop(roundId)
                 resolve?.({ profit: 0 })
                 return
             }
+            settled = true
             const mult = Number((rawMult * ball.bonus).toFixed(4))
 
-            const { returnAmount, profit } = plinkoReturn(betAmount, mult, cost)
+            const { returnAmount, profit } = plinkoReturn(numericBet, mult, cost)
             if (returnAmount > 0) addWinnings(returnAmount, 'Plinko return')
             let otherInFlightStake = 0
             for (const [otherId, entry] of settleByIdRef.current) {

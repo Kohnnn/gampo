@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { IDBFactory } from 'fake-indexeddb'
 import {
     CASES_PENDING_KEY,
     CASES_SETTLED_IDS_KEY,
@@ -10,10 +11,19 @@ import {
     hasSettledCaseRound,
     markSettledCaseRound,
     readPendingCaseRound,
+    resetCaseRecoveryFallbackForTests,
     writePendingCaseRound,
 } from './casePendingRecovery'
 import { applyCaseAccounting } from './casesAnimation'
 import CaseArt from './CaseArt'
+import {
+    readAuthoritySnapshot,
+    recordGameAuthorityFinal,
+    resetGameAuthorityHandleForTests,
+} from '../../../authority/gameLedger'
+import { adaptAuthoritySnapshotToObservatory } from '../../../observatory/liveSessionBridge'
+
+const prevIndexedDb = globalThis.indexedDB
 
 function makePick(skinId, valueGc, openPriceGc = 2.4) {
     return {
@@ -35,6 +45,8 @@ describe('Cases durable reload/restart recovery (QA040)', () => {
     let store
 
     beforeEach(() => {
+        resetCaseRecoveryFallbackForTests()
+        resetGameAuthorityHandleForTests()
         store = new Map()
         vi.stubGlobal('localStorage', {
             getItem: key => (store.has(key) ? store.get(key) : null),
@@ -45,6 +57,9 @@ describe('Cases durable reload/restart recovery (QA040)', () => {
     })
 
     afterEach(() => {
+        resetCaseRecoveryFallbackForTests()
+        resetGameAuthorityHandleForTests()
+        globalThis.indexedDB = prevIndexedDb
         vi.unstubAllGlobals()
     })
 
@@ -111,35 +126,161 @@ describe('Cases durable reload/restart recovery (QA040)', () => {
         expect(record).toHaveBeenCalledTimes(1)
     })
 
-    it('handles corrupt JSON and malformed shapes safely without throwing or mutating unrelated keys', () => {
+    it('handles corrupt JSON, mismatched row counts, and legacy keys safely without throwing or mutating unrelated keys', () => {
         store.set('gampo_credits', '992.8')
+        store.set('gampo_history', JSON.stringify([{ id: 'tx-1', type: 'bet', amount: -7.2 }]))
+        store.set('gampo_cases_drops', JSON.stringify([{ id: 'legacy-drop-1' }]))
+        store.set('gampo_cases_collection', JSON.stringify({ legacy: true }))
+        store.set('gampo_cases_drops_v2', JSON.stringify([{ dropId: 'v2-1' }]))
         store.set(CASES_PENDING_KEY, '{corrupt json')
         expect(readPendingCaseRound()).toBeNull()
         expect(store.get('gampo_credits')).toBe('992.8')
+        expect(JSON.parse(store.get('gampo_cases_drops'))).toEqual([{ id: 'legacy-drop-1' }])
+        expect(JSON.parse(store.get('gampo_cases_collection'))).toEqual({ legacy: true })
+        expect(JSON.parse(store.get('gampo_cases_drops_v2'))).toEqual([{ dropId: 'v2-1' }])
 
         store.set(CASES_PENDING_KEY, JSON.stringify({ id: '', picks: [] }))
         expect(readPendingCaseRound()).toBeNull()
+
+        // Truncated picks where picks.length !== rows must be rejected cleanly.
+        store.set(CASES_PENDING_KEY, JSON.stringify({
+            id: 'truncated-1',
+            caseData: { id: 'crate-4001', name: 'CS:GO Weapon Case', openPriceGc: 2.4 },
+            rows: 3,
+            stake: 7.2,
+            picks: [makePick('s1', 1.25)],
+            createdAt: 1,
+        }))
+        expect(readPendingCaseRound()).toBeNull()
     })
 
-    it('fails closed on quota errors without throwing', () => {
+    it('fails closed on quota and unavailable storage while blocking same-session replay', () => {
+        for (const errName of ['QuotaExceededError', 'NS_ERROR_DOM_QUOTA_REACHED']) {
+            resetCaseRecoveryFallbackForTests()
+            vi.stubGlobal('localStorage', {
+                getItem: () => null,
+                setItem: () => {
+                    const err = new Error('quota')
+                    err.name = errName
+                    throw err
+                },
+                removeItem: () => {},
+            })
+            const round = {
+                id: `case-quota-${errName}`,
+                caseData: { id: 'crate-4001', name: 'CS:GO Weapon Case', openPriceGc: 2.4 },
+                rows: 1,
+                stake: 2.4,
+                picks: [makePick('s1', 1.5)],
+                createdAt: 1,
+            }
+            expect(writePendingCaseRound(round)).toBe(false)
+
+            const sink = {
+                addWinnings: vi.fn(),
+                collection: { recordDrop: vi.fn() },
+                recordProgressCaseDrop: vi.fn(),
+                session: { record: vi.fn() },
+                machine: { finish: vi.fn() },
+            }
+            // First settlement runs even when storage throws; replay with cloned object is blocked via fallback ledger.
+            expect(applyCaseAccounting({ ...round, settled: false }, sink)).not.toBeNull()
+            expect(hasSettledCaseRound(round.id)).toBe(true)
+            expect(applyCaseAccounting({ ...round, settled: false }, sink)).toBeNull()
+            expect(sink.addWinnings).toHaveBeenCalledTimes(1)
+            expect(sink.collection.recordDrop).toHaveBeenCalledTimes(1)
+            expect(sink.session.record).toHaveBeenCalledTimes(1)
+        }
+
+        // Unavailable localStorage (SecurityError) fails closed without throwing.
+        resetCaseRecoveryFallbackForTests()
         vi.stubGlobal('localStorage', {
-            getItem: () => null,
-            setItem: () => {
-                const err = new Error('quota')
-                err.name = 'QuotaExceededError'
+            getItem: () => {
+                const err = new Error('denied')
+                err.name = 'SecurityError'
                 throw err
             },
-            removeItem: () => {},
+            setItem: () => {
+                const err = new Error('denied')
+                err.name = 'SecurityError'
+                throw err
+            },
+            removeItem: () => {
+                const err = new Error('denied')
+                err.name = 'SecurityError'
+                throw err
+            },
         })
-        const ok = writePendingCaseRound({
-            id: 'case-quota-1',
-            caseData: { id: 'crate-4001', name: 'CS:GO Weapon Case', openPriceGc: 2.4 },
-            rows: 1,
-            stake: 2.4,
-            picks: [makePick('s1', 1.5)],
-            createdAt: 1,
-        })
-        expect(ok).toBe(false)
+        expect(readPendingCaseRound()).toBeNull()
+        expect(markSettledCaseRound('sec-case-1')).toBe(false)
+        expect(hasSettledCaseRound('sec-case-1')).toBe(true)
+        expect(clearPendingCaseRound('sec-case-1')).toBe(false)
+    })
+
+    it('reconciles Single x1, Multi x3, Multi x5, and Bulk x10 reveal/unmount races and authority settlement parity', async () => {
+        const idb = new IDBFactory()
+        globalThis.indexedDB = idb
+        let credits = 1000
+        let totalDrops = 0
+
+        for (const rows of [1, 3, 5, 10]) {
+            const stake = Number((rows * 2.4).toFixed(2))
+            const picks = Array.from({ length: rows }, (_, idx) => makePick(`r${rows}-s${idx}`, Number((1.5 + idx * 0.25).toFixed(2))))
+            const round = {
+                id: `case-race-${rows}`,
+                caseData: { id: 'crate-4001', name: 'CS:GO Weapon Case', openPriceGc: 2.4 },
+                rows,
+                stake,
+                picks,
+                createdAt: rows,
+            }
+            const before = credits
+            credits = Number((credits - stake).toFixed(2))
+            expect(writePendingCaseRound(round)).toBe(true)
+
+            const addWinnings = vi.fn(amt => { credits = Number((credits + amt).toFixed(2)) })
+            const recordDrop = vi.fn(() => { totalDrops += 1 })
+            const recordProgressCaseDrop = vi.fn()
+            const record = vi.fn()
+            const finish = vi.fn()
+            const sink = {
+                addWinnings,
+                collection: { recordDrop },
+                recordProgressCaseDrop,
+                session: { record },
+                machine: { finish },
+                skipped: false,
+            }
+
+            // Simulate reveal + simultaneous unmount teardown racing on the exact same pending round.
+            const liveRef = { ...readPendingCaseRound(), settled: false }
+            const r1 = applyCaseAccounting(liveRef, sink)
+            const r2 = applyCaseAccounting(liveRef, { ...sink, skipped: true })
+            expect(r1).not.toBeNull()
+            expect(r2).toBeNull()
+            expect(recordDrop).toHaveBeenCalledTimes(rows)
+            expect(recordProgressCaseDrop).toHaveBeenCalledTimes(rows)
+            expect(record).toHaveBeenCalledTimes(1)
+
+            await recordGameAuthorityFinal({
+                gameId: 'cases',
+                roundId: `cases-${round.id}`,
+                label: 'cases',
+                stake,
+                payout: r1.totalReturn,
+                balanceBeforeRound: before,
+                selected: { gameId: 'cases', rows, caseId: 'crate-4001' },
+            })
+        }
+
+        expect(totalDrops).toBe(1 + 3 + 5 + 10)
+        const snap = await readAuthoritySnapshot(idb)
+        expect(snap.operations).toHaveLength(4)
+        expect(snap.wallet).toMatchObject({ balance: credits, revision: 4 })
+        const view = adaptAuthoritySnapshotToObservatory(snap, { balanceCredits: credits })
+        expect(view.reconciliation.status).toBe('balanced')
+        expect(view.reconciliation.residualCents).toBe(0)
+        expect(view.incidents).toEqual([])
     })
 
     it('only clears matching pending ID and caps settled-id history', () => {

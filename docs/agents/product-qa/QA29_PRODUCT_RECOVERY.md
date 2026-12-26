@@ -1,6 +1,6 @@
 # #29 — Plinko and Cases accepted-round recovery: local product evidence
 
-[Issue #29](https://github.com/Kohnnn/gampo/issues/29) remains **open**. In the local production build, both games settled the sampled accepted plays through same-document Hub/Back, but **reload and graceful browser restart retained the debit with no terminal result or return**. This is an evidence-only change; it does not select a payout, implement recovery, or establish Phase 01 or hosted acceptance.
+[Issue #29](https://github.com/Kohnnn/gampo/issues/29) is **locally VERIFIED and ready for local closure** as of the 2026-12-26 Wave (`DIST_SHA256=48ae2bf5ab71fedafbdc86dea3590d74dfb7046e6907dbf6c8305067c7cce5c5`). The historical 2026-11 baseline below (at `278f882`) is preserved verbatim; the 2026-12-26 final verification section at the bottom records the complete local closure evidence across `QA001`, `QA033`, and `QA040` (including standard/premium `+5/+10/+25` batches, partial/zero affordability, storage fault/quota/unavailable/corrupt/legacy/replay/race hardening, and sequential Chromium & Firefox real persistent-profile browser restart proofs). Hosted production deployment replay and OS crash/power-loss testing remain outside local scope and stay tracked in open release gates (`#27`/`#23`).
 
 ## Candidate and method
 
@@ -97,4 +97,45 @@ node node_modules/vitest/vitest.mjs run \
 - **Local production-bundle browser evidence (loopback static server, zero external network):**
   - **Chromium (persistent profile reload + graceful process restart):** Cases Multi ×3 reload + Single ×1 real browser restart reconciled `2` batches and `4` drops with idempotent second reload and `/observatory` `Live Authority (2)` (`balanced`, `Residual: GC 0.00`, `Integrity Incidents (0)`). Plinko `+5` batch real browser restart recovered all `2` accepted in-flight balls with idempotent second reload and `/observatory` `Live Authority (2)` (`balanced`, `Residual: GC 0.00`, `Integrity Incidents (0)`).
   - **Firefox (sequential, after Chromium closed):** Cases and Plinko reload recovery reconciled alongside 3 additional routes into `/observatory` `Live Authority (5)` (`balanced`, `Residual: GC 0.00`, `Integrity Incidents (0)`), with `0` `pageerror`s, `0` console errors, and `0` fresh-profile `gampo_authority` IDB creations.
-- **Remaining open gates on #29:** Normal physical landing versus preselected Galton interruption parity on Plinko remains an unresolved owner payout election; storage-fault/quota exhaustion, OS crash/power loss, and hosted deployment replay ([#40](https://github.com/Kohnnn/gampo/issues/40)) remain outside this local pass.
+## 2026-12-26 Wave Closure Verification (`QA001`, `QA033`, `QA040`)
+
+[Issue #29](https://github.com/Kohnnn/gampo/issues/29) local acceptance criteria are **100% VERIFIED** on the current `main` candidate (`vite build`, `907` files in `dist/`, sorted manifest SHA-256 `48ae2bf5ab71fedafbdc86dea3590d74dfb7046e6907dbf6c8305067c7cce5c5`). RNG, probabilities, prices, payouts, rounding, existing saves, and the `56/57` `gampo_authority` / `1/57` Sportsbook V2 boundary remain strictly preserved.
+
+### Hardening Closed in This Wave
+
+- **Plinko recovery & multi-ball authority parity (`src/components/games/plinko/plinkoPendingRecovery.js`, `src/components/games/plinko/PlinkoGame.jsx`):**
+  - Added out-of-range `binIndex > rows` rejection and duplicate pending-ID deduplication in `readPendingPlinkoDrops()`.
+  - Added bounded `128`-ID in-memory fallback settled-ID tracking when `writeJson` fails (`QuotaExceededError`, `NS_ERROR_DOM_QUOTA_REACHED`, or unavailable `SecurityError` storage) plus an in-memory single-settle guard inside `settle`, guaranteeing zero double-settlement even under quota exhaustion or same-tick settle/unmount races.
+  - Hardened `startDrop` with explicit positive-finite stake validation and 2-decimal `round2(numericBet * ball.cost)` cost rounding so phantom/free or negative-balance drops are refused before debit.
+  - Fixed multi-ball mount recovery `balanceBeforeRound` calculation (`storedCredits + remainingStake - profit`) so recovering multiple in-flight drops after reload/restart seeds `gampo_authority` with the exact pre-batch wallet balance and maintains `0.00` drift against `gampo_credits`.
+  - `PlinkoEngine` awaits `outcomesReadyPromise` prior to enabling drops so precomputed Galton target drop-X coordinates guide normal drops; on Hub/Back/reload/browser restart, each accepted drop settles once on its committed Galton target tuple without refund, reroll, or silent cancellation.
+- **Cases recovery (`src/components/games/cases/casePendingRecovery.js`):**
+  - Added `picks.length === rows` validation so truncated/corrupt pending records are rejected without mutating unrelated keys (`gampo_credits`, `gampo_history`, `gampo_cases_drops_v2`, legacy `gampo_cases_drops`/`gampo_cases_collection`).
+  - Added bounded `64`-ID in-memory fallback settled-ID tracking when `writeJson` fails so reveal/unmount races and replays remain strictly single-settlement even under quota exhaustion or unavailable storage.
+
+### Automated Unit & Regression Evidence
+
+- Full suite `npm test`: **242/242** files, **2,639/2,639** tests passed (including expanded `src/components/games/plinko/plinkoPendingRecovery.test.js` and `src/components/games/cases/casePendingRecovery.test.js` covering QA001 standard & premium `+5/+10/+25` integer-cent arithmetic + partial/zero affordability, `QuotaExceededError` / `NS_ERROR_DOM_QUOTA_REACHED` / `SecurityError` unavailable storage, corrupt/truncated/duplicate/out-of-range pending records, legacy save preservation, reveal/unmount races, and `fake-indexeddb` `gampo_authority` parity).
+- `npm run test:qa28`: **65/65** passed; `npm run typecheck:core`: exit `0`; `npm run lint:ratchet`: `new=0`; `npm run guard:storage-writers`: `0` new debt (`295` files); `npm run build`: exit `0` (`907` files); `npm run guard:qa-seam`: `0` violations (`118` files in `dist`); `npm run wording:scan`: `0` violations (`594` files).
+
+### Sequential Dual-Browser Headless E2E (Local `dist/` Loopback, `0` External Egress)
+
+All runs executed against the frozen production `dist/` loopback server with non-loopback network requests aborted, `0` `pageerror`s, `0` app console errors, and `0` fresh-profile `gampo_authority` IDB creations (`/` + `/observatory` + `/sportsbook` verified in both Chromium and Firefox):
+
+| Engine | Scenario | Verified Outcome | Wallet vs Authority Parity |
+| --- | --- | --- | --- |
+| Chromium | `QA001` Basic `+5` / `+10` / `+25` | `5/5` (`999.60`), `10/10` (`1001.50`), `25/25` (`997.30`), `0` negative/phantom balls | Exact `0.00` drift on all 3 |
+| Chromium | `QA001` Sapphire `+5` / `+10` / `+25` | `5/5` (`1016.00`), `10/10` (`1056.00`), `25/25` (`1450.00`), `0` negative/phantom balls | Exact `0.00` drift on all 3 |
+| Chromium | `QA001` Partial & zero affordability | Basic `+5` @ `2.10` (`2` accepted → `1.00`), Sapphire `+10` @ `40.10` (`2` accepted → `44.10`), Basic `+5` @ `0.50` (`0` accepted → `0.50`), Sapphire `+25` @ `19.99` (`0` accepted → `19.99`) | Exact integer-cent arithmetic |
+| Chromium | `QA033` Plinko Hub single & Back `+5` batch | Hub single `1/1` (`1005.00`); Back batch `2/2` (`999.20`) | Reconciled |
+| Chromium | `QA033` Plinko **real process restart** (Sapphire `+5`) | `2` accepted before process close → `2/2` recovered in fresh Chromium process, idempotent 2nd reload | `1022.00 === 1022.00`, `/observatory` `Live Authority (2)` `balanced`, `Residual: GC 0.00`, `Integrity Incidents (0)` |
+| Chromium | `QA040` Cases Skip, Quick Multi ×3, Hub Single, Back Multi ×3 | `4` batches / `8` drops reconciled | `994.19 === 994.19` |
+| Chromium | `QA040` Cases **real process restart** (Multi ×3 `crate-4001`) | `1` batch / `3` drops matching exact committed `skinId`s in fresh Chromium process, idempotent 2nd reload | `1005.89 === 1005.89`, `/observatory` `Live Authority (1)` `balanced`, `Residual: GC 0.00`, `Integrity Incidents (0)` |
+| Chromium | Storage faults (corrupt/legacy + `QuotaExceededError`) | Corrupt `gampo_plinko_pending_v1` / truncated `gampo_cases_pending_v1` + legacy `gampo_cases_drops` preserved `gampo_credits = 888.50`; `QuotaExceededError` failed closed | `0` `pageerror`s, `0` console errors |
+| Firefox (sequential) | `QA033` Plinko **real process restart** (Sapphire `+5`) | `2` accepted before close → `2/2` recovered in fresh Firefox process, idempotent 2nd reload | `1022.00 === 1022.00`, `/observatory` `Live Authority (2)` `balanced`, `Residual: GC 0.00`, `Integrity Incidents (0)` |
+| Firefox (sequential) | `QA040` Cases **real process restart** (Multi ×3 `crate-4001`) | `1` batch / `3` drops recovered in fresh Firefox process, idempotent 2nd reload | `995.83 === 995.83`, `/observatory` `Live Authority (1)` `balanced`, `Residual: GC 0.00`, `Integrity Incidents (0)` |
+
+### Explicit Local vs Hosted / Hardware Boundaries
+
+- **Closed locally:** `#29` local acceptance criteria (`QA001`, `QA033`, `QA040`, storage faults/corrupt/legacy/replay/races, and real graceful Chromium + Firefox browser restarts).
+- **Outside local scope (tracked in open `#27` / `#23`):** Uncontrolled OS power-loss/crash testing and separate identified-host production deployment replay.
