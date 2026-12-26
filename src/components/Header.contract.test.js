@@ -60,4 +60,10 @@ describe('Header history warning', () => {
         expect(html.match(/role="alert"/g)).toHaveLength(1)
         expect(html).toContain('Ordinary notice')
     })
+
+    it('wraps long credit toast text inside the viewport-bounded container without horizontal clipping', () => {
+        const globalCss = readFileSync(new URL('../styles/index.css', import.meta.url), 'utf8')
+        expect(globalCss).toMatch(/\.credit-toast\s*\{[^}]*max-width:\s*100%[^}]*white-space:\s*normal/s)
+        expect(globalCss).toMatch(/\.credit-toast-content\s*\{[^}]*flex-wrap:\s*wrap[^}]*min-width:\s*0[^}]*overflow-wrap:\s*anywhere/s)
+    })
 })

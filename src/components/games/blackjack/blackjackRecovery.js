@@ -12,7 +12,9 @@ export const BLACKJACK_CREDIT_KEY = 'gampo_credits'
 export const BLACKJACK_HISTORY_KEY = 'gampo_history'
 const FAIR_STATE_KEY = 'gampo_pf_state'
 const MAX_SETTLED_IDS = 50
-const VALID_PHASES = new Set(['playing', 'resolving'])
+const VALID_PHASES = new Set(['playing', 'resolving', 'blocked'])
+const VALID_BLOCKED_CODES = new Set(['MANDATORY_DRAW_EXHAUSTED', 'ARITHMETIC_RANGE'])
+const VALID_LAST_PHASES = new Set(['playing', 'resolving'])
 const VALID_HAND_STATUSES = new Set(['active', 'standing', 'busted', 'surrendered'])
 const ROUND_ID_RE = /^bj-[a-z0-9-]{1,85}$/i
 
@@ -159,6 +161,7 @@ function validateHistoryAndBalance(saved, rawCredits, history) {
     const roundPrefix = `${saved.roundId}:`
     const dealId = `${saved.roundId}:deal`
     const settleId = `${saved.roundId}:settle`
+    const voidRefundId = `${saved.roundId}:void-refund`
     let dealEntry = null
     let roundDebitTotal = 0
 
@@ -170,7 +173,7 @@ function validateHistoryAndBalance(saved, rawCredits, history) {
         if (typeof row.amount !== 'number' || !Number.isFinite(row.amount)) return false
         if (typeof row.balance !== 'number' || !Number.isFinite(row.balance)) return false
 
-        if (row.id === settleId) return false
+        if (row.id === settleId || row.id === voidRefundId) return false
         if (row.id.startsWith(roundPrefix)) {
             if (row.type !== 'bet') return false
             if (row.amount >= 0) return false
@@ -229,6 +232,19 @@ function validateRoundShape(saved) {
     if (wagerSum !== roundCredits(saved.activeBet)) return false
     if (saved.hands.length === 1 && !saved.hands[0].doubled && !saved.hands[0].fromSplit) {
         if (saved.hands[0].wager !== saved.originalBet) return false
+    }
+
+    if (saved.phase === 'blocked') {
+        const inc = saved.blockedIncident
+        if (!isPlainObject(inc)) return false
+        if (!VALID_BLOCKED_CODES.has(inc.code)) return false
+        if (inc.roundId !== saved.roundId) return false
+        if (!isExactCents(inc.acceptedStake)) return false
+        if (roundCredits(inc.acceptedStake) !== roundCredits(saved.activeBet + saved.insurance)) return false
+        if (!VALID_LAST_PHASES.has(inc.lastValidPhase)) return false
+        if (inc.age !== 'unknown') return false
+    } else if (saved.blockedIncident !== undefined && saved.blockedIncident !== null) {
+        return false
     }
 
     return true
@@ -313,7 +329,8 @@ export function isRoundSettledInStorage(roundId) {
     const parsed = parseJsonRaw(rawHistory)
     if (!parsed.ok || !Array.isArray(parsed.value)) return false
     const settleId = `${roundId}:settle`
-    return parsed.value.some(row => isPlainObject(row) && row.id === settleId)
+    const voidRefundId = `${roundId}:void-refund`
+    return parsed.value.some(row => isPlainObject(row) && (row.id === settleId || row.id === voidRefundId))
 }
 
 /**

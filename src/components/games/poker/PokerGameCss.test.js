@@ -63,6 +63,7 @@ describe('poker layout CSS', () => {
         expect(css).toMatch(/@media \(min-width: 769px\)[\s\S]*\.poker-page \.pk-seat:not\(\.is-human\) \.pk-seat-cards \.pk-card\s*\{[\s\S]*width:\s*38px/s)
         expect(css).toMatch(/@media \(max-width: 768px\)[\s\S]*\.poker-titlebar h1\s*\{[^}]*font-size:\s*clamp\(1\.1rem, 4\.5vw, 1\.4rem\)/s)
         expect(css).toMatch(/@media \(max-width: 768px\)[\s\S]*\.pk-actions\s*\{[\s\S]*position:\s*static/s)
+        expect(css).toMatch(/@media \(max-width: 768px\)[\s\S]*\.poker-lobby\s*\{[\s\S]*margin:\s*4px auto 0[\s\S]*padding:\s*12px 14px[\s\S]*gap:\s*8px/s)
         expect(css).toMatch(/@media \(max-width: 768px\)[\s\S]*\.poker-buyin\s*\{[\s\S]*position:\s*sticky[\s\S]*bottom:\s*calc\(var\(--mobile-nav-height, 64px\) \+ max\(8px, env\(safe-area-inset-bottom\)\)\)/s)
         expect(css).toMatch(/\.poker-table-felt\s*\{[\s\S]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/s)
         expect(css).toMatch(/@media \(max-width: 768px\)[\s\S]*\.pk-seats\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)[^}]*grid-template-rows:\s*repeat\(3, auto\)/s)

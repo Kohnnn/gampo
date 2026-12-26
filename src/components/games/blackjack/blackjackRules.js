@@ -16,6 +16,47 @@ export const BLACKJACK_SHOE_ACTION_RESERVE = Object.freeze({
     split: 17,
 })
 
+// Pre-deal cut-card minimum threshold: refuse dealing from any residual shoe
+// that cannot cover opening 4 cards + worst-case 15 H17 dealer draws.
+export const BLACKJACK_PREDEAL_CUT_CARD_MIN = BLACKJACK_SHOE_ACTION_RESERVE.deal
+
+// Deterministic #51 lifecycle phase-action table.
+export const BLACKJACK_LIFECYCLE_PHASES = Object.freeze(['idle', 'playing', 'resolving', 'blocked'])
+
+export const BLACKJACK_PHASE_ACTION_TABLE = Object.freeze({
+    idle: Object.freeze(['deal']),
+    playing: Object.freeze(['hit', 'stand', 'double', 'split', 'surrender', 'insurance-accept', 'insurance-decline']),
+    resolving: Object.freeze(['settle']),
+    blocked: Object.freeze(['void-refund']),
+})
+
+export function isBlackjackActionLegal(phase, action) {
+    const allowed = BLACKJACK_PHASE_ACTION_TABLE[phase]
+    return Array.isArray(allowed) && allowed.includes(action)
+}
+
+export function makeBlackjackObligationId(roundId, action, handId = null) {
+    if (typeof roundId !== 'string' || !roundId) return null
+    switch (action) {
+        case 'deal': return `${roundId}:deal`
+        case 'insurance-accept': return `${roundId}:insurance`
+        case 'double': return typeof handId === 'string' && handId ? `${roundId}:double:${handId}` : null
+        case 'split': return typeof handId === 'string' && handId ? `${roundId}:split:${handId}` : null
+        case 'settle': return `${roundId}:settle`
+        case 'void-refund': return `${roundId}:void-refund`
+        default: return null
+    }
+}
+
+export function getPredealCutCardThreshold(decks = 4) {
+    const validDecks = Number.isSafeInteger(decks) && decks > 0 ? decks : 1
+    return Math.max(validDecks * 13, BLACKJACK_PREDEAL_CUT_CARD_MIN)
+}
+
+export function canDealFromRemainingShoe(shoeLength, decks = 4) {
+    return Number.isSafeInteger(shoeLength) && shoeLength >= getPredealCutCardThreshold(decks)
+}
+
 export function hasSufficientShoeForAction(shoeLength, action) {
     return Number.isSafeInteger(shoeLength) && shoeLength >= (BLACKJACK_SHOE_ACTION_RESERVE[action] ?? 1)
 }
@@ -23,7 +64,31 @@ export function hasSufficientShoeForAction(shoeLength, action) {
 export function isSafeBlackjackWager(amount) {
     if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return false
     if (amount > MAX_SAFE_BLACKJACK_WAGER) return false
-    return Number.isSafeInteger(Math.round(amount * 100))
+    const cents = Math.round(amount * 100)
+    return cents >= 1 && Number.isSafeInteger(cents)
+}
+
+export function isSafeBlackjackCreditMutation(currentBalance, debitAmount, maxPotentialGross = 0) {
+    if (typeof currentBalance !== 'number' || !Number.isFinite(currentBalance) || currentBalance < 0) return false
+    if (!isSafeBlackjackWager(debitAmount)) return false
+    if (typeof maxPotentialGross !== 'number' || !Number.isFinite(maxPotentialGross) || maxPotentialGross < 0) return false
+    const balCents = Math.round(currentBalance * 100)
+    const debitCents = Math.round(debitAmount * 100)
+    const grossCents = Math.round(maxPotentialGross * 100)
+    if (!Number.isSafeInteger(balCents) || !Number.isSafeInteger(debitCents) || !Number.isSafeInteger(grossCents)) return false
+    const postDebitCents = balCents - debitCents
+    if (postDebitCents < 0 || !Number.isSafeInteger(postDebitCents)) return false
+    const postCreditCents = postDebitCents + grossCents
+    return Number.isSafeInteger(postCreditCents)
+}
+
+export function isSafeBlackjackCreditReturn(currentBalance, creditAmount) {
+    if (typeof currentBalance !== 'number' || !Number.isFinite(currentBalance) || currentBalance < 0) return false
+    if (typeof creditAmount !== 'number' || !Number.isFinite(creditAmount) || creditAmount < 0) return false
+    const balCents = Math.round(currentBalance * 100)
+    const creditCents = Math.round(creditAmount * 100)
+    if (!Number.isSafeInteger(balCents) || !Number.isSafeInteger(creditCents)) return false
+    return Number.isSafeInteger(balCents + creditCents)
 }
 
 export function blackjackCardValue(card) {
@@ -125,9 +190,11 @@ export function settleBlackjackHands(hands = [], dealer = [], insurance = 0) {
         }
         const wager = hand.wager
         const scaledReturn = (wager * multiplier) * 100
-        const returnAmount = Math.round(scaledReturn) / 100
+        const rawReturn = Math.round(scaledReturn) / 100
+        const returnAmount = rawReturn === 0 ? 0 : rawReturn
         const scaledProfit = (returnAmount - wager) * 100
-        const profit = Math.round(scaledProfit) / 100
+        const rawProfit = Math.round(scaledProfit) / 100
+        const profit = rawProfit === 0 ? 0 : rawProfit
         if (
             !Number.isFinite(wager) || wager < 0
             || !Number.isFinite(scaledReturn) || !Number.isSafeInteger(Math.round(scaledReturn))
@@ -152,11 +219,14 @@ export function settleBlackjackHands(hands = [], dealer = [], insurance = 0) {
     })
     const handReturn = settledHands.reduce((sum, hand) => sum + (hand.result?.returnAmount || 0), 0)
     const wagered = hands.reduce((sum, hand) => sum + (hand.wager || 0), 0)
-    const insuranceReturn = dealerBlackjack && numericInsurance > 0 ? numericInsurance * 3 : 0
+    const rawInsuranceReturn = dealerBlackjack && numericInsurance > 0 ? numericInsurance * 3 : 0
+    const insuranceReturn = rawInsuranceReturn === 0 ? 0 : rawInsuranceReturn
     const scaledTotal = (handReturn + insuranceReturn) * 100
-    const totalReturn = Math.round(scaledTotal) / 100
+    const rawTotalReturn = Math.round(scaledTotal) / 100
+    const totalReturn = rawTotalReturn === 0 ? 0 : rawTotalReturn
     const scaledNet = (totalReturn - wagered - numericInsurance) * 100
-    const profit = Math.round(scaledNet) / 100
+    const rawNetProfit = Math.round(scaledNet) / 100
+    const profit = rawNetProfit === 0 ? 0 : rawNetProfit
     if (
         !Number.isFinite(wagered) || !Number.isFinite(handReturn) || !Number.isFinite(insuranceReturn)
         || !Number.isFinite(scaledTotal) || !Number.isSafeInteger(Math.round(scaledTotal))

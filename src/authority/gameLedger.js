@@ -6,7 +6,7 @@
 // — so fresh or malformed profiles never instantiate the `gampo_authority` DB.
 
 import { Authority } from './authority.js'
-import { DB_NAME, txDone } from './idb.js'
+import { DB_NAME, EXIT_KINDS, txDone } from './idb.js'
 import { SLOT_TEMPLATE_ROUTES } from '../data/slotRoutes.js'
 
 export const AUTHORITY_MIGRATED_BASE_GAMES = Object.freeze([
@@ -237,6 +237,7 @@ export function recordGameAuthorityFinal({
     payout,
     balanceBeforeRound,
     selected,
+    exitKind: explicitExitKind,
 }) {
     if (!isAuthorityMigratedGame(gameId)) return Promise.resolve(null)
     if (typeof roundId !== 'string' || !roundId) return Promise.resolve(null)
@@ -267,11 +268,13 @@ export function recordGameAuthorityFinal({
                 })
             }
 
-            const exitKind = safePayout > safeStake
-                ? 'win'
-                : safePayout === safeStake
-                    ? 'push'
-                    : 'loss'
+            const exitKind = typeof explicitExitKind === 'string' && EXIT_KINDS.includes(explicitExitKind)
+                ? explicitExitKind
+                : safePayout > safeStake
+                    ? 'win'
+                    : safePayout === safeStake
+                        ? 'push'
+                        : 'loss'
 
             const payloadSelected = selected && typeof selected === 'object' && !Array.isArray(selected)
                 ? { ...selected, gameId }

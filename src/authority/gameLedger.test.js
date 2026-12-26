@@ -153,4 +153,47 @@ describe('gameLedger 56-route Observatory authority bridge', () => {
         expect(view.dashboard.overview.cards.settled.value).toBe(56)
         expect(view.dashboard.overview.cards.open.value).toBe(0)
     })
+
+    it('records explicit cancel (void-refund) and cashout (surrender) exits with balanced reconciliation and no false push', async () => {
+        const idb = new IDBFactory()
+        globalThis.indexedDB = idb
+        resetGameAuthorityHandleForTests()
+
+        const voidRes = await recordGameAuthorityFinal({
+            gameId: 'blackjack',
+            roundId: 'bj-void-cancel-1',
+            label: 'Blackjack',
+            stake: 5,
+            payout: 5,
+            exitKind: 'cancel',
+            balanceBeforeRound: 1000,
+            selected: { voidReason: 'MANDATORY_DRAW_EXHAUSTED', recoveryAction: 'void-refund' },
+        })
+        expect(voidRes?.kind).toBe('committed')
+        expect(voidRes?.value?.exitKind).toBe('cancel')
+
+        const surrRes = await recordGameAuthorityFinal({
+            gameId: 'blackjack',
+            roundId: 'bj-surr-cashout-1',
+            label: 'Blackjack',
+            stake: 0.01,
+            payout: 0.01,
+            exitKind: 'cashout',
+            balanceBeforeRound: 1000,
+            selected: { hands: [{ result: { label: 'Surrender' } }] },
+        })
+        expect(surrRes?.kind).toBe('committed')
+        expect(surrRes?.value?.exitKind).toBe('cashout')
+
+        const raw = await readAuthoritySnapshot(idb)
+        const view = adaptAuthoritySnapshotToObservatory(raw, { balanceCredits: 1000 })
+        expect(view.reconciliation.status).toBe('balanced')
+        expect(view.reconciliation.residualCents).toBe(0)
+        expect(view.incidents).toEqual([])
+        // Neither cancel nor surrender cashout should be falsely labeled as push in explorer details
+        for (const round of view.explorer.rounds) {
+            const settleEntry = round.timeline.find(e => e.phase === 'committed-terminal')
+            expect(settleEntry?.details?.handResult).toBeUndefined()
+        }
+    })
 })

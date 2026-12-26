@@ -919,6 +919,34 @@
         padding: 12px;
     }
 
+    .poker-page:has(.poker-lobby) {
+        padding-bottom: calc(var(--mobile-nav-height, 64px) + 16px);
+    }
+
+    .poker-titlebar {
+        padding: 4px 0;
+    }
+
+    .poker-lobby {
+        margin: 4px auto 0;
+        padding: 12px 14px;
+        gap: 8px;
+    }
+
+    .poker-lobby > p {
+        font-size: 0.78rem;
+        line-height: 1.35;
+    }
+
+    .poker-buyin-options {
+        gap: 6px;
+    }
+
+    .poker-buyin-options button {
+        padding: 7px 10px;
+        font-size: 0.78rem;
+    }
+
     .poker-titlebar h1 {
         font-size: clamp(1.1rem, 4.5vw, 1.4rem);
         line-height: 1.2;

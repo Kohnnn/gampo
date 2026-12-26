@@ -15,6 +15,7 @@ export async function recordBlackjackAuthorityFinal({
     payout,
     balanceBeforeRound,
     selected,
+    exitKind,
 }) {
     return recordGameAuthorityFinal({
         gameId: 'blackjack',
@@ -24,6 +25,7 @@ export async function recordBlackjackAuthorityFinal({
         payout,
         balanceBeforeRound,
         selected,
+        exitKind,
     })
 }
 
