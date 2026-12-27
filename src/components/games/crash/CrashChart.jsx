@@ -78,7 +78,7 @@ export default function CrashChart({ phase, multiplier, elapsedTime, players = [
                 if (explosionRef.current) explosionRef.current.style.display = 'none'
                 drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase: 'idle', multiplier: Math.exp(0.4), elapsedTime: 4, maxTime: 8, maxMult: 4 })
             }
-            else drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase, multiplier, elapsedTime, maxTime, maxMult, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, bustDecay: motionSuppressed ? 1.4 : explosionTickRef.current.t })
+            else drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase, multiplier, elapsedTime, maxTime, maxMult, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, motionSuppressed, bustDecay: motionSuppressed ? 1.4 : explosionTickRef.current.t })
             if (phase !== 'idle' && !motionSuppressed && players.some(p => p.cashed && multiplier >= p.target && multiplier - p.target < 0.22)) {
                 forceRender(v => (v + 1) % 100000)
             }
@@ -115,14 +115,14 @@ export default function CrashChart({ phase, multiplier, elapsedTime, players = [
         if (motionSuppressed) {
             cancelAnimationFrame(explosionTickRef.current.raf)
             explosionTickRef.current.raf = 0
-            drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase: 'crashed', multiplier, elapsedTime, maxTime, maxMult, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, bustDecay: 1.4 })
+            drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase: 'crashed', multiplier, elapsedTime, maxTime, maxMult, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, motionSuppressed: true, bustDecay: 1.4 })
             return
         }
         const start = performance.now()
         const step = () => {
             const t = (performance.now() - start) / 1000
             explosionTickRef.current.t = t
-            drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase: 'crashed', multiplier, elapsedTime, maxTime, maxMult, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, bustDecay: t })
+            drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase: 'crashed', multiplier, elapsedTime, maxTime, maxMult, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, motionSuppressed: false, bustDecay: t })
             if (t < 1.4) explosionTickRef.current.raf = requestAnimationFrame(step)
             else explosionTickRef.current.raf = 0
         }
@@ -152,7 +152,7 @@ export default function CrashChart({ phase, multiplier, elapsedTime, players = [
     )
 }
 
-function drawCanvas({ canvas, size, phase, elapsedTime, maxTime, maxMult, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, bustDecay = 0 }) {
+function drawCanvas({ canvas, size, phase, elapsedTime, maxTime, maxMult, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, motionSuppressed = false, bustDecay = 0 }) {
     if (!canvas) return
     const { width, height, dpr } = size
     if (!width || !height) return
@@ -268,6 +268,36 @@ function drawCanvas({ canvas, size, phase, elapsedTime, maxTime, maxMult, rocket
     ctx.globalAlpha = 1
 
     if (isIdle) return
+
+    // Canvas-only thrust flecks keep the rocket feeling physical without
+    // adding DOM particles. The points are deterministic from the endpoint,
+    // so resize and reduced-motion redraws remain stable and cheap.
+    if (!isCrashed && !motionSuppressed && pts.length > 2) {
+        const trailCount = 6
+        for (let i = trailCount; i >= 1; i -= 1) {
+            const source = pts[Math.max(0, numPoints - i * 2)]
+            const prev = pts[Math.max(0, numPoints - i * 2 - 2)]
+            const dx = source.x - prev.x
+            const dy = source.y - prev.y
+            const length = Math.hypot(dx, dy) || 1
+            const nx = -dx / length
+            const ny = -dy / length
+            const jitter = ((i * 17 + Math.floor(elapsedTime * 10)) % 7) - 3
+            const x = source.x + nx * (8 + i * 3) + ny * jitter
+            const y = source.y + ny * (8 + i * 3) - nx * jitter
+            const radius = Math.max(1, 3.5 - i * 0.45)
+            ctx.globalAlpha = 0.06 + (trailCount - i) * 0.025
+            ctx.fillStyle = i % 2 ? '#ffe680' : '#f7931a'
+            ctx.beginPath()
+            ctx.moveTo(x - radius, y)
+            ctx.lineTo(x, y - radius)
+            ctx.lineTo(x + radius, y)
+            ctx.lineTo(x, y + radius)
+            ctx.closePath()
+            ctx.fill()
+        }
+        ctx.globalAlpha = 1
+    }
 
     // Endpoint angle
     let angle = 0

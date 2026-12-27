@@ -326,3 +326,13 @@
     .dice-meta-card { padding: 4px 8px; }
     .dice-meta-card strong { font-size: 14px; }
 }
+
+/* G3 visual pass: probability split and target impact pulse. */
+.dice-stage { position: relative; isolation: isolate; background: radial-gradient(ellipse at 50% 32%, rgba(109,183,255,.1), transparent 54%), linear-gradient(180deg, rgba(15,33,46,.18), rgba(7,16,23,.45)); border: 1px solid rgba(255,255,255,.06); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+.dice-track::after { content: ''; position: absolute; inset: 7px; border-radius: inherit; border: 1px solid rgba(255,255,255,.16); pointer-events: none; }
+.dice-marker span { position: relative; }
+.dice-marker span::after { content: ''; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; border: 2px solid currentColor; border-radius: 50%; transform: translate(-50%,-50%) scale(.3); opacity: 0; }
+.dice-marker.won span::after, .dice-marker.lost span::after { animation: diceImpact .52s ease-out both; }
+@keyframes diceImpact { 0% { transform: translate(-50%,-50%) scale(.3); opacity: .85; } 100% { transform: translate(-50%,-50%) scale(3.5); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dice-marker.won span::after, .dice-marker.lost span::after { animation: none; } }
+.gampo-reduce-motion .dice-marker.won span::after, .gampo-reduce-motion .dice-marker.lost span::after { animation: none; }

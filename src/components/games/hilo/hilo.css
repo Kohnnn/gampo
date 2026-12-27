@@ -119,3 +119,11 @@
         min-height: 94px;
     }
 }
+
+/* G3 visual pass: deck depth and tactile reveal. */
+.hilo-stage { position: relative; isolation: isolate; background: radial-gradient(ellipse at 50% 24%, rgba(109,183,255,.12), transparent 54%), linear-gradient(180deg, rgba(15,33,46,.18), rgba(7,16,23,.46)); border: 1px solid rgba(255,255,255,.06); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+.hilo-cards { perspective: 900px; }
+.hilo-cards .gampo-card { transform-style: preserve-3d; box-shadow: 0 24px 48px rgba(0,0,0,.42), 8px 0 0 rgba(15,33,46,.32), 12px 0 0 rgba(15,33,46,.18), inset 0 4px 8px rgba(255,255,255,.6); }
+.hilo-cards .gampo-card[data-dealing], .hilo-cards .gampo-card.dealing { animation-duration: .62s; }
+.hilo-arrow { position: relative; filter: drop-shadow(0 0 8px rgba(0,231,1,.42)); }
+.hilo-streak-flair { display: inline-flex; align-items: center; padding: 5px 10px; border: 1px solid rgba(109,183,255,.46); border-radius: 999px; background: linear-gradient(180deg, rgba(109,183,255,.2), rgba(109,183,255,.06)); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 0 18px rgba(109,183,255,.22); }

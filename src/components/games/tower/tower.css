@@ -153,3 +153,14 @@
 .gampo-reduce-motion .tower-tile.lit.ladder-reveal {
     animation: none;
 }
+
+/* G3 visual pass: layered stage atmosphere and safe-step trail. */
+.tower-stage { position: relative; isolation: isolate; overflow: hidden; background: radial-gradient(ellipse at 50% 0%, rgba(109,183,255,.14), transparent 56%), linear-gradient(180deg, rgba(15,33,46,.22), rgba(7,16,23,.5)); border: 1px solid rgba(255,255,255,.06); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+.tower-stage::before { content: ''; position: absolute; inset: 12% 18%; border: 1px solid rgba(109,183,255,.1); border-bottom: 0; transform: perspective(600px) rotateX(58deg); transform-origin: bottom; pointer-events: none; opacity: .7; }
+.tower-stack { position: relative; z-index: 1; }
+.tower-tile { position: relative; overflow: hidden; }
+.tower-tile.lit::after { content: ''; position: absolute; inset: 3px; border-radius: 8px; border: 1px solid rgba(0,231,1,.35); opacity: .8; pointer-events: none; }
+.tower-tile.fallen::before { content: ''; position: absolute; inset: -20%; background: conic-gradient(from 20deg, transparent 0 14%, rgba(237,66,69,.8) 15% 17%, transparent 18% 38%, rgba(255,207,90,.6) 39% 41%, transparent 42%); animation: towerShatter .7s ease-out both; pointer-events: none; }
+@keyframes towerShatter { from { transform: scale(.3) rotate(0); opacity: .9; } to { transform: scale(1.5) rotate(18deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .tower-tile.fallen::before { animation: none; opacity: 0; } }
+.gampo-reduce-motion .tower-tile.fallen::before { animation: none; opacity: 0; }

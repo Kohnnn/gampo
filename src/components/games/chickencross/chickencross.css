@@ -188,3 +188,13 @@
         font-size: 12px;
     }
 }
+
+/* G3 visual pass: depth-layered road and safe-step trail. */
+.cc-stage { position: relative; isolation: isolate; background: radial-gradient(ellipse at 50% 0%, rgba(109,183,255,.12), transparent 58%), linear-gradient(180deg, rgba(15,33,46,.18), rgba(7,16,23,.46)); border: 1px solid rgba(255,255,255,.06); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+.cc-road { perspective: 700px; background: repeating-linear-gradient(0deg, #172a35 0 28px, #263947 28px 56px), linear-gradient(90deg, rgba(0,0,0,.42), transparent 50%, rgba(0,0,0,.42)); box-shadow: inset 0 8px 18px rgba(0,0,0,.55), 0 14px 30px rgba(0,0,0,.28); }
+.cc-lane { overflow: hidden; box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 5px 12px rgba(0,0,0,.3); }
+.cc-lane.crossed::after { content: ''; position: absolute; inset: 4px; border-radius: 6px; border: 1px solid rgba(0,231,1,.36); box-shadow: 0 0 18px rgba(0,231,1,.24); pointer-events: none; }
+.cc-lane.splat::before { content: ''; position: absolute; inset: -20%; background: radial-gradient(circle, rgba(237,66,69,.7) 0 5%, transparent 6% 18%, rgba(237,66,69,.35) 19% 22%, transparent 23%); animation: ccShatter .6s ease-out both; pointer-events: none; }
+@keyframes ccShatter { from { transform: scale(.35); opacity: .95; } to { transform: scale(1.5) rotate(16deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cc-lane.splat::before { animation: none; opacity: 0; } }
+.gampo-reduce-motion .cc-lane.splat::before { animation: none; opacity: 0; }

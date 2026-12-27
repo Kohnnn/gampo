@@ -266,3 +266,13 @@
         padding: 8px;
     }
 }
+
+/* G3 visual pass: launch arc and threshold feedback. */
+.limbo-stage { isolation: isolate; background: radial-gradient(ellipse at 50% 42%, rgba(20,117,225,.13), transparent 54%), linear-gradient(180deg, rgba(15,33,46,.16), rgba(7,16,23,.48)); border: 1px solid rgba(255,255,255,.06); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+.limbo-rocket-row::before { content: ''; position: absolute; width: 58%; height: 52%; left: 24%; bottom: 17%; border: 2px solid rgba(109,183,255,.3); border-left-color: transparent; border-bottom-color: transparent; border-radius: 50%; transform: rotate(-28deg); filter: drop-shadow(0 0 10px rgba(109,183,255,.25)); pointer-events: none; }
+.limbo-ring > span { transition: color .2s ease, text-shadow .2s ease; }
+.limbo-ring.won > span { color: var(--accent-green); text-shadow: 0 0 34px rgba(0,231,1,.8), 0 4px 12px rgba(0,0,0,.6); animation: limboThresholdFlash .5s ease-out both; }
+.limbo-ring.lost > span { color: var(--accent-red); text-shadow: 0 0 34px rgba(237,66,69,.72), 0 4px 12px rgba(0,0,0,.6); animation: limboThresholdFlash .5s ease-out both; }
+@keyframes limboThresholdFlash { 0% { transform: scale(.82); opacity: .5; } 65% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .limbo-ring.won > span, .limbo-ring.lost > span { animation: none; } }
+.gampo-reduce-motion .limbo-ring.won > span, .gampo-reduce-motion .limbo-ring.lost > span { animation: none; }

@@ -81,3 +81,14 @@
     .diamonds-row { gap: 8px; }
     .diamond-slot { font-size: 30px; }
 }
+
+/* G3 visual pass: faceted gem cards with refraction shimmer and match rings. */
+.diamonds-stage { isolation: isolate; background: radial-gradient(ellipse at 50% 10%, rgba(109,183,255,.14), transparent 56%), linear-gradient(180deg, rgba(15,33,46,.18), rgba(7,16,23,.46)); border: 1px solid rgba(255,255,255,.06); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+.diamond-slot { position: relative; overflow: hidden; background: linear-gradient(145deg, rgba(255,255,255,.06), rgba(0,0,0,.36)); box-shadow: inset 0 2px 0 rgba(255,255,255,.08), inset 0 -8px 16px rgba(0,0,0,.24), 0 8px 18px rgba(0,0,0,.28); }
+.diamond-slot::before { content: ''; position: absolute; inset: 12%; clip-path: polygon(50% 0, 92% 28%, 76% 100%, 24% 100%, 8% 28%); background: linear-gradient(135deg, rgba(255,255,255,.6), transparent 34% 65%, rgba(109,183,255,.18)); opacity: .25; pointer-events: none; }
+.diamond-slot.revealed::before { opacity: .75; }
+.diamond-slot.match { box-shadow: inset 0 0 18px rgba(109,183,255,.28), 0 0 0 2px rgba(109,183,255,.55), 0 0 28px rgba(109,183,255,.48); }
+.diamond-slot.match::after { content: ''; position: absolute; inset: -8px; border: 2px solid rgba(109,183,255,.72); border-radius: 18px; animation: diamondMatchRing .7s ease-out both; pointer-events: none; }
+@keyframes diamondMatchRing { from { transform: scale(.76); opacity: .95; } to { transform: scale(1.14); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .diamond-slot.match::after { animation: none; opacity: .5; } }
+.gampo-reduce-motion .diamond-slot.match::after { animation: none; opacity: .5; }

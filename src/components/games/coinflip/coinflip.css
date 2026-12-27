@@ -188,3 +188,12 @@
         margin: -2px auto 4px;
     }
 }
+
+/* G3 visual pass: metallic specular glint and physical ground shadow. */
+.coinflip-stage { position: relative; isolation: isolate; background: radial-gradient(ellipse at 50% 42%, rgba(255,230,128,.08), transparent 42%), linear-gradient(180deg, rgba(15,33,46,.18), rgba(7,16,23,.42)); border: 1px solid rgba(255,255,255,.06); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+.coin3d-stage::after { content: ''; position: absolute; left: 16%; right: 16%; bottom: 8%; height: 14%; border-radius: 50%; background: radial-gradient(ellipse, rgba(0,0,0,.6), transparent 72%); filter: blur(7px); transform: scaleX(.72); opacity: .72; pointer-events: none; }
+.coin3d-stage.flipping::after { animation: coinShadowToss .9s cubic-bezier(.2,.8,.2,1) both; }
+.coin3d-face::after { content: ''; position: absolute; inset: 5%; border-radius: 50%; background: linear-gradient(125deg, rgba(255,255,255,.52), transparent 28% 68%, rgba(100,50,0,.24)); mix-blend-mode: screen; pointer-events: none; }
+@keyframes coinShadowToss { 0%,100% { transform: scaleX(.72); opacity: .72; } 50% { transform: scaleX(.34); opacity: .32; } }
+@media (prefers-reduced-motion: reduce) { .coin3d-stage.flipping::after { animation: none; } }
+.gampo-reduce-motion .coin3d-stage.flipping::after { animation: none; }

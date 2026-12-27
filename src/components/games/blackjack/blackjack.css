@@ -450,3 +450,31 @@
         min-width: 52px;
     }
 }
+
+/* G3 table polish: felt spotlight and physical card depth. */
+.bj-stage {
+    isolation: isolate;
+    background: radial-gradient(ellipse at 50% -12%, rgba(109, 183, 255, 0.17), transparent 46%), radial-gradient(circle at 50% 110%, rgba(0, 231, 1, 0.08), transparent 52%), linear-gradient(180deg, #142b36 0%, #0f212e 58%, #0b1821 100%);
+    border: 1px solid rgba(109, 183, 255, 0.13);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 14px 32px rgba(0,0,0,0.28);
+}
+.bj-stage::before {
+    content: ''; position: absolute; inset: 6px; z-index: -1; pointer-events: none; border-radius: 11px;
+    background: radial-gradient(ellipse at 50% 0%, rgba(255,255,255,0.045), transparent 58%);
+}
+.bj-hand {
+    position: relative; overflow: hidden;
+    background: linear-gradient(180deg, rgba(26, 54, 65, 0.9), rgba(15, 33, 46, 0.84)), radial-gradient(circle at 50% 0%, rgba(109,183,255,0.1), transparent 65%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.045), 0 9px 20px rgba(0,0,0,0.2);
+}
+.bj-hand::after { content: ''; position: absolute; inset: auto 10% 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(109,183,255,0.28), transparent); pointer-events: none; }
+.bj-hand-row { perspective: 900px; }
+.bj-hand .gampo-card { transform-style: preserve-3d; filter: drop-shadow(0 8px 10px rgba(0,0,0,0.26)); transition: transform 0.22s ease, filter 0.22s ease; }
+.bj-hand .gampo-card:hover { transform: translateY(-3px) rotateZ(-1deg); filter: drop-shadow(0 12px 14px rgba(0,0,0,0.36)); }
+.bj-hand .gampo-card.dealing:nth-child(2) { animation-delay: 70ms; }
+.bj-hand .gampo-card.dealing:nth-child(3) { animation-delay: 140ms; }
+.bj-hand .gampo-card.dealing:nth-child(4) { animation-delay: 210ms; }
+.bj-hand .gampo-card-face { background: linear-gradient(145deg, #ffffff 0%, #eef3fb 58%, #cbd7e8 100%); border-color: rgba(255,255,255,0.72); box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), inset -2px -3px 6px rgba(16,33,47,0.14), 0 8px 14px rgba(0,0,0,0.34); }
+.bj-hand .gampo-card-back { box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 8px 14px rgba(0,0,0,0.4); }
+.bj-hand.status-win::before, .bj-hand.status-blackjack::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 100%, rgba(0,231,1,0.16), transparent 58%); }
+@media (prefers-reduced-motion: reduce) { .bj-hand .gampo-card { transition: none; } }
