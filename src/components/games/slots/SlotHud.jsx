@@ -32,9 +32,9 @@ export function renderSlotHud({
     const meterPercent = meterTarget ? Math.round((coinMeter / meterTarget) * 100) : 0
     const cascadeSteps = lastResult?.cascadeSteps || 0
     const moneyTotal = lastResult?.moneyTotal || 0
-    const holdLocked = Array.isArray(lastResult?.holdAndSpin?.lockedIndexes)
-        ? lastResult.holdAndSpin.lockedIndexes
-        : (Array.isArray(lastResult?.holdAndSpin?.locked) ? lastResult.holdAndSpin.locked : [])
+    const holdLocked = Array.isArray(lastResult?.holdAndSpin?.locked)
+        ? lastResult.holdAndSpin.locked
+        : (Array.isArray(lastResult?.holdAndSpin?.lockedIndexes) ? lastResult.holdAndSpin.lockedIndexes : [])
     return (
         <>
             <div className="slot-stage-pills">
@@ -116,20 +116,30 @@ export function renderSlotHud({
                     <div className="slot-hold-locked-frames" aria-label={`${holdLocked.length} locked symbols`}>
                         {holdLocked.map((locked, index) => (
                             <span key={`${locked}-${index}`} className={`slot-hold-locked-frame ${locked?.kind || locked?.type || ''}`} aria-label={locked?.label || `Locked symbol ${index + 1}`}>
-                                <span aria-hidden="true">●</span>
+                                <span aria-hidden="true">{locked?.value != null ? `${Number(locked.value).toFixed(2)}×` : '●'}</span>
                             </span>
                         ))}
                     </div>
                     <div className="slot-hold-coins" aria-hidden="true">{holdLocked.length} locked</div>
+                    {lastResult.returnAmount != null && <div className="slot-hold-payout">Total paid return {formatCredits(lastResult.returnAmount)}</div>}
                 </div>
             )}
             {lastResult?.duelReels && !running && (
                 <div className="slot-duel-reels-overlay" role="status" aria-label="Multiplier duel">
-                    <strong>VS</strong>
-                    <span>{lastResult.duelReels.leftMult ?? lastResult.duelReels.leftMultiplier ?? 1}×</span>
-                    <span>VS</span>
-                    <span>{lastResult.duelReels.rightMult ?? lastResult.duelReels.rightMultiplier ?? 1}×</span>
-                    <em>{lastResult.duelReels.winnerMult ?? lastResult.duelReels.winnerMultiplier ?? Math.max(lastResult.duelReels.leftMult || 0, lastResult.duelReels.rightMult || 0)}×</em>
+                    {(Array.isArray(lastResult.duelReels) ? lastResult.duelReels : [lastResult.duelReels]).map((duel, index) => {
+                        const left = duel.leftMult ?? duel.leftMultiplier ?? 1
+                        const right = duel.rightMult ?? duel.rightMultiplier ?? 1
+                        const winner = duel.winnerMult ?? duel.winnerMultiplier ?? Math.max(left, right)
+                        return (
+                            <span className="slot-duel-reel-result" key={`${duel.col ?? index}-${index}`}>
+                                <strong>REEL {Number(duel.col ?? index) + 1}</strong>
+                                <span className={left === winner ? 'winner' : ''}>{left}×</span>
+                                <b>VS</b>
+                                <span className={right === winner ? 'winner' : ''}>{right}×</span>
+                                <em className="winner-multiplier">{winner}×</em>
+                            </span>
+                        )
+                    })}
                 </div>
             )}
 
@@ -153,6 +163,7 @@ export function renderSlotHud({
                         <span>{holdReveal.board.startFilled} → {holdReveal.board.finalFilled} / {holdReveal.board.size}</span>
                         <span>{holdReveal.board.respins} respins</span>
                     </div>
+                    {holdReveal.payout != null && <div className="slot-hold-payout">Total paid return {formatCredits(holdReveal.payout)}</div>}
                 </div>
             )}
 

@@ -81,26 +81,26 @@ vi.mock('react-dom', async original => ({ ...await original(), createPortal: chi
 // buying. /slots duplicates Vault: 18 URL award rows and 33 URL-tier rows
 // (17 and 30 respectively when counted by template).
 const slots = [
-    ['/slots', 'vault-rush', 'ways', 20, 'vault', 16.8, 2.66, 6, [['lite', 30, 2], ['std', 45, 3], ['super', 90, 4]]],
-    ['/vault-rush', 'vault-rush', 'ways', 20, 'vault', 16.8, 2.66, 6, [['lite', 30, 2], ['std', 45, 3], ['super', 90, 4]]],
+    ['/slots', 'vault-rush', 'ways', 20, 'vault', 16.8, 0.93, 6, [['lite', 30, 2], ['std', 45, 3], ['super', 90, 4]]],
+    ['/vault-rush', 'vault-rush', 'ways', 20, 'vault', 16.8, 0.93, 6, [['lite', 30, 2], ['std', 45, 3], ['super', 90, 4]]],
     ['/river-catcher', 'river-catcher', 'lines', 20, 'catcher', 115.2, 89.49, 7, [['std', 60, 3], ['super', 120, 4]]],
-    ['/dust-rail', 'dust-rail', 'lines', 20, 'revolver', 96, 12.79, 5, [['std', 50, 3], ['super', 100, 4]]],
+    ['/dust-rail', 'dust-rail', 'lines', 20, 'revolver', 96, 12.05, 5, [['std', 50, 3], ['super', 100, 4]]],
     ['/storm-banner', 'storm-banner', 'ways', 20, 'valkyrie', 16.8, 0.2, 8, []],
-    ['/bassline-bonus', 'bassline-bonus', 'cluster', 20, 'guitar', 588, 0.19, 6, []],
-    ['/scarab-spin', 'scarab-spin', 'ways', 15, 'pharaoh', 16.8, 4.99, 0, []],
-    ['/bars', 'bars', 'lines', 3, 'seven', 36, 1870.05, 0, []],
-    ['/blue-samurai', 'blue-samurai', 'lines', 20, 'shogun', 96, 212.45, 0, []],
-    ['/wanted-revelation', 'wanted-revelation', 'lines', 20, 'badge', 115.2, 162.85, 6, [['lite', 40, 2], ['std', 60, 3], ['super', 120, 4]]],
-    ['/gates-ascent', 'gates-ascent', 'pay-anywhere', 36, 'bolt', 36, 13.17, 8, [['std', 100, 4], ['super', 220, 5]]],
-    ['/bass-bayou', 'bass-bayou', 'lines', 15, 'bass', 72, 12.28, 8, [['std', 80, 3], ['super', 160, 4]]],
-    ['/mummy-cascade', 'mummy-cascade', 'cluster', 36, 'mask', 1134, 0.36, 10, [['std', 90, 4], ['super', 200, 5]]],
-    ['/phoenix-megaways', 'phoenix-megaways', 'megaways', 30, 'phoenix', 489888, 10189.38, 10, []],
-    ['/mansion-megaways', 'mansion-megaways', 'megaways', 30, 'dog', 285768, 11142.67, 12, [['std', 110, 4], ['super', 250, 5]]],
-    ['/ghostblade-strike', 'ghostblade-strike', 'lines', 20, 'mask', 326.4, 121.32, 8, [['std', 80, 3], ['super', 180, 4]]],
-    ['/iron-fist', 'iron-fist', 'ways', 20, 'fist', 18.9, 5.76, 6, [['std', 70, 3], ['super', 180, 4]]],
+    ['/bassline-bonus', 'bassline-bonus', 'cluster', 20, 'guitar', 588, 0.02, 6, []],
+    ['/scarab-spin', 'scarab-spin', 'ways', 15, 'pharaoh', 16.8, 4.12, 0, []],
+    ['/bars', 'bars', 'lines', 3, 'seven', 36, 1357.2, 0, []],
+    ['/blue-samurai', 'blue-samurai', 'lines', 20, 'shogun', 96, 172.9, 0, []],
+    ['/wanted-revelation', 'wanted-revelation', 'lines', 20, 'badge', 115.2, 150.85, 6, [['lite', 40, 2], ['std', 60, 3], ['super', 120, 4]]],
+    ['/gates-ascent', 'gates-ascent', 'pay-anywhere', 36, 'bolt', 36, 13.36, 8, [['std', 100, 4], ['super', 220, 5]]],
+    ['/bass-bayou', 'bass-bayou', 'lines', 15, 'bass', 72, 12.38, 8, [['std', 80, 3], ['super', 160, 4]]],
+    ['/mummy-cascade', 'mummy-cascade', 'cluster', 36, 'mask', 1134, 0.19, 10, [['std', 90, 4], ['super', 200, 5]]],
+    ['/phoenix-megaways', 'phoenix-megaways', 'megaways', 30, 'phoenix', 489888, 10365.64, 10, []],
+    ['/mansion-megaways', 'mansion-megaways', 'megaways', 30, 'dog', 285768, 11144.95, 12, [['std', 110, 4], ['super', 250, 5]]],
+    ['/ghostblade-strike', 'ghostblade-strike', 'lines', 20, 'mask', 326.4, 114.24, 8, [['std', 80, 3], ['super', 180, 4]]],
+    ['/iron-fist', 'iron-fist', 'ways', 20, 'fist', 18.9, 5.16, 6, [['std', 70, 3], ['super', 180, 4]]],
     ['/coop-cluck', 'coop-cluck', 'cluster', 36, 'hen', 50.4, 2.62, 8, [['std', 80, 4], ['super', 180, 5]]],
     ['/miko-spirit', 'miko-spirit', 'ways', 25, 'miko', 16.8, 0.9, 7, [['std', 70, 3], ['super', 160, 4]]],
-    ['/forge-anvil', 'forge-anvil', 'lines', 15, 'molten-coin', 267.2, 583.77, 6, [['std', 90, 3], ['super', 220, 4]]],
+    ['/forge-anvil', 'forge-anvil', 'lines', 15, 'molten-coin', 1079.2, 2584.51, 6, [['std', 90, 3], ['super', 220, 4]]],
     ['/gummy-drops', 'gummy-drops', 'cluster', 64, 'bear', 1344, 0.02, 12, [['std', 100, 5], ['super', 250, 6]]],
 ].map(([url, id, mode, cells, pay, raw, paid, free, tiers]) => ({ url, id, mode, cells, pay, raw, paid, free, tiers }))
 
@@ -385,7 +385,7 @@ const buys = slots.flatMap(row => row.tiers.map(([tier, cost, guaranteed]) => ({
 // Worked examples at GC 2: Vault's five-way pays 16.8× raw, then two
 // subthreshold scatters add 0.6×, or three/four add 3.6×/4.8×. Gates Super
 // has 31 bolts and five scatters for 39× raw before the calibrated scalar.
-const knownBuyReturns = { 'vault-rush:lite': 5.5, 'vault-rush:std': 6.46, 'vault-rush:super': 6.84, 'gates-ascent:super': 28.54 }
+const knownBuyReturns = { 'vault-rush:lite': 1.94, 'vault-rush:std': 2.28, 'vault-rush:super': 2.4, 'gates-ascent:super': 28.94 }
 describe('QA04 slots: every applicable route/tier charges the quoted stake against base-bet returns', () => {
     it.each(buys)('$url · $tier · $cost× for $guaranteed guaranteed scatters', async ({ url, id, tier, cost, guaranteed, free }) => {
         const config = getSlotTemplate(id)
@@ -476,8 +476,8 @@ it.each([
         expect(readRows(historyKey)).toEqual([])
     }
     await page.time(1)
-    expect(await settled).toMatchObject({ multiplier: 1870.05 })
-    expectRound(page, { id: 'bars', stake: 5, gross: 9350.25, opening: 1000, feature: 'jackpot' })
+    expect(await settled).toMatchObject({ multiplier: 1357.2 })
+    expectRound(page, { id: 'bars', stake: 5, gross: 6786, opening: 1000, feature: 'jackpot' })
     expect(nodes(page.tree, hasClass('slot-coin-shower'))).toHaveLength(reduced ? 0 : 1)
 })
 
@@ -488,7 +488,7 @@ it('disabling decorative animations shortens the real Wanted reveal without chan
     page.speed('instant')
     await instantSpin(page, scriptRolls(config, ['wanted', 'wanted', 'wanted']))
     expect(text(page.one(hasClass('is-wanted-poster')))).toBe('WANTED BADGE REVEALED')
-    expectRound(page, { id: config.id, stake: 5, gross: 814.25, opening: 1000, feature: 'mystery' })
+    expectRound(page, { id: config.id, stake: 5, gross: 754.25, opening: 1000, feature: 'mystery' })
     await page.time(449)
     expect(text(page.one(hasClass('is-wanted-poster')))).toContain('REVEALED')
     await page.time(1)
@@ -547,7 +547,7 @@ it('counts completed free spins in autoplay, leaving unused spins for manual pla
     expectReconciled(page, { count: 10, debits: 0, credits: 10, opening: 1000 })
     // The retained PnL observer deduplicates legacy receipts within a millisecond.
     await page.time(1)
-    expect((await instantSpin(page, uniformPay(config))).multiplier).toBe(2.66)
+    expect((await instantSpin(page, uniformPay(config))).multiplier).toBe(0.93)
     expect(page.free).toBe(1)
     expectReconciled(page, { count: 11, debits: 0, credits: 11, opening: 1000 })
 })

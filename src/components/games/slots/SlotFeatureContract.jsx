@@ -40,6 +40,10 @@ export default function FeatureContractBody({ config, paylineMode, rtpDisclosure
                 {config.features?.mysterySymbol && <span>Mystery</span>}
                 {config.features?.persistentMultiplier && <span>Persistent ×</span>}
                 {config.features?.holdAndRespin && <span>Hold &amp; respin</span>}
+                {config.features?.holdAndSpin && <span>Hold &amp; spin</span>}
+                {config.features?.duelReels && <span>VS duel</span>}
+                {config.features?.anteBet && <span>Ante 1.25×</span>}
+                {config.features?.bonusPicker && <span>Bonus picker</span>}
                 {config.features?.multiplierWheel && <span>Wheel</span>}
                 {config.features?.stackedWildReel && <span>Stacked wilds</span>}
             </div>

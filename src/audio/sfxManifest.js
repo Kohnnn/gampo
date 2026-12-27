@@ -228,6 +228,7 @@ export const sfxManifest = {
         stickyLock: '/audio/slots/stickyLock.wav',
         mysteryReveal: '/audio/slots/mysteryReveal.wav',
         wantedSlam: '/audio/slots/wantedSlam.wav',
+        duelClash: '/audio/slots/wantedSlam.wav',
         moneyCollect: '/audio/slots/moneyCollect.wav',
         collect: '/audio/slots/moneyCollect.wav',
         cascadeStep: '/audio/slots/cascadeStep.wav',

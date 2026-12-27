@@ -1672,6 +1672,31 @@ export function resolveSlotSpin(config, options = {}) {
     const rng = typeof options.rng === 'function' ? options.rng : null
     let cells = Array.from({ length: total }, (_, index) => pickSymbol(config, index, bonusBuy, rng, anteBet))
 
+    // A selected volatility option remains active for the free-spin session.
+    // Sticky positions are deterministic so the choice is reproducible from
+    // the same round stream, and the wild multiplier is applied through the
+    // normal wild evaluation path below.
+    const pickerStickyCount = options.freeSpin && bonusChoice ? Math.min(total, bonusChoice.stickyWilds) : 0
+    const pickerWildIndexes = pickerStickyCount > 0
+        ? Array.from({ length: pickerStickyCount }, (_, index) => (index * 7) % total)
+        : []
+    if (pickerWildIndexes.length) {
+        const wildSymbol = config.symbols.find(item => item.type === 'wild')
+        if (wildSymbol) cells = cells.map((item, index) => pickerWildIndexes.includes(index) ? wildSymbol : item)
+    }
+    const spinFeatureConfig = options.freeSpin && bonusChoice
+        ? {
+            ...config,
+            features: {
+                ...config.features,
+                wildMultiplier: {
+                    ...(config.features?.wildMultiplier || {}),
+                    multiplier: Math.max(Number(config.features?.wildMultiplier?.multiplier) || 1, bonusChoice.wildMultiplier),
+                },
+            },
+        }
+        : config
+
     // Buy tier guaranteed scatters
     if (bonusBuy) {
         const guaranteed = buyTier?.guaranteedScatters
@@ -1755,7 +1780,7 @@ export function resolveSlotSpin(config, options = {}) {
     let wildBoostHits = 0
     const isCascade = Boolean(config.features?.cascade && (config.layout.evaluation === 'cluster' || config.layout.evaluation === 'pay-anywhere' || config.layout.evaluation === 'megaways'))
     if (isCascade) {
-        const baseWildBoost = applyWildMultiplier(wins, cells, config)
+        const baseWildBoost = applyWildMultiplier(wins, cells, spinFeatureConfig)
         wins = baseWildBoost.wins
         wildBoostHits = baseWildBoost.wildBoostHits
         const cascadeResult = cascadeTumble(cells, config, wins, winningIndexes, rng, wildBoostHits)
@@ -1772,7 +1797,7 @@ export function resolveSlotSpin(config, options = {}) {
 
     // Wild multiplier (S3): non-cascade wins whose final cells include a wild pay x2/x3.
     if (!isCascade) {
-        const wildBoost = applyWildMultiplier(wins, cells, config)
+        const wildBoost = applyWildMultiplier(wins, cells, spinFeatureConfig)
         wins = wildBoost.wins
         wildBoostHits = wildBoost.wildBoostHits
     }
@@ -1849,6 +1874,15 @@ export function resolveSlotSpin(config, options = {}) {
             label: `Wild win ×${config.features.wildMultiplier.multiplier}`,
             wildBoostHits,
             multiplier: config.features.wildMultiplier.multiplier,
+        })
+    }
+
+    if (bonusChoice && options.freeSpin) {
+        featureEvents.push({
+            type: 'bonus-picker',
+            label: `${bonusChoice.label} bonus`,
+            bonusChoice,
+            stickyWilds: pickerWildIndexes,
         })
     }
 

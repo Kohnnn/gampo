@@ -45,7 +45,7 @@ export function renderSlotReels({
     config, stageFullscreen, reelFrameRef, running, stoppedCols, anticipating, anticipationScatters,
     lockedCols, toggleColLock, wildColumns, displayGrid, cellPositions, lastResult, winningCells,
     cascadePopCells, stickyWilds, cascadeStepIndex, cascadeTraceCells, retriggerFlyers, retriggerPop,
-    showPaylines, paylinesInfo,
+    showPaylines, paylinesInfo, duelReels = [],
 }) {
     const laserWins = Array.isArray(lastResult?.winBreakdown) && lastResult.winBreakdown.length > 0
         ? lastResult.winBreakdown
@@ -53,6 +53,8 @@ export function renderSlotReels({
     const paylineLaserPaths = !running
         ? buildPaylineLaserPaths({ wins: laserWins, cellPositions, layout: config.layout })
         : []
+    const duelRecords = Array.isArray(duelReels) ? duelReels : (duelReels ? [duelReels] : [])
+    const duelColumns = new Set(duelRecords.map(item => Number(item.col)))
     return (
         <div
             className="slot-reel-wrap"
@@ -79,7 +81,7 @@ export function renderSlotReels({
                                 <button
                                     key={`col-${col}`}
                                     type="button"
-                                    className={`slot-megaways-col ${anticipating && col >= config.layout.cols - 2 ? 'anticipating' : ''} ${!running && wildColumns.has(col) ? 'wild-column' : ''} ${lockedCols.has(col) ? 'is-locked' : ''}`}
+                                    className={`slot-megaways-col ${anticipating && col >= config.layout.cols - 2 ? 'anticipating' : ''} ${!running && wildColumns.has(col) ? 'wild-column' : ''} ${duelColumns.has(col) ? 'duel-column' : ''} ${lockedCols.has(col) ? 'is-locked' : ''}`}
                                     onClick={() => toggleColLock(col)}
                                     disabled={running}
                                     aria-label={`${lockedCols.has(col) ? 'Unfreeze' : 'Freeze'} column ${col + 1} reel animation`}
@@ -97,7 +99,7 @@ export function renderSlotReels({
                                             <span
                                                 key={`mw-${index}`}
                                                 data-slot-cell-index={index}
-                                                className={`slot-cell type-${item?.type || 'pay'} symbol-${item?.id || 'na'} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''}`}
+                                                className={`slot-cell type-${item?.type || 'pay'} symbol-${item?.id || 'na'} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''}`}
                                             >
                                                 <ReelSymbolStrip config={config} item={item} index={index} />
                                                 <em data-slot-symbol-label={item?.id}>{item?.label}</em>
@@ -133,7 +135,7 @@ export function renderSlotReels({
                                 <div
                                     key={index}
                                     data-slot-cell-index={index}
-                                    className={`slot-cell type-${item.type || 'pay'} symbol-${item.id} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${inAnticipationCol ? 'anticipating' : ''} ${isSticky ? 'sticky' : ''} ${!spinning && wildColumns.has(col) ? 'wild-column' : ''} ${lockedCols.has(col) ? 'is-locked-cell' : ''}`}
+                                    className={`slot-cell type-${item.type || 'pay'} symbol-${item.id} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${inAnticipationCol ? 'anticipating' : ''} ${isSticky ? 'sticky' : ''} ${!spinning && wildColumns.has(col) ? 'wild-column' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''} ${lockedCols.has(col) ? 'is-locked-cell' : ''}`}
                                     style={{ animationDelay: `${col * 45}ms` }}
                                 >
                                     <ReelSymbolStrip config={config} item={item} index={index} />
@@ -205,6 +207,20 @@ export function renderSlotReels({
                         <span>Retrigger</span>
                         <strong>+{retriggerPop.amount}</strong>
                         <em>Free spins</em>
+                    </div>
+                )}
+                {duelRecords.length > 0 && !running && (
+                    <div className="slot-duel-clash-overlay" aria-hidden="true">
+                        {duelRecords.map((duel, index) => {
+                            const left = duel.leftMult ?? duel.leftMultiplier ?? 1
+                            const right = duel.rightMult ?? duel.rightMultiplier ?? 1
+                            const winner = duel.winnerMult ?? duel.winnerMultiplier ?? Math.max(left, right)
+                            return (
+                                <span className="slot-duel-clash" key={`${duel.col ?? index}-${index}`}>
+                                    <b>{left}×</b><i>VS</i><b>{right}×</b><em>{winner}× WINS</em>
+                                </span>
+                            )
+                        })}
                     </div>
                 )}
                 {!running && cascadeStepIndex < 0 && lastResult?.wins?.length > 0 && !(lastResult.cascadeSteps > 0) && (

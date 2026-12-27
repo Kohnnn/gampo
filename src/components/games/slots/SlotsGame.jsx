@@ -66,6 +66,7 @@ import { renderSlotHud } from './SlotHud'
 import { autoplayLimitMessage, getAutoplayStopChips } from './slotAutoplayPresentation'
 import { evaluationLabel, getCascadeReplaySubtotal, getVisibleFeatureEvents } from './slotFeaturePresentation'
 import { getSlotDisplayGrid, getWildColumns } from './slotReelPresentation'
+import { resolveBonusChoice } from './slotBonusPicker.js'
 import './slots.css'
 
 // Dev-only QA outcome queue. Module-level so the browser probe gets one stable
@@ -134,6 +135,10 @@ export default function SlotsGame({ initialTemplateId } = {}) {
     const [betAmount, setBetAmount] = useState(5)
     const [anteEnabled, setAnteEnabled] = useState(false)
     const [bonusChoiceId, setBonusChoiceId] = useState(null)
+    // A triggered bonus can open the picker after the triggering spin settles.
+    // Keep the awarded amount so the selected option can replace the default
+    // free-spin count before the player starts spending the session.
+    const [pendingBonusAward, setPendingBonusAward] = useState(null)
     const [showBonusPicker, setShowBonusPicker] = useState(false)
     const [grid, setGrid] = useState(() => makeInitialGrid(startTemplate))
     const [running, setRunning] = useState(false)
@@ -419,6 +424,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
         setShowBuyModal(false)
         setAnteEnabled(false)
         setBonusChoiceId(null)
+        setPendingBonusAward(null)
         setShowBonusPicker(false)
         setFreeSpins(0)
         setCoinMeter(0)
@@ -851,14 +857,54 @@ export default function SlotsGame({ initialTemplateId } = {}) {
         } else {
             setWheelReveal(null)
         }
-        const holdEvent = result.featureEvents.find(item => item.type === 'hold-and-respin')
+        const holdEvent = result.featureEvents.find(item => item.type === 'hold-and-respin' || item.type === 'hold-and-spin')
         if (holdEvent) {
-            setHoldReveal({ trigger: revealTrigger, award: holdEvent.award, board: holdEvent.board })
+            const holdState = holdEvent.holdAndSpin || result.holdAndSpin
+            const holdFrames = Array.isArray(holdState?.frames) ? holdState.frames : []
+            const finalFrame = holdFrames.at(-1)
+            const initialFrame = holdFrames[0]
+            const lockedCells = finalFrame?.lockedCells || []
+            const holdConfig = config.features?.holdAndSpin || {}
+            const normalizedHold = holdState ? {
+                ...holdState,
+                respinsRemaining: finalFrame?.respinsLeft ?? holdState.initialRespins ?? holdConfig.initialRespins ?? 3,
+                respinsTotal: holdState.initialRespins ?? holdConfig.initialRespins ?? 3,
+                jackpotTier: holdState.jackpotTier || null,
+                locked: lockedCells,
+                lockedIndexes: lockedCells.map(cell => cell.index),
+            } : null
+            if (normalizedHold) {
+                result.holdAndSpin = normalizedHold
+                // lastResult was committed before the cinematic state is
+                // prepared. Patch the settled presentation copy as well so
+                // the HUD receives normalized respins, values, and jackpot
+                // metadata from the live engine result.
+                setLastResult(current => current ? { ...current, holdAndSpin: normalizedHold } : current)
+            }
+            setHoldReveal({
+                trigger: revealTrigger,
+                award: holdEvent.award || {
+                    name: `${holdState?.jackpotTier || 'Coin lock'} hold & spin`,
+                    multiplier: holdState?.totalMultiplier || 0,
+                },
+                payout: round2(baseBet * result.multiplier),
+                board: holdEvent.board || {
+                    size: holdConfig.boardSize || 12,
+                    startFilled: initialFrame?.lockedCells?.length || 0,
+                    finalFilled: lockedCells.length,
+                    filledIndexes: lockedCells.map(cell => cell.index),
+                    newFillIndexes: finalFrame?.newLocks?.map(cell => cell.index) || [],
+                    respins: finalFrame?.respinsLeft ?? holdState?.initialRespins ?? holdConfig.initialRespins ?? 3,
+                },
+            })
             slotSfx.play('holdFill', { volume: 0.85 })
         } else {
             setHoldReveal(null)
         }
         if (result.mysteryReveal) slotSfx.play('mysteryReveal', { volume: 0.78 })
+        if (result.duelReels?.length || result.featureEvents.some(item => item.type === 'duel-reels')) {
+            slotSfx.play('duelClash', { volume: 0.82 })
+        }
         if (result.cascadeSteps > 0) slotSfx.play('cascadeStep', { volume: 0.72 })
         if (result.featureEvents.some(item => item.type === 'money-collect')) slotSfx.play('moneyCollect', { volume: 0.85 })
         if (returnAmount > 0) slotSfx.play('coinClink', { volume: Math.min(0.82, 0.34 + result.multiplier / 180) })
@@ -932,7 +978,10 @@ export default function SlotsGame({ initialTemplateId } = {}) {
         }
 
         if (awardedFreeSpins > 0) {
-            if (bonusPickerChoices.length) setShowBonusPicker(true)
+            if (bonusPickerChoices.length) {
+                setPendingBonusAward({ awarded: awardedFreeSpins, wasRetrigger: Boolean(freeSpinSession) })
+                setShowBonusPicker(true)
+            }
             feedback(FEEDBACK_EVENTS.BONUS_ENTER, { volume: 0.92 })
             // Bespoke bonus-entry cinematic on the initial bonus open (not on
             // retriggers, and not when the vault-burst path already played it).
@@ -1363,14 +1412,26 @@ export default function SlotsGame({ initialTemplateId } = {}) {
 
     const handleBuyButton = useCallback(() => {
         if (!buyTiers.length || canUseFreeSpin) return
-        if (bonusPickerChoices.length) setShowBonusPicker(true)
-        else setShowBuyModal(true)
-    }, [bonusPickerChoices.length, buyTiers.length, canUseFreeSpin])
+        setShowBuyModal(true)
+    }, [buyTiers.length, canUseFreeSpin])
     const handleBonusChoice = useCallback(choiceId => {
+        const pending = pendingBonusAward
         setBonusChoiceId(choiceId)
         setShowBonusPicker(false)
+        if (pending) {
+            const selected = resolveBonusChoice(choiceId, config.features?.bonusPicker?.choices)
+            const delta = selected.spins - pending.awarded
+            if (delta !== 0) {
+                setFreeSpins(value => Math.max(0, value + delta))
+                setFreeSpinSession(sessionValue => sessionValue
+                    ? { ...sessionValue, totalAwarded: Math.max(0, sessionValue.totalAwarded + delta) }
+                    : sessionValue)
+            }
+            setPendingBonusAward(null)
+            return
+        }
         if (buyTiers.length && !canUseFreeSpin) setShowBuyModal(true)
-    }, [buyTiers.length, canUseFreeSpin])
+    }, [buyTiers.length, canUseFreeSpin, config.features, pendingBonusAward])
 
     const handlePickTier = useCallback((tier) => {
         setBonusBuyTierId(tier.id)
@@ -1680,7 +1741,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                     config, stageFullscreen, reelFrameRef, running, stoppedCols, anticipating, anticipationScatters,
                     lockedCols, toggleColLock, wildColumns, displayGrid, cellPositions, lastResult, winningCells,
                     cascadePopCells, stickyWilds, cascadeStepIndex, cascadeTraceCells, retriggerFlyers, retriggerPop,
-                    showPaylines, paylinesInfo,
+                    showPaylines, paylinesInfo, duelReels: lastResult?.duelReels,
                 })}
 
                 {/* a11y: polite live region announcing each spin's outcome
@@ -1746,7 +1807,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                     choices: bonusPickerChoices,
                     selectedId: bonusChoiceId,
                     onPick: handleBonusChoice,
-                    onClose: () => setShowBonusPicker(false),
+                    onClose: () => { setShowBonusPicker(false); setPendingBonusAward(null) },
                 })}
             </div>
 

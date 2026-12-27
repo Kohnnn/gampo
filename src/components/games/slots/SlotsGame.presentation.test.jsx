@@ -253,7 +253,7 @@ describe('settled slot presentation', () => {
         const symbols = ['rod', 'tackle', 'rank-a', 'rank-k', 'rank-q']
         const filler = count => Array.from({ length: count }, (_, index) => symbols[index % symbols.length])
         // A 6× prize plus three 1.1× scatters and no line win: 9.3× raw,
-        // 1.59× calibrated, GC 7.95 total at a 5 GC base bet.
+        // 1.60× calibrated, GC 8.00 total at a 5 GC base bet.
         await fixtureRolls(id, ['money', 'tag', 'tag', 'tag', ...filler(11)], [5 / 7])
         let tree = await spin(id)
         const raw = text(find(tree.props.secondary, isRawCollection))
@@ -263,31 +263,31 @@ describe('settled slot presentation', () => {
         expect(raw).not.toContain('Total paid return')
         expect(raw).not.toMatch(/\bGC\s+\d/)
         expect(text(find(tree, node => node.props?.className === 'money-chip'))).toBe('6.00× raw')
-        expect(paidReturn(tree)).toContain('Total paid returnGC 7.95')
+        expect(paidReturn(tree)).toContain('Total paid returnGC 8.00')
         expect(paidReturn(tree)).not.toContain('GC 6.00')
         const stage = find(tree, node => node.props?.className?.startsWith('slot-stage-v2'))
         expect(find(stage, node => node.props?.className?.startsWith('slot-result-banner'))).toBeNull()
         expect(find(stage, isRawCollection)).toBeNull()
         find(tree, node => node.props?.id === 'slot-bet').props.onChange({ target: { value: '9' } })
         tree = render(id)
-        expect(paidReturn(tree)).toContain('Total paid returnGC 7.95')
+        expect(paidReturn(tree)).toContain('Total paid returnGC 8.00')
         expect(text(find(tree.props.secondary, isRawCollection))).toContain('Raw collection6.00×')
         find(tree, node => node.props?.id === 'slot-bet').props.onChange({ target: { value: '5' } })
 
-        // A lone 3× prize on the free spin becomes 0.51×, or GC 2.55.
+        // A lone 3× prize on the free spin becomes 0.52×, or GC 2.60.
         await fixtureRolls(id, ['money', ...filler(14)], [2 / 7])
         tree = await spin(id)
         expect(text(find(tree.props.secondary, isRawCollection))).toContain('Raw collection3.00×')
         expect(text(find(tree, node => node.props?.className === 'money-chip'))).toBe('3.00× raw')
-        expect(paidReturn(tree)).toContain('Total paid returnGC 2.55')
+        expect(paidReturn(tree)).toContain('Total paid returnGC 2.60')
         expect(paidReturn(tree)).toContain('Raw collection 3.00× · not a separate credit')
-        expect(text(find(tree, node => node.props?.['aria-label'] === 'Free spin session'))).toContain('CREDITED GC 2.55')
+        expect(text(find(tree, node => node.props?.['aria-label'] === 'Free spin session'))).toContain('CREDITED GC 2.60')
         await vi.runAllTimersAsync()
         expect(fixture.bet.mock.calls).toEqual([[5, 'Bass Bayou Collect spin']])
-        expect(fixture.credit.mock.calls).toEqual([[7.95, 'Bass Bayou Collect return'], [2.55, 'Bass Bayou Collect return']])
+        expect(fixture.credit.mock.calls).toEqual([[8, 'Bass Bayou Collect return'], [2.6, 'Bass Bayou Collect return']])
         expect(fixture.record).toHaveBeenCalledTimes(2)
-        expect(fixture.record).toHaveBeenNthCalledWith(1, expect.objectContaining({ betAmount: 5, profit: 2.95, meta: expect.objectContaining({ freeSpin: false }) }))
-        expect(fixture.record).toHaveBeenNthCalledWith(2, expect.objectContaining({ betAmount: 0, profit: 2.55, meta: expect.objectContaining({ freeSpin: true }) }))
+        expect(fixture.record).toHaveBeenNthCalledWith(1, expect.objectContaining({ betAmount: 5, profit: 3, meta: expect.objectContaining({ freeSpin: false }) }))
+        expect(fixture.record).toHaveBeenNthCalledWith(2, expect.objectContaining({ betAmount: 0, profit: 2.6, meta: expect.objectContaining({ freeSpin: true }) }))
     })
 
     it('omits the raw collection panel on a winning Bass spin with no prizes (QA024)', async () => {
@@ -1128,7 +1128,12 @@ describe('slots manual Spin and Space guard', () => {
             find(tree, node => node.type === 'button' && isOpener(node)).props.onClick()
         }, id)
         const findDialog = tree => find(tree, node => node.props?.role === 'dialog' && node.props?.['aria-label'] === label)
-        const tree = page.rerender()
+        let tree = page.rerender()
+        const picker = find(tree, node => node.props?.role === 'dialog' && node.props?.['aria-label'] === 'Choose bonus volatility')
+        if (picker) {
+            find(picker, node => node.type === 'button' && text(node).includes('Balanced')).props.onClick()
+            tree = page.rerender()
+        }
         const dialog = findDialog(tree)
         const layer = renderedDialog(dialog, { display: 'flex', opacity: fixture.mobile ? '0' : '1' })
         if (fixture.mobile) {
@@ -1179,7 +1184,12 @@ describe('slots manual Spin and Space guard', () => {
             find(tree, node => node.type === 'button' && text(node).trim() === 'Buy').props.onClick()
         }, id)
         const findBuy = tree => find(tree, node => node.props?.['aria-label'] === 'Buy bonus tier')
-        const buy = findBuy(page.rerender())
+        let buy = findBuy(page.rerender())
+        if (!buy) {
+            const picker = find(page.rerender(), node => node.props?.role === 'dialog' && node.props?.['aria-label'] === 'Choose bonus volatility')
+            find(picker, node => node.type === 'button' && text(node).includes('Balanced')).props.onClick()
+            buy = findBuy(page.rerender())
+        }
         page.dialogs.push(renderedDialog(buy))
         find(buy, node => node.type === 'button' && text(node).startsWith('Lite Buy')).props.onClick()
         const armedTree = page.rerender()
@@ -1265,6 +1275,97 @@ describe('slots manual Spin and Space guard', () => {
         expect(page.press().defaultPrevented).toBe(true)
         expect(fixture.record).toHaveBeenCalledOnce()
         expect(fixture.bet).toHaveBeenCalledOnce()
+    })
+
+    it('threads Ante Bet through the control, debit and resolver contract', () => {
+        const page = mount(tree => {
+            find(tree, node => node.props?.value === 'normal' && node.props?.onChange).props.onChange('instant')
+            find(tree, node => node.props?.className?.includes('slot-control-ante')).props.onClick()
+        }, 'vault-rush')
+        const armed = page.rerender()
+        const ante = find(armed, node => node.props?.className?.includes('slot-control-ante'))
+        expect(ante.props['aria-pressed']).toBe(true)
+        expect(text(find(armed, node => node.props?.className === 'slot-control-readout'))).toContain('GC 6.25')
+        find(armed, node => node.props?.['data-slot-action'] === 'spin' && node.props?.className?.includes('slot-panel-spin')).props.onClick()
+        vi.advanceTimersByTime(0)
+        expect(fixture.bet).toHaveBeenCalledExactlyOnceWith(6.25, 'Vault Rush spin')
+        expect(fixture.resolverArgs).toEqual([expect.objectContaining({ anteBet: true, anteMultiplier: 1.25 })])
+    })
+
+    it('renders Hold & Spin locked values, respins and jackpot tier in the live HUD', async () => {
+        fixture.outcome = outcome('vault-rush', {
+            multiplier: 4,
+            holdAndSpin: {
+                lockedIndexes: [
+                    { kind: 'coin', label: 'GC 10' },
+                    { kind: 'coin', label: 'GC 25' },
+                ],
+                respinsRemaining: 2,
+                respinsTotal: 3,
+                jackpot: 'Major',
+            },
+        })
+        const tree = await spin('vault-rush')
+        const hold = find(tree.props.secondary, node => node.props?.className === 'slot-hold-and-spin-overlay')
+        expect(hold).not.toBeNull()
+        expect(text(hold)).toContain('HOLD & SPIN')
+        expect(text(hold)).toContain('2 / 3')
+        expect(text(hold)).toContain('Major')
+        expect(text(hold)).toContain('2 locked')
+        expect(find(hold, node => node.props?.['aria-label'] === '2 locked symbols')).not.toBeNull()
+    })
+
+    it('renders VS Duel left and right multipliers with the winning highlight payload', async () => {
+        fixture.outcome = outcome('wanted-revelation', {
+            multiplier: 10,
+            duelReels: { leftMult: 2, rightMult: 10, winnerMult: 10 },
+        })
+        const tree = await spin('wanted-revelation')
+        const duel = find(tree.props.secondary, node => node.props?.className === 'slot-duel-reels-overlay')
+        expect(duel).not.toBeNull()
+        expect(duel.props['aria-label']).toBe('Multiplier duel')
+        expect(text(duel)).toContain('2×')
+        expect(text(duel)).toContain('10×')
+        expect(find(duel, node => node.props?.className === 'winner-multiplier')).not.toBeNull()
+        expect(find(tree, node => node.props?.className === 'slot-duel-clash-overlay')).not.toBeNull()
+    })
+
+    it('applies Bonus Picker selection before launching the free-spin resolver path', async () => {
+        fixture.outcome = outcome('vault-rush', {
+            multiplier: 0,
+            featureEvents: [{ type: 'free-spins', freeSpins: 3, indexes: [] }],
+            triggeredFreeSpins: 3,
+        })
+        let tree = await spin('vault-rush')
+        const picker = find(tree, node => node.props?.role === 'dialog' && node.props?.['aria-label'] === 'Choose bonus volatility')
+        expect(picker).not.toBeNull()
+        find(picker, node => node.type === 'button' && text(node).includes('Balanced')).props.onClick()
+        tree = render('vault-rush')
+        expect(find(tree, node => node.props?.role === 'dialog' && node.props?.['aria-label'] === 'Choose bonus volatility')).toBeNull()
+        expect(text(tree.props.secondary)).toContain('FREE SPINS')
+
+        fixture.outcome = outcome('vault-rush', { multiplier: 1 })
+        await spin('vault-rush')
+        expect(fixture.resolverArgs[1]).toEqual(expect.objectContaining({ bonusChoiceId: 'balanced', freeSpin: true }))
+    })
+
+    it('keeps the persistent free-spin multiplier visible and increasing across spins', async () => {
+        fixture.outcome = outcome('gates-ascent', {
+            multiplier: 1,
+            featureEvents: [{ type: 'free-spins', freeSpins: 2, indexes: [], persistentMultiplier: 2 }],
+            triggeredFreeSpins: 2,
+        })
+        let tree = await spin('gates-ascent')
+        expect(text(find(tree.props.secondary, node => node.props?.className?.includes('slot-pill-persist')))).toContain('2×persistent')
+        const picker = find(tree, node => node.props?.role === 'dialog' && node.props?.['aria-label'] === 'Choose bonus volatility')
+        if (picker) {
+            find(picker, node => node.type === 'button' && text(node).includes('Balanced')).props.onClick()
+            tree = render('gates-ascent')
+        }
+        fixture.outcome = outcome('gates-ascent', { multiplier: 1, cascadeSteps: 1 })
+        tree = await spin('gates-ascent')
+        expect(text(find(tree.props.secondary, node => node.props?.className?.includes('slot-pill-persist')))).toContain('3×persistent')
+        expect(fixture.resolverArgs.at(-1)).toEqual(expect.objectContaining({ freeSpin: true, persistentMultiplier: 1 }))
     })
 
     it('refuses a repeated key and a press another layer already consumed', () => {

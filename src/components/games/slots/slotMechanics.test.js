@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { resolveHoldAndSpin } from './slotHoldAndSpin.js'
 import { applyDuelMultipliers, expandDuelColumns, resolveDuelReels } from './slotDuelReels.js'
 import { BONUS_PICKER_CHOICES, createBonusPicker, resolveBonusChoice } from './slotBonusPicker.js'
+import { getSlotTemplate, resolveSlotSpin } from './slotFactory.js'
 
 describe('hold and spin mechanic', () => {
     it('stays deterministic with an injected roll stream', () => {
@@ -64,5 +65,19 @@ describe('bonus picker mechanic', () => {
 
     it('falls back to the first choice for an unknown id', () => {
         expect(resolveBonusChoice('missing').id).toBe('steady')
+    })
+
+    it('threads a selected choice into active free-spin shape deterministically', () => {
+        const result = resolveSlotSpin(getSlotTemplate('vault-rush'), {
+            bonusChoiceId: 'balanced',
+            freeSpin: true,
+            rng: () => 0,
+        })
+        const event = result.featureEvents.find(item => item.type === 'bonus-picker')
+        expect(event).toMatchObject({
+            label: 'Balanced bonus',
+            bonusChoice: expect.objectContaining({ id: 'balanced', wildMultiplier: 3, stickyWilds: 3 }),
+        })
+        expect(event.stickyWilds).toHaveLength(3)
     })
 })
