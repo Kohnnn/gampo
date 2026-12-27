@@ -191,6 +191,14 @@ export default function KenoGame() {
             <CoreStageFrame minHeight={520} maxWidth={920} loading={!preloader.ready} className="keno-stage-frame" mobileScrollable>
                 <div className="keno-stage" ref={stageRef}>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
+                    <div className="keno-draw-deck" aria-live="polite">
+                        <div className="keno-draw-deck-head"><span>DRAW TRAY</span><strong>{drawAnim.length ? `${drawAnim.length}/10 balls` : 'Awaiting draw'}</strong></div>
+                        <div className="keno-draw-rail" aria-hidden="true">
+                            <span className="keno-rail-light" />
+                            {drawAnim.map((number, index) => <span key={`${number}-${index}`} className="keno-draw-orb" style={{ '--orb-index': index }}>{number}</span>)}
+                        </div>
+                        <div className="keno-tier-pills" aria-label="Payout tiers"><span className="active">MATCH</span><span>2×</span><span>5×</span><span>10×</span><span>JACKPOT</span></div>
+                    </div>
                     <div className="keno-grid" data-mobile-critical-surface>
                         {Array.from({ length: 40 }, (_, i) => i + 1).map(n => {
                             const isSel = selected.includes(n)

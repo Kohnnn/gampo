@@ -452,6 +452,24 @@ export default function RouletteGame() {
                                 }}
                         >
                             <img className="rou-wheel-texture" src={resolveImage('/images/generated/roulette-wheel-premium.png')} alt="" />
+                            <svg className="rou-rim-studs" viewBox="0 0 100 100" aria-hidden="true">
+                                <defs>
+                                    <radialGradient id="rou-stud-metal" cx="35%" cy="28%">
+                                        <stop offset="0" stopColor="#fff9dc" />
+                                        <stop offset="0.28" stopColor="#d6ad5a" />
+                                        <stop offset="0.72" stopColor="#6c4215" />
+                                        <stop offset="1" stopColor="#241306" />
+                                    </radialGradient>
+                                </defs>
+                                {Array.from({ length: 37 }, (_, i) => {
+                                    const angle = (i * 360) / 37
+                                    const radians = (angle - 90) * (Math.PI / 180)
+                                    const x = 50 + Math.cos(radians) * 46
+                                    const y = 50 + Math.sin(radians) * 46
+                                    return <circle key={i} cx={x} cy={y} r="1.35" fill="url(#rou-stud-metal)" />
+                                })}
+                            </svg>
+                            <span className={`rou-pointer ${spinning ? 'is-active' : ''}`} aria-hidden="true" />
                             <div className="rou-pocket-ring">
                                 {WHEEL_ORDER.map((n, i) => {
                                     const angle = i * (360 / 37)
@@ -461,6 +479,11 @@ export default function RouletteGame() {
                                 })}
                             </div>
                             <div className="rou-spindle" />
+                            <div className={`rou-center-medallion ${result !== null ? 'is-settled' : ''}`} aria-live="polite">
+                                <span>SETTLED</span>
+                                <strong>{result === null ? '—' : result}</strong>
+                                <em>{result === null ? 'Awaiting spin' : `${makeBet('straight', { n: result }).payout}× payout`}</em>
+                            </div>
                         </div>
                         <div className={`rou-ball-track spin-phase-${spinPhase}`} style={{ transform: `rotate(${ballRotation}deg)` }}>
                             <span className={`rou-ball ${spinning ? 'spinning' : ''} spin-phase-${spinPhase}`} />

@@ -243,11 +243,23 @@ export default function LimboGame() {
             <CoreStageFrame maxWidth={920} loading={!preloader.ready} className="limbo-stage-frame gs-primary-stage">
                 <div className={`limbo-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`}>
                     <div className="limbo-stars-bg" />
+                    <svg className="limbo-horizon-art" viewBox="0 0 920 220" preserveAspectRatio="none" aria-hidden="true">
+                        <defs><linearGradient id="limboHorizonGlow" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#41d6ff" stopOpacity=".34" /><stop offset="1" stopColor="#41d6ff" stopOpacity="0" /></linearGradient></defs>
+                        <path d="M0 176 C150 140 240 170 380 148 S650 126 920 152 V220 H0Z" fill="url(#limboHorizonGlow)" />
+                        <path d="M0 176 C150 140 240 170 380 148 S650 126 920 152" fill="none" stroke="#7ce5ff" strokeOpacity=".5" strokeWidth="2" />
+                        <path d="M40 196 H880 M140 184 H780 M250 171 H670" stroke="#7ce5ff" strokeOpacity=".14" strokeWidth="1" />
+                        <circle cx="742" cy="72" r="24" fill="none" stroke="#ad7cff" strokeOpacity=".22" strokeWidth="2" /><circle cx="742" cy="72" r="34" fill="none" stroke="#ad7cff" strokeOpacity=".1" strokeWidth="1" />
+                    </svg>
                     <div className="limbo-target-label">
                         <MultiplierBadge label="Target" value={target} state={running ? 'active' : lastWon === true ? 'win' : lastWon === false ? 'bust' : 'idle'} size="sm" />
                         <span>Hit chance {(chance * 100).toFixed(2)}%</span>
                     </div>
                     <div className="limbo-rocket-row">
+                        <svg className="limbo-telemetry-arc" viewBox="0 0 420 260" aria-hidden="true">
+                            <path d="M34 228 C72 64 250 18 392 72" pathLength="1" />
+                            <path className="limbo-telemetry-progress" d="M34 228 C72 64 250 18 392 72" pathLength="1" style={{ '--limbo-progress': `${Math.max(0, Math.min(1, gaugePct / 100))}` }} />
+                            <circle cx="392" cy="72" r="5" />
+                        </svg>
                         <div className="limbo-gauge" data-mobile-critical-surface>
                             <div className="limbo-gauge-fill" style={{ height: `${gaugePct}%`, background: lastWon === false ? 'linear-gradient(0deg, #ed4245, #ffcf5a)' : 'linear-gradient(0deg, #00e701, #41d6ff)' }} />
                             <div className="limbo-gauge-target" />

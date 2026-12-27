@@ -188,3 +188,22 @@
         margin: -2px auto 4px;
     }
 }
+
+/* G3 visual pass: metallic specular glint and physical ground shadow. */
+.coinflip-stage { position: relative; isolation: isolate; background: radial-gradient(ellipse at 50% 42%, rgba(255,230,128,.08), transparent 42%), linear-gradient(180deg, rgba(15,33,46,.18), rgba(7,16,23,.42)); border: 1px solid rgba(255,255,255,.06); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+.coin3d-stage::after { content: ''; position: absolute; left: 16%; right: 16%; bottom: 8%; height: 14%; border-radius: 50%; background: radial-gradient(ellipse, rgba(0,0,0,.6), transparent 72%); filter: blur(7px); transform: scaleX(.72); opacity: .72; pointer-events: none; }
+.coin3d-stage.flipping::after { animation: coinShadowToss .9s cubic-bezier(.2,.8,.2,1) both; }
+.coin3d-face::after { content: ''; position: absolute; inset: 5%; border-radius: 50%; background: linear-gradient(125deg, rgba(255,255,255,.52), transparent 28% 68%, rgba(100,50,0,.24)); mix-blend-mode: screen; pointer-events: none; }
+@keyframes coinShadowToss { 0%,100% { transform: scaleX(.72); opacity: .72; } 50% { transform: scaleX(.34); opacity: .32; } }
+@media (prefers-reduced-motion: reduce) { .coin3d-stage.flipping::after { animation: none; } }
+.gampo-reduce-motion .coin3d-stage.flipping::after { animation: none; }
+
+/* G3B craftsmanship: embossed mint details ride above both coin faces. */
+.coin3d-face { isolation: isolate; }
+.coin-face-emboss { position: absolute; inset: 2.5%; width: 95%; height: 95%; z-index: 3; pointer-events: none; filter: drop-shadow(0 1px 1px rgba(47,28,3,.7)); }
+.coin3d-face::before { content: ''; position: absolute; inset: 3%; border-radius: 50%; border: 2px solid rgba(255,239,161,.72); box-shadow: inset 0 0 0 2px rgba(92,57,7,.48), inset 0 0 14px rgba(255,255,255,.18); pointer-events: none; z-index: 2; }
+.coin3d-edge { inset: 45% -1%; height: 10%; background: repeating-linear-gradient(90deg, #6f4a09 0 4px, #f2ce72 4px 6px, #a46f12 6px 9px); border: 1px solid rgba(255,231,142,.6); box-shadow: 0 0 0 2px rgba(73,43,4,.6), 0 2px 4px rgba(0,0,0,.48); }
+.coin3d-stage.flipping .coin-face-emboss { animation: coinFaceGlint .9s ease-out both; }
+@keyframes coinFaceGlint { 0% { opacity: .35; transform: translateX(-18%) rotate(0deg); } 48% { opacity: 1; transform: translateX(0) rotate(12deg); } 100% { opacity: .72; transform: translateX(16%) rotate(0deg); } }
+@media (prefers-reduced-motion: reduce) { .coin3d-stage.flipping .coin-face-emboss { animation: none; } }
+.gampo-reduce-motion .coin3d-stage.flipping .coin-face-emboss { animation: none; }

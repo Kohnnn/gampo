@@ -1178,6 +1178,19 @@ export default function BlackjackGame() {
         >
             <CoreStageFrame minHeight={520} maxWidth={920} loading={!preloader.ready} className="bj-stage-frame" mobileScrollable>
                 <div className="bj-stage" ref={stageRef}>
+                    <svg className="bj-stage-ornament" viewBox="0 0 920 220" preserveAspectRatio="none" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="bj-arc-line" x1="0" x2="1">
+                                <stop offset="0" stopColor="#8aceff" stopOpacity="0" />
+                                <stop offset=".5" stopColor="#8aceff" stopOpacity=".56" />
+                                <stop offset="1" stopColor="#8aceff" stopOpacity="0" />
+                            </linearGradient>
+                        </defs>
+                        <ellipse cx="460" cy="184" rx="380" ry="152" fill="none" stroke="url(#bj-arc-line)" strokeWidth="1" />
+                        <ellipse cx="460" cy="184" rx="300" ry="112" fill="none" stroke="#8aceff" strokeOpacity=".16" strokeWidth="1" />
+                        <path d="M80 184 Q460 18 840 184" fill="none" stroke="#00e701" strokeOpacity=".18" strokeWidth="2" strokeDasharray="3 12" />
+                        <circle cx="460" cy="184" r="7" fill="#00e701" fillOpacity=".18" />
+                    </svg>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     {chipSlide ? (
                         <span key={chipSlide.key} className="bj-chip-slide" aria-hidden="true">

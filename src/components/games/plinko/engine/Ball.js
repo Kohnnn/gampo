@@ -42,6 +42,9 @@ export class Ball {
         this.gravity = gravity || pad(0.6);
         this.horizontalFriction = hFriction || 0.4;
         this.verticalFriction = vFriction || 0.8;
+        // Keep a short visual-only history for a soft motion trail. Physics
+        // and settlement continue to use the padded coordinates above.
+        this.trail = [];
     }
 
     draw() {
@@ -49,6 +52,33 @@ export class Ball {
         const ux = unpad(this.x);
         const uy = unpad(this.y);
         const r = this.radius;
+
+        if (this.trail.length > 1 && this.ctx) {
+            const drawArc = typeof this.ctx.arc === 'function'
+            if (drawArc) {
+                for (let i = 0; i < this.trail.length; i += 1) {
+                    const point = this.trail[i]
+                    const progress = (i + 1) / this.trail.length
+                    this.ctx.beginPath()
+                    this.ctx.arc(point.x, point.y, Math.max(1, r * progress * 0.7), 0, Math.PI * 2)
+                    this.ctx.globalAlpha = progress * 0.16
+                    this.ctx.fillStyle = this.color || '#ff4d4f'
+                    this.ctx.fill()
+                }
+                this.ctx.globalAlpha = 1
+                if (typeof this.ctx.moveTo === 'function' && typeof this.ctx.lineTo === 'function' && typeof this.ctx.stroke === 'function') {
+                    this.ctx.beginPath()
+                    this.ctx.moveTo(this.trail[0].x, this.trail[0].y)
+                    for (let i = 1; i < this.trail.length; i += 1) this.ctx.lineTo(this.trail[i].x, this.trail[i].y)
+                    this.ctx.globalAlpha = .18
+                    this.ctx.strokeStyle = this.color || '#ff4d4f'
+                    this.ctx.lineWidth = Math.max(1, r * .35)
+                    this.ctx.lineCap = 'round'
+                    this.ctx.stroke()
+                    this.ctx.globalAlpha = 1
+                }
+            }
+        }
 
         if (this.ballImage && this.ballImage.complete) {
             // Draw SVG/image centered
@@ -72,6 +102,11 @@ export class Ball {
         // Update position (padded)
         this.x += this.vx;
         this.y += this.vy;
+
+        // Store unpadded coordinates after integration. Cap the history to
+        // avoid unbounded allocations during rapid-fire multi-ball drops.
+        this.trail.push({ x: unpad(this.x), y: unpad(this.y) });
+        if (this.trail.length > 5) this.trail.shift();
 
         // Collision with obstacles (pins)
         for (const obstacle of this.obstacles) {

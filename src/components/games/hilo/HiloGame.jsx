@@ -54,6 +54,21 @@ export function hiloPayModel(rank, direction, effectiveRtp = HILO_RTP) {
 
 const renderRank = (v) => v === 1 ? 'A' : v === 11 ? 'J' : v === 12 ? 'Q' : v === 13 ? 'K' : String(v)
 
+function HiloDeckStack() {
+    return (
+        <svg className="hilo-deck-stack" viewBox="0 0 260 190" aria-hidden="true" focusable="false">
+            <g className="hilo-deck-shadow">
+                <rect x="45" y="28" width="132" height="148" rx="14" transform="rotate(-9 111 102)" />
+                <rect x="60" y="22" width="132" height="148" rx="14" transform="rotate(-4 126 96)" />
+            </g>
+            <rect className="hilo-deck-card" x="73" y="20" width="132" height="148" rx="14" />
+            <rect className="hilo-deck-inset" x="84" y="31" width="110" height="126" rx="10" />
+            <path className="hilo-deck-mark" d="m139 61 8 16 18 2-13 12 4 18-17-9-17 9 4-18-13-12 18-2Z" />
+            <path className="hilo-deck-sheen" d="M91 42h78" />
+        </svg>
+    )
+}
+
 function pickSuit(rng) {
     const idx = Math.floor(rng().roll * SUITS.length)
     return SUITS[Math.min(SUITS.length - 1, Math.max(0, idx))]
@@ -232,17 +247,29 @@ export default function HiloGame() {
             <CoreStageFrame minHeight={520} maxWidth={920} loading={!preloader.ready} className="hilo-stage-frame" mobileScrollable>
                 <div className={`hilo-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`}>
                     <RecentResultsStrip results={session.stats.lastResults} />
-                    <div className="hilo-cards" data-mobile-critical-surface>
-                        <CardFace rank={renderRank(currentCard.rank)} suit={currentCard.suit} size="lg" />
-                        <span className="hilo-arrow">{direction === 'higher' ? '↑' : '↓'}</span>
-                        {revealedFace && nextCard ? (
-                            <CardFace rank={renderRank(nextCard.rank)} suit={nextCard.suit} size="lg" dealing className={lastWon === true ? 'won' : lastWon === false ? 'lost' : ''} />
-                        ) : (
-                            <CardBack size="lg" dealing={flipping} />
-                        )}
+                    <div className="hilo-tableau">
+                        <HiloDeckStack />
+                        <div className="hilo-cards" data-mobile-critical-surface>
+                            <CardFace rank={renderRank(currentCard.rank)} suit={currentCard.suit} size="lg" />
+                            <span className="hilo-arrow">{direction === 'higher' ? '↑' : '↓'}</span>
+                            {revealedFace && nextCard ? (
+                                <CardFace rank={renderRank(nextCard.rank)} suit={nextCard.suit} size="lg" dealing className={lastWon === true ? 'won' : lastWon === false ? 'lost' : ''} />
+                            ) : (
+                                <CardBack size="lg" dealing={flipping} />
+                            )}
+                        </div>
                     </div>
                     <div className="hilo-meta">
                         <MultiplierBadge label="Payout" value={payout} state={lastWon === true ? 'win' : lastWon === false ? 'bust' : 'idle'} size="sm" />
+                    </div>
+                    <div className="hilo-history-ribbon" aria-label="Recent Hi-Lo cards">
+                        <span className="hilo-history-label">Recent</span>
+                        {session.history.slice(0, 6).map((item, index) => (
+                            <span className={`hilo-history-chip ${item.profit > 0 ? 'win' : item.profit < 0 ? 'loss' : 'push'}`} key={`${item.id || 'hilo'}-${index}`}>
+                                {item.profit > 0 ? '↑' : item.profit < 0 ? '↓' : '•'}
+                            </span>
+                        ))}
+                        {session.history.length === 0 && <span className="hilo-history-empty">Draw a card to build a streak</span>}
                     </div>
                     {lastWon && burstKey > 0 && <Particles key={burstKey} count={12} color="#ffcf5a" />}
                     <ActionLockOverlay active={flipping} label="Drawing..." />

@@ -214,7 +214,17 @@ export default function TowerGame() {
         >
             <CoreStageFrame minHeight={520} maxWidth={760} loading={!preloader.ready} className="tower-stage-frame">
                 <div ref={stageRef} className={`tower-stage ${fellAt !== null ? 'loss-flash' : ''}`}>
+                    <svg className="tower-stage-art" viewBox="0 0 760 180" preserveAspectRatio="none" aria-hidden="true">
+                        <defs><linearGradient id="towerDawn" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#41d6ff" stopOpacity=".28" /><stop offset="1" stopColor="#0f212e" stopOpacity="0" /></linearGradient></defs>
+                        <path d="M0 142 Q180 70 380 122 T760 94 V180 H0Z" fill="url(#towerDawn)" />
+                        <path d="M0 142 Q180 70 380 122 T760 94" fill="none" stroke="#7ce5ff" strokeOpacity=".45" strokeWidth="2" />
+                        <path d="M70 154 H690 M170 136 H590" stroke="#7ce5ff" strokeOpacity=".12" />
+                    </svg>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
+                    <svg className="tower-safe-connectors" viewBox="0 0 440 400" preserveAspectRatio="none" aria-hidden="true">
+                        <path d="M220 386 L220 14" />
+                        {Array.from({ length: HEIGHT }, (_, i) => <circle key={i} cx="220" cy={376 - i * 50} r="5" />)}
+                    </svg>
                     <div className="tower-stack" data-mobile-critical-surface style={{ transform: `translateY(${level * 4}px)` }}>
                         {Array.from({ length: HEIGHT }, (_, index) => {
                             const tileLevel = HEIGHT - index

@@ -45,6 +45,32 @@ import { useGameBgm } from '../../../audio/useBgm'
 const GRID = 25
 const HOUSE_EDGE = 0.01
 
+function MinesGemIcon() {
+    return (
+        <svg className="mines-gem-svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+            <path className="mines-gem-shadow" d="M50 8 84 25 92 56 50 94 8 56 16 25Z" />
+            <path className="mines-gem-face mines-gem-face-main" d="M50 8 84 25 70 37 50 30 30 37 16 25Z" />
+            <path className="mines-gem-face mines-gem-face-left" d="M16 25 30 37 50 30 50 82 8 56Z" />
+            <path className="mines-gem-face mines-gem-face-right" d="M84 25 70 37 50 30 50 82 92 56Z" />
+            <path className="mines-gem-face mines-gem-face-tip" d="m30 37 20-7 20 7-20 45Z" />
+            <path className="mines-gem-spark" d="m24 20 4 10 10 4-10 4-4 10-4-10-10-4 10-4Z" />
+        </svg>
+    )
+}
+
+function NavalMineIcon() {
+    return (
+        <svg className="mines-naval-svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+            <g className="mines-mine-spikes">
+                <path d="M50 3 55 20 68 8 66 26 84 18 73 33 96 35 78 44 97 55 77 57 89 76 69 66 68 91 54 75 46 97 40 75 22 88 29 67 7 74 24 57 3 51 24 43 9 27 31 33 27 10 43 25Z" />
+            </g>
+            <circle className="mines-mine-rim" cx="50" cy="50" r="28" />
+            <circle className="mines-mine-core" cx="50" cy="50" r="20" />
+            <path className="mines-mine-highlight" d="M38 38a17 17 0 0 1 22-5" />
+        </svg>
+    )
+}
+
 // Multiplier after k safe picks given m bombs (no edge); we apply (1 - edge) at output.
 export function multiplierFor(picks, bombs) {
     if (picks <= 0) return 1
@@ -372,7 +398,7 @@ export default function MinesGame() {
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div className="mines-multiplier-row">
                         <MultiplierBadge label="Current" value={currentMult} state={inRound ? 'active' : phase === 'cashed' ? 'win' : phase === 'busted' ? 'bust' : 'idle'} size="sm" />
-                        {nextMult !== null && <MultiplierBadge label="Next pick" value={nextMult} size="sm" />}
+                        {nextMult !== null && <span className="mines-next-preview"><MultiplierBadge label="Next pick" value={nextMult} size="sm" /></span>}
                     </div>
                     <div className="mines-grid" data-mobile-critical-surface ref={stageRef}>
                         {Array.from({ length: GRID }, (_, i) => {
@@ -393,11 +419,11 @@ export default function MinesGame() {
                                     <span className="mines-face mines-face-front" aria-hidden="true">
                                         {isBomb ? (
                                             <>
-                                                <img src="/images/mines/bomb.svg" alt="" className="mines-art" />
+                                                <NavalMineIcon />
                                                 {isHit && <img src="/images/mines/bomb_effect.gif" alt="" className="mines-burst" />}
                                             </>
                                         ) : (
-                                            <img src="/images/mines/diamond.svg" alt="" className="mines-art" />
+                                            <MinesGemIcon />
                                         )}
                                     </span>
                                 </button>

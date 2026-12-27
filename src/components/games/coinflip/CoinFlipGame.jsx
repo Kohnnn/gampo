@@ -132,8 +132,8 @@ export default function CoinFlipGame() {
                 </div>
                 <div className={`coin3d-stage ${flipping ? 'flipping' : ''}`} data-landed-side={landedSide} role="img" aria-label={flipping ? 'Coin flipping' : landedSide ? `Landed ${landedSide === 'head' ? 'Heads' : 'Tails'}` : 'Coin ready'}>
                     <div className="coin3d" style={{ '--coin-landing': landedSide === 'tail' ? '180deg' : '0deg', '--coin-spin-end': spinTarget === 'tail' ? '900deg' : '720deg' }}>
-                        <div className="coin3d-face front"><Asset src={HEAD} fallback={<span style={{ fontSize: 48 }}>👑</span>} /></div>
-                        <div className="coin3d-face back"><Asset src={TAIL} fallback={<span style={{ fontSize: 48 }}>✦</span>} /></div>
+                        <div className="coin3d-face front"><Asset src={HEAD} fallback={<span style={{ fontSize: 48 }}>👑</span>} /><svg className="coin-face-emboss" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="45" fill="none" stroke="#fff4aa" strokeWidth="1.5" strokeDasharray="1.5 2.3" opacity=".74" /><circle cx="50" cy="50" r="37" fill="none" stroke="#80560d" strokeWidth="1.5" opacity=".76" /><path d="M50 23 56 36l14 2-10 10 2 15-12-6-12 6 2-15-10-10 14-2z" fill="none" stroke="#fff1a4" strokeWidth="1.35" opacity=".72" /></svg></div>
+                        <div className="coin3d-face back"><Asset src={TAIL} fallback={<span style={{ fontSize: 48 }}>✦</span>} /><svg className="coin-face-emboss" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="45" fill="none" stroke="#fff1a4" strokeWidth="1.5" strokeDasharray="1.5 2.3" opacity=".74" /><circle cx="50" cy="50" r="37" fill="none" stroke="#80560d" strokeWidth="1.5" opacity=".76" /><path d="M50 20 58 42l22 8-22 8-8 22-8-22-22-8 22-8z" fill="none" stroke="#fff1a4" strokeWidth="1.35" opacity=".72" /></svg></div>
                         <div className="coin3d-edge" />
                     </div>
                 </div>

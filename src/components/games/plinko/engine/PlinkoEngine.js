@@ -207,7 +207,7 @@ class PlinkoEngine {
     }
 
     triggerPinAnimation(pinId) {
-        this.pinAnimations.set(pinId, { frames: 12 });
+        this.pinAnimations.set(pinId, { frames: 12, maxFrames: 12 });
     }
 
     // ─── DRAWING ─────────────────────────────────────────────────────────────
@@ -234,6 +234,18 @@ class PlinkoEngine {
                     this.ctx.fill();
                     // Reset shadow so it doesn't affect other elements
                     this.ctx.shadowBlur = 0;
+                }
+                // A second, thin ripple sells the physical peg impact while
+                // staying entirely inside the canvas render loop.
+                if (typeof this.ctx.stroke === 'function') {
+                    const rippleRadius = pin.radius + (1 - progress) * 12;
+                    this.ctx.beginPath();
+                    this.ctx.arc(pin.x, pin.y, rippleRadius, 0, Math.PI * 2);
+                    this.ctx.globalAlpha = progress * 0.7;
+                    this.ctx.strokeStyle = '#8dff9a';
+                    this.ctx.lineWidth = 1.5 * progress;
+                    this.ctx.stroke();
+                    this.ctx.globalAlpha = 1;
                 }
             } else {
                 this.ctx.beginPath();

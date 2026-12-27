@@ -180,8 +180,18 @@ export default function ChickenCrossGame() {
         >
             <CoreStageFrame minHeight={580} maxWidth={920} loading={!preloader.ready} className="cc-stage-frame">
                 <div className="cc-stage">
+                    <svg className="cc-stage-art" viewBox="0 0 920 160" preserveAspectRatio="none" aria-hidden="true">
+                        <defs><linearGradient id="ccSkyline" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#ffcf5a" stopOpacity=".24" /><stop offset="1" stopColor="#0f212e" stopOpacity="0" /></linearGradient></defs>
+                        <path d="M0 128 C130 90 230 112 340 78 S600 96 920 62 V160 H0Z" fill="url(#ccSkyline)" />
+                        <path d="M0 128 C130 90 230 112 340 78 S600 96 920 62" fill="none" stroke="#ffcf5a" strokeOpacity=".4" strokeWidth="2" />
+                        <path d="M30 142 H890 M140 126 H780" stroke="#ffcf5a" strokeOpacity=".12" />
+                    </svg>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div className="cc-road" ref={roadRef} data-mobile-critical-surface>
+                        <svg className="cc-safe-path" viewBox="0 0 920 160" preserveAspectRatio="none" aria-hidden="true">
+                            <path d="M18 120 C160 40 300 142 452 70 S720 48 902 96" />
+                            {Array.from({ length: LANES + 1 }, (_, i) => <circle key={i} cx={18 + (i * 884) / LANES} cy={120 - Math.sin((i / LANES) * Math.PI * 2) * 30} r="4" />)}
+                        </svg>
                         {Array.from({ length: LANES + 1 }, (_, i) => {
                             const isFadeFrom = laneFx.key > 0 && i === laneFx.from
                             const isFadeTo = laneFx.key > 0 && i === laneFx.to

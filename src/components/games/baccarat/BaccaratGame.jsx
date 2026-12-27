@@ -364,6 +364,21 @@ export default function BaccaratGame() {
                             </span>
                         ))}
                     </div>
+                    <div className="bac-table-ornament" aria-hidden="true">
+                        <svg viewBox="0 0 820 120" preserveAspectRatio="none">
+                            <defs>
+                                <linearGradient id="bac-rail" x1="0" x2="1">
+                                    <stop offset="0" stopColor="#ffe680" stopOpacity="0" />
+                                    <stop offset=".5" stopColor="#ffe680" stopOpacity=".64" />
+                                    <stop offset="1" stopColor="#ffe680" stopOpacity="0" />
+                                </linearGradient>
+                            </defs>
+                            <path d="M12 92 Q410 8 808 92" fill="none" stroke="url(#bac-rail)" strokeWidth="2" />
+                            <path d="M104 94 Q410 34 716 94" fill="none" stroke="#00e701" strokeOpacity=".18" strokeWidth="1" strokeDasharray="2 9" />
+                            <circle cx="410" cy="68" r="18" fill="none" stroke="#ffe680" strokeOpacity=".26" />
+                            <circle cx="410" cy="68" r="4" fill="#ffe680" fillOpacity=".66" />
+                        </svg>
+                    </div>
                     <div className="bac-table" ref={tableRef}>
                         <div className={`bac-side ${winner === 'player' ? 'winner' : ''}`}>
                             <h3>Player</h3>
