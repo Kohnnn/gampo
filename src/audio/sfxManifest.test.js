@@ -22,6 +22,14 @@ const improvedGames = {
 }
 
 describe('sfxManifest', () => {
+    it('declares local win-tier slot cues', () => {
+        for (const role of ['mechanicalStop', 'anticipationRise', 'coinClink', 'megaImpact']) {
+            const url = resolveSfx('slots', role)
+            expect(url, `slots.${role}`).toMatch(/^\/audio\//)
+            expect(existsSync(publicFile(url)), `slots.${role} file ${url}`).toBe(true)
+        }
+    })
+
     it('has concrete local SFX roles for the improved card and roulette games', () => {
         for (const [slug, roles] of Object.entries(improvedGames)) {
             for (const role of roles) {

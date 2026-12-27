@@ -1,14 +1,29 @@
-import { Pause } from 'lucide-react'
 import WinPathOverlay from '../primitives/WinPathOverlay'
 import { getColumnRows } from './slotFactory'
 import SlotSymbol from './SlotSymbol'
-
-const REEL_FREEZE_DESCRIPTION = 'Animation only · symbols still change'
+import { buildPaylineLaserPaths } from './slotsMotion'
 
 /** @typedef {import('./slotReelPresentation').SlotCellPosition} SlotCellPosition */
 /** @typedef {import('./slotReelPresentation').SlotReelSymbol} SlotReelSymbol */
 /** @typedef {{ index: number, value: number }} IndexedMultiplier */
 /** @typedef {{ wins?: import('react').ComponentProps<typeof WinPathOverlay>['wins'], cascadeSteps?: number, moneyValues?: IndexedMultiplier[], orbValues?: IndexedMultiplier[] }} ReelResult */
+
+function ReelSymbolStrip({ config, item, index }) {
+    const symbols = config.symbols?.length > 1
+        ? [item, config.symbols[(index + 1) % config.symbols.length], config.symbols[(index + 2) % config.symbols.length], item]
+        : [item, item, item, item]
+    return (
+        <span className="slot-reel-symbol-strip" data-reel-strip>
+            <span className="slot-reel-symbol-track">
+                {symbols.map((symbol, stripIndex) => (
+                    <span className="slot-reel-strip-symbol" key={`${symbol?.id || 'symbol'}-${stripIndex}`} aria-hidden={stripIndex !== 0}>
+                        <SlotSymbol symbol={symbol} templateId={config.id} />
+                    </span>
+                ))}
+            </span>
+        </span>
+    )
+}
 
 /**
  * Render the board from engine indexes, with fixed-grid rows or individually focusable Megaways columns.
@@ -32,6 +47,12 @@ export function renderSlotReels({
     cascadePopCells, stickyWilds, cascadeStepIndex, cascadeTraceCells, retriggerFlyers, retriggerPop,
     showPaylines, paylinesInfo,
 }) {
+    const laserWins = Array.isArray(lastResult?.winBreakdown) && lastResult.winBreakdown.length > 0
+        ? lastResult.winBreakdown
+        : (lastResult?.wins || [])
+    const paylineLaserPaths = !running
+        ? buildPaylineLaserPaths({ wins: laserWins, cellPositions, layout: config.layout })
+        : []
     return (
         <div
             className="slot-reel-wrap"
@@ -40,35 +61,12 @@ export function renderSlotReels({
             aria-label={stageFullscreen ? 'Scrollable reel board' : undefined}
         >
             <div
-                className="slot-reel-frame-v2"
+                className={`slot-reel-frame-v2 ${anticipating && running ? 'is-anticipating' : ''} ${paylineLaserPaths.length > 0 ? 'has-payline-lasers' : ''}`}
                 ref={reelFrameRef}
                 role="group"
                 aria-label={`Slot reels, ${config.layout.cols} by ${config.layout.rows}`}
                 aria-busy={running ? 'true' : undefined}
             >
-                {/* Manual pauses stop reel animation, not the resolved outcome. */}
-                <div className="slot-col-locks" role="group" aria-label="Freeze columns">
-                    <span className="slot-col-lock-note">{REEL_FREEZE_DESCRIPTION}</span>
-                    {Array.from({ length: config.layout.cols }, (_, col) => {
-                        const frozen = lockedCols.has(col)
-                        const label = `${frozen ? 'Unfreeze' : 'Freeze'} column ${col + 1} reel animation`
-                        return (
-                            <button
-                                key={col}
-                                type="button"
-                                className={`slot-col-lock ${frozen ? 'is-locked' : ''}`}
-                                onClick={() => toggleColLock(col)}
-                                disabled={running}
-                                aria-label={label}
-                                aria-description={REEL_FREEZE_DESCRIPTION}
-                                title={label}
-                                aria-pressed={frozen}
-                            >
-                                <Pause size={10} aria-hidden="true" /> {col + 1}
-                            </button>
-                        )
-                    })}
-                </div>
                 {config.layout.evaluation === 'megaways' ? (
                     <div className="slot-megaways-grid" style={{ gridTemplateColumns: `repeat(${config.layout.cols}, minmax(0, 1fr))` }}>
                         {Array.from({ length: config.layout.cols }).map((_, col) => {
@@ -85,7 +83,6 @@ export function renderSlotReels({
                                     onClick={() => toggleColLock(col)}
                                     disabled={running}
                                     aria-label={`${lockedCols.has(col) ? 'Unfreeze' : 'Freeze'} column ${col + 1} reel animation`}
-                                    aria-description={REEL_FREEZE_DESCRIPTION}
                                     aria-pressed={lockedCols.has(col)}
                                 >
                                     {cellsInCol.map(({ index }) => {
@@ -93,15 +90,16 @@ export function renderSlotReels({
                                         const spinning = running && col >= stoppedCols && !lockedCols.has(col)
                                         const winning = winningCells.includes(index)
                                         const popping = cascadePopCells.includes(index)
+                                        const dropping = cascadeStepIndex >= 0 && !popping
                                         const moneyValue = lastResult?.moneyValues?.find(m => m.index === index)?.value
                                         const orbValue = lastResult?.orbValues?.find(o => o.index === index)?.value
                                         return (
                                             <span
                                                 key={`mw-${index}`}
                                                 data-slot-cell-index={index}
-                                                className={`slot-cell type-${item?.type || 'pay'} symbol-${item?.id || 'na'} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${orbValue ? 'orb-active' : ''}`}
+                                                className={`slot-cell type-${item?.type || 'pay'} symbol-${item?.id || 'na'} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''}`}
                                             >
-                                                <SlotSymbol symbol={item} />
+                                                <ReelSymbolStrip config={config} item={item} index={index} />
                                                 <em data-slot-symbol-label={item?.id}>{item?.label}</em>
                                                 {moneyValue ? <i className="money-chip" aria-label={`Raw prize multiplier ${moneyValue}`}>{moneyValue.toFixed(2)}× raw</i> : null}
                                                 {orbValue ? <i className="orb-chip" aria-hidden>×{orbValue}</i> : null}
@@ -126,6 +124,7 @@ export function renderSlotReels({
                             const spinning = running && col >= stoppedCols && !lockedCols.has(col)
                             const winning = winningCells.includes(index)
                             const popping = cascadePopCells.includes(index)
+                            const dropping = cascadeStepIndex >= 0 && !popping
                             const inAnticipationCol = anticipating && col >= config.layout.cols - 2 && spinning
                             const moneyValue = lastResult?.moneyValues?.find(m => m.index === index)?.value
                             const orbValue = lastResult?.orbValues?.find(o => o.index === index)?.value
@@ -134,10 +133,10 @@ export function renderSlotReels({
                                 <div
                                     key={index}
                                     data-slot-cell-index={index}
-                                    className={`slot-cell type-${item.type || 'pay'} symbol-${item.id} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${orbValue ? 'orb-active' : ''} ${inAnticipationCol ? 'anticipating' : ''} ${isSticky ? 'sticky' : ''} ${!spinning && wildColumns.has(col) ? 'wild-column' : ''} ${lockedCols.has(col) ? 'is-locked-cell' : ''}`}
+                                    className={`slot-cell type-${item.type || 'pay'} symbol-${item.id} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${inAnticipationCol ? 'anticipating' : ''} ${isSticky ? 'sticky' : ''} ${!spinning && wildColumns.has(col) ? 'wild-column' : ''} ${lockedCols.has(col) ? 'is-locked-cell' : ''}`}
                                     style={{ animationDelay: `${col * 45}ms` }}
                                 >
-                                    <SlotSymbol symbol={item} />
+                                    <ReelSymbolStrip config={config} item={item} index={index} />
                                     <em data-slot-symbol-label={item.id}>{item.label}</em>
                                     {moneyValue ? <i className="money-chip" aria-label={`Raw prize multiplier ${moneyValue}`}>{moneyValue.toFixed(2)}× raw</i> : null}
                                     {orbValue ? <i className="orb-chip" aria-hidden>×{orbValue}</i> : null}
@@ -146,6 +145,26 @@ export function renderSlotReels({
                             )
                         })}
                     </div>
+                )}
+                {paylineLaserPaths.length > 0 && (
+                    <svg className="slot-payline-lasers" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                        <defs>
+                            <filter id="slot-payline-laser-glow" x="-30%" y="-30%" width="160%" height="160%">
+                                <feGaussianBlur stdDeviation="1.1" result="blur" />
+                                <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+                            </filter>
+                        </defs>
+                        {paylineLaserPaths.map(path => (
+                            <path
+                                key={path.id}
+                                d={path.d}
+                                pathLength="1"
+                                className="slot-payline-laser"
+                                style={{ '--laser-delay': `${path.delayMs}ms`, '--laser-color': path.color }}
+                                filter="url(#slot-payline-laser-glow)"
+                            />
+                        ))}
+                    </svg>
                 )}
                 {cascadeTraceCells.length > 0 && (
                     <div className="slot-cascade-trace-layer" aria-hidden>

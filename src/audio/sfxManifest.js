@@ -232,6 +232,12 @@ export const sfxManifest = {
         collect: '/audio/slots/moneyCollect.wav',
         cascadeStep: '/audio/slots/cascadeStep.wav',
         anticipation: '/audio/slots/anticipation.wav',
+        // Win-tier presentation cues. Paths intentionally reuse shipped slot
+        // samples until dedicated procedural renders are added.
+        mechanicalStop: '/audio/slots/reelStop.wav',
+        anticipationRise: '/audio/slots/anticipation.wav',
+        coinClink: '/audio/slots/moneyCollect.wav',
+        megaImpact: '/audio/common/bigwin.wav',
     },
     drill: {
         click: null,

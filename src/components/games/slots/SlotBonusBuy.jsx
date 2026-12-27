@@ -43,3 +43,28 @@ export function renderSlotBonusBuy({ buyTiers, betAmount, approximateSpins, rtpD
         </div>
     )
 }
+
+/** Optional volatility picker shared by G1 bonus triggers and bonus buys. */
+export function renderSlotBonusPicker({ choices = [], title = 'Choose bonus volatility', selectedId, onPick, onClose }) {
+    if (!choices.length) return null
+    return (
+        <div className="slot-bonus-picker-modal" role="dialog" aria-modal="true" aria-label={title}>
+            <header>
+                <strong>{title}</strong>
+                {onClose && <button type="button" onClick={onClose} aria-label="Close"><X size={16} /></button>}
+            </header>
+            <div className="slot-bonus-picker-options">
+                {choices.map(choice => {
+                    const id = choice.id || choice.choiceId
+                    return (
+                        <button key={id} type="button" className={selectedId === id ? 'active' : ''} onClick={() => onPick?.(id, choice)} aria-pressed={selectedId === id}>
+                            <strong>{choice.label || choice.name || id}</strong>
+                            {choice.description && <small>{choice.description}</small>}
+                            {choice.multiplier != null && <em>{choice.multiplier}×</em>}
+                        </button>
+                    )
+                })}
+            </div>
+        </div>
+    )
+}

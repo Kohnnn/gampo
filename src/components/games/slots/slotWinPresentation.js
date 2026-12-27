@@ -12,6 +12,31 @@ import { FUN_PAYOUT_BOOST } from '../../../utils/funMode'
 // 'big' WIN_TIERS band below so they can never drift apart.
 export const SLOT_BIG_WIN_THRESHOLD = 8
 
+
+// Celebration ladder used by the stage overlay. Kept separate from the legacy
+// result-banner bands so existing telemetry and small-win copy remain stable.
+export const WIN_CELEBRATION_TIERS = [
+    { id: 'none', min: 0, label: '' },
+    { id: 'big', min: 15, label: 'BIG WIN' },
+    { id: 'mega', min: 35, label: 'MEGA WIN' },
+    { id: 'super', min: 75, label: 'SUPER WIN' },
+    { id: 'max', min: 150, label: 'MAX WIN' },
+]
+
+export function winCelebrationTier(multiplier) {
+    const m = Number(multiplier)
+    if (!Number.isFinite(m) || m <= 0) return WIN_CELEBRATION_TIERS[0]
+    let tier = WIN_CELEBRATION_TIERS[0]
+    for (const candidate of WIN_CELEBRATION_TIERS) {
+        if (m >= candidate.min) tier = candidate
+    }
+    return tier
+}
+
+export function winCelebrationTierId(multiplier) {
+    return winCelebrationTier(multiplier).id
+}
+
 export const WIN_TIERS = [
     { id: 'none', min: 0, label: '' },
     { id: 'nice', min: 1.5, label: 'Nice win' },
