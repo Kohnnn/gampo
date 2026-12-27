@@ -1,3 +1,4 @@
+import { winCelebrationTier } from './slotWinPresentation'
 import { formatCredits } from '../../../utils/simulationMath'
 
 /** @typedef {{ trigger: number }} TriggeredEffect */
@@ -14,9 +15,44 @@ import { formatCredits } from '../../../utils/simulationMath'
  *     nearMiss: (TriggeredEffect & { hits: number, need: number }) | null, mysteryReveal: MysteryReveal | null,
  * }} props
  */
-export function renderSlotStageEffects({ running, reduceMotion, templateId, bonusCine, eventFlash, featureAnnounce, coinShower, nearMiss, mysteryReveal }) {
+export function SlotWinTierCelebration({ multiplier = 0, amount = 0, trigger = 0, reduceMotion = false, onSkip }) {
+    const tier = winCelebrationTier(multiplier)
+    if (!tier.label || !trigger) return null
+    return (
+        <div
+            className={`slot-win-tier-celebration tier-${tier.id}`}
+            key={`win-tier-${trigger}`}
+            role="status"
+            aria-live="polite"
+            tabIndex={0}
+            onKeyDown={event => {
+                if (event.key === ' ' || event.key === 'Spacebar' || event.key === 'Enter') {
+                    event.preventDefault()
+                    onSkip?.()
+                }
+            }}
+        >
+            {!reduceMotion && <span className="slot-win-burst" aria-hidden="true">{Array.from({ length: 8 }).map((_, index) => <i key={index} style={{ '--burst-i': index }} />)}</span>}
+            <span className="slot-win-tier-celebration-kicker">{tier.label}</span>
+            <strong>{formatCredits(amount)}</strong>
+            <small>{multiplier.toFixed(2)}×</small>
+            <button type="button" className="slot-win-tier-skip" onClick={onSkip} aria-label="Skip win celebration">Skip</button>
+        </div>
+    )
+}
+
+export function renderSlotStageEffects({ running, reduceMotion, templateId, bonusCine, eventFlash, featureAnnounce, coinShower, nearMiss, mysteryReveal, winTierMultiplier = 0, winAmount = 0, winTrigger = 0, onSkipWin }) {
     return (
         <>
+            {!running && winTierMultiplier >= 15 && (
+                <SlotWinTierCelebration
+                    multiplier={winTierMultiplier}
+                    amount={winAmount}
+                    trigger={winTrigger}
+                    reduceMotion={reduceMotion}
+                    onSkip={onSkipWin}
+                />
+            )}
             {bonusCine && !running && (
                 <div
                     className={`slot-bonus-cine cine-${bonusCine.family}`}

@@ -17,6 +17,7 @@ export default function FreeSpinCounter({
     totalAwarded = 0,
     remaining = 0,
     onComplete,
+    persistentMultiplier = 0,
     className = '',
 }) {
     const ringRef = useRef(null)
@@ -91,6 +92,11 @@ export default function FreeSpinCounter({
                 <span className="slot-free-spin-counter-final-tag" aria-hidden="true">FINAL</span>
             ) : (
                 <span className="slot-free-spin-counter-percent" aria-hidden="true">{percentLabel}</span>
+            )}
+            {persistentMultiplier > 0 && (
+                <span className="slot-free-spin-counter-multiplier" aria-label={`Persistent multiplier ${persistentMultiplier} times`}>
+                    ×{persistentMultiplier}
+                </span>
             )}
         </div>
     )

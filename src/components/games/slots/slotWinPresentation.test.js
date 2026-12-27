@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { winTier, winTierId, rollupValue, rollupDurationMs, rollupFrame, ROLLUP_TIER_MS, WIN_TIERS, SLOT_BIG_WIN_THRESHOLD, getSlotRtpDisclosure } from './slotWinPresentation'
+import { winCelebrationTierId, winTier, winTierId, rollupValue, rollupDurationMs, rollupFrame, ROLLUP_TIER_MS, WIN_TIERS, SLOT_BIG_WIN_THRESHOLD, getSlotRtpDisclosure } from './slotWinPresentation'
 describe('slot RTP disclosure', () => {
     it('uses the selected template target rather than the generic slot catalog', () => {
         const disclosure = getSlotRtpDisclosure({ title: 'Bass Bayou Collect', rtpTarget: 0.945 }, false)
@@ -18,6 +18,14 @@ describe('slot RTP disclosure', () => {
 })
 
 describe('slotWinPresentation', () => {
+    it('maps the celebration ladder to the requested win thresholds', () => {
+        expect(winCelebrationTierId(14.99)).toBe('none')
+        expect(winCelebrationTierId(15)).toBe('big')
+        expect(winCelebrationTierId(35)).toBe('mega')
+        expect(winCelebrationTierId(75)).toBe('super')
+        expect(winCelebrationTierId(150)).toBe('max')
+    })
+
     it('returns none tier for losses / zero / invalid', () => {
         expect(winTier(0).id).toBe('none')
         expect(winTier(-1).id).toBe('none')

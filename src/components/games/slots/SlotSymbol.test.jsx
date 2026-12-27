@@ -1,7 +1,7 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import SlotSymbol from './SlotSymbol'
+import SlotSymbol, { getSlotSymbolAsset } from './SlotSymbol'
 import { getSlotTemplate } from './slotFactory'
 
 const assetState = vi.hoisted(() => ({ missing: false }))
@@ -33,12 +33,17 @@ describe('slot identity tokens', () => {
         }
     })
 
-    it('keeps the actual Asset missing-image branch visible and labeled inside a rank crop', () => {
+    it('keeps the actual Asset missing-image branch visible and labeled for a cropped rank asset', () => {
         assetState.missing = true
         const symbol = getSlotTemplate('gummy-drops').symbols.find(item => item.id === 'rank-k')
         const html = renderToStaticMarkup(<SlotSymbol symbol={symbol} />)
-        expect(html).toContain('class="slot-rank-crop"')
         expect(html).toContain('<strong>K</strong>')
         expect(html).not.toContain('<img')
+    })
+
+    it('uses a theme-keyed override for early slot symbols without changing the symbol definition', () => {
+        const symbol = getSlotTemplate('vault-rush').symbols.find(item => item.id === 'vault')
+        expect(getSlotSymbolAsset(symbol, 'vault-rush')).toBe('/assets/games/slots/vault/vault-rush-hero.webp')
+        expect(getSlotSymbolAsset(symbol, 'unknown-template')).toBe(symbol.asset)
     })
 })

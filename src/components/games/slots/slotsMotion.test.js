@@ -18,6 +18,7 @@ import {
     getSlotTickerIntervalMs,
     buildHoldTileStates,
     buildRetriggerFlyers,
+    buildPaylineLaserPaths,
     getCellCenterPercent,
     sumCascadeStepPayouts,
 } from './slotsMotion'
@@ -98,6 +99,23 @@ describe('slot motion helpers', () => {
         expect(traces).toHaveLength(3)
         expect(traces[0]).toMatchObject({ id: 'trace-0-0', x: 10, y: 25 })
         expect(traces[2].delayMs).toBeGreaterThan(traces[0].delayMs)
+    })
+
+    it('builds staggered color-coded SVG laser paths from winning cells', () => {
+        const paths = buildPaylineLaserPaths({
+            wins: [{ indexes: [0, 2, 4] }, { indexes: [5, 7, 9] }],
+            cellPositions: [
+                { col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 },
+                { col: 3, row: 0 }, { col: 4, row: 0 }, { col: 0, row: 1 },
+                { col: 1, row: 1 }, { col: 2, row: 1 }, { col: 3, row: 1 }, { col: 4, row: 1 },
+            ],
+            layout: { cols: 5, rows: 2 },
+        })
+        expect(paths).toHaveLength(2)
+        expect(paths[0].d).toContain('M10.00,25.00')
+        expect(paths[0].delayMs).toBe(0)
+        expect(paths[1].delayMs).toBeGreaterThan(paths[0].delayMs)
+        expect(paths[1].color).not.toBe(paths[0].color)
     })
 
     it('keeps requested motion timings explicit', () => {

@@ -50,10 +50,10 @@ export function SpinModeControl({ value, onChange, disabled = false, className =
  *     canUseFreeSpin: boolean, buying: boolean, effectiveStake: number, lastReturn: number,
  *     betAmount: number, setBet: SlotBetChange, running: boolean, autoplayActive: boolean,
  *     onSpin: () => void, spinMode: SlotSpinMode, setSpinMode: (mode: SlotSpinMode) => void,
- *     toggleAutoplay: SlotButtonHandler,
+ *     toggleAutoplay: SlotButtonHandler, anteBet?: boolean, anteEnabled?: boolean, onToggleAnte?: () => void,
  * }} props
  */
-export function SlotStageControls({ canUseFreeSpin, buying, effectiveStake, lastReturn, betAmount, setBet, running, autoplayActive, onSpin, spinMode, setSpinMode, toggleAutoplay }) {
+export function SlotStageControls({ canUseFreeSpin, buying, effectiveStake, lastReturn, betAmount, setBet, running, autoplayActive, onSpin, spinMode, setSpinMode, toggleAutoplay, anteBet = false, anteEnabled = false, onToggleAnte }) {
     return (
         <div className="slot-controls-v2">
             <div className="slot-control-readout">
@@ -64,6 +64,16 @@ export function SlotStageControls({ canUseFreeSpin, buying, effectiveStake, last
                 <button type="button" onClick={() => setBet(betAmount / 2)} disabled={running || autoplayActive} aria-label="Halve bet">½</button>
                 <button type="button" onClick={() => setBet(betAmount * 2)} disabled={running || autoplayActive} aria-label="Double bet">2×</button>
             </div>
+            {anteBet && (
+                <button
+                    type="button"
+                    className={`slot-control-ante ${anteEnabled ? 'active' : ''}`}
+                    onClick={onToggleAnte}
+                    disabled={running || autoplayActive || canUseFreeSpin}
+                    aria-pressed={anteEnabled}
+                    title="Ante bet costs 1.25× the base bet"
+                >Ante 1.25×</button>
+            )}
             <button
                 type="button"
                 className={`slot-control-spin ${running ? 'slam' : ''}`}

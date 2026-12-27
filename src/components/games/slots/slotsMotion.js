@@ -180,6 +180,47 @@ function defaultCellPositions(layout = {}) {
     }))
 }
 
+const PAYLINE_LASER_COLORS = ['#ffe680', '#72f7ff', '#ff7ad9', '#a9ff75', '#cda0ff', '#ffad5b']
+
+/**
+ * Build lightweight SVG paths for the win-line presentation layer. Geometry is
+ * expressed as percentages so the overlay remains aligned while the reel
+ * frame resizes. The paths are intentionally staggered and color-cycled to
+ * make each payout legible without adding a DOM node for every cell.
+ */
+export function buildPaylineLaserPaths({ wins = [], cellPositions = [], layout = {}, limit = 8 } = {}) {
+    if (!Array.isArray(wins) || !wins.length) return []
+    const cols = Math.max(1, Math.floor(toFiniteNumber(layout.cols, 1)))
+    const fallbackRows = Math.max(1, Math.floor(toFiniteNumber(layout.rows, 1)))
+    return wins.slice(0, Math.max(0, limit)).flatMap((win, winIndex) => {
+        const indexes = uniqueNumbers(win?.indexes || win?.cells || [])
+            .filter(index => cellPositions[index])
+            .sort((a, b) => {
+                const left = cellPositions[a] || {}
+                const right = cellPositions[b] || {}
+                return (left.col - right.col) || (left.row - right.row)
+            })
+        if (indexes.length < 2) return []
+        const points = indexes.map(index => {
+            const position = cellPositions[index]
+            const rowsInColumn = Math.max(
+                1,
+                cellPositions.filter(item => item?.col === position.col).length || fallbackRows,
+            )
+            return {
+                x: ((position.col + 0.5) / cols) * 100,
+                y: ((position.row + 0.5) / rowsInColumn) * 100,
+            }
+        })
+        return [{
+            id: `laser-${winIndex}`,
+            d: points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(' '),
+            delayMs: winIndex * 920,
+            color: PAYLINE_LASER_COLORS[winIndex % PAYLINE_LASER_COLORS.length],
+        }]
+    })
+}
+
 // Turn the engine's cascadeFrames into a playable UI timeline. Each step in the
 // returned timeline tells the renderer which board to show, which cells are
 // "popping" (about to clear), the running payout, and the absolute clock time

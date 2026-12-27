@@ -32,6 +32,9 @@ export function renderSlotHud({
     const meterPercent = meterTarget ? Math.round((coinMeter / meterTarget) * 100) : 0
     const cascadeSteps = lastResult?.cascadeSteps || 0
     const moneyTotal = lastResult?.moneyTotal || 0
+    const holdLocked = Array.isArray(lastResult?.holdAndSpin?.lockedIndexes)
+        ? lastResult.holdAndSpin.lockedIndexes
+        : (Array.isArray(lastResult?.holdAndSpin?.locked) ? lastResult.holdAndSpin.locked : [])
     return (
         <>
             <div className="slot-stage-pills">
@@ -69,6 +72,7 @@ export function renderSlotHud({
                 totalAwarded={freeSpinSession?.totalAwarded || 0}
                 remaining={freeSpins}
                 onComplete={onFreeSpinsComplete}
+                persistentMultiplier={persistentMultiplier}
             />
             {wheelReveal && !running && (
                 <div className="slot-wheel-overlay" key={`wheel-${wheelReveal.trigger}`}>
@@ -103,6 +107,32 @@ export function renderSlotHud({
                     )}
                 </div>
             )}
+            {lastResult?.holdAndSpin && !running && (
+                <div className="slot-hold-and-spin-overlay" role="status" aria-label="Hold and spin respins">
+                    <header><strong>HOLD &amp; SPIN</strong><span>{lastResult.holdAndSpin.respinsRemaining ?? lastResult.holdAndSpin.remaining ?? 0} / {lastResult.holdAndSpin.respinsTotal ?? 3}</span></header>
+                    <div className="slot-hold-jackpot-meter" aria-label="Jackpot meter">
+                        {['Mini', 'Minor', 'Major', 'Grand'].map(label => <span key={label} className={lastResult.holdAndSpin.jackpot === label || lastResult.holdAndSpin.jackpotTier === label ? 'active' : ''}>{label}</span>)}
+                    </div>
+                    <div className="slot-hold-locked-frames" aria-label={`${holdLocked.length} locked symbols`}>
+                        {holdLocked.map((locked, index) => (
+                            <span key={`${locked}-${index}`} className={`slot-hold-locked-frame ${locked?.kind || locked?.type || ''}`} aria-label={locked?.label || `Locked symbol ${index + 1}`}>
+                                <span aria-hidden="true">●</span>
+                            </span>
+                        ))}
+                    </div>
+                    <div className="slot-hold-coins" aria-hidden="true">{holdLocked.length} locked</div>
+                </div>
+            )}
+            {lastResult?.duelReels && !running && (
+                <div className="slot-duel-reels-overlay" role="status" aria-label="Multiplier duel">
+                    <strong>VS</strong>
+                    <span>{lastResult.duelReels.leftMult ?? lastResult.duelReels.leftMultiplier ?? 1}×</span>
+                    <span>VS</span>
+                    <span>{lastResult.duelReels.rightMult ?? lastResult.duelReels.rightMultiplier ?? 1}×</span>
+                    <em>{lastResult.duelReels.winnerMult ?? lastResult.duelReels.winnerMultiplier ?? Math.max(lastResult.duelReels.leftMult || 0, lastResult.duelReels.rightMult || 0)}×</em>
+                </div>
+            )}
+
             {holdReveal && !running && (
                 <div className="slot-hold-overlay" key={`hold-${holdReveal.trigger}`}>
                     <header>

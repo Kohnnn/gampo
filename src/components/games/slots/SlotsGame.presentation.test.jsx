@@ -350,17 +350,10 @@ describe('settled slot presentation', () => {
         expect(props.rtpNote).toContain('Fun on')
     })
 
-    it.each(['bars', 'phoenix-megaways'])('shows that %s column toggles only freeze animation (QA034)', template => {
-        const description = 'Animation only · symbols still change'
-        const controls = () => find(render(template), node => node.props?.['aria-label'] === 'Freeze columns')
-        expect(text(controls())).toContain(description)
-        const toggle = () => find(controls(), node => node.type === 'button' && node.props?.['aria-label']?.includes('column 1'))
-        expect(toggle().props).toMatchObject({
-            'aria-label': 'Freeze column 1 reel animation', 'aria-description': description, 'aria-pressed': false,
-        })
-        toggle().props.onClick()
-        expect(toggle().props).toMatchObject({ 'aria-label': 'Unfreeze column 1 reel animation', 'aria-pressed': true })
-        expect(text(toggle()).trim()).toBe('1')
+    it.each(['bars', 'phoenix-megaways'])('does not render the removed fake freeze bar for %s (QA034)', template => {
+        const tree = render(template)
+        expect(find(tree, node => node.props?.['aria-label'] === 'Freeze columns')).toBeNull()
+        expect(text(tree)).not.toContain('Animation only · symbols still change')
     })
 
     it('exposes each Megaways reel column as a native toggle that cannot start a round', () => {
@@ -379,15 +372,9 @@ describe('settled slot presentation', () => {
         expect(fixture.resolverArgs).toHaveLength(0)
     })
 
-    it('never passes manual column freezes into the resolver (QA034)', async () => {
-        // The row of Freeze buttons is animation-only. If a future change starts
-        // feeding `lockedCols` to `resolveSlotSpin`, the outcome would depend on
-        // a player control that has no economics behind it — the finding would
-        // come back, and the payout math would silently change.
-        let tree = render('bars')
-        find(tree, node => node.props?.['aria-label'] === 'Freeze column 1 reel animation').props.onClick()
-        tree = render('bars')
-        expect(find(tree, node => node.props?.['aria-label'] === 'Unfreeze column 1 reel animation')).not.toBeNull()
+    it('does not expose manual column freezes on fixed-grid reels (QA034)', async () => {
+        const tree = render('bars')
+        expect(find(tree, node => node.props?.['aria-label'] === 'Freeze column 1 reel animation')).toBeNull()
         fixture.outcome = outcome('bars', { multiplier: 1 })
         await spin('bars')
         expect(fixture.resolverArgs).toHaveLength(1)
@@ -423,7 +410,7 @@ describe('settled slot presentation', () => {
         const badge = find(header, isWantedReveal)
         expect(text(badge)).toBe('WANTED BADGE REVEALED')
         expect(find(header, node => node.props?.role === 'status' && find(node, isWantedReveal) === badge)).not.toBeNull()
-        const frame = find(tree.props.children, node => node.props?.className === 'slot-reel-frame-v2')
+        const frame = find(tree.props.children, node => node.props?.className?.split(' ').includes('slot-reel-frame-v2'))
         expect(find(frame, isWantedReveal)).toBeNull()
         expect(find(tree.props.secondary, isWantedReveal)).toBeNull()
 
