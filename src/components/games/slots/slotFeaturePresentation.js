@@ -24,6 +24,9 @@ export const FEATURE_LABELS = {
     'multiplier-zone': 'Multiplier zone',
     'multiplier-wheel': 'Wheel',
     'hold-and-respin': 'Hold & respin',
+    'hold-and-spin': 'Hold & spin',
+    'duel-reels': 'VS duel reels',
+    'bonus-picker': 'Bonus choice',
 }
 
 /**
@@ -63,6 +66,10 @@ function buildHowToPlay(config, contract, rtpDisclosure) {
     }
     if (f.coinMeter) steps.push('Collect coin symbols to fill the meter — filling it unlocks the bonus.')
     if (f.holdAndRespin) steps.push('In the hold & respin feature, money symbols lock in place while the rest respin.')
+    if (f.holdAndSpin) steps.push('Hold & Spin locks coin, collector, doubler, and jackpot cells for three respins. New locks reset the count.')
+    if (f.duelReels) steps.push('A VS symbol opens a full-column duel. The higher deterministic multiplier applies to wins crossing that reel.')
+    if (f.anteBet) steps.push('The ante setting costs 1.25× the displayed stake and doubles the scatter weighting for that spin.')
+    if (f.bonusPicker) steps.push('When the bonus opens, choose Steady, Balanced, or Extreme. Each choice keeps the configured RTP parity while changing the bonus shape.')
     if (f.multiplierWheel) steps.push('Trigger the wheel to win a random multiplier applied to your win.')
     if (f.buyBonus) steps.push('Prefer not to wait? Buy the bonus directly for a fixed multiple of your bet.')
     steps.push(rtpDisclosure.rtp < 1

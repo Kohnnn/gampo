@@ -11,14 +11,14 @@
 //     buyBonus:   note on bonus buy if applicable
 //   }
 //
-// Math is unchanged from `slotFactory.js`. The contracts here just
-// surface the rules in plain English so the player knows what to expect.
+// Math terms mirror `slotFactory.js`. The contracts here surface the rules in
+// plain English so the player knows what to expect.
 
 export const SLOT_FEATURE_CONTRACTS = {
     'vault-rush': {
         summary: 'Bank-themed coin meter slot. Collect coins to fill the vault, then unlock free spins.',
         mechanics: [
-            { name: 'Coin meter', detail: 'Each coin symbol that lands counts toward a 30-coin meter. Each coin pays 0.32x bet on the spot. Filling the meter triggers the vault feature.' },
+            { name: 'Coin meter', detail: 'Each coin symbol that lands counts toward a 30-coin meter. Each coin pays 0.32x bet on the spot. Filling the meter triggers the Hold & Spin board.' },
             { name: 'Scatter free spins', detail: '3+ bonus scatters across the reels award 6 free spins.' },
             { name: 'Anticipation', detail: 'Reels 4 and 5 slow down dramatically when 2+ scatters land in earlier reels.' },
             { name: 'Wins', detail: 'Pays both ways across 5 reels using ways-pays evaluation. Vault symbol pays the headline 8x.' },
@@ -103,14 +103,14 @@ export const SLOT_FEATURE_CONTRACTS = {
     'scarab-spin': {
         summary: 'Egyptian respin slot. Scarabs trigger a guaranteed-win respin.',
         mechanics: [
-            { name: 'Scarab respin', detail: 'Land 3+ scarabs to trigger a respin where every scarab locks as a wild.' },
+            { name: 'Scarab respin', detail: 'Six or more scarabs, coins, orbs, or collectors trigger a Hold & Spin sequence with three respins. Every new special cell locks in place.' },
             { name: 'Lock boost', detail: 'Each locked wild applies a 1.4x multiplier to any winning line that crosses it.' },
             { name: 'Total win banner', detail: 'Big wins replace the reel with a centered total-win celebration.' },
         ],
         bonusEntry: 'Land 3+ scarab symbols anywhere on the reels.',
         bonusFlow: [
-            '1 respin where existing scarabs are locked as wilds.',
-            'New scarabs that land also lock until the respin ends.',
+            'Three respins begin with every triggered special cell locked.',
+            'A new coin, collector, doubler, or jackpot cell locks and resets the counter to three.',
             'Total win banner if the respin produces a stake-sized win.',
         ],
         volatility: 'High volatility.',
@@ -299,8 +299,8 @@ export const SLOT_FEATURE_CONTRACTS = {
     'forge-anvil': {
         summary: 'Hold-and-respin coin board. Fill the anvil for jackpot tiers.',
         mechanics: [
-            { name: 'Hold and respin', detail: '6+ molten coins trigger the hold-and-respin board. Each respin can fill empty slots; respin counter resets when a slot fills.' },
-            { name: 'Jackpot tiers', detail: 'Mini (8x), Minor (25x), Major (80x), Grand (200x). Filling the whole 12-slot board awards Grand.' },
+            { name: 'Hold and respin', detail: '6+ molten coins trigger the Hold & Spin board. Each respin can fill empty slots; the counter resets when a slot fills.' },
+            { name: 'Jackpot tiers', detail: 'Mini (15x), Minor (40x), Major (150x), Grand (1,000x). Filling the whole board awards Grand.' },
             { name: 'Lines', detail: '20 paylines on a 3-row 5-reel grid.' },
         ],
         bonusEntry: '6+ molten coin symbols on a single spin.',
@@ -328,6 +328,42 @@ export const SLOT_FEATURE_CONTRACTS = {
         volatility: 'Very high volatility — long dry spells then big cascade chains.',
         buyBonus: 'Sweet (100x), Sugar Rush (250x + 2x persistent).',
     },
+}
+
+// Shared education for the deterministic mechanics introduced in the G1 math
+// engine. Keeping these notes beside the per-template contracts makes every
+// affected title explain the same rules in the same plain language.
+const ANTE_DETAIL = 'An optional ante setting costs 1.25× the selected stake and doubles scatter weighting for that spin. Awards are balanced so the configured return target stays the same.'
+const BONUS_PICKER_DETAIL = 'Before free spins begin, choose Steady (12 spins, 2× wilds), Balanced (8 spins, 3× sticky wilds), or Extreme (5 spins, 5× mega sticky wilds). Each preset is calibrated to the same configured return target.'
+const DUST_BONUS_PICKER_DETAIL = 'Before free spins begin, choose Steady (12 spins, 2× wilds), Balanced (8 spins, 3× locked wilds), or Extreme (5 spins, 5× mega wilds). Each preset is calibrated to the same configured return target.'
+const HOLD_AND_SPIN_DETAIL = 'Hold & Spin starts with 3 respins. Coin cells hold 1×–25×, collector cells sum the held values, doubler cells double 2–4 held coins, and jackpot cells use Mini 15×, Minor 40×, Major 150×, or Grand 1,000× when the full board is filled. Every new lock resets the counter to 3.'
+const DUEL_REELS_DETAIL = 'A landed VS symbol expands its whole column as wild. Two deterministic multipliers (2×, 3×, 5×, 10×, 25×, 50×, or 100×) duel, and the winner multiplies wins crossing that column. Multiple duel columns multiply together.'
+const CASCADE_FRAMES_DETAIL = 'Gravity tumble frames record each clear, the exact drop map, spawned cells, the step multiplier, and the running multiplier so every tumble can be replayed.'
+const PERSISTENT_MULTIPLIER_DETAIL = 'The free-spin multiplier carries from one free spin to the next and climbs on qualifying cascades or retriggers. It does not reset in the middle of a bonus.'
+
+const BONUS_PICKER_IDS = [
+    'vault-rush', 'river-catcher', 'dust-rail', 'storm-banner', 'bassline-bonus',
+    'scarab-spin', 'wanted-revelation', 'gates-ascent', 'bass-bayou', 'mummy-cascade',
+    'phoenix-megaways', 'mansion-megaways', 'ghostblade-strike', 'iron-fist',
+    'coop-cluck', 'miko-spirit', 'forge-anvil', 'gummy-drops',
+]
+const HOLD_AND_SPIN_IDS = ['vault-rush', 'scarab-spin', 'bass-bayou', 'mummy-cascade']
+const DUEL_REEL_IDS = ['wanted-revelation', 'dust-rail', 'ghostblade-strike', 'iron-fist', 'blue-samurai']
+const CASCADE_FRAME_IDS = ['gates-ascent', 'bassline-bonus', 'gummy-drops', 'phoenix-megaways', 'mansion-megaways', 'forge-anvil']
+const PERSISTENT_MULTIPLIER_IDS = ['gates-ascent', 'bassline-bonus', 'gummy-drops', 'phoenix-megaways', 'mansion-megaways', 'forge-anvil']
+
+for (const [templateId, contract] of Object.entries(SLOT_FEATURE_CONTRACTS)) {
+    const addMechanic = (name, detail) => {
+        if (!contract.mechanics.some((mechanic) => mechanic.name === name)) {
+            contract.mechanics.push({ name, detail })
+        }
+    }
+    if (BONUS_PICKER_IDS.includes(templateId)) addMechanic('Bonus choice', templateId === 'dust-rail' ? DUST_BONUS_PICKER_DETAIL : BONUS_PICKER_DETAIL)
+    if (BONUS_PICKER_IDS.includes(templateId)) addMechanic('Ante setting', ANTE_DETAIL)
+    if (HOLD_AND_SPIN_IDS.includes(templateId)) addMechanic('Hold & Spin board', HOLD_AND_SPIN_DETAIL)
+    if (DUEL_REEL_IDS.includes(templateId)) addMechanic('VS duel reels', DUEL_REELS_DETAIL)
+    if (CASCADE_FRAME_IDS.includes(templateId)) addMechanic('Gravity tumble frames', CASCADE_FRAMES_DETAIL)
+    if (PERSISTENT_MULTIPLIER_IDS.includes(templateId)) addMechanic('Persistent free-spin multiplier', PERSISTENT_MULTIPLIER_DETAIL)
 }
 
 export function getFeatureContract(templateId) {

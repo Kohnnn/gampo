@@ -1,6 +1,9 @@
 import { pickWeighted, round2 } from '../../../utils/simulationMath.js'
 import { nextRoll } from '../../../utils/fairRng.js'
 import { SLOT_RTP_SCALARS } from './slotRtpScalars.js'
+import { resolveHoldAndSpin, DEFAULT_JACKPOTS } from './slotHoldAndSpin.js'
+import { applyDuelMultipliers, expandDuelColumns, resolveDuelReels } from './slotDuelReels.js'
+import { createBonusPicker, resolveBonusChoice } from './slotBonusPicker.js'
 
 const classic = '/assets/games/slots/classic'
 const cyber = '/assets/games/slots/cyber'
@@ -683,10 +686,10 @@ export const SLOT_TEMPLATES = [
                 triggerCount: 6,
                 respins: 3,
                 jackpots: [
-                    { name: 'Mini', multiplier: 8 },
-                    { name: 'Minor', multiplier: 25 },
-                    { name: 'Major', multiplier: 80 },
-                    { name: 'Grand', multiplier: 200 },
+                    { name: 'Mini', multiplier: 15 },
+                    { name: 'Minor', multiplier: 40 },
+                    { name: 'Major', multiplier: 150 },
+                    { name: 'Grand', multiplier: 1000 },
                 ],
             },
             buyBonus: {
@@ -778,6 +781,54 @@ export const SLOT_TEMPLATES = [
 // a scalar default to 1 (no change).
 for (const template of SLOT_TEMPLATES) {
     template.rtpScalar = SLOT_RTP_SCALARS[template.id] ?? 1
+}
+
+// G1 mechanics are declared beside the template data so every caller gets the
+// same deterministic contract. Existing features remain intact and the new
+// optional fields are additive for the presentation lane.
+const HOLD_AND_SPIN_IDS = new Set(['vault-rush', 'scarab-spin', 'bass-bayou', 'mummy-cascade', 'forge-anvil'])
+const DUEL_REEL_IDS = new Set(['wanted-revelation', 'dust-rail', 'ghostblade-strike', 'iron-fist', 'blue-samurai'])
+const PERSISTENT_CASCADE_IDS = new Set(['gates-ascent', 'bassline-bonus', 'gummy-drops', 'phoenix-megaways', 'mansion-megaways', 'forge-anvil'])
+for (const template of SLOT_TEMPLATES) {
+    if (template.features?.scatter || template.features?.scarabRespin) {
+        template.features.anteBet = {
+            costMultiplier: 1.25,
+            scatterWeightBoost: 2,
+        }
+        template.features.bonusPicker = createBonusPicker()
+    }
+    if (HOLD_AND_SPIN_IDS.has(template.id)) {
+        const triggerSymbolIds = template.id === 'vault-rush'
+            ? ['coin']
+            : template.id === 'scarab-spin'
+                ? ['scarab']
+                : template.id === 'bass-bayou'
+                    ? ['money', 'coin']
+                    : template.id === 'mummy-cascade'
+                        ? ['flame', 'coin', 'orb']
+                        : ['molten-coin', 'coin']
+        template.features.holdAndSpin = {
+            triggerSymbolIds,
+            triggerCount: 6,
+            initialRespins: 3,
+            boardSize: 12,
+            jackpots: DEFAULT_JACKPOTS.map(item => ({ ...item })),
+            meterFill: Boolean(template.features.coinMeter),
+        }
+    }
+    if (DUEL_REEL_IDS.has(template.id)) {
+        template.features.duelReels = {
+            symbolId: 'vs',
+            multipliers: [2, 3, 5, 10, 25, 50, 100],
+            expandsColumn: true,
+        }
+        if (!template.symbols.some(item => item.id === 'vs')) {
+            template.symbols.push(symbol('vs', 'VS', `${cyber}/slot-cyber-chip.png`, 0.05, 0, { type: 'duel' }))
+        }
+    }
+    if (PERSISTENT_CASCADE_IDS.has(template.id) && !template.features.persistentMultiplier) {
+        template.features.persistentMultiplier = 1
+    }
 }
 
 export function getSlotTemplate(id) {
@@ -986,10 +1037,13 @@ function roll(config, channel, rng) {
     return nextRoll(`slots:${config.id}:${channel}`).roll
 }
 
-function pickSymbol(config, index, bonusBuy, rng) {
+function pickSymbol(config, index, bonusBuy, rng, anteBet = false) {
     const boosted = config.symbols.map(item => {
-        if (!bonusBuy || item.type !== 'scatter') return item
-        return { ...item, weight: item.weight + 18 }
+        if (item.type !== 'scatter') return item
+        let weight = item.weight
+        if (bonusBuy) weight += 18
+        if (anteBet) weight *= Number(config.features?.anteBet?.scatterWeightBoost) || 2
+        return { ...item, weight }
     })
     return pickWeighted(boosted, () => roll(config, `cell:${index}`, rng))
 }
@@ -1535,23 +1589,44 @@ function cascadeTumble(cells, config, baseWins, baseIndexes, rng, baseWildBoostH
     // refill) instead of only showing the final grid. Frame 0 captures the
     // pre-tumble board with its winning cells; each later frame captures the
     // board AFTER a refill plus the new winning cells found on it.
+    const firstStepWin = round2(baseWins.reduce((sum, w) => sum + w.multiplier, 0))
     const cascadeFrames = [{
         cells: [...cells],
+        grid: [...cells],
         winCells: [...baseIndexes],
-        stepPayout: round2(baseWins.reduce((sum, w) => sum + w.multiplier, 0)),
+        winningIndices: [...baseIndexes],
+        dropMap: [],
+        spawnedIndices: [],
+        stepPayout: firstStepWin,
+        stepWin: firstStepWin,
         stepMultiplier: ladder[0] ?? 1,
+        cumulativeMultiplier: ladder[0] ?? 1,
     }]
     while (lastIndexes && lastIndexes.size && step < ladder.length - 1) {
         // Replace winning cells with new picks; for cluster/pay-anywhere we rebuild positions.
+        const replacedIndexes = []
         working = working.map((item, index) => {
             if (!lastIndexes.has(index)) return item
+            replacedIndexes.push(index)
             const replaced = pickSymbol(config, index + step * 1009, false, rng)
             return replaced
         })
         const next = evaluateBaseWins(working, config)
         if (!next.wins.length) {
             // Final settle frame: refilled board with no further wins.
-            cascadeFrames.push({ cells: [...working], winCells: [], stepPayout: 0, stepMultiplier: 0 })
+            cascadeFrames.push({
+                cells: [...working],
+                grid: [...working],
+                winCells: [],
+                winningIndices: [],
+                dropMap: replacedIndexes.map(index => ({ fromIndex: index, toIndex: index })),
+                spawnedIndices: [...replacedIndexes],
+                stepPayout: 0,
+                stepWin: 0,
+                stepMultiplier: 0,
+                cumulativeMultiplier: ladder[Math.min(step, ladder.length - 1)] ?? 0,
+                isFinal: true,
+            })
             break
         }
         const { wins: wildBoostedWins, wildBoostHits: stepWildBoostHits } = applyWildMultiplier(next.wins, working, config)
@@ -1563,11 +1638,18 @@ function cascadeTumble(cells, config, baseWins, baseIndexes, rng, baseWildBoostH
             cascadeStep: step + 1,
         }))
         cascadedWins.push(...stepWins)
+        const stepWin = round2(stepWins.reduce((sum, win) => sum + win.multiplier, 0))
         cascadeFrames.push({
             cells: [...working],
+            grid: [...working],
             winCells: [...next.winningIndexes],
-            stepPayout: round2(stepWins.reduce((sum, win) => sum + win.multiplier, 0)),
+            winningIndices: [...next.winningIndexes],
+            dropMap: replacedIndexes.map(index => ({ fromIndex: index, toIndex: index })),
+            spawnedIndices: [...replacedIndexes],
+            stepPayout: stepWin,
+            stepWin,
             stepMultiplier,
+            cumulativeMultiplier: round2((ladder[0] ?? 1) + ladder.slice(1, step + 2).reduce((sum, value) => sum + value, 0)),
         })
         lastIndexes = next.winningIndexes
         step += 1
@@ -1579,11 +1661,16 @@ function cascadeTumble(cells, config, baseWins, baseIndexes, rng, baseWildBoostH
 
 export function resolveSlotSpin(config, options = {}) {
     const bonusBuy = Boolean(options.bonusBuy)
+    const anteBet = Boolean(options.anteBet)
+    const baseBet = Math.max(0, Number(options.baseBet) || 0)
     const buyTier = options.buyTier || null
     const stickyWilds = Array.isArray(options.stickyWilds) ? options.stickyWilds : []
+    const bonusChoice = options.bonusChoiceId && config.features?.bonusPicker
+        ? resolveBonusChoice(options.bonusChoiceId, config.features.bonusPicker.choices)
+        : null
     const total = getCellCount(config)
     const rng = typeof options.rng === 'function' ? options.rng : null
-    let cells = Array.from({ length: total }, (_, index) => pickSymbol(config, index, bonusBuy, rng))
+    let cells = Array.from({ length: total }, (_, index) => pickSymbol(config, index, bonusBuy, rng, anteBet))
 
     // Buy tier guaranteed scatters
     if (bonusBuy) {
@@ -1606,6 +1693,21 @@ export function resolveSlotSpin(config, options = {}) {
     // injected wilds also benefit from expansion + wild multipliers downstream.
     const { cells: randomFeatureCells, randomFeature } = applyRandomFeature(cells, config, rng)
     cells = randomFeatureCells
+
+    let duelReels = []
+    const duelConfig = config.features?.duelReels
+    if (duelConfig) {
+        duelReels = resolveDuelReels({
+            cells,
+            rows: config.layout.rows,
+            cols: config.layout.cols,
+            rng,
+            multipliers: duelConfig.multipliers,
+        })
+        if (duelReels.length && duelConfig.expandsColumn !== false) {
+            cells = expandDuelColumns(cells, duelReels, config.layout.rows, config.layout.cols)
+        }
+    }
 
     // Expanding wilds: a column containing a wild becomes a full wild column.
     const { cells: expandedCells, expandedColumns } = applyExpandingWilds(cells, config)
@@ -1685,6 +1787,17 @@ export function resolveSlotSpin(config, options = {}) {
         wins = wins.map(win => ({ ...win, multiplier: round2(win.multiplier * scarabCfg.lockBoost) }))
     }
 
+    if (duelReels.length) {
+        wins = applyDuelMultipliers(wins, duelReels, config.layout.cols).map(win => ({
+            ...win,
+            multiplier: round2(win.multiplier),
+        }))
+        duelReels = duelReels.map(duel => ({
+            ...duel,
+            appliedLineCount: wins.filter(win => (win.indexes || []).some(index => index % config.layout.cols === duel.col)).length,
+        }))
+    }
+
     let multiplier = wins.reduce((sum, item) => sum + item.multiplier, 0)
     const featureEvents = []
 
@@ -1712,6 +1825,13 @@ export function resolveSlotSpin(config, options = {}) {
     }
     if (scarabRespun) {
         featureEvents.push({ type: 'scarab-respin', label: 'Scarab lock & respin' })
+    }
+    if (duelReels.length) {
+        featureEvents.push({
+            type: 'duel-reels',
+            label: `VS duel ×${duelReels.map(item => item.winnerMult).join(' · ×')}`,
+            duelReels,
+        })
     }
 
     if (zoneHits > 0) {
@@ -1743,8 +1863,9 @@ export function resolveSlotSpin(config, options = {}) {
 
     const scatter = config.features?.scatter
     let triggeredFreeSpins = false
+    let scatterIndexes = []
     if (scatter) {
-        const scatterIndexes = cells
+        scatterIndexes = cells
             .map((item, index) => item.id === scatter.symbolId ? index : -1)
             .filter(index => index >= 0)
         if (scatterIndexes.length) {
@@ -1755,12 +1876,14 @@ export function resolveSlotSpin(config, options = {}) {
         }
         if (scatterIndexes.length >= scatter.trigger) {
             triggeredFreeSpins = true
+            const awardedFreeSpins = bonusChoice?.spins || scatter.awardFreeSpins
             featureEvents.push({
                 type: 'free-spins',
-                label: `${scatter.awardFreeSpins} Free Spins`,
-                freeSpins: scatter.awardFreeSpins,
+                label: `${awardedFreeSpins} Free Spins`,
+                freeSpins: awardedFreeSpins,
                 indexes: scatterIndexes,
                 persistentMultiplier: buyTier?.persistentMultiplier || config.features?.persistentMultiplier || 0,
+                bonusChoice: bonusChoice || undefined,
             })
         }
     }
@@ -1782,7 +1905,7 @@ export function resolveSlotSpin(config, options = {}) {
     // Hold-and-respin coin board (Wave 9): triggers when triggerCount+ COIN symbols land.
     const holdAndRespin = resolveHoldAndRespin(config, cells, rng)
     if (holdAndRespin?.award) {
-        multiplier += holdAndRespin.award.multiplier
+        if (!config.features?.holdAndSpin) multiplier += holdAndRespin.award.multiplier
         featureEvents.push({
             type: 'hold-and-respin',
             label: `${holdAndRespin.award.name} ${holdAndRespin.award.multiplier}x`,
@@ -1799,6 +1922,8 @@ export function resolveSlotSpin(config, options = {}) {
             },
         })
     }
+
+    let holdAndSpin = null
 
     const coinMeter = config.features?.coinMeter
     let coinHits = 0
@@ -1832,6 +1957,28 @@ export function resolveSlotSpin(config, options = {}) {
                 indexes: [],
                 persistentMultiplier: config.features?.persistentMultiplier || 0,
                 source: 'coin-meter',
+            })
+        }
+    }
+
+    const holdConfig = config.features?.holdAndSpin
+    if (holdConfig) {
+        holdAndSpin = resolveHoldAndSpin({
+            cells,
+            rng,
+            meterFilled: Boolean(coinMeter && !bonusBuy && coinHits >= (coinMeter.fillTrigger || 0)),
+            triggerCount: holdConfig.triggerCount || 6,
+            triggerSymbolIds: holdConfig.triggerSymbolIds,
+            boardSize: holdConfig.boardSize || 12,
+            initialRespins: holdConfig.initialRespins || 3,
+            jackpots: holdConfig.jackpots,
+        })
+        if (holdAndSpin.triggered) {
+            if (!(bonusBuy && triggeredFreeSpins)) multiplier += holdAndSpin.totalMultiplier
+            featureEvents.push({
+                type: 'hold-and-spin',
+                label: `${holdAndSpin.jackpotTier || 'Coin lock'} hold & spin`,
+                holdAndSpin,
             })
         }
     }
@@ -1906,6 +2053,80 @@ export function resolveSlotSpin(config, options = {}) {
             orbTotal,
         })
     }
+    const persistentValueAfter = config.features?.persistentMultiplier
+        ? Math.min(persistCap, activePersistent + (options.freeSpin && (cascadeSteps > 0 || triggeredFreeSpins) ? 1 : 0))
+        : activePersistent
+    const persistentMultiplier = {
+        active: Boolean(config.features?.persistentMultiplier && activePersistent > 1),
+        valueBefore: activePersistent,
+        valueAfter: persistentValueAfter,
+    }
+    const scalarPaid = (raw) => round2(maxWin > 0 ? Math.min(maxWin, raw * rtpScalar) : raw * rtpScalar)
+    const winBreakdown = wins.map((win, lineIndex) => {
+        const indexes = Array.isArray(win.indexes) ? [...win.indexes] : []
+        const firstCell = indexes.length ? cells[indexes[0]] : null
+        const count = Number(win.ways) || indexes.length || 0
+        const kind = ['line', 'ways', 'cluster'].includes(win.type)
+            ? win.type
+            : win.type === 'megaways' ? 'ways' : 'line'
+        const rawPayout = round2(win.multiplier)
+        return {
+            lineIndex,
+            symbolId: firstCell?.id || win.symbolId || null,
+            count,
+            cells: indexes,
+            multiplier: rawPayout,
+            rawPayout,
+            paidPayout: scalarPaid(rawPayout),
+            kind,
+        }
+    })
+    if (scatterIndexes.length) {
+        const scatterRaw = round2(scatter.pay * (scatterIndexes.length >= scatter.trigger
+            ? scatterIndexes.length
+            : scatterIndexes.length * 0.25))
+        winBreakdown.push({
+            lineIndex: winBreakdown.length,
+            symbolId: scatter.symbolId,
+            count: scatterIndexes.length,
+            cells: [...scatterIndexes],
+            multiplier: scatterRaw,
+            rawPayout: scatterRaw,
+            paidPayout: scalarPaid(scatterRaw),
+            kind: 'scatter',
+        })
+    }
+    if (holdAndSpin?.triggered) {
+        winBreakdown.push({
+            lineIndex: winBreakdown.length,
+            symbolId: null,
+            count: holdAndSpin.frames.at(-1)?.lockedCells?.length || 0,
+            cells: [],
+            multiplier: holdAndSpin.totalMultiplier,
+            rawPayout: holdAndSpin.totalMultiplier,
+            paidPayout: scalarPaid(holdAndSpin.totalMultiplier),
+            kind: 'hold_and_spin',
+        })
+    }
+    duelReels.forEach((duel, index) => {
+        winBreakdown.push({
+            lineIndex: winBreakdown.length,
+            symbolId: 'vs',
+            count: duel.appliedLineCount,
+            cells: [],
+            multiplier: duel.winnerMult,
+            rawPayout: duel.winnerMult,
+            paidPayout: scalarPaid(duel.winnerMult),
+            kind: 'duel',
+            duelIndex: index,
+        })
+    })
+    const picker = config.features?.bonusPicker
+        ? createBonusPicker(config.features.bonusPicker.choices)
+        : null
+    const buyCostMultiplier = Number(buyTier?.costMultiplier) > 0 ? buyTier.costMultiplier : 1
+    const anteCostMultiplier = anteBet ? (Number(config.features?.anteBet?.costMultiplier) || 1.25) : 1
+    const stakeMultiplier = round2(anteCostMultiplier * buyCostMultiplier)
     return {
         cells,
         wins,
@@ -1925,10 +2146,33 @@ export function resolveSlotSpin(config, options = {}) {
         randomFeature,
         wheel,
         holdAndRespin,
+        holdAndSpin,
+        duelReels,
+        bonusPicker: picker,
+        bonusChoice,
+        anteBet: {
+            enabled: anteBet,
+            costMultiplier: anteCostMultiplier,
+            scatterWeightBoost: anteBet ? (Number(config.features?.anteBet?.scatterWeightBoost) || 2) : 1,
+            stakeMultiplier,
+        },
+        accounting: {
+            baseBet,
+            stake: round2(baseBet * stakeMultiplier),
+            stakeMultiplier,
+            anteBet,
+            bonusBuy,
+        },
+        persistentMultiplier,
+        winBreakdown,
         wildIndexes,
         triggeredFreeSpins,
     }
 }
+
+// Public name used by the shared spin-result contract. Keep the historical
+// resolver export for existing callers and calibration scripts.
+export const spinSlot = resolveSlotSpin
 
 // ---- buy tier helpers ----
 

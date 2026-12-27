@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyFreeSpinAward, getAutoplayStopReason } from './slotAccounting'
+import { applyFreeSpinAward, calculateSpinStake, getAutoplayStopReason } from './slotAccounting'
 
 describe('applyFreeSpinAward', () => {
     it('caps an initial raw award at the session limit', () => {
@@ -89,5 +89,21 @@ describe('getAutoplayStopReason', () => {
             outcome: { profit: 5, featureEvents: [], multiplier: 1 },
             stops: { ...disabledStops, stopOnGain: true, gainPercent: 10 },
         })).toBe(null)
+    })
+})
+
+describe('ante stake accounting', () => {
+    it('applies the deterministic 1.25x ante and leaves the base amount intact', () => {
+        expect(calculateSpinStake({ baseBet: 8, anteBet: true, config: { features: { anteBet: { costMultiplier: 1.25, scatterWeightBoost: 2 } } } })).toEqual({
+            baseBet: 8,
+            stake: 10,
+            anteBet: true,
+            costMultiplier: 1.25,
+            scatterWeightBoost: 2,
+        })
+    })
+
+    it('does not charge the ante when the option is absent', () => {
+        expect(calculateSpinStake({ baseBet: 8, config: { features: { anteBet: { costMultiplier: 1.25 } } } }).stake).toBe(8)
     })
 })

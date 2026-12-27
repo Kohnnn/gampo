@@ -37,11 +37,11 @@ function isPay(item) {
  * @property {Array<SlotSymbol>} [symbols] pay/wild/scatter symbol definitions
  * @property {{ evaluation?: string, cols?: number }} [layout] real templates carry the mode here
  * @property {string} [evaluation] synthetic test configs sometimes set the mode directly
- * @property {{ clusterMin?: number, payAnywhereMin?: number, maxWinMultiplier?: number, scatter?: SlotScatterFeature }} [features]
+ * @property {{ clusterMin?: number, payAnywhereMin?: number, maxWinMultiplier?: number, scatter?: SlotScatterFeature, holdAndSpin?: object, duelReels?: object, bonusPicker?: object, anteBet?: object }} [features]
  * @property {number} [maxWinMultiplier] top-level fallback used by synthetic configs only
  *
  * @param {SlotTemplateConfig} config a slot template (from getSlotTemplate)
- * @returns {{ mode, columns, rungs:number[], rows:Array, wild, scatter, maxWin }}
+ * @returns {{ mode, columns, rungs:number[], rows:Array, wild, scatter, maxWin, holdAndSpin, duelReels, bonusPicker, anteBet }}
  */
 export function buildPaytable(config = {}) {
     const symbols = Array.isArray(config.symbols) ? config.symbols : []
@@ -116,6 +116,10 @@ export function buildPaytable(config = {}) {
         wild: wild ? { label: wild.label } : null,
         scatter,
         maxWin,
+        holdAndSpin: config.features?.holdAndSpin || null,
+        duelReels: config.features?.duelReels || null,
+        bonusPicker: config.features?.bonusPicker || null,
+        anteBet: config.features?.anteBet || null,
     }
 }
 
