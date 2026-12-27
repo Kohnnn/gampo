@@ -242,6 +242,29 @@ export default function WheelGame() {
                                     {segment}×
                                 </span>
                             ))}
+                            <svg className="wheel-rim-hardware" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+                                <defs>
+                                    <linearGradient id="wheel-rim-metal" x1="0" y1="0" x2="1" y2="1">
+                                        <stop offset="0" stopColor="#fff3ad" />
+                                        <stop offset="0.22" stopColor="#d7a943" />
+                                        <stop offset="0.5" stopColor="#6f4a09" />
+                                        <stop offset="0.78" stopColor="#efc968" />
+                                        <stop offset="1" stopColor="#8b5d0c" />
+                                    </linearGradient>
+                                </defs>
+                                <circle cx="50" cy="50" r="46.5" fill="none" stroke="url(#wheel-rim-metal)" strokeWidth="2.3" />
+                                <circle cx="50" cy="50" r="43.8" fill="none" stroke="rgba(255,255,255,.34)" strokeWidth="0.7" strokeDasharray="0.8 3.9" />
+                                {Array.from({ length: 24 }, (_, i) => {
+                                    const angle = (i * 15 - 90) * Math.PI / 180
+                                    const x = 50 + Math.cos(angle) * 45.2
+                                    const y = 50 + Math.sin(angle) * 45.2
+                                    return <circle key={i} cx={x} cy={y} r="1.45" fill="url(#wheel-rim-metal)" stroke="#3d2808" strokeWidth="0.45" />
+                                })}
+                            </svg>
+                            <div className={`wheel-hub ${lastWon === true ? 'is-win' : ''}`} aria-live="polite">
+                                <span className="wheel-hub-label">{last === null ? 'READY' : 'SETTLED'}</span>
+                                <strong>{last === null ? '—' : `${last.toFixed(2)}×`}</strong>
+                            </div>
                         </div>
                     </div>
                     <div className="wheel-last">

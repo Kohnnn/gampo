@@ -121,6 +121,76 @@
     overflow: hidden;
 }
 
+.rou-wheel::after {
+    content: "";
+    position: absolute;
+    inset: 8%;
+    border-radius: 50%;
+    pointer-events: none;
+    background: conic-gradient(from 205deg, transparent 0 44%, rgba(255,255,255,.26) 48%, transparent 53% 100%);
+    mix-blend-mode: screen;
+    opacity: .32;
+    animation: rouSpecularSweep 7s linear infinite;
+}
+
+@keyframes rouSpecularSweep { to { transform: rotate(360deg); } }
+
+.rou-rim-studs {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 6;
+    pointer-events: none;
+    filter: drop-shadow(0 1px 2px rgba(0,0,0,.7));
+}
+
+.rou-pointer {
+    position: absolute;
+    z-index: 8;
+    top: -7px;
+    left: 50%;
+    width: 18px;
+    height: 30px;
+    transform: translateX(-50%) rotate(0deg);
+    transform-origin: 50% 9px;
+    clip-path: polygon(50% 100%, 0 12%, 50% 0, 100% 12%);
+    background: linear-gradient(90deg, #5d3b14, #ffe680 45%, #7b4c16);
+    filter: drop-shadow(0 3px 4px rgba(0,0,0,.7));
+    pointer-events: none;
+}
+
+.rou-pointer.is-active { animation: rouPointerTick .34s ease-in-out infinite alternate; }
+@keyframes rouPointerTick {
+    from { transform: translateX(-50%) rotate(-7deg); }
+    to { transform: translateX(-50%) rotate(7deg); }
+}
+
+.rou-center-medallion {
+    position: absolute;
+    inset: 41%;
+    z-index: 7;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 1px;
+    border-radius: 50%;
+    color: #fff9dc;
+    text-align: center;
+    background: radial-gradient(circle at 34% 24%, #f8e7a7, #b97f2d 32%, #4b290d 72%, #160b04);
+    border: 2px solid rgba(255, 242, 179, .74);
+    box-shadow: inset 0 0 0 3px rgba(54, 27, 8, .8), 0 2px 8px rgba(0,0,0,.75);
+    transition: transform .35s ease, filter .35s ease;
+}
+.rou-center-medallion.is-settled { transform: scale(1.08); filter: drop-shadow(0 0 12px rgba(0,231,1,.55)); }
+.rou-center-medallion span { font-size: 6px; font-weight: 950; letter-spacing: .12em; opacity: .78; }
+.rou-center-medallion strong { font-size: clamp(17px, 4.8cqw, 28px); line-height: .9; font-weight: 950; }
+.rou-center-medallion em { font-size: 6px; font-style: normal; font-weight: 850; opacity: .88; white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+    .rou-wheel::after, .rou-pointer.is-active { animation: none; }
+}
+
 .rou-wheel.is-idle {
     animation: rouWheelIdle 18s linear infinite;
 }

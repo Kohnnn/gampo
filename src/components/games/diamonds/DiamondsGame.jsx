@@ -115,6 +115,26 @@ function pickGem() {
     return GEMS.length - 1
 }
 
+function GemSvg({ index, label, slot }) {
+    const shapes = [
+        <path d="M50 7 68 18 89 45 72 88 50 96 28 88 11 45 32 18Z" />,
+        <path d="M50 5 72 22 86 50 68 78 32 78 14 50 28 22Z" />,
+        <path d="M50 7 82 31 72 79 50 93 28 79 18 31Z" />,
+        <path d="M50 6 91 42 76 91 24 91 9 42Z" />,
+        <path d="M28 12 72 12 91 50 72 88 28 88 9 50Z" />,
+        <path d="M50 6 C67 19 80 34 78 55 76 76 61 91 50 95 39 91 24 76 22 55 20 34 33 19 50 6Z" />,
+    ]
+    const gradientId = `gem-metal-${index}-${slot}`
+    return <svg className={`gem-svg gem-cut-${index}`} viewBox="0 0 100 100" role="img" aria-label={label} focusable="false">
+        <defs><linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffffff" stopOpacity=".95" /><stop offset=".26" stopColor="currentColor" stopOpacity=".92" /><stop offset=".7" stopColor="currentColor" stopOpacity=".58" /><stop offset="1" stopColor="#09131c" stopOpacity=".72" /></linearGradient></defs>
+        <g className="gem-body" fill={`url(#${gradientId})`}>{shapes[index]}</g>
+        <path className="gem-facet gem-facet-a" d="M50 8 50 92 24 78 15 45Z" />
+        <path className="gem-facet gem-facet-b" d="M50 8 85 43 72 78 50 92Z" />
+        <path className="gem-glint" d="M31 25 42 17 36 47 24 53Z" />
+        <circle className="gem-core" cx="50" cy="52" r="4" />
+    </svg>
+}
+
 export default function DiamondsGame() {
     const { schedule } = useCancellableTimeouts()
     useGameBgm('diamonds', 'idle')
@@ -303,12 +323,13 @@ export default function DiamondsGame() {
             <CoreStageFrame minHeight={520} maxWidth={840} loading={!preloader.ready} className="diamonds-stage-frame">
                 <div className="diamonds-stage">
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
-                    <div className="diamonds-row" data-mobile-critical-surface>
+                    <div className={`diamonds-row ${Number.isInteger(matchedIndex) ? 'has-match' : ''}`} data-mobile-critical-surface>
+                        <svg className="diamond-connectors" viewBox="0 0 500 110" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M46 55H454" /></svg>
                         {slots.map((g, i) => {
                             const isMatch = Number.isInteger(matchedIndex) && g === matchedIndex
                             return (
                                 <div key={i} className={`diamond-slot ${g !== null ? 'revealed' : ''} ${isMatch ? 'match' : ''}`}>
-                                    {g === null ? '?' : GEMS[g].sym}
+                                    {g === null ? <span className="diamond-placeholder">?</span> : <GemSvg index={g} slot={i} label={GEMS[g].label} />}
                                 </div>
                             )
                         })}

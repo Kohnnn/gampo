@@ -156,6 +156,10 @@
 
 /* G3 visual pass: layered stage atmosphere and safe-step trail. */
 .tower-stage { position: relative; isolation: isolate; overflow: hidden; background: radial-gradient(ellipse at 50% 0%, rgba(109,183,255,.14), transparent 56%), linear-gradient(180deg, rgba(15,33,46,.22), rgba(7,16,23,.5)); border: 1px solid rgba(255,255,255,.06); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+.tower-stage-art { position:absolute; inset:0 0 auto; width:100%; height:30%; pointer-events:none; opacity:.72; z-index:0; }
+.tower-safe-connectors { position:absolute; width:min(440px,90vw); height:400px; top:88px; left:50%; transform:translateX(-50%); pointer-events:none; z-index:0; opacity:.42; }
+.tower-safe-connectors path { fill:none; stroke:#00e701; stroke-width:2; stroke-dasharray:3 9; filter:drop-shadow(0 0 5px rgba(0,231,1,.7)); }
+.tower-safe-connectors circle { fill:#00e701; filter:drop-shadow(0 0 7px rgba(0,231,1,.8)); transition:opacity .25s ease; }
 .tower-stage::before { content: ''; position: absolute; inset: 12% 18%; border: 1px solid rgba(109,183,255,.1); border-bottom: 0; transform: perspective(600px) rotateX(58deg); transform-origin: bottom; pointer-events: none; opacity: .7; }
 .tower-stack { position: relative; z-index: 1; }
 .tower-tile { position: relative; overflow: hidden; }

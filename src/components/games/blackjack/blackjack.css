@@ -12,6 +12,18 @@
         linear-gradient(180deg, rgba(4, 18, 28, 0.28), rgba(4, 12, 18, 0.48));
 }
 
+.bj-stage-ornament {
+    position: absolute;
+    inset: 0 0 auto;
+    width: 100%;
+    height: 220px;
+    pointer-events: none;
+    opacity: .78;
+    mask-image: linear-gradient(180deg, #000 0%, transparent 92%);
+}
+
+.bj-stage > *:not(.bj-stage-ornament) { position: relative; z-index: 1; }
+
 .bj-table-status {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -77,6 +89,7 @@
 }
 
 .bj-hand {
+    position: relative;
     background: linear-gradient(180deg, rgba(15, 33, 46, 0.85), rgba(20, 39, 51, 0.7));
     border: 1px solid rgba(255, 255, 255, 0.06);
     border-radius: 12px;
@@ -84,11 +97,22 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 14px 24px rgba(0,0,0,.18);
 }
 
 .bj-hand.active {
     border-color: rgba(138, 206, 255, 0.72);
     box-shadow: inset 0 0 0 1px rgba(138, 206, 255, 0.34), 0 0 24px rgba(138, 206, 255, 0.16);
+}
+
+.bj-hand.status-win::after,
+.bj-hand.status-blackjack::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: 0 0 26px rgba(0,231,1,.22);
 }
 
 .bj-hand-label {

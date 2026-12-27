@@ -92,3 +92,31 @@
 @keyframes diamondMatchRing { from { transform: scale(.76); opacity: .95; } to { transform: scale(1.14); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .diamond-slot.match::after { animation: none; opacity: .5; } }
 .gampo-reduce-motion .diamond-slot.match::after { animation: none; opacity: .5; }
+
+/* G3B craftsmanship: cut-specific vector gemstones with refractive facets. */
+.diamonds-row { position: relative; isolation: isolate; }
+.diamond-connectors { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; opacity: 0; overflow: visible; }
+.diamond-connectors path { stroke: #8ef7ff; stroke-width: 2; stroke-linecap: round; stroke-dasharray: 2 6; filter: drop-shadow(0 0 5px #41d6ff); }
+.diamonds-row.has-match .diamond-connectors { opacity: .9; animation: diamondConnectorPulse .9s ease-out both; }
+.diamond-slot { position: relative; z-index: 1; }
+.diamond-placeholder { position: relative; z-index: 1; font-weight: 950; }
+.gem-svg { width: 78%; height: 78%; overflow: visible; color: #6feaff; filter: drop-shadow(0 7px 8px rgba(0,0,0,.48)); }
+.gem-svg .gem-body { stroke: rgba(255,255,255,.76); stroke-width: 1.3; stroke-linejoin: round; }
+.gem-svg .gem-facet { fill: rgba(255,255,255,.16); stroke: rgba(255,255,255,.24); stroke-width: .7; mix-blend-mode: screen; }
+.gem-svg .gem-facet-b { fill: rgba(0,0,0,.18); }
+.gem-svg .gem-glint { fill: rgba(255,255,255,.86); filter: drop-shadow(0 0 5px white); opacity: .72; }
+.gem-svg .gem-core { fill: rgba(255,255,255,.72); filter: drop-shadow(0 0 4px currentColor); opacity: .68; }
+.gem-cut-0 { color: #62efff; } /* octagram diamond */
+.gem-cut-1 { color: #4d9cff; } /* marquise sapphire */
+.gem-cut-2 { color: #ffba5a; } /* amber diamond */
+.gem-cut-3 { color: #39e795; } /* emerald */
+.gem-cut-4 { color: #c58aff; } /* amethyst hex */
+.gem-cut-5 { color: #ffe65b; } /* citrine pear */
+.diamond-slot.revealed .gem-svg { animation: gemReveal .48s cubic-bezier(.2,.8,.2,1) both; }
+.diamond-slot.match .gem-svg { filter: drop-shadow(0 0 9px currentColor) drop-shadow(0 9px 12px rgba(0,0,0,.42)); }
+.diamond-slot.match .gem-glint { animation: gemGlint .8s ease-in-out infinite alternate; }
+@keyframes gemReveal { from { opacity: 0; transform: scale(.42) rotate(-16deg); } to { opacity: 1; transform: scale(1) rotate(0); } }
+@keyframes gemGlint { from { opacity: .3; transform: translate(-7px, 5px); } to { opacity: 1; transform: translate(7px, -5px); } }
+@keyframes diamondConnectorPulse { 0% { opacity: 0; stroke-dashoffset: 40; } 35% { opacity: 1; } 100% { opacity: .55; stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .diamond-slot.revealed .gem-svg, .diamond-slot.match .gem-glint, .diamonds-row.has-match .diamond-connectors { animation: none; } }
+.gampo-reduce-motion .diamond-slot.revealed .gem-svg, .gampo-reduce-motion .diamond-slot.match .gem-glint, .gampo-reduce-motion .diamonds-row.has-match .diamond-connectors { animation: none; }

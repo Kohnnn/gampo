@@ -127,3 +127,60 @@
 .hilo-cards .gampo-card[data-dealing], .hilo-cards .gampo-card.dealing { animation-duration: .62s; }
 .hilo-arrow { position: relative; filter: drop-shadow(0 0 8px rgba(0,231,1,.42)); }
 .hilo-streak-flair { display: inline-flex; align-items: center; padding: 5px 10px; border: 1px solid rgba(109,183,255,.46); border-radius: 999px; background: linear-gradient(180deg, rgba(109,183,255,.2), rgba(109,183,255,.06)); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 0 18px rgba(109,183,255,.22); }
+
+.hilo-tableau {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: min(100%, 620px);
+    min-height: 250px;
+}
+
+.hilo-deck-stack {
+    position: absolute;
+    width: min(56vw, 320px);
+    height: auto;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%) rotate(-2deg);
+    opacity: .72;
+    filter: drop-shadow(0 20px 30px rgba(0,0,0,.38));
+    pointer-events: none;
+}
+
+.hilo-deck-shadow { fill: #091721; opacity: .78; }
+.hilo-deck-card { fill: #233f4e; stroke: rgba(194,237,255,.58); stroke-width: 2; }
+.hilo-deck-inset { fill: #1a3040; stroke: rgba(109,183,255,.44); stroke-width: 2; }
+.hilo-deck-mark { fill: rgba(0,231,1,.65); stroke: rgba(255,255,255,.46); stroke-width: 1.3; }
+.hilo-deck-sheen { stroke: rgba(255,255,255,.54); stroke-width: 3; stroke-linecap: round; opacity: .7; }
+
+.hilo-cards { position: relative; z-index: 1; }
+
+.hilo-history-ribbon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 30px;
+    padding: 5px 12px;
+    border: 1px solid rgba(255,255,255,.08);
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(15,33,46,.82), rgba(7,16,23,.56));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 8px 18px rgba(0,0,0,.2);
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.hilo-history-label { margin-right: 2px; color: var(--text-secondary); }
+.hilo-history-chip { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 13px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.04); }
+.hilo-history-chip.win { color: var(--accent-green); border-color: rgba(0,231,1,.4); box-shadow: 0 0 10px rgba(0,231,1,.22); }
+.hilo-history-chip.loss { color: var(--accent-red); border-color: rgba(237,66,69,.42); }
+.hilo-history-chip.push { color: var(--bet-marker); }
+.hilo-history-empty { letter-spacing: .02em; text-transform: none; font-weight: 700; }
+
+@media (prefers-reduced-motion: reduce) {
+    .hilo-arrow { animation: none; }
+}

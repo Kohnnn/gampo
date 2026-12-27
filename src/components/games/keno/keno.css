@@ -83,3 +83,20 @@
 @keyframes kenoOrbRipple { 0% { opacity: .8; transform: scale(.35); } 100% { opacity: 0; transform: scale(2.4); } }
 @media (prefers-reduced-motion: reduce) { .keno-grid button.drawn::after { animation: none; opacity: 0; } }
 .gampo-reduce-motion .keno-grid button.drawn::after { animation: none; opacity: 0; }
+
+/* G3B craftsmanship: a physical draw tray makes each numbered orb feel live. */
+.keno-draw-deck { width: min(720px, 100%); padding: 11px 14px 13px; border-radius: 14px; background: linear-gradient(180deg, rgba(8,20,28,.82), rgba(4,11,16,.94)); border: 1px solid rgba(255,255,255,.12); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 -12px 24px rgba(0,0,0,.36), 0 10px 20px rgba(0,0,0,.25); }
+.keno-draw-deck-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: rgba(255,255,255,.56); font-size: 10px; font-weight: 950; letter-spacing: .13em; }
+.keno-draw-deck-head strong { color: #d8efff; font-size: 11px; letter-spacing: .03em; }
+.keno-draw-rail { position: relative; min-height: 38px; margin: 8px 2px 10px; display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 999px; background: #07141d; border: 1px solid rgba(109,183,255,.24); overflow: hidden; box-shadow: inset 0 3px 8px rgba(0,0,0,.58); }
+.keno-rail-light { position: absolute; inset: 0 auto 0 0; width: 28%; background: linear-gradient(90deg, rgba(0,231,1,.18), transparent); pointer-events: none; }
+.keno-draw-orb { position: relative; z-index: 1; flex: 0 0 28px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; color: #082018; font-size: 10px; font-weight: 950; background: radial-gradient(circle at 32% 22%, #f5ffff 0 11%, #73efff 26%, #24a9c8 68%, #0a4557 100%); border: 1px solid rgba(220,255,255,.9); box-shadow: inset -3px -4px 5px rgba(0,0,0,.32), 0 0 13px rgba(65,214,255,.52); animation: kenoOrbRoll .42s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--orb-index) * 30ms); }
+.keno-draw-orb::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; border: 1px solid rgba(255,255,255,.52); opacity: .7; }
+.keno-tier-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.keno-tier-pills span { padding: 4px 8px; border-radius: 999px; color: rgba(255,255,255,.52); background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); font-size: 9px; font-weight: 950; letter-spacing: .08em; }
+.keno-tier-pills span.active { color: #baffc0; border-color: rgba(0,231,1,.54); background: rgba(0,231,1,.12); box-shadow: 0 0 12px rgba(0,231,1,.2); }
+.keno-grid button.hit::before { content: '◆'; position: absolute; right: 5px; top: 4px; z-index: 3; color: #ecffed; font-size: 9px; text-shadow: 0 0 8px #00e701; }
+@keyframes kenoOrbRoll { from { transform: translateX(30px) rotate(-45deg) scale(.55); opacity: 0; } to { transform: translateX(0) rotate(0) scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .keno-draw-orb { animation: none; } }
+.gampo-reduce-motion .keno-draw-orb { animation: none; }
+@media (max-width: 520px) { .keno-draw-deck { padding: 9px 8px 10px; } .keno-draw-orb { flex-basis: 22px; width: 22px; height: 22px; font-size: 8px; } .keno-draw-rail { gap: 4px; padding-inline: 5px; } .keno-tier-pills span { padding: 3px 6px; font-size: 8px; } }

@@ -104,6 +104,16 @@
     width: min(640px, 100%);
 }
 
+.bac-table-ornament {
+    width: min(820px, 100%);
+    height: 64px;
+    margin: -18px 0 -8px;
+    pointer-events: none;
+    opacity: .74;
+    filter: drop-shadow(0 0 10px rgba(255,230,128,.16));
+}
+.bac-table-ornament svg { display: block; width: 100%; height: 100%; }
+
 .bac-side {
     background:
         linear-gradient(180deg, #0c5e35, #064d24),

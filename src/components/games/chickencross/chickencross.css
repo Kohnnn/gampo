@@ -191,7 +191,11 @@
 
 /* G3 visual pass: depth-layered road and safe-step trail. */
 .cc-stage { position: relative; isolation: isolate; background: radial-gradient(ellipse at 50% 0%, rgba(109,183,255,.12), transparent 58%), linear-gradient(180deg, rgba(15,33,46,.18), rgba(7,16,23,.46)); border: 1px solid rgba(255,255,255,.06); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+.cc-stage-art { position:absolute; inset:0 0 auto; width:100%; height:24%; pointer-events:none; opacity:.7; z-index:0; }
 .cc-road { perspective: 700px; background: repeating-linear-gradient(0deg, #172a35 0 28px, #263947 28px 56px), linear-gradient(90deg, rgba(0,0,0,.42), transparent 50%, rgba(0,0,0,.42)); box-shadow: inset 0 8px 18px rgba(0,0,0,.55), 0 14px 30px rgba(0,0,0,.28); }
+.cc-safe-path { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:0; opacity:.46; }
+.cc-safe-path path { fill:none; stroke:#00e701; stroke-width:3; stroke-linecap:round; stroke-dasharray:3 8; filter:drop-shadow(0 0 5px rgba(0,231,1,.7)); }
+.cc-safe-path circle { fill:#00e701; filter:drop-shadow(0 0 6px rgba(0,231,1,.8)); }
 .cc-lane { overflow: hidden; box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 5px 12px rgba(0,0,0,.3); }
 .cc-lane.crossed::after { content: ''; position: absolute; inset: 4px; border-radius: 6px; border: 1px solid rgba(0,231,1,.36); box-shadow: 0 0 18px rgba(0,231,1,.24); pointer-events: none; }
 .cc-lane.splat::before { content: ''; position: absolute; inset: -20%; background: radial-gradient(circle, rgba(237,66,69,.7) 0 5%, transparent 6% 18%, rgba(237,66,69,.35) 19% 22%, transparent 23%); animation: ccShatter .6s ease-out both; pointer-events: none; }

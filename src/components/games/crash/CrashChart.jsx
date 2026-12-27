@@ -198,6 +198,21 @@ function drawCanvas({ canvas, size, phase, elapsedTime, maxTime, maxMult, rocket
     for (let s = xStep; s <= Math.ceil(maxTime); s += xStep) {
         ctx.fillText(`${s}s`, timeToX(s), height - padding.bottom + 16)
     }
+    // Hairline ticks keep the canvas axes legible against the dark stage.
+    ctx.strokeStyle = 'rgba(156, 200, 255, 0.32)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    for (let i = 0; i <= 5; i++) {
+        const y = padding.top + (chartH * i) / 5
+        ctx.moveTo(padding.left - 4, y)
+        ctx.lineTo(padding.left, y)
+    }
+    for (let s = xStep; s <= Math.ceil(maxTime); s += xStep) {
+        const x = timeToX(s)
+        ctx.moveTo(x, height - padding.bottom)
+        ctx.lineTo(x, height - padding.bottom + 4)
+    }
+    ctx.stroke()
 
     // Curve
     if (elapsedTime <= 0) return
@@ -309,6 +324,29 @@ function drawCanvas({ canvas, size, phase, elapsedTime, maxTime, maxMult, rocket
     const endX = pts[numPoints].x
     const endY = pts[numPoints].y
     if (endpointRef?.current) endpointRef.current = { x: endX, y: endY, angle }
+
+    // Small deterministic sparks at the live tip add a sense of velocity
+    // without introducing DOM particles or extra animation loops.
+    if (!isCrashed && !motionSuppressed) {
+        const phaseTick = elapsedTime * 9
+        for (let i = 0; i < 5; i += 1) {
+            const theta = phaseTick * 0.12 + i * 1.256
+            const distance = 10 + ((i * 7 + Math.floor(phaseTick)) % 8)
+            const sparkX = endX + Math.cos(theta) * distance
+            const sparkY = endY + Math.sin(theta) * distance
+            const size = 1.2 + (i % 2) * 0.8
+            ctx.globalAlpha = 0.16 + ((i + Math.floor(phaseTick)) % 3) * 0.08
+            ctx.fillStyle = i % 2 ? '#ffe680' : '#ffffff'
+            ctx.beginPath()
+            ctx.moveTo(sparkX, sparkY - size)
+            ctx.lineTo(sparkX + size, sparkY)
+            ctx.lineTo(sparkX, sparkY + size)
+            ctx.lineTo(sparkX - size, sparkY)
+            ctx.closePath()
+            ctx.fill()
+        }
+        ctx.globalAlpha = 1
+    }
 
     // Position rocket / exhaust / explosion
     if (rocketRef?.current) {

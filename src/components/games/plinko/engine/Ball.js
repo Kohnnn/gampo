@@ -66,6 +66,17 @@ export class Ball {
                     this.ctx.fill()
                 }
                 this.ctx.globalAlpha = 1
+                if (typeof this.ctx.moveTo === 'function' && typeof this.ctx.lineTo === 'function' && typeof this.ctx.stroke === 'function') {
+                    this.ctx.beginPath()
+                    this.ctx.moveTo(this.trail[0].x, this.trail[0].y)
+                    for (let i = 1; i < this.trail.length; i += 1) this.ctx.lineTo(this.trail[i].x, this.trail[i].y)
+                    this.ctx.globalAlpha = .18
+                    this.ctx.strokeStyle = this.color || '#ff4d4f'
+                    this.ctx.lineWidth = Math.max(1, r * .35)
+                    this.ctx.lineCap = 'round'
+                    this.ctx.stroke()
+                    this.ctx.globalAlpha = 1
+                }
             }
         }
 
