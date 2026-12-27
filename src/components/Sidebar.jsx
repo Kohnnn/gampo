@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from 'react-router-dom'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Pin, PinOff } from 'lucide-react'
 import { useSidebarPins } from '../hooks/useSidebarPins'
 import { sidebarPaths } from '../data/sidebarIcons'
@@ -225,7 +225,7 @@ const icons = {
     slots:       <path d="M3 5h18v14H3V5zm3 3v8h3V8H6zm6 0v8h3V8h-3zm6 0v8h0V8h0zM5 7h2v2H5V7zm6 0h2v2h-2V7zm6 0h2v2h-2V7z" />,
 }
 
-function GameRow({ item, isPinned, onPinToggle }) {
+const GameRow = memo(function GameRow({ item, isPinned, onPinToggle }) {
     return (
         <div className="nav-row">
             <NavLink
@@ -250,9 +250,9 @@ function GameRow({ item, isPinned, onPinToggle }) {
             </button>
         </div>
     )
-}
+})
 
-function CasinoSidebar({ search, setSearch }) {
+const CasinoSidebar = memo(function CasinoSidebar({ search, setSearch }) {
     const { pins, isPinned: hookIsPinned, togglePin } = useSidebarPins()
     const groupedGames = useMemo(() => {
         const q = search.trim().toLowerCase()
@@ -352,9 +352,9 @@ function CasinoSidebar({ search, setSearch }) {
             </div>
         </>
     )
-}
+})
 
-function SportsbookSidebar() {
+const SportsbookSidebar = memo(function SportsbookSidebar() {
     return (
         <>
             <div className="nav-section compact">
@@ -440,7 +440,7 @@ function SportsbookSidebar() {
             </div>
         </>
     )
-}
+})
 
 function Sidebar({ isOpen, toggleSidebar }) {
     const [gameSearch, setGameSearch] = useState('')
@@ -588,4 +588,4 @@ function Sidebar({ isOpen, toggleSidebar }) {
     )
 }
 
-export default Sidebar
+export default memo(Sidebar)

@@ -123,6 +123,299 @@ async function fetchJsonWithRotatingKeys(keys, { label, makeUrl, makeHeaders, de
     return { ok: false, error: lastError, data: null, quotas: {} }
 }
 
+const MAX_BOOKMAKERS_PER_MARKET = 4
+
+function omitUndefined(record) {
+    const out = {}
+    for (const [key, value] of Object.entries(record)) {
+        if (value !== undefined) out[key] = value
+    }
+    return out
+}
+
+function slimTeam(team) {
+    if (!team || typeof team !== 'object') return team
+    return omitUndefined({
+        names: team.names ? omitUndefined({ long: team.names.long, medium: team.names.medium }) : undefined,
+        displayName: team.displayName,
+        name: team.name,
+        teamName: team.teamName,
+        teamID: team.teamID,
+        logo: team.logo,
+        image: team.image,
+    })
+}
+
+function slimSportsGameOddsEvent(event) {
+    if (!event || typeof event !== 'object') return event
+    let slimOdds
+    if (event.odds && typeof event.odds === 'object') {
+        slimOdds = {}
+        for (const [oddId, odd] of Object.entries(event.odds)) {
+            const parts = String(oddId || '').split('-')
+            if (parts.length < 5) continue
+            const betTypeID = parts.at(-2)
+            const periodID = parts.at(-3)
+            if (periodID !== 'game' || !['ml', 'ml3way', 'sp', 'ou'].includes(betTypeID)) continue
+            const byBookmaker = {}
+            let count = 0
+            for (const [bmId, entry] of Object.entries(odd?.byBookmaker || {})) {
+                if (entry?.available === false) continue
+                if (entry?.odds == null) continue
+                byBookmaker[bmId] = omitUndefined({
+                    odds: entry.odds,
+                    spread: entry.spread,
+                    overUnder: entry.overUnder,
+                    lastUpdated: entry.lastUpdated || entry.updatedAt || entry.timestamp,
+                })
+                if (++count >= MAX_BOOKMAKERS_PER_MARKET) break
+            }
+            if (count > 0) slimOdds[oddId] = { byBookmaker }
+        }
+        if (Object.keys(slimOdds).length === 0) slimOdds = undefined
+    }
+    return omitUndefined({
+        eventID: event.eventID,
+        id: event.id,
+        sportID: event.sportID,
+        leagueID: event.leagueID,
+        status: event.status ? omitUndefined({
+            startsAt: event.status.startsAt,
+            started: event.status.started,
+            ended: event.status.ended,
+            finalized: event.status.finalized,
+        }) : undefined,
+        startsAt: event.startsAt,
+        startTime: event.startTime,
+        teams: event.teams ? omitUndefined({
+            home: slimTeam(event.teams.home),
+            away: slimTeam(event.teams.away),
+        }) : undefined,
+        homeTeam: slimTeam(event.homeTeam),
+        awayTeam: slimTeam(event.awayTeam),
+        score: event.score,
+        lastUpdated: event.lastUpdated || event.updatedAt,
+        odds: slimOdds,
+        marquee: event.marquee,
+    })
+}
+
+function slimPandaScoreMatch(match) {
+    if (!match || typeof match !== 'object') return match
+    const opponents = Array.isArray(match.opponents)
+        ? match.opponents.slice(0, 2).map(entry => omitUndefined({
+            name: entry?.name,
+            image_url: entry?.image_url,
+            opponent: entry?.opponent ? omitUndefined({
+                name: entry.opponent.name,
+                image_url: entry.opponent.image_url,
+                logo: entry.opponent.logo,
+            }) : undefined,
+        }))
+        : undefined
+    return omitUndefined({
+        id: match.id,
+        name: match.name,
+        status: match.status,
+        begin_at: match.begin_at,
+        scheduled_at: match.scheduled_at,
+        videogame: match.videogame ? omitUndefined({ slug: match.videogame.slug, name: match.videogame.name }) : undefined,
+        league: match.league ? omitUndefined({ name: match.league.name }) : undefined,
+        serie: match.serie ? omitUndefined({ full_name: match.serie.full_name }) : undefined,
+        opponents,
+        marquee: match.marquee,
+    })
+}
+
+function slimOddsApiIoEvent(event) {
+    if (!event || typeof event !== 'object') return event
+    return omitUndefined({
+        id: event.id,
+        home: event.home,
+        away: event.away,
+        homeTeam: slimTeam(event.homeTeam),
+        awayTeam: slimTeam(event.awayTeam),
+        home_team: event.home_team,
+        away_team: event.away_team,
+        homeLogo: event.homeLogo,
+        awayLogo: event.awayLogo,
+        home_logo: event.home_logo,
+        away_logo: event.away_logo,
+        participants: Array.isArray(event.participants)
+            ? event.participants.slice(0, 2).map(p => omitUndefined({ name: p?.name, logo: p?.logo, image: p?.image }))
+            : undefined,
+        sport: event.sport,
+        sportSlug: event.sportSlug,
+        league: typeof event.league === 'object' && event.league ? omitUndefined({ name: event.league.name }) : event.league,
+        competition: event.competition,
+        region: event.region,
+        country: event.country,
+        startTime: event.startTime,
+        start_time: event.start_time,
+        commence_time: event.commence_time,
+        date: event.date,
+        status: event.status,
+        score: event.score,
+        odds: event.odds,
+        updatedAt: event.updatedAt || event.lastUpdated,
+        marquee: event.marquee,
+    })
+}
+
+function slimOddsApiIoOdds(entry) {
+    if (!entry || typeof entry !== 'object') return entry
+    const rawBooks = entry.bookmakers
+    let bookmakers
+    if (rawBooks) {
+        const list = Array.isArray(rawBooks) ? rawBooks : Object.values(rawBooks)
+        bookmakers = []
+        for (const bm of list) {
+            const rawMarkets = bm?.markets || bm?.bets || bm?.odds || []
+            const markets = (Array.isArray(rawMarkets) ? rawMarkets : Object.values(rawMarkets))
+                .filter(market => {
+                    const name = String(market?.name || market?.key || market?.market || '').toLowerCase()
+                    return !name || /(moneyline|match|winner|1x2|h2h|ml)/.test(name)
+                })
+                .map(market => omitUndefined({
+                    name: market?.name || market?.key || market?.market,
+                    outcomes: Array.isArray(market?.outcomes || market?.values || market?.odds)
+                        ? (market.outcomes || market.values || market.odds).map(o => omitUndefined({
+                            name: o?.name || o?.value || o?.label,
+                            price: o?.price ?? o?.odd ?? o?.odds,
+                            updatedAt: o?.updatedAt,
+                        }))
+                        : undefined,
+                }))
+            if (markets.length) {
+                bookmakers.push(omitUndefined({
+                    title: bm?.title || bm?.name || bm?.key || bm?.id,
+                    updatedAt: bm?.updatedAt || bm?.lastUpdated || bm?.timestamp,
+                    markets,
+                }))
+                if (bookmakers.length >= MAX_BOOKMAKERS_PER_MARKET) break
+            }
+        }
+    }
+    return omitUndefined({
+        id: entry.id,
+        eventId: entry.eventId,
+        event_id: entry.event_id,
+        event: entry.event?.id ? { id: entry.event.id } : undefined,
+        odds: entry.odds,
+        prices: entry.prices,
+        updatedAt: entry.updatedAt || entry.lastUpdated || entry.timestamp,
+        bookmakers,
+    })
+}
+
+function slimApiFootballFixture(item) {
+    if (!item || typeof item !== 'object') return item
+    return omitUndefined({
+        fixture: item.fixture ? omitUndefined({
+            id: item.fixture.id,
+            date: item.fixture.date,
+            timestamp: item.fixture.timestamp,
+            status: item.fixture.status ? omitUndefined({ short: item.fixture.status.short }) : undefined,
+        }) : undefined,
+        league: item.league ? omitUndefined({
+            name: item.league.name,
+            country: item.league.country,
+        }) : undefined,
+        teams: item.teams ? omitUndefined({
+            home: item.teams.home ? omitUndefined({ name: item.teams.home.name, logo: item.teams.home.logo }) : undefined,
+            away: item.teams.away ? omitUndefined({ name: item.teams.away.name, logo: item.teams.away.logo }) : undefined,
+        }) : undefined,
+        goals: item.goals ? omitUndefined({ home: item.goals.home, away: item.goals.away }) : undefined,
+        marquee: item.marquee,
+    })
+}
+
+function slimApiFootballOdds(odds, keptFixtureIds) {
+    const slimmed = []
+    for (const entry of odds) {
+        const fixtureId = entry?.fixture?.id || entry?.fixture?.fixture?.id
+        if (!fixtureId || (keptFixtureIds && !keptFixtureIds.has(String(fixtureId)))) continue
+        const bookmakers = []
+        for (const bm of entry?.bookmakers || []) {
+            const bet = bm?.bets?.find(item => item?.id === 1 || /match winner|winner|1x2/i.test(item?.name || ''))
+            if (!bet) continue
+            const values = (bet.values || [])
+                .filter(v => ['home', 'away', 'draw'].includes(String(v?.value || '').toLowerCase()))
+                .map(v => omitUndefined({ value: v.value, odd: v.odd, updatedAt: v.updatedAt }))
+            if (!values.length) continue
+            bookmakers.push(omitUndefined({
+                name: bm.name || bm.title || bm.key,
+                updatedAt: bm.updatedAt,
+                bets: [{ id: bet.id ?? 1, name: bet.name || 'Match Winner', values }],
+            }))
+            if (bookmakers.length >= MAX_BOOKMAKERS_PER_MARKET) break
+        }
+        if (bookmakers.length) {
+            slimmed.push(omitUndefined({
+                fixture: { id: fixtureId },
+                update: entry.update || entry.updatedAt,
+                bookmakers,
+            }))
+        }
+    }
+    return slimmed
+}
+
+function slimEntityNameLogo(value) {
+    if (!value || typeof value !== 'object') return value
+    return omitUndefined({
+        name: value.name,
+        long: value.long,
+        medium: value.medium,
+        short: value.short,
+        displayName: value.displayName,
+        logo: value.logo,
+        image: value.image,
+    })
+}
+
+function slimApiSportsMultiSportItem(item) {
+    if (!item || typeof item !== 'object') return item
+    const homeScore = item.scores?.home?.total ?? item.scores?.home
+    const awayScore = item.scores?.away?.total ?? item.scores?.away
+    return omitUndefined({
+        _gampoApiSport: item._gampoApiSport,
+        id: item.id,
+        date: item.date,
+        status: typeof item.status === 'object' && item.status
+            ? omitUndefined({ short: item.status.short, long: item.status.long, status: item.status.status })
+            : item.status,
+        game: item.game ? omitUndefined({
+            id: item.game.id,
+            date: item.game.date?.date ? { date: item.game.date.date } : undefined,
+            status: typeof item.game.status === 'object' && item.game.status
+                ? omitUndefined({ short: item.game.status.short, long: item.game.status.long })
+                : item.game.status,
+        }) : undefined,
+        race: item.race ? omitUndefined({ id: item.race.id, name: item.race.name, date: item.race.date, status: item.race.status }) : undefined,
+        fight: item.fight ? omitUndefined({ id: item.fight.id, date: item.fight.date }) : undefined,
+        type: item.type,
+        league: item.league ? omitUndefined({ name: item.league.name, country: item.league.country }) : undefined,
+        competition: typeof item.competition === 'object' && item.competition
+            ? omitUndefined({ name: item.competition.name, location: item.competition.location?.country ? { country: item.competition.location.country } : undefined })
+            : item.competition,
+        championship: item.championship ? omitUndefined({ name: item.championship.name }) : undefined,
+        circuit: typeof item.circuit === 'object' && item.circuit ? omitUndefined({ name: item.circuit.name }) : item.circuit,
+        country: typeof item.country === 'object' && item.country ? omitUndefined({ name: item.country.name }) : item.country,
+        teams: item.teams ? omitUndefined({ home: slimEntityNameLogo(item.teams.home), away: slimEntityNameLogo(item.teams.away) }) : undefined,
+        home: slimEntityNameLogo(item.home),
+        away: slimEntityNameLogo(item.away),
+        homeTeam: slimEntityNameLogo(item.homeTeam),
+        awayTeam: slimEntityNameLogo(item.awayTeam),
+        fighters: item.fighters ? omitUndefined({ first: slimEntityNameLogo(item.fighters.first), second: slimEntityNameLogo(item.fighters.second) }) : undefined,
+        fighter_1: slimEntityNameLogo(item.fighter_1),
+        fighter_2: slimEntityNameLogo(item.fighter_2),
+        scores: (homeScore !== undefined || awayScore !== undefined) ? omitUndefined({ home: homeScore, away: awayScore }) : undefined,
+        score: item.score,
+        marquee: item.marquee,
+    })
+}
+
 async function loadPandaScore(keys, deadline) {
     if (!keys.length) return { matches: [], errors: [], quotas: {}, configured: false }
 
@@ -141,7 +434,7 @@ async function loadPandaScore(keys, deadline) {
     const filtered = curateTopSportsbookItems(matches, { perSport: MAX_EVENTS_PER_SPORT, minimumVisible: MIN_EVENTS_PER_SPORT, maximumVisible: MAX_VISIBLE_EVENTS })
 
     return {
-        matches: filtered.items,
+        matches: filtered.items.map(slimPandaScoreMatch),
         errors: result.ok ? [] : [result.error],
         quotas: result.quotas || {},
         configured: true,
@@ -175,7 +468,7 @@ async function loadSportsGameOdds(token, deadline) {
     const filtered = curateTopSportsbookItems(data, { perSport: MAX_EVENTS_PER_SPORT, minimumVisible: MIN_EVENTS_PER_SPORT, maximumVisible: MAX_VISIBLE_EVENTS })
 
     return {
-        events: filtered.items,
+        events: filtered.items.map(slimSportsGameOddsEvent),
         errors: result.ok ? [] : [result.error],
         quotas: result.quotas || {},
         configured: true,
@@ -191,24 +484,40 @@ async function loadOddsApiIo(token, deadline) {
     const events = []
     let authRejected = false
 
-    for (const sport of ODDS_API_IO_SPORTS) {
+    const fetchSport = async (sport) => {
         const url = new URL('https://api.odds-api.io/v3/events')
         url.searchParams.set('apiKey', token)
         url.searchParams.set('sport', sport)
         url.searchParams.set('status', 'pending,live')
         url.searchParams.set('limit', String(MAX_EVENTS_PER_SPORT))
+        return fetchJson(url, { label: 'oddsApiIo', deadline })
+    }
 
-        const result = await fetchJson(url, { label: 'oddsApiIo', deadline })
-        Object.assign(quotas, result.quotas)
-        if (result.ok && Array.isArray(result.data)) {
-            events.push(...result.data)
-        } else if (!result.ok) {
-            if (/auth rejected|returned 40[13]/i.test(result.error || '')) {
-                authRejected = true
+    // Probe the first sport first so an expired/invalid key short-circuits after
+    // a single request instead of firing 4 parallel auth failures.
+    const firstResult = await fetchSport(ODDS_API_IO_SPORTS[0])
+    Object.assign(quotas, firstResult.quotas)
+    if (firstResult.ok && Array.isArray(firstResult.data)) {
+        events.push(...firstResult.data)
+    } else if (!firstResult.ok) {
+        if (/auth rejected|returned 40[13]/i.test(firstResult.error || '')) {
+            authRejected = true
+        }
+        errors.push(firstResult.error)
+    }
+
+    if (!authRejected && ODDS_API_IO_SPORTS.length > 1) {
+        const restResults = await Promise.all(ODDS_API_IO_SPORTS.slice(1).map(fetchSport))
+        for (const result of restResults) {
+            Object.assign(quotas, result.quotas)
+            if (result.ok && Array.isArray(result.data)) {
+                events.push(...result.data)
+            } else if (!result.ok) {
+                if (/auth rejected|returned 40[13]/i.test(result.error || '')) {
+                    authRejected = true
+                }
                 errors.push(result.error)
-                break
             }
-            errors.push(result.error)
         }
     }
 
@@ -223,13 +532,14 @@ async function loadOddsApiIo(token, deadline) {
         const result = await fetchJson(oddsUrl, { label: 'oddsApiIo', deadline })
         Object.assign(quotas, result.quotas)
         if (result.ok) {
-            odds = Array.isArray(result.data) ? result.data : [result.data].filter(Boolean)
+            const rawOdds = Array.isArray(result.data) ? result.data : [result.data].filter(Boolean)
+            odds = rawOdds.map(slimOddsApiIoOdds)
         } else {
             errors.push(result.error)
         }
     }
 
-    return { events: filtered.items, odds, errors, quotas, configured: true, authRejected, marquee: filtered.metrics }
+    return { events: filtered.items.map(slimOddsApiIoEvent), odds, errors, quotas, configured: true, authRejected, marquee: filtered.metrics }
 }
 
 
@@ -249,65 +559,75 @@ async function loadApiFootball(keys, deadline) {
     const odds = []
     const multiSport = []
 
-    for (const date of dates) {
-        const fixturesUrl = new URL('https://v3.football.api-sports.io/fixtures')
-        fixturesUrl.searchParams.set('date', date)
-        const fixturesResult = await fetchJsonWithRotatingKeys(keys, {
-            label: 'apiFootball',
-            deadline,
-            makeUrl: () => fixturesUrl,
-            makeHeaders: key => ({ 'x-apisports-key': key }),
-        })
-        Object.assign(quotas, fixturesResult.quotas)
-        if (fixturesResult.ok && Array.isArray(fixturesResult.data?.response)) fixtures.push(...fixturesResult.data.response)
-        else if (!fixturesResult.ok) errors.push(fixturesResult.error)
+    // Fetch all football fixture/odds date slices and multi-sport feeds in parallel
+    // to eliminate 6+ sequential upstream round-trips on cold cache fills.
+    await Promise.all([
+        ...dates.map(async date => {
+            const fixturesUrl = new URL('https://v3.football.api-sports.io/fixtures')
+            fixturesUrl.searchParams.set('date', date)
+            const oddsUrl = new URL('https://v3.football.api-sports.io/odds')
+            oddsUrl.searchParams.set('date', date)
+            oddsUrl.searchParams.set('bet', '1')
 
-        const oddsUrl = new URL('https://v3.football.api-sports.io/odds')
-        oddsUrl.searchParams.set('date', date)
-        oddsUrl.searchParams.set('bet', '1')
-        const oddsResult = await fetchJsonWithRotatingKeys(keys, {
-            label: 'apiFootball',
-            deadline,
-            makeUrl: () => oddsUrl,
-            makeHeaders: key => ({ 'x-apisports-key': key }),
-        })
-        Object.assign(quotas, oddsResult.quotas)
-        if (oddsResult.ok && Array.isArray(oddsResult.data?.response)) odds.push(...oddsResult.data.response)
-        else if (!oddsResult.ok && !/returned 4(00|04|22)/.test(oddsResult.error || '')) errors.push(oddsResult.error)
-    }
+            const [fixturesResult, oddsResult] = await Promise.all([
+                fetchJsonWithRotatingKeys(keys, {
+                    label: 'apiFootball',
+                    deadline,
+                    makeUrl: () => fixturesUrl,
+                    makeHeaders: key => ({ 'x-apisports-key': key }),
+                }),
+                fetchJsonWithRotatingKeys(keys, {
+                    label: 'apiFootball',
+                    deadline,
+                    makeUrl: () => oddsUrl,
+                    makeHeaders: key => ({ 'x-apisports-key': key }),
+                }),
+            ])
 
-    await Promise.all(API_SPORTS_MULTI_SPORTS.map(async sport => {
-        const scanDates = sport.key === 'formula-1' ? [isoDateOffset(0)] : dates
-        let sportCount = 0
-        for (const date of scanDates) {
-            if (sportCount >= MIN_EVENTS_PER_SPORT) break
-            const url = new URL(`https://${sport.host}${sport.path}`)
-            if (sport.key === 'formula-1') url.searchParams.set('season', String(new Date().getFullYear()))
-            else url.searchParams.set('date', date)
-            const result = await fetchJsonWithRotatingKeys(keys, {
-                label: `apiSports-${sport.key}`,
-                deadline,
-                makeUrl: () => url,
-                makeHeaders: key => ({ 'x-apisports-key': key }),
-            })
-            Object.assign(quotas, result.quotas)
-            if (result.ok && Array.isArray(result.data?.response)) {
-                const rows = result.data.response.map(item => ({ ...item, _gampoApiSport: sport.key }))
-                sportCount += rows.length
-                multiSport.push(...rows)
-            } else if (!result.ok && !/returned 4(00|04|22)/.test(result.error || '')) {
-                errors.push(result.error)
+            Object.assign(quotas, fixturesResult.quotas)
+            if (fixturesResult.ok && Array.isArray(fixturesResult.data?.response)) fixtures.push(...fixturesResult.data.response)
+            else if (!fixturesResult.ok) errors.push(fixturesResult.error)
+
+            Object.assign(quotas, oddsResult.quotas)
+            if (oddsResult.ok && Array.isArray(oddsResult.data?.response)) odds.push(...oddsResult.data.response)
+            else if (!oddsResult.ok && !/returned 4(00|04|22)/.test(oddsResult.error || '')) errors.push(oddsResult.error)
+        }),
+        ...API_SPORTS_MULTI_SPORTS.map(async sport => {
+            const scanDates = sport.key === 'formula-1' ? [isoDateOffset(0)] : dates
+            let sportCount = 0
+            for (const date of scanDates) {
+                if (sportCount >= MIN_EVENTS_PER_SPORT) break
+                const url = new URL(`https://${sport.host}${sport.path}`)
+                if (sport.key === 'formula-1') url.searchParams.set('season', String(new Date().getFullYear()))
+                else url.searchParams.set('date', date)
+                const result = await fetchJsonWithRotatingKeys(keys, {
+                    label: `apiSports-${sport.key}`,
+                    deadline,
+                    makeUrl: () => url,
+                    makeHeaders: key => ({ 'x-apisports-key': key }),
+                })
+                Object.assign(quotas, result.quotas)
+                if (result.ok && Array.isArray(result.data?.response)) {
+                    const rows = result.data.response.map(item => ({ ...item, _gampoApiSport: sport.key }))
+                    sportCount += rows.length
+                    multiSport.push(...rows)
+                } else if (!result.ok && !/returned 4(00|04|22)/.test(result.error || '')) {
+                    errors.push(result.error)
+                }
             }
-        }
-    }))
+        }),
+    ])
 
     const filtered = curateTopSportsbookItems(fixtures, { perSport: MAX_EVENTS_PER_SPORT, minimumVisible: MIN_EVENTS_PER_SPORT, maximumVisible: MAX_VISIBLE_EVENTS })
     const multiSportFiltered = curateTopSportsbookItems(multiSport, { perSport: MAX_EVENTS_PER_SPORT, minimumVisible: MIN_EVENTS_PER_SPORT, maximumVisible: MAX_VISIBLE_EVENTS })
+    const keptFixtures = filtered.items.slice(0, MAX_VISIBLE_EVENTS).map(slimApiFootballFixture)
+    const keptFixtureIds = new Set(keptFixtures.map(item => String(item?.fixture?.id || '')).filter(Boolean))
+    const slimmedOdds = slimApiFootballOdds(odds, keptFixtureIds)
 
     return {
-        fixtures: filtered.items.slice(0, MAX_VISIBLE_EVENTS),
-        odds,
-        multiSport: multiSportFiltered.items.slice(0, MAX_VISIBLE_EVENTS),
+        fixtures: keptFixtures,
+        odds: slimmedOdds,
+        multiSport: multiSportFiltered.items.slice(0, MAX_VISIBLE_EVENTS).map(slimApiSportsMultiSportItem),
         errors,
         quotas,
         configured: true,

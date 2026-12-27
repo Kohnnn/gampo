@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BookOpen, Flame, Plus, RotateCcw, Search, ShieldCheck, Trophy, Clock, GraduationCap, Pin } from 'lucide-react'
 import { useCredits } from '../context/CreditContext'
@@ -7,6 +7,7 @@ import { useProgress } from '../hooks/useProgress'
 import { useSidebarPins } from '../hooks/useSidebarPins'
 import { useXp } from '../hooks/useXp'
 import { findGameDefinition } from '../data/gameDefinitions'
+import { resolveCoverSources } from '../utils/assetPaths'
 import {
     featuredCollections,
     fullGameCatalog,
@@ -46,17 +47,21 @@ function abbreviateVolatility(volatility) {
 // would double-announce it. The name-initials fallback already covered a
 // missing `image` prop, but not a source that 404s — that left an empty box
 // with no identity. The error handler closes that gap.
-function GameArt({ image, name }) {
+function GameArt({ image, name, eager = false, highPriority = false }) {
     const [failed, setFailed] = useState(false)
     if (!image || failed) return <span>{name.slice(0, 2)}</span>
+    const { src, srcSet, sizes } = resolveCoverSources(image)
     return (
         <img
-            src={image}
+            src={src}
+            srcSet={srcSet}
+            sizes={sizes}
             alt=""
-            loading="lazy"
+            loading={eager ? 'eager' : 'lazy'}
             decoding="async"
-            width="320"
-            height="320"
+            fetchPriority={highPriority ? 'high' : undefined}
+            width="360"
+            height="360"
             onError={() => setFailed(true)}
         />
     )
@@ -214,7 +219,7 @@ function HomePage() {
             {pinnedRow.length > 0 && (
                 <CategoryRow icon={<Pin size={16} />} title="Pinned games" link="/" games={pinnedRow} />
             )}
-            <CategoryRow icon={<GraduationCap size={16} />} title="Featured Games" link="/originals" games={recommendedRow} />
+            <CategoryRow icon={<GraduationCap size={16} />} title="Featured Games" link="/originals" games={recommendedRow} eagerCount={2} />
 
             <section className="casino-workspace" data-ux-surface="stage">
                 <main>
@@ -307,7 +312,7 @@ function HomePage() {
     )
 }
 
-function CategoryRow({ icon, title, link, games }) {
+function CategoryRow({ icon, title, link, games, eagerCount = 0 }) {
     if (!games || games.length === 0) return null
     return (
         <section className="category-row" data-ux-surface="card">
@@ -316,10 +321,10 @@ function CategoryRow({ icon, title, link, games }) {
                 <Link to={link}>View all</Link>
             </header>
             <div className="category-scroll">
-                {games.map(game => (
+                {games.map((game, index) => (
                     <Link key={game.id} to={game.path} className="category-card" style={{ '--accent': game.accent || '#00e701' }} data-ux-surface="card">
                         <div className="category-art">
-                            <GameArt image={game.image} name={game.name} />
+                            <GameArt image={game.image} name={game.name} eager={index < eagerCount} highPriority={eagerCount > 0 && index === 0} />
                             {game.tag ? <span className="casino-game-tag">{game.tag}</span> : null}
                             <i className="category-glow" />
                         </div>
@@ -332,7 +337,7 @@ function CategoryRow({ icon, title, link, games }) {
     )
 }
 
-export function GameGrid({ games = [] }) {
+export const GameGrid = memo(function GameGrid({ games = [], eagerCount = 0 }) {
     if (!games.length) {
         return (
             <div className="casino-empty-state">
@@ -344,7 +349,7 @@ export function GameGrid({ games = [] }) {
 
     return (
         <div className="casino-game-grid" data-ux-surface="card">
-            {games.map(game => {
+            {games.map((game, index) => {
                 const badges = [
                     `RTP ${game.rtp ? `${(game.rtp * 100).toFixed(1)}%` : 'Lab'}`,
                     abbreviateVolatility(game.volatility),
@@ -355,7 +360,7 @@ export function GameGrid({ games = [] }) {
                 return (
                     <Link key={game.id} to={game.path} className="casino-game-card" style={{ '--accent': game.accent || '#00e701' }} data-ux-surface="card">
                         <div className="casino-game-art">
-                            <GameArt image={game.image} name={game.name} />
+                            <GameArt image={game.image} name={game.name} eager={index < eagerCount} highPriority={eagerCount > 0 && index === 0} />
                             {game.tag ? <span className="casino-game-tag">{game.tag}</span> : null}
                             <div className="casino-game-titlemark">
                                 <span>{game.category?.split(' ')[0] || 'Game'}</span>
@@ -374,7 +379,7 @@ export function GameGrid({ games = [] }) {
             })}
         </div>
     )
-}
+})
 
 function RailBlock({ icon, title, children }) {
     return (

@@ -2,6 +2,8 @@
 // Pure presentational, no game logic. Suits use Unicode glyphs and red/black
 // CSS classes for color. Ranks render as text in the corner + a center pip.
 
+import './card-face.css'
+
 const SUIT_GLYPH = { '♠': '♠', '♥': '♥', '♦': '♦', '♣': '♣', S: '♠', H: '♥', D: '♦', C: '♣' }
 const SUIT_COLOR = { '♥': 'red', '♦': 'red', H: 'red', D: 'red', '♠': 'black', '♣': 'black', S: 'black', C: 'black' }
 

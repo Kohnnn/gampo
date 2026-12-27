@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Settings as SettingsIcon, Menu } from 'lucide-react'
 import { useCredits } from '../context/CreditContext'
@@ -63,11 +63,13 @@ function Header() {
     const dropdownRef = useRef(null)
     const searchRef = useRef(null)
 
-    const isPlaySurface = GAME_PATHS.some(path => location.pathname.startsWith(path))
+    const isPlaySurface = useMemo(() => (
+        GAME_PATHS.some(path => location.pathname.startsWith(path))
         || fullGameCatalog.some(game => game.path && location.pathname === game.path)
         || SLOT_TEMPLATE_ROUTES.some(route => location.pathname === route.path)
         || location.pathname.startsWith('/observatory')
         || location.pathname.startsWith('/insights')
+    ), [location.pathname])
     const searchResults = useMemo(() => searchGames(fullGameCatalog, searchQuery, 8), [searchQuery])
     const formattedBalance = balance.toLocaleString('en-US', {
         minimumFractionDigits: 2,
@@ -336,4 +338,4 @@ function Header() {
     )
 }
 
-export default Header
+export default memo(Header)

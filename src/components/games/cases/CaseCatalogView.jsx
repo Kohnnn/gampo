@@ -1,6 +1,11 @@
+import { useState } from 'react'
 import { formatCredits } from '../../../utils/simulationMath'
 import CaseArt from './CaseArt'
 import { CASE_CATEGORIES, casePriceBand } from './caseEconomy'
+
+const INITIAL_CASE_GRID_LIMIT = 12
+const PREVIEW_ROW_CAP = 2
+const PREVIEW_TILE_CAP = 10
 
 /** @typedef {import('./caseCatalogViewModel').CatalogCase} CatalogCase */
 /** @typedef {import('./caseCatalogViewModel').CatalogItem} CatalogItem */
@@ -60,6 +65,7 @@ export function CaseDropOdds({ caseName, rows }) {
 
 /** @param {{activeCase: CatalogCase, casePrice: number, rows: readonly (readonly CatalogItem[])[]}} props */
 function CaseReelPreview({ activeCase, casePrice, rows }) {
+    const visibleRows = rows.slice(0, PREVIEW_ROW_CAP)
     return (
         <section className="cases-market-reel" aria-label={`${activeCase.name} drop reel preview`}>
             <header className="cases-market-reel-head">
@@ -68,7 +74,7 @@ function CaseReelPreview({ activeCase, casePrice, rows }) {
                 <em>{formatCredits(casePrice)} open · Base EV {formatCredits(activeCase.evGc || 0)}</em>
             </header>
             <div className="cases-market-reel-window" aria-hidden="true">
-                {rows.map((row, rowIndex) => (
+                {visibleRows.map((row, rowIndex) => (
                     <div
                         key={`preview-${activeCase.id}-${rowIndex}`}
                         className="cases-preview-row"
@@ -77,13 +83,13 @@ function CaseReelPreview({ activeCase, casePrice, rows }) {
                             '--row-duration': `${34 + rowIndex * 5}s`,
                         })}
                     >
-                        {row.map((item, itemIndex) => (
+                        {row.slice(0, PREVIEW_TILE_CAP).map((item, itemIndex) => (
                             <span
                                 key={`${rowIndex}-${itemIndex}-${item.id}`}
                                 className="cases-preview-tile"
                                 style={/** @type {CatalogStyle} */ ({ '--rarity': item.color })}
                             >
-                                <CaseArt src={item.image} alt="" />
+                                <CaseArt src={item.image} alt="" width={48} height={36} />
                                 <em>{formatCredits(item.valueGc || item.multiplier || 0)}</em>
                             </span>
                         ))}
@@ -109,6 +115,13 @@ export function CaseCatalogBrowser({
     activeCase, casePrice, casePhase, running, category, categoryLabel, categoryCases, categoryStats,
     collapsed, loading, search, previewRows, onToggle, onSearch, onCategory, onCase,
 }) {
+    const [showAllCases, setShowAllCases] = useState(false)
+    const isSearching = search.trim().length > 0
+    const visibleCases = isSearching || showAllCases
+        ? categoryCases
+        : categoryCases.slice(0, INITIAL_CASE_GRID_LIMIT)
+    const hiddenCaseCount = Math.max(0, categoryCases.length - visibleCases.length)
+
     return (
         <>
             <button
@@ -155,7 +168,7 @@ export function CaseCatalogBrowser({
                             ))
                         ) : categoryCases.length === 0 ? (
                             <p className="cases-empty-grid" role="status">No cases match this search or category.</p>
-                        ) : categoryCases.map(c => (
+                        ) : visibleCases.map(c => (
                             <button
                                 key={c.id}
                                 className={`cases-case-card ${activeCase?.id === c.id ? 'active' : ''} ${(casePhase === 'arming' || casePhase === 'lid') && activeCase?.id === c.id ? 'is-lifting' : ''}`}
@@ -163,7 +176,7 @@ export function CaseCatalogBrowser({
                                 onClick={() => onCase(c.id)}
                                 title={`${c.name} · ${formatCredits(c.openPriceGc || 0)} · ${c.items.length} items · Base EV ${formatCredits(c.evGc || 0)} · ${c.volatility?.label || 'volatility'}`}
                             >
-                                <CaseArt src={c.image} alt={c.name} />
+                                <CaseArt src={c.image} alt={c.name} width={120} height={90} />
                                 <strong className="cases-case-price">{formatCredits(c.openPriceGc || 0)}</strong>
                                 <span title={c.name}>{c.name}</span>
                                 <em>{casePriceBand(c.openPriceGc)} · {c.items.length} items · {c.type || 'Case'}</em>
@@ -174,13 +187,22 @@ export function CaseCatalogBrowser({
                                 <div className="cases-rare-preview" aria-label="Rare item preview">
                                     {(c.rarePreview || []).slice(0, 3).map(item => (
                                         <i key={item.id} title={`${item.name} · ${item.rarity || 'Rare'}`} style={/** @type {CatalogStyle} */ ({ '--rarity': item.color })}>
-                                            <CaseArt src={item.image} alt="" />
+                                            <CaseArt src={item.image} alt="" width={28} height={28} />
                                         </i>
                                     ))}
                                 </div>
                             </button>
                         ))}
                     </div>
+                    {hiddenCaseCount > 0 && (
+                        <button
+                            type="button"
+                            className="cases-browser-toggle"
+                            onClick={() => setShowAllCases(true)}
+                        >
+                            Show all {categoryCases.length} cases (+{hiddenCaseCount} more)
+                        </button>
+                    )}
                 </>
             )}
         </>

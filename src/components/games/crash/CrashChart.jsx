@@ -79,10 +79,12 @@ export default function CrashChart({ phase, multiplier, elapsedTime, players = [
                 drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase: 'idle', multiplier: Math.exp(0.4), elapsedTime: 4, maxTime: 8, maxMult: 4 })
             }
             else drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase, multiplier, elapsedTime, maxTime, maxMult, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, bustDecay: motionSuppressed ? 1.4 : explosionTickRef.current.t })
-            if (phase !== 'idle') forceRender(v => (v + 1) % 100000)
+            if (phase !== 'idle' && !motionSuppressed && players.some(p => p.cashed && multiplier >= p.target && multiplier - p.target < 0.22)) {
+                forceRender(v => (v + 1) % 100000)
+            }
         }
         redrawRef.current()
-    }, [phase, multiplier, elapsedTime, maxTime, maxMult, motionSuppressed])
+    }, [phase, multiplier, elapsedTime, maxTime, maxMult, motionSuppressed, players])
 
     useEffect(() => {
         if (phase !== 'idle' || motionSuppressed) {

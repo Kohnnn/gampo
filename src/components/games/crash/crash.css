@@ -164,13 +164,6 @@
 .crash-side-rail li.flying strong { color: #9cc8ff; }
 .crash-side-rail li.pending strong { color: var(--text-muted); }
 
-@keyframes crashRailIn {
-    from { opacity: 0; transform: translateY(-6px); }
-    to { opacity: 1; transform: translateY(0); }
-}
-
-.crash-side-rail li { animation: crashRailIn 0.22s ease both; }
-
 .crash-chart-wrap {
     position: relative;
     width: 100%;
@@ -191,7 +184,7 @@
     pointer-events: none;
     z-index: 10;
     filter: drop-shadow(0 0 10px rgba(247, 147, 26, 0.8));
-    will-change: transform, left, top;
+    will-change: transform;
 }
 
 .crash-exhaust {
@@ -203,7 +196,7 @@
     mix-blend-mode: screen;
     filter: hue-rotate(340deg) saturate(2);
     image-rendering: pixelated;
-    will-change: transform, left, top;
+    will-change: transform;
 }
 
 .crash-explosion {

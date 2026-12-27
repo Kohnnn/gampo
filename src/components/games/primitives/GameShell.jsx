@@ -10,6 +10,7 @@ import { Link } from 'react-router-dom'
 import { formatCredits } from '../../../utils/simulationMath'
 import { resolveImage } from '../../../utils/assetPaths'
 import GameToolbar from './GameToolbar'
+import './primitives.css'
 
 export default function GameShell({
     definition,

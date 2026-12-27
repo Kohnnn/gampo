@@ -8,6 +8,8 @@ const baseHeaders = {
 const okHeaders = {
     ...baseHeaders,
     'cache-control': 'public, s-maxage=60, stale-while-revalidate=300',
+    'cdn-cache-control': 'public, s-maxage=60, stale-while-revalidate=300',
+    'vercel-cdn-cache-control': 'public, s-maxage=60, stale-while-revalidate=300',
 }
 
 const errorHeaders = {

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react'
+import { memo, useContext, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ShieldCheck, Layers, AlertTriangle, Activity } from 'lucide-react'
 import { useGlobalPnl } from '../../hooks/useGlobalPnl'
@@ -39,7 +39,7 @@ function normalizeInitialMode(initialMode) {
     return 'local'
 }
 
-export default function ObservatoryPanel({ initialMode = 'local', authoritySnapshot } = {}) {
+function ObservatoryPanel({ initialMode = 'local', authoritySnapshot } = {}) {
     const { history } = useGlobalPnl()
     const creditCtx = useContext(CreditContext)
     const balance = creditCtx?.balance ?? null
@@ -320,3 +320,5 @@ export default function ObservatoryPanel({ initialMode = 'local', authoritySnaps
         </section>
     )
 }
+
+export default memo(ObservatoryPanel)

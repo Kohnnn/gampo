@@ -123,6 +123,7 @@ function findOptimizedSiblings() {
     for (const file of walkRecursive(path.join(PUBLIC, rel))) {
       const lower = file.toLowerCase()
       if (lower.endsWith('.webp')) {
+        if (/-(360|480)w\.webp$/i.test(lower)) continue
         // The original is already gone, so its extension cannot be read off the
         // filesystem. Record one entry per legacy extension the source tree
         // actually references, then let the consumer pick: `resolveImage` looks
@@ -204,6 +205,157 @@ function optimizeAudio(file) {
     return null
   }
   return { file, out, before, after }
+}
+
+const COVER_THUMB_WIDTHS = [360, 480]
+const MAX_BACKDROP_BYTES = 88 * 1024
+const BACKDROP_SPECS = [
+  { rel: 'assets/games/backdrops/backdrop-felt-navy.webp', maxWidth: 1280, quality: 72 },
+  { rel: 'assets/games/roulette/roulette-felt.webp', maxWidth: 1280, quality: 74 },
+  { rel: 'assets/games/backdrops/backdrop-parchment.webp', maxWidth: 1280, quality: 72 },
+  { rel: 'images/generated/roulette-felt-rainbet.webp', maxWidth: 1280, quality: 74 },
+  { rel: 'assets/games/poker/poker-felt.webp', maxWidth: 1280, quality: 74 },
+  { rel: 'assets/games/backdrops/backdrop-felt-green.webp', maxWidth: 1280, quality: 72 },
+  { rel: 'assets/games/backdrops/backdrop-neon-grid.webp', maxWidth: 1280, quality: 72 },
+  { rel: 'assets/games/chicken/road-tile.webp', maxWidth: 640, quality: 74 },
+  { rel: 'assets/games/lobby/hero-tables.webp', maxWidth: 1280, quality: 74 },
+  { rel: 'assets/games/lobby/hero-arcade.webp', maxWidth: 1280, quality: 74 },
+  { rel: 'assets/games/lobby/hero-originals.webp', maxWidth: 1280, quality: 74 },
+  { rel: 'assets/games/lobby/hero-slots.webp', maxWidth: 1280, quality: 74 },
+]
+
+async function reencodeWebpUnderBudget(file, { maxWidth, quality, maxBytes = MAX_BACKDROP_BYTES }) {
+  if (!fs.existsSync(file)) return null
+  const before = fs.statSync(file).size
+  const meta = await sharp(file).metadata()
+  if (!FORCE && before <= maxBytes && (meta.width || 0) <= maxWidth) return null
+  if (DRY_RUN) return { file, before, after: Math.min(before, maxBytes), estimated: true }
+
+  const inputBuf = fs.readFileSync(file)
+  let width = Math.min(meta.width || maxWidth, maxWidth)
+  let q = quality
+  let bestBuf = null
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const buf = await sharp(inputBuf)
+      .resize({ width, withoutEnlargement: true })
+      .webp({ quality: q, effort: 6 })
+      .toBuffer()
+    bestBuf = buf
+    if (buf.length <= maxBytes) break
+    if (q > 56) q -= 6
+    else width = Math.round(width * 0.85)
+  }
+  if (bestBuf && (FORCE || bestBuf.length < before)) {
+    fs.writeFileSync(file, bestBuf)
+    return { file, before, after: bestBuf.length }
+  }
+  return null
+}
+
+async function generateCoverThumbnails() {
+  const coversDir = path.join(PUBLIC, 'images', 'covers', 'generated')
+  const files = walkRecursive(coversDir).filter(f => /\.webp$/i.test(f) && !/-(360|480)w\.webp$/i.test(f))
+  let generated = 0
+  for (const file of files) {
+    const stem = file.replace(/\.webp$/i, '')
+    for (const width of COVER_THUMB_WIDTHS) {
+      const out = `${stem}-${width}w.webp`
+      if (!FORCE && fs.existsSync(out)) continue
+      if (DRY_RUN) { generated++; continue }
+      const quality = width <= 360 ? 68 : 72
+      await sharp(file)
+        .resize({ width, height: width, fit: 'cover', withoutEnlargement: true })
+        .webp({ quality, effort: 6 })
+        .toFile(out)
+      generated++
+    }
+  }
+  return generated
+}
+
+async function optimizeSlotAndPropTextures() {
+  let optimized = 0
+  let savedBytes = 0
+
+  // 1. Backdrops and heroes -> < 90 KB crisp WebP
+  for (const spec of BACKDROP_SPECS) {
+    const res = await reencodeWebpUnderBudget(path.join(PUBLIC, spec.rel), spec)
+    if (res && !res.estimated) {
+      optimized++
+      savedBytes += Math.max(0, res.before - res.after)
+    }
+  }
+
+  // 2. Coins / sports crests (480w) and chips (256w)
+  const propGroups = [
+    { dir: path.join(PUBLIC, 'assets', 'games', 'coin'), maxDim: 480, quality: 78 },
+    { dir: path.join(PUBLIC, 'assets', 'games', 'sports'), maxDim: 480, quality: 78 },
+    { dir: path.join(PUBLIC, 'assets', 'games', 'chips'), maxDim: 256, quality: 78 },
+  ]
+  for (const group of propGroups) {
+    for (const file of walkRecursive(group.dir).filter(f => /\.webp$/i.test(f))) {
+      const before = fs.statSync(file).size
+      const meta = await sharp(file).metadata()
+      if (!FORCE && (meta.width || 0) <= group.maxDim && (meta.height || 0) <= group.maxDim) continue
+      if (DRY_RUN) { optimized++; continue }
+      const inputBuf = fs.readFileSync(file)
+      const buf = await sharp(inputBuf)
+        .resize({ width: group.maxDim, height: group.maxDim, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: group.quality, effort: 5 })
+        .toBuffer()
+      if (FORCE || buf.length < before) {
+        fs.writeFileSync(file, buf)
+        optimized++
+        savedBytes += Math.max(0, before - buf.length)
+      }
+    }
+  }
+
+  // 3. Slot symbols and rank strips
+  const slotsDir = path.join(PUBLIC, 'assets', 'games', 'slots')
+  for (const file of walkRecursive(slotsDir).filter(f => /\.webp$/i.test(f))) {
+    const before = fs.statSync(file).size
+    const meta = await sharp(file).metadata()
+    const w = meta.width || 0
+    const h = meta.height || 0
+    const base = path.basename(file)
+    let targetW = null
+    let targetH = null
+    let quality = 80
+    let fit = 'inside'
+
+    if (h > w * 3) {
+      // Tall alpha-strip rank glyphs (SlotSymbol RANK_CROPS uses dimensionless
+      // ratios, so uniform 0.5x scaling preserves exact crop coordinates).
+      if (h > 1000) {
+        targetW = Math.round(w * 0.5)
+        targetH = Math.round(h * 0.5)
+        fit = 'fill'
+      }
+    } else if (/^slot-rank-[a-z-]+\.webp$/.test(base)) {
+      if (w > 480 || h > 480) {
+        targetW = 480
+        targetH = 480
+        quality = 75
+      }
+    } else if (w > 256 || h > 256) {
+      targetW = 256
+      targetH = 256
+    }
+
+    if (!targetW || !targetH) continue
+    if (DRY_RUN) { optimized++; continue }
+    const inputBuf = fs.readFileSync(file)
+    const buf = await sharp(inputBuf)
+      .resize({ width: targetW, height: targetH, fit, withoutEnlargement: true })
+      .webp({ quality, effort: 5 })
+      .toBuffer()
+    fs.writeFileSync(file, buf)
+    optimized++
+    savedBytes += Math.max(0, before - buf.length)
+  }
+
+  return { optimized, savedBytes }
 }
 
 function toPublicUrl(file) {
@@ -303,6 +455,15 @@ function mb(bytes) {
 
 async function main() {
   const files = SCAN_ROOTS.flatMap((rel) => walkRecursive(path.join(PUBLIC, rel)))
+  const wavFiles = files.filter((file) => (
+    file.toLowerCase().endsWith('.wav')
+    && fs.statSync(file).size >= MIN_AUDIO_BYTES
+    && (FORCE || !fs.existsSync(file.replace(/\.wav$/i, '.ogg')))
+  ))
+  if (wavFiles.length > 0 && !DRY_RUN && !hasFfmpeg()) {
+    console.error('ffmpeg is required for audio optimization but was not found on PATH.')
+    process.exit(1)
+  }
 
   const images = []
   const audio = []
@@ -354,6 +515,9 @@ async function main() {
   const before = converted.reduce((s, r) => s + r.before, 0)
   const after = converted.reduce((s, r) => s + r.after, 0)
 
+  const thumbsGenerated = await generateCoverThumbnails()
+  const textures = await optimizeSlotAndPropTextures()
+
   writeManifest(images, audio)
 
   if (converted.length > 0) {
@@ -362,14 +526,15 @@ async function main() {
   if (alreadyOptimized > 0) {
     console.log(`already optimized: ${alreadyOptimized} files (originals previously pruned)`)
   }
+  if (thumbsGenerated > 0) {
+    console.log(`cover thumbnails: ${thumbsGenerated} files (360w/480w WebP)`)
+  }
+  if (textures.optimized > 0) {
+    console.log(`textures optimized: ${textures.optimized} files (saves ${mb(textures.savedBytes)})`)
+  }
   console.log(`manifest: ${images.length} images, ${audio.length} audio entries`)
   if (PRUNE) console.log(`pruned: ${pruned} originals, ${mb(prunedBytes)} removed from the tree`)
   if (DRY_RUN) console.log('\n(dry run — nothing written; sizes for uncached files are estimates)')
-}
-
-if (!hasFfmpeg()) {
-  console.error('ffmpeg is required for audio optimization but was not found on PATH.')
-  process.exit(1)
 }
 
 main()

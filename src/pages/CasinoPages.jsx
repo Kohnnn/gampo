@@ -47,7 +47,7 @@ export function OriginalsPage() {
             text="Originals-style games, Xaxino-style arcade mechanics, table games and card decisions — all powered by virtual credits."
             icon={<Radio size={18} />}
         >
-            <GameGrid games={gameDefinitions} />
+            <GameGrid games={gameDefinitions} eagerCount={2} />
         </CasinoSection>
     )
 }
@@ -60,7 +60,7 @@ export function SlotsLobbyPage() {
             text="A catalogue-style slot floor with premium titles and progressive jackpots."
             icon={<Activity size={18} />}
         >
-            <GameGrid games={slotCatalog} />
+            <GameGrid games={slotCatalog} eagerCount={2} />
         </CasinoSection>
     )
 }

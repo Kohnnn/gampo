@@ -7,33 +7,33 @@ import { resolveImage } from '../../../utils/assetPaths'
 const cache = new Map() // src -> 'ok' | 'missing'
 
 export default function Asset({ src, alt = '', fallback = null, className = '', style }) {
-    // Resolve before the cache lookup and the probe so a legacy literal and its
-    // optimized sibling share one cache entry, and the fallback reflects what
-    // actually ships rather than the pre-prune name.
+    // Resolve before the cache lookup so a legacy literal and its optimized
+    // sibling share one cache entry, and let native <img loading="lazy">
+    // report load/error directly instead of eagerly probing with `new Image()`.
     const resolved = resolveImage(src)
     const [status, setStatus] = useState(() => cache.get(resolved) || 'unknown')
 
     useEffect(() => {
-        if (!resolved || cache.has(resolved)) {
-            setStatus(cache.get(resolved) || 'unknown')
-            return
-        }
-        let cancelled = false
-        const img = new Image()
-        img.onload = () => {
-            if (cancelled) return
-            cache.set(resolved, 'ok')
-            setStatus('ok')
-        }
-        img.onerror = () => {
-            if (cancelled) return
-            cache.set(resolved, 'missing')
-            setStatus('missing')
-        }
-        img.src = resolved
-        return () => { cancelled = true }
+        setStatus(cache.get(resolved) || 'unknown')
     }, [resolved])
 
-    if (status === 'missing') return fallback
-    return <img src={resolved} alt={alt} className={className} style={style} loading="lazy" />
+    if (!resolved || status === 'missing') return fallback
+    return (
+        <img
+            src={resolved}
+            alt={alt}
+            className={className}
+            style={style}
+            loading="lazy"
+            decoding="async"
+            onLoad={() => {
+                cache.set(resolved, 'ok')
+                if (status !== 'ok') setStatus('ok')
+            }}
+            onError={() => {
+                cache.set(resolved, 'missing')
+                setStatus('missing')
+            }}
+        />
+    )
 }

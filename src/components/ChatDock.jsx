@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { MessageCircle, Minus, X, Send, Trophy, BarChart3, Award } from 'lucide-react'
 import { useSocial } from '../context/SocialContext'
 import { formatCredits } from '../utils/simulationMath'
-import StatsPanel from './StatsPanel'
-import ProgressPanel from './ProgressPanel'
 import './ChatDock.css'
+
+const StatsPanel = lazy(() => import('./StatsPanel'))
+const ProgressPanel = lazy(() => import('./ProgressPanel'))
 
 const STATE_KEY = 'gampo_chat_dock_state'
 const VALID = new Set(['open', 'minimized', 'closed'])
@@ -295,14 +296,18 @@ function ChatDock() {
             {tab === 'stats' && (
                 <>
                     <div className="chat-dock-banner">Session stats & wagering history.</div>
-                    <StatsPanel />
+                    <Suspense fallback={<div className="chat-dock-banner">Loading stats…</div>}>
+                        <StatsPanel />
+                    </Suspense>
                 </>
             )}
 
             {tab === 'progress' && (
                 <>
                     <div className="chat-dock-banner">Challenges, achievements & leaderboard.</div>
-                    <ProgressPanel />
+                    <Suspense fallback={<div className="chat-dock-banner">Loading progress…</div>}>
+                        <ProgressPanel />
+                    </Suspense>
                 </>
             )}
         </aside>

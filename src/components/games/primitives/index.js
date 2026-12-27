@@ -1,3 +1,4 @@
+import './primitives.css'
 export { default as BetPanel } from './BetPanel'
 export { default as StatsOverlay } from './StatsOverlay'
 export { default as HistoryDrawer } from './HistoryDrawer'

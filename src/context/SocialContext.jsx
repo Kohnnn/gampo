@@ -140,11 +140,13 @@ export function SocialProvider({ children }) {
         const schedule = () => {
             if (cancelled) return
             const speaker = pickPersonaSpeaker()
-            const templates = personaTemplates[speaker.persona] || personaTemplates.gambler
-            const text = pick(templates)
-            const type = speaker.persona === 'mod' ? 'system' : 'chat'
-            setMessages(prev => [...prev.slice(-60), makeMessage(speaker.name, text, type)])
-            tickRef.current += 1
+            if (typeof document === 'undefined' || !document.hidden) {
+                const templates = personaTemplates[speaker.persona] || personaTemplates.gambler
+                const text = pick(templates)
+                const type = speaker.persona === 'mod' ? 'system' : 'chat'
+                setMessages(prev => [...prev.slice(-60), makeMessage(speaker.name, text, type)])
+                tickRef.current += 1
+            }
             const delay = tempoFor(speaker.persona)
             nextChatTimer.current = window.setTimeout(schedule, delay)
         }
@@ -193,7 +195,7 @@ export function SocialProvider({ children }) {
         }))
     }, [wagered, messages])
 
-    const value = { messages, postMessage, race, players: fakePlayers }
+    const value = useMemo(() => ({ messages, postMessage, race, players: fakePlayers }), [messages, postMessage, race])
 
     return <SocialContext.Provider value={value}>{children}</SocialContext.Provider>
 }

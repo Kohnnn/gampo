@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { ChevronRight } from 'lucide-react'
 import OddsButton from './OddsButton'
 import TeamLogo from './TeamLogo'
@@ -58,4 +59,4 @@ function EventRow({ event, league, selectedIds, onToggleSelection, onOpenEvent }
     )
 }
 
-export default EventRow
+export default memo(EventRow)

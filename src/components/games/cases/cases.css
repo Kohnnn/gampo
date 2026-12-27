@@ -97,6 +97,8 @@
     cursor: pointer;
     text-align: center;
     transition: border-color 120ms, transform 120ms;
+    content-visibility: auto;
+    contain-intrinsic-size: 180px 230px;
 }
 .cases-case-card:hover:not(.active) { border-color: rgba(255, 200, 80, 0.45); transform: translateY(-2px); }
 .cases-case-card.active {

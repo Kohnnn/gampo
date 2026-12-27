@@ -29,6 +29,7 @@ export default function CaseArt({ src, alt = '', className = '', style, loading 
             className={artClass}
             style={style}
             loading={loading}
+            decoding="async"
             onError={() => setFailedSrc(src)}
             data-case-art="true"
             {...rest}

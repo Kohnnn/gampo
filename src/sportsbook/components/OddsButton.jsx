@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { Lock, TrendingDown, TrendingUp } from 'lucide-react'
 import { formatOdds } from '../sportsbookMath'
 import { presentOffer } from '../sportsbookPresentation'
@@ -50,4 +51,4 @@ function OddsButton({ selection, selected = false, onToggle, compact = false }) 
     )
 }
 
-export default OddsButton
+export default memo(OddsButton)

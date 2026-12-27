@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useCredits } from '../context/CreditContext'
 
 // Honest simulation activity ticker. This project is a fake-credit simulator with
@@ -45,7 +45,7 @@ function deriveLocalCredits(transactions) {
         }))
 }
 
-export function LiveWinsTicker() {
+export const LiveWinsTicker = memo(function LiveWinsTicker() {
     const { transactions } = useCredits()
     const local = useMemo(() => deriveLocalCredits(transactions), [transactions])
     const usingLocal = local.length > 0
@@ -71,4 +71,4 @@ export function LiveWinsTicker() {
             </div>
         </div>
     )
-}
+})

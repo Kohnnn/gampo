@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { readRaw, writeJson, writeRaw } from '../utils/storage'
 
 export const INITIAL_CREDITS = 1000
@@ -334,7 +334,7 @@ export function CreditProvider({ children }) {
         persistHistory([entry])
     }, [commitBalance])
 
-    const value = {
+    const value = useMemo(() => ({
         balance,
         currency,
         setCurrency,
@@ -349,7 +349,21 @@ export function CreditProvider({ children }) {
         updateBalance,
         toasts,
         showToast,
-    }
+    }), [
+        balance,
+        currency,
+        transactions,
+        placeBet,
+        addWinnings,
+        runCreditTransactionsTransactional,
+        placeBetTransactional,
+        addWinningsTransactional,
+        grantPracticeCredits,
+        resetBalance,
+        updateBalance,
+        toasts,
+        showToast,
+    ])
 
     return (
         <CreditContext.Provider value={value}>

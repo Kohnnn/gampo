@@ -1,3 +1,5 @@
+import { memo } from 'react'
+
 function TeamLogo({ src, label, className = '' }) {
     const initials = String(label || '')
         .split(/\s+/)
@@ -9,9 +11,9 @@ function TeamLogo({ src, label, className = '' }) {
 
     return (
         <span className={`sb-team-logo ${src ? 'has-image' : 'is-blank'} ${className}`.trim()} aria-hidden="true">
-            {src ? <img src={src} alt="" loading="lazy" decoding="async" /> : <span>{initials}</span>}
+            {src ? <img src={src} alt="" width={22} height={22} loading="lazy" decoding="async" /> : <span>{initials}</span>}
         </span>
     )
 }
 
-export default TeamLogo
+export default memo(TeamLogo)

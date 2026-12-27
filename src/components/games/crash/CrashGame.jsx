@@ -6,7 +6,7 @@
 // Visuals: canvas chart with rocket/exhaust sprites + explosion GIF on crash.
 // A small simulated "other players" strip is sampled per round.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -124,6 +124,38 @@ function simulatePlayers(bust) {
     }
     return out
 }
+
+const CrashSideRail = memo(function CrashSideRail({ players, phase, stepMultiplier }) {
+    return (
+        <aside className="crash-side-rail" aria-label="Simulated bot players — not real users">
+            <div className="crash-rail-head">
+                <span>Bots · Simulated</span>
+                <strong>{players.length}</strong>
+            </div>
+            <ul>
+                {players.map(p => {
+                    const liveCashed = (phase === 'running' || phase === 'cashed') && p.cashed && stepMultiplier >= p.target
+                    const isBetting = phase === 'betting'
+                    const state = isBetting ? 'pending' : liveCashed ? 'cashed' : phase === 'crashed' ? (p.cashed ? 'cashed' : 'busted') : 'flying'
+                    return (
+                        <li key={p.id} className={state}>
+                            <span className="crash-rail-dot" style={{ background: p.color }} />
+                            <span className="crash-rail-name">{p.name}</span>
+                            <span className="crash-rail-bet">{p.bet.toFixed(2)}</span>
+                            <span className="crash-rail-target">@{p.target.toFixed(2)}×</span>
+                            <strong>
+                                {isBetting ? 'queued'
+                                    : state === 'cashed' ? `+${(p.bet * (p.cashedAt - 1)).toFixed(2)}`
+                                    : state === 'busted' ? `-${p.bet.toFixed(2)}`
+                                    : 'in play'}
+                            </strong>
+                        </li>
+                    )
+                })}
+            </ul>
+        </aside>
+    )
+})
 
 export default function CrashGame() {
     const definition = findGameDefinition('crash') || { name: 'Crash', category: 'Originals' }
@@ -550,33 +582,7 @@ export default function CrashGame() {
                             </div>
                             {burstKey > 0 && phase === 'cashed' && !reduceMotion && <Particles key={burstKey} count={20} color="#ff7ab6" />}
                         </div>
-                        <aside className="crash-side-rail" aria-label="Simulated bot players — not real users">
-                            <div className="crash-rail-head">
-                                <span>Bots · Simulated</span>
-                                <strong>{players.length}</strong>
-                            </div>
-                            <ul>
-                                {players.map(p => {
-                                    const liveCashed = (phase === 'running' || phase === 'cashed') && p.cashed && multiplier >= p.target
-                                    const isBetting = phase === 'betting'
-                                    const state = isBetting ? 'pending' : liveCashed ? 'cashed' : phase === 'crashed' ? (p.cashed ? 'cashed' : 'busted') : 'flying'
-                                    return (
-                                        <li key={p.id} className={state}>
-                                            <span className="crash-rail-dot" style={{ background: p.color }} />
-                                            <span className="crash-rail-name">{p.name}</span>
-                                            <span className="crash-rail-bet">{p.bet.toFixed(2)}</span>
-                                            <span className="crash-rail-target">@{p.target.toFixed(2)}×</span>
-                                            <strong>
-                                                {isBetting ? 'queued'
-                                                    : state === 'cashed' ? `+${(p.bet * (p.cashedAt - 1)).toFixed(2)}`
-                                                    : state === 'busted' ? `-${p.bet.toFixed(2)}`
-                                                    : 'in play'}
-                                            </strong>
-                                        </li>
-                                    )
-                                })}
-                            </ul>
-                        </aside>
+                        <CrashSideRail players={players} phase={phase} stepMultiplier={Math.floor(multiplier * 20) / 20} />
                     </div>
                     <div className="crash-meta">
                         <MultiplierBadge label="Target" value={target} state={inRound ? 'active' : 'idle'} size="sm" />
