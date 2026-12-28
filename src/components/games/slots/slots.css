@@ -3145,7 +3145,11 @@
 .slot-cascade-ladder {
     position: absolute;
     right: 14px;
-    top: 130px;
+    /* Keep the ladder in a dedicated band below the live subtotal card. The
+       two overlays are siblings on the stage, so a fixed clearance is the
+       only reliable way to guarantee their boxes never meet while the card
+       text wraps at narrow widths. */
+    top: 220px;
     z-index: 6;
     display: flex;
     gap: 6px;
@@ -3199,7 +3203,7 @@
 @media (max-width: 480px) {
     .slot-cascade-ladder {
         right: 8px;
-        top: 110px;
+        top: 206px;
         gap: 4px;
         padding: 6px 8px;
         max-width: calc(100% - 16px);
