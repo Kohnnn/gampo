@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
+import { useSfx } from '../../../audio/useSfx'
 import { useGameBgm } from '../../../audio/useBgm'
 import { formatCredits } from '../../../utils/simulationMath'
 import { claimEscape } from '../../../utils/escapeClaims'
@@ -158,6 +159,7 @@ export default function PokerGame() {
     const navigate = useNavigate()
     const { balance, placeBet, addWinnings, grantPracticeCredits, showToast } = useCredits()
     const { play: playSound } = useAudio()
+    const pokerSfx = useSfx('blackjack')
 
     const [state, setState] = useState(null)
     const [seated, setSeated] = useState(false)
@@ -306,6 +308,7 @@ export default function PokerGame() {
         setChipMotions([])
         setThinkProgress(0)
         playSound('deal')
+        pokerSfx.play('deal')
         requestFrame(() => {
             tableRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
         })
@@ -361,6 +364,7 @@ export default function PokerGame() {
             setState(prev => applyAction(prev, decision))
             setThinkProgress(0)
             playSound(decision.type === 'fold' ? 'click' : decision.type === 'raise' ? 'flip' : 'tick')
+            pokerSfx.play(decision.type === 'fold' ? 'click' : decision.type === 'raise' ? 'chip' : 'click')
             if (Math.random() < 0.42) {
                 const text = botLine(persona, decision, state)
                 setChat(prev => [...prev.slice(-30), { id: Date.now(), user: p.name, text }])
@@ -500,6 +504,8 @@ export default function PokerGame() {
         if (lastRecordedShowdown.current === sigKey) return
         lastRecordedShowdown.current = sigKey
         const heroWin = state.winners.find(w => w.id === human.id)
+        pokerSfx.play('reveal')
+        pokerSfx.play(heroWin ? 'win' : 'lose')
         const startStack = heroStartStackRef.current || 0
         const finalStack = human.stack || 0
         const handProfit = startStack > 0 ? (finalStack - startStack) : ((heroWin?.share || 0) - (human.putIn || 0))
@@ -519,6 +525,7 @@ export default function PokerGame() {
     const handleAction = (act) => {
         if (!isHumanTurn) return
         playSound(act.type === 'fold' ? 'click' : act.type === 'raise' ? 'flip' : 'tick')
+        pokerSfx.play(act.type === 'fold' ? 'click' : act.type === 'raise' ? 'chip' : 'click')
         setState(prev => applyAction(prev, act))
     }
 
@@ -777,6 +784,15 @@ export default function PokerGame() {
             : actor
                 ? `${actor.name} thinking`
                 : 'Dealing'
+    const seatRole = (index) => {
+        if (!state) return null
+        const distance = (index - state.buttonIndex + state.players.length) % state.players.length
+        if (distance === 0) return 'BTN'
+        if (distance === 1) return 'SB'
+        if (distance === 2) return 'BB'
+        return null
+    }
+    const coachHint = decision?.result?.summary || decision?.result?.recommendation || (isHumanTurn ? 'Choose a line that protects your range.' : 'Watch the table and plan your next street.')
     return (
             <div className="poker-page" data-ux-surface="shell">
             <div className="poker-titlebar" data-ux-surface="shell">
@@ -1003,6 +1019,31 @@ export default function PokerGame() {
                                 </div>
                             </div>
                             <div className="poker-table-felt">
+                                <svg className="pk-table-geometry" viewBox="0 0 1000 560" role="img" aria-label="Emerald casino table">
+                                    <defs>
+                                        <radialGradient id="pk-felt-light" cx="50%" cy="42%" r="64%">
+                                            <stop offset="0" stopColor="#2f9d67" stopOpacity=".36" />
+                                            <stop offset=".68" stopColor="#0b3c2e" stopOpacity=".08" />
+                                            <stop offset="1" stopColor="#020d0a" stopOpacity=".58" />
+                                        </radialGradient>
+                                        <linearGradient id="pk-rail" x1="0" x2="1" y1="0" y2="1">
+                                            <stop offset="0" stopColor="#d3ae67" stopOpacity=".75" />
+                                            <stop offset=".5" stopColor="#6f4d25" stopOpacity=".7" />
+                                            <stop offset="1" stopColor="#e9cf8a" stopOpacity=".5" />
+                                        </linearGradient>
+                                        <filter id="pk-rail-glow" x="-30%" y="-30%" width="160%" height="160%">
+                                            <feGaussianBlur stdDeviation="5" result="blur" />
+                                            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+                                        </filter>
+                                    </defs>
+                                    <ellipse cx="500" cy="280" rx="452" ry="236" fill="url(#pk-felt-light)" stroke="url(#pk-rail)" strokeWidth="10" filter="url(#pk-rail-glow)" />
+                                    <ellipse cx="500" cy="280" rx="414" ry="202" fill="none" stroke="#c5f4d4" strokeOpacity=".16" strokeWidth="2" strokeDasharray="3 9" />
+                                    <path d="M180 280H820" stroke="#d6ffdf" strokeOpacity=".18" strokeWidth="2" strokeDasharray="6 12" />
+                                    <rect x="325" y="205" width="350" height="150" rx="26" fill="#041d18" fillOpacity=".42" stroke="#c7ffdc" strokeOpacity=".2" strokeWidth="2" />
+                                </svg>
+                                <div className="pk-board-bay" aria-label="Community card bay">
+                                    <span>COMMUNITY</span>
+                                </div>
                                 <div className="pk-pot">Pot {formatCredits(state.pot)}</div>
                                 <div className="pk-board">
                                     {state.community.map((c, i) => <PokerCard key={i} card={c} />)}
@@ -1015,6 +1056,7 @@ export default function PokerGame() {
                                         <div key={p.id}
                                             className={`pk-seat seat-${i} ${p.status} ${p.isHuman ? 'is-human' : ''} ${i === state.toAct ? 'on-turn' : ''} ${i === state.buttonIndex ? 'has-button' : ''}`}>
                                             {p.avatar ? <img className="pk-avatar" src={p.avatar} alt="" /> : <div className="pk-avatar pk-you">YOU</div>}
+                                            {seatRole(i) && <span className={`pk-seat-puck pk-seat-puck-${seatRole(i).toLowerCase()}`}>{seatRole(i)}</span>}
                                             <div className="pk-seat-info">
                                                 <span className="pk-seat-line">
                                                     <span className="pk-name">{p.name}</span>
@@ -1023,7 +1065,7 @@ export default function PokerGame() {
                                                     )}
                                                 </span>
                                                 <span className="pk-stack">{formatCredits(p.stack)}</span>
-                                                {p.lastAction && <span className="pk-last">{p.lastAction}</span>}
+                                                {p.lastAction && <span className={`pk-last pk-action-badge pk-action-${String(p.lastAction).toLowerCase().replace(/[^a-z]/g, '-')}`}>{p.lastAction}</span>}
                                                 {(p.putIn || 0) > 0 && state.street !== 'showdown' && (
                                                     <span className="pk-bet">{formatCredits(p.putIn)}</span>
                                                 )}
@@ -1042,6 +1084,7 @@ export default function PokerGame() {
                                                 <span className="pk-think-ring" style={{ '--p': thinkProgress }} aria-hidden="true" />
                                             )}
                                             {i === state.buttonIndex && <span className="pk-button-chip">D</span>}
+                                            {i === state.toAct && <span className="pk-turn-label">{p.isHuman ? 'YOUR TURN' : 'THINKING'}</span>}
                                         </div>
                                     ))}
                                 </div>
@@ -1055,6 +1098,11 @@ export default function PokerGame() {
                                     </span>
                                 ))}
                             </div>
+                                <div className="pk-coach-hint" aria-live="polite">
+                                    <span className="pk-coach-hint-label">GTO COACH</span>
+                                    <strong>{coachHint}</strong>
+                                    {human?.hole?.length > 0 && <em>{heroCards}</em>}
+                                </div>
                             <div
                                 className={`pk-actions ${isHumanTurn ? 'is-live' : 'is-waiting'} ${raiseOpen ? 'is-raise-open' : ''} ${state.street === 'showdown' ? 'is-showdown' : ''}`}
                                 data-ux-surface="controls"
