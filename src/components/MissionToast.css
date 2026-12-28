@@ -1,12 +1,12 @@
-/* MissionToast — slides from top-left so it doesn't clash with AchievementToast (top-right). */
+/* MissionToast — slides into the bottom-right stack above the level-up toast. */
 
 .mission-toast {
     position: fixed;
-    /* Bottom placement keeps the toast away from the header balance box and
-       pairs with the achievement toast without competing for the top edge. */
+    /* Keep mission feedback clear of the left control deck and level-up toast. */
     top: auto;
-    bottom: 96px;
-    left: 16px;
+    bottom: 108px;
+    right: 16px;
+    left: auto;
     z-index: var(--z-toast, 1600);
     display: grid;
     grid-template-columns: 44px 1fr;
@@ -28,7 +28,7 @@
 }
 
 @keyframes missionToastIn {
-    from { transform: translateX(-12px); opacity: 0; }
+    from { transform: translateX(12px); opacity: 0; }
     to { transform: translateX(0); opacity: 1; }
 }
 
@@ -128,7 +128,13 @@
 }
 
 @media (max-width: 480px) {
-    .mission-toast { top: auto; bottom: 84px; left: 8px; right: 8px; width: auto; }
+    .mission-toast {
+        top: auto;
+        right: 8px;
+        left: auto;
+        bottom: 108px;
+        width: min(360px, calc(100vw - 16px));
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {

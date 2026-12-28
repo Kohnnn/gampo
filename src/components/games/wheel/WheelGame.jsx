@@ -255,8 +255,12 @@ export default function WheelGame() {
         >
             <CoreStageFrame maxWidth={920} loading={!preloader.ready} className="wheel-stage-frame gs-primary-stage">
                 <div className={`wheel-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`}>
-                    <div className="wheel-pointer" />
+                    {/* Keep the first grid track for the ticker's original
+                        breathing room, while anchoring the actual pointer to
+                        the disc row so its tip tracks the rim at every size. */}
+                    <div className="wheel-pointer-grid-spacer" aria-hidden="true" />
                     <div className="wheel-disc-row">
+                        <div className="wheel-pointer" />
                         <div data-mobile-critical-surface className={`wheel-disc ${spinning ? 'spinning' : ''}`} style={{ transform: `rotate(${rotation}deg)`, background: wheelGradient }}>
                             {segments.map((segment, i) => (
                                 <span key={`${segment}-${i}`} className={`wheel-segment-label ${segment > 0 ? 'paying' : 'blank'}`} style={{ '--segment-angle': `${i * (360 / segments.length)}deg`, '--segment-counter-angle': `${-(i * (360 / segments.length) + rotation)}deg` }}>

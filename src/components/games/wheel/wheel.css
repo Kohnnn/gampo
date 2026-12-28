@@ -29,6 +29,7 @@
     min-height: 0;
     display: grid;
     place-items: center;
+    position: relative;
     container-type: size;
 }
 
@@ -260,3 +261,68 @@
    the upright label counter-rotation remains aligned with the actual disc. */
 .wheel-disc,
 .wheel-disc.spinning { animation: none; }
+
+
+/* Final pointer/hub alignment pass. The pointer lives in the same size
+   container as the disc, so its tip is calculated from the actual disc
+   radius instead of the stage's spare grid row. */
+.wheel-pointer-grid-spacer {
+    width: 0;
+    min-height: 50px;
+    visibility: hidden;
+    pointer-events: none;
+}
+.wheel-disc-row > .wheel-pointer {
+    --wheel-pointer-depth: 50px;
+    position: absolute;
+    left: 50%;
+    top: calc(50% - min(220px, 35.355339cqw, 35.355339cqh) - var(--wheel-pointer-depth));
+    z-index: 7;
+    margin: 0;
+    transform: translateX(-50%);
+}
+.wheel-hub .wheel-hub-label {
+    position: relative;
+    z-index: 1;
+    max-width: 82%;
+    overflow: hidden;
+    color: #fff8d6;
+    opacity: 1;
+    font-size: clamp(8px, 1.5cqw, 11px);
+    font-weight: 950;
+    line-height: 1;
+    letter-spacing: .12em;
+    text-align: center;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .9), 0 0 7px rgba(255, 245, 190, .28);
+    white-space: nowrap;
+}
+.wheel-hub strong {
+    position: relative;
+    z-index: 1;
+    color: #f8fbff;
+    line-height: 1;
+    text-shadow: 0 2px 3px rgba(0, 0, 0, .72), 0 0 8px rgba(255, 255, 255, .2);
+}
+@keyframes wheelTickerBounce {
+    from { transform: translateX(-50%) translateY(0) rotate(-2deg); }
+    to { transform: translateX(-50%) translateY(4px) rotate(2deg); }
+}
+
+@media (min-width: 561px) and (max-width: 768px) and (max-height: 520px) and (orientation: landscape) {
+    .wheel-pointer-grid-spacer { display: none; }
+}
+
+@media (max-width: 768px) {
+    .wheel-disc-row > .wheel-pointer {
+        --wheel-pointer-depth: 24px;
+        top: calc(50% - min(76px, 35.355339cqw, 35.355339cqh) - var(--wheel-pointer-depth));
+    }
+    .wheel-pointer-grid-spacer { min-height: 24px; }
+}
+
+@media (max-height: 520px) {
+    .wheel-disc-row > .wheel-pointer {
+        --wheel-pointer-depth: 16px;
+    }
+    .wheel-pointer-grid-spacer { min-height: 16px; }
+}

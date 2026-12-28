@@ -3083,9 +3083,14 @@
    The pulse animation fires once per step — no animation-iteration. */
 .slot-cascade-mult {
     position: absolute;
-    left: 50%;
-    top: 18px;
-    transform: translateX(-50%);
+    /* The stage header owns the top strip. Keep the live tumble card in the
+       upper-right reel area with a fixed clearance below that header so it
+       cannot cover the title, metadata pills, or How it pays control. */
+    right: 14px;
+    left: auto;
+    top: clamp(116px, 18%, 144px);
+    transform-origin: top right;
+    transform: translateX(0);
     z-index: 6;
     display: grid;
     gap: 2px;
@@ -3129,9 +3134,9 @@
 }
 
 @keyframes slotCascadeMultIn {
-    0% { opacity: 0; transform: translate(-50%, -10%) scale(0.85); }
-    60% { opacity: 1; transform: translate(-50%, 0) scale(1.06); }
-    100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    0% { opacity: 0; transform: translateX(12px) scale(0.85); }
+    60% { opacity: 1; transform: translateX(0) scale(1.06); }
+    100% { opacity: 1; transform: translateX(0) scale(1); }
 }
 
 /* Per-step ladder chip strip: every step's multiplier in a horizontal row
@@ -3206,8 +3211,10 @@
         padding: 0 6px;
     }
     .slot-cascade-mult {
-        top: 12px;
+        right: 8px;
+        top: 112px;
         padding: 6px 14px;
+        max-width: calc(100% - 16px);
     }
     .slot-cascade-mult strong {
         font-size: 18px;

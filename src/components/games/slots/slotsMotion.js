@@ -13,6 +13,11 @@ export const SLOT_REEL_SPIN_DURATION_MS = Object.freeze({ normal: 85, turbo: 55 
 export const SLOT_REEL_SETTLE_MS = Object.freeze({ normal: 360, turbo: 180 })
 export const SLOT_REEL_BASE_STOP_MS = Object.freeze({ normal: 200, turbo: 80 })
 export const SLOT_REEL_ANTICIPATION_MULTIPLIER = 1.65
+// Five columns is the baseline cadence.  Wide cluster/megaways boards need
+// more stop callbacks, but they should not make the final reel land later than
+// the regular grid.  Keeping the stagger budget fixed also leaves the landing
+// bounce time visible before the round settles.
+export const SLOT_REEL_MAX_STAGGER_COLS = 5
 
 function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value))
@@ -77,10 +82,14 @@ export function buildSlotStopSchedule({ cols = 5, mode = 'normal', reduceMotion 
     const stops = []
     let cumulative = 0
     let previousStopAt = 0
+    const staggerScale = Math.min(1, SLOT_REEL_MAX_STAGGER_COLS / reelCount)
 
     for (let col = 1; col <= reelCount; col += 1) {
         const ratio = col / reelCount
-        const targetStopAt = Math.round(baseStopMs * reelCount * (1 - Math.pow(1 - ratio, 3)))
+        // Cap the total stagger budget on six-to-eight-column boards.  The
+        // normalized ratio still gives each column a distinct stop while the
+        // final column lands on the same timeline as the five-column baseline.
+        const targetStopAt = Math.round(baseStopMs * reelCount * staggerScale * (1 - Math.pow(1 - ratio, 3)))
         const deltaMs = targetStopAt - previousStopAt
         const isAnticipating = Boolean(activeAnticipation && col > activeAnticipation.fromCol)
         const adjustedDeltaMs = isAnticipating ? Math.round(deltaMs * activeAnticipation.multiplier) : deltaMs
