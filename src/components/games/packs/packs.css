@@ -114,3 +114,56 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }
+
+/* Premium collectible reveal table. */
+.packs-stage {
+    isolation: isolate;
+    overflow: hidden;
+    border: 1px solid rgba(204, 159, 255, 0.2);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -40px 80px rgba(0, 0, 0, 0.28), 0 18px 44px rgba(0, 0, 0, 0.24);
+}
+.packs-stage::before {
+    content: '';
+    position: absolute;
+    inset: 9% 12%;
+    z-index: -1;
+    border: 1px solid rgba(180, 120, 255, 0.12);
+    border-radius: 50%;
+    box-shadow: 0 0 80px rgba(180, 120, 255, 0.12);
+    pointer-events: none;
+}
+.packs-tier {
+    position: relative;
+    background: linear-gradient(145deg, rgba(33, 20, 60, 0.72), rgba(8, 5, 22, 0.74));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 18px rgba(0, 0, 0, 0.16);
+}
+.packs-tier.active { box-shadow: 0 0 0 1px rgba(180, 120, 255, 0.22), 0 0 24px rgba(180, 120, 255, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+.packs-row { perspective: 1000px; }
+.packs-card {
+    position: relative;
+    border-radius: 15px;
+    background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.08), transparent 28%),
+        linear-gradient(180deg, rgba(26, 15, 48, 0.92), rgba(6, 3, 18, 0.92));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 16px 28px rgba(0, 0, 0, 0.3);
+}
+.packs-card::after {
+    content: '';
+    position: absolute;
+    inset: 7px;
+    border: 1px solid color-mix(in srgb, var(--rarity, #b478ff), transparent 60%);
+    border-radius: 10px;
+    pointer-events: none;
+}
+.packs-card.hidden { box-shadow: inset 0 0 28px rgba(180, 120, 255, 0.22), 0 16px 30px rgba(0, 0, 0, 0.3); }
+.packs-card .icon { filter: drop-shadow(0 5px 12px rgba(180, 120, 255, 0.32)); }
+@media (max-width: 480px) {
+    .packs-stage { padding: 14px 10px; gap: 12px; }
+    .packs-tier-row { gap: 6px; }
+    .packs-tier { padding: 10px 8px; }
+    .packs-tier-name { font-size: 10px; }
+    .packs-tier-cost { font-size: 9px; }
+    .packs-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .packs-card { border-radius: 11px; }
+    .packs-card .icon { font-size: 30px; }
+}

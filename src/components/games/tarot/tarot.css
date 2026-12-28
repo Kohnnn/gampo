@@ -343,6 +343,60 @@
     font-style: normal;
 }
 
+/* Arcane velvet table treatment with a crisp three-card focal spread. */
+.tarot-stage {
+    isolation: isolate;
+    overflow: hidden;
+    border: 1px solid rgba(215, 165, 255, 0.2);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -40px 80px rgba(0, 0, 0, 0.3), 0 18px 44px rgba(0, 0, 0, 0.24);
+}
+.tarot-stage::before {
+    content: '';
+    position: absolute;
+    inset: 8% 14%;
+    z-index: -1;
+    border: 1px solid rgba(215, 165, 255, 0.11);
+    border-radius: 50%;
+    box-shadow: 0 0 90px rgba(180, 120, 255, 0.12);
+    pointer-events: none;
+}
+.tarot-suit-chip {
+    background: linear-gradient(145deg, rgba(44, 17, 69, 0.78), rgba(10, 4, 24, 0.82));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 18px rgba(0, 0, 0, 0.16);
+}
+.tarot-suit-chip.active { box-shadow: 0 0 0 1px rgba(215, 165, 255, 0.22), 0 0 24px rgba(180, 120, 255, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+.tarot-spread { perspective: 1000px; }
+.tarot-card {
+    border-radius: 15px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 18px 34px rgba(0, 0, 0, 0.44), 0 0 0 1px rgba(215, 165, 255, 0.12);
+}
+.tarot-card-back-face {
+    background:
+        radial-gradient(circle at 50% 50%, rgba(215, 165, 255, 0.28), transparent 23%),
+        repeating-conic-gradient(from 45deg, rgba(215, 165, 255, 0.16) 0 8deg, transparent 8deg 16deg),
+        linear-gradient(145deg, #342052, #10061e);
+}
+.tarot-card-readout { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+@media (max-width: 480px) {
+    .tarot-stage { padding: 12px 10px; gap: 12px; }
+    .tarot-card { min-height: 0; border-radius: 11px; }
+    .tarot-spread { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 100%; gap: 6px; }
+    .tarot-card-title { left: 4px; right: 4px; bottom: 26px; font-size: 8px; }
+    .tarot-card-corner, .tarot-card-suit { top: 6px; font-size: 9px; }
+    .tarot-card-corner { left: 7px; }
+    .tarot-card-suit { right: 7px; }
+    .tarot-card-mult { bottom: 6px; min-width: 0; padding: 2px 5px; font-size: 10px; }
+    .tarot-card-position { top: 6px; padding: 2px 5px; font-size: 7px; }
+    .tarot-hidden-label { bottom: 12px; font-size: 9px; }
+    .tarot-reading-panel { margin-bottom: 8px; }
+}
+
+/* Keep the complete spread visible above the mobile action dock. */
+@media (max-width: 480px) {
+    .tarot-spread { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 100%; gap: 6px; }
+    .tarot-card { min-height: 0; }
+}
+
 @keyframes tarotPixelSweep {
     0% { transform: translateX(-55%); opacity: 0; }
     25% { opacity: 1; }
@@ -438,4 +492,13 @@
     .game-shell:has(.tarot-stage-frame) .bp-panel > .bp-section {
         display: none;
     }
+}
+
+@media (max-width: 480px) {
+    .tarot-spread {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        max-width: 100%;
+        gap: 6px;
+    }
+    .tarot-card { min-height: 0; }
 }
