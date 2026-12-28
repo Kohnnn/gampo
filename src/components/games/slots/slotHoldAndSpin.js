@@ -46,10 +46,11 @@ function jackpotForBoard(filled, boardSize, jackpots) {
         ...item,
         tier: item.tier || item.name || ['Mini', 'Minor', 'Major', 'Grand'][index] || 'Mini',
     }))
-    if (filled >= boardSize) return table.find(item => item.tier === 'Grand') || table[table.length - 1]
-    if (filled >= boardSize - 2) return table.find(item => item.tier === 'Major') || table[Math.min(2, table.length - 1)]
-    if (filled >= boardSize - 5) return table.find(item => item.tier === 'Minor') || table[Math.min(1, table.length - 1)]
-    return table.find(item => item.tier === 'Mini') || table[0]
+    const byTier = tier => table.find(item => String(item.tier).toLowerCase() === tier.toLowerCase())
+    if (filled >= boardSize) return byTier('Grand') || table[table.length - 1]
+    if (filled >= boardSize - 2) return byTier('Major') || table[Math.min(2, table.length - 1)]
+    if (filled >= boardSize - 5) return byTier('Minor') || table[Math.min(1, table.length - 1)]
+    return byTier('Mini') || table[0]
 }
 
 function makeLockedCell({ index, kind, value, label }) {
@@ -98,7 +99,7 @@ export function resolveHoldAndSpin({
     const triggerCells = Array.isArray(cells) ? cells.filter(cell => isTriggerCell(cell, triggerSet)) : []
     const isTriggered = Boolean(triggered || meterFilled || triggerCells.length >= triggerCount || lockedCells.length >= triggerCount)
     if (!isTriggered) {
-        return { triggered: false, initialRespins, frames: [], totalMultiplier: 0, jackpotTier: null }
+        return { triggered: false, initialRespins, frames: [], respins: [], timeline: [], totalMultiplier: 0, jackpotTier: null }
     }
 
     const initial = Array.isArray(lockedCells) && lockedCells.length
@@ -166,12 +167,25 @@ export function resolveHoldAndSpin({
         if (newLocks.length) respinsLeft = Math.max(1, Number(initialRespins) || 3)
         else respinsLeft -= 1
         const jackpotAwarded = jackpotTier ? jackpotForBoard(locked.length, boardSize, jackpots) : null
+        const jackpot = jackpotAwarded ? { ...jackpotAwarded } : null
+        const runningTotal = round2(
+            locked.filter(item => item.kind !== 'jackpot')
+                .reduce((sum, item) => sum + Number(item.value || 0), 0)
+            + (jackpot ? Number(jackpot.multiplier || 0) : 0),
+        )
         frames.push({
             step,
+            respin: step,
             respinsLeft,
+            respinCounter: respinsLeft,
+            counterReset: Boolean(newLocks.length),
+            resetTo: newLocks.length ? Math.max(1, Number(initialRespins) || 3) : null,
             lockedCells: locked.map(item => ({ ...item })),
             newLocks: newLocks.map(item => ({ ...item })),
-            jackpotAwarded: jackpotAwarded ? { ...jackpotAwarded } : null,
+            jackpotAwarded: jackpot,
+            jackpotTier: jackpot?.tier || null,
+            runningTotal,
+            potTotal: runningTotal,
         })
     }
 
@@ -186,6 +200,10 @@ export function resolveHoldAndSpin({
         triggered: true,
         initialRespins: Math.max(1, Number(initialRespins) || 3),
         frames,
+        // Timeline aliases are additive so presentation callers can consume a
+        // single semantic name while older callers keep using `frames`.
+        respins: frames,
+        timeline: frames,
         totalMultiplier,
         jackpotTier,
     }

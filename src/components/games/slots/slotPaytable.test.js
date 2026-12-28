@@ -33,6 +33,7 @@ describe('buildPaytable', () => {
                 { id: 'a', label: 'A', payout: 8 },
                 { id: 'w', label: 'WILD', type: 'wild' },
                 { id: 'c', label: 'COIN', type: 'coin' },
+                { id: 'o', label: 'ORB', type: 'orb', payout: 100 },
             ],
         }
         const pt = buildPaytable(config)

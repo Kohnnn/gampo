@@ -14,6 +14,9 @@ describe('hold and spin mechanic', () => {
         expect(first.triggered).toBe(true)
         expect(first.initialRespins).toBe(3)
         expect(first.frames[0]).toHaveProperty('newLocks')
+        expect(first.frames[0]).toHaveProperty('runningTotal')
+        expect(first.frames[0]).toHaveProperty('respinCounter')
+        expect(first.timeline).toBe(first.frames)
     })
 
     it('applies collector values to the initial locked board', () => {
@@ -61,6 +64,8 @@ describe('bonus picker mechanic', () => {
         expect(picker.choices.every(choice => choice.rtpParity)).toBe(true)
         expect(resolveBonusChoice('balanced').spins).toBe(8)
         expect(BONUS_PICKER_CHOICES.map(choice => choice.id)).toEqual(['steady', 'balanced', 'extreme'])
+        expect(resolveBonusChoice('high-spins').id).toBe('steady')
+        expect(resolveBonusChoice('high-multiplier').id).toBe('extreme')
     })
 
     it('falls back to the first choice for an unknown id', () => {
