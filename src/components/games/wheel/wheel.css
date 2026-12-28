@@ -5,7 +5,9 @@
     min-height: 0;
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
-    gap: 16px;
+    /* Pointer, disc, and result rail share one calibrated stack. Keep the
+       stage gap at zero so the pointer never drifts from the wheel rim. */
+    gap: 0;
     justify-items: center;
     padding: 16px 8px;
     border-radius: 16px;
@@ -103,7 +105,7 @@
 
 @media (max-width: 768px) {
     .wheel-stage {
-        gap: 8px;
+        gap: 0;
         padding: 12px 6px;
     }
 
@@ -132,7 +134,7 @@
 }
 
 @media (max-height: 520px) {
-    .wheel-stage { gap: 4px; padding: 4px 6px; }
+    .wheel-stage { gap: 0; padding: 4px 6px; }
     .wheel-pointer {
         border-left-width: 10px;
         border-right-width: 10px;
@@ -146,7 +148,7 @@
     .wheel-stage {
         grid-template-columns: minmax(0, 1fr) auto;
         grid-template-rows: minmax(0, 1fr);
-        gap: 6px;
+        gap: 0;
     }
     .wheel-pointer,
     .wheel-disc-row { grid-column: 1; grid-row: 1; }
@@ -326,3 +328,8 @@
     }
     .wheel-pointer-grid-spacer { min-height: 16px; }
 }
+
+/* Arcade polish: keep the calibrated pointer/disc stack flush and contained. */
+.wheel-stage { max-width: 100%; overflow-x: clip; }
+.wheel-stage button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
+.wheel-stage :focus-visible { outline: 2px solid #ffe680; outline-offset: 3px; }

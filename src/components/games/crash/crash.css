@@ -519,3 +519,9 @@
 @media (prefers-reduced-motion: reduce) {
     .crash-rocket, .crash-exhaust, .crash-explosion { display: none !important; }
 }
+
+/* Arcade polish: keep the flight surface contained on narrow viewports and
+   make the primary action feel physical without shifting the layout. */
+.crash-stage { max-width: 100%; overflow-x: clip; }
+.crash-stage button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
+.crash-stage :focus-visible { outline: 2px solid #9cc8ff; outline-offset: 3px; }

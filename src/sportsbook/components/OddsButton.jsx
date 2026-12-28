@@ -12,6 +12,13 @@ function OddsButton({ selection, selected = false, onToggle, compact = false }) 
     const disabled = !offer.eligible
     const reasonId = `offer-reason-${String(selection.id).replace(/[^a-zA-Z0-9_-]/g, '-')}`
     const priceLabel = formatOdds(selection.decimalOdds, oddsFormat)
+    const decimalOdds = Number(selection.decimalOdds)
+    const trueProbability = Number(selection.trueProbability)
+    const impliedProbability = Number.isFinite(decimalOdds) && decimalOdds > 0 ? (1 / decimalOdds) * 100 : null
+    const edge = Number.isFinite(decimalOdds) && decimalOdds > 0 && Number.isFinite(trueProbability)
+        ? (decimalOdds * trueProbability - 1) * 100
+        : null
+    const edgeLabel = edge === null ? null : `${edge >= 0 ? '+' : ''}${edge.toFixed(1)}%`
 
     if (offer.role === 'model-estimate') {
         return (
@@ -43,6 +50,12 @@ function OddsButton({ selection, selected = false, onToggle, compact = false }) 
                     {!disabled && direction === 'up' ? <TrendingUp size={12} aria-label="Price increased" /> : null}
                     {!disabled && direction === 'down' ? <TrendingDown size={12} aria-label="Price decreased" /> : null}
                 </strong>
+                {impliedProbability !== null && edgeLabel !== null ? (
+                    <span className="sb-odds-insight" aria-label={`${impliedProbability.toFixed(1)} percent implied probability, ${edgeLabel} expected value`}>
+                        <b>{impliedProbability.toFixed(1)}% implied</b>
+                        <b className={edge >= 0 ? 'is-positive' : 'is-negative'}>EV {edgeLabel}</b>
+                    </span>
+                ) : null}
                 <small>{offer.bookmaker} · {offer.provider}</small>
                 <small>{offer.freshness} · {offer.observed}</small>
             </button>

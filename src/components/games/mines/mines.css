@@ -357,3 +357,8 @@
     }
     .mines-art { width: 60%; height: 60%; }
 }
+
+/* Arcade polish: tactile tile feedback and a hard containment edge for phones. */
+.mines-stage { max-width: 100%; overflow-x: clip; }
+.mines-stage button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
+.mines-stage :focus-visible { outline: 2px solid #7dffae; outline-offset: 3px; }
