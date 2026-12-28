@@ -120,3 +120,30 @@
 @keyframes diamondConnectorPulse { 0% { opacity: 0; stroke-dashoffset: 40; } 35% { opacity: 1; } 100% { opacity: .55; stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) { .diamond-slot.revealed .gem-svg, .diamond-slot.match .gem-glint, .diamonds-row.has-match .diamond-connectors { animation: none; } }
 .gampo-reduce-motion .diamond-slot.revealed .gem-svg, .gampo-reduce-motion .diamond-slot.match .gem-glint, .gampo-reduce-motion .diamonds-row.has-match .diamond-connectors { animation: none; }
+
+/* Wave-1 table treatment: make the draw feel like a velvet jewel cabinet. */
+.diamonds-stage { gap: 14px; min-height: 100%; padding: 18px 22px 22px; background: radial-gradient(ellipse at 50% 14%, rgba(117, 219, 255, .18), transparent 42%), radial-gradient(ellipse at 50% 100%, rgba(104, 36, 188, .13), transparent 54%), linear-gradient(180deg, #101d2b 0%, #071018 100%); }
+.diamonds-stage-kicker { display: flex; align-items: center; gap: 9px; color: rgba(205, 236, 255, .7); font-size: 10px; letter-spacing: .22em; font-weight: 900; }
+.diamonds-stage-dot { width: 5px; height: 5px; border-radius: 50%; background: #7ceaff; box-shadow: 0 0 10px #54ddff; }
+.diamonds-row { max-width: 610px; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; padding: 18px 8px 20px; }
+.diamond-slot { min-height: 122px; border-radius: 16px; border-color: rgba(151, 208, 255, .18); background: linear-gradient(150deg, rgba(25, 52, 70, .94), rgba(5, 13, 21, .95)); box-shadow: inset 0 2px 0 rgba(255,255,255,.1), inset 0 -18px 24px rgba(0,0,0,.3), 0 12px 24px rgba(0,0,0,.35); transform-style: preserve-3d; }
+.diamond-slot::after { content: ''; position: absolute; inset: 7px; border-radius: 11px; border: 1px solid rgba(136, 219, 255, .1); pointer-events: none; }
+.diamond-slot.revealed { animation: diamondCabinetFlip .62s cubic-bezier(.2,.8,.2,1) both; }
+.diamond-slot[data-slot="1"].revealed { animation-delay: 0ms; }
+.diamond-slot[data-slot="2"].revealed { animation-delay: 80ms; }
+.diamond-slot[data-slot="3"].revealed { animation-delay: 160ms; }
+.diamond-slot[data-slot="4"].revealed { animation-delay: 240ms; }
+.diamond-slot[data-slot="5"].revealed { animation-delay: 320ms; }
+.diamond-placeholder { position: relative; display: grid; place-items: center; width: 68%; height: 74%; border-radius: 12px; background: linear-gradient(145deg, #25394b, #0b1620); border: 1px solid rgba(148, 222, 255, .22); box-shadow: inset 0 2px 0 rgba(255,255,255,.12), 0 9px 14px rgba(0,0,0,.28); }
+.diamond-placeholder::before { content: ''; position: absolute; inset: 12% 16%; border: 1px dashed rgba(149, 229, 255, .25); border-radius: 8px; }
+.diamond-placeholder-mark { color: rgba(190, 232, 255, .7); font-size: 28px; font-weight: 800; text-shadow: 0 0 12px rgba(123, 224, 255, .32); }
+.diamond-slot.revealed .gem-svg { position: relative; z-index: 1; }
+.diamonds-paytable { max-width: 610px; overflow: hidden; border: 1px solid rgba(146, 207, 255, .12); border-radius: 12px; background: rgba(4, 12, 19, .48); padding: 3px 10px; }
+.diamonds-paytable caption { padding: 7px 2px 4px; color: rgba(214, 240, 255, .76); }
+.diamonds-paytable tbody tr { transition: background .25s ease, box-shadow .25s ease; }
+.diamonds-paytable tbody tr.active-tier { background: linear-gradient(90deg, rgba(45, 238, 173, .18), rgba(71, 157, 255, .1)); box-shadow: inset 3px 0 0 #3cf0b0; }
+.diamonds-paytable tbody tr.active-tier th, .diamonds-paytable tbody tr.active-tier td { color: #e8fff8; }
+.diamonds-paytable td[data-active-tier="true"] { color: #77ffd3; font-weight: 950; text-shadow: 0 0 10px rgba(74, 255, 196, .62); }
+@keyframes diamondCabinetFlip { 0% { opacity: .25; transform: perspective(600px) rotateY(88deg) translateY(5px); filter: brightness(.55); } 54% { opacity: 1; transform: perspective(600px) rotateY(-8deg) translateY(-4px); filter: brightness(1.4); } 100% { transform: perspective(600px) rotateY(0) translateY(-2px); filter: brightness(1); } }
+@media (prefers-reduced-motion: reduce) { .diamond-slot.revealed { animation: none; } }
+.gampo-reduce-motion .diamond-slot.revealed { animation: none; }

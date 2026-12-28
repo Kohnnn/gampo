@@ -1,6 +1,6 @@
 // Stake-style Diamonds (Wave 3, plausible mechanic).
 //
-// Five gem slots reveal simultaneously after a short suspense. The
+// Five gem slots reveal in a short sequential suspense. The
 // highest-tier match count drives the payout. Mechanic is designed
 // rather than copied from Stake; the audit only captured the control
 // panel.
@@ -287,6 +287,9 @@ export default function DiamondsGame() {
     })
 
     const recentProfit = session.history.slice(0, 12).reduce((sum, item) => sum + (item.profit || 0), 0)
+    const matchedCount = Number.isInteger(matchedIndex)
+        ? slots.reduce((count, slot) => count + (slot === matchedIndex ? 1 : 0), 0)
+        : 0
 
     return (
         <GameShell
@@ -322,14 +325,15 @@ export default function DiamondsGame() {
         >
             <CoreStageFrame minHeight={520} maxWidth={840} loading={!preloader.ready} className="diamonds-stage-frame">
                 <div className="diamonds-stage">
+                    <div className="diamonds-stage-kicker" aria-hidden="true"><span className="diamonds-stage-dot" />FACETED DRAW <span className="diamonds-stage-dot" /></div>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div className={`diamonds-row ${Number.isInteger(matchedIndex) ? 'has-match' : ''}`} data-mobile-critical-surface>
                         <svg className="diamond-connectors" viewBox="0 0 500 110" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M46 55H454" /></svg>
                         {slots.map((g, i) => {
                             const isMatch = Number.isInteger(matchedIndex) && g === matchedIndex
                             return (
-                                <div key={i} className={`diamond-slot ${g !== null ? 'revealed' : ''} ${isMatch ? 'match' : ''}`}>
-                                    {g === null ? <span className="diamond-placeholder">?</span> : <GemSvg index={g} slot={i} label={GEMS[g].label} />}
+                                <div key={i} data-slot={i + 1} className={`diamond-slot ${g !== null ? 'revealed' : ''} ${isMatch ? 'match' : ''}`}>
+                                    {g === null ? <span className="diamond-placeholder"><span className="diamond-placeholder-mark">?</span></span> : <GemSvg index={g} slot={i} label={GEMS[g].label} />}
                                 </div>
                             )
                         })}
@@ -337,9 +341,9 @@ export default function DiamondsGame() {
                     <table className="diamonds-paytable" aria-label="Gross payout multipliers by gem and match count">
                         <caption>Best match pays · RTP-normalized gross return{funBoost !== 1 ? ' · Fun Mode applied' : ''}</caption>
                         <thead><tr><th scope="col">Gem</th>{[2, 3, 4, 5].map(count => <th key={count} scope="col">{count} match</th>)}</tr></thead>
-                        <tbody>{GEMS.map((gem, gemIndex) => <tr key={gem.label}>
+                        <tbody>{GEMS.map((gem, gemIndex) => <tr key={gem.label} className={gemIndex === matchedIndex && matchedCount >= 2 ? 'active-tier' : ''}>
                             <th scope="row">{gem.sym} {gem.label}</th>
-                            {[2, 3, 4, 5].map(count => <td key={count} data-gem-index={gemIndex} data-match-count={count}>{`${payoutFor(count, gemIndex, funBoost).toFixed(2)}×`}</td>)}
+                            {[2, 3, 4, 5].map(count => <td key={count} data-gem-index={gemIndex} data-match-count={count} data-active-tier={gemIndex === matchedIndex && count === matchedCount ? 'true' : undefined}>{`${payoutFor(count, gemIndex, funBoost).toFixed(2)}×`}</td>)}
                         </tr>)}</tbody>
                     </table>
                     <ActionLockOverlay active={running} label="Revealing..." />

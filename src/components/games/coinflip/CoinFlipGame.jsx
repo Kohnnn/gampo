@@ -94,6 +94,11 @@ export default function CoinFlipGame() {
     })
 
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
+    const streakRail = session.history.slice(0, 8).map((item, index) => ({
+        side: item.label === 'tail' ? 'tail' : 'head',
+        won: (item.profit || 0) >= 0,
+        index,
+    }))
 
     return (
         <GameShell
@@ -129,6 +134,17 @@ export default function CoinFlipGame() {
                     <button className={choice === 'tail' ? 'active' : ''} disabled={flipping} onClick={() => setChoice('tail')}>
                         Tails
                     </button>
+                </div>
+                <div className="coin-streak-rail" aria-label="Heads and Tails streak history">
+                    <span className="coin-streak-label">STREAK</span>
+                    <div className="coin-streak-items">
+                        {streakRail.length === 0 && <span className="coin-streak-empty">Awaiting flips</span>}
+                        {streakRail.map(({ side, won, index }) => (
+                            <span key={`${side}-${index}`} className={`coin-streak-chip ${side} ${won ? 'won' : 'lost'}`} title={`${side === 'head' ? 'Heads' : 'Tails'}${won ? ' · win' : ' · miss'}`}>
+                                {side === 'head' ? 'H' : 'T'}
+                            </span>
+                        ))}
+                    </div>
                 </div>
                 <div className={`coin3d-stage ${flipping ? 'flipping' : ''}`} data-landed-side={landedSide} role="img" aria-label={flipping ? 'Coin flipping' : landedSide ? `Landed ${landedSide === 'head' ? 'Heads' : 'Tails'}` : 'Coin ready'}>
                     <div className="coin3d" style={{ '--coin-landing': landedSide === 'tail' ? '180deg' : '0deg', '--coin-spin-end': spinTarget === 'tail' ? '900deg' : '720deg' }}>

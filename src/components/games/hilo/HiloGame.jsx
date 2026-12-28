@@ -249,6 +249,10 @@ export default function HiloGame() {
                     <RecentResultsStrip results={session.stats.lastResults} />
                     <div className="hilo-tableau">
                         <HiloDeckStack />
+                        <div className="hilo-probability-badge hilo-probability-higher" aria-label={`Higher chance ${(winChance * 100).toFixed(1)} percent`}>
+                            <span>Higher</span>
+                            <strong>{direction === 'higher' ? `${(winChance * 100).toFixed(1)}%` : '—'}</strong>
+                        </div>
                         <div className="hilo-cards" data-mobile-critical-surface>
                             <CardFace rank={renderRank(currentCard.rank)} suit={currentCard.suit} size="lg" />
                             <span className="hilo-arrow">{direction === 'higher' ? '↑' : '↓'}</span>
@@ -257,6 +261,10 @@ export default function HiloGame() {
                             ) : (
                                 <CardBack size="lg" dealing={flipping} />
                             )}
+                        </div>
+                        <div className="hilo-probability-badge hilo-probability-lower" aria-label={`Lower chance ${(winChance * 100).toFixed(1)} percent`}>
+                            <span>{direction === 'lower' ? 'Lower' : 'Payout'}</span>
+                            <strong>{direction === 'lower' ? `${(winChance * 100).toFixed(1)}%` : `${payout.toFixed(2)}×`}</strong>
                         </div>
                     </div>
                     <div className="hilo-meta">

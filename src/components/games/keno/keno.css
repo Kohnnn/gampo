@@ -49,6 +49,16 @@
     box-shadow: 0 0 24px rgba(0, 231, 1, 0.6);
 }
 
+.keno-grid button.miss {
+    background: linear-gradient(160deg, rgba(237, 66, 69, .28), rgba(76, 24, 35, .74));
+    border-color: rgba(255, 112, 118, .72);
+    color: #ff9da0;
+    box-shadow: 0 0 18px rgba(237, 66, 69, .34), inset 0 0 14px rgba(237, 66, 69, .16);
+    animation: kenoMiss .42s ease both;
+}
+
+@keyframes kenoMiss { from { transform: scale(.72); opacity: .35; } to { transform: scale(1); opacity: 1; } }
+
 @keyframes kenoDraw { from { transform: scale(0.6); opacity: 0.4; } to { transform: scale(1); opacity: 1; } }
 @keyframes kenoHit { 0% { transform: scale(0.6); } 60% { transform: scale(1.22); } 100% { transform: scale(1); } }
 
@@ -82,6 +92,8 @@
 .keno-grid button.selected:not(.drawn) { box-shadow: inset 0 0 18px rgba(109,183,255,.22), 0 0 14px rgba(109,183,255,.4); }
 @keyframes kenoOrbRipple { 0% { opacity: .8; transform: scale(.35); } 100% { opacity: 0; transform: scale(2.4); } }
 @media (prefers-reduced-motion: reduce) { .keno-grid button.drawn::after { animation: none; opacity: 0; } }
+.keno-grid button.miss::after { content: '×'; position: absolute; right: 5px; top: 1px; color: #ffb6b8; font-size: 13px; font-weight: 950; text-shadow: 0 0 8px rgba(237,66,69,.8); }
+@media (prefers-reduced-motion: reduce) { .keno-grid button.miss { animation: none; } }
 .gampo-reduce-motion .keno-grid button.drawn::after { animation: none; opacity: 0; }
 
 /* G3B craftsmanship: a physical draw tray makes each numbered orb feel live. */

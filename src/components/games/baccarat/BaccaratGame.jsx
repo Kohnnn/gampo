@@ -382,7 +382,9 @@ export default function BaccaratGame() {
                     <div className="bac-table" ref={tableRef}>
                         <div className={`bac-side ${winner === 'player' ? 'winner' : ''}`}>
                             <h3>Player</h3>
-                            <div className="bac-score">{playerScore ?? '--'}</div>
+                            <div className={`bac-score ${winner === 'player' ? 'winner-total' : ''}`}>{playerScore ?? '--'}</div>
+                            {playerScore !== null && <span className="bac-total-callout">{playerScore === 9 ? 'Natural 9' : winner === 'player' ? 'Winning hand' : 'Player total'}</span>}
+                            <div className="bac-chip-stack" aria-hidden="true"><span /><span /><span /></div>
                             <div className="bac-cards">
                                 {(hand?.player || [{}, {}]).map((c, i) => c.rank ? (
                                     <CardFace key={i} rank={c.rank} suit={c.suit} dealing size="md" />
@@ -391,7 +393,9 @@ export default function BaccaratGame() {
                         </div>
                         <div className={`bac-side ${winner === 'banker' ? 'winner' : ''}`}>
                             <h3>Banker</h3>
-                            <div className="bac-score">{bankerScore ?? '--'}</div>
+                            <div className={`bac-score ${winner === 'banker' ? 'winner-total' : ''}`}>{bankerScore ?? '--'}</div>
+                            {bankerScore !== null && <span className="bac-total-callout">{bankerScore === 9 ? 'Natural 9' : winner === 'banker' ? 'Winning hand' : 'Banker total'}</span>}
+                            <div className="bac-chip-stack" aria-hidden="true"><span /><span /><span /></div>
                             <div className="bac-cards">
                                 {(hand?.banker || [{}, {}]).map((c, i) => c.rank ? (
                                     <CardFace key={i} rank={c.rank} suit={c.suit} dealing size="md" />

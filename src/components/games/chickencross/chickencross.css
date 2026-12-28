@@ -202,3 +202,22 @@
 @keyframes ccShatter { from { transform: scale(.35); opacity: .95; } to { transform: scale(1.5) rotate(16deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .cc-lane.splat::before { animation: none; opacity: 0; } }
 .gampo-reduce-motion .cc-lane.splat::before { animation: none; opacity: 0; }
+
+/* Wave-1 highway pass: lane markings, hazard beacons and a crisp SVG hero. */
+.cc-stage { min-height: 580px; padding: 20px 14px 24px; background: radial-gradient(ellipse at 50% 0%, rgba(255, 207, 90, .15), transparent 40%), linear-gradient(180deg, #102431, #071017); }
+.cc-road { max-width: 860px; min-height: 238px; align-items: stretch; padding: 22px 8px 18px; border-color: rgba(255, 207, 90, .26); background: linear-gradient(180deg, #1c3440, #0a161e 82%); }
+.cc-road::before, .cc-road::after { content: ''; position: absolute; left: 0; right: 0; height: 3px; border-radius: 999px; background: repeating-linear-gradient(90deg, rgba(255,255,255,.5) 0 26px, transparent 26px 46px); opacity: .42; pointer-events: none; z-index: 2; }
+.cc-road::before { top: 10px; } .cc-road::after { bottom: 10px; }
+.cc-lane { min-height: 190px; background: repeating-linear-gradient(90deg, transparent 0 24px, rgba(255,255,255,.08) 24px 27px, transparent 27px 54px), linear-gradient(180deg, rgba(35, 60, 70, .98), rgba(13, 28, 36, .96)); border-color: rgba(194, 225, 235, .16); }
+.cc-lane::after { content: ''; position: absolute; top: 0; bottom: 0; right: -4px; width: 3px; background: repeating-linear-gradient(180deg, rgba(255, 207, 90, .75) 0 14px, transparent 14px 25px); opacity: .62; }
+.cc-lane.current::after, .cc-lane.crossed::after { background: #ffcf5a; box-shadow: 0 0 10px #ffcf5a; opacity: 1; }
+.cc-chicken { position: relative; z-index: 3; display: grid; place-items: center; width: 58px; height: 58px; }
+.cc-chicken-svg { width: 56px; height: 56px; overflow: visible; filter: drop-shadow(0 6px 8px rgba(0,0,0,.5)) drop-shadow(0 0 8px rgba(255, 207, 90, .45)); }
+.cc-chicken-mark { font-size: 40px; filter: drop-shadow(0 4px 8px rgba(0,0,0,.5)); }
+.cc-hazard { position: absolute; top: 8px; right: 8px; z-index: 3; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; color: #ffcf5a; font-size: 12px; font-weight: 950; background: rgba(119, 48, 19, .8); border: 1px solid rgba(255, 207, 90, .72); box-shadow: 0 0 11px rgba(255, 109, 44, .62); animation: ccHazardPulse 1.15s ease-in-out infinite; }
+.cc-lane.current .cc-hazard { color: #fff; background: rgba(207, 58, 34, .9); }
+.cc-mult { position: relative; z-index: 3; padding: 4px 7px; border-radius: 999px; background: rgba(4, 14, 20, .78); border: 1px solid rgba(255, 207, 90, .25); color: #ffe8a2; box-shadow: 0 0 10px rgba(255, 207, 90, .13); }
+.cc-lane.current .cc-mult { color: #fff5c4; border-color: #ffcf5a; box-shadow: 0 0 15px rgba(255, 207, 90, .58); transform: scale(1.08); }
+@keyframes ccHazardPulse { 0%,100% { opacity: .72; transform: scale(.92); } 50% { opacity: 1; transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .cc-hazard { animation: none; } }
+.gampo-reduce-motion .cc-hazard { animation: none; }
