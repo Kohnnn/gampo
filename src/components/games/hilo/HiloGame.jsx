@@ -247,6 +247,7 @@ export default function HiloGame() {
             <CoreStageFrame minHeight={520} maxWidth={920} loading={!preloader.ready} className="hilo-stage-frame" mobileScrollable>
                 <div className={`hilo-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`}>
                     <RecentResultsStrip results={session.stats.lastResults} />
+                    <p className="hilo-shortcut-hint" aria-hidden="true">Space · Draw card</p>
                     <div className="hilo-tableau">
                         <HiloDeckStack />
                         <div className="hilo-probability-badge hilo-probability-higher" aria-label={`Higher chance ${(winChance * 100).toFixed(1)} percent`}>

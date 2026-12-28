@@ -1125,6 +1125,26 @@ export default function BlackjackGame() {
     const dealerVisible = dealer[0] ? `${dealer[0].rank}${suitGlyph(dealer[0].suit)} (${dealerUpValue(dealer[0])})` : '—'
     const playerTotalLabel = activeHand.cards.length ? `${activeScore}${isSoftHand(activeHand.cards) ? ' soft' : ''}` : '—'
 
+    // BetPanel owns Space, while the in-hand keys map directly to blackjack
+    // actions. Capture the action keys so they cannot be mistaken for stake
+    // shortcuts (H/D) while a hand is live.
+    useEffect(() => {
+        const onKeyDown = (event) => {
+            const target = event.target
+            if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target?.tagName)) return
+            if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || phase !== 'playing') return
+            const key = event.key.toLowerCase()
+            if (!['h', 's', 'd'].includes(key)) return
+            event.preventDefault()
+            event.stopPropagation()
+            if (key === 'h') hit()
+            else if (key === 's') stand()
+            else doubleDown()
+        }
+        window.addEventListener('keydown', onKeyDown, true)
+        return () => window.removeEventListener('keydown', onKeyDown, true)
+    }, [phase, hit, stand, doubleDown])
+
     return (
         <GameShell
             definition={definition}
@@ -1192,6 +1212,7 @@ export default function BlackjackGame() {
                         <circle cx="460" cy="184" r="7" fill="#00e701" fillOpacity=".18" />
                     </svg>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
+                    <p className="bj-shortcut-hint" aria-hidden="true">Space · Deal / stand &nbsp; H · Hit &nbsp; S · Stand &nbsp; D · Double</p>
                     {chipSlide ? (
                         <span key={chipSlide.key} className="bj-chip-slide" aria-hidden="true">
                             {formatCredits(chipSlide.amount)}

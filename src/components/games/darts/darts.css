@@ -84,3 +84,55 @@
     background: rgba(255, 122, 124, 0.16);
 }
 .darts-sector-chip:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Round-three precision board. The SVG owns its geometry while this file
+   supplies the metallic wires, lighting, impact feedback and responsive frame. */
+.darts-board-shell {
+    position: relative;
+    width: min(100%, 430px);
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    filter: drop-shadow(0 22px 26px rgba(0,0,0,.42));
+}
+.darts-board-svg { width: 100%; height: 100%; overflow: visible; }
+.darts-board-rim-shadow { fill: #030607; opacity: .8; }
+.darts-board-rim { fill: #182327; stroke: #c4d1cd; stroke-opacity: .42; stroke-width: 2; filter: url(#darts-neon-glow); }
+.darts-board-face { stroke: #51636a; stroke-width: 2; }
+.darts-sector-face { fill: #273b3d; stroke: rgba(255,255,255,.04); stroke-width: 1; }
+.darts-sector.light .darts-sector-face { fill: #3c5550; }
+.darts-sector.is-target .darts-sector-face { fill: #6a3b42; filter: url(#darts-neon-glow); }
+.darts-sector.is-hit .darts-sector-face { fill: #b96f37; filter: url(#darts-neon-glow); }
+.darts-double-ring, .darts-treble-ring { fill: #9d3142; stroke: #f2a7a4; stroke-opacity: .42; stroke-width: 1; }
+.darts-sector:nth-child(even) .darts-double-ring, .darts-sector:nth-child(even) .darts-treble-ring { fill: #2c8c7b; }
+.darts-sector.is-target .darts-double-ring, .darts-sector.is-target .darts-treble-ring { fill: #e9b94f; stroke: #fff4bd; }
+.darts-sector.is-hit .darts-double-ring, .darts-sector.is-hit .darts-treble-ring { fill: #f8d36a; stroke: #fff8d7; }
+.darts-wire, .darts-ring-wire { fill: none; stroke: url(#darts-metal-wire); stroke-width: 1.7; stroke-linecap: round; opacity: .88; }
+.darts-ring-wire { stroke-width: 2.2; }
+.darts-sector-number { fill: #eff7f4; font-size: 15px; font-weight: 900; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #091013; stroke-width: 3px; letter-spacing: .02em; }
+.darts-outer-bull { fill: #1c9d79; stroke: #b6ffe1; stroke-width: 2; }
+.darts-inner-bull { fill: #cc4b58; stroke: #ffe2bd; stroke-width: 2; }
+.darts-inner-bull.is-target { filter: url(#darts-neon-glow); stroke: #fff2a8; }
+.darts-inner-bull.is-hit { fill: #ffcf5a; filter: url(#darts-neon-glow); }
+.darts-bull-core { fill: #fff7c8; }
+.darts-ring-labels text { fill: rgba(235,249,244,.42); font-size: 5px; font-weight: 900; text-anchor: middle; letter-spacing: .16em; }
+.darts-dart-pointer { transform-box: fill-box; transform-origin: center; transition: transform 420ms cubic-bezier(.16,.84,.24,1); }
+.darts-dart-shaft { fill: #ecf5f0; stroke: #172228; stroke-width: 2; }
+.darts-dart-flight { fill: #ffcf5a; stroke: #fff4bd; stroke-width: 1; }
+.darts-dart-tip { fill: #fff; stroke: #ffcf5a; stroke-width: 2; filter: url(#darts-neon-glow); }
+.darts-impact { transform-box: fill-box; transform-origin: center; animation: dartsImpact .56s ease-out both; }
+.darts-impact-core { fill: #fff5b0; filter: url(#darts-neon-glow); }
+.darts-impact-ripple { fill: none; stroke: #ffcf5a; stroke-width: 3; animation: dartsRipple .56s ease-out both; }
+.darts-impact-burst { fill: none; stroke: #fff4bd; stroke-width: 2; stroke-linecap: round; animation: dartsBurst .56s ease-out both; }
+.darts-board-readout { position: absolute; left: 50%; bottom: 3%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 9px; padding: 6px 12px; border: 1px solid rgba(255,207,90,.3); border-radius: 999px; color: #fff2c2; background: rgba(5,13,17,.82); box-shadow: 0 0 18px rgba(255,207,90,.16), inset 0 1px 0 rgba(255,255,255,.08); font-size: 10px; font-weight: 900; letter-spacing: .12em; white-space: nowrap; pointer-events: none; }
+.darts-board-readout strong { color: #ffcf5a; font-size: 13px; }
+.darts-profile-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.darts-profile-chip { padding: 7px 10px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; color: var(--text-secondary,#b1bad3); background: rgba(0,0,0,.28); font-size: 11px; font-weight: 850; text-transform: capitalize; cursor: pointer; }
+.darts-profile-chip.active { color: #fff5c4; border-color: #ffcf5a; background: rgba(255,207,90,.15); box-shadow: 0 0 12px rgba(255,207,90,.2); }
+.darts-profile-chip:disabled { opacity: .45; cursor: not-allowed; }
+@keyframes dartsImpact { from { opacity: 0; transform: scale(.55); } 35% { opacity: 1; transform: scale(1.12); } to { opacity: 0; transform: scale(1.35); } }
+@keyframes dartsRipple { from { opacity: .9; r: 8px; } to { opacity: 0; r: 34px; } }
+@keyframes dartsBurst { from { opacity: 1; transform: scale(.5); } to { opacity: 0; transform: scale(1.4); } }
+@media (prefers-reduced-motion: reduce) { .darts-dart-pointer, .darts-impact, .darts-impact-ripple, .darts-impact-burst { animation: none; transition: none; } }
+.gampo-reduce-motion .darts-dart-pointer, .gampo-reduce-motion .darts-impact, .gampo-reduce-motion .darts-impact-ripple, .gampo-reduce-motion .darts-impact-burst { animation: none; transition: none; }
+@media (max-width: 520px) { .darts-stage { padding: 12px 6px; gap: 10px; } .darts-board { width: min(100%, 330px); height: auto; aspect-ratio: 1; } .darts-board-shell { width: min(100%, 350px); } .darts-board-readout { bottom: 1%; font-size: 8px; padding: 5px 8px; } .darts-sector-number { font-size: 13px; } }

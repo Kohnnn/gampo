@@ -428,6 +428,7 @@ export default function RouletteGame() {
             <CoreStageFrame minHeight={520} maxWidth={1040} mobileScrollable className="roulette-stage-frame">
             <div className={`roulette-stage spin-phase-${spinPhase} ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`}>
                 <RecentResultsStrip results={session.stats.lastResults} />
+                <p className="rou-shortcut-hint" aria-hidden="true">Space · Spin wheel</p>
                 <div className={`rou-state-card ${meta?.color || 'idle'}`}>
                     <div>
                         <span>Wheel state</span>

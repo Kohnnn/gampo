@@ -165,6 +165,7 @@ export default function KenoGame() {
     const liveDist = useMemo(() => drawDistribution('keno', selected.length, stake), [selected.length, stake])
     const liveHits = useMemo(() => drawAnim.filter(number => selected.includes(number)).length, [drawAnim, selected])
     const tierIndex = liveHits >= 5 ? 4 : liveHits >= 4 ? 3 : liveHits >= 3 ? 2 : liveHits >= 2 ? 1 : 0
+    const riskMode = selected.length <= 4 ? 'LOW' : selected.length <= 7 ? 'MEDIUM' : 'HIGH'
     const liveRtp = liveDist?.effectiveRtp ?? definition?.rtp
     const liveDefinition = useMemo(() => (
         Number.isFinite(liveRtp) ? { ...definition, rtp: liveRtp, houseEdge: 1 - liveRtp } : definition
@@ -197,12 +198,32 @@ export default function KenoGame() {
                         <div className="keno-draw-deck-head"><span>DRAW TRAY</span><strong>{drawAnim.length ? `${drawAnim.length}/10 balls` : 'Awaiting draw'}</strong></div>
                         <div className="keno-draw-rail" aria-hidden="true">
                             <span className="keno-rail-light" />
-                            {drawAnim.map((number, index) => <span key={`${number}-${index}`} className="keno-draw-orb" style={{ '--orb-index': index }}>{number}</span>)}
+                            {drawAnim.map((number, index) => <span key={`${number}-${index}`} className={`keno-draw-orb ${drawing && index === drawAnim.length - 1 ? 'active' : ''}`} style={{ '--orb-index': index }}>{number}</span>)}
                         </div>
-                        <div className="keno-tier-pills" aria-label={`Payout tiers, ${liveHits} hits`}>
-                            {['MATCH', '2×', '5×', '10×', 'JACKPOT'].map((tier, index) => <span key={tier} className={index === tierIndex ? 'active' : ''}>{tier}</span>)}
+                        <div className="keno-tray-meta">
+                            <div className="keno-tier-pills" aria-label={`Payout tiers, ${liveHits} hits`}>
+                                {['MATCH', '2×', '5×', '10×', 'JACKPOT'].map((tier, index) => <span key={tier} className={index === tierIndex ? 'active' : ''}>{tier}</span>)}
+                            </div>
+                            <span className="keno-space-hint"><kbd>Space</kbd> Draw</span>
                         </div>
                     </div>
+                    <section className="keno-payout-ladder" aria-label={`Live payout ladder, ${selected.length} picks, ${riskMode} risk`}>
+                        <div className="keno-payout-ladder-head">
+                            <span>LIVE PAYOUT LADDER</span>
+                            <strong><span className={`keno-risk-dot ${riskMode.toLowerCase()}`} /> {riskMode} RISK · {selected.length} PICKS</strong>
+                        </div>
+                        <div className="keno-payout-ladder-rows">
+                            {(liveDist?.outcomes || []).map(row => {
+                                const current = row.hits === liveHits
+                                return <div key={row.hits} className={`keno-payout-rung ${current ? 'current' : ''} ${row.multiplier > 0 ? 'paying' : 'empty'}`}>
+                                    <span className="keno-rung-hits">{row.hits} <small>HIT{row.hits === 1 ? '' : 'S'}</small></span>
+                                    <span className="keno-rung-track"><i style={{ '--rung-fill': `${Math.min(100, row.multiplier > 0 ? 26 + Math.log10(row.multiplier + 1) * 32 : 6)}%` }} /></span>
+                                    <strong>{row.multiplier > 0 ? `${row.multiplier}×` : '—'}</strong>
+                                    <em>{row.multiplier > 0 ? formatCredits(round2(stake * row.multiplier)) : 'No return'}</em>
+                                </div>
+                            })}
+                        </div>
+                    </section>
                     <div className="keno-grid" data-mobile-critical-surface>
                         {Array.from({ length: 40 }, (_, i) => i + 1).map(n => {
                             const isSel = selected.includes(n)
@@ -213,6 +234,7 @@ export default function KenoGame() {
                             return (
                                 <button key={n}
                                     className={`${isSel ? 'selected' : ''} ${isDr ? 'drawn' : ''} ${isHit ? 'hit' : ''} ${isMiss ? 'miss' : ''}`}
+                                    data-number={n}
                                     style={isDr ? { animationDelay: `${idx * 30}ms` } : undefined}
                                     aria-label={`Number ${n}${isHit ? ', hit' : isMiss ? ', miss' : isSel ? ', selected' : ''}`}
                                     onClick={() => toggle(n)}>{n}</button>

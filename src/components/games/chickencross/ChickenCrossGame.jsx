@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useScrollActionIntoView } from '../../../hooks/useScrollActionIntoView'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
@@ -153,6 +153,21 @@ export default function ChickenCrossGame() {
         schedule(() => setLane(0), 800)
     }, [activeBet, addWinnings, cancelAll, lane, machine, multiplier, phase, playSound, risk, schedule, session, sfx, showToast, splat])
 
+    // Space starts the wager through BetPanel. During a crossing it advances
+    // one lane so the keyboard path matches the on-stage action button.
+    useEffect(() => {
+        const onKeyDown = (event) => {
+            const target = event.target
+            if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target?.tagName)) return
+            if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || event.code !== 'Space' || phase !== 'crossing') return
+            event.preventDefault()
+            event.stopPropagation()
+            cross()
+        }
+        window.addEventListener('keydown', onKeyDown, true)
+        return () => window.removeEventListener('keydown', onKeyDown, true)
+    }, [phase, cross])
+
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
 
     return (
@@ -196,6 +211,7 @@ export default function ChickenCrossGame() {
                         <path d="M30 142 H890 M140 126 H780" stroke="#ffcf5a" strokeOpacity=".12" />
                     </svg>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
+                    <p className="cc-shortcut-hint" aria-hidden="true">Space · Start / cross next</p>
                     <div className="cc-road" ref={roadRef} data-mobile-critical-surface>
                         <svg className="cc-safe-path" viewBox="0 0 920 160" preserveAspectRatio="none" aria-hidden="true">
                             <path d="M18 120 C160 40 300 142 452 70 S720 48 902 96" />

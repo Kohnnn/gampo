@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useScrollActionIntoView } from '../../../hooks/useScrollActionIntoView'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
@@ -172,6 +172,21 @@ export default function TowerGame() {
         settleCashout(level, multiplier)
     }, [level, multiplier, phase, settleCashout])
 
+    // Space is already handled by BetPanel for the opening wager. Once the
+    // tower is live, route it to the next climb step instead of cashing out.
+    useEffect(() => {
+        const onKeyDown = (event) => {
+            const target = event.target
+            if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target?.tagName)) return
+            if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || event.code !== 'Space' || phase !== 'climbing') return
+            event.preventDefault()
+            event.stopPropagation()
+            climb()
+        }
+        window.addEventListener('keydown', onKeyDown, true)
+        return () => window.removeEventListener('keydown', onKeyDown, true)
+    }, [phase, climb])
+
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
 
     return (
@@ -221,6 +236,7 @@ export default function TowerGame() {
                         <path d="M70 154 H690 M170 136 H590" stroke="#7ce5ff" strokeOpacity=".12" />
                     </svg>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
+                    <p className="tower-shortcut-hint" aria-hidden="true">Space · Start / climb next</p>
                     <svg className="tower-safe-connectors" viewBox="0 0 440 400" preserveAspectRatio="none" aria-hidden="true">
                         <path d="M220 386 L220 14" />
                         {Array.from({ length: HEIGHT }, (_, i) => <circle key={i} cx="220" cy={376 - i * 50} r="5" />)}

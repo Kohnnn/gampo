@@ -15,6 +15,25 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.07), inset 0 -34px 70px rgba(0,0,0,.26), 0 18px 34px rgba(0,0,0,.22);
 }
 
+.bj-shortcut-hint {
+    align-self: flex-end;
+    margin: -4px 2px 0;
+    padding: 4px 9px;
+    border: 1px solid rgba(138, 206, 255, .28);
+    border-radius: 999px;
+    color: rgba(214, 241, 255, .82);
+    background: rgba(4, 18, 25, .62);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 0 16px rgba(138, 206, 255, .1);
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+@media (max-width: 560px) {
+    .bj-shortcut-hint { align-self: center; font-size: 9px; text-align: center; }
+}
+
 .bj-stage-ornament {
     position: absolute;
     inset: 0 0 auto;
