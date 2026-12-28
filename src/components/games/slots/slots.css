@@ -195,6 +195,17 @@
     color: #ffe6a8;
 }
 
+.slot-feature-switches button.slot-panel-ante {
+    border-color: rgba(255, 207, 90, 0.5);
+    background: rgba(255, 207, 90, 0.12);
+    color: #ffe680;
+}
+
+.slot-feature-switches button.slot-panel-ante.active {
+    background: rgba(255, 207, 90, 0.3);
+    box-shadow: 0 0 12px rgba(255, 207, 90, 0.35);
+}
+
 /* Segmented spin-speed control (Normal / Turbo / Instant). Replaces the old
    single cycling button so all three modes + the active one are visible at a
    glance. Used on desktop (panel) and inside the mobile bet sheet. */

@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { MessageCircle, Minus, X, Send, Trophy, BarChart3, Award } from 'lucide-react'
 import { useSocial } from '../context/SocialContext'
 import { formatCredits } from '../utils/simulationMath'
+import { writeRaw } from '../utils/storage'
 import './ChatDock.css'
 
 const StatsPanel = lazy(() => import('./StatsPanel'))
@@ -65,7 +66,7 @@ function ChatDock() {
     const tabRef = useRef(tab)
 
     useEffect(() => {
-        try { localStorage.setItem(STATE_KEY, state) } catch { /* ignore */ }
+        writeRaw(STATE_KEY, state)
         const root = document.documentElement
         root.classList.toggle('chat-open', state === 'open')
         root.classList.toggle('chat-minimized', state === 'minimized')

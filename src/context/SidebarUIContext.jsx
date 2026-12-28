@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { writeRaw } from '../utils/storage'
 
 // Shell chrome state shared between Layout (which owns the state) and the
 // Header (which renders the mobile menu button).
@@ -27,7 +28,7 @@ export function SidebarUIProvider({ children }) {
     const [isSidebarOpen, setIsSidebarOpen] = useState(readInitial)
 
     useEffect(() => {
-        try { localStorage.setItem(KEY, isSidebarOpen ? '1' : '0') } catch { /* ignore */ }
+        writeRaw(KEY, isSidebarOpen ? '1' : '0')
     }, [isSidebarOpen])
 
     const toggleSidebar = useCallback(() => setIsSidebarOpen(v => !v), [])

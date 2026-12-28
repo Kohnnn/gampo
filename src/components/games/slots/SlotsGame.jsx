@@ -1595,6 +1595,18 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                         >
                             <RotateCcw size={14} /> Autoplay
                         </button>
+                        {config.features?.anteBet && (
+                            <button
+                                type="button"
+                                className={`slot-panel-ante ${anteEnabled ? 'active' : ''}`}
+                                onClick={() => setAnteEnabled(value => !value)}
+                                disabled={running || autoplayActive || canUseFreeSpin}
+                                aria-pressed={anteEnabled}
+                                title="Ante bet costs 1.25× the base bet"
+                            >
+                                Ante 1.25×
+                            </button>
+                        )}
                         {buyTiers.length > 0 && (
                             <button
                                 type="button"

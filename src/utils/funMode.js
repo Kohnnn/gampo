@@ -13,6 +13,7 @@
 // Provider. Persisted to localStorage `gampo_fun_mode`.
 
 import { clamp, round2 } from './simulationMath'
+import { writeRaw } from './storage'
 import { useEffect, useState } from 'react'
 
 const FUN_KEY = 'gampo_fun_mode'
@@ -52,7 +53,7 @@ export function isFunMode() {
 
 export function setFunMode(value) {
     funModeState = value === false ? 'serious' : value === true ? 'fun' : (FUN_MODE_STATES.includes(value) ? value : 'fun')
-    try { localStorage.setItem(FUN_KEY, funModeState) } catch { /* ignore */ }
+    writeRaw(FUN_KEY, funModeState)
     notify()
 }
 

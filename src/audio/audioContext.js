@@ -18,6 +18,8 @@
 // Audio format target: 16-bit PCM mono .wav 44.1 kHz, but decodeAudioData
 // handles wav/ogg/mp3 transparently.
 
+import { writeJson, writeRaw } from '../utils/storage'
+
 let ctx = null
 let masterGain = null
 let bgmGain = null
@@ -56,11 +58,7 @@ function readBool(key, fallback) {
 }
 
 function writeBool(key, value) {
-    try {
-        localStorage.setItem(key, value ? '1' : '0')
-    } catch {
-        // ignore
-    }
+    writeRaw(key, value ? '1' : '0')
 }
 
 function readVolumes() {
@@ -80,11 +78,7 @@ function readVolumes() {
 }
 
 function writeVolumes() {
-    try {
-        localStorage.setItem(VOLUME_STORAGE_KEY, JSON.stringify({ master: masterVolume, bgm: bgmVolume, sfx: sfxVolume }))
-    } catch {
-        // ignore
-    }
+    writeJson(VOLUME_STORAGE_KEY, { master: masterVolume, bgm: bgmVolume, sfx: sfxVolume })
 }
 
 if (typeof window !== 'undefined') {

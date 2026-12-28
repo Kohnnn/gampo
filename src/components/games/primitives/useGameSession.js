@@ -8,6 +8,7 @@ import { recordMissionRound } from '../../../hooks/useMissions'
 import { recordXpRound } from '../../../hooks/useXp'
 import { recordGuardRound } from '../../../hooks/useSessionGuard'
 import { isAuthorityMigratedGame, recordGameAuthorityFinal } from '../../../authority/gameLedger'
+import { writeJson } from '../../../utils/storage'
 
 const HISTORY_LIMIT = 200
 const CREDIT_KEY = 'gampo_credits'
@@ -39,9 +40,7 @@ function readArr(key) {
 }
 
 function writeArr(key, value) {
-    try {
-        localStorage.setItem(key, JSON.stringify(value))
-    } catch { /* ignore */ }
+    writeJson(key, value)
 }
 
 export default function useGameSession(gameId) {

@@ -4,6 +4,8 @@
 // result; the HMAC digest written by `nextRollAsync` is a SEPARATE annotation and
 // did not choose any synchronous `nextRoll` result.
 
+import { removeKey, writeJson } from './storage'
+
 const STORAGE_KEY = 'gampo_pf_state'
 
 function randomHex(length = 32) {
@@ -32,11 +34,7 @@ function loadStateRecord() {
 }
 
 function saveState(state) {
-    try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
-    } catch {
-        // ignore
-    }
+    writeJson(STORAGE_KEY, state)
 }
 
 export function getProvablyFair() {
@@ -133,7 +131,7 @@ function pushRecent(entry) {
         const raw = localStorage.getItem(RECENT_KEY)
         const arr = raw ? JSON.parse(raw) : []
         const next = [entry, ...arr].slice(0, MAX_RECENT)
-        localStorage.setItem(RECENT_KEY, JSON.stringify(next))
+        writeJson(RECENT_KEY, next)
     } catch {
         // ignore
     }
@@ -150,11 +148,7 @@ export function getRecentRolls() {
 }
 
 export function clearRecentRolls() {
-    try {
-        localStorage.removeItem(RECENT_KEY)
-    } catch {
-        // ignore
-    }
+    removeKey(RECENT_KEY)
 }
 
 // Sync version: kept for the existing call sites that don't await.
@@ -189,7 +183,7 @@ export function nextRoll(gameId) {
             const idx = arr.findIndex(item => item.nonce === nonce && item.gameId === gameId)
             if (idx >= 0) {
                 arr[idx] = { ...arr[idx], hmac: digest }
-                localStorage.setItem(RECENT_KEY, JSON.stringify(arr))
+                writeJson(RECENT_KEY, arr)
             }
         } catch {
             // ignore

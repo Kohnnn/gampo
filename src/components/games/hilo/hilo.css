@@ -14,6 +14,9 @@
     align-items: center;
     justify-content: center;
     gap: 36px;
+    /* Keep the revealed card clear of the tilted deck badge layered on the
+       right side of the tableau. */
+    padding-right: clamp(96px, 12vw, 150px);
 }
 
 .hilo-card {
@@ -90,6 +93,7 @@
 
     .hilo-cards {
         gap: 14px;
+        padding-right: 96px;
     }
 
     .hilo-cards .gampo-card {
@@ -111,6 +115,7 @@
 @media (max-width: 390px) {
     .hilo-cards {
         gap: 10px;
+        padding-right: 88px;
     }
 
     .hilo-cards .gampo-card {
