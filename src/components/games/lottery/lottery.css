@@ -26,7 +26,27 @@
     z-index: -1;
 }
 
-.lottery-stage .lottery-state-rail { margin-bottom: 2px; }
+.lottery-state-rail {
+    width: min(100%, 680px);
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    margin-bottom: 2px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(3, 10, 18, 0.48);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 7px 20px rgba(0, 0, 0, 0.18);
+}
+.lottery-state-kicker { color: var(--text-muted); font-size: 10px; font-weight: 950; letter-spacing: 0.14em; }
+.lottery-state-chip { color: var(--text-secondary); font-size: 10px; font-weight: 950; letter-spacing: 0.09em; padding: 4px 9px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.05); }
+.lottery-state-chip.active { color: #c8f6ff; border-color: rgba(65, 214, 255, 0.65); background: rgba(65, 214, 255, 0.14); box-shadow: 0 0 16px rgba(65, 214, 255, 0.2); }
+.lottery-state-chip.win { color: #c8ffda; border-color: rgba(0, 231, 1, 0.6); background: rgba(0, 231, 1, 0.12); }
+.lottery-state-chip.revealed { color: #ffe6a3; border-color: rgba(255, 207, 90, 0.56); background: rgba(255, 207, 90, 0.12); }
+.lottery-state-meta { color: var(--text-muted); font-size: 10px; font-weight: 800; }
 
 .lot-tumbler {
     width: min(360px, 100%);

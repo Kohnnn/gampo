@@ -8,11 +8,11 @@
     color: var(--text-primary);
 }
 .dino-stage::before { content: ''; position: absolute; inset: -12px; pointer-events: none; border-radius: 20px; background: radial-gradient(circle at 80% 4%, rgba(155,240,138,.14), transparent 38%); }
-.dino-stage-head, .drill-stage-head, .flip-stage-head { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 2px 2px 0; }
-.dino-stage-head > div, .drill-stage-head > div, .flip-stage-head > div { min-width: 0; }
-.dino-kicker, .drill-kicker, .flip-kicker { display: block; color: color-mix(in srgb, var(--accent, #9bf08a), white 20%); font-size: 9px; font-weight: 900; letter-spacing: .16em; line-height: 1.3; text-transform: uppercase; }
-.dino-stage-head strong, .drill-stage-head strong, .flip-stage-head strong { display: block; margin-top: 3px; overflow: hidden; color: #f5fbff; font-size: 14px; font-weight: 900; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
-.dino-status-badge, .drill-status-badge, .flip-status-badge { flex: 0 0 auto; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 6px 9px; color: #cbd8e4; background: rgba(7,15,24,.7); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); font-size: 9px; font-weight: 950; letter-spacing: .12em; }
+.dino-stage-head { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 2px 2px 0; }
+.dino-stage-head > div { min-width: 0; }
+.dino-kicker { display: block; color: color-mix(in srgb, var(--accent, #9bf08a), white 20%); font-size: 9px; font-weight: 900; letter-spacing: .16em; line-height: 1.3; text-transform: uppercase; }
+.dino-stage-head strong { display: block; margin-top: 3px; overflow: hidden; color: #f5fbff; font-size: 14px; font-weight: 900; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
+.dino-status-badge { flex: 0 0 auto; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 6px 9px; color: #cbd8e4; background: rgba(7,15,24,.7); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); font-size: 9px; font-weight: 950; letter-spacing: .12em; }
 .dino-status-badge.running { color: #bfffb2; border-color: rgba(155,240,138,.45); background: rgba(48,100,54,.35); box-shadow: 0 0 18px rgba(155,240,138,.18); }
 .dino-status-badge.cashed { color: #ffe79e; border-color: rgba(255,209,102,.45); }
 .dino-status-badge.crashed { color: #ffadb0; border-color: rgba(255,95,100,.45); }
