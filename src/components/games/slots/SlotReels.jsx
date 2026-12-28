@@ -8,15 +8,21 @@ import { buildPaylineLaserPaths } from './slotsMotion'
 /** @typedef {{ index: number, value: number }} IndexedMultiplier */
 /** @typedef {{ wins?: import('react').ComponentProps<typeof WinPathOverlay>['wins'], cascadeSteps?: number, moneyValues?: IndexedMultiplier[], orbValues?: IndexedMultiplier[] }} ReelResult */
 
-function ReelSymbolStrip({ config, item, index }) {
-    const symbols = config.symbols?.length > 1
+function ReelSymbolStrip({ config, item, index, spinning = false }) {
+    // A settled cell owns one visible symbol.  During a spin we add a short
+    // recyclable strip so the reel can scroll inside its own clipped window.
+    // Keeping the idle path to one node avoids four stacked images being laid
+    // out inside a tiny cell and makes image bounds deterministic for QA.
+    const symbols = !spinning
+        ? [item]
+        : config.symbols?.length > 1
         ? [item, config.symbols[(index + 1) % config.symbols.length], config.symbols[(index + 2) % config.symbols.length], item]
         : [item, item, item, item]
     return (
-        <span className="slot-reel-symbol-strip" data-reel-strip>
-            <span className="slot-reel-symbol-track">
+        <span className={`slot-reel-symbol-strip ${spinning ? 'is-spinning' : 'is-settled'}`} data-reel-strip>
+            <span className={`slot-reel-symbol-track ${spinning ? 'is-spinning' : 'is-settled'}`}>
                 {symbols.map((symbol, stripIndex) => (
-                    <span className="slot-reel-strip-symbol" key={`${symbol?.id || 'symbol'}-${stripIndex}`} aria-hidden={stripIndex !== 0}>
+                    <span className="slot-reel-strip-symbol" key={`${symbol?.id || 'symbol'}-${stripIndex}`} aria-hidden={spinning && stripIndex !== 0}>
                         <SlotSymbol symbol={symbol} templateId={config.id} />
                     </span>
                 ))}
@@ -70,7 +76,12 @@ export function renderSlotReels({
                 aria-busy={running ? 'true' : undefined}
             >
                 {config.layout.evaluation === 'megaways' ? (
-                    <div className="slot-megaways-grid" style={{ gridTemplateColumns: `repeat(${config.layout.cols}, minmax(0, 1fr))` }}>
+                    <div className="slot-megaways-grid" style={{
+                        gridTemplateColumns: `repeat(${config.layout.cols}, minmax(0, 1fr))`,
+                        '--slot-max-rows': Math.max(...(config.layout.columnRows || [config.layout.rows])),
+                        '--slot-board-ratio': `${config.layout.cols} / ${Math.max(...(config.layout.columnRows || [config.layout.rows]))}`,
+                        '--slot-board-ratio-value': config.layout.cols / Math.max(...(config.layout.columnRows || [config.layout.rows])),
+                    }}>
                         {Array.from({ length: config.layout.cols }).map((_, col) => {
                             const colRows = getColumnRows(config, col)
                             const cellsInCol = []
@@ -82,6 +93,7 @@ export function renderSlotReels({
                                     key={`col-${col}`}
                                     type="button"
                                     className={`slot-megaways-col ${anticipating && col >= config.layout.cols - 2 ? 'anticipating' : ''} ${!running && wildColumns.has(col) ? 'wild-column' : ''} ${duelColumns.has(col) ? 'duel-column' : ''} ${lockedCols.has(col) ? 'is-locked' : ''}`}
+                                    style={{ '--slot-col-rows': colRows }}
                                     onClick={() => toggleColLock(col)}
                                     disabled={running}
                                     aria-label={`${lockedCols.has(col) ? 'Unfreeze' : 'Freeze'} column ${col + 1} reel animation`}
@@ -101,7 +113,7 @@ export function renderSlotReels({
                                                 data-slot-cell-index={index}
                                                 className={`slot-cell type-${item?.type || 'pay'} symbol-${item?.id || 'na'} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''}`}
                                             >
-                                                <ReelSymbolStrip config={config} item={item} index={index} />
+                                                <ReelSymbolStrip config={config} item={item} index={index} spinning={spinning} />
                                                 <em data-slot-symbol-label={item?.id}>{item?.label}</em>
                                                 {moneyValue ? <i className="money-chip" aria-label={`Raw prize multiplier ${moneyValue}`}>{moneyValue.toFixed(2)}× raw</i> : null}
                                                 {orbValue ? <i className="orb-chip" aria-hidden>×{orbValue}</i> : null}
@@ -118,6 +130,8 @@ export function renderSlotReels({
                         style={{
                             gridTemplateColumns: `repeat(${config.layout.cols}, minmax(0, 1fr))`,
                             gridTemplateRows: `repeat(${config.layout.rows}, minmax(0, 1fr))`,
+                            '--slot-board-ratio': `${config.layout.cols} / ${config.layout.rows}`,
+                            '--slot-board-ratio-value': config.layout.cols / config.layout.rows,
                         }}
                     >
                         {cellPositions.map(({ col }, index) => {
@@ -138,7 +152,7 @@ export function renderSlotReels({
                                     className={`slot-cell type-${item.type || 'pay'} symbol-${item.id} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${inAnticipationCol ? 'anticipating' : ''} ${isSticky ? 'sticky' : ''} ${!spinning && wildColumns.has(col) ? 'wild-column' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''} ${lockedCols.has(col) ? 'is-locked-cell' : ''}`}
                                     style={{ animationDelay: `${col * 45}ms` }}
                                 >
-                                    <ReelSymbolStrip config={config} item={item} index={index} />
+                                    <ReelSymbolStrip config={config} item={item} index={index} spinning={spinning} />
                                     <em data-slot-symbol-label={item.id}>{item.label}</em>
                                     {moneyValue ? <i className="money-chip" aria-label={`Raw prize multiplier ${moneyValue}`}>{moneyValue.toFixed(2)}× raw</i> : null}
                                     {orbValue ? <i className="orb-chip" aria-hidden>×{orbValue}</i> : null}

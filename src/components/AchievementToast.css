@@ -2,7 +2,10 @@
 
 .ach-toast {
     position: fixed;
-    top: 76px;
+    /* Keep progression feedback clear of the persistent top-right balance
+       surface. The lower offset also leaves room for the mobile action dock. */
+    top: auto;
+    bottom: 96px;
     right: 16px;
     z-index: var(--z-toast, 1600);
     display: grid;
@@ -176,7 +179,8 @@
 
 @media (max-width: 480px) {
     .ach-toast {
-        top: 8px;
+        top: auto;
+        bottom: 84px;
         right: 8px;
         left: 8px;
         width: auto;

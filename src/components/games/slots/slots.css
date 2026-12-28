@@ -5369,3 +5369,147 @@
         font-size: 1.1rem;
     }
 }
+
+/* Wave-1 stage normalization.  The reel board owns its aspect ratio so every
+   template gets a balanced cabinet instead of compressing tall symbol art into
+   short rows.  The panel remains the desktop control surface and the mobile
+   dock remains the phone control surface. */
+.slot-stage-v2 {
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 10px;
+}
+
+.slot-stage-v2 > .slot-controls-v2 {
+    display: none;
+}
+
+.slot-reel-wrap {
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.slot-reel-frame-v2 {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    container-type: size;
+}
+
+.slot-reel-grid,
+.slot-megaways-grid {
+    width: min(100%, calc(100cqh * var(--slot-board-ratio-value, 1)));
+    height: min(100%, calc(100cqw / var(--slot-board-ratio-value, 1)));
+    aspect-ratio: var(--slot-board-ratio, 1 / 1);
+    box-sizing: border-box;
+    flex: 0 1 auto;
+    align-self: center;
+    margin: 0 auto;
+    overflow: hidden;
+}
+
+.slot-cell {
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    padding: clamp(3px, 0.45vw, 8px);
+}
+
+.slot-reel-symbol-strip {
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    display: block;
+}
+
+.slot-reel-symbol-track {
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    transform: translate3d(0, 0, 0);
+    will-change: transform;
+}
+
+.slot-reel-symbol-track.is-settled {
+    height: 100%;
+}
+
+.slot-reel-symbol-track.is-spinning {
+    height: 400%;
+}
+
+.slot-reel-strip-symbol {
+    flex: 0 0 100%;
+    min-width: 0;
+    min-height: 0;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+}
+
+.slot-reel-symbol-track.is-spinning .slot-reel-strip-symbol {
+    flex-basis: 25%;
+}
+
+.slot-cell img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 86%;
+    max-height: 86%;
+    object-fit: contain;
+    object-position: center;
+    transform: none;
+}
+
+.slot-stage-v2 .slot-cell img {
+    width: auto !important;
+    height: auto !important;
+    max-width: 86% !important;
+    max-height: 86% !important;
+    transform: none !important;
+}
+
+.slot-megaways-col {
+    height: calc(100% * var(--slot-col-rows, 1) / var(--slot-max-rows, 1));
+    align-self: center;
+}
+
+.slot-cell .slot-bar-token {
+    max-width: 86%;
+    max-height: 86%;
+}
+
+@media (max-width: 768px) {
+    .slot-reel-frame-v2 {
+        padding: 6px;
+    }
+
+    .slot-reel-grid,
+    .slot-megaways-grid {
+        width: min(100%, calc(100cqh * var(--slot-board-ratio-value, 1)));
+        height: min(100%, calc(100cqw / var(--slot-board-ratio-value, 1)));
+    }
+
+    .slot-cell {
+        padding: 3px;
+    }
+
+    .slot-cell img {
+        max-width: 86%;
+        max-height: 86%;
+    }
+}

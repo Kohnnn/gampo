@@ -2,7 +2,10 @@
 
 .mission-toast {
     position: fixed;
-    top: 16px;
+    /* Bottom placement keeps the toast away from the header balance box and
+       pairs with the achievement toast without competing for the top edge. */
+    top: auto;
+    bottom: 96px;
     left: 16px;
     z-index: var(--z-toast, 1600);
     display: grid;
@@ -125,7 +128,7 @@
 }
 
 @media (max-width: 480px) {
-    .mission-toast { left: 8px; right: 8px; width: auto; }
+    .mission-toast { top: auto; bottom: 84px; left: 8px; right: 8px; width: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

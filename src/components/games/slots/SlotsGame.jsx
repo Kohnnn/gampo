@@ -114,10 +114,20 @@ export default function SlotsGame({ initialTemplateId } = {}) {
         ...options,
     }), [haptics, slotSfx])
 
+    // Deep links are useful when reviewing a specific cabinet. The route-level
+    // `initialTemplateId` still wins when a template route is mounted, while
+    // `/slots?template=...` and `/slots?game=...` select the same template when
+    // the generic slots route is used.
+    const queryTemplateId = useMemo(() => {
+        if (typeof window === 'undefined') return null
+        const params = new URLSearchParams(window.location?.search || '')
+        return params.get('template') || params.get('game') || null
+    }, [])
     const startId = useMemo(() => {
-        if (initialTemplateId && SLOT_TEMPLATES.some(t => t.id === initialTemplateId)) return initialTemplateId
+        const requestedId = initialTemplateId || queryTemplateId
+        if (requestedId && SLOT_TEMPLATES.some(t => t.id === requestedId)) return requestedId
         return SLOT_TEMPLATES[0].id
-    }, [initialTemplateId])
+    }, [initialTemplateId, queryTemplateId])
     const startTemplate = useMemo(() => getSlotTemplate(startId), [startId])
 
     const [templateId, setTemplateId] = useState(startId)
@@ -1542,7 +1552,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                             </select>
                             <ChevronDown size={14} />
                         </div>
-                        <p className="slot-panel-note">{config.volatility} volatility · {config.layout.cols}×{config.layout.rows} · {(config.rtpTarget * 100).toFixed(1)}% base RTP</p>
+                        <p className="slot-panel-note">{config.volatility} volatility · {config.layout.cols}×{config.layout.rows} · RTP disclosure shown below</p>
                     </div>
 
                     <div className="slot-panel-card">
