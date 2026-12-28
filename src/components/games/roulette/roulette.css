@@ -743,6 +743,17 @@
     box-shadow: 0 0 12px rgba(109, 183, 255, 0.5);
 }
 
+/* Covered-number preview. Outside bets illuminate every number they include
+   while the pointer is over the bet control, giving the felt a clear table
+   read without changing the ticket. */
+.rou-cell.hover-covered {
+    filter: brightness(1.42) saturate(1.2);
+    outline: 2px solid rgba(255, 230, 168, 0.9);
+    outline-offset: -2px;
+    box-shadow: 0 0 16px rgba(255, 210, 102, 0.56), inset 0 0 14px rgba(255, 230, 168, 0.22);
+    z-index: 2;
+}
+
 .rou-cell.has-bet.covered-bet::before {
     left: 3px;
     right: auto;
@@ -893,6 +904,138 @@
 @media (max-width: 860px) {
     .rou-top-deck { grid-template-columns: 1fr; justify-items: center; }
     .rou-live-panel { width: 100%; }
+}
+
+/* The desktop stage is intentionally compact at common laptop/Chromium
+   heights so the wheel and the complete betting felt remain in one viewport.
+   Touch-sized cells are restored by the mobile rules below. */
+@media (min-width: 769px) and (max-height: 1000px) {
+    .roulette-stage {
+        gap: 6px;
+        padding: 7px;
+    }
+
+    .rou-state-card {
+        gap: 5px;
+    }
+
+    .rou-state-card div {
+        padding: 6px 9px;
+    }
+
+    .rou-state-card span {
+        margin-bottom: 1px;
+        font-size: 8px;
+    }
+
+    .rou-state-card strong {
+        font-size: 11px;
+    }
+
+    .rou-top-deck {
+        grid-template-columns: minmax(210px, 240px) minmax(180px, 1fr) minmax(180px, .85fr);
+        gap: 8px;
+    }
+
+    .rou-wheel-area {
+        width: min(236px, 22vw);
+    }
+
+    .rou-recent-rail-col,
+    .rou-feed-col {
+        gap: 5px;
+    }
+
+    .rou-recent-rail {
+        min-height: 42px;
+        padding: 6px;
+    }
+
+    .rou-recent-rail .rou-history-pill {
+        width: 22px;
+        height: 22px;
+        font-size: 9px;
+    }
+
+    .rou-player-feed {
+        max-height: 176px;
+        gap: 3px;
+    }
+
+    .rou-player-feed li {
+        padding: 4px 6px;
+        font-size: 10px;
+    }
+
+    .rou-ticket-strip {
+        padding: 5px;
+        gap: 6px;
+    }
+
+    .rou-ticket-head {
+        min-width: 76px;
+        padding: 5px 7px;
+    }
+
+    .rou-ticket-empty,
+    .rou-ticket-chip {
+        min-height: 32px;
+        padding: 4px 7px;
+    }
+
+    .rou-board {
+        padding: 5px;
+        gap: 2px;
+    }
+
+    .rou-cell {
+        min-height: 0;
+        height: 27px;
+        aspect-ratio: auto;
+        font-size: 11px;
+    }
+
+    .rou-bottom {
+        gap: 2px;
+        grid-auto-rows: 27px;
+    }
+
+    .rou-cell.has-bet::after {
+        width: 17px;
+        height: 17px;
+        bottom: 2px;
+        font-size: 8px;
+    }
+
+    .rou-advanced {
+        gap: 4px;
+    }
+
+    .rou-advanced summary {
+        padding: 6px 9px;
+        font-size: 10px;
+    }
+
+    .rou-advanced[open] .rou-extra-row,
+    .rou-advanced[open] .rou-racetrack {
+        margin-top: 4px;
+    }
+
+    .rou-extra-row,
+    .rou-racetrack {
+        gap: 4px;
+    }
+
+    .rou-extra-cell,
+    .rou-track-cell {
+        min-height: 0;
+        padding: 6px 4px;
+        font-size: 10px;
+    }
+
+    .rou-track-cell {
+        padding: 6px 4px;
+    }
 }
 
 @media (max-width: 768px) {

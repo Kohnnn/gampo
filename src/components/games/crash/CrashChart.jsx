@@ -15,7 +15,7 @@ const ROCKET_SRC    = resolveImage('/images/spaceship.png')
 const EXHAUST_SRC   = '/images/exhaust/exhaust02_preview.gif'
 const EXPLOSION_SRC = '/images/explosions/normal_explosion.gif'
 
-export default function CrashChart({ phase, multiplier, elapsedTime, players = [] }) {
+export default function CrashChart({ phase, multiplier, elapsedTime, players = [], target = 2 }) {
     const { reduceMotion, animations } = useSettings()
     const [osReduced, setOsReduced] = useState(() => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches))
     const motionSuppressed = reduceMotion || !animations || osReduced
@@ -78,13 +78,13 @@ export default function CrashChart({ phase, multiplier, elapsedTime, players = [
                 if (explosionRef.current) explosionRef.current.style.display = 'none'
                 drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase: 'idle', multiplier: Math.exp(0.4), elapsedTime: 4, maxTime: 8, maxMult: 4 })
             }
-            else drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase, multiplier, elapsedTime, maxTime, maxMult, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, motionSuppressed, bustDecay: motionSuppressed ? 1.4 : explosionTickRef.current.t })
+            else drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase, multiplier, elapsedTime, maxTime, maxMult, target, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, motionSuppressed, bustDecay: motionSuppressed ? 1.4 : explosionTickRef.current.t })
             if (phase !== 'idle' && !motionSuppressed && players.some(p => p.cashed && multiplier >= p.target && multiplier - p.target < 0.22)) {
                 forceRender(v => (v + 1) % 100000)
             }
         }
         redrawRef.current()
-    }, [phase, multiplier, elapsedTime, maxTime, maxMult, motionSuppressed, players])
+    }, [phase, multiplier, elapsedTime, maxTime, maxMult, target, motionSuppressed, players])
 
     useEffect(() => {
         if (phase !== 'idle' || motionSuppressed) {
@@ -152,7 +152,7 @@ export default function CrashChart({ phase, multiplier, elapsedTime, players = [
     )
 }
 
-function drawCanvas({ canvas, size, phase, elapsedTime, maxTime, maxMult, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, motionSuppressed = false, bustDecay = 0 }) {
+function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime, maxMult, target = 2, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, motionSuppressed = false, bustDecay = 0 }) {
     if (!canvas) return
     const { width, height, dpr } = size
     if (!width || !height) return
@@ -214,6 +214,25 @@ function drawCanvas({ canvas, size, phase, elapsedTime, maxTime, maxMult, rocket
     }
     ctx.stroke()
 
+    // Auto-cashout target marker. It stays inside the chart even when the
+    // selected target is larger than the current axis range.
+    const safeTarget = Number.isFinite(Number(target)) ? Math.max(1, Number(target)) : 2
+    const targetY = Math.max(padding.top + 2, Math.min(height - padding.bottom - 2, multToY(Math.min(maxMult, safeTarget))))
+    ctx.save?.()
+    ctx.setLineDash?.([6, 7])
+    ctx.strokeStyle = phase === 'crashed' ? 'rgba(255, 111, 112, 0.5)' : 'rgba(93, 243, 190, 0.52)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(padding.left, targetY)
+    ctx.lineTo(width - padding.right, targetY)
+    ctx.stroke()
+    ctx.setLineDash?.([])
+    ctx.fillStyle = phase === 'crashed' ? '#ff8b8d' : '#8affcf'
+    ctx.textAlign = 'left'
+    ctx.font = '700 10px system-ui, sans-serif'
+    ctx.fillText(`AUTO ${safeTarget.toFixed(2)}×`, padding.left + 8, targetY - 6)
+    ctx.restore?.()
+
     // Curve
     if (elapsedTime <= 0) return
     const numPoints = Math.min(180, Math.max(40, Math.floor(elapsedTime * 22)))
@@ -226,8 +245,9 @@ function drawCanvas({ canvas, size, phase, elapsedTime, maxTime, maxMult, rocket
 
     const isIdle    = phase === 'idle'
     const isCrashed = phase === 'crashed'
-    const main      = isCrashed ? '#ed4245' : '#f7931a'
-    const glow      = isCrashed ? 'rgba(237,66,69,0.18)' : 'rgba(247,147,26,0.18)'
+    const climbRatio = Math.max(0, Math.min(1, (multiplier - 1) / Math.max(1, maxMult - 1)))
+    const main      = isCrashed ? '#ed4245' : climbRatio > 0.76 ? '#ffd166' : climbRatio > 0.42 ? '#36e6d0' : '#5be38f'
+    const glow      = isCrashed ? 'rgba(237,66,69,0.18)' : climbRatio > 0.76 ? 'rgba(255,209,102,0.2)' : climbRatio > 0.42 ? 'rgba(54,230,208,0.2)' : 'rgba(91,227,143,0.2)'
 
     // Fill under curve
     const fillGrad = ctx.createLinearGradient(padding.left, height - padding.bottom, pts[numPoints].x, pts[numPoints].y)
@@ -269,10 +289,10 @@ function drawCanvas({ canvas, size, phase, elapsedTime, maxTime, maxMult, rocket
         lineGrad.addColorStop(0.7, '#ed4245')
         lineGrad.addColorStop(1, '#ed4245')
     } else {
-        lineGrad.addColorStop(0, '#f7931a')
-        lineGrad.addColorStop(0.5, '#ffaa33')
-        lineGrad.addColorStop(0.8, '#ffcc66')
-        lineGrad.addColorStop(1, '#ffffff')
+        lineGrad.addColorStop(0, '#45d483')
+        lineGrad.addColorStop(0.42, '#36e6d0')
+        lineGrad.addColorStop(0.78, '#ffd166')
+        lineGrad.addColorStop(1, '#fff7d6')
     }
     ctx.beginPath()
     ctx.moveTo(pts[0].x, pts[0].y)
@@ -346,6 +366,35 @@ function drawCanvas({ canvas, size, phase, elapsedTime, maxTime, maxMult, rocket
             ctx.fill()
         }
         ctx.globalAlpha = 1
+    }
+
+    // Draw a compact vector rocket directly on the canvas as a reliable
+    // fallback beneath the optional sprite. This keeps the flight stage
+    // visually complete when a raster asset is still loading.
+    if (!isCrashed && typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function') {
+        ctx.save?.()
+        ctx.translate?.(endX, endY)
+        ctx.rotate?.(angle)
+        ctx.translate?.(0, -18)
+        ctx.fillStyle = main
+        ctx.strokeStyle = 'rgba(255,255,255,0.82)'
+        ctx.lineWidth = 1.4
+        ctx.beginPath()
+        ctx.moveTo(0, -13)
+        ctx.lineTo(7, 7)
+        ctx.lineTo(0, 4)
+        ctx.lineTo(-7, 7)
+        ctx.closePath()
+        ctx.fill()
+        ctx.stroke()
+        ctx.fillStyle = '#eaffff'
+        ctx.beginPath()
+        ctx.moveTo(0, -6)
+        ctx.lineTo(2.5, -1)
+        ctx.lineTo(-2.5, -1)
+        ctx.closePath()
+        ctx.fill()
+        ctx.restore?.()
     }
 
     // Position rocket / exhaust / explosion

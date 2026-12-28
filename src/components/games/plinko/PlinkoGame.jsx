@@ -585,6 +585,11 @@ export default function PlinkoGame() {
                 <div className="plinko-stage" ref={boardRef}>
                     <div className="plinko-board-viewport">
                         <div className="plinko-canvas-wrap" data-mobile-critical-surface>
+                            <div className="plinko-drop-nozzle" aria-hidden="true">
+                                <span className="plinko-nozzle-ring" />
+                                <span className="plinko-nozzle-light" />
+                                <span className="plinko-nozzle-label">DROP ZONE</span>
+                            </div>
                             <canvas ref={canvasRef} className="plinko-canvas" />
                             {payouts && binColors && (
                                 <div className="plinko-bins" style={{ '--bins': payouts.length }}>

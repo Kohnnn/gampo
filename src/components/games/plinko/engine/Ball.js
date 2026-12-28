@@ -84,10 +84,28 @@ export class Ball {
             // Draw SVG/image centered
             this.ctx.drawImage(this.ballImage, ux - r, uy - r, r * 2, r * 2);
         } else {
-            // Fallback: draw colored circle
+            // Fallback: draw a lit casino ball with a soft radial specular
+            // highlight. The gradient path is optional for lightweight test
+            // canvas shims and older embedded webviews.
             this.ctx.beginPath();
             this.ctx.arc(ux, uy, r, 0, Math.PI * 2);
-            this.ctx.fillStyle = this.color || '#ff4d4f';
+            const gradient = typeof this.ctx.createRadialGradient === 'function'
+                ? this.ctx.createRadialGradient(ux - r * .35, uy - r * .42, .5, ux, uy, r * 1.2)
+                : null;
+            if (gradient) {
+                gradient.addColorStop(0, '#ffffff');
+                gradient.addColorStop(.17, this.color || '#ff8c8f');
+                gradient.addColorStop(.62, this.color || '#ff4d4f');
+                gradient.addColorStop(1, '#4a1018');
+            }
+            this.ctx.fillStyle = gradient || this.color || '#ff4d4f';
+            this.ctx.shadowBlur = 10;
+            this.ctx.shadowColor = this.color || '#ff4d4f';
+            this.ctx.fill();
+            this.ctx.shadowBlur = 0;
+            this.ctx.beginPath();
+            this.ctx.arc(ux - r * .28, uy - r * .34, Math.max(1, r * .18), 0, Math.PI * 2);
+            this.ctx.fillStyle = 'rgba(255,255,255,.82)';
             this.ctx.fill();
             this.ctx.closePath();
         }
