@@ -36,6 +36,7 @@ import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreload
 import { useCancellableTimeouts } from '../../../utils/scheduling'
 import { plinkoBackingSize } from './frameSize'
 import { PLINKO_BALLS, plinkoSettlementRtp } from './plinkoRtp'
+import { BIN_PAYOUTS, getBinColors } from './engine/constants.js'
 import { acceptedResult, rejectedResult } from '../primitives/autoAccounting'
 import {
     addPendingPlinkoDrop,
@@ -55,10 +56,7 @@ import { useGameBgm } from '../../../audio/useBgm'
 let enginePromise = null
 function loadEngine() {
     if (!enginePromise) {
-        enginePromise = import('./engine/PlinkoEngine.js').then(m => ({
-            PlinkoEngine: m.default,
-            constants: import('./engine/constants.js'),
-        }))
+        enginePromise = import('./engine/PlinkoEngine.js').then(m => m.default)
     }
     return enginePromise
 }
@@ -237,9 +235,7 @@ export default function PlinkoGame() {
                 removePendingPlinkoDrop(drop.id)
             }
         }
-        loadEngine().then(async ({ PlinkoEngine, constants }) => {
-            if (cancelled) return
-            const { BIN_PAYOUTS, getBinColors } = await constants
+        loadEngine().then(async PlinkoEngine => {
             if (cancelled) return
             const engine = new PlinkoEngine(canvasRef.current, {
                 rowCount: rows,
@@ -306,8 +302,7 @@ export default function PlinkoGame() {
         if (!engine) return
         engine.updateRowCount(rows)
         engine.updateRiskLevel(risk)
-        loadEngine().then(async ({ constants }) => {
-            const { BIN_PAYOUTS, getBinColors } = await constants
+        loadEngine().then(() => {
             setPayouts(BIN_PAYOUTS[rows][risk])
             setBinColors(getBinColors(rows))
         })

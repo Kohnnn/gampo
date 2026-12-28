@@ -147,3 +147,8 @@
 @keyframes diamondCabinetFlip { 0% { opacity: .25; transform: perspective(600px) rotateY(88deg) translateY(5px); filter: brightness(.55); } 54% { opacity: 1; transform: perspective(600px) rotateY(-8deg) translateY(-4px); filter: brightness(1.4); } 100% { transform: perspective(600px) rotateY(0) translateY(-2px); filter: brightness(1); } }
 @media (prefers-reduced-motion: reduce) { .diamond-slot.revealed { animation: none; } }
 .gampo-reduce-motion .diamond-slot.revealed { animation: none; }
+
+/* Arcade polish: contain gem refraction and add a tactile press response. */
+.diamonds-stage { max-width: 100%; overflow-x: clip; }
+.diamonds-stage button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
+.diamonds-stage :focus-visible { outline: 2px solid #8ef7ff; outline-offset: 3px; }

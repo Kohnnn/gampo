@@ -20,7 +20,7 @@ function EventRow({ event, league, selectedIds, onToggleSelection, onOpenEvent }
         <article className={`sb-event-row ${scoreStatus?.status === 'live' ? 'is-live' : ''}`}>
             <button type="button" className="sb-event-main" onClick={() => onOpenEvent(event.id)}>
                 <div className="sb-event-time">
-                    <span>{schedule?.startsAt ? formatEventTime(schedule.startsAt) : 'Unavailable from this feed'}</span>
+                    <span>{scoreStatus?.status === 'live' ? <b className="sb-live-pulse"><i /> Live</b> : null}{schedule?.startsAt ? formatEventTime(schedule.startsAt) : 'Unavailable from this feed'}</span>
                     <small>{schedule?.provider ? `Schedule · ${schedule.provider}` : 'Schedule source unavailable'}</small>
                 </div>
                 <div className="sb-event-teams">

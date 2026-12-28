@@ -282,3 +282,8 @@
 @media (prefers-reduced-motion: reduce) { .limbo-ring.won > span, .limbo-ring.lost > span { animation: none; } }
 .gampo-reduce-motion .limbo-ring.won > span, .gampo-reduce-motion .limbo-ring.lost > span { animation: none; }
 @media (prefers-reduced-motion: reduce) { .limbo-telemetry-progress { transition: none; } }
+
+/* Arcade polish: contain the telemetry artwork and give controls a crisp press state. */
+.limbo-stage { max-width: 100%; overflow-x: clip; }
+.limbo-stage button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
+.limbo-stage :focus-visible { outline: 2px solid #ffcf5a; outline-offset: 3px; }

@@ -233,3 +233,8 @@
 @keyframes coinFaceGlint { 0% { opacity: .35; transform: translateX(-18%) rotate(0deg); } 48% { opacity: 1; transform: translateX(0) rotate(12deg); } 100% { opacity: .72; transform: translateX(16%) rotate(0deg); } }
 @media (prefers-reduced-motion: reduce) { .coin3d-stage.flipping .coin-face-emboss { animation: none; } }
 .gampo-reduce-motion .coin3d-stage.flipping .coin-face-emboss { animation: none; }
+
+/* Arcade polish: keep the coin stage inside the shell on compact phones. */
+.coinflip-stage { max-width: 100%; overflow-x: clip; }
+.coinflip-stage button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
+.coinflip-stage :focus-visible { outline: 2px solid #ffcf5a; outline-offset: 3px; }

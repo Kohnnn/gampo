@@ -369,3 +369,8 @@
 @media (prefers-reduced-motion: reduce) { .dice-marker.won span::after, .dice-marker.lost span::after { animation: none; } }
 .gampo-reduce-motion .dice-marker.won span::after, .gampo-reduce-motion .dice-marker.lost span::after { animation: none; }
 .gampo-reduce-motion .dice-roll-status.rolling .dice-roll-status-dot { animation: none; }
+
+/* Arcade polish: the track can glow beyond its rail without causing page scroll. */
+.dice-stage { max-width: 100%; overflow-x: clip; }
+.dice-stage button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
+.dice-stage :focus-visible { outline: 2px solid #58a6ff; outline-offset: 3px; }
