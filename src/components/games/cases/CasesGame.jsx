@@ -146,7 +146,44 @@ export function CaseReelTile({
             {item.valueGc != null && (
                 <em className="cases-carousel-value">{formatCredits(item.valueGc)}</em>
             )}
+            <span className="cases-rarity-beam" aria-hidden="true" />
         </div>
+    )
+}
+
+/** A precision, purely decorative pointer that keeps the live reel centerline
+ * legible at every viewport size. The SVG is self-contained so the cases game
+ * remains visually complete when lazy-loaded on its own. */
+export function CasePrecisionPointer({ compact = false }) {
+    return (
+        <span className={`cases-precision-pointer${compact ? ' is-compact' : ''}`} aria-hidden="true">
+            <svg viewBox="0 0 48 132" focusable="false" role="presentation">
+                <defs>
+                    <linearGradient id="casePointerMetal" x1="0" x2="1" y1="0" y2="1">
+                        <stop offset="0" stopColor="#f8fbff" stopOpacity=".95" />
+                        <stop offset=".35" stopColor="#7d8ca5" />
+                        <stop offset=".7" stopColor="#1e293b" />
+                        <stop offset="1" stopColor="#dbeafe" stopOpacity=".75" />
+                    </linearGradient>
+                    <linearGradient id="casePointerBeam" x1="0" x2="0" y1="0" y2="1">
+                        <stop offset="0" stopColor="#fff" stopOpacity=".98" />
+                        <stop offset=".35" stopColor="#ffd166" stopOpacity=".9" />
+                        <stop offset="1" stopColor="#ffd166" stopOpacity="0" />
+                    </linearGradient>
+                    <filter id="casePointerGlow" x="-100%" y="-20%" width="300%" height="140%">
+                        <feGaussianBlur stdDeviation="2.6" result="blur" />
+                        <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+                    </filter>
+                </defs>
+                <path className="cases-pointer-beam" d="M24 34 L24 128" stroke="url(#casePointerBeam)" strokeWidth="2" filter="url(#casePointerGlow)" />
+                <path className="cases-pointer-beam-soft" d="M24 34 L24 128" stroke="#ffd166" strokeOpacity=".2" strokeWidth="8" />
+                <path d="M10 6 Q24 0 38 6 L34 28 Q24 34 14 28 Z" fill="url(#casePointerMetal)" stroke="#e2e8f0" strokeOpacity=".75" strokeWidth="1.3" />
+                <path d="M15 10 Q24 6 33 10" fill="none" stroke="#fff" strokeOpacity=".75" strokeWidth="1" />
+                <circle cx="24" cy="28" r="4.3" fill="#0b1220" stroke="#ffd166" strokeWidth="1.8" />
+                <circle cx="24" cy="28" r="1.4" fill="#fff" />
+                <path d="M16 35 H32" stroke="#ffd166" strokeWidth="1.2" strokeLinecap="round" />
+            </svg>
+        </span>
     )
 }
 
@@ -158,6 +195,7 @@ export function CaseMultiOpenGrid({
     tracks,
     settledRows = [],
     finaleRow = -1,
+    tickFlash = false,
 }) {
     const revealReady = hasReachedCasePhase(casePhase, 'reveal') || results.length > 0
     const settledSet = new Set(settledRows)
@@ -184,7 +222,7 @@ export function CaseMultiOpenGrid({
                             <strong>{activeCase?.name || 'Case'}</strong>
                             <em>{result ? (isFinale ? 'Top drop' : 'Landed') : casePhaseLabel(casePhase, 1)}</em>
                         </header>
-                        <div className="cases-mini-reel-frame">
+                        <div className={`cases-mini-reel-frame${tickFlash ? ' is-ticking' : ''}`}>
                             <div
                                 className={`cases-carousel-track cases-mini-reel-track${rowSettled && !result ? ' is-settling' : ''}`}
                                 style={{
@@ -208,6 +246,7 @@ export function CaseMultiOpenGrid({
                                 })}
                             </div>
                             <span className="cases-carousel-pointer cases-mini-pointer" />
+                            <CasePrecisionPointer compact />
                         </div>
                         {result ? (
                             <div className="cases-mini-result">
@@ -535,6 +574,7 @@ export default function CasesGame() {
     const [results, setResults] = useState([]) // resolved drops list (with wear/statTrak)
     const [casePhase, setCasePhase] = useState('idle') // idle | arming | lid | spin | slowdown | land | reveal | settled
     const [settling, setSettling] = useState(false) // C2: reel easing back from overshoot
+    const [tickFlash, setTickFlash] = useState(false)
     const [nearMiss, setNearMiss] = useState(false) // C3: rare tile teased adjacent to target
     const [settledRows, setSettledRows] = useState([]) // C5: per-row staggered settle flags (×10)
     const [finaleRow, setFinaleRow] = useState(-1) // C5: best-drop row index for finale pulse
@@ -574,6 +614,7 @@ export default function CasesGame() {
     const [inventoryPage, setInventoryPage] = useState(1)
     const [fairnessKey, setFairnessKey] = useState(0)
     const tickRef = useRef({ ids: [], landId: null })
+    const tickFlashRef = useRef(null)
     const revealTimersRef = useRef([])
     const autoTimerRef = useRef(null)
     const autoRollTimerRef = useRef(null) // P4: long-press auto-roll
@@ -698,6 +739,8 @@ export default function CasesGame() {
         tickRef.current.ids.forEach(id => window.clearTimeout(id))
         if (tickRef.current.landId) window.clearTimeout(tickRef.current.landId)
         tickRef.current = { ids: [], landId: null }
+        if (tickFlashRef.current) window.clearTimeout(tickFlashRef.current)
+        tickFlashRef.current = null
     }, [])
 
     const queueRevealTimer = useCallback((fn, ms) => {
@@ -758,6 +801,9 @@ export default function CasesGame() {
             const vol = Math.max(0.18, 0.6 * (1 - t * 0.65))
             const id = window.setTimeout(() => {
                 sfx.play('tick', { volume: vol })
+                setTickFlash(true)
+                if (tickFlashRef.current) window.clearTimeout(tickFlashRef.current)
+                tickFlashRef.current = window.setTimeout(() => setTickFlash(false), 110)
                 // C7: haptic tick only on the later (decelerating) ticks so the
                 // motor isn't machine-gunned during the fast early scroll. The
                 // helper also throttles + honours reduce-motion.
@@ -920,6 +966,7 @@ export default function CasesGame() {
         setTrackOffsets([])
         setSettling(false)
         setNearMiss(false)
+        setTickFlash(false)
         setSettledRows([])
         setFinaleRow(-1)
         setCasePhase('arming')
@@ -1505,12 +1552,13 @@ export default function CasesGame() {
                                     tracks={tracks}
                                     settledRows={settledRows}
                                     finaleRow={finaleRow}
+                                    tickFlash={tickFlash}
                                 />
                             )}
                             {tracks.length > 0 && rows !== 10 && (
                                 <div className="cases-rows" data-case-layout="stacked-rows">
                                     {tracks.map((track, ti) => (
-                                        <div key={ti} className="cases-carousel-frame" data-case-row-index={ti}>
+                                        <div key={ti} className={`cases-carousel-frame${tickFlash ? ' is-ticking' : ''}`} data-case-row-index={ti}>
                                             <div
                                                 className={`cases-carousel-track${settling ? ' is-settling' : ''}`}
                                                 style={{
@@ -1534,6 +1582,7 @@ export default function CasesGame() {
                                                 })}
                                             </div>
                                             <span className="cases-carousel-pointer" />
+                                            <CasePrecisionPointer />
                                         </div>
                                     ))}
                                 </div>
@@ -1570,6 +1619,7 @@ export default function CasesGame() {
                                                 data-case-outcome-id={r.skinId || r.id}
                                                 data-case-outcome-variant={r.variantKey || ''}
                                             >
+                                                <span className="cases-holo-foil" aria-hidden="true" />
                                                 <CaseArt src={r.image} alt={r.name} />
                                                 <div className="cases-result-badges">
                                                     {r.statTrak && <b className="stattrak">StatTrak™</b>}
@@ -1626,6 +1676,7 @@ export default function CasesGame() {
                                     aria-label="Rare drop"
                                 >
                                     <div className="cases-prize-card">
+                                        <span className="cases-holo-foil" aria-hidden="true" />
                                         <CaseArt src={celebrationDrop.image} alt={celebrationDrop.name} />
                                         <span>
                                             {celebrationDrop.statTrak && <em>StatTrak™ </em>}

@@ -4271,3 +4271,107 @@
     letter-spacing: 0.04em;
     text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
 }
+
+/* Round-3 precision reel treatment. Everything is scoped to the cases game so
+   lazy-loaded routes never rely on another game's stylesheet. */
+.cases-precision-pointer {
+    position: absolute;
+    z-index: 8;
+    top: -2px;
+    bottom: -2px;
+    left: 50%;
+    width: 48px;
+    transform: translateX(-50%);
+    display: block;
+    pointer-events: none;
+    filter: drop-shadow(0 0 9px rgba(255, 209, 102, .58));
+}
+.cases-precision-pointer svg {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 48px;
+    height: 100%;
+    transform: translateX(-50%);
+    overflow: visible;
+}
+.cases-precision-pointer.is-compact { width: 36px; }
+.cases-precision-pointer.is-compact svg { width: 36px; }
+.cases-pointer-beam { stroke-dasharray: 5 7; animation: casePointerScan 1.2s linear infinite; }
+.cases-pointer-beam-soft { animation: casePointerBreath 1.5s ease-in-out infinite; }
+@keyframes casePointerScan { to { stroke-dashoffset: -24; } }
+@keyframes casePointerBreath { 0%, 100% { opacity: .16; } 50% { opacity: .42; } }
+.cases-stage.case-phase-spin .cases-precision-pointer { opacity: .72; }
+.cases-stage.case-phase-land .cases-precision-pointer,
+.cases-stage.case-phase-reveal .cases-precision-pointer { filter: drop-shadow(0 0 14px rgba(255, 209, 102, .9)); }
+.cases-carousel-frame.is-ticking .cases-carousel-pointer,
+.cases-mini-reel-frame.is-ticking .cases-mini-pointer {
+    animation: caseTickHighlight 120ms ease-out both;
+}
+@keyframes caseTickHighlight {
+    0% { opacity: .72; box-shadow: 0 0 0 0 rgba(255, 209, 102, .15); }
+    45% { opacity: 1; box-shadow: 0 0 0 7px rgba(255, 209, 102, .36), 0 0 24px rgba(255, 209, 102, .9); }
+    100% { opacity: .86; box-shadow: 0 0 0 0 rgba(255, 209, 102, 0); }
+}
+.cases-rarity-beam {
+    position: absolute;
+    inset: 3px;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    background: linear-gradient(105deg, transparent 25%, color-mix(in srgb, var(--rarity, #ffd166) 65%, white) 48%, transparent 72%);
+    mix-blend-mode: screen;
+}
+.cases-carousel-tile.is-target .cases-rarity-beam,
+.cases-carousel-tile.is-prize .cases-rarity-beam {
+    opacity: .4;
+    animation: caseRarityBeamSweep 1.25s ease-in-out infinite;
+}
+@keyframes caseRarityBeamSweep { 0% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+.cases-holo-foil {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    background:
+        linear-gradient(115deg, transparent 18%, rgba(255,255,255,.36) 34%, rgba(126,245,255,.32) 42%, rgba(255,122,222,.28) 50%, transparent 66%),
+        repeating-linear-gradient(135deg, rgba(255,255,255,.08) 0 2px, transparent 2px 8px);
+    mix-blend-mode: screen;
+    transform: translateX(-130%);
+}
+.cases-result-card:hover .cases-holo-foil,
+.cases-result-card.is-finale .cases-holo-foil,
+.cases-prize-card:hover .cases-holo-foil,
+.cases-prize-card .cases-holo-foil { opacity: .8; animation: caseHoloShimmer 2.2s cubic-bezier(.2,.7,.2,1) infinite; }
+@keyframes caseHoloShimmer { 0% { transform: translateX(-130%) skewX(-12deg); } 100% { transform: translateX(130%) skewX(-12deg); } }
+.cases-result-card > .cases-art,
+.cases-prize-card > .cases-art { position: relative; z-index: 1; }
+.cases-result-card > :not(.cases-holo-foil),
+.cases-prize-card > :not(.cases-holo-foil) { position: relative; z-index: 3; }
+
+/* Crate browser and collection surfaces gain a consistent glass-metal edge. */
+.cases-case-grid { gap: 12px; }
+.cases-case-card { min-width: 0; box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 12px 26px rgba(0,0,0,.18); }
+.cases-case-card.active { box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 0 0 1px rgba(255,209,102,.18), 0 14px 32px rgba(0,0,0,.3); }
+.cases-case-card .cases-case-price { position: absolute; top: 12px; right: 12px; z-index: 2; padding: 4px 7px; border-radius: 999px; background: rgba(5,10,18,.82); color: #ffe680; font-size: 10px; }
+.cases-drop-odds, .cases-market-reel, .cases-inventory-view { border: 1px solid rgba(255,255,255,.08); box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 16px 36px rgba(0,0,0,.2); }
+
+@media (max-width: 680px) {
+    .cases-stage { padding: 10px; gap: 10px; }
+    .cases-selected-case { gap: 9px; padding: 10px; }
+    .cases-selected-case strong { font-size: 17px; }
+    .cases-carousel-frame { height: 144px; }
+    .cases-carousel-tile { width: 92px; flex-basis: 92px; }
+    .cases-precision-pointer { width: 38px; }
+    .cases-precision-pointer svg { width: 38px; }
+    .cases-result-card.single { min-height: 220px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .cases-pointer-beam, .cases-pointer-beam-soft, .cases-rarity-beam, .cases-holo-foil { animation: none !important; }
+}
+
+/* Keep the lazy-loaded stage self-contained on narrow handsets. */
+.cases-stage,
+.cases-inventory-view,
+.cases-history { min-width: 0; max-width: 100%; overflow-x: hidden; }
