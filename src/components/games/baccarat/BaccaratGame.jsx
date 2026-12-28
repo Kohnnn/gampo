@@ -334,6 +334,7 @@ export default function BaccaratGame() {
                     data-baccarat-auto-source={autoBetSource}
                 >
                     <RecentResultsStrip results={session.stats.lastResults} />
+                    <p className="bac-shortcut-hint" aria-hidden="true">Space · Deal coup</p>
                     {!hand && totalStake <= 0 && (
                         <p className="bac-hint">Place chips on Banker / Player / Tie, then deal.</p>
                     )}

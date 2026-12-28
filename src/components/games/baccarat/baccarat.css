@@ -379,6 +379,28 @@
     }
 }
 
+/* Keyboard cue and high-contrast table state for the round-three pass. */
+.bac-shortcut-hint {
+    align-self: flex-end;
+    margin: -4px 2px 0;
+    padding: 4px 9px;
+    border: 1px solid rgba(255, 230, 128, .24);
+    border-radius: 999px;
+    color: rgba(255, 238, 177, .78);
+    background: rgba(9, 23, 28, .58);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 0 16px rgba(255, 230, 128, .08);
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.bac-stage:focus-within { box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 0 0 1px rgba(255, 230, 128, .22), 0 24px 54px rgba(0,0,0,.3); }
+
+@media (max-width: 560px) {
+    .bac-shortcut-hint { align-self: center; font-size: 9px; }
+}
+
 @media (max-width: 460px) {
     .bac-bets {
         grid-template-columns: repeat(2, minmax(0, 1fr));

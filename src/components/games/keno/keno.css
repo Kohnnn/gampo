@@ -108,7 +108,47 @@
 .keno-tier-pills span { padding: 4px 8px; border-radius: 999px; color: rgba(255,255,255,.52); background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); font-size: 9px; font-weight: 950; letter-spacing: .08em; }
 .keno-tier-pills span.active { color: #baffc0; border-color: rgba(0,231,1,.54); background: rgba(0,231,1,.12); box-shadow: 0 0 12px rgba(0,231,1,.2); }
 .keno-grid button.hit::before { content: '◆'; position: absolute; right: 5px; top: 4px; z-index: 3; color: #ecffed; font-size: 9px; text-shadow: 0 0 8px #00e701; }
+.keno-grid button.selected:not(.hit)::before { content: ''; position: absolute; inset: 5px; z-index: 2; border-radius: 50%; border: 1px solid rgba(119,235,255,.82); box-shadow: 0 0 0 2px rgba(65,214,255,.12), 0 0 12px rgba(65,214,255,.55); pointer-events: none; }
+.keno-grid button.selected:not(.drawn) { background: radial-gradient(circle at 32% 24%, rgba(219,252,255,.35), transparent 23%), linear-gradient(160deg, rgba(61,180,213,.5), rgba(7,47,70,.96)); }
+.keno-grid button.hit { background: radial-gradient(circle at 30% 22%, rgba(255,255,255,.7), transparent 18%), linear-gradient(160deg, #d5ffd0, #31d67a 54%, #08743f); }
+.keno-grid button.miss { background: radial-gradient(circle at 30% 20%, rgba(255,218,218,.26), transparent 20%), linear-gradient(160deg, rgba(138,46,65,.48), rgba(34,14,28,.94)); }
+.keno-draw-orb.active { animation: kenoOrbActive .7s ease-in-out infinite alternate; }
+@keyframes kenoOrbActive { from { transform: translateY(0) scale(1); filter: brightness(1); } to { transform: translateY(-3px) scale(1.08); filter: brightness(1.35); } }
+.keno-tray-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.keno-space-hint { display: inline-flex; align-items: center; gap: 6px; color: rgba(216,239,255,.54); font-size: 10px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; }
+.keno-space-hint kbd { min-width: 42px; padding: 3px 6px; border: 1px solid rgba(255,255,255,.15); border-bottom-color: rgba(255,255,255,.3); border-radius: 5px; color: #d8efff; background: rgba(255,255,255,.06); box-shadow: inset 0 -2px 0 rgba(0,0,0,.24); font: inherit; font-size: 9px; text-align: center; }
+.keno-payout-ladder { width: min(720px, 100%); padding: 12px 14px 10px; border: 1px solid rgba(255,255,255,.11); border-radius: 14px; background: linear-gradient(180deg, rgba(12,28,39,.88), rgba(5,13,19,.94)); box-shadow: inset 0 1px 0 rgba(255,255,255,.07), inset 0 -10px 22px rgba(0,0,0,.25), 0 8px 16px rgba(0,0,0,.2); }
+.keno-payout-ladder-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 9px; color: rgba(255,255,255,.54); font-size: 9px; font-weight: 950; letter-spacing: .14em; }
+.keno-payout-ladder-head strong { display: inline-flex; align-items: center; gap: 5px; color: #d8efff; font-size: 10px; letter-spacing: .06em; }
+.keno-risk-dot { width: 7px; height: 7px; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
+.keno-risk-dot.low { color: #5dffa8; background: currentColor; }
+.keno-risk-dot.medium { color: #ffcf5a; background: currentColor; }
+.keno-risk-dot.high { color: #ff777d; background: currentColor; }
+.keno-payout-ladder-rows { display: grid; gap: 4px; }
+.keno-payout-rung { position: relative; display: grid; grid-template-columns: 56px minmax(40px, 1fr) 52px minmax(78px, 92px); align-items: center; gap: 9px; min-height: 26px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; color: rgba(255,255,255,.54); font-size: 10px; transition: background .16s ease, border-color .16s ease, box-shadow .16s ease, color .16s ease; }
+.keno-payout-rung.current { color: #effff2; border-color: rgba(0,231,1,.42); background: linear-gradient(90deg, rgba(0,231,1,.17), rgba(0,231,1,.04)); box-shadow: inset 0 0 16px rgba(0,231,1,.09), 0 0 12px rgba(0,231,1,.12); }
+.keno-payout-rung.paying:not(.current) { color: rgba(216,239,255,.8); }
+.keno-rung-hits { font-weight: 950; letter-spacing: .05em; }
+.keno-rung-hits small { margin-left: 3px; color: inherit; font-size: 8px; font-weight: 800; opacity: .65; }
+.keno-rung-track { height: 5px; overflow: hidden; border-radius: 999px; background: rgba(255,255,255,.08); box-shadow: inset 0 1px 2px rgba(0,0,0,.5); }
+.keno-rung-track i { display: block; width: var(--rung-fill); height: 100%; border-radius: inherit; background: linear-gradient(90deg, #3fc9e9, #b6f9ff); box-shadow: 0 0 7px rgba(65,214,255,.4); }
+.keno-payout-rung.current .keno-rung-track i { background: linear-gradient(90deg, #20c968, #c5ffd2); box-shadow: 0 0 9px rgba(0,231,1,.62); }
+.keno-payout-rung strong { color: #f6fbff; font-size: 12px; text-align: right; }
+.keno-payout-rung em { overflow: hidden; color: inherit; font-size: 9px; font-style: normal; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes kenoOrbRoll { from { transform: translateX(30px) rotate(-45deg) scale(.55); opacity: 0; } to { transform: translateX(0) rotate(0) scale(1); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .keno-draw-orb { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .keno-draw-orb, .keno-draw-orb.active { animation: none; } .keno-payout-rung { transition: none; } }
 .gampo-reduce-motion .keno-draw-orb { animation: none; }
-@media (max-width: 520px) { .keno-draw-deck { padding: 9px 8px 10px; } .keno-draw-orb { flex-basis: 22px; width: 22px; height: 22px; font-size: 8px; } .keno-draw-rail { gap: 4px; padding-inline: 5px; } .keno-tier-pills span { padding: 3px 6px; font-size: 8px; } }
+@media (max-width: 520px) {
+    .keno-draw-deck { padding: 9px 8px 10px; }
+    .keno-draw-orb { flex-basis: 22px; width: 22px; height: 22px; font-size: 8px; }
+    .keno-draw-rail { gap: 4px; padding-inline: 5px; }
+    .keno-tier-pills { gap: 3px; }
+    .keno-tier-pills span { padding: 3px 6px; font-size: 8px; }
+    .keno-space-hint { font-size: 8px; gap: 4px; }
+    .keno-space-hint kbd { min-width: 34px; padding-inline: 4px; }
+    .keno-payout-ladder { padding-inline: 8px; }
+    .keno-payout-ladder-head { align-items: flex-start; flex-direction: column; gap: 4px; }
+    .keno-payout-rung { grid-template-columns: 48px minmax(30px, 1fr) 42px; gap: 6px; padding-inline: 5px; }
+    .keno-payout-rung em { display: none; }
+    .keno-payout-rung strong { font-size: 11px; }
+}
