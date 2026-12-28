@@ -267,6 +267,10 @@ export default function DiceGame() {
             <CoreStageFrame maxWidth={920} loading={!preloader.ready} className="dice-stage-frame gs-primary-stage">
                 <div className={`dice-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`}>
                     <div className="dice-outcome-wrap">
+                        <div className={`dice-roll-status ${running ? 'rolling' : lastWon === true ? 'win' : lastWon === false ? 'loss' : ''}`} aria-live="polite">
+                            <span className="dice-roll-status-dot" />
+                            {running ? 'ROLLING' : lastWon === true ? 'WIN ZONE' : lastWon === false ? 'MISS' : 'READY'}
+                        </div>
                         <div className={`dice-big ${lastWon === true ? 'win' : lastWon === false ? 'loss' : 'idle'}`}>
                             {lastWon === null ? '--.--' : lastRoll.toFixed(2)}
                         </div>

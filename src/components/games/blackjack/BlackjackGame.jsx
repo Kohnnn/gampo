@@ -1215,6 +1215,11 @@ export default function BlackjackGame() {
                             <strong>{activeBet ? `${formatCredits(activeHand.wager || activeBet)} / ${formatCredits(activeBet)}` : '—'}</strong>
                         </div>
                     </div>
+                    <div className="bj-chip-stack" aria-label={activeBet ? `Bet stack ${formatCredits(activeBet)}` : 'Bet stack ready'}>
+                        <span className="bj-chip bj-chip-gold">{activeBet ? formatCredits(activeBet) : 'BET'}</span>
+                        <span className="bj-chip bj-chip-emerald" />
+                        <span className="bj-chip bj-chip-emerald" />
+                    </div>
                     <Hand
                         label={`Dealer ${dealer.length && !inRound ? scoreBlackjackHand(dealer) : inRound && dealer[0] ? `(${dealerUpValue(dealer[0])})` : '--'}`}
                         cards={dealer}
@@ -1330,7 +1335,7 @@ function Hand({ label, cards, hideHole = false, emptyHint = null, emptySlots = 2
         <div className={`bj-hand ${active ? 'active' : ''} ${status ? `status-${String(status).toLowerCase()}` : ''}`} data-mobile-critical-surface>
             <span className="bj-hand-label">
                 <span>{label}</span>
-                {status && <em>{status}</em>}
+                {status && <em className={`bj-callout bj-callout-${String(status).toLowerCase().replace(/\s+/g, '-')}`}>{status}</em>}
                 {wager ? <strong>{formatCredits(wager)}</strong> : null}
             </span>
             <div className="bj-hand-row">

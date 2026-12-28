@@ -225,6 +225,7 @@ export default function TowerGame() {
                         <path d="M220 386 L220 14" />
                         {Array.from({ length: HEIGHT }, (_, i) => <circle key={i} cx="220" cy={376 - i * 50} r="5" />)}
                     </svg>
+                    <div className="tower-spotlight" aria-hidden="true" />
                     <div className="tower-stack" data-mobile-critical-surface style={{ transform: `translateY(${level * 4}px)` }}>
                         {Array.from({ length: HEIGHT }, (_, index) => {
                             const tileLevel = HEIGHT - index
@@ -237,7 +238,8 @@ export default function TowerGame() {
                                     className={`tower-tile ${isLit ? 'lit ladder-reveal' : ''} ${isCurrent ? 'current' : ''} ${isFallen ? 'fallen' : ''}`}
                                     style={{ '--tower-reveal-delay': `${index * 60}ms` }}
                                 >
-                                    {tileLevel}
+                                    <span className="tower-tile-floor">{tileLevel}</span>
+                                    <small className="tower-tile-mult">{Math.pow(config.growth, tileLevel).toFixed(2)}×</small>
                                 </span>
                             )
                         })}

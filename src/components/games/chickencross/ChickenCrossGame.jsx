@@ -39,6 +39,15 @@ const PRESETS = {
 }
 const LANES = 12
 
+function ChickenSprite({ splatted = false }) {
+    if (splatted) return <span className="cc-chicken-mark" aria-hidden="true">💥</span>
+    return <svg className="cc-chicken-svg" viewBox="0 0 64 64" role="img" aria-label="Chicken">
+        <path d="M20 42c-7-3-10-10-6-17 3-6 10-8 16-5 3-8 12-12 19-7-3 2-4 5-3 8 7 2 10 9 8 15-2 8-11 12-19 8l-7 8-5-2 2-8Z" fill="#ffd65a" stroke="#fff3bc" strokeWidth="2.5" />
+        <circle cx="43" cy="19" r="2.4" fill="#13202b" /><path d="m51 24 8 3-8 4M25 50l-1 8m10-8 2 8" stroke="#ff9f43" strokeWidth="3" strokeLinecap="round" />
+        <path d="M25 26c5 0 8 3 9 7-5 1-10-1-12-5" fill="#ffb840" opacity=".8" />
+    </svg>
+}
+
 export default function ChickenCrossGame() {
     useGameBgm('chickencross', 'idle')
     const definition = findGameDefinition('chickencross')
@@ -200,12 +209,11 @@ export default function ChickenCrossGame() {
                                     key={`${i}-${isFadeFrom || isFadeTo ? laneFx.key : 0}`}
                                     className={`cc-lane ${i === lane ? 'current' : ''} ${i < lane ? 'crossed' : ''} ${splat && i === lane ? 'splat' : ''} ${isFadeFrom ? 'fade-out' : ''} ${isFadeTo ? 'fade-in' : ''}`}
                                 >
-                                    {i === 0 && phase === 'idle' && (
-                                        <span className="cc-chicken idle" aria-hidden="true">{'\uD83D\uDC25'}</span>
-                                    )}
+                                    {i === 0 && phase === 'idle' && <span className="cc-chicken idle"><ChickenSprite /></span>}
                                     {i === lane && (phase === 'crossing' || phase === 'splat') && (
-                                        <span className={`cc-chicken ${splat ? 'splatted' : 'hopping'}`}>{splat ? '\uD83D\uDCA5' : '\uD83D\uDC25'}</span>
+                                        <span className={`cc-chicken ${splat ? 'splatted' : 'hopping'}`}><ChickenSprite splatted={splat} /></span>
                                     )}
+                                    {i > 0 && i % 3 === 0 && <span className="cc-hazard" aria-hidden="true">⚠</span>}
                                     <span className="cc-mult">{Math.pow(config.growth, i).toFixed(2)}×</span>
                                 </div>
                             )

@@ -125,6 +125,30 @@
     container-type: size;
 }
 
+.dice-roll-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 24px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    color: rgba(255, 255, 255, .58);
+    background: rgba(0, 0, 0, .35);
+    border: 1px solid rgba(255, 255, 255, .12);
+    font-size: 10px;
+    font-weight: 950;
+    letter-spacing: .16em;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+.dice-roll-status-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .35); box-shadow: 0 0 8px currentColor; }
+.dice-roll-status.rolling { color: #7ce5ff; border-color: rgba(65, 214, 255, .52); box-shadow: 0 0 16px rgba(65, 214, 255, .2); }
+.dice-roll-status.rolling .dice-roll-status-dot { background: #41d6ff; animation: diceStatusPulse .7s ease-in-out infinite; }
+.dice-roll-status.win { color: #aaff8d; border-color: rgba(0, 231, 1, .5); }
+.dice-roll-status.win .dice-roll-status-dot { background: #00e701; }
+.dice-roll-status.loss { color: #ff9da0; border-color: rgba(237, 66, 69, .5); }
+.dice-roll-status.loss .dice-roll-status-dot { background: #ed4245; }
+@keyframes diceStatusPulse { 0%, 100% { transform: scale(.72); opacity: .62; } 50% { transform: scale(1.25); opacity: 1; } }
+
 .dice-big {
     color: var(--text-primary);
     font-size: clamp(24px, min(14vw, 90cqh), 160px);
@@ -344,3 +368,4 @@
 @keyframes diceImpact { 0% { transform: translate(-50%,-50%) scale(.3); opacity: .85; } 100% { transform: translate(-50%,-50%) scale(3.5); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .dice-marker.won span::after, .dice-marker.lost span::after { animation: none; } }
 .gampo-reduce-motion .dice-marker.won span::after, .gampo-reduce-motion .dice-marker.lost span::after { animation: none; }
+.gampo-reduce-motion .dice-roll-status.rolling .dice-roll-status-dot { animation: none; }

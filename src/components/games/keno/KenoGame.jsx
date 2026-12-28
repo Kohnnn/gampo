@@ -163,6 +163,8 @@ export default function KenoGame() {
 
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
     const liveDist = useMemo(() => drawDistribution('keno', selected.length, stake), [selected.length, stake])
+    const liveHits = useMemo(() => drawAnim.filter(number => selected.includes(number)).length, [drawAnim, selected])
+    const tierIndex = liveHits >= 5 ? 4 : liveHits >= 4 ? 3 : liveHits >= 3 ? 2 : liveHits >= 2 ? 1 : 0
     const liveRtp = liveDist?.effectiveRtp ?? definition?.rtp
     const liveDefinition = useMemo(() => (
         Number.isFinite(liveRtp) ? { ...definition, rtp: liveRtp, houseEdge: 1 - liveRtp } : definition
@@ -197,18 +199,22 @@ export default function KenoGame() {
                             <span className="keno-rail-light" />
                             {drawAnim.map((number, index) => <span key={`${number}-${index}`} className="keno-draw-orb" style={{ '--orb-index': index }}>{number}</span>)}
                         </div>
-                        <div className="keno-tier-pills" aria-label="Payout tiers"><span className="active">MATCH</span><span>2×</span><span>5×</span><span>10×</span><span>JACKPOT</span></div>
+                        <div className="keno-tier-pills" aria-label={`Payout tiers, ${liveHits} hits`}>
+                            {['MATCH', '2×', '5×', '10×', 'JACKPOT'].map((tier, index) => <span key={tier} className={index === tierIndex ? 'active' : ''}>{tier}</span>)}
+                        </div>
                     </div>
                     <div className="keno-grid" data-mobile-critical-surface>
                         {Array.from({ length: 40 }, (_, i) => i + 1).map(n => {
                             const isSel = selected.includes(n)
                             const isDr = drawAnim.includes(n)
                             const isHit = isSel && isDr
+                            const isMiss = !isSel && isDr
                             const idx = isDr ? drawAnim.indexOf(n) : -1
                             return (
                                 <button key={n}
-                                    className={`${isSel ? 'selected' : ''} ${isDr ? 'drawn' : ''} ${isHit ? 'hit' : ''}`}
+                                    className={`${isSel ? 'selected' : ''} ${isDr ? 'drawn' : ''} ${isHit ? 'hit' : ''} ${isMiss ? 'miss' : ''}`}
                                     style={isDr ? { animationDelay: `${idx * 30}ms` } : undefined}
+                                    aria-label={`Number ${n}${isHit ? ', hit' : isMiss ? ', miss' : isSel ? ', selected' : ''}`}
                                     onClick={() => toggle(n)}>{n}</button>
                             )
                         })}
