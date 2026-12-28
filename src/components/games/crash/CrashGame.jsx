@@ -564,7 +564,7 @@ export default function CrashGame() {
                     </div>
                     <div className="crash-deck">
                         <div ref={screenRef} className={`crash-screen ${phase === 'crashed' ? 'busted' : ''} ${phase === 'cashed' ? 'cashed' : ''} ${phase === 'betting' ? 'betting' : ''}`}>
-                            <CrashChart phase={phase === 'betting' ? 'idle' : phase} multiplier={multiplier} elapsedTime={elapsed} players={players} />
+                            <CrashChart phase={phase === 'betting' ? 'idle' : phase} multiplier={multiplier} elapsedTime={elapsed} target={target} players={players} />
                             <div className="crash-mult">
                                 {phase === 'betting' ? (
                                     <>

@@ -215,43 +215,51 @@ class PlinkoEngine {
     drawPins() {
         this.pins.forEach(pin => {
             const anim = this.pinAnimations.get(pin.id);
-
-            if (anim && anim.frames > 0) {
-                const progress = anim.frames / 12;
-
-                this.ctx.beginPath();
-                this.ctx.arc(pin.x, pin.y, pin.radius, 0, Math.PI * 2);
-                this.ctx.fillStyle = '#00e701'; // Stake signature green when hit
-                this.ctx.fill();
-
-                // Bright glow effect
-                if (progress > 0) {
-                    this.ctx.beginPath();
-                    this.ctx.arc(pin.x, pin.y, pin.radius, 0, Math.PI * 2);
-                    this.ctx.shadowBlur = 10 * progress;
-                    this.ctx.shadowColor = '#00e701';
-                    this.ctx.fillStyle = '#00e701';
-                    this.ctx.fill();
-                    // Reset shadow so it doesn't affect other elements
-                    this.ctx.shadowBlur = 0;
+            const hot = anim && anim.frames > 0;
+            const progress = hot ? anim.frames / 12 : 0;
+            const ctx = this.ctx;
+            const radial = typeof ctx.createRadialGradient === 'function'
+                ? ctx.createRadialGradient(pin.x - pin.radius * .35, pin.y - pin.radius * .4, 0.5, pin.x, pin.y, pin.radius * 1.15)
+                : null;
+            if (radial) {
+                if (hot) {
+                    radial.addColorStop(0, '#f4fff5');
+                    radial.addColorStop(.28, '#8dffbf');
+                    radial.addColorStop(.72, '#18c982');
+                    radial.addColorStop(1, '#08764f');
+                } else {
+                    radial.addColorStop(0, '#f0ffff');
+                    radial.addColorStop(.25, '#94c9d6');
+                    radial.addColorStop(.7, '#3e6a7b');
+                    radial.addColorStop(1, '#172c3c');
                 }
-                // A second, thin ripple sells the physical peg impact while
-                // staying entirely inside the canvas render loop.
-                if (typeof this.ctx.stroke === 'function') {
-                    const rippleRadius = pin.radius + (1 - progress) * 12;
-                    this.ctx.beginPath();
-                    this.ctx.arc(pin.x, pin.y, rippleRadius, 0, Math.PI * 2);
-                    this.ctx.globalAlpha = progress * 0.7;
-                    this.ctx.strokeStyle = '#8dff9a';
-                    this.ctx.lineWidth = 1.5 * progress;
-                    this.ctx.stroke();
-                    this.ctx.globalAlpha = 1;
-                }
-            } else {
-                this.ctx.beginPath();
-                this.ctx.arc(pin.x, pin.y, pin.radius, 0, Math.PI * 2);
-                this.ctx.fillStyle = '#ffffff';
-                this.ctx.fill();
+            }
+            ctx.beginPath();
+            ctx.arc(pin.x, pin.y, pin.radius, 0, Math.PI * 2);
+            ctx.fillStyle = radial || (hot ? '#26d98b' : '#6a9baa');
+            ctx.shadowBlur = hot ? 14 * progress : 5;
+            ctx.shadowColor = hot ? '#63ffbf' : 'rgba(120, 216, 235, .45)';
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            if (typeof ctx.stroke === 'function') {
+                ctx.strokeStyle = hot ? 'rgba(205, 255, 231, .9)' : 'rgba(201, 249, 255, .38)';
+                ctx.lineWidth = hot ? 1.25 : .8;
+                ctx.stroke();
+            }
+            // A tiny specular cap makes each peg read as machined metal.
+            ctx.beginPath();
+            ctx.arc(pin.x - pin.radius * .32, pin.y - pin.radius * .34, Math.max(.7, pin.radius * .22), 0, Math.PI * 2);
+            ctx.fillStyle = hot ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.68)';
+            ctx.fill();
+            if (hot && typeof ctx.stroke === 'function') {
+                const rippleRadius = pin.radius + (1 - progress) * 15;
+                ctx.beginPath();
+                ctx.arc(pin.x, pin.y, rippleRadius, 0, Math.PI * 2);
+                ctx.globalAlpha = progress * .72;
+                ctx.strokeStyle = '#72ffd0';
+                ctx.lineWidth = 1.8 * progress;
+                ctx.stroke();
+                ctx.globalAlpha = 1;
             }
         });
     }

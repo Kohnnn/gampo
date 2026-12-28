@@ -43,6 +43,26 @@ const TICK_COUNT = 8
 
 const WHEEL_RTP = 0.96
 
+const WHEEL_COLORS = ['#d63b4c', '#0f8b79', '#d8962d', '#3159a8', '#8d3f96', '#147a9a']
+
+function wheelColor(segment, index) {
+    if (segment <= 0) return '#1a2634'
+    return WHEEL_COLORS[index % WHEEL_COLORS.length]
+}
+
+function wheelGradientFor(segments) {
+    const step = 360 / segments.length
+    const stops = []
+    segments.forEach((segment, index) => {
+        const start = index * step
+        const end = (index + 1) * step
+        const color = wheelColor(segment, index)
+        stops.push(`${color} ${start + 1.1}deg ${end - 1.1}deg`)
+        stops.push(`#0b1420 ${end - 1.1}deg ${end}deg`)
+    })
+    return `conic-gradient(from -90deg, ${stops.join(', ')})`
+}
+
 // Relative segment shapes (the "feel" of each risk preset). These are
 // normalized at runtime so the mean payout equals WHEEL_RTP — i.e. the wheel
 // always carries a real house edge regardless of the shape. Previously these
@@ -84,6 +104,7 @@ export default function WheelGame() {
     const simSeqRef = useRef(0)
     const effectiveRtp = funBoostedRtp(WHEEL_RTP)
     const segments = normalizeWheel(wheelShapes[risk], effectiveRtp)
+    const wheelGradient = wheelGradientFor(segments)
 
     const handleEvent = useCallback((ev) => {
         if (!ev) return
@@ -236,10 +257,10 @@ export default function WheelGame() {
                 <div className={`wheel-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`}>
                     <div className="wheel-pointer" />
                     <div className="wheel-disc-row">
-                        <div data-mobile-critical-surface className={`wheel-disc ${spinning ? 'spinning' : ''}`} style={{ transform: `rotate(${rotation}deg)` }}>
+                        <div data-mobile-critical-surface className={`wheel-disc ${spinning ? 'spinning' : ''}`} style={{ transform: `rotate(${rotation}deg)`, background: wheelGradient }}>
                             {segments.map((segment, i) => (
-                                <span key={`${segment}-${i}`} className={segment > 0 ? 'paying' : 'blank'} style={{ transform: `rotate(${i * (360 / segments.length)}deg)` }}>
-                                    {segment}×
+                                <span key={`${segment}-${i}`} className={`wheel-segment-label ${segment > 0 ? 'paying' : 'blank'}`} style={{ '--segment-angle': `${i * (360 / segments.length)}deg`, '--segment-counter-angle': `${-(i * (360 / segments.length) + rotation)}deg` }}>
+                                    <strong>{segment.toFixed(2)}×</strong>
                                 </span>
                             ))}
                             <svg className="wheel-rim-hardware" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
@@ -261,7 +282,7 @@ export default function WheelGame() {
                                     return <circle key={i} cx={x} cy={y} r="1.45" fill="url(#wheel-rim-metal)" stroke="#3d2808" strokeWidth="0.45" />
                                 })}
                             </svg>
-                            <div className={`wheel-hub ${lastWon === true ? 'is-win' : ''}`} aria-live="polite">
+                            <div className={`wheel-hub ${lastWon === true ? 'is-win' : ''}`} style={{ '--wheel-hub-counter': `${-rotation}deg` }} aria-live="polite">
                                 <span className="wheel-hub-label">{last === null ? 'READY' : 'SETTLED'}</span>
                                 <strong>{last === null ? '—' : `${last.toFixed(2)}×`}</strong>
                             </div>

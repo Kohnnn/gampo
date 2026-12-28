@@ -42,6 +42,80 @@
         0 14px 30px rgba(0, 0, 0, 0.24);
 }
 
+.plinko-canvas-wrap::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+        linear-gradient(90deg, transparent 0 8%, rgba(111, 235, 255, .06) 50%, transparent 92%),
+        radial-gradient(ellipse at 50% 8%, rgba(131, 255, 224, .15), transparent 34%);
+    mix-blend-mode: screen;
+    z-index: 1;
+}
+
+.plinko-drop-nozzle {
+    position: absolute;
+    z-index: 5;
+    top: 7px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 24px;
+    pointer-events: none;
+}
+
+.plinko-nozzle-ring {
+    position: absolute;
+    width: 42px;
+    height: 14px;
+    border: 2px solid rgba(183, 255, 237, .72);
+    border-radius: 50%;
+    background: linear-gradient(180deg, rgba(103, 243, 202, .3), rgba(9, 35, 47, .92));
+    box-shadow: 0 0 14px rgba(65, 244, 203, .6), inset 0 2px 4px rgba(255,255,255,.35);
+}
+
+.plinko-nozzle-ring::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 6px;
+    width: 10px;
+    height: 9px;
+    transform: translateX(-50%);
+    border-radius: 0 0 6px 6px;
+    background: #07141e;
+    box-shadow: inset 0 0 8px rgba(74, 255, 212, .8);
+}
+
+.plinko-nozzle-light {
+    position: absolute;
+    top: 17px;
+    width: 3px;
+    height: 10px;
+    border-radius: 99px;
+    background: #d8fff7;
+    box-shadow: 0 0 12px 4px rgba(98, 255, 211, .75);
+    animation: plinkoNozzlePulse 1.2s ease-in-out infinite;
+}
+
+.plinko-nozzle-label {
+    position: absolute;
+    top: 25px;
+    color: rgba(190, 255, 240, .52);
+    font-size: 7px;
+    font-weight: 950;
+    letter-spacing: .15em;
+    white-space: nowrap;
+}
+
+@keyframes plinkoNozzlePulse {
+    0%, 100% { opacity: .42; transform: scaleY(.65); }
+    50% { opacity: 1; transform: scaleY(1.2); }
+}
+
 
 .plinko-live-rail {
     width: 100%;
@@ -87,6 +161,8 @@
     flex: none;
     background: transparent;
     filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.18));
+    position: relative;
+    z-index: 2;
 }
 
 .plinko-bins {
@@ -111,12 +187,15 @@
     font-size: 11px;
     font-weight: 950;
     color: #161616;
-    transition: transform 0.2s, box-shadow 0.2s;
+    border: 1px solid rgba(255,255,255,.24);
+    background-image: linear-gradient(180deg, rgba(255,255,255,.34), transparent 48%, rgba(0,0,0,.18));
+    transition: transform 0.2s, box-shadow 0.2s, filter 0.2s;
     will-change: transform;
 }
 
 .plinko-bin-chip.hit {
     animation: plinkoHit 0.45s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+    filter: brightness(1.24) saturate(1.2);
 }
 
 .plinko-bin-chip.hit::after {
@@ -196,6 +275,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .plinko-nozzle-light { animation: none; }
     .plinko-bin-chip.hit { animation: none; }
     .plinko-bin-chip.hit::after { animation: none; opacity: 0; }
 }

@@ -130,6 +130,7 @@ export default function RouletteGame() {
     // Snapshot of last placed chips, kept across spins for Rebet + Auto re-bet.
     const [lastChips, setLastChips] = useState([])
     const [lastTotal, setLastTotal] = useState(null)
+    const [hoveredCoverage, setHoveredCoverage] = useState(null)
 
     const roundLocked = spinning || bettingMs > 0
     const totalStake = bets.reduce((sum, b) => sum + b.amount, 0)
@@ -326,6 +327,10 @@ export default function RouletteGame() {
     const coverageMap = useMemo(() => buildRouletteCoverage(bets), [bets])
     const cellBet = (n) => coverageMap.get(n)?.straightAmount || 0
     const cellCoverage = (n) => coverageMap.get(n)
+    const hoverNumbers = useMemo(() => {
+        if (!hoveredCoverage) return new Set()
+        return new Set(makeBet(hoveredCoverage.type, hoveredCoverage.params || {}).numbers)
+    }, [hoveredCoverage])
     const cellCoverLabel = (coverage) => (coverage?.bets || [])
         .filter(b => !b.isStraight)
         .map(b => `${betLabel(b.type, b.params)} ${formatCredits(b.amount)}`)
@@ -358,6 +363,7 @@ export default function RouletteGame() {
             colorOf(n),
             cellBet(n) ? 'has-bet' : '',
             coverage?.coverCount ? 'covered-bet' : '',
+            hoverNumbers.has(n) ? 'hover-covered' : '',
             result === n ? 'winner' : '',
         ].filter(Boolean).join(' ')
     }
@@ -572,13 +578,17 @@ export default function RouletteGame() {
                             { type: 'dozen1', label: '1st 12' },
                             { type: 'dozen2', label: '2nd 12' },
                             { type: 'dozen3', label: '3rd 12' },
-                            { type: 'col1', label: 'Col 1' },
-                            { type: 'col2', label: 'Col 2' },
-                            { type: 'col3', label: 'Col 3' },
+                            { type: 'col1', label: '2:1 · 1' },
+                            { type: 'col2', label: '2:1 · 2' },
+                            { type: 'col3', label: '2:1 · 3' },
                         ].map(row => (
                             <button key={row.type} type="button"
                                 className={`rou-extra-cell ${betTotal(row.type) ? 'has-bet' : ''}`}
                                 aria-label={betLabel(row.type)} aria-pressed={betTotal(row.type) > 0} disabled={roundLocked}
+                                onMouseEnter={() => setHoveredCoverage({ type: row.type })}
+                                onMouseLeave={() => setHoveredCoverage(null)}
+                                onFocus={() => setHoveredCoverage({ type: row.type })}
+                                onBlur={() => setHoveredCoverage(null)}
                                 onClick={() => addBet(row.type)}
                             >{row.label}{betTotal(row.type) ? ` · ${formatCredits(betTotal(row.type))}` : ''}</button>
                         ))}
@@ -595,6 +605,10 @@ export default function RouletteGame() {
                             <button key={row.type} type="button"
                                 className={`rou-extra-cell ${betTotal(row.type) ? 'has-bet' : ''}`}
                                 aria-label={betLabel(row.type)} aria-pressed={betTotal(row.type) > 0} disabled={roundLocked}
+                                onMouseEnter={() => setHoveredCoverage({ type: row.type })}
+                                onMouseLeave={() => setHoveredCoverage(null)}
+                                onFocus={() => setHoveredCoverage({ type: row.type })}
+                                onBlur={() => setHoveredCoverage(null)}
                                 onClick={() => addBet(row.type)}
                             >{row.label}{betTotal(row.type) ? ` · ${formatCredits(betTotal(row.type))}` : ''}</button>
                         ))}
@@ -609,6 +623,10 @@ export default function RouletteGame() {
                             <button key={row.type} type="button"
                                 className={`rou-track-cell ${betTotal(row.type) ? 'has-bet' : ''}`}
                                 aria-label={betLabel(row.type)} aria-pressed={betTotal(row.type) > 0} disabled={roundLocked}
+                                onMouseEnter={() => setHoveredCoverage({ type: row.type })}
+                                onMouseLeave={() => setHoveredCoverage(null)}
+                                onFocus={() => setHoveredCoverage({ type: row.type })}
+                                onBlur={() => setHoveredCoverage(null)}
                                 onClick={() => addBet(row.type)}
                             >{row.label}{betTotal(row.type) ? ` · ${formatCredits(betTotal(row.type))}` : ''}</button>
                         ))}

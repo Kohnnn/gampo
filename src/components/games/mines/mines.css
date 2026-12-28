@@ -261,6 +261,84 @@
 .gampo-reduce-motion .mines-cell.hit::after { animation: none; opacity: 0; }
 .gampo-reduce-motion .mines-gem-spark, .gampo-reduce-motion .mines-next-preview { animation: none; }
 
+/* Obsidian vault pass. Keep the unrevealed face explicitly opaque so the
+   diamond artwork can never bleed through in the idle state. */
+.mines-grid {
+    background:
+        linear-gradient(145deg, rgba(255,255,255,.06), transparent 22%),
+        linear-gradient(180deg, #101b2a 0%, #0a121e 100%);
+    border: 1px solid rgba(160, 190, 214, .18);
+    box-shadow:
+        inset 0 1px 0 rgba(255,255,255,.09),
+        inset 0 -22px 40px rgba(0,0,0,.42),
+        0 20px 46px rgba(0,0,0,.38),
+        0 0 0 1px rgba(0,0,0,.45);
+}
+
+.mines-multiplier-row {
+    width: min(100%, 480px);
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 9px;
+    border: 1px solid rgba(173, 211, 234, .2);
+    border-radius: 13px;
+    background: linear-gradient(180deg, rgba(18,35,52,.95), rgba(8,16,27,.94));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 10px 24px rgba(0,0,0,.3);
+}
+.mines-multiplier-row > * { min-width: 0; }
+
+.mines-cell {
+    border-radius: 11px;
+    transform: translateZ(0);
+}
+.mines-face {
+    transition: transform .34s cubic-bezier(.2,.82,.24,1), opacity .2s ease, visibility .2s ease;
+}
+.mines-face-back {
+    opacity: 1;
+    visibility: visible;
+    transform: rotateY(0deg) scale(1);
+    border: 1px solid rgba(164, 193, 214, .28);
+    background:
+        linear-gradient(135deg, rgba(255,255,255,.12), transparent 32%),
+        repeating-linear-gradient(135deg, rgba(255,255,255,.028) 0 2px, transparent 2px 8px),
+        linear-gradient(155deg, #304356 0%, #172636 45%, #0c1724 100%);
+    box-shadow:
+        inset 2px 2px 0 rgba(255,255,255,.08),
+        inset -3px -4px 0 rgba(0,0,0,.34),
+        inset 0 0 0 2px rgba(6,13,23,.35),
+        0 5px 11px rgba(0,0,0,.42);
+}
+.mines-face-back::after {
+    content: '';
+    position: absolute;
+    inset: 7px;
+    border-radius: 7px;
+    border: 1px solid rgba(171, 205, 226, .13);
+    box-shadow: inset 0 0 10px rgba(0,0,0,.35);
+    pointer-events: none;
+}
+.mines-face-front {
+    opacity: 0;
+    visibility: hidden;
+    transform: rotateY(180deg) scale(.92);
+}
+.mines-cell.flipped .mines-face-back {
+    opacity: 0;
+    visibility: hidden;
+    transform: rotateY(-180deg) scale(.92);
+}
+.mines-cell.flipped .mines-face-front {
+    opacity: 1;
+    visibility: visible;
+    transform: rotateY(0deg) scale(1);
+}
+.mines-cell:hover:not(:disabled):not(.flipped) {
+    transform: translateY(-2px) translateZ(0);
+}
+
 @media (max-width: 768px) {
     .mines-stage {
         gap: 8px;

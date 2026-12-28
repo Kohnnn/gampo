@@ -180,6 +180,83 @@
 .wheel-hub-label { font-size: clamp(7px, 1.5cqw, 10px); font-weight: 900; letter-spacing: .14em; opacity: .82; }
 .wheel-hub strong { font-size: clamp(13px, 3.1cqw, 25px); line-height: 1; letter-spacing: -.04em; text-shadow: 0 2px 3px rgba(0,0,0,.5); }
 .wheel-hub.is-win { animation: wheelHubWin .7s cubic-bezier(.2,.8,.2,1) both; box-shadow: inset 0 0 0 2px rgba(58,35,5,.72), inset 0 0 18px rgba(255,255,255,.28), 0 0 0 5px rgba(0,231,1,.22), 0 0 34px rgba(0,231,1,.72); }
-@keyframes wheelHubWin { 0% { transform: scale(.82); } 62% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes wheelHubWin { 0% { transform: rotate(var(--wheel-hub-counter, 0deg)) scale(.82); } 62% { transform: rotate(var(--wheel-hub-counter, 0deg)) scale(1.12); } 100% { transform: rotate(var(--wheel-hub-counter, 0deg)) scale(1); } }
 @media (prefers-reduced-motion: reduce) { .wheel-hub.is-win { animation: none; } }
 .gampo-reduce-motion .wheel-hub.is-win { animation: none; }
+
+/* Casino wheel pass. The disc receives a hard-edged conic gradient from the
+   component so every pocket stays distinct while labels remain readable. */
+.wheel-disc {
+    border-width: 12px;
+    border-color: #d7a943;
+    background: #182434;
+    box-shadow:
+        inset 0 0 0 5px #101a28,
+        inset 0 0 0 8px rgba(255,255,255,.16),
+        inset 0 0 48px rgba(0,0,0,.62),
+        0 24px 62px rgba(0,0,0,.58),
+        0 0 0 2px rgba(255,231,147,.3);
+}
+.wheel-disc::before {
+    background: radial-gradient(circle at 36% 28%, #405064, #1b2a3c 48%, #0a111c 100%);
+    border: 2px solid rgba(215,169,67,.8);
+    box-shadow: inset 0 0 0 2px rgba(255,255,255,.1), inset 0 0 22px rgba(0,0,0,.75), 0 5px 14px rgba(0,0,0,.62);
+}
+.wheel-pointer {
+    border-top-color: #c72d3f;
+    position: relative;
+    transform-origin: 50% 0;
+}
+.wheel-pointer::before {
+    content: '';
+    position: absolute;
+    left: -8px;
+    top: -49px;
+    width: 16px;
+    height: 20px;
+    border-radius: 8px 8px 3px 3px;
+    background: linear-gradient(90deg, #6a1b25, #e3aa43 42%, #8d1d2c 88%);
+    border: 1px solid #ffd878;
+    box-shadow: 0 2px 7px rgba(0,0,0,.55), 0 0 12px rgba(255,207,90,.45);
+}
+.wheel-segment-label {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding-top: 8%;
+    transform: rotate(var(--segment-angle));
+    transform-origin: center;
+    color: #fff8db;
+    z-index: 2;
+    pointer-events: none;
+}
+.wheel-segment-label strong {
+    display: block;
+    transform: rotate(var(--segment-counter-angle));
+    font-size: clamp(10px, min(3.3cqw, 3.3cqh), 22px);
+    font-weight: 950;
+    line-height: 1;
+    letter-spacing: -.03em;
+    text-shadow: 0 1px 2px #050a10, 0 0 7px rgba(255,255,255,.3);
+    white-space: nowrap;
+}
+.wheel-disc span::after { display: none; }
+.wheel-disc span.wheel-segment-label.blank { color: #e4edf8; }
+.wheel-disc span.wheel-segment-label.paying { color: #fff7cf; }
+.wheel-disc span.wheel-segment-label strong { text-shadow: 0 1px 3px rgba(0,0,0,.95), 0 0 6px rgba(0,0,0,.72); }
+.wheel-disc.spinning .wheel-segment-label strong { filter: blur(.2px); }
+.wheel-hub {
+    color: #f4f7fb;
+    background: radial-gradient(circle at 35% 28%, #596b7e 0 10%, #29394c 38%, #111b29 78%, #080d15 100%);
+    border-color: #e4b958;
+    box-shadow: inset 0 0 0 2px rgba(4,10,17,.8), inset 0 0 18px rgba(255,255,255,.12), 0 5px 18px rgba(0,0,0,.68), 0 0 14px rgba(255,213,93,.2);
+    transform: rotate(var(--wheel-hub-counter, 0deg)) translateZ(2px);
+}
+.wheel-hub-label { color: #f5d37d; }
+
+/* Keep settled typography stable. The wheel only rotates during a spin, so
+   the upright label counter-rotation remains aligned with the actual disc. */
+.wheel-disc,
+.wheel-disc.spinning { animation: none; }
