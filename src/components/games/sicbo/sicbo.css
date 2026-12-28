@@ -1,9 +1,12 @@
 .sb-stage {
     position: relative; /* anchors ResultToast/ActionLockOverlay */
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 20px;
+    padding: 8px 0 18px;
     align-items: center;
     transition: box-shadow 0.4s ease;
 }
@@ -16,7 +19,7 @@
 }
 
 .sb-cup {
-    width: 280px;
+    width: min(280px, 72vw);
     height: 140px;
     background:
         linear-gradient(135deg, #b07a16, #6f4a09 50%, #3d2906),
@@ -25,7 +28,8 @@
     box-shadow:
         inset 0 -16px 24px rgba(0, 0, 0, 0.5),
         inset 0 4px 8px rgba(255, 255, 255, 0.15),
-        0 16px 36px rgba(0, 0, 0, 0.6);
+        0 16px 36px rgba(0, 0, 0, 0.6),
+        0 0 0 1px rgba(255, 211, 103, 0.28);
     display: flex;
     gap: 22px;
     align-items: center;
@@ -49,6 +53,7 @@
     justify-content: center;
     min-height: 160px;
     align-items: center;
+    width: 100%;
 }
 
 .sb-die {
@@ -96,10 +101,12 @@
 }
 
 .sb-total {
-    color: var(--text-primary);
+    color: #e7f5ee;
     font-size: 26px;
     font-weight: 950;
     text-align: center;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
 }
 
 .sb-total strong {
@@ -111,14 +118,21 @@
 .sb-board {
     width: 100%;
     max-width: 820px;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 8px;
-    background: linear-gradient(180deg, #0c5e35, #064d24);
-    border: 3px solid #6f4a09;
-    border-radius: 12px;
-    padding: 14px;
-    box-shadow: inset 0 4px 12px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.4);
+    background:
+        radial-gradient(circle at 50% 0%, rgba(71, 214, 142, 0.2), transparent 48%),
+        linear-gradient(180deg, #0d6a40, #063d26 72%, #052e1d);
+    border: 2px solid #b88732;
+    border-radius: 16px;
+    padding: 16px;
+    box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, 0.12),
+        inset 0 4px 18px rgba(0, 0, 0, 0.5),
+        0 12px 32px rgba(0, 0, 0, 0.42),
+        0 0 0 5px rgba(4, 28, 20, 0.7);
 }
 
 .sb-row-label {
@@ -127,9 +141,10 @@
     text-transform: uppercase;
     letter-spacing: 0.08em;
     font-weight: 900;
-    margin-top: 6px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    padding-bottom: 4px;
+    margin-top: 8px;
+    border-bottom: 1px solid rgba(255, 220, 145, 0.24);
+    padding: 4px 2px 6px;
+    color: #d6eadf;
 }
 
 .sb-row {
@@ -145,24 +160,29 @@
 .sb-row.combos { grid-template-columns: repeat(5, 1fr); }
 
 .sb-cell {
-    background: linear-gradient(180deg, #0a4d2a, #053a1f);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    min-width: 0;
+    background: linear-gradient(180deg, rgba(20, 119, 74, 0.94), rgba(5, 61, 37, 0.98));
+    border: 1px solid rgba(164, 235, 194, 0.22);
     color: #fff;
-    padding: 8px 4px;
-    border-radius: 6px;
+    padding: 10px 4px;
+    border-radius: 8px;
     cursor: pointer;
     font-weight: 900;
     font-size: 12px;
     text-align: center;
-    transition: all 0.15s;
+    transition: transform 0.15s, filter 0.15s, box-shadow 0.15s, border-color 0.15s;
     position: relative;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
 }
 
 .sb-cell:hover { filter: brightness(1.3); transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); }
 .sb-cell.has-bet {
-    box-shadow: inset 0 0 0 2px var(--bet-marker), 0 0 16px rgba(109, 183, 255, 0.4);
+    border-color: #ffd36a;
+    background: linear-gradient(180deg, #238d5b, #0d5637);
+    box-shadow: inset 0 0 0 2px #ffd36a, 0 0 16px rgba(255, 211, 106, 0.35);
 }
+.sb-cell:disabled { cursor: not-allowed; filter: saturate(0.55); opacity: 0.58; }
+.sb-cell:focus-visible { outline: 2px solid #ffe6a4; outline-offset: 2px; }
 
 .sb-cell .sb-payout {
     color: #ffe680;
@@ -174,7 +194,8 @@
 @media (max-width: 768px) {
     .sb-stage {
         align-items: stretch;
-        gap: 10px;
+        gap: 12px;
+        padding-inline: 0;
     }
 
     .sb-dice {
@@ -208,7 +229,7 @@
 
     .sb-board {
         max-width: none;
-        padding: 8px;
+        padding: 10px;
         gap: 6px;
         border-width: 2px;
         max-height: none;
@@ -223,13 +244,22 @@
     .sb-row.combos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
     .sb-cell {
-        min-height: 36px;
+        min-height: 40px;
         padding: 6px 3px;
         font-size: 10px;
         overflow-wrap: anywhere;
     }
 
+    .sb-row-label { font-size: 9px; letter-spacing: 0.06em; }
+
     .sb-cell .sb-payout {
         font-size: 8px;
     }
+}
+
+@media (max-width: 420px) {
+    .sb-dice { gap: 8px; }
+    .sb-board { padding: 8px; border-radius: 12px; }
+    .sb-row { gap: 3px; }
+    .sb-cell { min-height: 38px; font-size: 9px; line-height: 1.15; }
 }

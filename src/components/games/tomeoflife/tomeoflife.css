@@ -109,6 +109,53 @@
 .tome-result dt { font-size: 12px; color: #e1cda3; }
 .tome-result dd { margin: 4px 0 0; font-weight: 700; color: #fff; }
 
+/* Warm illuminated manuscript table with strong page focus. */
+.tome-stage {
+    isolation: isolate;
+    overflow: hidden;
+    border: 1px solid rgba(255, 209, 102, 0.18);
+    box-shadow: inset 0 1px 0 rgba(255, 245, 206, 0.08), inset 0 -40px 80px rgba(0, 0, 0, 0.28), 0 18px 44px rgba(0, 0, 0, 0.22);
+}
+.tome-stage::before {
+    content: '';
+    position: absolute;
+    inset: 12px;
+    z-index: -1;
+    border: 1px solid rgba(255, 209, 102, 0.1);
+    border-radius: 14px;
+    background: repeating-linear-gradient(90deg, transparent 0 36px, rgba(255, 209, 102, 0.025) 37px 38px);
+    pointer-events: none;
+}
+.tome-pages { perspective: 900px; }
+.tome-page {
+    position: relative;
+    border-color: rgba(255, 209, 102, 0.34);
+    background:
+        linear-gradient(135deg, rgba(255, 241, 196, 0.13), transparent 35%),
+        repeating-linear-gradient(90deg, rgba(255, 209, 102, 0.025) 0 2px, transparent 2px 6px),
+        linear-gradient(180deg, rgba(60, 40, 16, 0.88), rgba(18, 10, 4, 0.88));
+    box-shadow: inset 0 1px 0 rgba(255, 245, 206, 0.12), 0 14px 28px rgba(0, 0, 0, 0.28);
+}
+.tome-page::after {
+    content: '';
+    position: absolute;
+    inset: 8px;
+    border: 1px solid rgba(255, 209, 102, 0.1);
+    border-radius: 8px;
+    pointer-events: none;
+}
+.tome-page.active { box-shadow: 0 0 0 1px rgba(255, 209, 102, 0.18), 0 0 30px rgba(255, 209, 102, 0.24), inset 0 1px 0 rgba(255, 245, 206, 0.18); }
+.tome-symbol { filter: drop-shadow(0 4px 10px rgba(255, 209, 102, 0.22)); }
+.tome-paytable span { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); }
+@media (max-width: 480px) {
+    .tome-stage { padding: 14px 10px; gap: 12px; }
+    .tome-pages { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .tome-page { border-radius: 10px; }
+    .tome-symbol { font-size: 34px; }
+    .tome-name { font-size: 9px; }
+    .tome-mult { font-size: 11px; }
+}
+
 /* On narrow phones the four indicators cram into a single tight row above the
    dock. Lay them out as a 2x2 grid with full-width chips so each stays legible. */
 @media (max-width: 480px) {

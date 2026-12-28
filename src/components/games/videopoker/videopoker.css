@@ -265,3 +265,41 @@
         font-size: 22px;
     }
 }
+
+/* Premium video-poker cabinet treatment. The game remains a compact, single
+   stage on phones while the paytable and cards keep clear visual priority. */
+.vp-stage {
+    background:
+        radial-gradient(circle at 50% 18%, rgba(33, 134, 83, 0.22), transparent 46%),
+        linear-gradient(160deg, rgba(6, 27, 23, 0.98), rgba(5, 12, 19, 0.98));
+    border: 1px solid rgba(127, 255, 190, 0.18);
+    box-shadow: inset 0 0 55px rgba(0, 0, 0, 0.45), 0 18px 42px rgba(0, 0, 0, 0.3);
+}
+.vp-row { padding: 18px 8px 34px; }
+.vp-card-slot {
+    background: rgba(1, 13, 15, 0.42);
+    border-color: rgba(141, 255, 199, 0.12);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+}
+.vp-card-slot:hover:not(:disabled) { transform: translateY(-4px); border-color: rgba(141, 255, 199, 0.5); }
+.vp-card-slot .gampo-card {
+    background: linear-gradient(145deg, #ffffff 0%, #f0f5f3 58%, #c8d8d1 100%);
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    box-shadow: 0 14px 22px rgba(0, 0, 0, 0.34), inset 0 1px 0 #fff, inset -2px -3px 5px rgba(24, 59, 45, 0.16);
+}
+.vp-card-slot .gampo-card-back {
+    background: repeating-linear-gradient(45deg, rgba(193, 255, 221, 0.08) 0 4px, transparent 4px 8px), linear-gradient(135deg, #125d47, #08251f);
+}
+.vp-paytable {
+    background: linear-gradient(180deg, rgba(8, 30, 29, 0.96), rgba(5, 15, 22, 0.98));
+    border-color: rgba(133, 255, 190, 0.2);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34);
+}
+.vp-paytable-row { border-bottom-color: rgba(155, 255, 205, 0.1); }
+.vp-paytable-row strong { color: #d8ffe9; }
+
+@media (max-width: 480px) {
+    .vp-stage { padding-inline: 4px; border-radius: 12px; }
+    .vp-row { padding-inline: 2px; }
+    .vp-card-slot { padding-inline: 1px; }
+}
