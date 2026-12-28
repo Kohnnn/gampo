@@ -129,6 +129,12 @@ export default function ColorGame() {
         >
             <CoreStageFrame minHeight={460} maxWidth={760} className="color-stage-frame">
             <div className={`color-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`} style={{ '--result-color': result?.color }}>
+                <div className="color-stage-head" aria-live="polite">
+                    <div><span className="color-kicker">PRISMATIC DRAW</span><h2>Choose your spectrum</h2></div>
+                    <span className={`color-status ${spinning ? 'live' : lastWon === true ? 'win' : lastWon === false ? 'loss' : ''}`}>
+                        {spinning ? 'Spinning' : result ? `Landed ${result.label}` : 'Ready to spin'}
+                    </span>
+                </div>
                 <RecentResultsStrip results={session.stats.lastResults} />
                 <div className="color-stage-choices" data-mobile-critical-surface role="group" aria-label="Pick a color">
                     {COLORS.map(c => (
@@ -147,6 +153,7 @@ export default function ColorGame() {
                     ))}
                 </div>
                 <div className="color-wheel-wrap">
+                    <div className="color-wheel-caption">1 in 4 chance · {payout.toFixed(2)}× return</div>
                     <div className="color-pointer" />
                     <div className="color-spectrum" data-mobile-critical-surface style={{ transform: `rotate(${rotation}deg)` }} />
                 </div>

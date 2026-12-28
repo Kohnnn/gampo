@@ -195,9 +195,18 @@ export default function FlipGame() {
         >
             <CoreStageFrame minHeight={520} maxWidth={840} loading={!preloader.ready} className="flip-stage-frame">
                 <div className="flip-stage" data-mobile-critical-surface>
+                    <div className="flip-stage-head">
+                        <div>
+                            <span className="flip-kicker">FAIR COIN · 50 / 50</span>
+                            <strong>{running ? 'Reveal in progress' : lastWon === true ? 'Payout confirmed' : lastWon === false ? 'Round missed' : 'Choose your side'}</strong>
+                        </div>
+                        <span className={`flip-status-badge ${running ? 'running' : lastWon === true ? 'win' : lastWon === false ? 'loss' : 'idle'}`}>{running ? 'LIVE' : 'READY'}</span>
+                    </div>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
-                    <div className={`flip-coin ${showSide} ${spinning ? 'spin' : ''}`} aria-label={`Coin showing ${showSide}`}>
-                        <span>{showSide === 'heads' ? 'H' : 'T'}</span>
+                    <div className="flip-coin-wrap">
+                        <div className={`flip-coin ${showSide} ${spinning ? 'spin' : ''}`} aria-label={`Coin showing ${showSide}`}>
+                            <span>{showSide === 'heads' ? 'H' : 'T'}</span>
+                        </div>
                     </div>
                     <div className="flip-side-row">
                         <button className={`flip-side-chip ${side === 'heads' ? 'active' : ''}`} disabled={running} onClick={() => setSide('heads')}>Heads</button>

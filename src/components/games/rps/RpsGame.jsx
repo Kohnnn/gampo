@@ -154,6 +154,12 @@ export default function RpsGame() {
         >
             <CoreStageFrame maxWidth={780} className="rps-stage-frame gs-primary-stage">
             <div className={`rps-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`}>
+                <div className="rps-stage-head" aria-live="polite">
+                    <div><span className="rps-kicker">NEON DUEL ARENA</span><h2>Make your move</h2></div>
+                    <span className={`rps-status ${phase === 'slamming' ? 'live' : phase === 'won' ? 'win' : phase === 'lost' ? 'loss' : phase === 'push' ? 'push' : ''}`}>
+                        {phase === 'slamming' ? 'Resolving' : phase === 'won' ? 'You win' : phase === 'lost' ? 'Round lost' : phase === 'push' ? 'Push' : 'Choose a hand'}
+                    </span>
+                </div>
                 <div className="rps-stage-choices" data-mobile-critical-surface>
                     {OPTIONS.map(o => (
                         <button

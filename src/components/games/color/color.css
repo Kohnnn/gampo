@@ -13,7 +13,22 @@
     position: relative;
     transition: box-shadow 0.4s ease;
     border-radius: 16px;
+    isolation: isolate;
+    background:
+        radial-gradient(circle at 50% 42%, rgba(124,92,255,.14), transparent 52%),
+        linear-gradient(180deg, rgba(15,33,46,.58), rgba(7,16,23,.5));
+    border: 1px solid rgba(255,255,255,.07);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 -28px 58px rgba(0,0,0,.24), 0 20px 48px rgba(0,0,0,.28);
 }
+
+.color-stage::before { content: ''; position: absolute; inset: 12% 12% 24%; z-index: -1; border-radius: 50%; background: radial-gradient(circle, rgba(124,92,255,.22), transparent 68%); filter: blur(22px); pointer-events: none; }
+.color-stage-head { width: min(100%, 620px); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.color-kicker { display: block; color: #bbaaff; font-size: 10px; font-weight: 950; letter-spacing: .18em; }
+.color-stage-head h2 { margin: 3px 0 0; color: #fff; font-size: clamp(20px, 3vw, 28px); letter-spacing: -.03em; }
+.color-status { flex: 0 0 auto; padding: 8px 12px; border-radius: 999px; color: #ddd6ff; background: rgba(124,92,255,.14); border: 1px solid rgba(156,133,255,.4); font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .08em; }
+.color-status.live { color: #ffe39b; background: rgba(255,209,102,.12); border-color: rgba(255,209,102,.4); }
+.color-status.win { color: #b5ffd1; background: rgba(0,231,1,.12); border-color: rgba(0,231,1,.36); }
+.color-status.loss { color: #ffb4b4; background: rgba(255,80,80,.13); border-color: rgba(255,100,100,.4); }
 
 .color-wheel-wrap {
     position: relative;
@@ -21,6 +36,8 @@
     place-items: center;
     padding-top: 14px;
 }
+
+.color-wheel-caption { position: absolute; top: -3px; left: 50%; transform: translateX(-50%); width: max-content; color: rgba(255,255,255,.56); font-size: 10px; font-weight: 850; letter-spacing: .08em; text-transform: uppercase; }
 
 .color-spectrum {
     width: min(360px, 75vw);
@@ -144,6 +161,10 @@
         gap: 14px;
         padding: 14px 8px;
     }
+
+    .color-stage-head { align-items: flex-start; }
+    .color-stage-head h2 { font-size: 21px; }
+    .color-status { padding: 6px 9px; font-size: 9px; max-width: 42%; text-align: center; }
 
     .color-stage-choices {
         width: min(100%, 356px);

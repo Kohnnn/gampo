@@ -16,7 +16,22 @@
     background:
         radial-gradient(ellipse at top, rgba(255, 200, 80, 0.18), transparent 60%),
         linear-gradient(180deg, #2a1c0e 0%, #160d05 100%);
+    isolation: isolate;
+    overflow: hidden;
+    border: 1px solid rgba(255, 207, 90, 0.18);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 -36px 62px rgba(0,0,0,.3), 0 18px 48px rgba(0,0,0,.26);
 }
+
+.moles-stage::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(120deg, transparent 20%, rgba(255,255,255,.045) 48%, transparent 74%);
+    z-index: -1;
+}
+
+.moles-state-rail { margin-bottom: 1px; }
 
 .moles-grid {
     display: grid;
@@ -24,6 +39,11 @@
     gap: 12px;
     width: 100%;
     max-width: 324px;
+    padding: 14px;
+    border-radius: 22px;
+    background: linear-gradient(180deg, rgba(18, 10, 4, 0.72), rgba(7, 5, 3, 0.86));
+    border: 1px solid rgba(255, 207, 90, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), inset 0 -16px 28px rgba(0,0,0,.34), 0 14px 28px rgba(0,0,0,.32);
 }
 
 .moles-hole {
@@ -42,18 +62,22 @@
     color: rgba(255, 255, 255, 0.5);
     font-size: 30px;
     user-select: none;
+    position: relative;
+    box-shadow: inset 0 2px 0 rgba(255, 220, 145, 0.14), inset 0 -7px 12px rgba(0,0,0,.45), 0 5px 10px rgba(0,0,0,.34);
 }
 .moles-hole:hover:not(:disabled) {
     transform: translateY(-2px);
     border-color: rgba(255, 200, 80, 0.5);
 }
 .moles-hole.selected { border-color: var(--accent, #ffcf5a); background: rgba(255, 200, 80, 0.18); color: #fff; }
+.moles-hole.selected { box-shadow: inset 0 0 0 3px rgba(255, 207, 90, .12), inset 0 2px 0 rgba(255,255,255,.22), 0 0 20px rgba(255,207,90,.2); transform: translateY(-1px); }
 .moles-hole.empty { color: rgba(255, 255, 255, 0.3); }
 .moles-hole.mole {
     color: #ffd166;
     background:
         radial-gradient(circle at 50% 30%, #ffcf5a, #c08400 70%, #5b3c00 100%);
     border-color: rgba(255, 230, 128, 0.6);
+    animation: moleReveal .42s cubic-bezier(.2,.85,.25,1) both;
 }
 .moles-hole.empty.revealed {
     color: rgba(255, 255, 255, 0.55);
@@ -61,6 +85,12 @@
         radial-gradient(circle at 50% 30%, #6c5122, #2c1d05 70%, #100800 100%);
 }
 .moles-hole:disabled { cursor: default; }
+
+@keyframes moleReveal {
+    from { opacity: .45; transform: scale(.72) rotate(-8deg); }
+    65% { transform: scale(1.08) rotate(2deg); }
+    to { opacity: 1; transform: scale(1) rotate(0); }
+}
 
 .moles-controls {
     display: flex;
@@ -87,5 +117,17 @@
     color: #fff;
     border-color: var(--accent, #ffcf5a);
     background: rgba(255, 200, 80, 0.16);
+    box-shadow: 0 0 14px rgba(255, 207, 90, .18), inset 0 1px 0 rgba(255,255,255,.12);
 }
 .moles-control-chip:disabled { opacity: 0.45; cursor: not-allowed; }
+
+@media (max-width: 768px) {
+    .moles-stage { gap: 12px; padding: 14px 8px 18px; }
+    .moles-state-rail { gap: 6px; padding: 7px 8px; }
+    .moles-state-meta { flex-basis: 100%; text-align: center; }
+    .moles-grid { width: min(100%, 300px); gap: 9px; padding: 10px; }
+    .moles-hole { font-size: 24px; }
+}
+
+@media (prefers-reduced-motion: reduce) { .moles-hole.mole { animation: none; } }
+.gampo-reduce-motion .moles-hole.mole { animation: none; }

@@ -8,7 +8,25 @@
     padding: 24px 12px;
     border-radius: 16px;
     transition: box-shadow 0.4s ease;
+    isolation: isolate;
+    overflow: hidden;
+    background:
+        radial-gradient(circle at 50% 0%, rgba(255, 207, 90, 0.12), transparent 42%),
+        linear-gradient(180deg, rgba(28, 24, 17, 0.76), rgba(11, 15, 20, 0.92));
+    border: 1px solid rgba(255, 207, 90, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.07), inset 0 -32px 55px rgba(0,0,0,.3), 0 18px 48px rgba(0,0,0,.26);
 }
+
+.lottery-stage::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(115deg, transparent 15%, rgba(255, 255, 255, 0.04) 50%, transparent 78%);
+    z-index: -1;
+}
+
+.lottery-stage .lottery-state-rail { margin-bottom: 2px; }
 
 .lot-tumbler {
     width: min(360px, 100%);
@@ -28,6 +46,16 @@
         inset 0 0 24px rgba(255, 255, 255, 0.06),
         inset 0 4px 8px rgba(0, 0, 0, 0.3),
         0 12px 32px rgba(0, 0, 0, 0.4);
+    position: relative;
+}
+
+.lot-tumbler::after {
+    content: '';
+    position: absolute;
+    inset: 5px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 230, 128, 0.18);
+    pointer-events: none;
 }
 
 .lot-tumbler.shaking { animation: lotShake 0.4s ease-in-out infinite; }
@@ -143,6 +171,18 @@
     cursor: pointer;
     transition: all 0.15s;
     box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+    min-width: 0;
+    position: relative;
+    overflow: hidden;
+}
+
+.lot-grid button::after {
+    content: '';
+    position: absolute;
+    inset: 2px;
+    border-radius: inherit;
+    border-top: 1px solid rgba(255,255,255,.1);
+    pointer-events: none;
 }
 
 .lot-grid button:hover:not(:disabled) {
@@ -185,6 +225,21 @@
     .lot-grid button.hit {
         animation: none;
     }
+}
+
+@media (max-width: 768px) {
+    .lottery-stage { gap: 12px; padding: 14px 8px 18px; }
+    .lottery-state-rail { gap: 6px; padding: 7px 8px; }
+    .lottery-state-meta { flex-basis: 100%; text-align: center; }
+    .lot-tumbler { min-height: 78px; width: min(100%, 330px); }
+    .lot-drum { width: 68px; height: 68px; }
+    .lot-grid { gap: 5px; width: min(100%, 360px); }
+    .lot-grid button { font-size: clamp(12px, 3.4vw, 16px); border-width: 1px; }
+}
+
+@media (max-width: 360px) {
+    .lot-grid { gap: 4px; }
+    .lottery-stage { padding-inline: 5px; }
 }
 
 .gampo-reduce-motion .lot-tumbler.shaking,

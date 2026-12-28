@@ -199,9 +199,17 @@ export default function DinoGame() {
         >
             <CoreStageFrame minHeight={380} maxWidth={760} className="dino-stage-frame">
             <div className={`dino-stage phase-${phase}`}>
+                <div className="dino-stage-head">
+                    <div>
+                        <span className="dino-kicker">RUN PROTOCOL · {config.label.toUpperCase()}</span>
+                        <strong>{phase === 'running' ? `Obstacle ${steps + 1}` : phase === 'crashed' ? 'Run ended' : phase === 'cashed' ? 'Payout secured' : 'Ready to sprint'}</strong>
+                    </div>
+                    <span className={`dino-status-badge ${phase}`}>{phase === 'running' ? 'LIVE' : phase === 'idle' ? 'ARMED' : phase.toUpperCase()}</span>
+                </div>
                 <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                 <div className="dino-scene">
                     <canvas ref={canvasRef} className="dino-canvas" data-mobile-critical-surface aria-label="Dino runner" />
+                    <div className="dino-scanline" aria-hidden="true" />
                 </div>
                 <div className="dino-action-row">
                     <button className="dino-jump" disabled={!inRound} onClick={jump}>Jump · safe {(config.safe * 100).toFixed(0)}%</button>

@@ -94,6 +94,13 @@ export default function GuessGame() {
         >
             <CoreStageFrame minHeight={460} maxWidth={760} className="guess-stage-frame">
             <div className={`guess-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`}>
+                <div className="guess-state-rail" aria-live="polite">
+                    <span className="guess-state-kicker">NUMBER VAULT</span>
+                    <span className={`guess-state-chip ${spinning ? 'active' : lastWon === true ? 'win' : lastWon === false ? 'loss' : ''}`}>
+                        {spinning ? 'REVEALING' : lastWon === true ? 'HIT' : lastWon === false ? 'MISSED' : 'READY'}
+                    </span>
+                    <span className="guess-state-meta">10 outcomes · 9.40× return</span>
+                </div>
                 <RecentResultsStrip results={session.stats.lastResults} />
                 <div data-mobile-critical-surface className={`guess-orb ${spinning ? 'spinning' : ''} ${lastWon === true ? 'won' : lastWon === false ? 'lost' : ''}`}>
                     <NumberRoll value={result === null ? '?' : result} format={v => v === '?' ? '?' : String(v)} />

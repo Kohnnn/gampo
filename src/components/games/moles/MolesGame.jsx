@@ -257,6 +257,13 @@ export default function MolesGame() {
         >
             <CoreStageFrame minHeight={520} maxWidth={840} loading={!preloader.ready} className="moles-stage-frame">
                 <div className="moles-stage">
+                    <div className="moles-state-rail" aria-live="polite">
+                        <span className="moles-state-kicker">MOLE PATROL</span>
+                        <span className={`moles-state-chip ${running ? 'active' : revealed ? 'revealed' : picks.length ? 'armed' : ''}`}>
+                            {running ? 'SCANNING' : revealed ? 'BOARD CLEAR' : picks.length ? 'ARMED' : 'SELECT HOLES'}
+                        </span>
+                        <span className="moles-state-meta">{moleCount} moles · up to 5 picks</span>
+                    </div>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div className="moles-grid" data-mobile-critical-surface>
                         {Array.from({ length: GRID }, (_, i) => {

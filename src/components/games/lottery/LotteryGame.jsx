@@ -110,6 +110,13 @@ export default function LotteryGame() {
         >
             <CoreStageFrame minHeight={520} maxWidth={780} mobileScrollable className="lottery-stage-frame">
             <div className="lottery-stage">
+                <div className="lottery-state-rail" aria-live="polite">
+                    <span className="lottery-state-kicker">GOLDEN DRAW</span>
+                    <span className={`lottery-state-chip ${drawing ? 'active' : lastWon ? 'win' : drawAnim.length ? 'revealed' : ''}`}>
+                        {drawing ? 'DRAWING' : lastWon ? 'WINNING DRAW' : drawAnim.length ? 'RESULT' : 'READY'}
+                    </span>
+                    <span className="lottery-state-meta">Pick 5 numbers · 1–36</span>
+                </div>
                 <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                 <div className={`lot-tumbler ${drawing ? 'shaking' : ''} ${settling ? 'settling' : ''}`}>
                     {/* Idle: rotating drum with ghost balls so the panel is never empty. */}

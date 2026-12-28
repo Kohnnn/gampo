@@ -229,6 +229,13 @@ export default function DrillGame() {
         >
             <CoreStageFrame minHeight={620} maxWidth={760} loading={!preloader.ready} className="drill-stage-frame">
                 <div className="drill-stage">
+                    <div className="drill-stage-head">
+                        <div>
+                            <span className="drill-kicker">DEPTH MINING · PROTOCOL 07</span>
+                            <strong>{inRound ? (nextLayer ? `Target · ${nextLayer.name}` : 'Core reached') : phase === 'busted' ? 'Shaft collapse' : phase === 'cashed' ? 'Claim secured' : 'Shaft ready'}</strong>
+                        </div>
+                        <span className={`drill-status-badge ${phase}`}>{inRound ? 'DRILLING' : phase === 'idle' ? 'STANDBY' : phase.toUpperCase()}</span>
+                    </div>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div className="drill-shaft" data-mobile-critical-surface>
                         {LAYERS.map((layer, idx) => {

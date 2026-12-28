@@ -1,64 +1,21 @@
-/* Stake-style Drill. Vertical mineshaft with material layers stacked
-   from surface to bedrock. Each layer the player drills through pays
-   more but adds bust risk. */
-
-.drill-stage {
-    position: relative;
-    width: 100%;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    padding: 24px;
-    border-radius: inherit;
-    background:
-        linear-gradient(180deg, rgba(40, 60, 90, 0.4) 0%, rgba(70, 50, 30, 0.65) 30%, rgba(40, 25, 12, 0.85) 100%),
-        linear-gradient(180deg, #2a201a 0%, #100a06 100%);
-}
-
-.drill-shaft {
-    display: grid;
-    grid-template-columns: 220px;
-    gap: 4px;
-}
-
-.drill-layer {
-    height: 48px;
-    border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 12px;
-    color: var(--text-primary, #fff);
-    font-weight: 800;
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    transition: background 200ms, transform 200ms;
-}
-.drill-layer.cleared { opacity: 0.65; transform: translateX(2px); }
-.drill-layer.current {
-    box-shadow: 0 0 18px -8px rgba(255, 209, 102, 0.7);
-    border-color: var(--accent, #ffd166);
-}
-.drill-layer.bust {
-    background: rgba(237, 66, 69, 0.32);
-    border-color: rgba(237, 66, 69, 0.6);
-    color: #ffd2d3;
-}
-
-.drill-layer .mult {
-    font-variant-numeric: tabular-nums;
-    color: var(--text-secondary, #b1bad3);
-}
-.drill-layer.cleared .mult { color: var(--text-primary, #fff); }
-
-.drill-actions {
-    display: flex;
-    gap: 8px;
-}
-/* CTA uses the shared StageActionButton primitive. */
-.drill-actions .stage-action-btn { flex: 1; max-width: 240px; }
+/* Depth-mining stage. Layers read as a lit vertical shaft with a clear risk ladder. */
+.drill-stage { --drill-accent: #ffd166; position: relative; width: 100%; height: 100%; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 20px; overflow: hidden; border: 1px solid rgba(255,209,102,.12); border-radius: inherit; background: radial-gradient(ellipse at 50% 12%, rgba(255,209,102,.15), transparent 34%), linear-gradient(180deg, rgba(28,47,65,.88) 0%, rgba(47,34,24,.92) 43%, rgba(12,8,7,.98) 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+.drill-stage::after { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .24; background: repeating-linear-gradient(135deg, transparent 0 14px, rgba(255,255,255,.025) 14px 15px); }
+.drill-stage-head { width: min(100%, 520px); }
+.drill-kicker { color: #ffe4a0; }
+.drill-status-badge.playing { color: #ffeab4; border-color: rgba(255,209,102,.55); background: rgba(100,73,27,.35); box-shadow: 0 0 18px rgba(255,209,102,.16); }
+.drill-status-badge.cashed { color: #bfffb2; border-color: rgba(155,240,138,.45); }
+.drill-status-badge.busted { color: #ffb4b7; border-color: rgba(255,95,100,.5); background: rgba(100,28,34,.35); }
+.drill-shaft { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(190px, 280px); gap: 5px; width: min(100%, 280px); padding: 10px 8px; border: 1px solid rgba(255,209,102,.16); border-radius: 18px; background: linear-gradient(90deg, rgba(8,12,17,.68), rgba(22,18,14,.74), rgba(8,12,17,.68)); box-shadow: inset 0 0 0 1px rgba(0,0,0,.3), 0 16px 30px rgba(0,0,0,.3); }
+.drill-shaft::before { content: ''; position: absolute; top: 10px; bottom: 10px; left: 50%; width: 1px; pointer-events: none; background: linear-gradient(180deg, rgba(255,209,102,.0), rgba(255,209,102,.35), rgba(255,209,102,.0)); }
+.drill-layer { position: relative; z-index: 1; height: 42px; border: 1px solid rgba(255,255,255,.075); border-radius: 9px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; color: #d8e0e8; background: linear-gradient(100deg, rgba(36,47,57,.9), rgba(26,29,32,.85)); font-size: 11px; font-weight: 850; letter-spacing: .06em; text-transform: uppercase; transition: background .2s, transform .2s, border-color .2s, box-shadow .2s; }
+.drill-layer:nth-child(2n) { background: linear-gradient(100deg, rgba(46,47,47,.88), rgba(25,25,27,.85)); }
+.drill-layer.cleared { color: #c5d5c4; border-color: rgba(155,240,138,.2); background: linear-gradient(100deg, rgba(44,84,51,.65), rgba(20,35,25,.72)); opacity: .8; transform: translateX(3px); }
+.drill-layer.current { color: #fff3ce; border-color: rgba(255,209,102,.72); background: linear-gradient(100deg, rgba(113,78,26,.78), rgba(55,39,20,.84)); box-shadow: 0 0 20px -8px rgba(255,209,102,.95), inset 0 1px 0 rgba(255,255,255,.15); transform: translateX(-3px) scale(1.02); }
+.drill-layer.bust { color: #ffd6d7; border-color: rgba(255,95,100,.75); background: linear-gradient(100deg, rgba(113,36,40,.8), rgba(50,20,24,.85)); box-shadow: 0 0 22px -8px rgba(255,80,90,.8); }
+.drill-layer .mult { color: #a9b6c5; font-variant-numeric: tabular-nums; }
+.drill-layer.current .mult, .drill-layer.cleared .mult { color: #fff0b6; }
+.drill-actions { position: relative; z-index: 1; display: flex; gap: 8px; width: min(100%, 280px); }
+.drill-actions .stage-action-btn { flex: 1; max-width: none; min-height: 46px; border: 1px solid rgba(255,236,176,.32); box-shadow: 0 8px 20px rgba(255,174,55,.2), inset 0 1px 0 rgba(255,255,255,.2); }
+.drill-stage > div:last-child { position: relative; z-index: 1; }
+@media (max-width: 768px) { .drill-stage { gap: 10px; padding: 14px 10px; } .drill-shaft { grid-template-columns: minmax(0, 1fr); width: min(100%, 270px); } .drill-layer { height: 38px; padding-inline: 10px; font-size: 10px; } .drill-stage-head strong { font-size: 12px; } }

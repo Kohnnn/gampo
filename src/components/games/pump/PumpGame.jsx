@@ -211,10 +211,20 @@ export default function PumpGame() {
         >
             <CoreStageFrame minHeight={520} maxWidth={840} loading={!preloader.ready} className="pump-stage-frame">
                 <div className="pump-stage">
+                    <div className="pump-stage-head" aria-live="polite">
+                        <div>
+                            <span className="pump-kicker">PRESSURE LAB</span>
+                            <h2>Pump the vault</h2>
+                        </div>
+                        <span className={`pump-status ${inRound ? 'live' : phase === 'busted' ? 'danger' : phase === 'cashed' ? 'win' : ''}`}>
+                            {inRound ? `Step ${pumps}/${MAX_PUMPS}` : phase === 'busted' ? 'Burst' : phase === 'cashed' ? 'Cashed out' : 'Ready'}
+                        </span>
+                    </div>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div data-mobile-critical-surface className={`pump-balloon ${busted ? 'busted' : ''}`} style={{ width: `${balloonSize}px`, height: `${balloonSize}px` }}>
                         {pumps === 0 ? '0' : `${pumps}`}
                     </div>
+                    <div className="pump-readout"><strong>{inRound ? `${currentMult.toFixed(2)}×` : '1.00×'}</strong><span>{inRound ? 'banked multiplier' : 'start a round to inflate'}</span></div>
                     <div className="pump-meter">
                         {Array.from({ length: MAX_PUMPS }, (_, i) => (
                             <span key={i} className={i < pumps ? 'filled' : ''} />
