@@ -18,6 +18,9 @@ export function describePaylines(config = {}) {
         }
         return {
             mode,
+            modeLabel: 'Pay lines',
+            highlightStrategy: 'row-paths',
+            paylineCount: rows,
             groups,
             explain: `${rows} pay lines, each a full row. Matches pay from the leftmost reel on adjacent reels (3+ in a row).`,
         }
@@ -26,6 +29,9 @@ export function describePaylines(config = {}) {
     if (mode === 'ways') {
         return {
             mode,
+            modeLabel: 'Ways to win',
+            highlightStrategy: 'adjacent-reel-halos',
+            waysCount: Math.pow(rows, cols),
             groups: [],
             explain: `Ways pays: any matching symbol on adjacent reels from the left pays, in any row position. Up to ${Math.pow(rows, cols).toLocaleString()} ways.`,
         }
@@ -38,6 +44,9 @@ export function describePaylines(config = {}) {
             : 0
         return {
             mode,
+            modeLabel: 'Megaways',
+            highlightStrategy: 'adjacent-reel-halos',
+            waysCount: ways,
             groups: [],
             explain: ways
                 ? `Megaways: reels show different symbol counts (${columnRows.join('-')}), giving a fixed ${ways.toLocaleString()} ways to win. Adjacent matches from the left pay.`
@@ -49,6 +58,9 @@ export function describePaylines(config = {}) {
         const min = config.features?.clusterMin || 5
         return {
             mode,
+            modeLabel: 'Cluster pays',
+            highlightStrategy: 'cluster-halos',
+            clusterMin: min,
             groups: [],
             explain: `Cluster pays: ${min}+ matching symbols touching anywhere on the grid pay together — position-independent.`,
         }
@@ -57,6 +69,9 @@ export function describePaylines(config = {}) {
     const min = config.features?.payAnywhereMin || 8
     return {
         mode,
+        modeLabel: 'Pay anywhere',
+        highlightStrategy: 'board-halos',
+        minSymbols: min,
         groups: [],
         explain: `Pay anywhere: ${min}+ matching symbols anywhere on the grid pay, regardless of position.`,
     }

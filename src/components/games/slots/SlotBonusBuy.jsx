@@ -12,18 +12,21 @@ import { formatCredits, round2 } from '../../../utils/simulationMath'
  */
 export function renderSlotBonusBuy({ buyTiers, betAmount, approximateSpins, rtpDisclosure, funActive, onPickTier, onClose }) {
     return (
-        <div className="slot-buy-modal" role="dialog" aria-label="Buy bonus tier">
+        <div className="slot-buy-modal" role="dialog" aria-label="Buy bonus tier" data-slot-bonus-buy>
             <header>
-                <strong>Buy Bonus</strong>
+                <div>
+                    <small className="slot-buy-eyebrow">FEATURE ACCESS</small>
+                    <strong>Buy Bonus</strong>
+                </div>
                 <button type="button" onClick={onClose} aria-label="Close"><X size={16} /></button>
             </header>
-            <p>Pick a tier; cost multiplier applies to current bet.</p>
+            <p className="slot-buy-intro">Pick a tier. The cost multiplier applies to your current bet and the selected feature starts on the next spin.</p>
             <div className="slot-buy-tiers">
                 {buyTiers.map(tier => {
                     const cost = round2(betAmount * tier.costMultiplier)
 
                     return (
-                        <button key={tier.id} type="button" onClick={() => onPickTier(tier)}>
+                        <button key={tier.id} type="button" onClick={() => onPickTier(tier)} data-slot-buy-tier={tier.id} aria-label={`${tier.label}, costs ${formatCredits(cost)}`}>
                             <div className="slot-buy-tier-head">
                                 <strong>{tier.label}</strong>
                                 <span>{tier.costMultiplier}× bet</span>

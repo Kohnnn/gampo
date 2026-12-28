@@ -12,8 +12,23 @@ import { buildSlotContractView } from './slotFeaturePresentation'
  */
 export default function FeatureContractBody({ config, paylineMode, rtpDisclosure, houseEdge }) {
     const { contract, fullPaytable, maxWin, steps } = buildSlotContractView(config, rtpDisclosure)
+    const evaluation = config.layout?.evaluation || 'lines'
+    const modeLabel = evaluation === 'megaways'
+        ? 'Megaways ways'
+        : evaluation === 'cluster'
+            ? 'Cluster pays'
+            : evaluation === 'ways'
+                ? 'Ways to win'
+                : evaluation === 'pay-anywhere'
+                    ? 'Pay anywhere'
+                    : 'Pay lines'
     return (
         <div className="slot-feature-contract">
+            <div className="slot-contract-mode-hero" data-slot-pay-mode={evaluation}>
+                <span className="slot-contract-mode-kicker">HOW THIS SLOT PAYS</span>
+                <strong>{modeLabel}</strong>
+                <small>{paylineMode}</small>
+            </div>
             <p className="slot-panel-note">{contract?.summary || config.featureText}</p>
             <div className="slot-contract-block slot-howtoplay">
                 <h4>How it plays</h4>
@@ -32,20 +47,20 @@ export default function FeatureContractBody({ config, paylineMode, rtpDisclosure
             </div>
             <p className="slot-panel-note">{rtpDisclosure.note}</p>
             <div className="slot-tag-row">
-                <span>{paylineMode}</span>
-                <span>{config.volatility}</span>
-                {config.features?.scatter && <span>Scatter</span>}
-                {config.features?.coinMeter && <span>Coin collect</span>}
-                {config.features?.cascade && <span>Cascade</span>}
-                {config.features?.mysterySymbol && <span>Mystery</span>}
-                {config.features?.persistentMultiplier && <span>Persistent ×</span>}
-                {config.features?.holdAndRespin && <span>Hold &amp; respin</span>}
-                {config.features?.holdAndSpin && <span>Hold &amp; spin</span>}
-                {config.features?.duelReels && <span>VS duel</span>}
-                {config.features?.anteBet && <span>Ante 1.25×</span>}
-                {config.features?.bonusPicker && <span>Bonus picker</span>}
-                {config.features?.multiplierWheel && <span>Wheel</span>}
-                {config.features?.stackedWildReel && <span>Stacked wilds</span>}
+                <span data-slot-feature-tag="pay-mode">{paylineMode}</span>
+                <span data-slot-feature-tag="volatility">{config.volatility}</span>
+                {config.features?.scatter && <span data-slot-feature-tag="scatter">Scatter</span>}
+                {config.features?.coinMeter && <span data-slot-feature-tag="coin-meter">Coin collect</span>}
+                {config.features?.cascade && <span data-slot-feature-tag="cascade">Cascade</span>}
+                {config.features?.mysterySymbol && <span data-slot-feature-tag="mystery">Mystery</span>}
+                {config.features?.persistentMultiplier && <span data-slot-feature-tag="persistent">Persistent ×</span>}
+                {config.features?.holdAndRespin && <span data-slot-feature-tag="hold-respin">Hold &amp; respin</span>}
+                {config.features?.holdAndSpin && <span data-slot-feature-tag="hold-spin">Hold &amp; spin</span>}
+                {config.features?.duelReels && <span data-slot-feature-tag="duel">VS duel</span>}
+                {config.features?.anteBet && <span data-slot-feature-tag="ante">Ante {config.features.anteBet.costMultiplier || 1.25}×</span>}
+                {config.features?.bonusPicker && <span data-slot-feature-tag="bonus-picker">Bonus picker</span>}
+                {config.features?.multiplierWheel && <span data-slot-feature-tag="wheel">Wheel</span>}
+                {config.features?.stackedWildReel && <span data-slot-feature-tag="stacked-wilds">Stacked wilds</span>}
             </div>
             {fullPaytable.rows.length > 0 && (
                 <div className="slot-contract-block">

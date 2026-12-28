@@ -21,6 +21,9 @@ export const WIN_CELEBRATION_TIERS = [
     { id: 'mega', min: 35, label: 'MEGA WIN' },
     { id: 'super', min: 75, label: 'SUPER WIN' },
     { id: 'max', min: 150, label: 'MAX WIN' },
+    // Keep the historical `max` tier at 150× for existing callers while
+    // giving the top end an explicit epic treatment for the stage overlay.
+    { id: 'epic', min: 300, label: 'EPIC WIN' },
 ]
 
 export function winCelebrationTier(multiplier) {

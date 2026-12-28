@@ -17,7 +17,7 @@ import FreeSpinCounter from './FreeSpinCounter'
  *     persistentMultiplier: number, persistRamp: boolean, coinMeter: number, retriggering: boolean,
  *     onFreeSpinsComplete: () => void, running: boolean, wheelReveal: WheelReveal | null, holdReveal: HoldReveal | null,
  *     holdTiles: ReturnType<typeof import('./slotsMotion').buildHoldTileStates>,
- *     lastResult: SettledPresentation | null, gummyTumbleTotal: number, cascadeReplayActive: boolean,
+ *     lastResult: SettledPresentation | null, baseBet: number, gummyTumbleTotal: number, cascadeReplayActive: boolean,
  *     winRollup: { amount: number, target: number },
  *     sparkline: ReturnType<typeof import('./slotSparkline').buildSparkline>,
  *     visibleFeatureEvents: import('./slotFeaturePresentation').SlotFeatureEvent[],
@@ -26,12 +26,23 @@ import FreeSpinCounter from './FreeSpinCounter'
  */
 export function renderSlotHud({
     config, freeSpins, freeSpinSession, persistentMultiplier, persistRamp, coinMeter, retriggering, onFreeSpinsComplete,
-    running, wheelReveal, holdReveal, holdTiles, lastResult, gummyTumbleTotal, cascadeReplayActive, winRollup, sparkline, visibleFeatureEvents, recentResults,
+    running, wheelReveal, holdReveal, holdTiles, lastResult, baseBet = 0, gummyTumbleTotal, cascadeReplayActive, winRollup, sparkline, visibleFeatureEvents, recentResults,
 }) {
     const meterTarget = config.features?.coinMeter?.target || 0
     const meterPercent = meterTarget ? Math.round((coinMeter / meterTarget) * 100) : 0
     const cascadeSteps = lastResult?.cascadeSteps || 0
     const moneyTotal = lastResult?.moneyTotal || 0
+    const payoutBet = Number(lastResult?.baseBet || baseBet) || 0
+    const featureBadges = [
+        freeSpins > 0 && { id: 'free-spins', label: `${freeSpins} free spins`, tone: 'free-spins' },
+        config.layout?.evaluation === 'megaways' && { id: 'megaways', label: 'Megaways', tone: 'ways' },
+        config.layout?.evaluation === 'cluster' && { id: 'cluster', label: 'Cluster pays', tone: 'cluster' },
+        config.features?.holdAndSpin && { id: 'hold-and-spin', label: 'Hold & spin', tone: 'hold' },
+        config.features?.holdAndRespin && { id: 'hold-and-respin', label: 'Hold & respin', tone: 'hold' },
+        config.features?.duelReels && { id: 'duel-reels', label: 'Duel reels', tone: 'duel' },
+        config.features?.cascade && { id: 'cascade', label: 'Tumble cascade', tone: 'cascade' },
+        config.features?.anteBet && { id: 'ante-bet', label: `Ante ${config.features.anteBet.costMultiplier || 1.25}×`, tone: 'ante' },
+    ].filter(Boolean)
     const holdLocked = Array.isArray(lastResult?.holdAndSpin?.locked)
         ? lastResult.holdAndSpin.locked
         : (Array.isArray(lastResult?.holdAndSpin?.lockedIndexes) ? lastResult.holdAndSpin.lockedIndexes : [])
@@ -68,6 +79,21 @@ export function renderSlotHud({
                     </div>
                 )}
             </div>
+            {featureBadges.length > 0 && (
+                <div className="slot-mechanic-rail" aria-label="Active slot mechanics" role="list">
+                    {featureBadges.map(badge => (
+                        <span
+                            key={badge.id}
+                            className={`slot-mechanic-badge tone-${badge.tone}`}
+                            data-slot-mechanic={badge.id}
+                            role="listitem"
+                        >
+                            <i aria-hidden="true" />
+                            {badge.label}
+                        </span>
+                    ))}
+                </div>
+            )}
             <FreeSpinCounter
                 totalAwarded={freeSpinSession?.totalAwarded || 0}
                 remaining={freeSpins}
@@ -194,7 +220,13 @@ export function renderSlotHud({
                 const shownWin = rollupActive ? winRollup.amount : lastResult.returnAmount
                 const tier = winTier(lastResult.multiplier)
                 return (
-                    <div className={`slot-result-banner ${config.features?.darkWinOverlay ? 'dark' : ''} tier-${tier.id} ${rollupActive ? 'is-rolling' : ''}`}>
+                    <div
+                        className={`slot-result-banner ${config.features?.darkWinOverlay ? 'dark' : ''} tier-${tier.id} ${rollupActive ? 'is-rolling' : ''}`}
+                        role="status"
+                        aria-live="polite"
+                        aria-label={`Total paid return ${formatCredits(shownWin)}, ${lastResult.multiplier.toFixed(2)} times the bet`}
+                        data-win-multiplier={lastResult.multiplier}
+                    >
                         {tier.label && (
                             <i className="slot-win-tier">{tier.label}</i>
                         )}
@@ -206,6 +238,24 @@ export function renderSlotHud({
                     </div>
                 )
             })()}
+            {lastResult?.winBreakdown?.length > 0 && !running && (
+                <div className="slot-win-breakdown" aria-label="Winning symbols and payouts" role="list">
+                    {lastResult.winBreakdown.slice(0, 6).map((win, index) => (
+                        <span className={`slot-win-breakdown-item kind-${win.kind || 'line'}`} key={`${win.lineIndex ?? index}-${win.symbolId || 'feature'}`} role="listitem" data-win-kind={win.kind || 'line'}>
+                            <strong>{win.kind === 'scatter' ? 'Scatter' : win.kind === 'cluster' ? 'Cluster' : win.kind === 'ways' ? 'Ways' : win.kind === 'hold_and_spin' ? 'Hold & spin' : win.kind === 'duel' ? 'Duel' : 'Line'}</strong>
+                            {win.symbolId && <small>{win.symbolId}</small>}
+                            <em
+                                title={`${Number(win.paidPayout ?? win.rawPayout ?? win.multiplier).toFixed(2)}× scaled multiplier`}
+                                data-win-multiplier={win.paidPayout ?? win.rawPayout ?? win.multiplier}
+                            >
+                                {payoutBet > 0
+                                    ? formatCredits(payoutBet * Number(win.paidPayout ?? win.rawPayout ?? win.multiplier))
+                                    : `${Number(win.paidPayout ?? win.rawPayout ?? win.multiplier).toFixed(2)}×`}
+                            </em>
+                        </span>
+                    ))}
+                </div>
+            )}
             {visibleFeatureEvents.length > 0 && (
                 <div className="slot-feature-callouts" aria-live="polite">
                     {visibleFeatureEvents.map((event, index) => (

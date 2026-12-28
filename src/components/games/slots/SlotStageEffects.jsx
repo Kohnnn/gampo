@@ -24,6 +24,9 @@ export function SlotWinTierCelebration({ multiplier = 0, amount = 0, trigger = 0
             key={`win-tier-${trigger}`}
             role="status"
             aria-live="polite"
+            aria-label={`${tier.label}, ${formatCredits(amount)}, ${multiplier.toFixed(2)} times the bet`}
+            data-win-tier={tier.id}
+            data-win-trigger={trigger}
             tabIndex={0}
             onKeyDown={event => {
                 if (event.key === ' ' || event.key === 'Spacebar' || event.key === 'Enter') {
@@ -36,7 +39,7 @@ export function SlotWinTierCelebration({ multiplier = 0, amount = 0, trigger = 0
             <span className="slot-win-tier-celebration-kicker">{tier.label}</span>
             <strong>{formatCredits(amount)}</strong>
             <small>{multiplier.toFixed(2)}×</small>
-            <button type="button" className="slot-win-tier-skip" onClick={onSkip} aria-label="Skip win celebration">Skip</button>
+            <button type="button" className="slot-win-tier-skip" onClick={onSkip} aria-label="Skip win celebration">Skip <kbd>Space</kbd></button>
         </div>
     )
 }

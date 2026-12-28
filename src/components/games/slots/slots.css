@@ -2577,6 +2577,213 @@
     }
 }
 
+/* Round-3 mechanic HUD polish. These compact rails keep each feature legible
+   at a glance while allowing the stage to shrink without introducing a
+   horizontal scroll region. */
+.slot-mechanic-rail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 4px 0 2px;
+    padding: 5px 7px;
+    border: 1px solid color-mix(in srgb, var(--slot-accent), transparent 74%);
+    border-radius: 10px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--slot-accent), transparent 90%), rgba(5, 12, 22, .7));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 6px 16px rgba(0,0,0,.16);
+}
+.slot-mechanic-badge {
+    --badge-accent: var(--slot-accent, #ffe680);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 4px 8px;
+    border: 1px solid color-mix(in srgb, var(--badge-accent), transparent 48%);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--badge-accent), transparent 88%);
+    color: color-mix(in srgb, var(--badge-accent), white 28%);
+    font-size: 10px;
+    font-weight: 950;
+    letter-spacing: .06em;
+    line-height: 1.15;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.slot-mechanic-badge i {
+    width: 6px;
+    height: 6px;
+    flex: 0 0 6px;
+    border-radius: 50%;
+    background: var(--badge-accent);
+    box-shadow: 0 0 8px var(--badge-accent);
+}
+.slot-mechanic-badge.tone-free-spins { --badge-accent: #ffe680; }
+.slot-mechanic-badge.tone-ways { --badge-accent: #72f7ff; }
+.slot-mechanic-badge.tone-cluster { --badge-accent: #ff7ad9; }
+.slot-mechanic-badge.tone-hold { --badge-accent: #a9ff75; }
+.slot-mechanic-badge.tone-duel { --badge-accent: #ff8ad8; }
+.slot-mechanic-badge.tone-cascade { --badge-accent: #ff9f5b; }
+.slot-mechanic-badge.tone-ante { --badge-accent: #ffd166; }
+
+.slot-win-breakdown {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+    gap: 6px;
+    width: min(100%, 560px);
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 6px auto 0;
+    padding: 5px;
+    border: 1px solid color-mix(in srgb, var(--slot-accent), transparent 70%);
+    border-radius: 12px;
+    background: rgba(5, 12, 22, .72);
+    box-shadow: 0 8px 22px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.05);
+}
+.slot-win-breakdown-item {
+    --win-accent: var(--slot-accent, #ffe680);
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 2px 6px;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 1px solid color-mix(in srgb, var(--win-accent), transparent 60%);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--win-accent), transparent 92%);
+}
+.slot-win-breakdown-item strong {
+    color: color-mix(in srgb, var(--win-accent), white 20%);
+    font-size: 9px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+.slot-win-breakdown-item small {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--slot-text-dim, #9eb1c5);
+    font-size: 9px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.slot-win-breakdown-item em {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    color: #fff6c8;
+    font-size: 12px;
+    font-style: normal;
+    font-weight: 950;
+    white-space: nowrap;
+}
+.slot-win-breakdown-item.kind-cluster { --win-accent: #ff7ad9; }
+.slot-win-breakdown-item.kind-ways { --win-accent: #72f7ff; }
+.slot-win-breakdown-item.kind-scatter { --win-accent: #ffe680; }
+.slot-win-breakdown-item.kind-hold_and_spin { --win-accent: #a9ff75; }
+.slot-win-breakdown-item.kind-duel { --win-accent: #ff8ad8; }
+
+.slot-contract-mode-hero {
+    display: grid;
+    gap: 3px;
+    padding: 11px 12px;
+    border: 1px solid color-mix(in srgb, var(--slot-accent), white 8%);
+    border-radius: 12px;
+    background:
+        radial-gradient(circle at 88% 18%, color-mix(in srgb, var(--slot-accent), transparent 72%), transparent 55%),
+        linear-gradient(135deg, color-mix(in srgb, var(--slot-accent), transparent 86%), rgba(8,16,28,.9));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 8px 20px rgba(0,0,0,.18);
+}
+.slot-contract-mode-kicker {
+    color: var(--slot-text-dim, #9eb1c5);
+    font-size: 9px;
+    font-weight: 950;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+}
+.slot-contract-mode-hero strong {
+    color: color-mix(in srgb, var(--slot-accent), white 34%);
+    font-size: 17px;
+    font-weight: 1000;
+    letter-spacing: .02em;
+}
+.slot-contract-mode-hero small {
+    color: var(--slot-text-dim, #9eb1c5);
+    font-size: 10px;
+    font-weight: 800;
+}
+
+.slot-buy-eyebrow {
+    display: block;
+    margin-bottom: 3px;
+    color: color-mix(in srgb, var(--slot-accent), white 30%);
+    font-size: 9px;
+    font-weight: 950;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+}
+.slot-buy-intro {
+    padding: 9px 10px;
+    border-left: 2px solid color-mix(in srgb, var(--slot-accent), white 12%);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--slot-accent), transparent 92%);
+    line-height: 1.45;
+}
+
+.slot-free-spin-counter-progress {
+    position: absolute;
+    inset: auto 12px 3px;
+    height: 3px;
+    overflow: hidden;
+    border-radius: 99px;
+    background: rgba(255,255,255,.1);
+}
+.slot-free-spin-counter-progress::before {
+    content: '';
+    display: block;
+    width: var(--free-spin-progress, 100%);
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #f4b400, #ffe680);
+    box-shadow: 0 0 9px rgba(255,230,128,.7);
+}
+.slot-free-spin-counter[data-free-spins-total] .slot-free-spin-counter-progress {
+    /* The ring remains the source of truth. This rail is a tactile secondary
+       cue and uses the element's accessible progress state without scripting. */
+    opacity: .85;
+}
+
+.slot-win-tier-skip kbd {
+    display: inline-block;
+    min-width: 42px;
+    margin-left: 4px;
+    padding: 1px 5px;
+    border: 1px solid rgba(255,255,255,.28);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    background: rgba(0,0,0,.24);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: .04em;
+}
+
+@media (max-width: 480px) {
+    .slot-mechanic-rail { gap: 4px; padding: 4px 5px; }
+    .slot-mechanic-badge { padding: 3px 6px; font-size: 8px; }
+    .slot-win-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+    .slot-win-breakdown-item { padding: 5px 6px; }
+    .slot-contract-mode-hero { padding: 9px 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .slot-free-spin-counter-progress::before { transition: none; }
+}
+
 
 /* === Wave 20: Per-template slot bonus cosmetics =========================
    Math is unchanged; these add per-mechanic cinematics on top of the
@@ -5484,6 +5691,70 @@
 
 .slot-reel-symbol-track.is-spinning .slot-reel-strip-symbol {
     flex-basis: 25%;
+}
+
+/* Round-3 anticipation rails.  The frame gets a narrow electric track that
+   follows the template accent, while the last two reels carry the pulse.  The
+   overlay is purely decorative and never changes the board's layout or hit
+   targets, so slam-stop can snap directly to the settled grid. */
+.slot-reel-frame-v2.is-anticipating {
+    isolation: isolate;
+    border-color: color-mix(in srgb, var(--slot-accent), white 34%);
+    box-shadow:
+        inset 0 0 28px rgba(0, 0, 0, 0.56),
+        inset 0 0 0 1px color-mix(in srgb, var(--slot-accent), white 34%),
+        0 0 0 2px color-mix(in srgb, var(--slot-accent), transparent 72%),
+        0 0 28px color-mix(in srgb, var(--slot-accent), transparent 54%);
+}
+
+.slot-reel-frame-v2.is-anticipating::after {
+    content: '';
+    position: absolute;
+    inset: 2px;
+    z-index: 9;
+    border-radius: 13px;
+    pointer-events: none;
+    padding: 1px;
+    background: conic-gradient(
+        from 0deg,
+        transparent 0deg 18deg,
+        color-mix(in srgb, var(--slot-accent), white 44%) 38deg 52deg,
+        transparent 72deg 168deg,
+        color-mix(in srgb, var(--slot-accent), white 30%) 190deg 204deg,
+        transparent 224deg 360deg
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    opacity: .82;
+    animation: slotAnticipationRail 1.15s linear infinite;
+}
+
+.slot-reel-frame-v2.is-anticipating-critical::after {
+    opacity: 1;
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--slot-accent), white 24%));
+    animation-duration: .7s;
+}
+
+.slot-cell.anticipation-reel {
+    border-color: color-mix(in srgb, var(--slot-accent), white 22%);
+    box-shadow:
+        inset 0 0 14px color-mix(in srgb, var(--slot-accent), transparent 78%),
+        0 0 14px color-mix(in srgb, var(--slot-accent), transparent 84%);
+}
+
+@keyframes slotAnticipationRail {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .slot-reel-frame-v2.is-anticipating::after { animation: none; opacity: .72; }
+}
+
+.gampo-reduce-motion .slot-reel-frame-v2.is-anticipating::after,
+.gampo-no-animations .slot-reel-frame-v2.is-anticipating::after {
+    animation: none;
+    opacity: .72;
 }
 
 .slot-cell img {

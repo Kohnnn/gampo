@@ -29,6 +29,7 @@ import {
     getCellPositions,
     getColumnRows,
     getSlotTemplate,
+    getSlotMechanicTags,
     makeInitialGrid,
     randomVisualSymbol,
     resolveSlotSpin,
@@ -677,6 +678,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
     }, [betAmount, cellPositions, config, grid])
 
     const paylineMode = evaluationLabel(config.layout.evaluation)
+    const mechanicTags = useMemo(() => getSlotMechanicTags(config), [config])
     const paylinesInfo = useMemo(() => describePaylines(config), [config])
     const sparkline = useMemo(() => buildSparkline(session.history, { width: 120, height: 30 }), [session.history])
     const buyTiers = useMemo(() => getBuyTiers(config), [config])
@@ -1196,14 +1198,18 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                 return
             }
             const scatterId = config.features?.scatter?.symbolId
-            const scatterMin = config.features?.anticipation?.scatterMin ?? 2
+            // Anticipation is a tension cue, so it begins as soon as two or
+            // more bonus/scatter symbols are secured on earlier reels. The
+            // template's configured trigger still controls the actual bonus.
+            const scatterMin = 2
             let scatterEarlyCount = 0
             if (scatterId) {
                 let cellCursor = 0
                 for (let col = 0; col < cols - 2; col += 1) {
                     const colRows = getColumnRows(config, col)
                     for (let row = 0; row < colRows; row += 1) {
-                        if (result.cells[cellCursor + row]?.id === scatterId) scatterEarlyCount += 1
+                        const cell = result.cells[cellCursor + row]
+                        if (cell?.id === scatterId || cell?.type === 'scatter') scatterEarlyCount += 1
                     }
                     cellCursor += colRows
                 }
@@ -1216,7 +1222,10 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                 reduceMotion,
                 anticipation,
             })
-            const scatterTrigger = config.features?.scatter?.triggerCount ?? config.features?.freeSpins?.triggerCount ?? (scatterMin + 1)
+            const scatterTrigger = config.features?.scatter?.trigger
+                ?? config.features?.scatter?.triggerCount
+                ?? config.features?.freeSpins?.triggerCount
+                ?? (scatterMin + 1)
 
             setRunning(true)
             setSpinPhase(source === 'stage' ? 'stage-spin' : 'spinning')
@@ -1655,7 +1664,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                         config, freeSpins, freeSpinSession, persistentMultiplier, persistRamp, coinMeter,
                         retriggering: retriggerFlyers.length > 0, onFreeSpinsComplete: () => slotSfx?.play?.('slots-bonus'),
                         running, wheelReveal, holdReveal, holdTiles, lastResult, gummyTumbleTotal, cascadeReplayActive,
-                        winRollup, sparkline, visibleFeatureEvents, recentResults: session.stats.lastResults,
+                        baseBet: betAmount, winRollup, sparkline, visibleFeatureEvents, recentResults: session.stats.lastResults,
                     })}
                     {!stageFullscreen && renderSlotMobileDock({
                         accent: config.accent, dockPortal, canUseFreeSpin, effectiveStake, lastReturn: lastResult?.returnAmount || 0,
@@ -1713,7 +1722,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                         <span>Loading lab...</span>
                     </div>
                 )}
-                <header className="slot-stage-header">
+                <header className="slot-stage-header" data-slot-mechanics={mechanicTags.join('|')}>
                     <div className="slot-stage-title">
                         <span className="slot-benchmark-badge">Slot Studio · {config.volatility}</span>
                         <h2>{config.title}</h2>
@@ -1721,6 +1730,9 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                             <span><Gauge size={12} /> {config.volatility}</span>
                             <span>{config.layout.cols}×{config.layout.rows}</span>
                             <span>{paylineMode}</span>
+                        {mechanicTags.slice(1).map(tag => (
+                            <span key={tag} className="slot-stage-mechanic" data-slot-mechanic={tag}>{tag}</span>
+                        ))}
                             <button
                                 type="button"
                                 className={`slot-howpay-toggle ${showPaylines ? 'active' : ''}`}

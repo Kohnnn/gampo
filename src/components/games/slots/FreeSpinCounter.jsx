@@ -56,8 +56,21 @@ export default function FreeSpinCounter({
             role="status"
             aria-live="polite"
             aria-label={`${safeRemaining} of ${safeTotal} free spins remaining`}
+            data-slot-feature="free-spins"
+            data-free-spins-remaining={safeRemaining}
+            data-free-spins-total={safeTotal}
             data-ux-surface="controls"
         >
+            <div
+                className="slot-free-spin-counter-progress"
+                role="progressbar"
+                aria-label="Free spins remaining"
+                aria-valuemin="0"
+                aria-valuemax={safeTotal}
+                aria-valuenow={safeRemaining}
+                aria-valuetext={`${safeRemaining} of ${safeTotal} free spins remaining`}
+                style={{ '--free-spin-progress': `${Math.round(ratio * 100)}%` }}
+            />
             <svg
                 className="slot-free-spin-counter-ring"
                 viewBox="0 0 52 52"

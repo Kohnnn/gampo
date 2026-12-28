@@ -36,6 +36,7 @@ export function SpinModeControl({ value, onChange, disabled = false, className =
                     onClick={() => onChange(mode)}
                     disabled={disabled}
                     aria-pressed={value === mode}
+                    aria-label={`${SPIN_MODE_LABELS[mode]} spin speed${mode === 'turbo' ? ', faster reel cadence' : mode === 'instant' ? ', settle immediately' : ', full reel animation'}`}
                     data-slot-spin-mode-option={mode}
                 >
                     {SPIN_MODE_LABELS[mode]}
@@ -55,7 +56,7 @@ export function SpinModeControl({ value, onChange, disabled = false, className =
  */
 export function SlotStageControls({ canUseFreeSpin, buying, effectiveStake, lastReturn, betAmount, setBet, running, autoplayActive, onSpin, spinMode, setSpinMode, toggleAutoplay, anteBet = false, anteEnabled = false, onToggleAnte }) {
     return (
-        <div className="slot-controls-v2">
+        <div className="slot-controls-v2" data-slot-controls data-spin-state={running ? 'spinning' : 'ready'}>
             <div className="slot-control-readout">
                 <small>{canUseFreeSpin ? 'Free' : buying ? 'Feature cost' : 'Bet'}</small>
                 <strong>{formatCredits(effectiveStake)}</strong>
@@ -80,6 +81,8 @@ export function SlotStageControls({ canUseFreeSpin, buying, effectiveStake, last
                 onClick={onSpin}
                 disabled={autoplayActive}
                 aria-label={running ? 'Skip animation' : 'Spin'}
+                aria-keyshortcuts="Space"
+                data-spin-state={running ? 'spinning' : 'ready'}
                 data-slot-action="spin"
                 data-ux-primary-action
             >

@@ -69,11 +69,14 @@ export function renderSlotReels({
             aria-label={stageFullscreen ? 'Scrollable reel board' : undefined}
         >
             <div
-                className={`slot-reel-frame-v2 ${anticipating && running ? 'is-anticipating' : ''} ${paylineLaserPaths.length > 0 ? 'has-payline-lasers' : ''}`}
+                className={`slot-reel-frame-v2 ${anticipating && running ? 'is-anticipating' : ''} ${anticipating && running && Number(anticipationScatters?.have) >= 3 ? 'is-anticipating-critical' : ''} ${paylineLaserPaths.length > 0 ? 'has-payline-lasers' : ''}`}
                 ref={reelFrameRef}
                 role="group"
                 aria-label={`Slot reels, ${config.layout.cols} by ${config.layout.rows}`}
                 aria-busy={running ? 'true' : undefined}
+                data-slot-anticipation={anticipating && running ? 'active' : undefined}
+                data-slot-anticipation-scatter-count={anticipating && running ? anticipationScatters?.have : undefined}
+                data-slot-anticipation-scatter-needed={anticipating && running ? anticipationScatters?.need : undefined}
             >
                 {config.layout.evaluation === 'megaways' ? (
                     <div className="slot-megaways-grid" style={{
@@ -111,7 +114,7 @@ export function renderSlotReels({
                                             <span
                                                 key={`mw-${index}`}
                                                 data-slot-cell-index={index}
-                                                className={`slot-cell type-${item?.type || 'pay'} symbol-${item?.id || 'na'} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''}`}
+                                    className={`slot-cell type-${item?.type || 'pay'} symbol-${item?.id || 'na'} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${anticipating && col >= config.layout.cols - 2 ? 'anticipation-reel' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''}`}
                                             >
                                                 <ReelSymbolStrip config={config} item={item} index={index} spinning={spinning} />
                                                 <em data-slot-symbol-label={item?.id}>{item?.label}</em>
@@ -149,7 +152,7 @@ export function renderSlotReels({
                                 <div
                                     key={index}
                                     data-slot-cell-index={index}
-                                    className={`slot-cell type-${item.type || 'pay'} symbol-${item.id} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${inAnticipationCol ? 'anticipating' : ''} ${isSticky ? 'sticky' : ''} ${!spinning && wildColumns.has(col) ? 'wild-column' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''} ${lockedCols.has(col) ? 'is-locked-cell' : ''}`}
+                                    className={`slot-cell type-${item.type || 'pay'} symbol-${item.id} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${inAnticipationCol ? 'anticipating' : ''} ${anticipating && col >= config.layout.cols - 2 ? 'anticipation-reel' : ''} ${isSticky ? 'sticky' : ''} ${!spinning && wildColumns.has(col) ? 'wild-column' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''} ${lockedCols.has(col) ? 'is-locked-cell' : ''}`}
                                     style={{ animationDelay: `${col * 45}ms` }}
                                 >
                                     <ReelSymbolStrip config={config} item={item} index={index} spinning={spinning} />
@@ -263,8 +266,8 @@ export function renderSlotReels({
                     </div>
                 )}
                 {anticipating && running && (
-                    <div className="slot-anticipation-callout" aria-live="polite">
-                        <span>Scatter watch</span>
+                    <div className="slot-anticipation-callout" aria-live="polite" data-slot-anticipation-banner>
+                        <span>Scatter watch · bonus tension</span>
                         {anticipationScatters.need > 0 ? (
                             <strong>
                                 {anticipationScatters.have}/{anticipationScatters.need}
