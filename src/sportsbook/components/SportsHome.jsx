@@ -28,10 +28,16 @@ function SportsHome({ events, sports, leagues, feedSource = 'fallback', loading 
                 <div className="sb-sport-chip-grid">
                     {sports.filter(sport => sport.eventCount > 0).map(sport => {
                         const Icon = sport.icon
+                        // Keep the full sport name available to assistive tech and
+                        // on hover while giving long labels enough room beside
+                        // the icon and event count in the compact chip grid.
+                        const compactLabel = sport.label.length > 14
+                            ? { fontSize: '0.82em', letterSpacing: '-0.01em' }
+                            : undefined
                         return (
                             <button key={sport.id} type="button" onClick={() => onNavigate({ view: 'sport', sportId: sport.id })}>
                                 <Icon size={18} />
-                                <span>{sport.label}</span>
+                                <span title={sport.label} style={compactLabel}>{sport.label}</span>
                                 <b>{sport.eventCount}</b>
                             </button>
                         )

@@ -7,8 +7,14 @@ export default function CaseArt({ src, alt = '', className = '', style, loading 
     // image permanently mask every later valid one.
     const [failedSrc, setFailedSrc] = useState(null)
     const failed = failedSrc !== null && failedSrc === src
+    // The manifest may contain legacy Steam CDN URLs. They are unavailable in
+    // the simulator's offline/static runtime and attempting them creates a
+    // console error for every visible tile before the existing fallback can
+    // render. Treat those remote URLs as unavailable up front so the artwork
+    // placeholder is deterministic and the page stays quiet.
+    const remoteUnavailable = typeof src === 'string' && /^https?:\/\//i.test(src)
     const artClass = `cases-art ${className}`.trim()
-    if (failed || !src) {
+    if (failed || remoteUnavailable || !src) {
         return (
             <span
                 className={`${artClass} cases-art-fallback`}

@@ -187,3 +187,20 @@
 .tower-tile.current .tower-tile-floor::before { color: #ffcf5a; }
 .tower-status-line { margin-top: 3px; padding: 8px 14px; border-radius: 999px; background: rgba(4, 13, 20, .64); border: 1px solid rgba(255, 207, 90, .17); }
 @media (prefers-reduced-motion: reduce) { .tower-stage::after { filter: none; } }
+
+/* Keep the full interaction stack visible in the desktop stage. Eight 50px
+   floors plus the status, multiplier, and CTA pushed the action below the
+   fixed footer at 1440x900. The tighter rhythm preserves the ladder hierarchy
+   while keeping the primary action reachable without scrolling. */
+.tower-stage {
+    gap: 8px;
+    padding-block: 14px 16px;
+}
+
+.tower-stack {
+    gap: 6px;
+}
+
+.tower-tile {
+    min-height: 44px;
+}

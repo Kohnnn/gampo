@@ -62,6 +62,7 @@ function GameArt({ image, name, eager = false, highPriority = false }) {
             fetchPriority={highPriority ? 'high' : undefined}
             width="360"
             height="360"
+            style={{ aspectRatio: 'auto', minWidth: 0, minHeight: 0 }}
             onError={() => setFailed(true)}
         />
     )
@@ -138,7 +139,7 @@ function HomePage() {
     const recommendedRow = useMemo(() => {
         // Pick a few games with low complexity / strong educational value first
         const priority = ['dice', 'coinflip', 'limbo', 'wheel', 'blackjack', 'baccarat', 'roulette', 'videopoker']
-        return priority.map(id => findGameDefinition(id)).filter(Boolean)
+        return priority.slice(0, 6).map(id => findGameDefinition(id)).filter(Boolean)
     }, [])
 
     return (
@@ -322,8 +323,8 @@ function CategoryRow({ icon, title, link, games, eagerCount = 0 }) {
             </header>
             <div className="category-scroll">
                 {games.map((game, index) => (
-                    <Link key={game.id} to={game.path} className="category-card" style={{ '--accent': game.accent || '#00e701' }} data-ux-surface="card">
-                        <div className="category-art">
+                    <Link key={game.id} to={game.path} className="category-card" style={{ '--accent': game.accent || '#00e701', flex: '0 0 180px' }} data-ux-surface="card">
+                        <div className="category-art" style={{ height: '170px' }}>
                             <GameArt image={game.image} name={game.name} eager={index < eagerCount} highPriority={eagerCount > 0 && index === 0} />
                             {game.tag ? <span className="casino-game-tag">{game.tag}</span> : null}
                             <i className="category-glow" />
@@ -359,7 +360,7 @@ export const GameGrid = memo(function GameGrid({ games = [], eagerCount = 0 }) {
                 const hiddenCount = Math.max(0, badges.length - visibleBadges.length)
                 return (
                     <Link key={game.id} to={game.path} className="casino-game-card" style={{ '--accent': game.accent || '#00e701' }} data-ux-surface="card">
-                        <div className="casino-game-art">
+                        <div className="casino-game-art" style={{ height: 'clamp(160px, 14vw, 190px)' }}>
                             <GameArt image={game.image} name={game.name} eager={index < eagerCount} highPriority={eagerCount > 0 && index === 0} />
                             {game.tag ? <span className="casino-game-tag">{game.tag}</span> : null}
                             <div className="casino-game-titlemark">
