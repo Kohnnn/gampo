@@ -144,7 +144,7 @@ export default function StrategySandboxPage() {
                         </label>
                     </div>
 
-                    <button type="submit" className="sandbox-run" disabled={running} data-ux-primary-action>
+                    <button type="submit" className="sandbox-run" style={{ position: 'static' }} disabled={running} data-ux-primary-action>
                         {running ? <><RotateCcw size={16} className="spin" /> Simulating…</> : <><Play size={16} /> Run {Number(runs).toLocaleString()} sessions</>}
                     </button>
                     <p className="sandbox-disclaimer">Educational simulation with practice credits. Results are random each run.</p>

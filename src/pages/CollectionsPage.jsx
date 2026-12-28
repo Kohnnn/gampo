@@ -26,7 +26,18 @@ import {
     shouldStartCatalog,
     succeed,
 } from './collectionsLoadState'
+import { resolveImage } from '../utils/assetPaths'
 import './CollectionsPage.css'
+
+const COLLECTIONS_PLACEHOLDER = resolveImage('/assets/games/lobby/hero-arcade.png')
+
+// The bundled manifests intentionally keep their original Steam artwork URLs,
+// but the public simulator must remain usable when that host is unavailable.
+// Resolve every remote catalog image to local art before it reaches an <img>
+// so browsing stays quiet and every card has a reliable visual anchor.
+function catalogImage(src) {
+    return typeof src === 'string' && src.startsWith('/') ? src : COLLECTIONS_PLACEHOLDER
+}
 
 const CASE_FILTERS = [
     { value: 'all', label: 'All' },
@@ -293,13 +304,13 @@ export default function CollectionsPage() {
                                     return (
                                         <article key={c.id} className={`collections-case-card ${selectedCase?.id === c.id ? 'active' : ''}`} onClick={() => setSelectedCaseId(c.id)} data-ux-surface="card">
                                             <strong>{formatCredits(c.openPriceGc || 0)}</strong>
-                                            <img src={c.image} alt={c.name} loading="lazy" />
+                                            <img src={catalogImage(c.image)} alt={c.name} loading="lazy" />
                                             <h2>{c.name}</h2>
                                             <p>{c.items?.length || 0} items · {casePriceBand(c.openPriceGc)} · {volatility}</p>
                                             <div className="collections-rare-row">
                                                 {best.map(item => (
                                                     <span key={item.id} style={{ '--rarity': item.color }} title={item.name}>
-                                                        <img src={item.image} alt="" loading="lazy" />
+                                                        <img src={catalogImage(item.image)} alt="" loading="lazy" />
                                                     </span>
                                                 ))}
                                             </div>
@@ -346,7 +357,7 @@ export default function CollectionsPage() {
                                     return (
                                         <article key={item.id} className={`collections-item-card ${selectedItem?.id === item.id ? 'active' : ''}`} style={{ '--rarity': item.rarity?.color || '#ffd166' }} onClick={() => setSelectedItemId(item.id)} data-ux-surface="card">
                                             <strong>{formatCredits(range.low)} - {formatCredits(range.high)}</strong>
-                                            <img src={item.image} alt={item.name} loading="lazy" />
+                                            <img src={catalogImage(item.image)} alt={item.name} loading="lazy" />
                                             <h2>{item.name}</h2>
                                             <p>{item.category || 'Item'} · {item.rarity?.name || 'Unknown'}</p>
                                             <footer>
@@ -365,7 +376,7 @@ export default function CollectionsPage() {
                 <aside className="collections-detail" aria-label="Selected catalog details" data-ux-surface="aside">
                     {view === 'cases' && selectedCase && (
                         <>
-                            <img className="collections-detail-hero" src={selectedCase.image} alt="" loading="lazy" />
+                            <img className="collections-detail-hero" src={catalogImage(selectedCase.image)} alt="" loading="lazy" />
                             <span>{selectedCase.type || 'Case'}</span>
                             <h2>{selectedCase.name}</h2>
                             <div className="collections-detail-kpis">
@@ -381,7 +392,7 @@ export default function CollectionsPage() {
                                     .slice(0, 12)
                                     .map(item => (
                                         <span key={item.id} style={{ '--rarity': item.color }}>
-                                            <img src={item.image} alt="" loading="lazy" />
+                                            <img src={catalogImage(item.image)} alt="" loading="lazy" />
                                             <small>{item.name}</small>
                                             <strong>{formatCredits(item.valueGc || item.multiplier || 0)}</strong>
                                         </span>
@@ -391,7 +402,7 @@ export default function CollectionsPage() {
                     )}
                     {view === 'items' && selectedItem && (
                         <>
-                            <img className="collections-detail-hero item" src={selectedItem.image} alt="" loading="lazy" />
+                            <img className="collections-detail-hero item" src={catalogImage(selectedItem.image)} alt="" loading="lazy" />
                             <span>{selectedItem.rarity?.name || 'Item'}</span>
                             <h2>{selectedItem.name}</h2>
                             <div className="collections-detail-kpis">

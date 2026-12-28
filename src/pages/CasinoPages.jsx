@@ -47,7 +47,7 @@ export function OriginalsPage() {
             text="Originals-style games, Xaxino-style arcade mechanics, table games and card decisions — all powered by virtual credits."
             icon={<Radio size={18} />}
         >
-            <GameGrid games={gameDefinitions} eagerCount={2} />
+            <GameGrid games={gameDefinitions} eagerCount={gameDefinitions.length} />
         </CasinoSection>
     )
 }
@@ -387,8 +387,8 @@ export function PromotionsPage() {
                         style={{
                             '--accent': p.accent,
                             backgroundImage: p.art
-                                ? `${p.gradient}, url(${p.art})`
-                                : p.gradient,
+                                ? `linear-gradient(180deg, rgba(4, 9, 14, 0.52), rgba(4, 9, 14, 0.78)), ${p.gradient}, url(${p.art})`
+                                : `linear-gradient(180deg, rgba(4, 9, 14, 0.52), rgba(4, 9, 14, 0.78)), ${p.gradient}`,
                         }}
                     >
                         <span className="promotion-emoji" aria-hidden="true">{p.emoji}</span>
@@ -539,16 +539,32 @@ export function RacePage() {
                         ? null
                         : resolveImage(`/assets/games/poker/poker-avatar-${(index % 5) + 1}.png`)
                     return (
-                        <article key={player.id} className={`race-row ${player.isYou ? 'you' : ''}`}>
+                        <article
+                            key={player.id}
+                            className={`race-row ${player.isYou ? 'you' : ''}`}
+                            style={{ display: 'flex', alignItems: 'center', gap: 12 }}
+                        >
                             <span className="race-rank">{index + 1}</span>
                             {avatar ? (
                                 <img className="race-avatar" src={avatar} alt="" aria-hidden="true" />
                             ) : (
                                 <span className="race-avatar race-avatar-you" aria-hidden="true">YOU</span>
                             )}
-                            <strong>{player.name}{player.isYou && ' (you)'}</strong>
-                            <span className="race-volume">{formatCredits(player.wagered)}</span>
-                            <span className="race-prize">{player.prize}</span>
+                            <div
+                                style={{
+                                    display: 'flex',
+                                    flex: '1 1 auto',
+                                    minWidth: 0,
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: 12,
+                                    flexWrap: 'wrap',
+                                }}
+                            >
+                                <strong style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{player.name}{player.isYou && ' (you)'}</strong>
+                                <span className="race-volume">{formatCredits(player.wagered)}</span>
+                                <span className="race-prize">{player.prize}</span>
+                            </div>
                         </article>
                     )
                 })}
