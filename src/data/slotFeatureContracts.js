@@ -30,7 +30,7 @@ export const SLOT_FEATURE_CONTRACTS = {
             'Coin meter resets at the end of the bonus.',
         ],
         volatility: 'High volatility — small wins frequent, headline wins rare.',
-        buyBonus: 'Buy options: 30x (lite, 2 scatters), 45x (standard, 3 scatters), 90x (super, 4 scatters).',
+        buyBonus: 'Buy options: 5.2x (lite, 2 scatters), 5.4x (standard, 3 scatters), 5.5x (super, 4 scatters).',
     },
     'river-catcher': {
         summary: 'Fishing-themed line pays with hook bonuses and shell free spins.',
@@ -48,7 +48,7 @@ export const SLOT_FEATURE_CONTRACTS = {
             'Side character animations on big hits.',
         ],
         volatility: 'High volatility.',
-        buyBonus: 'Buy options: 60x (3 scatters), 120x (super, 4 scatters).',
+        buyBonus: 'Buy options: 11.9x (3 scatters), 12.4x (super, 4 scatters).',
     },
     'dust-rail': {
         summary: 'Western-themed expanding-wild slot with sheriff badges.',
@@ -64,7 +64,7 @@ export const SLOT_FEATURE_CONTRACTS = {
             'Wilds keep expanding to fill their reel during the bonus.',
         ],
         volatility: 'Medium-high volatility.',
-        buyBonus: 'Buy options: 50x (standard), 100x (super).',
+        buyBonus: 'Buy options: 7.8x (standard), 8.6x (super).',
     },
     'storm-banner': {
         summary: 'Mythic ways-pays with total-win banner reveals.',
@@ -155,7 +155,7 @@ export const SLOT_FEATURE_CONTRACTS = {
             'Wanted reveal still applies during free spins.',
         ],
         volatility: 'High volatility.',
-        buyBonus: 'Lite (40x), Standard (60x), Super (120x).',
+        buyBonus: 'Lite (21.3x), Standard (24.2x), Super (20.7x).',
     },
     'gates-ascent': {
         summary: 'Pay-anywhere 6×6 grid. Persistent multiplier ratchets up across free spins.',
@@ -171,7 +171,7 @@ export const SLOT_FEATURE_CONTRACTS = {
             'Each retrigger adds another multiplier step.',
         ],
         volatility: 'High volatility — designed for big-multiplier hits.',
-        buyBonus: 'Standard (100x, 4 scatters), Olympus (220x, 5 scatters + 2x persistent).',
+        buyBonus: 'Standard (12.6x, 4 scatters), Olympus (20.5x, 5 scatters + 2x persistent).',
     },
     'bass-bayou': {
         summary: 'Bayou money-symbol collect. Prize multipliers contribute to each spin, including free spins.',
@@ -187,7 +187,7 @@ export const SLOT_FEATURE_CONTRACTS = {
             'Each spin credits its own scaled return; the bonus total summarizes those credits, not another payout.',
         ],
         volatility: 'Medium-high.',
-        buyBonus: 'Bayou (80x), Trophy (160x).',
+        buyBonus: 'Bayou (9.3x), Trophy (9.4x).',
     },
     'mummy-cascade': {
         summary: 'Mummy cluster pays with a cascading multiplier ladder.',
@@ -202,7 +202,7 @@ export const SLOT_FEATURE_CONTRACTS = {
             'Cascade ladder persists across the bonus, not just per spin.',
         ],
         volatility: 'High volatility.',
-        buyBonus: 'Tomb (90x), Pharaoh (200x).',
+        buyBonus: 'Tomb (99.5x), Pharaoh (107x).',
     },
     'phoenix-megaways': {
         summary: 'Megaways slot with variable rows per reel and re-igniting phoenix wilds.',
@@ -232,7 +232,7 @@ export const SLOT_FEATURE_CONTRACTS = {
             'Each retrigger adds +1 to the persistent multiplier.',
         ],
         volatility: 'High volatility.',
-        buyBonus: 'Mansion (110x), Crypt (250x + 2x persistent).',
+        buyBonus: 'Mansion (3.3x), Crypt (5.8x + 2x persistent).',
     },
     'ghostblade-strike': {
         summary: 'Stacked ronin wilds + a 3-reel multiplier zone in the middle of the grid.',
@@ -247,7 +247,7 @@ export const SLOT_FEATURE_CONTRACTS = {
             'Stacked wild reels trigger more often during the bonus.',
         ],
         volatility: 'High volatility.',
-        buyBonus: 'Spirit (80x), Ronin (180x + 2x persistent).',
+        buyBonus: 'Spirit (28x), Ronin (26.4x + 2x persistent).',
     },
     'iron-fist': {
         summary: 'Multiplier wheel slot. Trigger 3+ gongs to spin for 2x to 20x.',
@@ -263,7 +263,7 @@ export const SLOT_FEATURE_CONTRACTS = {
             'Re-triggering during the session re-spins the wheel.',
         ],
         volatility: 'Very high volatility — the wheel multiplier drives rare but large sessions.',
-        buyBonus: 'Bell (70x), Knockout (180x + 3x persistent).',
+        buyBonus: 'Bell (16.5x), Knockout (17.4x + 3x persistent).',
     },
     'coop-cluck': {
         summary: 'Farm cluster pays with a flock-collect meter. 30 chicks fill the barn.',
@@ -278,7 +278,7 @@ export const SLOT_FEATURE_CONTRACTS = {
             'Egg meter progress carries over across spins.',
         ],
         volatility: 'Medium-high volatility.',
-        buyBonus: 'Coop (80x), Barn (180x).',
+        buyBonus: 'Coop (60.8x), Barn (65.3x).',
     },
     'miko-spirit': {
         summary: 'Sticky-wild lantern collect respin with persistent multiplier.',
@@ -294,7 +294,7 @@ export const SLOT_FEATURE_CONTRACTS = {
             '★ badges show on locked positions.',
         ],
         volatility: 'High volatility.',
-        buyBonus: 'Lantern (70x), Spirit (160x + 2x persistent).',
+        buyBonus: 'Lantern (4.8x), Spirit (8.9x + 2x persistent).',
     },
     'forge-anvil': {
         summary: 'Hold-and-respin coin board. Fill the anvil for jackpot tiers.',
@@ -310,7 +310,7 @@ export const SLOT_FEATURE_CONTRACTS = {
             'Final fill count maps to a jackpot tier.',
         ],
         volatility: 'High volatility.',
-        buyBonus: 'Anvil (90x), Grand (220x + 2x persistent).',
+        buyBonus: 'Anvil (20.6x), Grand (28.4x + 2x persistent).',
     },
     'gummy-drops': {
         summary: 'Sweet 8×8 cluster slot with an explosive multiplier orb.',
@@ -326,7 +326,7 @@ export const SLOT_FEATURE_CONTRACTS = {
             'The session total summarizes credited returns; raw tumble subtotals are not extra credits.',
         ],
         volatility: 'Very high volatility — long dry spells then big cascade chains.',
-        buyBonus: 'Sweet (100x), Sugar Rush (250x + 2x persistent).',
+        buyBonus: 'Sweet (122.2x), Sugar Rush (143x + 2x persistent).',
     },
 }
 

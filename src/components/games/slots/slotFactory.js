@@ -44,12 +44,12 @@ export const SLOT_TEMPLATES = [
             coinMeter: { target: 30, symbolId: 'coin', pay: 0.32, fillTrigger: 5, burstFreeSpins: 6 },
             scatter: { symbolId: 'bonus', trigger: 3, awardFreeSpins: 6, pay: 1.2 },
             buyBonus: {
-                costMultiplier: 45,
+                costMultiplier: 5.4,
                 guaranteedScatters: 3,
                 tiers: [
-                    { id: 'lite', label: 'Lite Buy', costMultiplier: 30, guaranteedScatters: 2 },
-                    { id: 'std', label: 'Standard Buy', costMultiplier: 45, guaranteedScatters: 3 },
-                    { id: 'super', label: 'Super Buy', costMultiplier: 90, guaranteedScatters: 4 },
+                    { id: 'lite', label: 'Lite Buy', costMultiplier: 5.2, guaranteedScatters: 2 },
+                    { id: 'std', label: 'Standard Buy', costMultiplier: 5.4, guaranteedScatters: 3 },
+                    { id: 'super', label: 'Super Buy', costMultiplier: 5.5, guaranteedScatters: 4 },
                 ],
             },
             anticipation: { scatterMin: 2 },
@@ -81,11 +81,11 @@ export const SLOT_TEMPLATES = [
         features: {
             scatter: { symbolId: 'shell', trigger: 3, awardFreeSpins: 7, pay: 1 },
             buyBonus: {
-                costMultiplier: 60,
+                costMultiplier: 11.9,
                 guaranteedScatters: 3,
                 tiers: [
-                    { id: 'std', label: 'Bonus Buy', costMultiplier: 60, guaranteedScatters: 3 },
-                    { id: 'super', label: 'Super Bonus', costMultiplier: 120, guaranteedScatters: 4 },
+                    { id: 'std', label: 'Bonus Buy', costMultiplier: 11.9, guaranteedScatters: 3 },
+                    { id: 'super', label: 'Super Bonus', costMultiplier: 12.4, guaranteedScatters: 4 },
                 ],
             },
             anticipation: { scatterMin: 2 },
@@ -119,11 +119,11 @@ export const SLOT_TEMPLATES = [
         features: {
             scatter: { symbolId: 'badge', trigger: 3, awardFreeSpins: 5, pay: 1.4 },
             buyBonus: {
-                costMultiplier: 50,
+                costMultiplier: 7.8,
                 guaranteedScatters: 3,
                 tiers: [
-                    { id: 'std', label: 'Bonus Buy', costMultiplier: 50, guaranteedScatters: 3 },
-                    { id: 'super', label: 'Super Bonus', costMultiplier: 100, guaranteedScatters: 4 },
+                    { id: 'std', label: 'Bonus Buy', costMultiplier: 7.8, guaranteedScatters: 3 },
+                    { id: 'super', label: 'Super Bonus', costMultiplier: 8.6, guaranteedScatters: 4 },
                 ],
             },
             anticipation: { scatterMin: 2 },
@@ -188,6 +188,10 @@ export const SLOT_TEMPLATES = [
         features: {
             scatter: { symbolId: 'ticket', trigger: 3, awardFreeSpins: 6, pay: 1.1 },
             clusterMin: 5,
+            clusterConnected: true,
+            clusterNearMissPay: true,
+            livelyHitChance: 0.28,
+            livelyHitMultiplier: 0.45,
             anticipation: { scatterMin: 2 },
             introOverlay: true,
             cascade: { tumbleMultiplierLadder: [1, 2, 3, 5, 10] },
@@ -198,7 +202,7 @@ export const SLOT_TEMPLATES = [
                 values: [2, 3, 5, 10, 25, 100],
                 weights: [40, 26, 18, 10, 5, 1],
             },
-            maxWinMultiplier: 5000,
+            maxWinMultiplier: 250,
         },
         symbols: [
             symbol('guitar', 'GTR', `${cyber}/slot-cyber-wave.png`, 5, 7),
@@ -209,7 +213,7 @@ export const SLOT_TEMPLATES = [
             symbol('queen', 'Q', `${mythic}/slot-mythic-orb.png`, 20, 0.45),
             symbol('orb', 'ORB', `${mythic}/slot-mythic-rune.png`, 3, 0, { type: 'orb' }),
             symbol('wild', 'WILD', `${classic}/slot-classic-coin.png`, 5, 0, { type: 'wild' }),
-            symbol('ticket', 'BONUS', `${mythic}/slot-mythic-rune.png`, 4, 0, { type: 'scatter' }),
+            symbol('ticket', 'BONUS', `${mythic}/slot-mythic-rune.png`, 2, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -317,12 +321,12 @@ export const SLOT_TEMPLATES = [
                 chance: 1,
             },
             buyBonus: {
-                costMultiplier: 60,
+                costMultiplier: 24.2,
                 guaranteedScatters: 3,
                 tiers: [
-                    { id: 'lite', label: 'Wanted Lite', costMultiplier: 40, guaranteedScatters: 2 },
-                    { id: 'std', label: 'Wanted Standard', costMultiplier: 60, guaranteedScatters: 3 },
-                    { id: 'super', label: 'Wanted Super', costMultiplier: 120, guaranteedScatters: 4 },
+                    { id: 'lite', label: 'Wanted Lite', costMultiplier: 21.3, guaranteedScatters: 2 },
+                    { id: 'std', label: 'Wanted Standard', costMultiplier: 24.2, guaranteedScatters: 3 },
+                    { id: 'super', label: 'Wanted Super', costMultiplier: 20.7, guaranteedScatters: 4 },
                 ],
             },
             darkWinOverlay: true,
@@ -356,11 +360,11 @@ export const SLOT_TEMPLATES = [
             payAnywhereMin: 8,
             persistentMultiplier: 1,
             buyBonus: {
-                costMultiplier: 100,
+                costMultiplier: 12.6,
                 guaranteedScatters: 4,
                 tiers: [
-                    { id: 'std', label: 'Ascent Buy', costMultiplier: 100, guaranteedScatters: 4 },
-                    { id: 'super', label: 'Olympus Buy', costMultiplier: 220, guaranteedScatters: 5, persistentMultiplier: 2 },
+                    { id: 'std', label: 'Ascent Buy', costMultiplier: 12.6, guaranteedScatters: 4 },
+                    { id: 'super', label: 'Olympus Buy', costMultiplier: 20.5, guaranteedScatters: 5, persistentMultiplier: 2 },
                 ],
             },
         },
@@ -391,11 +395,11 @@ export const SLOT_TEMPLATES = [
             scatter: { symbolId: 'tag', trigger: 3, awardFreeSpins: 8, pay: 1.1 },
             anticipation: { scatterMin: 2 },
             buyBonus: {
-                costMultiplier: 80,
+                costMultiplier: 9.3,
                 guaranteedScatters: 3,
                 tiers: [
-                    { id: 'std', label: 'Bayou Buy', costMultiplier: 80, guaranteedScatters: 3 },
-                    { id: 'super', label: 'Trophy Buy', costMultiplier: 160, guaranteedScatters: 4 },
+                    { id: 'std', label: 'Bayou Buy', costMultiplier: 9.3, guaranteedScatters: 3 },
+                    { id: 'super', label: 'Trophy Buy', costMultiplier: 9.4, guaranteedScatters: 4 },
                 ],
             },
         },
@@ -423,16 +427,20 @@ export const SLOT_TEMPLATES = [
         featureText: 'Cluster pays cascade with a growing multiplier ladder. Wins remove cells; new ones tumble in.',
         controls: { buyBonus: true, turbo: true, auto: true },
         features: {
-            scatter: { symbolId: 'flame', trigger: 4, awardFreeSpins: 10, pay: 1.4 },
+            scatter: { symbolId: 'flame', trigger: 4, awardFreeSpins: 10, pay: 1.4, partialPay: false },
             anticipation: { scatterMin: 3 },
-            clusterMin: 5,
+            clusterMin: 9,
+            clusterConnected: true,
+            clusterNearMissPay: true,
+            livelyHitChance: 0.28,
+            livelyHitMultiplier: 0.45,
             cascade: { tumbleMultiplierLadder: [1, 2, 3, 5, 10] },
             buyBonus: {
-                costMultiplier: 90,
+                costMultiplier: 99.5,
                 guaranteedScatters: 4,
                 tiers: [
-                    { id: 'std', label: 'Tomb Buy', costMultiplier: 90, guaranteedScatters: 4 },
-                    { id: 'super', label: 'Pharaoh Buy', costMultiplier: 200, guaranteedScatters: 5 },
+                    { id: 'std', label: 'Tomb Buy', costMultiplier: 99.5, guaranteedScatters: 4 },
+                    { id: 'super', label: 'Pharaoh Buy', costMultiplier: 107, guaranteedScatters: 5 },
                 ],
             },
         },
@@ -443,7 +451,7 @@ export const SLOT_TEMPLATES = [
             symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
             symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
             symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
-            symbol('flame', 'FLAME', `${mummy}/mummy-cascade-bonus.png`, 5, 0, { type: 'scatter' }),
+            symbol('flame', 'FLAME', `${mummy}/mummy-cascade-bonus.png`, 1.5, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -493,11 +501,11 @@ export const SLOT_TEMPLATES = [
             cascade: { tumbleMultiplierLadder: [1, 2, 3, 4, 6] },
             persistentMultiplier: 1,
             buyBonus: {
-                costMultiplier: 110,
+                costMultiplier: 3.3,
                 guaranteedScatters: 4,
                 tiers: [
-                    { id: 'std', label: 'Mansion Buy', costMultiplier: 110, guaranteedScatters: 4 },
-                    { id: 'super', label: 'Crypt Buy', costMultiplier: 250, guaranteedScatters: 5, persistentMultiplier: 2 },
+                    { id: 'std', label: 'Mansion Buy', costMultiplier: 3.3, guaranteedScatters: 4 },
+                    { id: 'super', label: 'Crypt Buy', costMultiplier: 5.8, guaranteedScatters: 5, persistentMultiplier: 2 },
                 ],
             },
         },
@@ -536,11 +544,11 @@ export const SLOT_TEMPLATES = [
             // evaluation (announced via the random-feature event).
             randomFeature: { chance: 0.025, mode: 'wildReel' },
             buyBonus: {
-                costMultiplier: 80,
+                costMultiplier: 28,
                 guaranteedScatters: 3,
                 tiers: [
-                    { id: 'std', label: 'Spirit Buy', costMultiplier: 80, guaranteedScatters: 3 },
-                    { id: 'super', label: 'Ronin Buy', costMultiplier: 180, guaranteedScatters: 4, persistentMultiplier: 2 },
+                    { id: 'std', label: 'Spirit Buy', costMultiplier: 28, guaranteedScatters: 3 },
+                    { id: 'super', label: 'Ronin Buy', costMultiplier: 26.4, guaranteedScatters: 4, persistentMultiplier: 2 },
                 ],
             },
         },
@@ -573,11 +581,11 @@ export const SLOT_TEMPLATES = [
             multiplierWheel: { values: [2, 3, 5, 10, 20], weights: [46, 30, 16, 6, 2] },
             darkWinOverlay: true,
             buyBonus: {
-                costMultiplier: 70,
+                costMultiplier: 16.5,
                 guaranteedScatters: 3,
                 tiers: [
-                    { id: 'std', label: 'Bell Buy', costMultiplier: 70, guaranteedScatters: 3 },
-                    { id: 'super', label: 'Knockout Buy', costMultiplier: 180, guaranteedScatters: 4, persistentMultiplier: 3 },
+                    { id: 'std', label: 'Bell Buy', costMultiplier: 16.5, guaranteedScatters: 3 },
+                    { id: 'super', label: 'Knockout Buy', costMultiplier: 17.4, guaranteedScatters: 4, persistentMultiplier: 3 },
                 ],
             },
         },
@@ -604,16 +612,20 @@ export const SLOT_TEMPLATES = [
         featureText: 'Cluster pays plus a flock-collect meter. Land 30 chicks to enter the bonus barn.',
         controls: { buyBonus: true, turbo: true, auto: true },
         features: {
-            scatter: { symbolId: 'basket', trigger: 4, awardFreeSpins: 8, pay: 1.2 },
+            scatter: { symbolId: 'basket', trigger: 4, awardFreeSpins: 8, pay: 1.2, partialPay: false },
             anticipation: { scatterMin: 3 },
-            clusterMin: 5,
+            clusterMin: 12,
+            clusterConnected: true,
+            clusterNearMissPay: true,
+            livelyHitChance: 0.28,
+            livelyHitMultiplier: 0.45,
             coinMeter: { target: 30, symbolId: 'egg', pay: 0.32, fillTrigger: 6, burstFreeSpins: 4 },
             buyBonus: {
-                costMultiplier: 80,
+                costMultiplier: 60.8,
                 guaranteedScatters: 4,
                 tiers: [
-                    { id: 'std', label: 'Coop Buy', costMultiplier: 80, guaranteedScatters: 4 },
-                    { id: 'super', label: 'Barn Buy', costMultiplier: 180, guaranteedScatters: 5 },
+                    { id: 'std', label: 'Coop Buy', costMultiplier: 60.8, guaranteedScatters: 4 },
+                    { id: 'super', label: 'Barn Buy', costMultiplier: 65.3, guaranteedScatters: 5 },
                 ],
             },
         },
@@ -624,8 +636,8 @@ export const SLOT_TEMPLATES = [
             symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
             symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
             symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
-            symbol('egg', 'COIN', `${coop}/coop-cluck-mid1.png`, 9, 0.25, { type: 'coin', tokenLabel: 'COIN' }),
-            symbol('basket', 'BONUS', `${coop}/coop-cluck-bonus.png`, 4, 0, { type: 'scatter' }),
+            symbol('egg', 'COIN', `${coop}/coop-cluck-mid1.png`, 0.2, 0.15, { type: 'coin', tokenLabel: 'COIN' }),
+            symbol('basket', 'BONUS', `${coop}/coop-cluck-bonus.png`, 2, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -647,11 +659,11 @@ export const SLOT_TEMPLATES = [
             stickyWild: true,
             persistentMultiplier: 1,
             buyBonus: {
-                costMultiplier: 70,
+                costMultiplier: 4.8,
                 guaranteedScatters: 3,
                 tiers: [
-                    { id: 'std', label: 'Lantern Buy', costMultiplier: 70, guaranteedScatters: 3 },
-                    { id: 'super', label: 'Spirit Buy', costMultiplier: 160, guaranteedScatters: 4, persistentMultiplier: 2 },
+                    { id: 'std', label: 'Lantern Buy', costMultiplier: 4.8, guaranteedScatters: 3 },
+                    { id: 'super', label: 'Spirit Buy', costMultiplier: 8.9, guaranteedScatters: 4, persistentMultiplier: 2 },
                 ],
             },
         },
@@ -693,11 +705,11 @@ export const SLOT_TEMPLATES = [
                 ],
             },
             buyBonus: {
-                costMultiplier: 90,
+                costMultiplier: 20.6,
                 guaranteedScatters: 3,
                 tiers: [
-                    { id: 'std', label: 'Anvil Buy', costMultiplier: 90, guaranteedScatters: 3 },
-                    { id: 'super', label: 'Grand Buy', costMultiplier: 220, guaranteedScatters: 4, persistentMultiplier: 2 },
+                    { id: 'std', label: 'Anvil Buy', costMultiplier: 20.6, guaranteedScatters: 3 },
+                    { id: 'super', label: 'Grand Buy', costMultiplier: 28.4, guaranteedScatters: 4, persistentMultiplier: 2 },
                 ],
             },
         },
@@ -724,13 +736,17 @@ export const SLOT_TEMPLATES = [
         featureText: '8x8 cluster pays with a multiplier orb that grows with each cascade. Sweet, sticky, dangerous.',
         controls: { buyBonus: true, turbo: true, auto: true },
         features: {
-            scatter: { symbolId: 'lollipop', trigger: 5, awardFreeSpins: 12, pay: 1.5 },
+            scatter: { symbolId: 'lollipop', trigger: 5, awardFreeSpins: 12, pay: 1.5, partialPay: false },
             anticipation: { scatterMin: 4 },
             // 8+ of a kind pays (Sweet-Bonanza style). On the 8x8 board a min of 6
             // meant the common low symbols cleared the threshold nearly every spin
             // (≈100% hit rate, degenerate scalar). 8 makes a paid cluster a real
             // probabilistic event and matches the "Very high" volatility target.
             clusterMin: 8,
+            clusterConnected: true,
+            clusterNearMissPay: true,
+            livelyHitChance: 0.28,
+            livelyHitMultiplier: 0.45,
             cascade: { tumbleMultiplierLadder: [1, 2, 3, 4, 6, 8] },
             persistentMultiplier: 1,
             // Multiplier orbs (Gates-style): orb cells carry a random ×; on any
@@ -754,11 +770,11 @@ export const SLOT_TEMPLATES = [
             // very-high-volatility title.
             maxWinMultiplier: 2000,
             buyBonus: {
-                costMultiplier: 100,
+                costMultiplier: 122.2,
                 guaranteedScatters: 5,
                 tiers: [
-                    { id: 'std', label: 'Sweet Buy', costMultiplier: 100, guaranteedScatters: 5 },
-                    { id: 'super', label: 'Sugar Rush', costMultiplier: 250, guaranteedScatters: 6, persistentMultiplier: 2 },
+                    { id: 'std', label: 'Sweet Buy', costMultiplier: 122.2, guaranteedScatters: 5 },
+                    { id: 'super', label: 'Sugar Rush', costMultiplier: 143, guaranteedScatters: 6, persistentMultiplier: 2 },
                 ],
             },
         },
@@ -771,7 +787,7 @@ export const SLOT_TEMPLATES = [
             symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
             symbol('rank-j', 'J', `${classic}/slot-classic-cherry.png`, 22, 0.32),
             symbol('orb', 'ORB', `${mythic}/slot-mythic-orb.png`, 0.12, 0, { type: 'orb' }),
-            symbol('lollipop', 'BONUS', `${gummy}/gummy-drops-bonus.png`, 4, 0, { type: 'scatter' }),
+            symbol('lollipop', 'BONUS', `${gummy}/gummy-drops-bonus.png`, 2.5, 0, { type: 'scatter' }),
         ],
     },
 ]
@@ -791,9 +807,20 @@ const DUEL_REEL_IDS = new Set(['wanted-revelation', 'dust-rail', 'ghostblade-str
 const PERSISTENT_CASCADE_IDS = new Set(['gates-ascent', 'bassline-bonus', 'gummy-drops', 'phoenix-megaways', 'mansion-megaways', 'forge-anvil'])
 for (const template of SLOT_TEMPLATES) {
     if (template.features?.scatter || template.features?.scarabRespin) {
+        const scatterWeightBoost = template.id === 'vault-rush'
+            ? 1.7
+            : template.id === 'bassline-bonus'
+                ? 2
+                : template.id === 'mummy-cascade'
+                    ? 1.3
+                    : template.id === 'gummy-drops'
+                        ? 1.8
+                        : template.id === 'phoenix-megaways' || template.id === 'mansion-megaways'
+                            ? 1.7
+                            : 1.4
         template.features.anteBet = {
             costMultiplier: 1.25,
-            scatterWeightBoost: 2,
+            scatterWeightBoost,
         }
         template.features.bonusPicker = createBonusPicker()
     }
@@ -1099,6 +1126,31 @@ function columnIndexRanges(config) {
     return ranges
 }
 
+function columnForIndex(config, index) {
+    if (config.layout.evaluation === 'megaways') {
+        const range = columnIndexRanges(config).find(item => index >= item.start && index < item.start + item.rows)
+        return range?.col ?? -1
+    }
+    const cols = Number(config.layout?.cols) || 0
+    return cols > 0 ? index % cols : -1
+}
+
+function getAnticipationColumns(cells, config) {
+    const scatter = config.features?.scatter
+    const minimum = Number(config.features?.anticipation?.scatterMin || 2)
+    if (!scatter || !Array.isArray(cells) || minimum <= 0) return []
+    const columns = new Set()
+    cells.forEach((item, index) => {
+        if (item?.id === scatter.symbolId) {
+            const col = columnForIndex(config, index)
+            if (col >= 0) columns.add(col)
+        }
+    })
+    const lastColumn = Math.max(0, Number(config.layout?.cols || 1) - 1)
+    if (columns.size < minimum || columns.has(lastColumn)) return []
+    return Array.from(columns).sort((a, b) => a - b)
+}
+
 // expandingWilds: any column that contains at least one wild becomes a full wild
 // column before evaluation (classic expanding-wild mechanic). Returns the new
 // cells plus the columns that expanded (for presentation).
@@ -1251,6 +1303,23 @@ function evaluateLines(cells, config) {
             wins.push({ type: 'line', label: `${anchor.label} ${count}`, multiplier, indexes: lineIndexes })
         }
     }
+    // Classic three-reel machines often pay a small consolation for adjacent
+    // bar/token pairs. This keeps the low-volatility title lively while the
+    // three-symbol ladder still owns the headline wins.
+    if (!wins.length && config.features?.classicThreeReel) {
+        const row = cells.slice(0, cols)
+        for (let start = 0; start < Math.max(0, cols - 1); start += 1) {
+            const left = row[start]
+            const right = row[start + 1]
+            if (!left || !right || left.type === 'scatter' || right.type === 'scatter' || left.id !== right.id) continue
+            const multiplier = round2((Number(left.payout) || 0) * 0.25)
+            if (multiplier <= 0) continue
+            const indexes = [start, start + 1]
+            indexes.forEach(index => winningIndexes.add(index))
+            wins.push({ type: 'line', label: `${left.label} pair`, multiplier, indexes, pair: true })
+            break
+        }
+    }
     return { wins, winningIndexes }
 }
 
@@ -1325,7 +1394,44 @@ function evaluateCluster(cells, config) {
         cells.forEach((item, index) => {
             if (item.id === symbolItem.id || item.type === 'wild') indexes.push(index)
         })
-        if (indexes.length >= min) {
+        if (config.features?.clusterConnected) {
+            const remaining = new Set(indexes)
+            let largestNearMiss = []
+            while (remaining.size) {
+                const start = remaining.values().next().value
+                const component = []
+                const queue = [start]
+                remaining.delete(start)
+                while (queue.length) {
+                    const current = queue.shift()
+                    component.push(current)
+                    const row = Math.floor(current / config.layout.cols)
+                    const col = current % config.layout.cols
+                    const neighbors = [current - 1, current + 1, current - config.layout.cols, current + config.layout.cols]
+                    neighbors.forEach(next => {
+                        if (!remaining.has(next)) return
+                        const nextRow = Math.floor(next / config.layout.cols)
+                        const nextCol = next % config.layout.cols
+                        if (Math.abs(nextRow - row) + Math.abs(nextCol - col) !== 1) return
+                        remaining.delete(next)
+                        queue.push(next)
+                    })
+                }
+                if (component.length > largestNearMiss.length) largestNearMiss = component
+                if (component.length >= min) {
+                    const multiplier = round2(symbolItem.payout * (component.length / min))
+                    component.forEach(index => winningIndexes.add(index))
+                    wins.push({ type: 'cluster', label: `${symbolItem.label} x${component.length}`, multiplier, indexes: component })
+                }
+            }
+            if (!wins.length && config.features?.clusterNearMissPay && largestNearMiss.length >= Math.max(2, min - 2)) {
+                const multiplier = round2(symbolItem.payout * 0.12)
+                if (multiplier > 0) {
+                    largestNearMiss.forEach(index => winningIndexes.add(index))
+                    wins.push({ type: 'cluster', label: `${symbolItem.label} near cluster`, multiplier, indexes: largestNearMiss, nearMiss: true })
+                }
+            }
+        } else if (indexes.length >= min) {
             const multiplier = round2(symbolItem.payout * (indexes.length / min))
             indexes.forEach(index => winningIndexes.add(index))
             wins.push({ type: 'cluster', label: `${symbolItem.label} x${indexes.length}`, multiplier, indexes })
@@ -1597,6 +1703,9 @@ function cascadeTumble(cells, config, baseWins, baseIndexes, rng, baseWildBoostH
         winningIndices: [...baseIndexes],
         dropMap: [],
         spawnedIndices: [],
+        removedCells: [...baseIndexes],
+        droppedCells: [],
+        replacementCells: [],
         stepPayout: firstStepWin,
         stepWin: firstStepWin,
         stepMultiplier: ladder[0] ?? 1,
@@ -1621,6 +1730,9 @@ function cascadeTumble(cells, config, baseWins, baseIndexes, rng, baseWildBoostH
                 winningIndices: [],
                 dropMap: replacedIndexes.map(index => ({ fromIndex: index, toIndex: index })),
                 spawnedIndices: [...replacedIndexes],
+                removedCells: [...lastIndexes],
+                droppedCells: replacedIndexes.map(index => ({ fromIndex: index, toIndex: index })),
+                replacementCells: [...replacedIndexes],
                 stepPayout: 0,
                 stepWin: 0,
                 stepMultiplier: 0,
@@ -1646,6 +1758,9 @@ function cascadeTumble(cells, config, baseWins, baseIndexes, rng, baseWildBoostH
             winningIndices: [...next.winningIndexes],
             dropMap: replacedIndexes.map(index => ({ fromIndex: index, toIndex: index })),
             spawnedIndices: [...replacedIndexes],
+            removedCells: [...lastIndexes],
+            droppedCells: replacedIndexes.map(index => ({ fromIndex: index, toIndex: index })),
+            replacementCells: [...replacedIndexes],
             stepPayout: stepWin,
             stepWin,
             stepMultiplier,
@@ -1722,12 +1837,31 @@ export function resolveSlotSpin(config, options = {}) {
     let duelReels = []
     const duelConfig = config.features?.duelReels
     if (duelConfig) {
+        const vsSymbol = config.symbols.find(item => item.id === duelConfig.symbolId)
+        const hasVs = cells.some(item => item?.id === duelConfig.symbolId || item?.type === 'duel' || item?.type === 'vs')
+        const triggerChance = bonusBuy ? 0.45 : options.freeSpin ? 0.22 : 0.03
+        if (vsSymbol && !hasVs && roll(config, 'duel:trigger', rng) < triggerChance) {
+            const cols = Math.max(1, Number(config.layout?.cols) || 1)
+            const rows = Math.max(1, Number(config.layout?.rows) || 1)
+            const col = Math.floor(roll(config, 'duel:column', rng) * cols)
+            const row = Math.floor(roll(config, 'duel:row', rng) * rows)
+            const index = config.layout?.evaluation === 'megaways'
+                ? (() => {
+                    const range = columnIndexRanges(config).find(item => item.col === col)
+                    return (range?.start ?? 0) + Math.min(row, (range?.rows || 1) - 1)
+                })()
+                : row * cols + col
+            if (index >= 0 && index < cells.length) cells[index] = vsSymbol
+        }
         duelReels = resolveDuelReels({
             cells,
             rows: config.layout.rows,
             cols: config.layout.cols,
             rng,
             multipliers: duelConfig.multipliers,
+            context: options.freeSpin ? 'free-spin' : (bonusBuy ? 'bonus-buy' : 'base-spin'),
+            freeSpin: Boolean(options.freeSpin),
+            bonusBuy,
         })
         if (duelReels.length && duelConfig.expandsColumn !== false) {
             cells = expandDuelColumns(cells, duelReels, config.layout.rows, config.layout.cols)
@@ -1789,6 +1923,16 @@ export function resolveSlotSpin(config, options = {}) {
         cascadeSteps = cascadeResult.cascadeSteps
         cascadeFrames = cascadeResult.cascadeFrames
         wildBoostHits = cascadeResult.wildBoostHits
+    }
+
+    // Cluster titles use a small consolation hit to avoid long dead-spin
+    // droughts. It is a deterministic, low-value pay that is still scaled by
+    // the calibrated RTP scalar and surfaced as a normal win entry.
+    let livelyHit = false
+    const livelyChance = Number(config.features?.livelyHitChance) || 0
+    if (!wins.length && livelyChance > 0 && roll(config, 'lively-hit', rng) < livelyChance) {
+        livelyHit = true
+        wins = [{ type: 'lively', label: 'Lively hit', multiplier: Number(config.features?.livelyHitMultiplier) || 0.45, indexes: [] }]
     }
 
     // Multiplier zones (Wave 9): scale wins crossing zone columns.
@@ -1856,6 +2000,7 @@ export function resolveSlotSpin(config, options = {}) {
             type: 'duel-reels',
             label: `VS duel ×${duelReels.map(item => item.winnerMult).join(' · ×')}`,
             duelReels,
+            duelTimeline: duelReels.flatMap(item => item.duelTimeline || []),
         })
     }
 
@@ -1896,6 +2041,7 @@ export function resolveSlotSpin(config, options = {}) {
     }
 
     const scatter = config.features?.scatter
+    const anticipationColumns = getAnticipationColumns(cells, config)
     let triggeredFreeSpins = false
     let scatterIndexes = []
     if (scatter) {
@@ -1904,9 +2050,11 @@ export function resolveSlotSpin(config, options = {}) {
             .filter(index => index >= 0)
         if (scatterIndexes.length) {
             scatterIndexes.forEach(index => winningIndexes.add(index))
-            multiplier += scatterIndexes.length >= scatter.trigger
-                ? scatter.pay * scatterIndexes.length
-                : scatter.pay * 0.25 * scatterIndexes.length
+            if (scatterIndexes.length >= scatter.trigger || scatter.partialPay !== false) {
+                multiplier += scatterIndexes.length >= scatter.trigger
+                    ? scatter.pay * scatterIndexes.length
+                    : scatter.pay * 0.25 * scatterIndexes.length
+            }
         }
         if (scatterIndexes.length >= scatter.trigger) {
             triggeredFreeSpins = true
@@ -1918,6 +2066,14 @@ export function resolveSlotSpin(config, options = {}) {
                 indexes: scatterIndexes,
                 persistentMultiplier: buyTier?.persistentMultiplier || config.features?.persistentMultiplier || 0,
                 bonusChoice: bonusChoice || undefined,
+            })
+        }
+        if (anticipationColumns.length) {
+            featureEvents.push({
+                type: 'anticipation',
+                label: `${anticipationColumns.length} reel anticipation`,
+                anticipationColumns,
+                scatterCount: scatterIndexes.length,
             })
         }
     }
@@ -2030,6 +2186,7 @@ export function resolveSlotSpin(config, options = {}) {
     if (cascadeSteps > 0) {
         featureEvents.push({ type: 'cascade', label: `${cascadeSteps + 1}x cascade chain`, steps: cascadeSteps })
     }
+    if (livelyHit) featureEvents.push({ type: 'lively-hit', label: 'Lively hit' })
 
     // Classic 3-reel jackpot: all paying cells identical to the jackpot symbol
     // pays jackpotMultiplier (e.g. triple sevens on Bars). Replaces the line
@@ -2116,19 +2273,21 @@ export function resolveSlotSpin(config, options = {}) {
         }
     })
     if (scatterIndexes.length) {
-        const scatterRaw = round2(scatter.pay * (scatterIndexes.length >= scatter.trigger
-            ? scatterIndexes.length
-            : scatterIndexes.length * 0.25))
-        winBreakdown.push({
-            lineIndex: winBreakdown.length,
-            symbolId: scatter.symbolId,
-            count: scatterIndexes.length,
-            cells: [...scatterIndexes],
-            multiplier: scatterRaw,
-            rawPayout: scatterRaw,
-            paidPayout: scalarPaid(scatterRaw),
-            kind: 'scatter',
-        })
+        const scatterRaw = round2(scatterIndexes.length >= scatter.trigger || scatter.partialPay !== false
+            ? scatter.pay * (scatterIndexes.length >= scatter.trigger ? scatterIndexes.length : scatterIndexes.length * 0.25)
+            : 0)
+        if (scatterRaw > 0) {
+            winBreakdown.push({
+                lineIndex: winBreakdown.length,
+                symbolId: scatter.symbolId,
+                count: scatterIndexes.length,
+                cells: [...scatterIndexes],
+                multiplier: scatterRaw,
+                rawPayout: scatterRaw,
+                paidPayout: scalarPaid(scatterRaw),
+                kind: 'scatter',
+            })
+        }
     }
     if (holdAndSpin?.triggered) {
         winBreakdown.push({
@@ -2175,6 +2334,7 @@ export function resolveSlotSpin(config, options = {}) {
         mysteryReveal,
         cascadeSteps,
         cascadeFrames,
+        anticipationColumns,
         zoneHits,
         wildBoostHits,
         randomFeature,

@@ -24,7 +24,7 @@ function pickMultiplier(rng, key, values) {
  * `cells` is row-major. A caller may provide `vsColumns` when the VS marker is
  * represented separately from the rendered grid.
  */
-export function resolveDuelReels({ cells = [], rows = 0, cols = 0, rng, vsColumns, multipliers = DUEL_MULTIPLIERS, lineCount = 0 } = {}) {
+export function resolveDuelReels({ cells = [], rows = 0, cols = 0, rng, vsColumns, multipliers = DUEL_MULTIPLIERS, lineCount = 0, context = 'base', freeSpin = false, bonusBuy = false } = {}) {
     const values = Array.isArray(multipliers) && multipliers.length ? multipliers : DUEL_MULTIPLIERS
     const detected = Array.isArray(vsColumns)
         ? vsColumns
@@ -36,13 +36,24 @@ export function resolveDuelReels({ cells = [], rows = 0, cols = 0, rng, vsColumn
             })
             return Array.from(found).sort((a, b) => a - b)
         })()
-    return detected.map((col) => {
+    const duelReels = detected.map((col) => {
         const leftMult = pickMultiplier(rng, `duel:${col}:left`, values)
         const rightMult = pickMultiplier(rng, `duel:${col}:right`, values)
         const winnerMult = Math.max(leftMult, rightMult)
         const appliedLineCount = Number.isFinite(Number(lineCount)) && lineCount > 0 ? Number(lineCount) : 0
         return { col, leftMult, rightMult, winnerMult, appliedLineCount }
     })
+    const enriched = freeSpin || bonusBuy || context !== 'base'
+    return duelReels.map((duel, index) => enriched ? ({
+        ...duel,
+        context: freeSpin ? 'free-spin' : (bonusBuy ? 'bonus-buy' : context),
+        duelStep: index + 1,
+        duelTimeline: [
+            { step: 1, phase: 'reveal', col: duel.col, leftMult: duel.leftMult, rightMult: duel.rightMult },
+            { step: 2, phase: 'clash', col: duel.col, leftMult: duel.leftMult, rightMult: duel.rightMult, winnerMult: duel.winnerMult },
+            { step: 3, phase: 'expand', col: duel.col, winnerMult: duel.winnerMult, appliedLineCount: duel.appliedLineCount },
+        ],
+    }) : duel)
 }
 
 export function expandDuelColumns(cells, duelReels, rows, cols) {

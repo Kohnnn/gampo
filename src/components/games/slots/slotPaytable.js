@@ -16,7 +16,7 @@ import { round2 } from '../../../utils/simulationMath'
 const LINE_LADDER = { 3: 0.5, 4: 1.4, 5: 3.2 }
 
 function isPay(item) {
-    return item && item.type !== 'scatter' && item.type !== 'coin' && item.type !== 'money' && item.type !== 'mystery' && item.type !== 'wild'
+    return item && item.type !== 'scatter' && item.type !== 'coin' && item.type !== 'money' && item.type !== 'mystery' && item.type !== 'orb' && item.type !== 'wild'
 }
 
 /**
