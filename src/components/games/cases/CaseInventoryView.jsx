@@ -10,6 +10,12 @@ import { formatRelative, RARE_TIERS } from './caseCollectionViewModel'
 /** @typedef {Pick<Collection, 'summary' | 'reset' | 'removeJunk' | 'toggleFavorite' | 'archiveDrop' | 'restoreDrop'> & {drops: readonly import('./caseCollectionViewModel').InventoryDrop[]}} Inventory */
 /** @typedef {import('react').CSSProperties & {'--rarity'?: string}} RarityStyle */
 
+function FavoriteIcon({ active }) {
+    return <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" className="cases-favorite-icon">
+        <path d="m12 3 2.8 5.6 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.5l6.2-.9z" fill={active ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+    </svg>
+}
+
 /**
  * @param {{
  *   collection: Inventory, filters: InventoryFilters, filterRows: FilterRows, page: InventoryPage,
@@ -118,7 +124,7 @@ export default function CaseInventoryView({
                                     aria-label={drop.favorite ? 'Remove favorite' : 'Favorite item'}
                                     onClick={() => collection.toggleFavorite(drop.dropId)}
                                 >
-                                    {drop.favorite ? '★' : '☆'}
+                                    <FavoriteIcon active={drop.favorite} />
                                 </button>
                                 <strong>{formatCredits(drop.valueGc || 0)}</strong>
                                 <CaseArt src={drop.image} alt={drop.name} kind={drop.name} rarity={drop.rarity} />

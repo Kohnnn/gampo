@@ -172,13 +172,16 @@
 }
 
 .tome-game .tome-page::after {
-    content: '✦';
+    content: '';
     position: absolute;
     top: 10px;
     left: 12px;
+    width: 7px;
+    height: 7px;
     color: rgba(246, 206, 110, .7);
-    font-size: 11px;
-    text-shadow: 12px 142px 0 rgba(246, 206, 110, .45), 92px 15px 0 rgba(246, 206, 110, .38), 92px 142px 0 rgba(246, 206, 110, .45);
+    background: currentColor;
+    clip-path: polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%);
+    box-shadow: 12px 142px 0 rgba(246, 206, 110, .45), 92px 15px 0 rgba(246, 206, 110, .38), 92px 142px 0 rgba(246, 206, 110, .45);
     pointer-events: none;
 }
 
@@ -356,6 +359,13 @@
     font-weight: 850;
     letter-spacing: .03em;
     text-transform: uppercase;
+}
+
+.tome-game .tome-paytable .tome-symbol-art {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    margin-right: 4px;
 }
 
 .tome-game .tome-result {

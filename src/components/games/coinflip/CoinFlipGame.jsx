@@ -17,6 +17,14 @@ import { resolveImage } from '../../../utils/assetPaths'
 const HEAD = resolveImage('/assets/games/coin/coin-heads.png')
 const TAIL = resolveImage('/assets/games/coin/coin-tails.png')
 
+function HeadsIcon() {
+    return <svg className="coin-fallback-icon" viewBox="0 0 48 48" role="img" aria-label="Heads"><circle cx="24" cy="24" r="20" fill="#ffd766" stroke="#fff4aa" strokeWidth="2" /><path d="m15 24 4-5 3 3 4-7 4 7 4-3 3 5-3 5-4-3-4 7-4-7-4 3Z" fill="none" stroke="#80560d" strokeWidth="2" strokeLinejoin="round" /></svg>
+}
+
+function TailsIcon() {
+    return <svg className="coin-fallback-icon" viewBox="0 0 48 48" role="img" aria-label="Tails"><circle cx="24" cy="24" r="20" fill="#c4d5e3" stroke="#eaf6ff" strokeWidth="2" /><path d="M24 10v28M10 24h28M14 14l20 20M34 14 14 34" fill="none" stroke="#526b7d" strokeWidth="2.2" strokeLinecap="round" /></svg>
+}
+
 export default function CoinFlipGame() {
     useGameBgm('coinflip', 'idle')
     const definition = findGameDefinition('coinflip')
@@ -112,10 +120,10 @@ export default function CoinFlipGame() {
                         <label className="bp-label">Pick</label>
                         <div className="coin-choices">
                             <button className={`coin-choice heads ${choice === 'head' ? 'active' : ''}`} disabled={flipping} onClick={() => setChoice('head')}>
-                                <span className="coin-choice-disc"><Asset src={HEAD} fallback={<span style={{ fontSize: 32 }}>👑</span>} /></span><span>Heads</span>
+                                <span className="coin-choice-disc"><Asset src={HEAD} fallback={<HeadsIcon />} /></span><span>Heads</span>
                             </button>
                             <button className={`coin-choice tails ${choice === 'tail' ? 'active' : ''}`} disabled={flipping} onClick={() => setChoice('tail')}>
-                                <span className="coin-choice-disc"><Asset src={TAIL} fallback={<span style={{ fontSize: 32 }}>✦</span>} /></span><span>Tails</span>
+                                <span className="coin-choice-disc"><Asset src={TAIL} fallback={<TailsIcon />} /></span><span>Tails</span>
                             </button>
                         </div>
                     </div>
@@ -148,8 +156,8 @@ export default function CoinFlipGame() {
                 </div>
                 <div className={`coin3d-stage ${flipping ? 'flipping' : ''}`} data-landed-side={landedSide} role="img" aria-label={flipping ? 'Coin flipping' : landedSide ? `Landed ${landedSide === 'head' ? 'Heads' : 'Tails'}` : 'Coin ready'}>
                     <div className="coin3d" style={{ '--coin-landing': landedSide === 'tail' ? '180deg' : '0deg', '--coin-spin-end': spinTarget === 'tail' ? '900deg' : '720deg' }}>
-                        <div className="coin3d-face front"><Asset src={HEAD} fallback={<span style={{ fontSize: 48 }}>👑</span>} /><svg className="coin-face-emboss" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="45" fill="none" stroke="#fff4aa" strokeWidth="1.5" strokeDasharray="1.5 2.3" opacity=".74" /><circle cx="50" cy="50" r="37" fill="none" stroke="#80560d" strokeWidth="1.5" opacity=".76" /><path d="M50 23 56 36l14 2-10 10 2 15-12-6-12 6 2-15-10-10 14-2z" fill="none" stroke="#fff1a4" strokeWidth="1.35" opacity=".72" /></svg></div>
-                        <div className="coin3d-face back"><Asset src={TAIL} fallback={<span style={{ fontSize: 48 }}>✦</span>} /><svg className="coin-face-emboss" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="45" fill="none" stroke="#fff1a4" strokeWidth="1.5" strokeDasharray="1.5 2.3" opacity=".74" /><circle cx="50" cy="50" r="37" fill="none" stroke="#80560d" strokeWidth="1.5" opacity=".76" /><path d="M50 20 58 42l22 8-22 8-8 22-8-22-22-8 22-8z" fill="none" stroke="#fff1a4" strokeWidth="1.35" opacity=".72" /></svg></div>
+                        <div className="coin3d-face front"><Asset src={HEAD} fallback={<HeadsIcon />} /><svg className="coin-face-emboss" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="45" fill="none" stroke="#fff4aa" strokeWidth="1.5" strokeDasharray="1.5 2.3" opacity=".74" /><circle cx="50" cy="50" r="37" fill="none" stroke="#80560d" strokeWidth="1.5" opacity=".76" /><path d="M50 23 56 36l14 2-10 10 2 15-12-6-12 6 2-15-10-10 14-2z" fill="none" stroke="#fff1a4" strokeWidth="1.35" opacity=".72" /></svg></div>
+                        <div className="coin3d-face back"><Asset src={TAIL} fallback={<TailsIcon />} /><svg className="coin-face-emboss" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="45" fill="none" stroke="#fff1a4" strokeWidth="1.5" strokeDasharray="1.5 2.3" opacity=".74" /><circle cx="50" cy="50" r="37" fill="none" stroke="#80560d" strokeWidth="1.5" opacity=".76" /><path d="M50 20 58 42l22 8-22 8-8 22-8-22-22-8 22-8z" fill="none" stroke="#fff1a4" strokeWidth="1.35" opacity=".72" /></svg></div>
                         <div className="coin3d-edge" />
                     </div>
                 </div>

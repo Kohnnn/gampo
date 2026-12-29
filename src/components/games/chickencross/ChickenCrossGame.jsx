@@ -39,8 +39,16 @@ const PRESETS = {
 }
 const LANES = 12
 
+function SplatIcon() {
+    return <svg className="cc-chicken-mark" viewBox="0 0 48 48" role="img" aria-label="Chicken hit"><path d="m24 4 4 12 10-7-3 13 13-1-10 8 8 9-13-3-1 13-8-10-9 9 1-13-13 2 9-10-11-7 14-1-3-13 11 8Z" fill="#ff7048" stroke="#ffd16a" strokeWidth="2" strokeLinejoin="round" /><circle cx="24" cy="24" r="6" fill="#8d2432" opacity=".8" /></svg>
+}
+
+function HazardIcon() {
+    return <svg className="cc-hazard-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 10 18H2L12 3Z" fill="currentColor" fillOpacity=".2" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /><path d="M12 9v6M12 18v.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+}
+
 function ChickenSprite({ splatted = false }) {
-    if (splatted) return <span className="cc-chicken-mark" aria-hidden="true">💥</span>
+    if (splatted) return <SplatIcon />
     return <svg className="cc-chicken-svg" viewBox="0 0 64 64" role="img" aria-label="Chicken">
         <path d="M20 42c-7-3-10-10-6-17 3-6 10-8 16-5 3-8 12-12 19-7-3 2-4 5-3 8 7 2 10 9 8 15-2 8-11 12-19 8l-7 8-5-2 2-8Z" fill="#ffd65a" stroke="#fff3bc" strokeWidth="2.5" />
         <circle cx="43" cy="19" r="2.4" fill="#13202b" /><path d="m51 24 8 3-8 4M25 50l-1 8m10-8 2 8" stroke="#ff9f43" strokeWidth="3" strokeLinecap="round" />
@@ -229,7 +237,7 @@ export default function ChickenCrossGame() {
                                     {i === lane && (phase === 'crossing' || phase === 'splat') && (
                                         <span className={`cc-chicken ${splat ? 'splatted' : 'hopping'}`}><ChickenSprite splatted={splat} /></span>
                                     )}
-                                    {i > 0 && i % 3 === 0 && <span className="cc-hazard" aria-hidden="true">⚠</span>}
+                                    {i > 0 && i % 3 === 0 && <span className="cc-hazard"><HazardIcon /></span>}
                                     <span className="cc-mult">{Math.pow(config.growth, i).toFixed(2)}×</span>
                                 </div>
                             )

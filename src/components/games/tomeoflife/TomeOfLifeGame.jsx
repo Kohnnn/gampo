@@ -49,10 +49,10 @@ const PAGE_COUNT = 3
 // (Previously Sun 1.4 / Moon 2.2 made optimal play ~226% RTP — every reachable
 // state was +EV. Values were solved via a cash-out DP against the 0.96 target.)
 export const SYMBOLS = [
-    { id: 'sun', icon: '☀️', name: 'Sun', value: 0.6, weight: 38, effect: 'add' },
-    { id: 'moon', icon: '🌙', name: 'Moon', value: 0.93, weight: 26, effect: 'add' },
-    { id: 'star', icon: '⭐', name: 'Star', value: 0, weight: 14, effect: 'double' },
-    { id: 'skull', icon: '💀', name: 'Skull', value: 0, weight: 22, effect: 'bust' },
+    { id: 'sun', icon: 'sun', name: 'Sun', value: 0.6, weight: 38, effect: 'add' },
+    { id: 'moon', icon: 'moon', name: 'Moon', value: 0.93, weight: 26, effect: 'add' },
+    { id: 'star', icon: 'star', name: 'Star', value: 0, weight: 14, effect: 'double' },
+    { id: 'skull', icon: 'skull', name: 'Skull', value: 0, weight: 22, effect: 'bust' },
 ]
 
 export function symbolEffect(symbol) {
@@ -328,7 +328,6 @@ export default function TomeOfLifeGame() {
                                     {p ? (
                                         <>
                                             <div className="tome-symbol-wrap">
-                                                <span className="tome-symbol">{p.icon}</span>
                                                 <TomeSymbolArt symbol={p.id} index={idx} />
                                             </div>
                                             <span className="tome-name">{p.name}</span>
@@ -353,7 +352,7 @@ export default function TomeOfLifeGame() {
                         </StageActionButton>
                     </div>
                     <div className="tome-paytable">
-                        {SYMBOLS.map(symbol => <span key={symbol.id}>{`${symbol.icon} ${symbol.name} ${symbolEffect(symbol)}`}</span>)}
+                        {SYMBOLS.map(symbol => <span key={symbol.id}><TomeSymbolArt symbol={symbol.id} index={`paytable-${symbol.id}`} />{`${symbol.name} ${symbolEffect(symbol)}`}</span>)}
                     </div>
                     {inRound || settledResult ? <MultiplierBadge label={inRound ? 'Accum' : 'Result'} value={inRound ? accumMult : settledResult.multiplier} state={inRound ? 'active' : settledResult.state} size="md" /> : <p className="bp-hint">Place a bet to reveal the first page.</p>}
                     {!inRound && settledResult && <dl className="tome-result" aria-label="Settled gross return and net result">
