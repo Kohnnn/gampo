@@ -33,6 +33,13 @@ export function renderSlotHud({
     const cascadeSteps = lastResult?.cascadeSteps || 0
     const moneyTotal = lastResult?.moneyTotal || 0
     const payoutBet = Number(lastResult?.baseBet || baseBet) || 0
+    const holdFrames = Array.isArray(lastResult?.holdAndSpin?.frames)
+        ? lastResult.holdAndSpin.frames
+        : []
+    const holdCurrentRespin = Number(lastResult?.holdAndSpin?.respinsRemaining ?? lastResult?.holdAndSpin?.remaining ?? holdFrames.at(-1)?.respinsLeft ?? 0)
+    const holdTotalRespins = Number(lastResult?.holdAndSpin?.respinsTotal ?? lastResult?.holdAndSpin?.initialRespins ?? 3)
+    const holdCollected = Number(lastResult?.holdAndSpin?.potTotal ?? lastResult?.holdAndSpin?.runningTotal ?? holdFrames.at(-1)?.potTotal ?? holdFrames.at(-1)?.runningTotal ?? 0)
+    const tumbleChainLength = Math.max(0, cascadeSteps + 1)
     const featureBadges = [
         freeSpins > 0 && { id: 'free-spins', label: `${freeSpins} free spins`, tone: 'free-spins' },
         config.layout?.evaluation === 'megaways' && { id: 'megaways', label: 'Megaways', tone: 'ways' },
@@ -136,6 +143,21 @@ export function renderSlotHud({
             {lastResult?.holdAndSpin && !running && (
                 <div className="slot-hold-and-spin-overlay" role="status" aria-label="Hold and spin respins">
                     <header><strong>HOLD &amp; SPIN</strong><span>{lastResult.holdAndSpin.respinsRemaining ?? lastResult.holdAndSpin.remaining ?? 0} / {lastResult.holdAndSpin.respinsTotal ?? 3}</span></header>
+                    <div className="slot-hold-respin-counter" aria-label={`Respin counter ${holdCurrentRespin} of ${holdTotalRespins}`}>
+                        {(holdFrames.length > 0 ? holdFrames : [{ respinsLeft: holdCurrentRespin }]).map((frame, index) => {
+                            const count = Number(frame?.respinCounter ?? frame?.respinsLeft ?? holdCurrentRespin)
+                            const reset = Boolean(frame?.counterReset || frame?.newLocks?.length)
+                            return (
+                                <span key={`respin-${index}`} className={reset ? 'is-reset' : ''}>
+                                    {reset ? 'RESET!' : count}
+                                </span>
+                            )
+                        })}
+                    </div>
+                    <div className="slot-hold-collected-meter" style={{ '--hold-meter': `${Math.min(1, holdLocked.length / Math.max(1, Number(lastResult.holdAndSpin.boardSize || 12)))}` }} aria-label={`Collected value ${holdCollected.toFixed(2)} times bet`}>
+                        <span>COLLECTED</span>
+                        <strong>{holdCollected.toFixed(2)}×</strong>
+                    </div>
                     <div className="slot-hold-jackpot-meter" aria-label="Jackpot meter">
                         {['Mini', 'Minor', 'Major', 'Grand'].map(label => <span key={label} className={lastResult.holdAndSpin.jackpot === label || lastResult.holdAndSpin.jackpotTier === label ? 'active' : ''}>{label}</span>)}
                     </div>
@@ -211,6 +233,15 @@ export function renderSlotHud({
                     <span>Cascade chain</span>
                     <strong>{cascadeSteps + 1}</strong>
                     <em>raw win steps</em>
+                </div>
+            )}
+            {tumbleChainLength > 1 && !running && (config.layout?.evaluation === 'cluster' || config.layout?.evaluation === 'pay-anywhere' || config.features?.cascade) && (
+                <div className="slot-tumble-chain" role="status" aria-label={`${tumbleChainLength - 1} tumble steps`}>
+                    <span>TUMBLE</span>
+                    {Array.from({ length: tumbleChainLength }, (_, index) => {
+                        const multiplier = index + 1
+                        return <b key={`tumble-${multiplier}`} className={index === tumbleChainLength - 1 ? 'is-current' : ''}>×{multiplier}</b>
+                    })}
                 </div>
             )}
             {lastResult && !running && (lastResult.multiplier > 0 || gummyTumbleTotal > 0) && (() => {
