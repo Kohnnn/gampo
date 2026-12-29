@@ -2577,6 +2577,156 @@
     }
 }
 
+/* Final cascade override for the per-reel vertical duel ribbon.  This lives
+   after the shared duel-chip rules so the expanded panel cannot collapse back
+   to a horizontal pill when multiple columns report a clash. */
+.slot-duel-clash-overlay {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    align-content: stretch;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px;
+}
+
+.slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner {
+    position: relative;
+    inset: auto;
+    transform: none;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 1fr) auto;
+    align-self: stretch;
+    justify-self: stretch;
+    gap: 6px;
+    padding: 14px 10px;
+}
+
+.slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner > b:first-of-type { grid-row: 2; grid-column: 1; text-align: center; }
+.slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner > i { grid-row: 3; grid-column: 1; }
+.slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner > b:last-of-type { grid-row: 4; grid-column: 1; text-align: center; }
+.slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner > em { grid-row: 5; grid-column: 1; }
+
+@media (max-width: 480px) {
+    .slot-duel-clash-overlay {
+        grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+        gap: 5px;
+        padding: 6px;
+    }
+
+    .slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner {
+        gap: 4px;
+        padding: 8px 6px;
+    }
+}
+
+/* Duel ribbons sit inside the reel overlay as one tall panel per duel record.
+   A grid keeps multiple expanding-wild clashes in separate columns on desktop
+   and wraps them into half-height rows on a phone. */
+.slot-duel-clash-overlay {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    align-content: stretch;
+    align-items: stretch;
+    justify-items: stretch;
+    gap: 8px;
+    padding: 10px;
+}
+
+.slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner {
+    width: auto;
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+    align-self: stretch;
+    justify-self: stretch;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 14px 10px;
+    border-radius: 14px;
+    background:
+        linear-gradient(180deg, rgba(255, 107, 158, .18), transparent 42%, rgba(99, 220, 255, .16)),
+        rgba(7, 11, 23, .94);
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, .08),
+        inset 0 0 22px rgba(255, 92, 173, .14),
+        0 0 24px rgba(255, 87, 157, .28);
+}
+
+.slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner > b {
+    display: grid;
+    place-items: center;
+    text-align: center;
+    font-size: clamp(24px, 3.8vw, 42px);
+}
+
+.slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner > b:first-of-type,
+.slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner > b:last-of-type {
+    grid-column: 1;
+    text-align: center;
+}
+
+.slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner > b:first-of-type { grid-row: 2; }
+.slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner > b:last-of-type { grid-row: 4; }
+
+.slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner > i {
+    grid-column: 1;
+    grid-row: 3;
+    min-width: 42px;
+    min-height: 30px;
+}
+
+.slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner > i::before {
+    inset: 50% 8px auto;
+    width: auto;
+    height: 2px;
+    transform: none;
+    background: linear-gradient(90deg, transparent, #fff, #ff72b2, #9be9ff, transparent);
+}
+
+.slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner > em {
+    grid-column: 1;
+    grid-row: 5;
+    align-self: end;
+    padding: 4px 3px;
+    border-radius: 999px;
+    background: rgba(255, 217, 94, .14);
+    box-shadow: 0 0 16px rgba(255, 217, 94, .28);
+}
+
+@media (max-width: 480px) {
+    .slot-duel-clash-overlay {
+        grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+        gap: 5px;
+        padding: 6px;
+    }
+
+    .slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner {
+        padding: 8px 6px;
+        gap: 4px;
+        border-radius: 10px;
+    }
+
+    .slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner > b {
+        font-size: clamp(18px, 7vw, 28px);
+    }
+
+    .slot-duel-clash-overlay > .slot-duel-clash.slot-duel-multiplier-banner > em {
+        font-size: 8px;
+        letter-spacing: .08em;
+    }
+}
+
 /* Round-3 mechanic HUD polish. These compact rails keep each feature legible
    at a glance while allowing the stage to shrink without introducing a
    horizontal scroll region. */
@@ -5804,5 +5954,609 @@
     .slot-cell img {
         max-width: 86%;
         max-height: 86%;
+    }
+}
+
+/* === Round 4 signature mechanic layer =====================================
+   These treatments are presentation-only.  The live values remain owned by
+   the slot HUD, while these rails provide a clear visual grammar for each
+   archetype across every template. */
+
+/* Hold & spin.  Locked coins read as machined cells with four bright corner
+   rivets.  The counter and collected meter stay compact enough for phones. */
+.slot-hold-and-spin-overlay {
+    --hold-accent: #ffd86a;
+    border-color: color-mix(in srgb, var(--hold-accent), white 18%);
+    background:
+        linear-gradient(145deg, rgba(255, 221, 122, .12), transparent 42%),
+        linear-gradient(180deg, rgba(25, 28, 33, .97), rgba(9, 14, 21, .97));
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, .18),
+        inset 0 -8px 18px rgba(0, 0, 0, .36),
+        0 0 0 1px rgba(255, 211, 96, .16),
+        0 0 28px rgba(255, 204, 84, .2);
+}
+
+.slot-hold-and-spin-overlay header {
+    align-items: center;
+    padding-bottom: 7px;
+    border-bottom: 1px solid rgba(255, 220, 130, .2);
+}
+
+.slot-hold-and-spin-overlay header strong {
+    letter-spacing: .08em;
+    text-shadow: 0 0 14px rgba(255, 215, 106, .4);
+}
+
+.slot-hold-and-spin-overlay header > span,
+.slot-hold-respin-counter {
+    font-variant-numeric: tabular-nums;
+}
+
+.slot-hold-respin-counter {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 5px;
+    min-width: 82px;
+    justify-content: flex-end;
+    color: #fff4bd;
+    font-size: 16px;
+    font-weight: 1000;
+    letter-spacing: .05em;
+    text-shadow: 0 0 12px rgba(255, 210, 80, .7);
+}
+
+.slot-hold-respin-counter > span {
+    display: inline-flex;
+    align-items: center;
+    min-height: 20px;
+    font-variant-numeric: tabular-nums;
+}
+
+.slot-hold-respin-counter > span.is-reset {
+    color: #fff;
+    animation: slotHoldResetFlash .46s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.slot-hold-respin-counter.is-reset,
+.slot-hold-respin-counter[data-reset='true'] {
+    color: #fff;
+    animation: slotHoldResetFlash .46s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.slot-hold-respin-counter.is-reset::after,
+.slot-hold-respin-counter[data-reset='true']::after {
+    content: 'RESET!';
+    margin-left: 2px;
+    color: #ffe680;
+    font-size: 9px;
+    letter-spacing: .12em;
+}
+
+@keyframes slotHoldResetFlash {
+    0% { transform: scale(.9); filter: brightness(1); }
+    45% { transform: scale(1.18); filter: brightness(1.55); }
+    100% { transform: scale(1); filter: brightness(1); }
+}
+
+.slot-hold-collected-meter {
+    display: grid;
+    grid-template-columns: auto minmax(62px, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+    margin-top: 7px;
+    color: #d6c58c;
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.slot-hold-collected-meter::before {
+    content: '';
+    grid-column: 2;
+    grid-row: 1;
+    height: 5px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #a86b1b, #ffe680);
+    box-shadow: 0 0 10px rgba(255, 214, 104, .45);
+    transform-origin: left center;
+    transform: scaleX(var(--hold-meter, .1));
+}
+
+.slot-hold-collected-meter > * { min-width: 0; }
+
+.slot-hold-locked-frame,
+.slot-coin-lock-frame {
+    position: relative;
+    isolation: isolate;
+    overflow: visible;
+    border: 2px solid #e6b846;
+    background:
+        radial-gradient(circle at 32% 24%, #fff5bd 0 8%, transparent 9%),
+        radial-gradient(circle at 50% 40%, #f5ce61 0 28%, #b77b1d 54%, #3a250b 75%);
+    box-shadow:
+        inset 0 0 0 2px rgba(255, 247, 188, .25),
+        inset 0 -5px 8px rgba(40, 18, 0, .34),
+        0 0 12px rgba(255, 208, 81, .5);
+}
+
+.slot-cell.hold-locked {
+    border-color: rgba(255, 218, 119, .78);
+    box-shadow:
+        inset 0 0 0 2px rgba(255, 218, 119, .26),
+        inset 0 0 18px rgba(255, 190, 57, .22),
+        0 0 16px rgba(255, 205, 81, .28);
+}
+
+.slot-cell > .slot-coin-lock-frame {
+    position: absolute;
+    inset: 8%;
+    z-index: 3;
+    width: auto;
+    height: auto;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    padding: 0;
+    pointer-events: none;
+}
+
+.slot-coin-lock-frame b {
+    color: #2a1704;
+    font-size: clamp(8px, 1.2vw, 13px);
+    font-weight: 1000;
+    line-height: 1;
+    text-shadow: 0 1px 0 rgba(255, 246, 180, .7);
+}
+
+.slot-hold-locked-frame::before,
+.slot-hold-locked-frame::after,
+.slot-coin-lock-frame::before,
+.slot-coin-lock-frame::after {
+    content: '';
+    position: absolute;
+    z-index: 2;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #fff4ad;
+    box-shadow: 0 0 7px #ffd65d;
+}
+
+.slot-hold-locked-frame::before,
+.slot-coin-lock-frame::before { inset: 2px auto auto 2px; }
+.slot-hold-locked-frame::after,
+.slot-coin-lock-frame::after { inset: auto 2px 2px auto; }
+
+.slot-hold-locked-frame.collector,
+.slot-coin-lock-frame.collector {
+    border-color: #c4fff0;
+    background: linear-gradient(145deg, #effff8, #42b89a 46%, #134939);
+    box-shadow: inset 0 0 0 2px rgba(255,255,255,.2), 0 0 14px rgba(113,255,216,.5);
+}
+
+.slot-hold-locked-frame.doubler,
+.slot-coin-lock-frame.doubler {
+    border-color: #d7b7ff;
+    background: linear-gradient(145deg, #f5eaff, #9160d5 46%, #28134d);
+    box-shadow: inset 0 0 0 2px rgba(255,255,255,.2), 0 0 14px rgba(186,132,255,.5);
+}
+
+.slot-hold-locked-frame.new-fill,
+.slot-coin-lock-frame.new-fill,
+.slot-hold-locked-frame.is-new,
+.slot-coin-lock-frame.is-new {
+    animation: slotCoinLockLand .36s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+@keyframes slotCoinLockLand {
+    0% { transform: scale(.6) rotate(-8deg); filter: brightness(1); }
+    58% { transform: scale(1.16) rotate(2deg); filter: brightness(1.55); }
+    100% { transform: scale(1) rotate(0); filter: brightness(1); }
+}
+
+/* Duel / expanding wilds.  The ribbon is intentionally full-width and the
+   divider remains readable when result labels wrap at narrow widths. */
+.slot-duel-reels-overlay,
+.slot-duel-multiplier-banner {
+    --duel-left: #ff6b9e;
+    --duel-right: #63dcff;
+    width: min(100% - 24px, 760px);
+    border: 1px solid color-mix(in srgb, var(--duel-left), white 18%);
+    background:
+        linear-gradient(100deg, color-mix(in srgb, var(--duel-left), transparent 82%), transparent 46%, color-mix(in srgb, var(--duel-right), transparent 82%)),
+        rgba(9, 12, 23, .95);
+    box-shadow: 0 0 0 1px rgba(255,255,255,.06), 0 0 34px rgba(255, 87, 157, .3);
+}
+
+.slot-duel-clash.slot-duel-multiplier-banner {
+    position: relative;
+    inset: auto;
+    transform: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    width: min(100%, 560px);
+    max-width: 100%;
+    flex: 0 1 560px;
+    margin-inline: auto;
+    padding: 10px 14px;
+    gap: 10px;
+    border-radius: 12px;
+}
+
+.slot-duel-clash.slot-duel-multiplier-banner > b {
+    min-width: 0;
+    font-size: clamp(20px, 4vw, 38px);
+    line-height: .95;
+    font-variant-numeric: tabular-nums;
+}
+
+.slot-duel-clash.slot-duel-multiplier-banner > b:first-of-type {
+    color: #ff9dbb;
+    text-align: right;
+    text-shadow: 0 0 18px rgba(255, 90, 150, .62);
+}
+
+.slot-duel-clash.slot-duel-multiplier-banner > b:last-of-type {
+    color: #9be9ff;
+    text-align: left;
+    text-shadow: 0 0 18px rgba(74, 209, 255, .62);
+}
+
+.slot-duel-clash.slot-duel-multiplier-banner > i {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-width: 34px;
+    min-height: 38px;
+    z-index: 1;
+}
+
+.slot-duel-clash.slot-duel-multiplier-banner > em {
+    grid-column: 1 / -1;
+    color: #fff4b3;
+    font-size: 10px;
+    font-style: normal;
+    font-weight: 1000;
+    letter-spacing: .12em;
+    text-align: center;
+    text-transform: uppercase;
+    text-shadow: 0 0 14px rgba(255, 217, 94, .8);
+}
+
+.slot-duel-multiplier-banner {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+    z-index: 20;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    padding: 14px 18px;
+    pointer-events: none;
+    text-align: center;
+}
+
+.slot-duel-multiplier-banner .duel-side {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.slot-duel-multiplier-banner .duel-side strong {
+    font-size: clamp(26px, 4.2vw, 48px);
+    line-height: .9;
+}
+
+.slot-duel-multiplier-banner .duel-side:first-child strong { color: #ff9dbb; text-shadow: 0 0 20px rgba(255, 90, 150, .65); }
+.slot-duel-multiplier-banner .duel-side:last-child strong { color: #9be9ff; text-shadow: 0 0 20px rgba(74, 209, 255, .65); }
+.slot-duel-multiplier-banner .duel-side small { color: #c8d3e1; font-size: 9px; font-weight: 950; letter-spacing: .12em; text-transform: uppercase; }
+
+.slot-duel-vs-divider {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 50px;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 1000;
+    letter-spacing: .1em;
+}
+
+.slot-duel-vs-divider::before {
+    content: '';
+    position: absolute;
+    inset: -12px 50%;
+    width: 3px;
+    transform: translateX(-50%) rotate(24deg);
+    background: linear-gradient(180deg, transparent, #fff, #ff72b2, transparent);
+    box-shadow: 0 0 14px #ff71b1;
+}
+
+.slot-duel-victory {
+    grid-column: 1 / -1;
+    color: #fff4b3;
+    font-size: 10px;
+    font-weight: 1000;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    text-shadow: 0 0 14px rgba(255, 217, 94, .8);
+    animation: slotDuelVictory .48s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+@keyframes slotDuelVictory {
+    from { opacity: 0; transform: translateY(6px) scale(.8); }
+    60% { opacity: 1; transform: translateY(0) scale(1.12); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.slot-duel-reel-result:has(.winner-multiplier) {
+    border-color: rgba(157, 255, 207, .72);
+    box-shadow: inset 0 0 16px rgba(157, 255, 207, .14), 0 0 16px rgba(157, 255, 207, .24);
+}
+
+/* Megaways.  The odometer can be mounted in the stage header or above the
+   board.  Variable columns get a subtle rail and retain their own row height. */
+.slot-megaways-odometer,
+.slot-ways-odometer {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 30px;
+    padding: 4px 12px;
+    border: 1px solid rgba(114, 247, 255, .6);
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(18, 66, 82, .84), rgba(5, 24, 40, .94));
+    color: #bffaff;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 0 22px rgba(83, 229, 255, .24);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .04em;
+}
+
+.slot-megaways-odometer strong,
+.slot-ways-odometer strong { color: #fff; font-size: 16px; font-weight: 1000; }
+.slot-megaways-odometer > span,
+.slot-ways-odometer > span { color: #bffaff; font-size: 9px; font-weight: 950; letter-spacing: .1em; text-transform: uppercase; }
+.slot-megaways-odometer small,
+.slot-ways-odometer small { color: #72f7ff; font-size: 9px; font-weight: 950; letter-spacing: .12em; text-transform: uppercase; }
+
+.slot-megaways-odometer.is-updating,
+.slot-ways-odometer.is-updating { animation: slotWaysTick .3s cubic-bezier(.16, 1, .3, 1) both; }
+
+@keyframes slotWaysTick {
+    0% { transform: scale(.94); filter: brightness(1); }
+    55% { transform: scale(1.08); filter: brightness(1.4); }
+    100% { transform: scale(1); filter: brightness(1); }
+}
+
+.slot-template-phoenix-megaways .slot-megaways-grid,
+.slot-template-mansion-megaways .slot-megaways-grid {
+    background: linear-gradient(180deg, rgba(8, 26, 41, .7), rgba(3, 10, 20, .82));
+    box-shadow: inset 0 0 0 1px rgba(114,247,255,.22), inset 0 0 28px rgba(0,0,0,.62);
+}
+
+.slot-template-phoenix-megaways .slot-megaways-col,
+.slot-template-mansion-megaways .slot-megaways-col {
+    position: relative;
+    padding: 3px;
+    border: 1px solid rgba(114, 247, 255, .2);
+    border-radius: 9px;
+    background: linear-gradient(180deg, rgba(114,247,255,.08), rgba(0,0,0,.16));
+}
+
+.slot-template-phoenix-megaways .slot-megaways-col.wild-column,
+.slot-template-mansion-megaways .slot-megaways-col.wild-column {
+    border-color: rgba(255, 202, 104, .74);
+    box-shadow: inset 0 0 18px rgba(255, 150, 60, .25), 0 0 16px rgba(255, 159, 70, .26);
+}
+
+/* Cluster and pay-anywhere.  Orbs float above the symbol while the chain is
+   kept in its own rail to avoid covering any cell content. */
+.slot-cell.orb-active .orb-chip,
+.slot-orb-chip {
+    min-width: 30px;
+    border: 1px solid rgba(255, 241, 180, .86);
+    background: radial-gradient(circle at 32% 24%, #fff8c8, #ffab42 45%, #cb285a 82%);
+    box-shadow: 0 0 0 2px rgba(255, 135, 62, .2), 0 0 22px rgba(255, 112, 67, .86), inset 0 1px 0 rgba(255,255,255,.45);
+    text-shadow: 0 1px 0 rgba(255, 255, 255, .55);
+}
+
+.slot-cascade-chain {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+    max-width: 100%;
+    padding: 5px 8px;
+    border: 1px solid rgba(255, 159, 91, .62);
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(75, 30, 19, .9), rgba(22, 14, 28, .92));
+    color: #ffd6a8;
+    box-shadow: 0 0 20px rgba(255, 123, 67, .23);
+    font-size: 10px;
+    font-weight: 950;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.slot-cascade-chain .chain-step,
+.slot-cascade-chain > span { white-space: nowrap; }
+.slot-cascade-chain .chain-step.is-active,
+.slot-cascade-chain > span.is-active { color: #fff; text-shadow: 0 0 10px #ff9d5b; }
+
+.slot-cascade-ladder {
+    border-color: rgba(255, 159, 91, .58);
+    background: linear-gradient(180deg, rgba(45, 23, 23, .94), rgba(14, 13, 24, .94));
+}
+
+.slot-tumble-chain {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+    max-width: 100%;
+    padding: 5px 8px;
+    border: 1px solid rgba(255, 159, 91, .62);
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(75, 30, 19, .9), rgba(22, 14, 28, .92));
+    color: #ffd6a8;
+    box-shadow: 0 0 20px rgba(255, 123, 67, .23);
+    font-size: 10px;
+    font-weight: 950;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.slot-tumble-chain > span { color: #ffb276; white-space: nowrap; }
+.slot-tumble-chain > b {
+    min-width: 28px;
+    padding: 2px 4px;
+    border: 1px solid rgba(255, 191, 116, .38);
+    border-radius: 999px;
+    color: #ffe9c9;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    white-space: nowrap;
+}
+.slot-tumble-chain > b.is-current {
+    border-color: #ffb56d;
+    background: rgba(255, 139, 71, .2);
+    color: #fff;
+    box-shadow: 0 0 12px rgba(255, 139, 71, .48);
+}
+
+/* Motion safety. */
+@media (prefers-reduced-motion: reduce) {
+    .slot-hold-respin-counter.is-reset,
+    .slot-hold-respin-counter[data-reset='true'],
+    .slot-hold-respin-counter > span.is-reset,
+    .slot-hold-locked-frame.new-fill,
+    .slot-coin-lock-frame.new-fill,
+    .slot-hold-locked-frame.is-new,
+    .slot-coin-lock-frame.is-new,
+    .slot-duel-victory,
+    .slot-megaways-odometer.is-updating,
+    .slot-ways-odometer.is-updating { animation: none !important; }
+}
+
+.gampo-reduce-motion .slot-hold-respin-counter.is-reset,
+.gampo-reduce-motion .slot-hold-respin-counter[data-reset='true'],
+.gampo-reduce-motion .slot-hold-respin-counter > span.is-reset,
+.gampo-reduce-motion .slot-hold-locked-frame.new-fill,
+.gampo-reduce-motion .slot-coin-lock-frame.new-fill,
+.gampo-reduce-motion .slot-hold-locked-frame.is-new,
+.gampo-reduce-motion .slot-coin-lock-frame.is-new,
+.gampo-reduce-motion .slot-duel-victory,
+.gampo-reduce-motion .slot-megaways-odometer.is-updating,
+.gampo-reduce-motion .slot-ways-odometer.is-updating {
+    animation: none !important;
+}
+
+@media (max-width: 480px) {
+    .slot-hold-and-spin-overlay { top: 8px; right: 8px; min-width: 0; width: min(190px, calc(100% - 16px)); padding: 8px; }
+    .slot-hold-and-spin-overlay header strong { font-size: 10px; }
+    .slot-hold-respin-counter { min-width: 0; font-size: 13px; }
+    .slot-hold-locked-frame,
+    .slot-coin-lock-frame { width: 28px; height: 22px; }
+    .slot-hold-collected-meter { grid-template-columns: auto minmax(36px, 1fr) auto; gap: 4px; font-size: 8px; }
+    .slot-duel-multiplier-banner { width: calc(100% - 16px); padding: 10px 8px; gap: 4px; }
+    .slot-duel-clash.slot-duel-multiplier-banner { width: min(100%, 340px); padding: 8px 6px; gap: 4px; }
+    .slot-duel-multiplier-banner .duel-side strong { font-size: 26px; }
+    .slot-duel-vs-divider { min-width: 30px; min-height: 38px; }
+    .slot-megaways-odometer,
+    .slot-ways-odometer { min-height: 26px; padding: 3px 8px; gap: 4px; }
+    .slot-megaways-odometer strong,
+    .slot-ways-odometer strong { font-size: 13px; }
+    .slot-megaways-odometer small,
+    .slot-ways-odometer small { font-size: 8px; }
+    .slot-cascade-chain { gap: 3px; padding: 4px 6px; font-size: 8px; }
+    .slot-tumble-chain { gap: 3px; padding: 4px 6px; font-size: 8px; }
+    .slot-tumble-chain > b { min-width: 24px; padding: 2px 3px; }
+}
+
+/* Keep the live Megaways odometer above the reel frame.  The wrapper used to
+   be a centered flex row, which placed the pill beside the board on narrow
+   stages.  A dedicated auto row keeps the board centered and gives it all
+   remaining height without introducing a scroll region. */
+.slot-reel-wrap {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: stretch;
+    justify-items: stretch;
+    min-width: 0;
+    min-height: 0;
+}
+
+.slot-reel-wrap > .slot-ways-odometer,
+.slot-reel-wrap > .slot-megaways-odometer {
+    justify-self: center;
+    align-self: start;
+    width: max-content;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.slot-reel-wrap > .slot-reel-frame-v2 {
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+}
+
+@media (max-width: 480px) {
+    .slot-reel-wrap > .slot-ways-odometer,
+    .slot-reel-wrap > .slot-megaways-odometer {
+        width: auto;
+        max-width: 100%;
+        justify-self: center;
+    }
+}
+
+/* Duel banners expand with the reel instead of reading as a flat status chip.
+   Each record owns a tall ribbon, while the two multiplier sides remain clear
+   at the center of the clash. */
+.slot-duel-clash.slot-duel-multiplier-banner {
+    width: min(220px, 30%);
+    min-height: min(58%, 360px);
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+    align-content: stretch;
+    padding: 16px 12px;
+    gap: 8px;
+}
+
+.slot-duel-clash.slot-duel-multiplier-banner > b:first-of-type,
+.slot-duel-clash.slot-duel-multiplier-banner > b:last-of-type {
+    display: grid;
+    place-items: center;
+    text-align: center;
+}
+
+.slot-duel-clash.slot-duel-multiplier-banner > i {
+    min-width: 0;
+    min-height: 42px;
+}
+
+@media (max-width: 480px) {
+    .slot-duel-clash.slot-duel-multiplier-banner {
+        width: min(142px, 42%);
+        min-height: min(52%, 250px);
+        padding: 10px 7px;
+        gap: 4px;
+    }
+    .slot-duel-clash.slot-duel-multiplier-banner > b {
+        font-size: 24px;
+    }
+    .slot-duel-clash.slot-duel-multiplier-banner > i {
+        min-height: 30px;
     }
 }

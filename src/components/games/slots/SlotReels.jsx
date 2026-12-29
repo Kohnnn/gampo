@@ -61,6 +61,25 @@ export function renderSlotReels({
         : []
     const duelRecords = Array.isArray(duelReels) ? duelReels : (duelReels ? [duelReels] : [])
     const duelColumns = new Set(duelRecords.map(item => Number(item.col)))
+    const holdLockedEntries = Array.isArray(lastResult?.holdAndSpin?.locked)
+        ? lastResult.holdAndSpin.locked
+        : (Array.isArray(lastResult?.holdAndSpin?.lockedIndexes)
+            ? lastResult.holdAndSpin.lockedIndexes.map(index => ({ index }))
+            : [])
+    const holdLockedByIndex = new Map(holdLockedEntries.map(item => [Number(item?.index), item]))
+    const freshHoldIndexes = new Set((lastResult?.holdAndSpin?.frames?.at(-1)?.newLocks || []).map(item => Number(item?.index)))
+    const megawaysRows = Array.isArray(config.layout?.columnRows) && config.layout.columnRows.length
+        ? config.layout.columnRows
+        : Array.from({ length: Number(config.layout?.cols) || 0 }, () => Number(config.layout?.rows) || 0)
+    const maxWays = config.layout?.evaluation === 'megaways'
+        ? megawaysRows.reduce((product, rows) => product * Math.max(1, Number(rows) || 1), 1)
+        : 0
+    const settledWays = (lastResult?.winBreakdown || [])
+        .filter(win => win.kind === 'ways' || win.type === 'megaways')
+        .reduce((total, win) => total + Math.max(0, Number(win.count || win.ways) || 0), 0)
+    const waysCount = config.layout?.evaluation === 'megaways'
+        ? (running ? maxWays : settledWays || maxWays)
+        : 0
     return (
         <div
             className="slot-reel-wrap"
@@ -68,6 +87,13 @@ export function renderSlotReels({
             role={stageFullscreen ? 'region' : undefined}
             aria-label={stageFullscreen ? 'Scrollable reel board' : undefined}
         >
+            {config.layout?.evaluation === 'megaways' && (
+                <div className="slot-ways-odometer" role="status" aria-live="polite" aria-label={`${waysCount.toLocaleString()} active ways to win`} data-ways-count={waysCount}>
+                    <span>WAYS TO WIN</span>
+                    <strong>{waysCount.toLocaleString()}</strong>
+                    <em>WAYS</em>
+                </div>
+            )}
             <div
                 className={`slot-reel-frame-v2 ${anticipating && running ? 'is-anticipating' : ''} ${anticipating && running && Number(anticipationScatters?.have) >= 3 ? 'is-anticipating-critical' : ''} ${paylineLaserPaths.length > 0 ? 'has-payline-lasers' : ''}`}
                 ref={reelFrameRef}
@@ -114,12 +140,13 @@ export function renderSlotReels({
                                             <span
                                                 key={`mw-${index}`}
                                                 data-slot-cell-index={index}
-                                    className={`slot-cell type-${item?.type || 'pay'} symbol-${item?.id || 'na'} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${anticipating && col >= config.layout.cols - 2 ? 'anticipation-reel' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''}`}
+                                    className={`slot-cell type-${item?.type || 'pay'} symbol-${item?.id || 'na'} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${holdLockedByIndex.has(index) ? 'hold-locked' : ''} ${anticipating && col >= config.layout.cols - 2 ? 'anticipation-reel' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''}`}
                                             >
                                                 <ReelSymbolStrip config={config} item={item} index={index} spinning={spinning} />
                                                 <em data-slot-symbol-label={item?.id}>{item?.label}</em>
                                                 {moneyValue ? <i className="money-chip" aria-label={`Raw prize multiplier ${moneyValue}`}>{moneyValue.toFixed(2)}× raw</i> : null}
                                                 {orbValue ? <i className="orb-chip" aria-hidden>×{orbValue}</i> : null}
+                                                {holdLockedByIndex.has(index) && <span className={`slot-coin-lock-frame ${holdLockedByIndex.get(index)?.kind || ''} ${freshHoldIndexes.has(index) ? 'new-fill' : ''}`} aria-label={`Locked coin ${Number(holdLockedByIndex.get(index)?.value || 0).toFixed(2)} times bet`}><b>{Number(holdLockedByIndex.get(index)?.value || 0).toFixed(2)}×</b></span>}
                                             </span>
                                         )
                                     })}
@@ -152,13 +179,14 @@ export function renderSlotReels({
                                 <div
                                     key={index}
                                     data-slot-cell-index={index}
-                                    className={`slot-cell type-${item.type || 'pay'} symbol-${item.id} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${inAnticipationCol ? 'anticipating' : ''} ${anticipating && col >= config.layout.cols - 2 ? 'anticipation-reel' : ''} ${isSticky ? 'sticky' : ''} ${!spinning && wildColumns.has(col) ? 'wild-column' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''} ${lockedCols.has(col) ? 'is-locked-cell' : ''}`}
+                                    className={`slot-cell type-${item.type || 'pay'} symbol-${item.id} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${holdLockedByIndex.has(index) ? 'hold-locked' : ''} ${inAnticipationCol ? 'anticipating' : ''} ${anticipating && col >= config.layout.cols - 2 ? 'anticipation-reel' : ''} ${isSticky ? 'sticky' : ''} ${!spinning && wildColumns.has(col) ? 'wild-column' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''} ${lockedCols.has(col) ? 'is-locked-cell' : ''}`}
                                     style={{ animationDelay: `${col * 45}ms` }}
                                 >
                                     <ReelSymbolStrip config={config} item={item} index={index} spinning={spinning} />
                                     <em data-slot-symbol-label={item.id}>{item.label}</em>
                                     {moneyValue ? <i className="money-chip" aria-label={`Raw prize multiplier ${moneyValue}`}>{moneyValue.toFixed(2)}× raw</i> : null}
                                     {orbValue ? <i className="orb-chip" aria-hidden>×{orbValue}</i> : null}
+                                    {holdLockedByIndex.has(index) && <span className={`slot-coin-lock-frame ${holdLockedByIndex.get(index)?.kind || ''} ${freshHoldIndexes.has(index) ? 'new-fill' : ''}`} aria-label={`Locked coin ${Number(holdLockedByIndex.get(index)?.value || 0).toFixed(2)} times bet`}><b>{Number(holdLockedByIndex.get(index)?.value || 0).toFixed(2)}×</b></span>}
                                     {isSticky && <span className="slot-cell-sticky-badge" aria-hidden>★</span>}
                                 </div>
                             )
@@ -233,8 +261,8 @@ export function renderSlotReels({
                             const right = duel.rightMult ?? duel.rightMultiplier ?? 1
                             const winner = duel.winnerMult ?? duel.winnerMultiplier ?? Math.max(left, right)
                             return (
-                                <span className="slot-duel-clash" key={`${duel.col ?? index}-${index}`}>
-                                    <b>{left}×</b><i>VS</i><b>{right}×</b><em>{winner}× WINS</em>
+                                <span className="slot-duel-clash slot-duel-multiplier-banner" key={`${duel.col ?? index}-${index}`} data-duel-column={duel.col ?? index} style={{ '--duel-column': Number(duel.col ?? index) }}>
+                                    <b className="duel-side">{left}×</b><i className="slot-duel-vs-divider">VS</i><b className="duel-side">{right}×</b><em className="slot-duel-victory">{winner}× WINS</em>
                                 </span>
                             )
                         })}
