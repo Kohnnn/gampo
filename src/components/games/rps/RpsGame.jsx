@@ -141,7 +141,6 @@ export default function RpsGame() {
     const shownPlayer = playedChoice ?? OPTIONS.find(o => o.id === choice)
 
     return (
-        <div className="rps-game-root">
         <GameShell
             definition={liveDefinition}
             balance={balance}
@@ -211,6 +210,5 @@ export default function RpsGame() {
             </CoreStageFrame>
             <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={getBigWinThreshold('rps')} />
         </GameShell>
-        </div>
     )
 }
