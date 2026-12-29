@@ -3254,3 +3254,224 @@
         animation: none;
     }
 }
+
+/* Round-4 above-the-fold polish. Keep the required feed disclosure readable while
+   reducing its vertical footprint so the fixture board remains the first useful
+   content on desktop and phone. */
+.sb-feed-status {
+    min-height: 0;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 8px;
+}
+
+.sb-feed-status > div {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 8px;
+    row-gap: 2px;
+}
+
+.sb-feed-status > div strong {
+    color: #f7fbff;
+    font-size: 12px;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.sb-feed-status > div span {
+    line-height: 1.3;
+}
+
+.sb-feed-status dl {
+    align-self: center;
+    gap: 4px 12px;
+    font-size: 10px;
+}
+
+.sb-feed-status dl div {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+}
+
+.sb-feed-status dt,
+.sb-feed-status dd {
+    font-size: 10px;
+    line-height: 1.25;
+}
+
+.sb-board-role {
+    margin: 6px 0 8px;
+    padding: 5px 10px;
+    border-radius: 5px;
+    background: rgba(255, 207, 90, 0.06);
+    font-size: 11px;
+    line-height: 1.3;
+}
+
+.sb-search-trigger {
+    min-height: 42px;
+    margin: 8px 0 10px;
+}
+
+.sb-subnav {
+    margin-bottom: 12px;
+}
+
+.sb-section-title {
+    margin-top: 10px;
+}
+
+.sb-odds-cell {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.sb-odds-button {
+    min-height: 60px;
+    border-color: rgba(172, 224, 199, 0.2);
+    background: linear-gradient(180deg, rgba(16, 42, 48, 0.96), rgba(9, 28, 37, 0.98));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+.sb-odds-button:hover:not(:disabled) {
+    border-color: #6dff8e;
+    background: linear-gradient(180deg, rgba(28, 91, 64, 0.82), rgba(12, 52, 42, 0.96));
+    box-shadow: 0 0 0 1px rgba(109, 255, 142, 0.3), 0 0 18px rgba(0, 231, 1, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.sb-odds-button.is-selected {
+    border-color: var(--sb-accent);
+    background: linear-gradient(180deg, rgba(68, 91, 27, 0.98), rgba(31, 77, 50, 0.98));
+    box-shadow: 0 0 0 1px rgba(255, 223, 26, 0.4), 0 0 22px rgba(255, 223, 26, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.sb-odds-button.is-disabled {
+    border-color: rgba(172, 224, 199, 0.12);
+    background: linear-gradient(180deg, rgba(26, 34, 36, 0.72), rgba(15, 24, 28, 0.86));
+    box-shadow: none;
+}
+
+.sb-odds-button strong {
+    min-height: 18px;
+    line-height: 1.1;
+}
+
+.sb-odds-insight {
+    min-height: 16px;
+}
+
+.sb-odds-insight b {
+    line-height: 1.2;
+}
+
+.sb-offer-reason {
+    min-height: 1.25em;
+    margin: 3px 2px 0;
+    line-height: 1.2;
+}
+
+.sb-mobile-slip-pill {
+    bottom: calc(var(--mobile-nav-height, 64px) + max(16px, env(safe-area-inset-bottom)));
+    box-shadow: 0 10px 28px rgba(20, 117, 225, 0.42), 0 0 0 3px rgba(8, 20, 28, 0.72);
+}
+
+@media (max-width: 767px) {
+    .sb-feed-status {
+        gap: 5px;
+        padding: 7px 10px;
+    }
+
+    .sb-feed-status > div {
+        display: block;
+    }
+
+    .sb-feed-status > div strong {
+        display: inline;
+        margin-right: 5px;
+    }
+
+    .sb-feed-status dl {
+        display: flex;
+        align-items: baseline;
+        gap: 5px 12px;
+    }
+
+    .sb-board-role {
+        margin: 5px 0 7px;
+        padding-block: 4px;
+    }
+
+    .sb-search-trigger {
+        margin-block: 6px 8px;
+    }
+
+    .sb-subnav {
+        margin-bottom: 8px;
+    }
+
+    .sb-section-title {
+        margin-top: 7px;
+        margin-bottom: 7px;
+    }
+
+    .sb-odds-button.is-compact {
+        min-height: 62px;
+    }
+
+    /* Keep the fixture board in the first phone viewport. The sport picker
+       remains fully available while using the same compact two-column rhythm
+       as the desktop chip grid. */
+    .sb-sport-chip-grid {
+        display: flex;
+        overflow-x: auto;
+        overscroll-behavior-inline: contain;
+        scrollbar-width: thin;
+        gap: 6px;
+        min-height: 0;
+        padding-bottom: 3px;
+    }
+
+    .sb-sport-chip-grid button {
+        flex: 0 0 132px;
+        min-height: 38px;
+        padding: 0 9px;
+        gap: 6px;
+        font-size: 12px;
+    }
+
+    /* Lead with the interactive price row on phones. Event facts stay one
+       tap away below it, while the first three odds remain visible above the
+       bottom navigation. */
+    .sb-event-row {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+    }
+
+    .sb-event-market {
+        order: -1;
+    }
+
+    .sb-row-odds {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .sb-odds-button.is-compact {
+        min-height: 58px;
+    }
+
+    .sb-odds-button.is-compact > small {
+        display: none;
+    }
+
+    .sb-odds-button.is-compact .sb-odds-insight b {
+        font-size: 8px;
+        padding: 1px 3px;
+    }
+}
