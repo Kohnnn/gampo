@@ -1,30 +1,30 @@
 import { SUITS } from './tarotModel'
 
 const MAJOR = {
-    fool: ['✦', 'OPEN ROAD', '#9be7ff', 'wanderer'],
-    magician: ['∞', 'FOCUS', '#ffc46b', 'altar'],
-    highpriestess: ['☾', 'VEIL', '#a7b7ff', 'gate'],
-    empress: ['❀', 'ABUNDANCE', '#ff9bc8', 'garden'],
-    emperor: ['♜', 'AUTHORITY', '#ff9d6e', 'throne'],
-    hierophant: ['✣', 'TRADITION', '#f6d77a', 'pillars'],
-    lovers: ['♡', 'CHOICE', '#ff8fb4', 'union'],
-    chariot: ['➤', 'MOTION', '#a4e9ff', 'chariot'],
-    strength: ['♌', 'FORTITUDE', '#ffbf69', 'lion'],
-    hermit: ['⌂', 'STUDY', '#c7b6ff', 'lantern'],
-    wheeloffortune: ['◎', 'DESTINY', '#ffd76a', 'wheel'],
-    justice: ['⚖', 'BALANCE', '#b9e7ff', 'scales'],
-    hangedman: ['◌', 'SURRENDER', '#e5a8ff', 'hanged'],
-    death: ['☠', 'CHANGE', '#ff8b7e', 'phoenix'],
-    temperance: ['◒', 'MEASURE', '#a0e8d5', 'vessels'],
-    devil: ['♄', 'BINDING', '#ff6c8c', 'devil'],
-    tower: ['ϟ', 'UPHEAVAL', '#ffbd66', 'tower'],
-    star: ['✶', 'HOPE', '#9cecff', 'star'],
-    moon: ['☽', 'DREAM', '#aaa3ff', 'moon'],
-    sun: ['☼', 'VITALITY', '#ffe27a', 'sun'],
-    judgement: ['♩', 'REVIVAL', '#e6b9ff', 'horn'],
-    world: ['◉', 'WHOLENESS', '#a8f0d0', 'world'],
+    fool: ['spark', 'OPEN ROAD', '#9be7ff', 'wanderer'],
+    magician: ['infinity', 'FOCUS', '#ffc46b', 'altar'],
+    highpriestess: ['crescent', 'VEIL', '#a7b7ff', 'gate'],
+    empress: ['flower', 'ABUNDANCE', '#ff9bc8', 'garden'],
+    emperor: ['rook', 'AUTHORITY', '#ff9d6e', 'throne'],
+    hierophant: ['cross', 'TRADITION', '#f6d77a', 'pillars'],
+    lovers: ['heart', 'CHOICE', '#ff8fb4', 'union'],
+    chariot: ['arrow', 'MOTION', '#a4e9ff', 'chariot'],
+    strength: ['lion', 'FORTITUDE', '#ffbf69', 'lion'],
+    hermit: ['lantern', 'STUDY', '#c7b6ff', 'lantern'],
+    wheeloffortune: ['wheel', 'DESTINY', '#ffd76a', 'wheel'],
+    justice: ['scales', 'BALANCE', '#b9e7ff', 'scales'],
+    hangedman: ['loop', 'SURRENDER', '#e5a8ff', 'hanged'],
+    death: ['skull', 'CHANGE', '#ff8b7e', 'phoenix'],
+    temperance: ['vessel', 'MEASURE', '#a0e8d5', 'vessels'],
+    devil: ['saturn', 'BINDING', '#ff6c8c', 'devil'],
+    tower: ['bolt', 'UPHEAVAL', '#ffbd66', 'tower'],
+    star: ['star', 'HOPE', '#9cecff', 'star'],
+    moon: ['moon', 'DREAM', '#aaa3ff', 'moon'],
+    sun: ['sun', 'VITALITY', '#ffe27a', 'sun'],
+    judgement: ['note', 'REVIVAL', '#e6b9ff', 'horn'],
+    world: ['world', 'WHOLENESS', '#a8f0d0', 'world'],
 }
-const SUIT_GLYPH = { wands: '♨', cups: '♡', swords: '⚔', pentacles: '✥' }
+const SUIT_GLYPH = { wands: 'wand', cups: 'cup', swords: 'sword', pentacles: 'pentacle' }
 
 function majorKey(name) {
     return String(name || '').toLowerCase().replace(/^the\s+/, '').replace(/[^a-z0-9]/g, '')
@@ -64,6 +64,38 @@ function Filigree({ id }) {
         <circle cx="21" cy="39" r="3" fill={gold} stroke="none" /><circle cx="239" cy="39" r="3" fill={gold} stroke="none" />
         <circle cx="21" cy="331" r="3" fill={gold} stroke="none" /><circle cx="239" cy="331" r="3" fill={gold} stroke="none" />
     </g>
+}
+
+function TarotGlyph({ name, color }) {
+    const stroke = color || '#fff4b8'
+    const common = { fill: 'none', stroke, strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' }
+    let art
+    if (name === 'spark' || name === 'star') art = <path d="m10 1 2.1 6.2L18 9l-5.9 2.1L10 18l-2.1-6.9L2 9l5.9-1.8z" fill={stroke} fillOpacity=".24" {...common} />
+    else if (name === 'infinity') art = <path d="M2 9c0-3 3.8-4.2 6-1l2 2c2.2 3.2 6 2 6-1s-3.8-4.2-6-1L8 11c-2.2 3.2-6 2-6-1Z" {...common} />
+    else if (name === 'crescent' || name === 'moon') art = <path d="M15 2a8 8 0 1 0 1 14A7 7 0 0 1 15 2Z" fill={stroke} fillOpacity=".24" {...common} />
+    else if (name === 'flower') art = <><circle cx="10" cy="9" r="2.2" fill={stroke} /><circle cx="10" cy="4" r="2.4" {...common} /><circle cx="15" cy="9" r="2.4" {...common} /><circle cx="10" cy="14" r="2.4" {...common} /><circle cx="5" cy="9" r="2.4" {...common} /></>
+    else if (name === 'rook') art = <path d="M4 3v3h2v3h8V6h2V3M6 9l-1 7h10l-1-7M4 19h12" {...common} />
+    else if (name === 'cross') art = <path d="M10 2v16M2 10h16M5 4h10M5 16h10" {...common} />
+    else if (name === 'heart') art = <path d="M10 17S2 12 2 7a3.5 3.5 0 0 1 6-2.5L10 6l2-1.5A3.5 3.5 0 0 1 18 7c0 5-8 10-8 10Z" fill={stroke} fillOpacity=".24" {...common} />
+    else if (name === 'arrow') art = <path d="M3 15 15 3M7 3h8v8" {...common} />
+    else if (name === 'lion') art = <><circle cx="10" cy="10" r="4" {...common} /><path d="M5 7 2 4M15 7l3-3M6 14l-3 3M14 14l3 3" {...common} /></>
+    else if (name === 'lantern') art = <><path d="M4 17h12M6 17l1-8h6l1 8M7 6h6M10 3v3" {...common} /><circle cx="10" cy="12" r="2" fill={stroke} /></>
+    else if (name === 'wheel') art = <><circle cx="10" cy="10" r="7" {...common} /><circle cx="10" cy="10" r="2" fill={stroke} /><path d="M10 3v14M3 10h14M5 5l10 10M15 5 5 15" {...common} /></>
+    else if (name === 'scales') art = <><path d="M10 2v15M4 19h12M2 5h16M4 5l-2 6h4zM16 5l-2 6h4z" {...common} /></>
+    else if (name === 'loop') art = <><circle cx="10" cy="10" r="5" {...common} /><path d="M10 2v3M10 15v3" {...common} /></>
+    else if (name === 'skull') art = <><path d="M5 9a5 5 0 0 1 10 0v4H5zM7 16h6M8 11h.1M12 11h.1" {...common} /><path d="M8 14v2M12 14v2" {...common} /></>
+    else if (name === 'vessel') art = <path d="M4 4h12M5 4v4c0 4 2 5 5 5s5-1 5-5V4M10 13v4M6 19h8" {...common} />
+    else if (name === 'saturn') art = <><circle cx="10" cy="10" r="4" {...common} /><path d="M2 10h16M13 5l4-2" {...common} /></>
+    else if (name === 'bolt') art = <path d="m12 1-7 10h5l-2 7 7-10h-5z" fill={stroke} fillOpacity=".28" {...common} />
+    else if (name === 'sun') art = <><circle cx="10" cy="10" r="4" fill={stroke} fillOpacity=".24" {...common} /><path d="M10 1v3M10 16v3M1 10h3M16 10h3M4 4l2 2M14 14l2 2M16 4l-2 2M6 14l-2 2" {...common} /></>
+    else if (name === 'note') art = <><path d="M13 3v10M13 3l4-1M13 13c0 2-5 3-5 0s5-3 5 0Z" {...common} /></>
+    else if (name === 'world') art = <><circle cx="10" cy="10" r="7" {...common} /><path d="M3 10h14M10 3c3 3 3 11 0 14M10 3c-3 3-3 11 0 14" {...common} /></>
+    else if (name === 'wand') art = <path d="M5 17 15 3M4 17h3M14 3h3" {...common} />
+    else if (name === 'cup') art = <><path d="M4 4h12v4c0 3-2 5-6 5S4 11 4 8zM10 13v4M6 19h8" {...common} /></>
+    else if (name === 'sword') art = <><path d="m10 2 2 8-2 5-2-5zM4 13h12M10 15v4" {...common} /></>
+    else if (name === 'pentacle') art = <><circle cx="10" cy="10" r="7" {...common} /><path d="m10 4 1.8 4.1 4.2.4-3.2 2.8.9 4.2-3.7-2.2-3.7 2.2.9-4.2L4 8.5l4.2-.4z" {...common} /></>
+    else art = <circle cx="10" cy="10" r="6" {...common} />
+    return <g transform="translate(220 15) scale(.85)" aria-hidden="true">{art}</g>
 }
 
 function Frame({ id, accent, major, children, label }) {
@@ -141,7 +173,7 @@ export default function TarotCardArt({ card, hidden, position, matched, multipli
     return <div className={'tarot-card-art tarot-card ' + (matched ? 'matched ' : '') + (major ? 'major' : '')} style={{ '--rarity': accent }}>
         <Frame id={id} accent={accent} major={major} label={position + ': ' + card.name}>
             {major ? <Scene id={id} motif={info[3]} accent={accent} title={info[1]} /> : <g className="tarot-minor-scene"><circle cx="130" cy="178" r="70" fill="none" stroke={accent} strokeOpacity=".25" strokeDasharray="3 5" /><Pips suit={card} color={accent} /><text x="130" y="299" textAnchor="middle" fill={accent} fontSize="10" fontWeight="900" letterSpacing="2">{suit.name.toUpperCase()}</text></g>}
-            <text x="130" y="33" textAnchor="middle" fill="#fff" fontSize="9" fontWeight="900" letterSpacing="1.5">{String(position).toUpperCase()}</text><text x="30" y="34" fill="#ffeaa0" fontSize="11" fontWeight="900">{card.displayRank || card.rank}</text><text x="230" y="34" textAnchor="end" fill={accent} fontSize="16" fontWeight="900">{major ? info[0] : SUIT_GLYPH[card.suit]}</text><text x="130" y="348" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="900" letterSpacing=".7">{card.name.toUpperCase()}</text><text x="130" y="362" textAnchor="middle" fill={accent} fontSize="11" fontWeight="900">x{Number(multiplier || 0).toFixed(2)}</text>
+            <text x="130" y="33" textAnchor="middle" fill="#fff" fontSize="9" fontWeight="900" letterSpacing="1.5">{String(position).toUpperCase()}</text><text x="30" y="34" fill="#ffeaa0" fontSize="11" fontWeight="900">{card.displayRank || card.rank}</text><TarotGlyph name={major ? info[0] : SUIT_GLYPH[card.suit]} color={accent} /><text x="130" y="348" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="900" letterSpacing=".7">{card.name.toUpperCase()}</text><text x="130" y="362" textAnchor="middle" fill={accent} fontSize="11" fontWeight="900">x{Number(multiplier || 0).toFixed(2)}</text>
         </Frame>
     </div>
 }

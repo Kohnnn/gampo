@@ -232,7 +232,8 @@
 .cc-lane.current::after, .cc-lane.crossed::after { background: #ffcf5a; box-shadow: 0 0 10px #ffcf5a; opacity: 1; }
 .cc-chicken { position: relative; z-index: 3; display: grid; place-items: center; width: 58px; height: 58px; }
 .cc-chicken-svg { width: 56px; height: 56px; overflow: visible; filter: drop-shadow(0 6px 8px rgba(0,0,0,.5)) drop-shadow(0 0 8px rgba(255, 207, 90, .45)); }
-.cc-chicken-mark { font-size: 40px; filter: drop-shadow(0 4px 8px rgba(0,0,0,.5)); }
+.cc-chicken-mark { width: 40px; height: 40px; display: block; filter: drop-shadow(0 4px 8px rgba(0,0,0,.5)); }
+.cc-hazard-icon { width: 14px; height: 14px; display: block; }
 .cc-hazard { position: absolute; top: 8px; right: 8px; z-index: 3; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; color: #ffcf5a; font-size: 12px; font-weight: 950; background: rgba(119, 48, 19, .8); border: 1px solid rgba(255, 207, 90, .72); box-shadow: 0 0 11px rgba(255, 109, 44, .62); animation: ccHazardPulse 1.15s ease-in-out infinite; }
 .cc-lane.current .cc-hazard { color: #fff; background: rgba(207, 58, 34, .9); }
 .cc-mult { position: relative; z-index: 3; padding: 4px 7px; border-radius: 999px; background: rgba(4, 14, 20, .78); border: 1px solid rgba(255, 207, 90, .25); color: #ffe8a2; box-shadow: 0 0 10px rgba(255, 207, 90, .13); }

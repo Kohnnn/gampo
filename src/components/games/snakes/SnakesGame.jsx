@@ -40,6 +40,24 @@ const COLS = 3
 const ROWS = 8
 const HOUSE_EDGE = 0.04
 
+function SnakeIcon() {
+    return <svg className="snakes-rung-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M7 23c5 5 13 3 13-3 0-5-8-4-8-9 0-5 7-6 11-2" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /><circle cx="23" cy="8" r="3.5" fill="currentColor" /><circle cx="24" cy="7" r=".8" fill="#152019" /><path d="m26 9 3 1.5-3 1.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+}
+
+function CheckIcon() {
+    return <svg className="snakes-rung-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="m7 17 6 6L26 9" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+}
+
+function DieIcon({ face = 5 }) {
+    const pipMap = {
+        2: [[10, 10], [22, 22]],
+        3: [[10, 10], [16, 16], [22, 22]],
+        5: [[10, 10], [22, 10], [16, 16], [10, 22], [22, 22]],
+        6: [[10, 9], [22, 9], [10, 16], [22, 16], [10, 23], [22, 23]],
+    }
+    return <svg className="snakes-die-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect x="2" y="2" width="28" height="28" rx="7" fill="currentColor" fillOpacity=".18" stroke="currentColor" strokeWidth="1.5" />{(pipMap[face] || pipMap[5]).map(([cx, cy]) => <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="2.3" fill="currentColor" />)}</svg>
+}
+
 // Layered ladder. Rung index 0 is the top of the visible ladder so the
 // player climbs upward by tapping. Snakes per rung is configurable.
 function buildLadder(snakesPerRow) {
@@ -261,14 +279,14 @@ export default function SnakesGame() {
                                         onClick={() => stepOn(c)}
                                         aria-label={`Rung ${ROWS - realRow}, column ${c + 1}`}
                                     >
-                                        {isSnake ? '🐍' : isCleared ? '✓' : isCurrent ? '?' : ''}
+                                        {isSnake ? <SnakeIcon /> : isCleared ? <CheckIcon /> : isCurrent ? '?' : ''}
                                         {isBust ? ' !' : ''}
                                     </button>
                                 )
                             })
                         ))}
                     </div>
-                    <div className="snakes-dice" aria-hidden="true"><span>⚄</span><span>⚂</span><span>⚅</span></div>
+                    <div className="snakes-dice" aria-hidden="true"><span><DieIcon face={5} /></span><span><DieIcon face={3} /></span><span><DieIcon face={6} /></span></div>
                     <div className="snakes-meta">
                         <MultiplierBadge label="Current" value={currentMult} state={inRound ? 'active' : phase === 'cashed' ? 'win' : phase === 'busted' ? 'bust' : 'idle'} size="md" />
                         {inRound && rung < ROWS && (

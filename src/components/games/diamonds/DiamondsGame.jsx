@@ -40,12 +40,12 @@ const REVEAL_MS = 600
 
 // Gems sorted by descending rarity.
 export const GEMS = [
-    { sym: '💎', label: 'Diamond', weight: 1 },
-    { sym: '🔷', label: 'Sapphire', weight: 2 },
-    { sym: '🔶', label: 'Topaz', weight: 3 },
-    { sym: '🟢', label: 'Emerald', weight: 4 },
-    { sym: '🟣', label: 'Amethyst', weight: 6 },
-    { sym: '🟡', label: 'Citrine', weight: 8 },
+    { sym: 'diamond', label: 'Diamond', weight: 1 },
+    { sym: 'sapphire', label: 'Sapphire', weight: 2 },
+    { sym: 'topaz', label: 'Topaz', weight: 3 },
+    { sym: 'emerald', label: 'Emerald', weight: 4 },
+    { sym: 'amethyst', label: 'Amethyst', weight: 6 },
+    { sym: 'citrine', label: 'Citrine', weight: 8 },
 ]
 
 // Raw payout shape per match-count (relative). Calibrated below so realized
@@ -115,7 +115,7 @@ function pickGem() {
     return GEMS.length - 1
 }
 
-function GemSvg({ index, label, slot }) {
+function GemSvg({ index, label, slot, compact = false }) {
     const shapes = [
         <path d="M50 7 68 18 89 45 72 88 50 96 28 88 11 45 32 18Z" />,
         <path d="M50 5 72 22 86 50 68 78 32 78 14 50 28 22Z" />,
@@ -125,7 +125,7 @@ function GemSvg({ index, label, slot }) {
         <path d="M50 6 C67 19 80 34 78 55 76 76 61 91 50 95 39 91 24 76 22 55 20 34 33 19 50 6Z" />,
     ]
     const gradientId = `gem-metal-${index}-${slot}`
-    return <svg className={`gem-svg gem-cut-${index}`} viewBox="0 0 100 100" role="img" aria-label={label} focusable="false">
+    return <svg className={`gem-svg gem-cut-${index}${compact ? ' gem-legend-svg' : ''}`} style={compact ? { width: '1.35em', height: '1.35em', verticalAlign: 'middle', marginRight: '0.35em' } : undefined} viewBox="0 0 100 100" role="img" aria-label={label} focusable="false">
         <defs><linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffffff" stopOpacity=".95" /><stop offset=".26" stopColor="currentColor" stopOpacity=".92" /><stop offset=".7" stopColor="currentColor" stopOpacity=".58" /><stop offset="1" stopColor="#09131c" stopOpacity=".72" /></linearGradient></defs>
         <g className="gem-body" fill={`url(#${gradientId})`}>{shapes[index]}</g>
         <path className="gem-facet gem-facet-a" d="M50 8 50 92 24 78 15 45Z" />
@@ -342,7 +342,7 @@ export default function DiamondsGame() {
                         <caption>Best match pays · RTP-normalized gross return{funBoost !== 1 ? ' · Fun Mode applied' : ''}</caption>
                         <thead><tr><th scope="col">Gem</th>{[2, 3, 4, 5].map(count => <th key={count} scope="col">{count} match</th>)}</tr></thead>
                         <tbody>{GEMS.map((gem, gemIndex) => <tr key={gem.label} className={gemIndex === matchedIndex && matchedCount >= 2 ? 'active-tier' : ''}>
-                            <th scope="row">{gem.sym} {gem.label}</th>
+                            <th scope="row"><GemSvg index={gemIndex} slot={`legend-${gemIndex}`} label={gem.label} compact />{gem.label}</th>
                             {[2, 3, 4, 5].map(count => <td key={count} data-gem-index={gemIndex} data-match-count={count} data-active-tier={gemIndex === matchedIndex && count === matchedCount ? 'true' : undefined}>{`${payoutFor(count, gemIndex, funBoost).toFixed(2)}×`}</td>)}
                         </tr>)}</tbody>
                     </table>

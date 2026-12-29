@@ -46,10 +46,12 @@ export const sfxManifest = {
     },
     mines: {
         click: '/audio/common/click.wav',
-        reveal: '/audio/mines/reveal.wav',
+        reveal: '/audio/mines/gem.wav',
+        gem: '/audio/mines/gem.wav',
+        mine: '/audio/mines/mine.wav',
         cashout: '/audio/common/cashout.wav',
         win: '/audio/common/win.wav',
-        lose: '/audio/common/lose.wav',
+        lose: '/audio/mines/mine.wav',
     },
     keno: {
         click: '/audio/common/click.wav',
@@ -68,7 +70,8 @@ export const sfxManifest = {
         tick: '/audio/crash/tick.wav',
         cashout: '/audio/crash/cashout.wav',
         win: '/audio/common/win.wav',
-        lose: '/audio/common/lose.wav',
+        lose: '/audio/crash/bust.wav',
+        bust: '/audio/crash/bust.wav',
     },
     plinko: {
         click: '/audio/common/click.wav',
@@ -328,6 +331,48 @@ export const sfxManifest = {
         bigwin: '/audio/common/bigwin.wav',
         lose: '/audio/common/lose.wav',
     },
+}
+
+// Procedural role contract used by the unified WebAudio bank. The URL map
+// above remains stable for legacy preload callers and external integrations,
+// while this semantic map gives new callers a zero-dependency sound choice.
+export const proceduralSfxManifest = {
+    common: {
+        click: 'bet',
+        chip: 'chip',
+        deal: 'card',
+        flip: 'card',
+        reveal: 'card',
+        tick: 'tick',
+        win: 'win',
+        bigwin: 'bigWin',
+        lose: 'loss',
+        loss: 'loss',
+        explode: 'bust',
+    },
+    dice: { roll: 'dice', land: 'dice' },
+    mines: { reveal: 'gem', lose: 'mine', explode: 'mine' },
+    slots: {
+        spin: 'spin',
+        spinStart: 'spin',
+        reelTick: 'reelTick',
+        reelStop: 'reelStop',
+        mechanicalStop: 'reelStop',
+        anticipation: 'anticipation',
+        anticipationRise: 'anticipation',
+        scatter: 'bonusTrigger',
+        bonus: 'bonusTrigger',
+        bonusEnter: 'bonusTrigger',
+        win: 'win',
+        bigwin: 'bigWin',
+    },
+    cases: { tick: 'reelTick', land: 'reelStop', rare: 'bonusTrigger', win: 'win', lose: 'loss' },
+}
+
+export function resolveSfxTone(slug, role) {
+    const game = proceduralSfxManifest[slug]
+    if (game && game[role]) return game[role]
+    return proceduralSfxManifest.common[role] || null
 }
 
 export function resolveSfx(slug, role) {
