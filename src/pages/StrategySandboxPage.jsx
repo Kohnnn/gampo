@@ -82,8 +82,13 @@ export default function StrategySandboxPage() {
                 <form
                     className="sandbox-controls"
                     data-ux-surface="controls"
+                    aria-label="Strategy simulation controls"
                     onSubmit={(e) => { e.preventDefault(); run() }}
                 >
+                    <div className="sandbox-controls-head">
+                        <span>Simulation console</span>
+                        <small>Change inputs, then run a fresh sample</small>
+                    </div>
                     <label className="sandbox-field">
                         <span>Game odds</span>
                         <select value={preset} onChange={e => setPreset(e.target.value)}>
@@ -151,6 +156,10 @@ export default function StrategySandboxPage() {
                 </form>
 
                 <div className="sandbox-results" data-ux-surface="aside">
+                    <div className="sandbox-results-head">
+                        <span>Outcome distribution</span>
+                        <small>Practice credits · new random seed each run</small>
+                    </div>
                     {!result ? (
                         <div className="sandbox-empty">
                             <TrendingDown size={32} />
@@ -229,6 +238,7 @@ function ResultBlock({ result, maxBucket, label }) {
                 <Stat label="Ended ahead" value={pct(result.profitableRate)} />
                 <Stat label="Worst 5%" value={formatCredits(result.p05)} tone="neg" />
                 <Stat label="Best 5%" value={formatCredits(result.p95)} tone="pos" />
+                <Stat label="Avg rounds" value={result.avgRounds.toFixed(1)} />
                 <Stat label="Biggest single bet" value={formatCredits(result.maxBetSeen)} />
             </div>
 

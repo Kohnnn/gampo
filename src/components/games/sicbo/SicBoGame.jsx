@@ -12,6 +12,7 @@ import { notAdmittedResult, rejectedResult } from '../primitives/autoAccounting'
 import { Particles } from '../../fx'
 import { evaluate, rollDice, resolveSicBoTicket } from './bets'
 import SicBoDie from './SicBoDie'
+import SicBoDome from './SicBoDome'
 import EducationPanel from '../../EducationPanel'
 import './SicBoDie.css'
 import './sicbo.css'
@@ -57,6 +58,7 @@ export default function SicBoGame() {
     const [lastChips, setLastChips] = useState({})
     const [lastTotal, setLastTotal] = useState(null)
     const [toast, setToast] = useState(null)
+    const [winningZones, setWinningZones] = useState([])
     const { schedule, cancelAll } = useCancellableTimeouts()
     const stageRef = useRef(null)
 
@@ -65,8 +67,18 @@ export default function SicBoGame() {
     useScrollActionIntoView(stageRef, running, [running], { block: 'nearest' })
 
     const totalStake = Object.values(bets).reduce((s, v) => s + v, 0)
+    const zoneForBet = (key) => {
+        if (key === 'small' || key === 'big') return key
+        if (key.startsWith('triple-')) return 'triple'
+        if (key.startsWith('total-')) return 'total'
+        return key
+    }
+    const isWinningZone = (key) => winningZones.includes(key) || winningZones.includes(zoneForBet(key))
+    const cellClass = (key) => 'sb-cell ' + (cellOn(key) ? 'has-bet ' : '') + (isWinningZone(key) ? 'is-winning ' : '') + 'zone-' + zoneForBet(key)
     const addBet = (key) => {
         if (running || runningRef.current) return
+        setWinningZones([])
+        setLastWon(null)
         setBets(prev => {
             const next = applySicBoChipAdd(prev, key, chip, running, balance)
             if (next !== prev) setBetStack(stack => [...stack, { key, amount: chip }])
@@ -87,6 +99,8 @@ export default function SicBoGame() {
     }
     const clear = () => {
         if (running || runningRef.current) return
+        setWinningZones([])
+        setLastWon(null)
         setBets({})
         setBetStack([])
     }
@@ -102,6 +116,8 @@ export default function SicBoGame() {
             return
         }
         setBets({ ...lastChips })
+        setWinningZones([])
+        setLastWon(null)
         setBetStack(Object.entries(lastChips).map(([key, amount]) => ({ key, amount })))
     }
 
@@ -137,6 +153,8 @@ export default function SicBoGame() {
         }
         if (activeBets !== bets) setBets({ ...activeBets })
         cancelAll()
+        setWinningZones([])
+        setLastWon(null)
         setLastChips({ ...activeBets })
         setLastTotal(stake)
         playSound('tick')
@@ -156,14 +174,19 @@ export default function SicBoGame() {
                 playSound('flip')
                 setRevealed([true, true, true])
                 let totalReturn = 0
+                const roundWins = []
                 for (const [k, amount] of Object.entries(activeBets)) {
                     const mult = settleBet(k, next)
-                    if (mult) totalReturn += amount * mult
+                    if (mult) {
+                        totalReturn += amount * mult
+                        roundWins.push(k, zoneForBet(k))
+                    }
                 }
                 totalReturn = round2(totalReturn)
                 const profit = round2(totalReturn - stake)
                 if (totalReturn > 0) addWinnings(totalReturn, 'Sic Bo return')
                 const effectiveMult = stake > 0 ? totalReturn / stake : 0
+                setWinningZones([...new Set(roundWins)])
                 setLastWon(profit > 0)
                 setBurstKey(k => k + 1)
                 if (effectiveMult >= 8) {
@@ -204,7 +227,6 @@ export default function SicBoGame() {
             definition={definition}
             balance={balance}
             accent="#ff8f3d"
-            backdrop="/assets/games/backdrops/backdrop-felt-green.png"
             panel={
                 <BetPanel
                     balance={balance}
@@ -243,29 +265,25 @@ export default function SicBoGame() {
             }
         >
             <CoreStageFrame minHeight={560} maxWidth={900} mobileScrollable className="sicbo-stage-frame">
-            <div ref={stageRef} className={`sb-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`} data-mobile-scroll-surface>
+            <div ref={stageRef} className={`sb-stage sicbo-root ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`} data-mobile-scroll-surface>
                 <RecentResultsStrip results={session.stats.lastResults} />
-                {shaking ? (
-                    <div className="sb-cup-area">
-                        <div className="sb-cup shaking">
-                            <SicBoDie value={null} revealed={false} />
-                            <SicBoDie value={null} revealed={false} />
-                            <SicBoDie value={null} revealed={false} />
-                        </div>
-                    </div>
-                ) : (
-                    <div className="sb-dice">
+                <div className={`sb-shaker-stage ${shaking ? 'is-shaking' : ''}`}>
+                    <SicBoDome values={dice} shaking={shaking} />
+                    {!shaking && <div className="sb-dice" aria-live="polite">
                         {dice.map((v, i) => (
                             <SicBoDie
                                 key={i}
                                 value={v}
                                 revealed={revealed[i]}
-                                className={revealed[i] && lastWon && bets['triple-any'] ? 'triple-win' : ''}
+                                className={revealed[i] && winningZones.includes('triple') ? 'triple-win' : ''}
                             />
                         ))}
-                    </div>
-                )}
-                <div className="sb-total">Total <strong>{dice.reduce((a, b) => a + b, 0)}</strong></div>
+                    </div>}
+                </div>
+                <div className="sb-total" aria-live="polite">
+                    <span>Total</span>
+                    <strong>{!shaking && revealed.every(Boolean) ? dice.reduce((a, b) => a + b, 0) : '—'}</strong>
+                </div>
                 <ActionLockOverlay active={running} label="Rolling..." />
                 <ResultToast result={toast} onDismiss={() => setToast(null)} />
 
@@ -280,7 +298,7 @@ export default function SicBoGame() {
                         ].map(b => {
                             const selected = cellOn(b.key)
                             const canAddBet = canAddSicBoBet(running, totalStake, chip, balance)
-                            return <button key={b.key} type="button" className={`sb-cell ${selected ? 'has-bet' : ''}`} aria-pressed={selected} disabled={!canAddBet} onClick={() => addBet(b.key)}>{b.label}{selected ? ` · ${formatCredits(bets[b.key])}` : ''}</button>
+                            return <button key={b.key} type="button" className={cellClass(b.key)} aria-pressed={selected} disabled={!canAddBet} onClick={() => addBet(b.key)}>{b.label}{selected ? ` · ${formatCredits(bets[b.key])}` : ''}</button>
                         })}
                     </div>
 
@@ -290,7 +308,7 @@ export default function SicBoGame() {
                             const key = `total-${t}`
                             const selected = cellOn(key)
                             const canAddBet = canAddSicBoBet(running, totalStake, chip, balance)
-                            return <button key={t} type="button" className={`sb-cell ${selected ? 'has-bet' : ''}`} aria-label={selected ? undefined : `Total ${t} wager`} aria-pressed={selected} disabled={!canAddBet} onClick={() => addBet(key)}>
+                            return <button key={t} type="button" className={cellClass(key)} aria-label={selected ? undefined : `Total ${t} wager`} aria-pressed={selected} disabled={!canAddBet} onClick={() => addBet(key)}>
                                 {t}
                                 {selected && <span className="sb-payout">{formatCredits(bets[key])}</span>}
                             </button>
@@ -303,7 +321,7 @@ export default function SicBoGame() {
                             const key = `single-${n}`
                             const selected = cellOn(key)
                             const canAddBet = canAddSicBoBet(running, totalStake, chip, balance)
-                            return <button key={n} type="button" className={`sb-cell ${selected ? 'has-bet' : ''}`} aria-label={selected ? undefined : `Single dice ${n} wager`} aria-pressed={selected} disabled={!canAddBet} onClick={() => addBet(key)} title="Pays 2×/3×/4× for 1, 2, or 3 of this number">
+                            return <button key={n} type="button" className={cellClass(key)} aria-label={selected ? undefined : `Single dice ${n} wager`} aria-pressed={selected} disabled={!canAddBet} onClick={() => addBet(key)} title="Pays 2×/3×/4× for 1, 2, or 3 of this number">
                                 {n}
                                 {selected && <span className="sb-payout">{formatCredits(bets[key])}</span>}
                             </button>
@@ -316,7 +334,7 @@ export default function SicBoGame() {
                             const key = `pair-${n}`
                             const selected = cellOn(key)
                             const canAddBet = canAddSicBoBet(running, totalStake, chip, balance)
-                            return <button key={n} type="button" className={`sb-cell ${selected ? 'has-bet' : ''}`} aria-label={selected ? undefined : `Pair ${n}-${n} wager`} aria-pressed={selected} disabled={!canAddBet} onClick={() => addBet(key)}>
+                            return <button key={n} type="button" className={cellClass(key)} aria-label={selected ? undefined : `Pair ${n}-${n} wager`} aria-pressed={selected} disabled={!canAddBet} onClick={() => addBet(key)}>
                                 {n}-{n}
                                 {selected && <span className="sb-payout">{formatCredits(bets[key])}</span>}
                             </button>
@@ -325,12 +343,12 @@ export default function SicBoGame() {
 
                     <div className="sb-row-label">Triple</div>
                     <div className="sb-row triples">
-                        <button type="button" className={`sb-cell ${cellOn('triple-any') ? 'has-bet' : ''}`} aria-pressed={cellOn('triple-any')} disabled={!canAddSicBoBet(running, totalStake, chip, balance)} onClick={() => addBet('triple-any')}>Any 31×{cellOn('triple-any') && ` · ${formatCredits(bets['triple-any'])}`}</button>
+                        <button type="button" className={cellClass('triple-any')} aria-pressed={cellOn('triple-any')} disabled={!canAddSicBoBet(running, totalStake, chip, balance)} onClick={() => addBet('triple-any')}>Any 31×{cellOn('triple-any') && ` · ${formatCredits(bets['triple-any'])}`}</button>
                         {[1, 2, 3, 4, 5, 6].map(n => {
                             const key = `triple-${n}`
                             const selected = cellOn(key)
                             const canAddBet = canAddSicBoBet(running, totalStake, chip, balance)
-                            return <button key={n} type="button" className={`sb-cell ${selected ? 'has-bet' : ''}`} aria-label={selected ? undefined : `Triple ${n}-${n}-${n} wager`} aria-pressed={selected} disabled={!canAddBet} onClick={() => addBet(key)}>
+                            return <button key={n} type="button" className={cellClass(key)} aria-label={selected ? undefined : `Triple ${n}-${n}-${n} wager`} aria-pressed={selected} disabled={!canAddBet} onClick={() => addBet(key)}>
                                 {n}-{n}-{n}
                                 <span className="sb-payout">181×</span>
                                 {selected && <span className="sb-payout">{formatCredits(bets[key])}</span>}
@@ -338,7 +356,7 @@ export default function SicBoGame() {
                         })}
                     </div>
 
-                    <div className="sb-row-label">Two-Dice Combos (6×)</div>
+                    <div className="sb-row-label">Two-Dice Combos (7× return)</div>
                     <div className="sb-row combos">
                         {[
                             [1, 2], [1, 3], [1, 4], [1, 5], [1, 6],
@@ -349,9 +367,9 @@ export default function SicBoGame() {
                             const key = `combo-${a}-${b}`
                             const selected = cellOn(key)
                             const canAddBet = canAddSicBoBet(running, totalStake, chip, balance)
-                            return <button key={`${a}-${b}`} type="button" className={`sb-cell ${selected ? 'has-bet' : ''}`} aria-label={selected ? undefined : `Two-dice combo ${a}-${b} wager`} aria-pressed={selected} disabled={!canAddBet} onClick={() => addBet(key)}>
+                            return <button key={`${a}-${b}`} type="button" className={cellClass(key)} aria-label={selected ? undefined : `Two-dice combo ${a}-${b} wager`} aria-pressed={selected} disabled={!canAddBet} onClick={() => addBet(key)}>
                                 {a}-{b}
-                                <span className="sb-payout">6×</span>
+                                <span className="sb-payout">7×</span>
                                 {selected && <span className="sb-payout">{formatCredits(bets[key])}</span>}
                             </button>
                         })}

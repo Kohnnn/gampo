@@ -18,6 +18,7 @@ import { formatCredits, rolloverProgress } from '../utils/simulationMath'
 import { deriveSessionRecap } from '../utils/sessionRecap'
 import { LiveWinsTicker } from '../components/LiveWinsTicker'
 import '../styles/casino.css'
+import '../styles/home.css'
 
 const filters = ['All', 'Originals', 'Slots', 'Table', 'Arcade', 'Sports']
 
@@ -146,6 +147,32 @@ function HomePage() {
         <div className="casino-page" data-ux-surface="stage">
             <section className="casino-hero" data-ux-surface="stage">
                 <div className="casino-hero-copy" data-ux-surface="stage">
+                    <div className="casino-hero-visual" aria-hidden="true">
+                        <svg viewBox="0 0 240 240" focusable="false">
+                            <defs>
+                                <radialGradient id="hero-orb" cx="50%" cy="45%" r="55%">
+                                    <stop offset="0" stopColor="#ffe59a" stopOpacity=".9" />
+                                    <stop offset=".35" stopColor="#d39b37" stopOpacity=".42" />
+                                    <stop offset="1" stopColor="#d39b37" stopOpacity="0" />
+                                </radialGradient>
+                                <linearGradient id="hero-die" x1="0" y1="0" x2="1" y2="1">
+                                    <stop offset="0" stopColor="#fff3ca" />
+                                    <stop offset=".48" stopColor="#d7a94f" />
+                                    <stop offset="1" stopColor="#714615" />
+                                </linearGradient>
+                            </defs>
+                            <circle cx="120" cy="120" r="112" fill="url(#hero-orb)" />
+                            <g transform="translate(120 120) rotate(-18) translate(-66 -66)">
+                                <rect x="10" y="10" width="132" height="132" rx="30" fill="url(#hero-die)" opacity=".92" />
+                                <rect x="16" y="16" width="120" height="120" rx="25" fill="none" stroke="#fff1bc" strokeOpacity=".7" strokeWidth="2" />
+                                <circle cx="45" cy="45" r="10" fill="#17100a" opacity=".8" />
+                                <circle cx="105" cy="45" r="10" fill="#17100a" opacity=".8" />
+                                <circle cx="75" cy="75" r="10" fill="#17100a" opacity=".8" />
+                                <circle cx="45" cy="105" r="10" fill="#17100a" opacity=".8" />
+                                <circle cx="105" cy="105" r="10" fill="#17100a" opacity=".8" />
+                            </g>
+                        </svg>
+                    </div>
                     <span className="casino-kicker">
                         <span className="ticker-dot" />
                         Practice Casino
@@ -187,7 +214,7 @@ function HomePage() {
                             const displayLabel = { 'Playable labs': 'Games', 'Practice balance': 'Balance', 'Cash value': 'Real money', 'Math panels': 'Fairness' }[stat.label] || stat.label
                             const displayValue = stat.label === 'Practice balance' ? formatCredits(balance) : stat.label === 'Cash value' ? 'None' : stat.value
                             return (
-                                <div key={stat.label}>
+                                <div key={stat.label} data-stat={stat.label}>
                                     <span>{displayLabel}</span>
                                     <strong>{displayValue}</strong>
                                 </div>
@@ -231,7 +258,7 @@ function HomePage() {
                         </div>
                         <div className="casino-filters">
                             {filters.map(item => (
-                                <button key={item} className={filter === item ? 'active' : ''} onClick={() => setFilter(item)}>
+                                <button key={item} className={filter === item ? 'active' : ''} aria-pressed={filter === item} onClick={() => setFilter(item)}>
                                     {item}
                                 </button>
                             ))}
@@ -371,7 +398,7 @@ export const GameGrid = memo(function GameGrid({ games = [], eagerCount = 0 }) {
                         <div className="casino-game-body">
                             <span>{game.provider || game.category || 'GamPo Lab'}</span>
                             <div className="casino-game-badges" title={[`RTP ${game.rtp ? `${(game.rtp * 100).toFixed(1)}%` : 'Lab'}`, game.volatility || 'Variable', game.hitFrequency || game.category || 'Practice'].join(' · ')}>
-                                {visibleBadges.map(label => <b key={label}>{label}</b>)}
+                                {visibleBadges.map((label, badgeIndex) => <b key={label} className={badgeIndex === 0 ? 'casino-badge-rtp' : 'casino-badge-volatility'}>{label}</b>)}
                                 {hiddenCount > 0 ? <b className="casino-game-more">+{hiddenCount}</b> : null}
                             </div>
                         </div>
