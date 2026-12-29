@@ -126,7 +126,7 @@ function Back({ id }) {
     return <svg className="tarot-art-svg tarot-art-back" viewBox="0 0 260 370" role="img" aria-label="Gilded tarot card back">
         <Defs id={id} accent="#d9a73f" major />
         <rect width="260" height="370" rx="15" fill="#120d29" /><rect x="9" y="9" width="242" height="352" rx="12" fill="none" stroke={href(id, 'gold')} strokeWidth="3" /><rect x="18" y="18" width="224" height="334" rx="9" fill="none" stroke="#d9a73f" strokeOpacity=".55" />
-        <path d="M130 40l27 62 63 28-63 28-27 63-27-63-63-28 63-28z" fill="none" stroke="#ffe58b" strokeOpacity=".72" strokeWidth="1.6" /><circle cx="130" cy="185" r="47" fill="#3a2460" stroke={href(id, 'gold')} strokeWidth="2" /><circle cx="130" cy="185" r="33" fill="none" stroke="#ffe58b" strokeOpacity=".7" strokeDasharray="2 6" /><path d="M130 151l9 24 25 2-19 15 6 25-21-14-21 14 6-25-19-15 25-2z" fill="#ffe58b" fillOpacity=".85" /><path d="M39 185h40M181 185h40M130 71v40M130 259v40" stroke="#ffe58b" strokeOpacity=".64" /><text x="130" y="329" textAnchor="middle" fill="#ffe58b" fontSize="9" fontWeight="900" letterSpacing="3">PLATEAU ARCANA</text>
+        <path d="M130 40l27 62 63 28-63 28-27 63-27-63-63-28 63-28z" fill="none" stroke="#ffe58b" strokeOpacity=".72" strokeWidth="1.6" /><circle cx="130" cy="185" r="47" fill="#3a2460" stroke={href(id, 'gold')} strokeWidth="2" /><circle cx="130" cy="185" r="33" fill="none" stroke="#ffe58b" strokeOpacity=".7" strokeDasharray="2 6" /><path d="M130 151l9 24 25 2-19 15 6 25-21-14-21 14 6-25-19-15 25-2z" fill="#ffe58b" fillOpacity=".85" /><path d="M39 185h40M181 185h40M130 71v40M130 259v40" stroke="#ffe58b" strokeOpacity=".64" />
     </svg>
 }
 
