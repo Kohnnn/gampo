@@ -293,7 +293,6 @@ export default function BaccaratGame() {
             definition={definition}
             balance={balance}
             accent="#f05252"
-            backdrop="/assets/games/backdrops/backdrop-felt-green.png"
             variant="stake"
             panel={
                 <BetPanel
@@ -330,7 +329,7 @@ export default function BaccaratGame() {
         >
             <CoreStageFrame minHeight={620} maxWidth={960} loading={!preloader.ready} className="bac-stage-frame" mobileScrollable>
                 <div
-                    className={`bac-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`}
+                    className={`bac-stage ${running ? 'is-dealing' : ''} ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`}
                     data-baccarat-auto-source={autoBetSource}
                 >
                     <RecentResultsStrip results={session.stats.lastResults} />
@@ -381,10 +380,10 @@ export default function BaccaratGame() {
                         </svg>
                     </div>
                     <div className="bac-table" ref={tableRef}>
-                        <div className={`bac-side ${winner === 'player' ? 'winner' : ''}`}>
+                        <div className={`bac-side ${winner === 'player' ? 'winner' : ''} ${playerScore >= 8 ? 'natural' : ''}`}>
                             <h3>Player</h3>
                             <div className={`bac-score ${winner === 'player' ? 'winner-total' : ''}`}>{playerScore ?? '--'}</div>
-                            {playerScore !== null && <span className="bac-total-callout">{playerScore === 9 ? 'Natural 9' : winner === 'player' ? 'Winning hand' : 'Player total'}</span>}
+                            {playerScore !== null && <span className={`bac-total-callout ${playerScore >= 8 ? 'bac-natural-badge' : ''}`}>{playerScore >= 8 ? `Natural ${playerScore}` : winner === 'player' ? 'Winning hand' : 'Player total'}</span>}
                             <div className="bac-chip-stack" aria-hidden="true"><span /><span /><span /></div>
                             <div className="bac-cards">
                                 {(hand?.player || [{}, {}]).map((c, i) => c.rank ? (
@@ -392,10 +391,10 @@ export default function BaccaratGame() {
                                 ) : <CardBack key={i} size="md" />)}
                             </div>
                         </div>
-                        <div className={`bac-side ${winner === 'banker' ? 'winner' : ''}`}>
+                        <div className={`bac-side ${winner === 'banker' ? 'winner' : ''} ${bankerScore >= 8 ? 'natural' : ''}`}>
                             <h3>Banker</h3>
                             <div className={`bac-score ${winner === 'banker' ? 'winner-total' : ''}`}>{bankerScore ?? '--'}</div>
-                            {bankerScore !== null && <span className="bac-total-callout">{bankerScore === 9 ? 'Natural 9' : winner === 'banker' ? 'Winning hand' : 'Banker total'}</span>}
+                            {bankerScore !== null && <span className={`bac-total-callout ${bankerScore >= 8 ? 'bac-natural-badge' : ''}`}>{bankerScore >= 8 ? `Natural ${bankerScore}` : winner === 'banker' ? 'Winning hand' : 'Banker total'}</span>}
                             <div className="bac-chip-stack" aria-hidden="true"><span /><span /><span /></div>
                             <div className="bac-cards">
                                 {(hand?.banker || [{}, {}]).map((c, i) => c.rank ? (
@@ -416,9 +415,19 @@ export default function BaccaratGame() {
                             { key: 'small', label: 'Small 2.5×', cls: 'tie' },
                         ].map(b => (
                             <button key={b.key} type="button" className={`bac-bet-cell ${b.cls} ${bets[b.key] ? 'has-bet' : ''}`} aria-pressed={Boolean(bets[b.key])} disabled={!canAddBaccaratChip} onClick={() => addBet(b.key)}>
-                                {b.label}{bets[b.key] ? ` · ${formatCredits(bets[b.key])}` : ''}
+                                <span className="bac-medallion-label">{b.label}</span>{bets[b.key] ? <em className="bac-medallion-stake">{formatCredits(bets[b.key])}</em> : null}
                             </button>
                         ))}
+                    </div>
+
+                    <div className="bac-bead-plate" aria-label="Baccarat bead plate">
+                        <div className="bac-scoreboard-heading"><span>Bead Plate</span><small>Recent coups</small></div>
+                        <div className="bac-bead-grid">
+                            {outcomes.slice(-24).map((outcome, index) => (
+                                <span key={`${outcome}-${index}`} className={`bac-bead-tile ${outcome === 'B' ? 'banker' : outcome === 'P' ? 'player' : 'tie'}`} aria-label={`${betLabel(outcome === 'B' ? 'banker' : outcome === 'P' ? 'player' : 'tie')} result`}>{outcome}</span>
+                            ))}
+                            {outcomes.length === 0 && <span className="bac-bead-empty">Awaiting first coup</span>}
+                        </div>
                     </div>
 
                     <div className="bac-roads">

@@ -1150,7 +1150,6 @@ export default function BlackjackGame() {
             definition={definition}
             balance={balance}
             accent="#8aceff"
-            backdrop="/assets/games/backdrops/backdrop-felt-green.png"
             variant="stake"
             panel={
                 <BetPanel
@@ -1201,15 +1200,19 @@ export default function BlackjackGame() {
                     <svg className="bj-stage-ornament" viewBox="0 0 920 220" preserveAspectRatio="none" aria-hidden="true">
                         <defs>
                             <linearGradient id="bj-arc-line" x1="0" x2="1">
-                                <stop offset="0" stopColor="#8aceff" stopOpacity="0" />
-                                <stop offset=".5" stopColor="#8aceff" stopOpacity=".56" />
-                                <stop offset="1" stopColor="#8aceff" stopOpacity="0" />
+                                <stop offset="0" stopColor="#f5cf73" stopOpacity="0" />
+                                <stop offset=".5" stopColor="#f5cf73" stopOpacity=".72" />
+                                <stop offset="1" stopColor="#f5cf73" stopOpacity="0" />
                             </linearGradient>
+                            <path id="bj-arc-text-path" d="M 122 184 Q 460 34 798 184" fill="none" />
                         </defs>
                         <ellipse cx="460" cy="184" rx="380" ry="152" fill="none" stroke="url(#bj-arc-line)" strokeWidth="1" />
-                        <ellipse cx="460" cy="184" rx="300" ry="112" fill="none" stroke="#8aceff" strokeOpacity=".16" strokeWidth="1" />
-                        <path d="M80 184 Q460 18 840 184" fill="none" stroke="#00e701" strokeOpacity=".18" strokeWidth="2" strokeDasharray="3 12" />
-                        <circle cx="460" cy="184" r="7" fill="#00e701" fillOpacity=".18" />
+                        <ellipse cx="460" cy="184" rx="300" ry="112" fill="none" stroke="#f5cf73" strokeOpacity=".2" strokeWidth="1" />
+                        <path d="M80 184 Q460 18 840 184" fill="none" stroke="#e4b957" strokeOpacity=".28" strokeWidth="2" strokeDasharray="3 12" />
+                        <text className="bj-arc-engraving" aria-hidden="true">
+                            <textPath href="#bj-arc-text-path" startOffset="50%" textAnchor="middle">BLACKJACK PAYS 3 TO 2 · DEALER STANDS ON ALL 17s</textPath>
+                        </text>
+                        <circle cx="460" cy="184" r="7" fill="#e4b957" fillOpacity=".24" />
                     </svg>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <p className="bj-shortcut-hint" aria-hidden="true">Space · Deal / stand &nbsp; H · Hit &nbsp; S · Stand &nbsp; D · Double</p>
@@ -1376,6 +1379,7 @@ function Hand({ label, cards, hideHole = false, emptyHint = null, emptySlots = 2
                             suit={card.suit}
                             hidden={hidden}
                             dealing
+                            className="bj-card-flight"
                             size="md"
                         />
                     )

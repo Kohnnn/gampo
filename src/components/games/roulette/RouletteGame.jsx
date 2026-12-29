@@ -7,7 +7,6 @@ import { formatCredits, round2 } from '../../../utils/simulationMath'
 import { nextRoll } from '../../../utils/fairRng'
 import { useCancellableFrames, useCancellableTimeouts } from '../../../utils/scheduling'
 import { useScrollActionIntoView } from '../../../hooks/useScrollActionIntoView'
-import { resolveImage } from '../../../utils/assetPaths'
 import { getBigWinThreshold, BetPanel, BigWinOverlay, CoreStageFrame, GameShell, HistoryDrawer, RecentResultsStrip, StatsOverlay, useGameSession, ResultToast } from '../primitives'
 import { notAdmittedResult, rejectedResult } from '../primitives/autoAccounting'
 import { WHEEL_ORDER, buildRouletteCoverage, colorOf, makeBet, resolveRouletteTicket } from './layout'
@@ -381,7 +380,6 @@ export default function RouletteGame() {
             definition={definition}
             balance={balance}
             accent="#f05252"
-            backdrop="/assets/games/roulette/roulette-felt.png"
             panel={
                 <BetPanel
                     balance={balance}
@@ -458,7 +456,31 @@ export default function RouletteGame() {
                                     '--rou-idle-end': `${wheelRotation + 360}deg`,
                                 }}
                         >
-                            <img className="rou-wheel-texture" src={resolveImage('/images/generated/roulette-wheel-premium.png')} alt="" />
+                            <svg className="rou-wheel-turret" viewBox="0 0 100 100" aria-hidden="true">
+                                <defs>
+                                    <radialGradient id="rou-turret-brass" cx="33%" cy="26%">
+                                        <stop offset="0" stopColor="#fff7ce" />
+                                        <stop offset="0.24" stopColor="#e8be63" />
+                                        <stop offset="0.6" stopColor="#9b5d1b" />
+                                        <stop offset="1" stopColor="#2d1607" />
+                                    </radialGradient>
+                                    <linearGradient id="rou-turret-wood" x1="0" y1="0" x2="1" y2="1">
+                                        <stop offset="0" stopColor="#7f4a1d" />
+                                        <stop offset="0.42" stopColor="#2d1508" />
+                                        <stop offset="0.72" stopColor="#8d5520" />
+                                        <stop offset="1" stopColor="#180a04" />
+                                    </linearGradient>
+                                </defs>
+                                <circle cx="50" cy="50" r="43" fill="none" stroke="url(#rou-turret-wood)" strokeWidth="4.2" />
+                                <circle cx="50" cy="50" r="38.5" fill="none" stroke="url(#rou-turret-brass)" strokeWidth="1.2" strokeDasharray="1.2 3.2" />
+                                <circle cx="50" cy="50" r="30.5" fill="none" stroke="rgba(255,230,128,.55)" strokeWidth=".65" />
+                                {Array.from({ length: 8 }, (_, i) => {
+                                    const angle = (i * 45 - 22.5) * (Math.PI / 180)
+                                    const x = 50 + Math.cos(angle) * 35
+                                    const y = 50 + Math.sin(angle) * 35
+                                    return <path key={i} d="M 0 -3 L 3 0 L 0 3 L -3 0 Z" transform={`translate(${x} ${y}) rotate(${i * 45})`} fill="url(#rou-turret-brass)" stroke="#f7d982" strokeWidth=".35" />
+                                })}
+                            </svg>
                             <svg className="rou-rim-studs" viewBox="0 0 100 100" aria-hidden="true">
                                 <defs>
                                     <radialGradient id="rou-stud-metal" cx="35%" cy="28%">
