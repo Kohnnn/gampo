@@ -121,7 +121,7 @@ export default function CaseInventoryView({
                                     {drop.favorite ? '★' : '☆'}
                                 </button>
                                 <strong>{formatCredits(drop.valueGc || 0)}</strong>
-                                <CaseArt src={drop.image} alt={drop.name} />
+                                <CaseArt src={drop.image} alt={drop.name} kind={drop.name} rarity={drop.rarity} />
                                 <small>
                                     {drop.statTrak && <em className="cases-tag-st">ST™</em>}
                                     {drop.souvenir && <em className="cases-tag-sv">SV</em>}
@@ -156,7 +156,7 @@ export default function CaseInventoryView({
                     <div className="cases-collection-grid">
                         {lockedSkins.map(skin => (
                             <div key={skin.key} className="cases-skin-card cases-skin-locked" style={/** @type {RarityStyle} */ ({ '--rarity': skin.color })} aria-label={`Locked skin ${skin.name}`}>
-                                <CaseArt src={skin.image} alt={skin.name} />
+                                <CaseArt src={skin.image} alt={skin.name} kind={skin.name} rarity={skin.rarity} />
                                 <small className="cases-locked-name">{skin.name}</small>
                                 <span className="cases-skin-meta">
                                     <em>{skin.rarity}</em>

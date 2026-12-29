@@ -89,7 +89,7 @@ function CaseReelPreview({ activeCase, casePrice, rows }) {
                                 className="cases-preview-tile"
                                 style={/** @type {CatalogStyle} */ ({ '--rarity': item.color })}
                             >
-                                <CaseArt src={item.image} alt="" width={48} height={36} />
+                                <CaseArt src={item.image} alt="" kind={item.name} rarity={item.rarity} width={48} height={36} />
                                 <em>{formatCredits(item.valueGc || item.multiplier || 0)}</em>
                             </span>
                         ))}
@@ -176,7 +176,7 @@ export function CaseCatalogBrowser({
                                 onClick={() => onCase(c.id)}
                                 title={`${c.name} · ${formatCredits(c.openPriceGc || 0)} · ${c.items.length} items · Base EV ${formatCredits(c.evGc || 0)} · ${c.volatility?.label || 'volatility'}`}
                             >
-                                <CaseArt src={c.image} alt={c.name} width={120} height={90} />
+                                <CaseArt src={c.image} alt={c.name} kind={c.type || c.category || c.name} category={c.category} width={120} height={90} />
                                 <strong className="cases-case-price">{formatCredits(c.openPriceGc || 0)}</strong>
                                 <span title={c.name}>{c.name}</span>
                                 <em>{casePriceBand(c.openPriceGc)} · {c.items.length} items · {c.type || 'Case'}</em>
@@ -187,7 +187,7 @@ export function CaseCatalogBrowser({
                                 <div className="cases-rare-preview" aria-label="Rare item preview">
                                     {(c.rarePreview || []).slice(0, 3).map(item => (
                                         <i key={item.id} title={`${item.name} · ${item.rarity || 'Rare'}`} style={/** @type {CatalogStyle} */ ({ '--rarity': item.color })}>
-                                            <CaseArt src={item.image} alt="" width={28} height={28} />
+                                            <CaseArt src={item.image} alt="" kind={item.name} rarity={item.rarity} width={28} height={28} />
                                         </i>
                                     ))}
                                 </div>

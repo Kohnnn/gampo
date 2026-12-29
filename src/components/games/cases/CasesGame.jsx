@@ -140,6 +140,8 @@ export function CaseReelTile({
             <CaseArt
                 src={item.image}
                 alt={item.name}
+                kind={item.name}
+                rarity={item.rarity}
                 loading={tileIndex >= CASE_PRIZE_INDEX - 4 && tileIndex <= CASE_PRIZE_INDEX + 4 ? 'eager' : 'lazy'}
             />
             <small>{displayName}</small>
@@ -250,7 +252,7 @@ export function CaseMultiOpenGrid({
                         </div>
                         {result ? (
                             <div className="cases-mini-result">
-                                <CaseArt src={result.image} alt={result.name} />
+                                <CaseArt src={result.image} alt={result.name} kind={result.name} rarity={result.rarity} />
                                 <div>
                                     <span className="cases-mini-badges">
                                         {result.statTrak && <b className="stattrak">ST™</b>}
@@ -366,7 +368,7 @@ function CaseRightPanel({
         <aside className="cases-right-panel" data-case-panel="commands" data-ux-surface="controls" aria-label="Cases controls and stats">
             <section className="cases-control-card cases-control-primary">
                 <header className="cases-right-selected">
-                    {activeCase && <CaseArt src={activeCase.image} alt="" />}
+                    {activeCase && <CaseArt src={activeCase.image} alt="" kind={activeCase.type || activeCase.category || activeCase.name} category={activeCase.category} />}
                     <div>
                         <span>Selected case</span>
                         <strong>{activeCase?.name || 'Loading case'}</strong>
@@ -477,7 +479,7 @@ function CaseRightPanel({
                             onClick={() => selectCase(c.id)}
                             disabled={running}
                         >
-                            <CaseArt src={c.image} alt="" />
+                            <CaseArt src={c.image} alt="" kind={c.type || c.category || c.name} category={c.category} />
                             <span>
                                 <strong>{c.name}</strong>
                                 <em>{c.items.length} items · Base EV {formatCredits(c.evGc || 0)}</em>
@@ -506,7 +508,7 @@ function CaseRightPanel({
                     {caseUxStats.best.length === 0 ? <em>No opens yet</em> : caseUxStats.best.map((drop, index) => (
                         <span key={`${drop.dropId || drop.key}-${index}`} style={{ '--rarity': drop.color }}>
                             <b>#{index + 1}</b>
-                            <CaseArt src={drop.image} alt="" />
+                            <CaseArt src={drop.image} alt="" kind={drop.name} rarity={drop.rarity} />
                             <small>{drop.name}</small>
                             <strong>{formatCredits(drop.valueGc || 0)}</strong>
                         </span>
@@ -1460,7 +1462,7 @@ export default function CasesGame() {
                         <>
                             {activeCase && (
                                 <section className="cases-selected-case" aria-label="Selected case">
-                                    <CaseArt src={activeCase.image} alt="" />
+                                    <CaseArt src={activeCase.image} alt="" kind={activeCase.type || activeCase.category || activeCase.name} category={activeCase.category} />
                                     <div className="cases-selected-copy">
                                         <span>{activeCase.categoryLabel || activeCase.type || 'Case'}</span>
                                         <strong>{activeCase.name}</strong>
@@ -1474,7 +1476,7 @@ export default function CasesGame() {
                                     <div className="cases-selected-rares" aria-label="Rare item preview">
                                         {(activeCase.rarePreview || []).map(item => (
                                             <span key={item.id} title={`${item.name} · ${item.rarity || 'Rare'}`} style={{ '--rarity': item.color }}>
-                                                <CaseArt src={item.image} alt="" />
+                                                <CaseArt src={item.image} alt="" kind={item.name} rarity={item.rarity} />
                                             </span>
                                         ))}
                                     </div>
@@ -1620,7 +1622,7 @@ export default function CasesGame() {
                                                 data-case-outcome-variant={r.variantKey || ''}
                                             >
                                                 <span className="cases-holo-foil" aria-hidden="true" />
-                                                <CaseArt src={r.image} alt={r.name} />
+                                                <CaseArt src={r.image} alt={r.name} kind={r.name} rarity={r.rarity} />
                                                 <div className="cases-result-badges">
                                                     {r.statTrak && <b className="stattrak">StatTrak™</b>}
                                                     {r.souvenir && <b className="souvenir">Souvenir</b>}
@@ -1677,7 +1679,7 @@ export default function CasesGame() {
                                 >
                                     <div className="cases-prize-card">
                                         <span className="cases-holo-foil" aria-hidden="true" />
-                                        <CaseArt src={celebrationDrop.image} alt={celebrationDrop.name} />
+                                        <CaseArt src={celebrationDrop.image} alt={celebrationDrop.name} kind={celebrationDrop.name} rarity={celebrationDrop.rarity} />
                                         <span>
                                             {celebrationDrop.statTrak && <em>StatTrak™ </em>}
                                             {celebrationDrop.souvenir && <em>Souvenir </em>}
@@ -1721,7 +1723,7 @@ export default function CasesGame() {
                                 <ul className="cases-history-list">
                                     {filteredDrops.map((d, i) => (
                                         <li key={`${d.key}-${d.ts}-${i}`} className={RARE_TIERS.has(d.rarity) ? 'rare' : ''} style={{ '--rarity': d.color }}>
-                                            <CaseArt src={d.image} alt={d.name} />
+                                            <CaseArt src={d.image} alt={d.name} kind={d.name} rarity={d.rarity} />
                                             <span className="cases-history-name">
                                                 {d.statTrak && <em className="cases-tag-st">ST™</em>}
                                                 {d.souvenir && <em className="cases-tag-sv">SV</em>}
