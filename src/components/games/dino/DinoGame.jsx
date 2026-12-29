@@ -207,7 +207,18 @@ export default function DinoGame() {
                     <span className={`dino-status-badge ${phase}`}>{phase === 'running' ? 'LIVE' : phase === 'idle' ? 'ARMED' : phase.toUpperCase()}</span>
                 </div>
                 <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
+                <div className="dino-telemetry" aria-label="Run telemetry">
+                    <span>STEP <strong>{steps}</strong></span>
+                    <span>MULT <strong>{multiplier.toFixed(2)}×</strong></span>
+                    <span>SAFE <strong>{(config.safe * 100).toFixed(0)}%</strong></span>
+                </div>
                 <div className="dino-scene">
+                    <svg className="dino-bezel-art" viewBox="0 0 600 200" preserveAspectRatio="none" aria-hidden="true">
+                        <defs><linearGradient id="dino-bezel" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#58ffdb" stopOpacity=".8"/><stop offset=".5" stopColor="#173b52" stopOpacity=".35"/><stop offset="1" stopColor="#ffd36a" stopOpacity=".65"/></linearGradient></defs>
+                        <path d="M8 176V24h584v152" fill="none" stroke="url(#dino-bezel)" strokeWidth="3"/>
+                        <path d="M30 160h540M30 40h540" stroke="#5eeed2" strokeOpacity=".2"/>
+                        <path d="M34 176V144M566 176V144" stroke="#ffd36a" strokeOpacity=".5" strokeWidth="4"/>
+                    </svg>
                     <canvas ref={canvasRef} className="dino-canvas" data-mobile-critical-surface aria-label="Dino runner" />
                     <div className="dino-scanline" aria-hidden="true" />
                 </div>

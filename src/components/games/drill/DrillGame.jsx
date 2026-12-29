@@ -237,6 +237,28 @@ export default function DrillGame() {
                         <span className={`drill-status-badge ${phase}`}>{inRound ? 'DRILLING' : phase === 'idle' ? 'STANDBY' : phase.toUpperCase()}</span>
                     </div>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
+                    <svg className="drill-art" viewBox="0 0 420 132" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="drill-metal" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#f5ffff"/><stop offset=".28" stopColor="#71a4a8"/><stop offset=".62" stopColor="#1a333b"/><stop offset="1" stopColor="#061015"/></linearGradient>
+                            <linearGradient id="drill-ore" x1="0" x2="1"><stop stopColor="#3df3c3" stopOpacity="0"/><stop offset=".5" stopColor="#3df3c3"/><stop offset="1" stopColor="#ffd36a" stopOpacity="0"/></linearGradient>
+                            <filter id="drill-glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+                        </defs>
+                        <path d="M0 102 Q82 62 156 88 T300 70 T420 92" fill="none" stroke="url(#drill-ore)" strokeWidth="4" filter="url(#drill-glow)"/>
+                        <path d="M10 118 Q82 76 156 102 T300 84 T412 106" fill="none" stroke="#ffd36a" strokeOpacity=".24" strokeWidth="2"/>
+                        <path d="M210 12 246 75 210 116 174 75Z" fill="url(#drill-metal)" stroke="#d7ffff" strokeWidth="2"/>
+                        <path d="M210 12 210 116M174 75 246 75M185 51 235 99M235 51 185 99" fill="none" stroke="#78d9d0" strokeOpacity=".65" strokeWidth="2"/>
+                        <circle cx="210" cy="75" r="10" fill="#ffd36a" filter="url(#drill-glow)"/>
+                        <path d="M18 20h92" stroke="#93fff0" strokeOpacity=".3" strokeWidth="2"/><path d="M310 24h92" stroke="#ffd36a" strokeOpacity=".25" strokeWidth="2"/>
+                    </svg>
+                    <svg className="drill-depth-gauge" viewBox="0 0 132 76" role="img" aria-label={`Depth meter ${depth} of ${LAYERS.length}`}>
+                        <defs><linearGradient id="drill-gauge-gradient" x1="0" x2="1"><stop stopColor="#3df3c3" /><stop offset="1" stopColor="#ffd36a" /></linearGradient></defs>
+                        <path className="drill-gauge-track" d="M14 62 A52 52 0 0 1 118 62" fill="none" />
+                        <path className="drill-gauge-fill" d="M14 62 A52 52 0 0 1 118 62" fill="none" pathLength="100" strokeDasharray={`${Math.round((depth / LAYERS.length) * 100)} 100`} />
+                        <path d="M14 62h8M31 28l5 7M66 12v9M101 28l-5 7M118 62h-8" stroke="#d5fff5" strokeOpacity=".55" strokeWidth="2" />
+                        <path className="drill-gauge-needle" d="M66 62 66 22" style={{ transform: `rotate(${-90 + (depth / LAYERS.length) * 180}deg)` }} />
+                        <circle cx="66" cy="62" r="5" fill="#ffd36a" />
+                        <text x="66" y="53" textAnchor="middle">DEPTH {depth}/{LAYERS.length}</text>
+                    </svg>
                     <div className="drill-shaft" data-mobile-critical-surface>
                         {LAYERS.map((layer, idx) => {
                             const cleared = idx < depth

@@ -1,4 +1,4 @@
-.keno-stage {
+.keno-game-root .keno-stage {
     width: 100%;
     display: flex;
     flex-direction: column;
@@ -7,14 +7,14 @@
     padding: 20px 12px;
 }
 
-.keno-grid {
+.keno-game-root .keno-stage .keno-grid {
     width: min(720px, 100%);
     display: grid;
     grid-template-columns: repeat(8, 1fr);
     gap: 8px;
 }
 
-.keno-grid button {
+.keno-game-root .keno-stage .keno-grid button {
     aspect-ratio: 1;
     border: 2px solid var(--border-color);
     border-radius: 10px;
@@ -27,21 +27,21 @@
     transition: all 0.15s;
 }
 
-.keno-grid button:hover:not(:disabled) { transform: translateY(-2px); color: var(--text-primary); }
+.keno-game-root .keno-stage .keno-grid button:hover:not(:disabled) { transform: translateY(-2px); color: var(--text-primary); }
 
-.keno-grid button.selected {
+.keno-game-root .keno-stage .keno-grid button.selected {
     border-color: #41d6ff;
     color: #41d6ff;
     box-shadow: 0 0 14px rgba(65, 214, 255, 0.4);
 }
 
-.keno-grid button.drawn {
+.keno-game-root .keno-stage .keno-grid button.drawn {
     background: linear-gradient(160deg, rgba(109, 183, 255, 0.32), rgba(76, 130, 198, 0.4));
     border-color: rgba(109, 183, 255, 0.7);
     animation: kenoDraw 0.4s ease backwards;
 }
 
-.keno-grid button.hit {
+.keno-game-root .keno-stage .keno-grid button.hit {
     background: linear-gradient(160deg, #aaff8d, var(--accent-green));
     border-color: var(--accent-green);
     color: #052905;
@@ -49,7 +49,7 @@
     box-shadow: 0 0 24px rgba(0, 231, 1, 0.6);
 }
 
-.keno-grid button.miss {
+.keno-game-root .keno-stage .keno-grid button.miss {
     background: linear-gradient(160deg, rgba(237, 66, 69, .28), rgba(76, 24, 35, .74));
     border-color: rgba(255, 112, 118, .72);
     color: #ff9da0;
@@ -63,18 +63,18 @@
 @keyframes kenoHit { 0% { transform: scale(0.6); } 60% { transform: scale(1.22); } 100% { transform: scale(1); } }
 
 @media (max-width: 768px) {
-    .keno-stage {
+    .keno-game-root .keno-stage {
         gap: 10px;
         padding: 12px 6px;
     }
 
-    .keno-grid {
+    .keno-game-root .keno-stage .keno-grid {
         width: min(100%, 300px);
         grid-template-columns: repeat(8, minmax(0, 1fr));
         gap: 3px;
     }
 
-    .keno-grid button {
+    .keno-game-root .keno-stage .keno-grid button {
         border-width: 1px;
         border-radius: 5px;
         font-size: 10px;
@@ -83,72 +83,87 @@
 }
 
 /* G3 visual pass: illuminated bezels and tactile draw states. */
-.keno-stage { position: relative; isolation: isolate; background: radial-gradient(circle at 50% 18%, rgba(109,183,255,.12), transparent 52%), linear-gradient(180deg, rgba(15,33,46,.18), rgba(7,16,23,.4)); border: 1px solid rgba(255,255,255,.06); border-radius: 16px; box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
-.keno-grid button { position: relative; overflow: hidden; border-color: rgba(255,255,255,.14); box-shadow: inset 0 2px 0 rgba(255,255,255,.08), inset 0 -4px 8px rgba(0,0,0,.28), 0 5px 10px rgba(0,0,0,.32); transition: transform .16s cubic-bezier(.2,.8,.2,1), border-color .16s ease, box-shadow .16s ease, filter .16s ease; }
-.keno-grid button::after { content: ''; position: absolute; inset: 12%; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.45), transparent 66%); opacity: 0; transform: scale(.4); pointer-events: none; }
-.keno-grid button:active:not(:disabled) { transform: translateY(2px) scale(.96); box-shadow: inset 0 4px 8px rgba(0,0,0,.4); }
-.keno-grid button.drawn::after { animation: kenoOrbRipple .48s ease-out both; }
-.keno-grid button.hit { box-shadow: inset 0 0 18px rgba(255,255,255,.3), 0 0 24px rgba(0,231,1,.68), 0 0 0 2px rgba(0,231,1,.2); }
-.keno-grid button.selected:not(.drawn) { box-shadow: inset 0 0 18px rgba(109,183,255,.22), 0 0 14px rgba(109,183,255,.4); }
+.keno-game-root .keno-stage { position: relative; isolation: isolate; background: radial-gradient(circle at 50% 18%, rgba(109,183,255,.12), transparent 52%), linear-gradient(180deg, rgba(15,33,46,.18), rgba(7,16,23,.4)); border: 1px solid rgba(255,255,255,.06); border-radius: 16px; box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+.keno-game-root .keno-stage .keno-grid button { position: relative; overflow: hidden; border-color: rgba(255,255,255,.14); box-shadow: inset 0 2px 0 rgba(255,255,255,.08), inset 0 -4px 8px rgba(0,0,0,.28), 0 5px 10px rgba(0,0,0,.32); transition: transform .16s cubic-bezier(.2,.8,.2,1), border-color .16s ease, box-shadow .16s ease, filter .16s ease; }
+.keno-game-root .keno-stage .keno-grid button::after { content: ''; position: absolute; inset: 12%; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.45), transparent 66%); opacity: 0; transform: scale(.4); pointer-events: none; }
+.keno-game-root .keno-stage .keno-grid button:active:not(:disabled) { transform: translateY(2px) scale(.96); box-shadow: inset 0 4px 8px rgba(0,0,0,.4); }
+.keno-game-root .keno-stage .keno-grid button.drawn::after { animation: kenoOrbRipple .48s ease-out both; }
+.keno-game-root .keno-stage .keno-grid button.hit { box-shadow: inset 0 0 18px rgba(255,255,255,.3), 0 0 24px rgba(0,231,1,.68), 0 0 0 2px rgba(0,231,1,.2); }
+.keno-game-root .keno-stage .keno-grid button.selected:not(.drawn) { box-shadow: inset 0 0 18px rgba(109,183,255,.22), 0 0 14px rgba(109,183,255,.4); }
 @keyframes kenoOrbRipple { 0% { opacity: .8; transform: scale(.35); } 100% { opacity: 0; transform: scale(2.4); } }
-@media (prefers-reduced-motion: reduce) { .keno-grid button.drawn::after { animation: none; opacity: 0; } }
-.keno-grid button.miss::after { content: '×'; position: absolute; right: 5px; top: 1px; color: #ffb6b8; font-size: 13px; font-weight: 950; text-shadow: 0 0 8px rgba(237,66,69,.8); }
-@media (prefers-reduced-motion: reduce) { .keno-grid button.miss { animation: none; } }
-.gampo-reduce-motion .keno-grid button.drawn::after { animation: none; opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .keno-game-root .keno-stage .keno-grid button.drawn::after { animation: none; opacity: 0; } }
+.keno-game-root .keno-stage .keno-grid button.miss::after { content: '×'; position: absolute; right: 5px; top: 1px; color: #ffb6b8; font-size: 13px; font-weight: 950; text-shadow: 0 0 8px rgba(237,66,69,.8); }
+@media (prefers-reduced-motion: reduce) { .keno-game-root .keno-stage .keno-grid button.miss { animation: none; } }
+.keno-game-root .keno-stage .gampo-reduce-motion .keno-grid button.drawn::after { animation: none; opacity: 0; }
 
 /* G3B craftsmanship: a physical draw tray makes each numbered orb feel live. */
-.keno-draw-deck { width: min(720px, 100%); padding: 11px 14px 13px; border-radius: 14px; background: linear-gradient(180deg, rgba(8,20,28,.82), rgba(4,11,16,.94)); border: 1px solid rgba(255,255,255,.12); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 -12px 24px rgba(0,0,0,.36), 0 10px 20px rgba(0,0,0,.25); }
-.keno-draw-deck-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: rgba(255,255,255,.56); font-size: 10px; font-weight: 950; letter-spacing: .13em; }
-.keno-draw-deck-head strong { color: #d8efff; font-size: 11px; letter-spacing: .03em; }
-.keno-draw-rail { position: relative; min-height: 38px; margin: 8px 2px 10px; display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 999px; background: #07141d; border: 1px solid rgba(109,183,255,.24); overflow: hidden; box-shadow: inset 0 3px 8px rgba(0,0,0,.58); }
-.keno-rail-light { position: absolute; inset: 0 auto 0 0; width: 28%; background: linear-gradient(90deg, rgba(0,231,1,.18), transparent); pointer-events: none; }
-.keno-draw-orb { position: relative; z-index: 1; flex: 0 0 28px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; color: #082018; font-size: 10px; font-weight: 950; background: radial-gradient(circle at 32% 22%, #f5ffff 0 11%, #73efff 26%, #24a9c8 68%, #0a4557 100%); border: 1px solid rgba(220,255,255,.9); box-shadow: inset -3px -4px 5px rgba(0,0,0,.32), 0 0 13px rgba(65,214,255,.52); animation: kenoOrbRoll .42s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--orb-index) * 30ms); }
-.keno-draw-orb::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; border: 1px solid rgba(255,255,255,.52); opacity: .7; }
-.keno-tier-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-.keno-tier-pills span { padding: 4px 8px; border-radius: 999px; color: rgba(255,255,255,.52); background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); font-size: 9px; font-weight: 950; letter-spacing: .08em; }
-.keno-tier-pills span.active { color: #baffc0; border-color: rgba(0,231,1,.54); background: rgba(0,231,1,.12); box-shadow: 0 0 12px rgba(0,231,1,.2); }
-.keno-grid button.hit::before { content: '◆'; position: absolute; right: 5px; top: 4px; z-index: 3; color: #ecffed; font-size: 9px; text-shadow: 0 0 8px #00e701; }
-.keno-grid button.selected:not(.hit)::before { content: ''; position: absolute; inset: 5px; z-index: 2; border-radius: 50%; border: 1px solid rgba(119,235,255,.82); box-shadow: 0 0 0 2px rgba(65,214,255,.12), 0 0 12px rgba(65,214,255,.55); pointer-events: none; }
-.keno-grid button.selected:not(.drawn) { background: radial-gradient(circle at 32% 24%, rgba(219,252,255,.35), transparent 23%), linear-gradient(160deg, rgba(61,180,213,.5), rgba(7,47,70,.96)); }
-.keno-grid button.hit { background: radial-gradient(circle at 30% 22%, rgba(255,255,255,.7), transparent 18%), linear-gradient(160deg, #d5ffd0, #31d67a 54%, #08743f); }
-.keno-grid button.miss { background: radial-gradient(circle at 30% 20%, rgba(255,218,218,.26), transparent 20%), linear-gradient(160deg, rgba(138,46,65,.48), rgba(34,14,28,.94)); }
-.keno-draw-orb.active { animation: kenoOrbActive .7s ease-in-out infinite alternate; }
+.keno-game-root .keno-stage .keno-draw-deck { width: min(720px, 100%); padding: 11px 14px 13px; border-radius: 14px; background: linear-gradient(180deg, rgba(8,20,28,.82), rgba(4,11,16,.94)); border: 1px solid rgba(255,255,255,.12); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 -12px 24px rgba(0,0,0,.36), 0 10px 20px rgba(0,0,0,.25); }
+.keno-game-root .keno-stage .keno-draw-deck-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: rgba(255,255,255,.56); font-size: 10px; font-weight: 950; letter-spacing: .13em; }
+.keno-game-root .keno-stage .keno-draw-deck-head strong { color: #d8efff; font-size: 11px; letter-spacing: .03em; }
+.keno-game-root .keno-stage .keno-draw-rail { position: relative; min-height: 38px; margin: 8px 2px 10px; display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 999px; background: #07141d; border: 1px solid rgba(109,183,255,.24); overflow: hidden; box-shadow: inset 0 3px 8px rgba(0,0,0,.58); }
+.keno-game-root .keno-stage .keno-rail-light { position: absolute; inset: 0 auto 0 0; width: 28%; background: linear-gradient(90deg, rgba(0,231,1,.18), transparent); pointer-events: none; }
+.keno-game-root .keno-stage .keno-draw-orb { position: relative; z-index: 1; flex: 0 0 28px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; color: #082018; font-size: 10px; font-weight: 950; background: radial-gradient(circle at 32% 22%, #f5ffff 0 11%, #73efff 26%, #24a9c8 68%, #0a4557 100%); border: 1px solid rgba(220,255,255,.9); box-shadow: inset -3px -4px 5px rgba(0,0,0,.32), 0 0 13px rgba(65,214,255,.52); animation: kenoOrbRoll .42s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--orb-index) * 30ms); }
+.keno-game-root .keno-stage .keno-draw-orb::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; border: 1px solid rgba(255,255,255,.52); opacity: .7; }
+.keno-game-root .keno-stage .keno-tier-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.keno-game-root .keno-stage .keno-tier-pills span { padding: 4px 8px; border-radius: 999px; color: rgba(255,255,255,.52); background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); font-size: 9px; font-weight: 950; letter-spacing: .08em; }
+.keno-game-root .keno-stage .keno-tier-pills span.active { color: #baffc0; border-color: rgba(0,231,1,.54); background: rgba(0,231,1,.12); box-shadow: 0 0 12px rgba(0,231,1,.2); }
+.keno-game-root .keno-stage .keno-grid button.hit::before { content: '◆'; position: absolute; right: 5px; top: 4px; z-index: 3; color: #ecffed; font-size: 9px; text-shadow: 0 0 8px #00e701; }
+.keno-game-root .keno-stage .keno-grid button.selected:not(.hit)::before { content: ''; position: absolute; inset: 5px; z-index: 2; border-radius: 50%; border: 1px solid rgba(119,235,255,.82); box-shadow: 0 0 0 2px rgba(65,214,255,.12), 0 0 12px rgba(65,214,255,.55); pointer-events: none; }
+.keno-game-root .keno-stage .keno-grid button.selected:not(.drawn) { background: radial-gradient(circle at 32% 24%, rgba(219,252,255,.35), transparent 23%), linear-gradient(160deg, rgba(61,180,213,.5), rgba(7,47,70,.96)); }
+.keno-game-root .keno-stage .keno-grid button.hit { background: radial-gradient(circle at 30% 22%, rgba(255,255,255,.7), transparent 18%), linear-gradient(160deg, #d5ffd0, #31d67a 54%, #08743f); }
+.keno-game-root .keno-stage .keno-grid button.miss { background: radial-gradient(circle at 30% 20%, rgba(255,218,218,.26), transparent 20%), linear-gradient(160deg, rgba(138,46,65,.48), rgba(34,14,28,.94)); }
+.keno-game-root .keno-stage .keno-draw-orb.active { animation: kenoOrbActive .7s ease-in-out infinite alternate; }
 @keyframes kenoOrbActive { from { transform: translateY(0) scale(1); filter: brightness(1); } to { transform: translateY(-3px) scale(1.08); filter: brightness(1.35); } }
-.keno-tray-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.keno-space-hint { display: inline-flex; align-items: center; gap: 6px; color: rgba(216,239,255,.54); font-size: 10px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; }
-.keno-space-hint kbd { min-width: 42px; padding: 3px 6px; border: 1px solid rgba(255,255,255,.15); border-bottom-color: rgba(255,255,255,.3); border-radius: 5px; color: #d8efff; background: rgba(255,255,255,.06); box-shadow: inset 0 -2px 0 rgba(0,0,0,.24); font: inherit; font-size: 9px; text-align: center; }
-.keno-payout-ladder { width: min(720px, 100%); padding: 12px 14px 10px; border: 1px solid rgba(255,255,255,.11); border-radius: 14px; background: linear-gradient(180deg, rgba(12,28,39,.88), rgba(5,13,19,.94)); box-shadow: inset 0 1px 0 rgba(255,255,255,.07), inset 0 -10px 22px rgba(0,0,0,.25), 0 8px 16px rgba(0,0,0,.2); }
-.keno-payout-ladder-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 9px; color: rgba(255,255,255,.54); font-size: 9px; font-weight: 950; letter-spacing: .14em; }
-.keno-payout-ladder-head strong { display: inline-flex; align-items: center; gap: 5px; color: #d8efff; font-size: 10px; letter-spacing: .06em; }
-.keno-risk-dot { width: 7px; height: 7px; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
-.keno-risk-dot.low { color: #5dffa8; background: currentColor; }
-.keno-risk-dot.medium { color: #ffcf5a; background: currentColor; }
-.keno-risk-dot.high { color: #ff777d; background: currentColor; }
-.keno-payout-ladder-rows { display: grid; gap: 4px; }
-.keno-payout-rung { position: relative; display: grid; grid-template-columns: 56px minmax(40px, 1fr) 52px minmax(78px, 92px); align-items: center; gap: 9px; min-height: 26px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; color: rgba(255,255,255,.54); font-size: 10px; transition: background .16s ease, border-color .16s ease, box-shadow .16s ease, color .16s ease; }
-.keno-payout-rung.current { color: #effff2; border-color: rgba(0,231,1,.42); background: linear-gradient(90deg, rgba(0,231,1,.17), rgba(0,231,1,.04)); box-shadow: inset 0 0 16px rgba(0,231,1,.09), 0 0 12px rgba(0,231,1,.12); }
-.keno-payout-rung.paying:not(.current) { color: rgba(216,239,255,.8); }
-.keno-rung-hits { font-weight: 950; letter-spacing: .05em; }
-.keno-rung-hits small { margin-left: 3px; color: inherit; font-size: 8px; font-weight: 800; opacity: .65; }
-.keno-rung-track { height: 5px; overflow: hidden; border-radius: 999px; background: rgba(255,255,255,.08); box-shadow: inset 0 1px 2px rgba(0,0,0,.5); }
-.keno-rung-track i { display: block; width: var(--rung-fill); height: 100%; border-radius: inherit; background: linear-gradient(90deg, #3fc9e9, #b6f9ff); box-shadow: 0 0 7px rgba(65,214,255,.4); }
-.keno-payout-rung.current .keno-rung-track i { background: linear-gradient(90deg, #20c968, #c5ffd2); box-shadow: 0 0 9px rgba(0,231,1,.62); }
-.keno-payout-rung strong { color: #f6fbff; font-size: 12px; text-align: right; }
-.keno-payout-rung em { overflow: hidden; color: inherit; font-size: 9px; font-style: normal; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.keno-game-root .keno-stage .keno-tray-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.keno-game-root .keno-stage .keno-space-hint { display: inline-flex; align-items: center; gap: 6px; color: rgba(216,239,255,.54); font-size: 10px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; }
+.keno-game-root .keno-stage .keno-space-hint kbd { min-width: 42px; padding: 3px 6px; border: 1px solid rgba(255,255,255,.15); border-bottom-color: rgba(255,255,255,.3); border-radius: 5px; color: #d8efff; background: rgba(255,255,255,.06); box-shadow: inset 0 -2px 0 rgba(0,0,0,.24); font: inherit; font-size: 9px; text-align: center; }
+.keno-game-root .keno-stage .keno-payout-ladder { width: min(720px, 100%); padding: 12px 14px 10px; border: 1px solid rgba(255,255,255,.11); border-radius: 14px; background: linear-gradient(180deg, rgba(12,28,39,.88), rgba(5,13,19,.94)); box-shadow: inset 0 1px 0 rgba(255,255,255,.07), inset 0 -10px 22px rgba(0,0,0,.25), 0 8px 16px rgba(0,0,0,.2); }
+.keno-game-root .keno-stage .keno-payout-ladder-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 9px; color: rgba(255,255,255,.54); font-size: 9px; font-weight: 950; letter-spacing: .14em; }
+.keno-game-root .keno-stage .keno-payout-ladder-head strong { display: inline-flex; align-items: center; gap: 5px; color: #d8efff; font-size: 10px; letter-spacing: .06em; }
+.keno-game-root .keno-stage .keno-risk-dot { width: 7px; height: 7px; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
+.keno-game-root .keno-stage .keno-risk-dot.low { color: #5dffa8; background: currentColor; }
+.keno-game-root .keno-stage .keno-risk-dot.medium { color: #ffcf5a; background: currentColor; }
+.keno-game-root .keno-stage .keno-risk-dot.high { color: #ff777d; background: currentColor; }
+.keno-game-root .keno-stage .keno-payout-ladder-rows { display: grid; gap: 4px; }
+.keno-game-root .keno-stage .keno-payout-rung { position: relative; display: grid; grid-template-columns: 56px minmax(40px, 1fr) 52px minmax(78px, 92px); align-items: center; gap: 9px; min-height: 26px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; color: rgba(255,255,255,.54); font-size: 10px; transition: background .16s ease, border-color .16s ease, box-shadow .16s ease, color .16s ease; }
+.keno-game-root .keno-stage .keno-payout-rung.current { color: #effff2; border-color: rgba(0,231,1,.42); background: linear-gradient(90deg, rgba(0,231,1,.17), rgba(0,231,1,.04)); box-shadow: inset 0 0 16px rgba(0,231,1,.09), 0 0 12px rgba(0,231,1,.12); }
+.keno-game-root .keno-stage .keno-payout-rung.paying:not(.current) { color: rgba(216,239,255,.8); }
+.keno-game-root .keno-stage .keno-rung-hits { font-weight: 950; letter-spacing: .05em; }
+.keno-game-root .keno-stage .keno-rung-hits small { margin-left: 3px; color: inherit; font-size: 8px; font-weight: 800; opacity: .65; }
+.keno-game-root .keno-stage .keno-rung-track { height: 5px; overflow: hidden; border-radius: 999px; background: rgba(255,255,255,.08); box-shadow: inset 0 1px 2px rgba(0,0,0,.5); }
+.keno-game-root .keno-stage .keno-rung-track i { display: block; width: var(--rung-fill); height: 100%; border-radius: inherit; background: linear-gradient(90deg, #3fc9e9, #b6f9ff); box-shadow: 0 0 7px rgba(65,214,255,.4); }
+.keno-game-root .keno-stage .keno-payout-rung.current .keno-rung-track i { background: linear-gradient(90deg, #20c968, #c5ffd2); box-shadow: 0 0 9px rgba(0,231,1,.62); }
+.keno-game-root .keno-stage .keno-payout-rung strong { color: #f6fbff; font-size: 12px; text-align: right; }
+.keno-game-root .keno-stage .keno-payout-rung em { overflow: hidden; color: inherit; font-size: 9px; font-style: normal; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes kenoOrbRoll { from { transform: translateX(30px) rotate(-45deg) scale(.55); opacity: 0; } to { transform: translateX(0) rotate(0) scale(1); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .keno-draw-orb, .keno-draw-orb.active { animation: none; } .keno-payout-rung { transition: none; } }
-.gampo-reduce-motion .keno-draw-orb { animation: none; }
+@media (prefers-reduced-motion: reduce) { .keno-game-root .keno-stage .keno-draw-orb, .keno-game-root .keno-stage .keno-draw-orb.active { animation: none; } .keno-game-root .keno-stage .keno-payout-rung { transition: none; } }
+.keno-game-root .keno-stage .gampo-reduce-motion .keno-draw-orb { animation: none; }
 @media (max-width: 520px) {
-    .keno-draw-deck { padding: 9px 8px 10px; }
-    .keno-draw-orb { flex-basis: 22px; width: 22px; height: 22px; font-size: 8px; }
-    .keno-draw-rail { gap: 4px; padding-inline: 5px; }
-    .keno-tier-pills { gap: 3px; }
-    .keno-tier-pills span { padding: 3px 6px; font-size: 8px; }
-    .keno-space-hint { font-size: 8px; gap: 4px; }
-    .keno-space-hint kbd { min-width: 34px; padding-inline: 4px; }
-    .keno-payout-ladder { padding-inline: 8px; }
-    .keno-payout-ladder-head { align-items: flex-start; flex-direction: column; gap: 4px; }
-    .keno-payout-rung { grid-template-columns: 48px minmax(30px, 1fr) 42px; gap: 6px; padding-inline: 5px; }
-    .keno-payout-rung em { display: none; }
-    .keno-payout-rung strong { font-size: 11px; }
+    .keno-game-root .keno-stage .keno-draw-deck { padding: 9px 8px 10px; }
+    .keno-game-root .keno-stage .keno-draw-orb { flex-basis: 22px; width: 22px; height: 22px; font-size: 8px; }
+    .keno-game-root .keno-stage .keno-draw-rail { gap: 4px; padding-inline: 5px; }
+    .keno-game-root .keno-stage .keno-tier-pills { gap: 3px; }
+    .keno-game-root .keno-stage .keno-tier-pills span { padding: 3px 6px; font-size: 8px; }
+    .keno-game-root .keno-stage .keno-space-hint { font-size: 8px; gap: 4px; }
+    .keno-game-root .keno-stage .keno-space-hint kbd { min-width: 34px; padding-inline: 4px; }
+    .keno-game-root .keno-stage .keno-payout-ladder { padding-inline: 8px; }
+    .keno-game-root .keno-stage .keno-payout-ladder-head { align-items: flex-start; flex-direction: column; gap: 4px; }
+    .keno-game-root .keno-stage .keno-payout-rung { grid-template-columns: 48px minmax(30px, 1fr) 42px; gap: 6px; padding-inline: 5px; }
+    .keno-game-root .keno-stage .keno-payout-rung em { display: none; }
+    .keno-game-root .keno-stage .keno-payout-rung strong { font-size: 11px; }
 }
+
+/* Arcade craft pass: jewel draw rail and plasma geological underlay. */
+.keno-game-root .keno-stage .keno-orelight { position: absolute; inset: 0; z-index: -1; width: 100%; height: 220px; opacity: .72; pointer-events: none; }
+.keno-game-root .keno-stage .keno-orelight path { vector-effect: non-scaling-stroke; }
+.keno-game-root .keno-stage .keno-draw-deck { position: relative; overflow: hidden; border-color: rgba(52,241,209,.3); }
+.keno-game-root .keno-stage .keno-draw-deck::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(105deg, rgba(255,255,255,.035) 0 1px, transparent 1px 12px); opacity: .3; pointer-events: none; }
+.keno-game-root .keno-stage .keno-grid button { background: linear-gradient(145deg, rgba(51,66,76,.96), rgba(8,18,25,.98)); border-color: rgba(52,241,209,.22); }
+.keno-game-root .keno-stage .keno-grid button.selected:not(.drawn) { border-color: #34f1d1; background: radial-gradient(circle at 28% 18%, rgba(255,255,255,.45), transparent 18%), linear-gradient(145deg, rgba(36,170,157,.78), rgba(8,57,65,.98)); color: #eafffb; }
+.keno-game-root .keno-stage .keno-grid button.hit { border-color: #ffcf5a; background: radial-gradient(circle at 28% 18%, #fff8cb, transparent 18%), linear-gradient(145deg, #ffe58b, #c68d25 60%, #4c2b09); color: #2b1b06; box-shadow: 0 0 26px rgba(255,207,90,.7), inset 0 0 14px rgba(255,255,255,.55); }
+.keno-game-root .keno-stage .keno-grid button.miss { border-color: rgba(255,110,132,.65); }
+.keno-game-root .keno-stage .keno-grid button.selected:not(.hit)::before { border-color: rgba(190,255,244,.92); }
+.keno-game-root .keno-stage .keno-tier-pills span.active { color: #fff4be; border-color: rgba(255,207,90,.7); background: rgba(255,207,90,.14); box-shadow: 0 0 13px rgba(255,207,90,.28); }
+@media (max-width: 520px) { .keno-game-root .keno-stage .keno-orelight { height: 170px; } }
+@media (prefers-reduced-motion: reduce) { .keno-game-root .keno-stage .keno-orelight { opacity: .38; } }
+.keno-game-root { display: block; width: 100%; height: 100%; min-height: 0; }

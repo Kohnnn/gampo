@@ -195,6 +195,17 @@ export default function SlideGame() {
         >
             <CoreStageFrame minHeight={520} maxWidth={840} loading={!preloader.ready} className="slide-stage-frame">
                 <div className="slide-stage">
+                    <svg className="slide-hero-art" viewBox="0 0 760 156" role="img" aria-label="Illuminated casino tumbler rail">
+                        <defs>
+                            <linearGradient id="slide-metal" x1="0" x2="0" y1="0" y2="1"><stop stopColor="#94a8af"/><stop offset=".32" stopColor="#1d3037"/><stop offset=".55" stopColor="#0a151b"/><stop offset="1" stopColor="#516970"/></linearGradient>
+                            <linearGradient id="slide-crystal" x1="0" x2="1"><stop stopColor="#d9fff2"/><stop offset=".25" stopColor="#57f3c1"/><stop offset=".7" stopColor="#0aa978"/><stop offset="1" stopColor="#d8fff4"/></linearGradient>
+                            <filter id="slide-glow"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+                        </defs>
+                        <path d="M38 82 Q380 18 722 82 Q380 146 38 82Z" fill="url(#slide-metal)" stroke="#b3e5dc" strokeOpacity=".34" strokeWidth="2"/>
+                        <path d="M55 82 Q380 39 705 82 Q380 125 55 82Z" fill="#08151c" stroke="#3ee9bb" strokeOpacity=".55" strokeWidth="2"/>
+                        {[0,1,2,3,4,5,6,7,8].map(i => <rect key={i} x={90 + i * 72} y={68 - Math.abs(4-i)*1.2} width="48" height="28" rx="8" fill="url(#slide-crystal)" opacity={i === 4 ? 1 : .64} filter="url(#slide-glow)"/>)}
+                        <path d="M380 38 L380 126" stroke="#ffd86a" strokeWidth="3" filter="url(#slide-glow)"/><path d="M380 38 L369 57 L391 57Z" fill="#ffe9a1"/>
+                    </svg>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div className="slide-track" data-mobile-critical-surface>
                         <div className="slide-target" style={{ left: `${left}%`, width: `${right - left}%` }} />

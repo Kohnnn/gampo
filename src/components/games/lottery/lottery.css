@@ -1,4 +1,4 @@
-.lottery-stage {
+.lottery-game-root .lottery-stage {
     position: relative; /* anchors ResultToast/ActionLockOverlay */
     width: 100%;
     display: flex;
@@ -17,7 +17,7 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.07), inset 0 -32px 55px rgba(0,0,0,.3), 0 18px 48px rgba(0,0,0,.26);
 }
 
-.lottery-stage::before {
+.lottery-game-root .lottery-stage::before {
     content: '';
     position: absolute;
     inset: 0;
@@ -26,7 +26,7 @@
     z-index: -1;
 }
 
-.lottery-state-rail {
+.lottery-game-root .lottery-stage .lottery-state-rail {
     width: min(100%, 680px);
     min-width: 0;
     display: flex;
@@ -41,14 +41,14 @@
     background: rgba(3, 10, 18, 0.48);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 7px 20px rgba(0, 0, 0, 0.18);
 }
-.lottery-state-kicker { color: var(--text-muted); font-size: 10px; font-weight: 950; letter-spacing: 0.14em; }
-.lottery-state-chip { color: var(--text-secondary); font-size: 10px; font-weight: 950; letter-spacing: 0.09em; padding: 4px 9px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.05); }
-.lottery-state-chip.active { color: #c8f6ff; border-color: rgba(65, 214, 255, 0.65); background: rgba(65, 214, 255, 0.14); box-shadow: 0 0 16px rgba(65, 214, 255, 0.2); }
-.lottery-state-chip.win { color: #c8ffda; border-color: rgba(0, 231, 1, 0.6); background: rgba(0, 231, 1, 0.12); }
-.lottery-state-chip.revealed { color: #ffe6a3; border-color: rgba(255, 207, 90, 0.56); background: rgba(255, 207, 90, 0.12); }
-.lottery-state-meta { color: var(--text-muted); font-size: 10px; font-weight: 800; }
+.lottery-game-root .lottery-stage .lottery-state-kicker { color: var(--text-muted); font-size: 10px; font-weight: 950; letter-spacing: 0.14em; }
+.lottery-game-root .lottery-stage .lottery-state-chip { color: var(--text-secondary); font-size: 10px; font-weight: 950; letter-spacing: 0.09em; padding: 4px 9px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.05); }
+.lottery-game-root .lottery-stage .lottery-state-chip.active { color: #c8f6ff; border-color: rgba(65, 214, 255, 0.65); background: rgba(65, 214, 255, 0.14); box-shadow: 0 0 16px rgba(65, 214, 255, 0.2); }
+.lottery-game-root .lottery-stage .lottery-state-chip.win { color: #c8ffda; border-color: rgba(0, 231, 1, 0.6); background: rgba(0, 231, 1, 0.12); }
+.lottery-game-root .lottery-stage .lottery-state-chip.revealed { color: #ffe6a3; border-color: rgba(255, 207, 90, 0.56); background: rgba(255, 207, 90, 0.12); }
+.lottery-game-root .lottery-stage .lottery-state-meta { color: var(--text-muted); font-size: 10px; font-weight: 800; }
 
-.lot-tumbler {
+.lottery-game-root .lottery-stage .lot-tumbler {
     width: min(360px, 100%);
     min-height: 96px;
     padding: 6px 14px;
@@ -69,7 +69,7 @@
     position: relative;
 }
 
-.lot-tumbler::after {
+.lottery-game-root .lottery-stage .lot-tumbler::after {
     content: '';
     position: absolute;
     inset: 5px;
@@ -78,13 +78,13 @@
     pointer-events: none;
 }
 
-.lot-tumbler.shaking { animation: lotShake 0.4s ease-in-out infinite; }
-.lot-tumbler.settling {
+.lottery-game-root .lottery-stage .lot-tumbler.shaking { animation: lotShake 0.4s ease-in-out infinite; }
+.lottery-game-root .lottery-stage .lot-tumbler.settling {
     animation: lotSettleWobble 0.2s cubic-bezier(0.2, 0.9, 0.2, 1) both;
     transform-origin: 50% 70%;
 }
 
-.lot-drum {
+.lottery-game-root .lottery-stage .lot-drum {
     position: relative;
     width: 88px;
     height: 88px;
@@ -98,7 +98,7 @@
     animation: lotDrumSpin 6s linear infinite;
 }
 
-.lot-tumbler-hint {
+.lottery-game-root .lottery-stage .lot-tumbler-hint {
     color: var(--text-muted);
     font-size: 10px;
     font-weight: 800;
@@ -108,7 +108,7 @@
     line-height: 1.1;
 }
 
-.lot-drum-ball {
+.lottery-game-root .lottery-stage .lot-drum-ball {
     position: absolute;
     width: 22px;
     height: 22px;
@@ -121,10 +121,10 @@
     place-items: center;
     box-shadow: 0 2px 6px rgba(0,0,0,0.4);
 }
-.lot-drum-ball.b1 { top: 4px;  left: 50%; transform: translateX(-50%); }
-.lot-drum-ball.b2 { right: 6px; top: 50%; transform: translateY(-50%); }
-.lot-drum-ball.b3 { bottom: 4px; left: 50%; transform: translateX(-50%); }
-.lot-drum-ball.b4 { left: 6px;  top: 50%; transform: translateY(-50%); }
+.lottery-game-root .lottery-stage .lot-drum-ball.b1 { top: 4px;  left: 50%; transform: translateX(-50%); }
+.lottery-game-root .lottery-stage .lot-drum-ball.b2 { right: 6px; top: 50%; transform: translateY(-50%); }
+.lottery-game-root .lottery-stage .lot-drum-ball.b3 { bottom: 4px; left: 50%; transform: translateX(-50%); }
+.lottery-game-root .lottery-stage .lot-drum-ball.b4 { left: 6px;  top: 50%; transform: translateY(-50%); }
 
 @keyframes lotDrumSpin {
     from { transform: rotate(0deg); }
@@ -147,7 +147,7 @@
     100% { transform: translateX(0) rotate(0deg) scale(1); }
 }
 
-.lot-ball {
+.lottery-game-root .lottery-stage .lot-ball {
     width: 44px;
     height: 44px;
     border-radius: 50%;
@@ -173,14 +173,14 @@
     to { transform: translateY(0) scale(1); opacity: 1; }
 }
 
-.lot-grid {
+.lottery-game-root .lottery-stage .lot-grid {
     width: min(680px, 100%);
     display: grid;
     grid-template-columns: repeat(6, 1fr);
     gap: 8px;
 }
 
-.lot-grid button {
+.lottery-game-root .lottery-stage .lot-grid button {
     aspect-ratio: 1;
     border: 2px solid var(--border-color);
     border-radius: 999px;
@@ -196,7 +196,7 @@
     overflow: hidden;
 }
 
-.lot-grid button::after {
+.lottery-game-root .lottery-stage .lot-grid button::after {
     content: '';
     position: absolute;
     inset: 2px;
@@ -205,24 +205,24 @@
     pointer-events: none;
 }
 
-.lot-grid button:hover:not(:disabled) {
+.lottery-game-root .lottery-stage .lot-grid button:hover:not(:disabled) {
     transform: translateY(-2px);
     color: var(--text-primary);
 }
 
-.lot-grid button.selected {
+.lottery-game-root .lottery-stage .lot-grid button.selected {
     color: var(--accent-green);
     border-color: var(--accent-green);
     box-shadow: 0 0 16px rgba(0, 231, 1, 0.4);
 }
 
-.lot-grid button.drawn {
+.lottery-game-root .lottery-stage .lot-grid button.drawn {
     background: radial-gradient(circle at 30% 25%, #ffe680, #c98e1e 75%);
     color: #1a2c38;
     border-color: rgba(255, 207, 90, 0.6);
 }
 
-.lot-grid button.hit {
+.lottery-game-root .lottery-stage .lot-grid button.hit {
     background: radial-gradient(circle at 30% 25%, #aaff8d, var(--accent-green) 75%);
     color: #052905;
     border-color: var(--accent-green);
@@ -237,36 +237,60 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .lot-tumbler.shaking,
-    .lot-tumbler.settling,
-    .lot-drum,
-    .lot-tumbler-hint,
-    .lot-ball,
-    .lot-grid button.hit {
+    .lottery-game-root .lottery-stage .lot-tumbler.shaking,
+    .lottery-game-root .lottery-stage .lot-tumbler.settling,
+    .lottery-game-root .lottery-stage .lot-drum,
+    .lottery-game-root .lottery-stage .lot-tumbler-hint,
+    .lottery-game-root .lottery-stage .lot-ball,
+    .lottery-game-root .lottery-stage .lot-grid button.hit {
         animation: none;
     }
 }
 
 @media (max-width: 768px) {
-    .lottery-stage { gap: 12px; padding: 14px 8px 18px; }
-    .lottery-state-rail { gap: 6px; padding: 7px 8px; }
-    .lottery-state-meta { flex-basis: 100%; text-align: center; }
-    .lot-tumbler { min-height: 78px; width: min(100%, 330px); }
-    .lot-drum { width: 68px; height: 68px; }
-    .lot-grid { gap: 5px; width: min(100%, 360px); }
-    .lot-grid button { font-size: clamp(12px, 3.4vw, 16px); border-width: 1px; }
+    .lottery-game-root .lottery-stage { gap: 12px; padding: 14px 8px 18px; }
+    .lottery-game-root .lottery-stage .lottery-state-rail { gap: 6px; padding: 7px 8px; }
+    .lottery-game-root .lottery-stage .lottery-state-meta { flex-basis: 100%; text-align: center; }
+    .lottery-game-root .lottery-stage .lot-tumbler { min-height: 78px; width: min(100%, 330px); }
+    .lottery-game-root .lottery-stage .lot-drum { width: 68px; height: 68px; }
+    .lottery-game-root .lottery-stage .lot-grid { gap: 5px; width: min(100%, 360px); }
+    .lottery-game-root .lottery-stage .lot-grid button { font-size: clamp(12px, 3.4vw, 16px); border-width: 1px; }
 }
 
 @media (max-width: 360px) {
-    .lot-grid { gap: 4px; }
-    .lottery-stage { padding-inline: 5px; }
+    .lottery-game-root .lottery-stage .lot-grid { gap: 4px; }
+    .lottery-game-root .lottery-stage { padding-inline: 5px; }
 }
 
-.gampo-reduce-motion .lot-tumbler.shaking,
-.gampo-reduce-motion .lot-tumbler.settling,
-.gampo-reduce-motion .lot-drum,
-.gampo-reduce-motion .lot-tumbler-hint,
-.gampo-reduce-motion .lot-ball,
-.gampo-reduce-motion .lot-grid button.hit {
+.lottery-game-root .lottery-stage .gampo-reduce-motion .lot-tumbler.shaking,
+.lottery-game-root .lottery-stage .gampo-reduce-motion .lot-tumbler.settling,
+.lottery-game-root .lottery-stage .gampo-reduce-motion .lot-drum,
+.lottery-game-root .lottery-stage .gampo-reduce-motion .lot-tumbler-hint,
+.lottery-game-root .lottery-stage .gampo-reduce-motion .lot-ball,
+.lottery-game-root .lottery-stage .gampo-reduce-motion .lot-grid button.hit {
     animation: none;
 }
+
+/* Arcade craft pass: glass drum plasma arcs, scoped to Lottery stage. */
+.lottery-game-root .lottery-stage .lottery-arcade-mark { position: absolute; inset: 0 0 auto; z-index: -1; width: 100%; height: 160px; opacity: .8; pointer-events: none; }
+.lottery-game-root .lottery-stage .lottery-arcade-mark path { vector-effect: non-scaling-stroke; }
+.lottery-game-root .lottery-stage .lot-tumbler { border-color: rgba(255,207,90,.48); background: linear-gradient(145deg, rgba(255,255,255,.13), rgba(23,36,43,.75)), radial-gradient(ellipse at 50% 15%, rgba(52,241,209,.2), transparent 68%); box-shadow: inset 0 0 28px rgba(52,241,209,.11), inset 0 4px 8px rgba(0,0,0,.38), 0 0 30px rgba(255,207,90,.13), 0 12px 32px rgba(0,0,0,.4); }
+.lottery-game-root .lottery-stage .lot-tumbler::before { content: ''; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 15%, rgba(255,255,255,.18) 43%, transparent 51%); transform: translateX(-120%); animation: lotteryGlassSweep 5s ease-in-out infinite; pointer-events: none; }
+.lottery-game-root .lottery-stage .lot-drum { border-color: rgba(52,241,209,.65); background: radial-gradient(circle at 30% 24%, rgba(255,255,255,.34), transparent 28%), radial-gradient(circle, rgba(52,241,209,.2), rgba(5,21,27,.8)); box-shadow: inset 0 0 22px rgba(52,241,209,.25), 0 0 22px rgba(52,241,209,.28); }
+.lottery-game-root .lottery-stage .lot-drum-ball { border-color: rgba(255,255,255,.76); box-shadow: inset -4px -5px 8px rgba(74,43,4,.32), 0 0 10px rgba(255,207,90,.42); }
+.lottery-game-root .lottery-stage .lot-ball { border-color: #fff2b2; background: radial-gradient(circle at 28% 20%, #fff, #ffea9d 28%, #d49b2d 62%, #6c3d0b 100%); box-shadow: inset -5px -6px 10px rgba(66,34,0,.32), inset 4px 4px 8px rgba(255,255,255,.6), 0 0 15px rgba(255,207,90,.38), 0 7px 16px rgba(0,0,0,.5); }
+.lottery-game-root .lottery-stage .lot-grid button { background: linear-gradient(145deg, rgba(55,65,71,.95), rgba(7,17,22,.98)); border-color: rgba(255,207,90,.26); }
+.lottery-game-root .lottery-stage .lot-grid button.selected { border-color: #34f1d1; color: #eafffb; background: radial-gradient(circle at 28% 18%, rgba(255,255,255,.32), transparent 18%), linear-gradient(145deg, rgba(33,143,134,.85), rgba(8,55,62,.98)); box-shadow: 0 0 15px rgba(52,241,209,.36); }
+.lottery-game-root .lottery-stage .lot-grid button.drawn { border-color: #ffcf5a; box-shadow: 0 0 16px rgba(255,207,90,.42); }
+.lottery-game-root .lottery-stage .lot-grid button.hit { border-color: #fff5bd; box-shadow: 0 0 27px rgba(255,207,90,.8); }
+@keyframes lotteryGlassSweep { 0%, 28% { transform: translateX(-120%); } 55%, 100% { transform: translateX(120%); } }
+@media (max-width: 768px) { .lottery-game-root .lottery-stage .lottery-arcade-mark { height: 125px; } }
+@media (prefers-reduced-motion: reduce) { .lottery-game-root .lottery-stage .lot-tumbler::before { animation: none; opacity: .12; } }
+.lottery-game-root .lottery-stage .lottery-drum-svg { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; opacity: .74; pointer-events: none; }
+.lottery-game-root .lottery-stage .lottery-drum-svg-balls { animation: lotteryDrumSpin 4.8s linear infinite; transform-origin: 90px 48px; }
+.lottery-game-root .lottery-stage .lot-drum,
+.lottery-game-root .lottery-stage .lot-tumbler-hint,
+.lottery-game-root .lottery-stage .lot-ball { position: relative; z-index: 1; }
+@keyframes lotteryDrumSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .lottery-game-root .lottery-stage .lottery-drum-svg-balls { animation: none; } }
+.lottery-game-root { display: block; width: 100%; height: 100%; min-height: 0; }

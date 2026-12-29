@@ -147,6 +147,14 @@ export default function FlipGame() {
     })
 
     const recentProfit = session.history.slice(0, 12).reduce((sum, item) => sum + (item.profit || 0), 0)
+    const winStreak = (() => {
+        let count = 0
+        for (const item of session.history) {
+            if ((item.profit || 0) <= 0) break
+            count += 1
+        }
+        return count
+    })()
 
     return (
         <GameShell
@@ -204,6 +212,7 @@ export default function FlipGame() {
                     </div>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div className="flip-coin-wrap">
+                        <svg className="flip-crest-art" viewBox="0 0 180 180" aria-hidden="true"><defs><radialGradient id="flip-crest"><stop stopColor="#fff4a6"/><stop offset=".45" stopColor="#e4ac31"/><stop offset="1" stopColor="#623d0a"/></radialGradient></defs><circle cx="90" cy="90" r="78" fill="none" stroke="url(#flip-crest)" strokeWidth="4"/><path d="M90 30 108 64l38 5-28 27 7 39-35-18-35 18 7-39-28-27 38-5Z" fill="none" stroke="#ffe9a1" strokeOpacity=".72" strokeWidth="3"/></svg>
                         <div className={`flip-coin ${showSide} ${spinning ? 'spin' : ''}`} aria-label={`Coin showing ${showSide}`}>
                             <span>{showSide === 'heads' ? 'H' : 'T'}</span>
                         </div>
@@ -214,6 +223,10 @@ export default function FlipGame() {
                     </div>
                     <div className="flip-meta">
                         <MultiplierBadge label="Multiplier" value={PAYOUT} state={running ? 'active' : lastWon === true ? 'win' : lastWon === false ? 'bust' : 'idle'} size="sm" />
+                        <svg className="flip-streak-meter" viewBox="0 0 128 42" role="img" aria-label={`Win streak ${winStreak}`}>
+                            <path className="flip-streak-flame" d="M14 34C7 25 14 16 24 13c-2 6 1 8 4 10 0-10 8-17 15-21-1 8 6 11 8 18 3-3 5-7 4-12 12 10 13 21 4 26-8 6-28 7-41 0Z" />
+                            <text x="71" y="25">STREAK {winStreak}</text>
+                        </svg>
                     </div>
                     <ActionLockOverlay active={running} label="Flipping..." />
                     <ResultToast result={toast} onDismiss={() => setToast(null)} />

@@ -239,6 +239,7 @@ export default function SnakesGame() {
             <CoreStageFrame minHeight={620} maxWidth={840} loading={!preloader.ready} className="snakes-stage-frame">
                 <div className="snakes-stage">
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
+                    <div className="snakes-board-glow" aria-hidden="true"><svg viewBox="0 0 420 84" role="img" aria-label="Emerald serpent casino board"><defs><linearGradient id="snake-emerald" x1="0" x2="1"><stop stopColor="#082a23"/><stop offset=".5" stopColor="#2ce7a0"/><stop offset="1" stopColor="#b5ffcf"/></linearGradient></defs><path d="M12 58 C72 8 124 100 186 44 S310 12 408 54" fill="none" stroke="#d2ab52" strokeOpacity=".22" strokeWidth="18"/><path d="M12 58 C72 8 124 100 186 44 S310 12 408 54" fill="none" stroke="url(#snake-emerald)" strokeWidth="9"/><circle cx="397" cy="51" r="12" fill="#c7f6d9"/><circle cx="401" cy="48" r="3" fill="#122c24"/><circle cx="393" cy="48" r="3" fill="#122c24"/></svg></div>
                     <div className="snakes-ladder" data-mobile-critical-surface>
                         {ladderRows.map(realRow => (
                             Array.from({ length: COLS }, (_, c) => {
@@ -267,6 +268,7 @@ export default function SnakesGame() {
                             })
                         ))}
                     </div>
+                    <div className="snakes-dice" aria-hidden="true"><span>⚄</span><span>⚂</span><span>⚅</span></div>
                     <div className="snakes-meta">
                         <MultiplierBadge label="Current" value={currentMult} state={inRound ? 'active' : phase === 'cashed' ? 'win' : phase === 'busted' ? 'bust' : 'idle'} size="md" />
                         {inRound && rung < ROWS && (
