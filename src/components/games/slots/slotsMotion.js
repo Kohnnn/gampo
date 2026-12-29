@@ -221,9 +221,19 @@ export function buildPaylineLaserPaths({ wins = [], cellPositions = [], layout =
                 y: ((position.row + 0.5) / rowsInColumn) * 100,
             }
         })
+        const d = points.length < 3
+            ? `M${points[0].x.toFixed(2)},${points[0].y.toFixed(2)} Q${((points[0].x + points[1].x) / 2).toFixed(2)},${(Math.min(points[0].y, points[1].y) - 5).toFixed(2)} ${points[1].x.toFixed(2)},${points[1].y.toFixed(2)}`
+            : points.reduce((path, point, index) => {
+                if (index === 0) return `M${point.x.toFixed(2)},${point.y.toFixed(2)}`
+                const previous = points[index - 1]
+                const midX = (previous.x + point.x) / 2
+                const bend = index % 2 === 0 ? -4.5 : 4.5
+                return `${path} Q${midX.toFixed(2)},${(point.y + bend).toFixed(2)} ${point.x.toFixed(2)},${point.y.toFixed(2)}`
+            }, '')
         return [{
             id: `laser-${winIndex}`,
-            d: points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(' '),
+            d,
+            points,
             delayMs: winIndex * 920,
             color: PAYLINE_LASER_COLORS[winIndex % PAYLINE_LASER_COLORS.length],
         }]

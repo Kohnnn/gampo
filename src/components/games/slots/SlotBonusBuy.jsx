@@ -48,26 +48,45 @@ export function renderSlotBonusBuy({ buyTiers, betAmount, approximateSpins, rtpD
 }
 
 /** Optional volatility picker shared by G1 bonus triggers and bonus buys. */
-export function renderSlotBonusPicker({ choices = [], title = 'Choose bonus volatility', selectedId, onPick, onClose }) {
+export function renderSlotBonusPicker({ choices = [], title = 'Choose bonus volatility', selectedId, onPick, onClose, pickerRef }) {
     if (!choices.length) return null
+    const copy = {
+        steady: '12 spins · 2× wild · measured pace',
+        balanced: '8 spins · 3× sticky wilds · even profile',
+        extreme: '5 spins · 5× sticky wilds · peak variance',
+    }
     return (
-        <div className="slot-bonus-picker-modal" role="dialog" aria-modal="true" aria-label={title}>
-            <header>
-                <strong>{title}</strong>
-                {onClose && <button type="button" onClick={onClose} aria-label="Close"><X size={16} /></button>}
+        <div className="slot-bonus-picker-modal" data-slot-bonus-picker ref={pickerRef} role="dialog" aria-modal="true" aria-label={title} aria-labelledby="slot-bonus-picker-title" aria-describedby="slot-bonus-picker-note" tabIndex={-1}>
+            <header className="slot-bonus-picker-head">
+                <div>
+                    <small className="slot-bonus-picker-kicker">BONUS VOLATILITY</small>
+                    <strong id="slot-bonus-picker-title">{title}</strong>
+                </div>
+                {onClose && <button type="button" className="slot-bonus-picker-close" onClick={onClose} aria-label="Skip bonus volatility choice and use the default"><X size={16} /></button>}
             </header>
+            <p id="slot-bonus-picker-note" className="slot-bonus-picker-note">Choose the shape of the feature. Every option preserves the configured RTP parity.</p>
             <div className="slot-bonus-picker-options">
                 {choices.map(choice => {
                     const id = choice.id || choice.choiceId
+                    const detail = copy[id] || `${choice.spins || 0} spins · ${choice.wildMultiplier || choice.multiplier || 1}× wild`
                     return (
-                        <button key={id} type="button" className={selectedId === id ? 'active' : ''} onClick={() => onPick?.(id, choice)} aria-pressed={selectedId === id}>
-                            <strong>{choice.label || choice.name || id}</strong>
-                            {choice.description && <small>{choice.description}</small>}
-                            {choice.multiplier != null && <em>{choice.multiplier}×</em>}
+                        <button
+                            key={id}
+                            type="button"
+                            className={`slot-bonus-picker-choice ${selectedId === id ? 'active' : ''}`}
+                            onClick={() => onPick?.(id, choice)}
+                            aria-pressed={selectedId === id}
+                            aria-label={`${choice.label || choice.name || id}, ${detail}`}
+                            data-slot-bonus-choice={id}
+                        >
+                            <span className="slot-bonus-picker-choice-top"><strong>{choice.label || choice.name || id}</strong><i aria-hidden="true">↗</i></span>
+                            <small>{choice.description || detail}</small>
+                            <em>{choice.spins} spins <b>·</b> {choice.wildMultiplier}× wild{choice.stickyWilds ? ` · ${choice.stickyWilds} sticky` : ''}</em>
                         </button>
                     )
                 })}
             </div>
+            {onClose && <button type="button" className="slot-bonus-picker-skip" onClick={onClose}>Skip choice · use Balanced</button>}
         </div>
     )
 }
