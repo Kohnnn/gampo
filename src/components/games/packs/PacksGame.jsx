@@ -36,6 +36,7 @@ import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreload
 import { useCancellableTimeouts } from '../../../utils/scheduling'
 import EducationPanel from '../../EducationPanel'
 import './packs.css'
+import PackArt from './PackArt'
 import { notAdmittedResult, rejectedResult } from '../primitives/autoAccounting'
 import { useGameBgm } from '../../../audio/useBgm'
 
@@ -278,15 +279,15 @@ export default function PacksGame() {
                     </div>
                     <div className="packs-row">
                         {revealed.map((r, i) => (
-                            <div key={i} className={`packs-card ${r ? 'revealed' : 'hidden'}`} style={{ '--rarity': r?.color }}>
+                            <div key={i} className={`packs-card ${r ? 'revealed' : 'hidden'}`} style={{ '--rarity': r?.color }} data-pack-state={r ? 'revealed' : 'sealed'}>
                                 {r ? (
                                     <>
-                                        <span className="icon">{r.icon}</span>
+                                        <span className="icon" aria-hidden="true"><PackArt revealed item={r} tier={tier} id={`pack-card-${i}`} index={i} /></span>
                                         <span className="name">{r.name}</span>
                                         <span className="mult">×{r.mult.toFixed(2)}</span>
                                     </>
                                 ) : (
-                                    <span className="icon">?</span>
+                                    <span className="icon" aria-hidden="true"><PackArt tier={tier} id={`sealed-pack-${i}`} index={i} /></span>
                                 )}
                             </div>
                         ))}

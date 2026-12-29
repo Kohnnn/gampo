@@ -37,6 +37,7 @@ import EducationPanel from '../../EducationPanel'
 import './tomeoflife.css'
 import { rejectedResult } from '../primitives/autoAccounting'
 import { useGameBgm } from '../../../audio/useBgm'
+import { TomeCabinetArt, TomeSymbolArt } from './TomeArt'
 
 const REVEAL_DELAY_MS = 380
 const PAGE_COUNT = 3
@@ -294,8 +295,16 @@ export default function TomeOfLifeGame() {
             }
         >
             <CoreStageFrame minHeight={620} maxWidth={760} loading={!preloader.ready} className="tome-stage-frame">
-                <div className="tome-stage">
+                <div className="tome-stage tome-game">
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
+                    <div className="tome-manuscript-header">
+                        <TomeCabinetArt />
+                        <div className="tome-manuscript-title">
+                            <span>ILLUMINATED ARCHIVE · VOL. III</span>
+                            <strong>TOME OF LIFE</strong>
+                            <small>Read the runes. Choose your fate.</small>
+                        </div>
+                    </div>
                     <div className="tome-pages" data-mobile-critical-surface>
                         {pages.map((p, idx) => {
                             const isActive = inRound && idx === pageIndex && p === null
@@ -318,13 +327,19 @@ export default function TomeOfLifeGame() {
                                 <div key={idx} className={`tome-page ${cls}`}>
                                     {p ? (
                                         <>
-                                            <span className="tome-symbol">{p.icon}</span>
+                                            <div className="tome-symbol-wrap">
+                                                <span className="tome-symbol">{p.icon}</span>
+                                                <TomeSymbolArt symbol={p.id} index={idx} />
+                                            </div>
                                             <span className="tome-name">{p.name}</span>
                                             <span className="tome-mult">{effectText}</span>
                                         </>
                                     ) : (
                                         <>
-                                            <span className="tome-symbol">{idx === pageIndex && inRound ? '?' : '·'}</span>
+                                            <div className="tome-symbol-wrap">
+                                                <span className="tome-symbol">{idx === pageIndex && inRound ? '?' : '·'}</span>
+                                                <TomeSymbolArt symbol="mystery" index={idx} />
+                                            </div>
                                             <span className="tome-name">Page {idx + 1}</span>
                                         </>
                                     )}
