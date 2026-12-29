@@ -446,3 +446,75 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* Round-5 entry styling retained for the compact home module. HomePage now
+   shares the casino browse shell, while these tokens keep the earlier home
+   surface coherent for embedded or deferred entry points. */
+.home-page-container {
+    isolation: isolate;
+    overflow-x: hidden;
+    background:
+        radial-gradient(ellipse 70% 32% at 50% -5%, rgba(214, 161, 61, 0.14), transparent 68%),
+        linear-gradient(180deg, #0b1219 0%, #101b24 46%, #0b1219 100%);
+    scrollbar-gutter: stable;
+}
+
+.home-page-container .hub-hero-copy,
+.home-page-container .hub-instrument {
+    border-radius: 18px;
+    border-color: rgba(232, 193, 105, 0.22);
+    background:
+        radial-gradient(circle at 84% 14%, rgba(222, 170, 67, 0.16), transparent 30%),
+        linear-gradient(132deg, rgba(5, 10, 15, 0.98), rgba(14, 27, 35, 0.96));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 22px 48px rgba(0, 0, 0, 0.24);
+}
+
+.home-page-container .hub-kicker {
+    width: fit-content;
+    padding: 6px 10px;
+    border: 1px solid rgba(255, 216, 126, 0.26);
+    border-radius: 999px;
+    color: #ffe6a2;
+    background: rgba(191, 136, 33, 0.1);
+    letter-spacing: 0.12em;
+}
+
+.home-page-container .hub-toolbar {
+    padding: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 14px;
+    background: rgba(7, 14, 19, 0.7);
+}
+
+.home-page-container .hub-search:focus-within {
+    border-color: rgba(255, 215, 113, 0.72);
+    box-shadow: 0 0 0 3px rgba(221, 169, 61, 0.14);
+}
+
+.home-page-container .hub-tabs button {
+    min-height: 38px;
+    border-radius: 999px;
+    transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
+}
+
+.home-page-container .hub-tabs button:hover {
+    transform: translateY(-1px);
+    border-color: rgba(255, 215, 113, 0.5);
+    color: #fff5d4;
+}
+
+@media (max-width: 480px) {
+    .home-page-container {
+        padding-inline: 10px;
+    }
+
+    .home-page-container .hub-hero-copy,
+    .home-page-container .hub-instrument {
+        border-radius: 15px;
+        padding: 18px;
+    }
+
+    .home-page-container .hub-toolbar {
+        gap: 8px;
+    }
+}

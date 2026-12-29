@@ -186,6 +186,16 @@ export default function CollectionsPage() {
     }, [caseFilter, caseSort, cases, query])
 
     const itemList = useMemo(() => Object.values(catalog?.skins || {}), [catalog])
+    const raritySummary = useMemo(() => {
+        const rows = new Map()
+        for (const item of itemList) {
+            const rarity = item.rarity || {}
+            const key = rarity.name || 'Unknown'
+            const current = rows.get(key) || { name: key, color: rarity.color || '#94a3b8', count: 0, tier: Number(rarity.tier) || 0 }
+            rows.set(key, { ...current, count: current.count + 1, tier: Math.max(current.tier, Number(rarity.tier) || 0) })
+        }
+        return [...rows.values()].sort((a, b) => b.tier - a.tier || b.count - a.count).slice(0, 5)
+    }, [itemList])
     const filteredItems = useMemo(() => {
         const q = query.trim().toLowerCase()
         const list = itemList.filter(item => {
@@ -218,11 +228,39 @@ export default function CollectionsPage() {
                     <h1>Cases & Items Browse</h1>
                     <p>Search the local GamPo case manifest and item catalog. Practice credits only; no real items or market actions.</p>
                 </div>
+                <div className="collections-hero-signal" aria-label="Catalog signal">
+                    <span className="collections-signal-dot" aria-hidden="true" />
+                    <div>
+                        <strong>Atlas ready</strong>
+                        <small>Local data · no market dependency</small>
+                    </div>
+                </div>
                 <div className="collections-tabs" role="group" aria-label="Browse mode" data-ux-surface="controls">
                     <button type="button" className={view === 'cases' ? 'active' : ''} onClick={() => setView('cases')}>Cases</button>
                     <button type="button" className={view === 'items' ? 'active' : ''} onClick={() => setView('items')}>Items</button>
                 </div>
             </header>
+
+            <section className="collections-overview" aria-label="Collection overview" data-ux-surface="card">
+                <div className="collections-overview-stat">
+                    <small>Case library</small>
+                    <strong>{cases ? cases.length.toLocaleString() : '—'}</strong>
+                    <span>local containers</span>
+                </div>
+                <div className="collections-overview-stat">
+                    <small>Skin catalog</small>
+                    <strong>{catalog ? itemList.length.toLocaleString() : '—'}</strong>
+                    <span>indexed variants</span>
+                </div>
+                <div className="collections-overview-stat collections-overview-progress">
+                    <small>Atlas coverage</small>
+                    <strong>{catalog ? `${Math.min(100, Math.round((itemList.length / Math.max(1, Number(catalog.totalSkins) || itemList.length)) * 100))}%` : '—'}</strong>
+                    <div className="collections-progress-track" role="progressbar" aria-label="Catalog atlas coverage" aria-valuemin="0" aria-valuemax="100" aria-valuenow={catalog ? Math.min(100, Math.round((itemList.length / Math.max(1, Number(catalog.totalSkins) || itemList.length)) * 100)) : 0}>
+                        <span style={{ width: catalog ? `${Math.min(100, Math.round((itemList.length / Math.max(1, Number(catalog.totalSkins) || itemList.length)) * 100))}%` : '0%' }} />
+                    </div>
+                    <span>catalog mapped</span>
+                </div>
+            </section>
 
             <section className="collections-searchbar" aria-label="Catalog search" data-ux-surface="controls">
                 <input
@@ -304,6 +342,7 @@ export default function CollectionsPage() {
                                     return (
                                         <article key={c.id} className={`collections-case-card ${selectedCase?.id === c.id ? 'active' : ''}`} onClick={() => setSelectedCaseId(c.id)} data-ux-surface="card">
                                             <strong>{formatCredits(c.openPriceGc || 0)}</strong>
+                                            <span className="collections-card-badge">{c.category || c.type || 'Case'}</span>
                                             <img src={catalogImage(c.image)} alt={c.name} loading="lazy" />
                                             <h2>{c.name}</h2>
                                             <p>{c.items?.length || 0} items · {casePriceBand(c.openPriceGc)} · {volatility}</p>
@@ -357,6 +396,7 @@ export default function CollectionsPage() {
                                     return (
                                         <article key={item.id} className={`collections-item-card ${selectedItem?.id === item.id ? 'active' : ''}`} style={{ '--rarity': item.rarity?.color || '#ffd166' }} onClick={() => setSelectedItemId(item.id)} data-ux-surface="card">
                                             <strong>{formatCredits(range.low)} - {formatCredits(range.high)}</strong>
+                                            <span className="collections-rarity-badge">{item.rarity?.name || 'Unknown rarity'}</span>
                                             <img src={catalogImage(item.image)} alt={item.name} loading="lazy" />
                                             <h2>{item.name}</h2>
                                             <p>{item.category || 'Item'} · {item.rarity?.name || 'Unknown'}</p>
@@ -374,6 +414,20 @@ export default function CollectionsPage() {
                 </main>
 
                 <aside className="collections-detail" aria-label="Selected catalog details" data-ux-surface="aside">
+                    {view === 'items' && raritySummary.length > 0 && (
+                        <div className="collections-tier-meter" aria-label="Rarity tier coverage">
+                            <div className="collections-tier-meter-head">
+                                <span>Tier coverage</span>
+                                <small>{itemList.length.toLocaleString()} indexed</small>
+                            </div>
+                            {raritySummary.map(row => (
+                                <div className="collections-tier-row" key={row.name} style={{ '--rarity': row.color }}>
+                                    <div><i aria-hidden="true" /><span>{row.name}</span><b>{row.count}</b></div>
+                                    <div className="collections-tier-track"><span style={{ width: `${Math.max(4, Math.round((row.count / Math.max(1, itemList.length)) * 100))}%` }} /></div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                     {view === 'cases' && selectedCase && (
                         <>
                             <img className="collections-detail-hero" src={catalogImage(selectedCase.image)} alt="" loading="lazy" />
