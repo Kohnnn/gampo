@@ -127,13 +127,55 @@
     background: linear-gradient(90deg, #ad7cff, #ff7ab6);
 }
 
-@media (max-width: 480px) {
+@keyframes missionToastInMobile {
+    from { transform: translate(-50%, -12px); opacity: 0; }
+    to { transform: translate(-50%, 0); opacity: 1; }
+}
+
+@media (max-width: 768px) {
     .mission-toast {
-        top: auto;
-        right: 8px;
-        left: auto;
-        bottom: 108px;
+        top: calc(var(--header-height, 64px) + 8px);
+        right: auto;
+        bottom: auto;
+        left: 50%;
+        transform: translateX(-50%);
+        animation-name: missionToastInMobile;
         width: min(360px, calc(100vw - 16px));
+        min-height: 0;
+        padding: 8px 10px 9px;
+        grid-template-columns: 32px minmax(0, 1fr);
+        grid-template-rows: auto auto;
+        gap: 3px 8px;
+        pointer-events: auto;
+    }
+
+    .mission-toast-icon {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+    }
+
+    .mission-toast-body strong {
+        font-size: 13px;
+        line-height: 1.15;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .mission-toast-body em {
+        display: none;
+    }
+
+    .mission-toast-bar {
+        margin-top: 3px;
+    }
+
+    /* Layout mounts AchievementToast before MissionToast. When both events
+       arrive together, keep the mission card in a second compact rail instead
+       of letting the two fixed surfaces occupy the same pixels. */
+    .ach-toast ~ .mission-toast {
+        top: calc(var(--header-height, 64px) + 80px);
     }
 }
 

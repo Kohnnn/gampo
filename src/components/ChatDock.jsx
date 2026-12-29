@@ -175,7 +175,7 @@ function ChatDock() {
 
     if (state === 'closed') {
         return (
-            <button className="chat-dock-fab" onClick={() => setState('open')} aria-label="Open chat" data-ux-surface="dock">
+            <button type="button" className="chat-dock-fab" onClick={() => setState('open')} aria-label="Open chat" data-ux-surface="dock">
                 <MessageCircle size={20} />
                 {unread > 0 && <span className="chat-dock-unread">{unread > 9 ? '9+' : unread}</span>}
             </button>
@@ -185,6 +185,7 @@ function ChatDock() {
     if (state === 'minimized') {
         return (
             <button
+                type="button"
                 className="chat-dock-mini"
                 onClick={() => setState('open')}
                 aria-label="Expand chat"
@@ -199,7 +200,13 @@ function ChatDock() {
     }
 
     return (
-        <aside className={`chat-dock ${widthClass} ${gameSafeClass}`.trim()} data-ux-surface="dock">
+        <aside
+            className={`chat-dock ${widthClass} ${gameSafeClass}`.trim()}
+            role="dialog"
+            aria-label="Community chat dock"
+            aria-modal="false"
+            data-ux-surface="dock"
+        >
             <header className="chat-dock-header">
                 <div className="chat-dock-tabs">
                     <button
@@ -244,10 +251,10 @@ function ChatDock() {
                     </button>
                 </div>
                 <div className="chat-dock-controls">
-                    <button className="chat-dock-min" onClick={() => setState('minimized')} aria-label="Minimize chat" title="Minimize">
+                    <button type="button" className="chat-dock-min" onClick={() => setState('minimized')} aria-label="Minimize chat" title="Minimize">
                         <Minus size={14} />
                     </button>
-                    <button className="chat-dock-close" onClick={() => setState('closed')} aria-label="Hide chat" title="Hide">
+                    <button type="button" className="chat-dock-close" onClick={() => setState('closed')} aria-label="Hide chat" title="Hide">
                         <X size={14} />
                     </button>
                 </div>
@@ -256,7 +263,7 @@ function ChatDock() {
             {tab === 'chat' && (
                 <>
                     <div className="chat-dock-banner">Virtual players only. Chat is simulated.</div>
-                    <div className="chat-dock-list" ref={scrollRef}>
+                    <div className="chat-dock-list" ref={scrollRef} aria-live="polite" aria-label="Chat messages">
                         {messages.map(msg => (
                             <div key={msg.id} className={`chat-msg chat-msg-${msg.type}`}>
                                 <span className="chat-msg-user">{msg.user}</span>
@@ -272,7 +279,7 @@ function ChatDock() {
                             onChange={event => setText(event.target.value)}
                             onKeyDown={handleKeyDown}
                         />
-                        <button className="chat-dock-send" onClick={send} aria-label="Send">
+                        <button type="button" className="chat-dock-send" onClick={send} aria-label="Send">
                             <Send size={16} />
                         </button>
                     </div>
