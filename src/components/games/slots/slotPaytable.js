@@ -4,7 +4,7 @@
 // Engine pay formulas (see evaluateLines/Ways/Megaways/Cluster/PayAnywhere):
 //   lines:       payout * {3:0.5, 4:1.4, 5:3.2}[count]
 //   ways:        payout * columns * 0.42         (columns 3..cols)
-//   megaways:    payout * waysProduct * 0.18      (shown as a representative)
+//   megaways:    payout * waysProduct * 0.18      (full-column ways-product ladder)
 //   cluster:     payout * (clusterSize / clusterMin)
 //   pay-anywhere:payout * (count / payAnywhereMin)
 //
@@ -35,7 +35,7 @@ function isPay(item) {
  *
  * @typedef {object} SlotTemplateConfig
  * @property {Array<SlotSymbol>} [symbols] pay/wild/scatter symbol definitions
- * @property {{ evaluation?: string, cols?: number }} [layout] real templates carry the mode here
+ * @property {{ evaluation?: string, cols?: number, rows?: number, columnRows?: number[] }} [layout] real templates carry the mode here
  * @property {string} [evaluation] synthetic test configs sometimes set the mode directly
  * @property {{ clusterMin?: number, payAnywhereMin?: number, maxWinMultiplier?: number, scatter?: SlotScatterFeature, holdAndSpin?: object, duelReels?: object, bonusPicker?: object, anteBet?: object }} [features]
  * @property {number} [maxWinMultiplier] top-level fallback used by synthetic configs only
@@ -54,7 +54,12 @@ export function buildPaytable(config = {}) {
     // Determine the "counts" each ladder column represents.
     let rungs
     if (mode === 'lines') rungs = [3, 4, 5]
-    else if (mode === 'ways' || mode === 'megaways') rungs = [3, 4, 5].filter(n => n <= cols)
+    else if (mode === 'ways' || mode === 'megaways') {
+        // The evaluator can pay on every adjacent reel from the third through
+        // the final configured column. Keep every reachable column count in
+        // the drawer instead of truncating six-reel games at five columns.
+        rungs = Array.from({ length: Math.max(0, cols - 2) }, (_, index) => index + 3)
+    }
     else if (mode === 'cluster') {
         const min = config.features?.clusterMin || 5
         rungs = [min, min + 3, min + 6]
@@ -63,15 +68,25 @@ export function buildPaytable(config = {}) {
         rungs = [min, min + 4, min + 8]
     }
 
+    const megawaysRows = mode === 'megaways'
+        ? (Array.isArray(config.layout?.columnRows) && config.layout.columnRows.length
+            ? config.layout.columnRows.map(value => Math.max(1, Number(value) || 1))
+            : Array.from({ length: cols }, () => Math.max(1, Number(config.layout?.rows) || 1)))
+        : []
+
     const payFor = (payout, count) => {
         switch (mode) {
             case 'lines':
                 return round2(payout * (LINE_LADDER[count] || 1))
             case 'ways':
                 return round2(payout * count * 0.42)
-            case 'megaways':
-                // Representative: count columns each contributing 2 ways.
-                return round2(payout * Math.pow(2, count) * 0.18)
+            case 'megaways': {
+                // The ladder shows the maximum ways product for the first
+                // `count` adjacent reels. A landed result still uses the exact
+                // matching-cell product in slotFactory.evaluateMegaways.
+                const waysProduct = megawaysRows.slice(0, count).reduce((product, rows) => product * rows, 1)
+                return round2(payout * waysProduct * 0.18)
+            }
             case 'cluster': {
                 const min = config.features?.clusterMin || 5
                 return round2(payout * (count / min))

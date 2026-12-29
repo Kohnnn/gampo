@@ -1,5 +1,6 @@
 import SlotSymbol from './SlotSymbol'
 import { buildSlotContractView } from './slotFeaturePresentation'
+import { getPaylinePreview } from './slotPaylines'
 
 /**
  * Shared education for the desktop panel and mobile paytable sheet.
@@ -12,6 +13,25 @@ import { buildSlotContractView } from './slotFeaturePresentation'
  */
 export default function FeatureContractBody({ config, paylineMode, rtpDisclosure, houseEdge }) {
     const { contract, fullPaytable, maxWin, steps } = buildSlotContractView(config, rtpDisclosure)
+    const paylinePreview = getPaylinePreview(config)
+    const previewIndexes = new Set(paylinePreview.groups.flat())
+    const previewCells = []
+    if (paylinePreview.mode === 'megaways') {
+        let index = 0
+        for (let col = 0; col < paylinePreview.columns; col += 1) {
+            const columnRows = paylinePreview.columnRows[col] || paylinePreview.rows
+            for (let row = 0; row < columnRows; row += 1) {
+                previewCells.push({ index, col, row })
+                index += 1
+            }
+        }
+    } else {
+        for (let row = 0; row < paylinePreview.rows; row += 1) {
+            for (let col = 0; col < paylinePreview.columns; col += 1) {
+                previewCells.push({ index: row * paylinePreview.columns + col, col, row })
+            }
+        }
+    }
     const evaluation = config.layout?.evaluation || 'lines'
     const modeLabel = evaluation === 'megaways'
         ? 'Megaways ways'
@@ -62,6 +82,43 @@ export default function FeatureContractBody({ config, paylineMode, rtpDisclosure
                 {config.features?.multiplierWheel && <span data-slot-feature-tag="wheel">Wheel</span>}
                 {config.features?.stackedWildReel && <span data-slot-feature-tag="stacked-wilds">Stacked wilds</span>}
             </div>
+            <div className="slot-contract-block slot-howpay-showcase">
+                <div className="slot-howpay-showcase-head">
+                    <div>
+                        <span className="slot-howpay-kicker">HOW IT PAYS</span>
+                        <h4>{paylinePreview.modeLabel}</h4>
+                    </div>
+                    <span className="slot-howpay-grid-meta">{paylinePreview.columns}×{paylinePreview.rows} grid</span>
+                </div>
+                <p className="slot-panel-note slot-howpay-showcase-explain">{paylinePreview.explain}</p>
+                <div
+                    className={`slot-howpay-visualizer mode-${paylinePreview.mode}`}
+                    role="img"
+                    aria-label={`${paylinePreview.modeLabel} geometry preview. Highlighted cells show an example ${paylinePreview.modeLabel.toLowerCase()} path.`}
+                    data-slot-howpay-visualizer
+                    data-slot-pay-mode={paylinePreview.mode}
+                    style={{ '--slot-howpay-cols': paylinePreview.columns, '--slot-howpay-rows': paylinePreview.rows }}
+                >
+                    {previewCells.map(cell => (
+                        <span
+                            className={`slot-howpay-cell ${previewIndexes.has(cell.index) ? 'is-active' : ''}`}
+                            key={cell.index}
+                            data-slot-cell-index={cell.index}
+                            data-slot-howpay-active={previewIndexes.has(cell.index) ? 'true' : 'false'}
+                            style={{ '--slot-howpay-col': cell.col, '--slot-howpay-row': cell.row }}
+                        >
+                            <i aria-hidden="true" />
+                        </span>
+                    ))}
+                </div>
+                <div className="slot-howpay-legend" aria-label="How it pays legend">
+                    <span><i className="is-active" aria-hidden="true" /> Example winning cells</span>
+                    {paylinePreview.mode === 'megaways' && <span>Variable reel heights · {paylinePreview.columnRows.join(' · ')}</span>}
+                    {paylinePreview.mode === 'lines' && <span>{paylinePreview.groups.length} full-row pay lines</span>}
+                    {paylinePreview.mode === 'ways' && <span>Adjacent reels from the left</span>}
+                    {(paylinePreview.mode === 'cluster' || paylinePreview.mode === 'pay-anywhere') && <span>Position-independent matches</span>}
+                </div>
+            </div>
             {fullPaytable.rows.length > 0 && (
                 <div className="slot-contract-block">
                     <h4>Paytable</h4>
@@ -91,7 +148,19 @@ export default function FeatureContractBody({ config, paylineMode, rtpDisclosure
                         {fullPaytable.scatter && (
                             <span><strong>Scatter</strong> {fullPaytable.scatter.trigger}+ triggers{fullPaytable.scatter.awardFreeSpins ? ` ${fullPaytable.scatter.awardFreeSpins} free spins` : ' the feature'}</span>
                         )}
+                        {fullPaytable.bonusPicker?.choices?.length > 0 && (
+                            <span>
+                                <strong>Bonus volatility</strong>{' '}
+                                {fullPaytable.bonusPicker.choices.map(choice => `${choice.label}: ${choice.spins} spins · ${choice.wildMultiplier}× wild${choice.stickyWilds ? ` · ${choice.stickyWilds} sticky` : ''}`).join(' · ')}
+                                {' · RTP parity preserved'}
+                            </span>
+                        )}
                     </div>
+                    <p className="slot-paytable-note">
+                        {fullPaytable.mode === 'megaways'
+                            ? 'Megaways values use the full-column ways product. A landed win uses the exact matching-cell product before feature scaling, caps and credit rounding.'
+                            : 'Values are bet multipliers before feature scaling, max-win caps and credit rounding.'}
+                    </p>
                 </div>
             )}
             {contract?.mechanics && (

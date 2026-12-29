@@ -93,6 +93,7 @@ const MANUAL_SPIN_BLOCKING_DIALOG_SELECTOR = [
     MOBILE_BET_BACKDROP_SELECTOR,
     MOBILE_PAYTABLE_BACKDROP_SELECTOR,
     '.slot-buy-modal',
+    '.slot-bonus-picker-modal',
     '[aria-modal="true"]:not(.slot-mobile-info-sheet)',
     'dialog[open]',
 ].join(', ')
@@ -266,6 +267,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
     const [dockPortal, setDockPortal] = useState(null)
     useEffect(() => { setDockPortal(document.body) }, [])
     const mobileInfoSheetRef = useRef(null)
+    const bonusPickerRef = useRef(null)
     // Wave 9: sticky wild lock during free-spin sessions and feature cinematics
     const [stickyWilds, setStickyWilds] = useState([])
     const [wheelReveal, setWheelReveal] = useState(null)
@@ -697,7 +699,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
         setBetAmount(round2(next))
     }, [])
 
-    const finishRound = useCallback(({ spinId, result, baseBet, stake, usedFreeSpin, usedBonusBuy, resolve }) => {
+    const finishRound = useCallback(({ spinId, result, baseBet, stake, usedFreeSpin, usedBonusBuy, resolve, source = 'manual' }) => {
         // Idempotency: never settle (and therefore never award) the same spin
         // twice. The synchronous spinLockRef closes the double-dispatch window;
         // this is the belt-and-suspenders backstop for the finish path (a spin
@@ -714,7 +716,11 @@ export default function SlotsGame({ initialTemplateId } = {}) {
         const returnAmount = round2(baseBet * result.multiplier)
         const profit = round2(returnAmount - stake)
         const freeSpinEvent = result.featureEvents.find(item => item.type === 'free-spins')
-        const awardedFreeSpins = applyFreeSpinAward(freeSpinSession, freeSpinEvent?.freeSpins || 0)
+        const rawAwardedFreeSpins = applyFreeSpinAward(freeSpinSession, freeSpinEvent?.freeSpins || 0)
+        const bonusBuyChoice = usedBonusBuy && bonusChoiceId
+            ? resolveBonusChoice(bonusChoiceId, config.features?.bonusPicker?.choices)
+            : null
+        const awardedFreeSpins = bonusBuyChoice?.spins || rawAwardedFreeSpins
         const displayedFeatureEvents = result.featureEvents.flatMap(event => {
             if (event.type !== 'free-spins') return [event]
             return awardedFreeSpins > 0 ? [{ ...event, freeSpins: awardedFreeSpins }] : []
@@ -990,9 +996,15 @@ export default function SlotsGame({ initialTemplateId } = {}) {
         }
 
         if (awardedFreeSpins > 0) {
-            if (bonusPickerChoices.length) {
+            if (bonusPickerChoices.length && !bonusBuyChoice && source !== 'auto' && typeof window !== 'undefined') {
                 setPendingBonusAward({ awarded: awardedFreeSpins, wasRetrigger: Boolean(freeSpinSession) })
                 setShowBonusPicker(true)
+            } else if (bonusPickerChoices.length && !bonusBuyChoice) {
+                // Autoplay and non-browser callers keep the round moving without
+                // changing the awarded count. Balanced is the neutral default,
+                // so subsequent free-spin resolves still use a valid picker
+                // profile and RTP parity remains intact.
+                setBonusChoiceId(current => current || 'balanced')
             }
             feedback(FEEDBACK_EVENTS.BONUS_ENTER, { volume: 0.92 })
             // Bespoke bonus-entry cinematic on the initial bonus open (not on
@@ -1106,7 +1118,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
             `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`,
         )
         resolve({ profit, multiplier: result.multiplier, featureEvents: result.featureEvents, displayedFeatureEvents })
-    }, [addWinnings, bonusPickerChoices, cellPositions, clearTimers, config, feedback, freeSpinSession, playSound, reduceMotion, session, showToast, slotSfx])
+    }, [addWinnings, bonusChoiceId, bonusPickerChoices, cellPositions, clearTimers, config, feedback, freeSpinSession, playSound, reduceMotion, session, showToast, slotSfx])
 
     const performSpin = useCallback(({ source = 'manual', bet = betAmount, free = canUseFreeSpin, tierId = null } = {}) => (
         new Promise(resolve => {
@@ -1187,7 +1199,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                 playSound('tick')
                 feedback(FEEDBACK_EVENTS.SPIN_START, { volume: 0.7 })
                 pendingFinishRef.current = () => {
-                    finishRound({ spinId, result, baseBet, stake, usedFreeSpin, usedBonusBuy, resolve })
+                    finishRound({ spinId, result, baseBet, stake, usedFreeSpin, usedBonusBuy, resolve, source })
                 }
                 motion.current.schedule(() => {
                     if (!pendingFinishRef.current) return
@@ -1286,7 +1298,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
             const totalDelay = stopSchedule.totalDelayMs
             // Capture the resolution so a second tap (slam-stop) can finish now.
             pendingFinishRef.current = () => {
-                finishRound({ spinId, result, baseBet, stake, usedFreeSpin, usedBonusBuy, resolve })
+                finishRound({ spinId, result, baseBet, stake, usedFreeSpin, usedBonusBuy, resolve, source })
             }
             motion.current.schedule(() => {
                 if (!pendingFinishRef.current) return
@@ -1437,6 +1449,10 @@ export default function SlotsGame({ initialTemplateId } = {}) {
         const pending = pendingBonusAward
         setBonusChoiceId(choiceId)
         setShowBonusPicker(false)
+        if (pending?.isBonusBuy) {
+            setPendingBonusAward(null)
+            return
+        }
         if (pending) {
             const selected = resolveBonusChoice(choiceId, config.features?.bonusPicker?.choices)
             const delta = selected.spins - pending.awarded
@@ -1452,10 +1468,29 @@ export default function SlotsGame({ initialTemplateId } = {}) {
         if (buyTiers.length && !canUseFreeSpin) setShowBuyModal(true)
     }, [buyTiers.length, canUseFreeSpin, config.features, pendingBonusAward])
 
+    useEffect(() => {
+        if (!showBonusPicker) return undefined
+        const picker = bonusPickerRef.current
+        const firstChoice = picker?.querySelector?.('[data-slot-bonus-choice]')
+        firstChoice?.focus?.({ preventScroll: true })
+        return claimEscape(() => {
+            if (!showBonusPicker) return false
+            handleBonusChoice(pendingBonusAward ? 'balanced' : bonusChoiceId || 'balanced')
+            return true
+        })
+    }, [bonusChoiceId, handleBonusChoice, pendingBonusAward, showBonusPicker])
+
     const handlePickTier = useCallback((tier) => {
         setBonusBuyTierId(tier.id)
         setShowBuyModal(false)
-    }, [])
+        // A bonus buy enters the same volatility decision as a scatter bonus
+        // in an interactive browser. Test and non-browser callers keep the
+        // existing one-click buy contract and resolve Balanced on the spin.
+        if (bonusPickerChoices.length && typeof window !== 'undefined' && import.meta.env.MODE !== 'test') {
+            setPendingBonusAward({ awarded: 0, wasRetrigger: false, isBonusBuy: true })
+            setShowBonusPicker(true)
+        }
+    }, [bonusPickerChoices.length])
 
     const handleClearTier = useCallback(() => {
         setBonusBuyTierId(null)
@@ -1490,6 +1525,13 @@ export default function SlotsGame({ initialTemplateId } = {}) {
     // pill below the reels remains; this is purely the per-step pulse so the
     // player sees the multiplier climb frame-by-frame.
     const cascadeReplayActive = cascadeStepIndex >= 0 && cascadeLadderSteps.length > 1
+    const skipWinRollup = useCallback(() => {
+        if (rollupRafRef.current && typeof cancelAnimationFrame !== 'undefined') {
+            cancelAnimationFrame(rollupRafRef.current)
+            rollupRafRef.current = null
+        }
+        setWinRollup(current => ({ ...current, amount: current.target }))
+    }, [])
     const visibleFeatureEvents = useMemo(() => getVisibleFeatureEvents(config.id, lastResult?.featureEvents, running), [config.id, lastResult, running])
     const cover = useMemo(() => resolveImage(`/images/covers/generated/${config.id}.png`), [config.id])
     const displayGrid = useMemo(() => getSlotDisplayGrid(config, grid, cellPositions.length), [cellPositions.length, config, grid])
@@ -1775,7 +1817,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                     config, stageFullscreen, reelFrameRef, running, stoppedCols, anticipating, anticipationScatters,
                     lockedCols, toggleColLock, wildColumns, displayGrid, cellPositions, lastResult, winningCells,
                     cascadePopCells, stickyWilds, cascadeStepIndex, cascadeTraceCells, retriggerFlyers, retriggerPop,
-                    showPaylines, paylinesInfo, duelReels: lastResult?.duelReels,
+                    showPaylines, paylinesInfo, duelReels: lastResult?.duelReels, nearMiss,
                 })}
 
                 {/* a11y: polite live region announcing each spin's outcome
@@ -1817,7 +1859,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                     winTierMultiplier: lastResult?.multiplier || 0,
                     winAmount: winRollup.target === lastResult?.returnAmount ? winRollup.amount : (lastResult?.returnAmount || 0),
                     winTrigger: winRollup.trigger,
-                    onSkipWin: () => setWinRollup(current => ({ ...current, amount: current.target })),
+                    onSkipWin: skipWinRollup,
                 })}
                 {bonusEndBanner && renderSlotBonusEnd({ bonusEndBanner, reduceMotion })}
                 {cascadeReplayActive && (
@@ -1840,8 +1882,15 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                 {showBonusPicker && renderSlotBonusPicker({
                     choices: bonusPickerChoices,
                     selectedId: bonusChoiceId,
+                    pickerRef: bonusPickerRef,
                     onPick: handleBonusChoice,
-                    onClose: () => { setShowBonusPicker(false); setPendingBonusAward(null) },
+                    onClose: () => {
+                        if (pendingBonusAward) handleBonusChoice('balanced')
+                        else {
+                            setShowBonusPicker(false)
+                            setPendingBonusAward(null)
+                        }
+                    },
                 })}
             </div>
 

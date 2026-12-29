@@ -44,14 +44,14 @@ function ReelSymbolStrip({ config, item, index, spinning = false }) {
  *     cascadeTraceCells: ReturnType<typeof import('./slotsMotion').buildCascadeTraceCells>,
  *     retriggerFlyers: ReturnType<typeof import('./slotsMotion').buildRetriggerFlyers>,
  *     retriggerPop: { trigger: number, amount: number } | null,
- *     showPaylines: boolean, paylinesInfo: ReturnType<typeof import('./slotPaylines').describePaylines>,
+ *     showPaylines: boolean, paylinesInfo: ReturnType<typeof import('./slotPaylines').describePaylines>, nearMiss?: object | null,
  * }} props
  */
 export function renderSlotReels({
     config, stageFullscreen, reelFrameRef, running, stoppedCols, anticipating, anticipationScatters,
     lockedCols, toggleColLock, wildColumns, displayGrid, cellPositions, lastResult, winningCells,
     cascadePopCells, stickyWilds, cascadeStepIndex, cascadeTraceCells, retriggerFlyers, retriggerPop,
-    showPaylines, paylinesInfo, duelReels = [],
+    showPaylines, paylinesInfo, duelReels = [], nearMiss = null,
 }) {
     const laserWins = Array.isArray(lastResult?.winBreakdown) && lastResult.winBreakdown.length > 0
         ? lastResult.winBreakdown
@@ -103,6 +103,7 @@ export function renderSlotReels({
                 data-slot-anticipation={anticipating && running ? 'active' : undefined}
                 data-slot-anticipation-scatter-count={anticipating && running ? anticipationScatters?.have : undefined}
                 data-slot-anticipation-scatter-needed={anticipating && running ? anticipationScatters?.need : undefined}
+                data-slot-near-miss={nearMiss && !running ? 'true' : undefined}
             >
                 {config.layout.evaluation === 'megaways' ? (
                     <div className="slot-megaways-grid" style={{
@@ -122,6 +123,7 @@ export function renderSlotReels({
                                     key={`col-${col}`}
                                     type="button"
                                     className={`slot-megaways-col ${anticipating && col >= config.layout.cols - 2 ? 'anticipating' : ''} ${!running && wildColumns.has(col) ? 'wild-column' : ''} ${duelColumns.has(col) ? 'duel-column' : ''} ${lockedCols.has(col) ? 'is-locked' : ''}`}
+                                    data-anticipation={anticipating && running && col >= config.layout.cols - 2 && !lockedCols.has(col) ? 'true' : undefined}
                                     style={{ '--slot-col-rows': colRows }}
                                     onClick={() => toggleColLock(col)}
                                     disabled={running}
@@ -141,6 +143,7 @@ export function renderSlotReels({
                                                 key={`mw-${index}`}
                                                 data-slot-cell-index={index}
                                     className={`slot-cell type-${item?.type || 'pay'} symbol-${item?.id || 'na'} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${holdLockedByIndex.has(index) ? 'hold-locked' : ''} ${anticipating && col >= config.layout.cols - 2 ? 'anticipation-reel' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''}`}
+                                                data-anticipation={anticipating && running && col >= config.layout.cols - 2 && spinning ? 'true' : undefined}
                                             >
                                                 <ReelSymbolStrip config={config} item={item} index={index} spinning={spinning} />
                                                 <em data-slot-symbol-label={item?.id}>{item?.label}</em>
@@ -180,6 +183,7 @@ export function renderSlotReels({
                                     key={index}
                                     data-slot-cell-index={index}
                                     className={`slot-cell type-${item.type || 'pay'} symbol-${item.id} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${holdLockedByIndex.has(index) ? 'hold-locked' : ''} ${inAnticipationCol ? 'anticipating' : ''} ${anticipating && col >= config.layout.cols - 2 ? 'anticipation-reel' : ''} ${isSticky ? 'sticky' : ''} ${!spinning && wildColumns.has(col) ? 'wild-column' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''} ${lockedCols.has(col) ? 'is-locked-cell' : ''}`}
+                                    data-anticipation={anticipating && running && col >= config.layout.cols - 2 && spinning ? 'true' : undefined}
                                     style={{ animationDelay: `${col * 45}ms` }}
                                 >
                                     <ReelSymbolStrip config={config} item={item} index={index} spinning={spinning} />
@@ -202,14 +206,17 @@ export function renderSlotReels({
                             </filter>
                         </defs>
                         {paylineLaserPaths.map(path => (
-                            <path
-                                key={path.id}
-                                d={path.d}
-                                pathLength="1"
-                                className="slot-payline-laser"
-                                style={{ '--laser-delay': `${path.delayMs}ms`, '--laser-color': path.color }}
-                                filter="url(#slot-payline-laser-glow)"
-                            />
+                            <g key={path.id} className="slot-payline-laser-beam" style={{ '--laser-delay': `${path.delayMs}ms`, '--laser-color': path.color }}>
+                                <path
+                                    d={path.d}
+                                    pathLength="1"
+                                    className="slot-payline-laser"
+                                    filter="url(#slot-payline-laser-glow)"
+                                />
+                                {path.points?.map((point, pointIndex) => (
+                                    <circle key={`${path.id}-node-${pointIndex}`} className="slot-payline-laser-node" cx={point.x} cy={point.y} r="1.15" />
+                                ))}
+                            </g>
                         ))}
                     </svg>
                 )}
