@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -19,6 +19,24 @@ const OPTIONS = [
     { id: 'paper', label: 'Paper', hand: '✋', beats: 'rock' },
     { id: 'scissors', label: 'Scissors', hand: '✌️', beats: 'paper' },
 ]
+
+function RpsEmblem({ id, hand }) {
+    const fill = id === 'rock' ? '#ff547d' : id === 'paper' ? '#45d8ff' : '#ffd36b'
+    const uid = useId().replace(/:/g, '')
+    const gradientId = `rps-${uid}-${id}-metal`
+    const gradient = `url(#${gradientId})`
+    return (
+        <span className={`rps-emblem rps-emblem-${id}`}>
+            <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+                <defs><linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#fff" stopOpacity=".9" /><stop offset=".28" stopColor={fill} /><stop offset="1" stopColor="#321328" /></linearGradient></defs>
+                {id === 'rock' && <path d="M31 64V44c0-8 12-10 15-2l3 10V28c0-8 13-9 15-1l2 24V24c0-8 13-8 15 0l3 28 1-18c1-8 13-7 14 2l3 28c2 18-10 30-29 32H53c-12 0-22-10-22-22Z" fill={gradient} stroke="#ffd7e2" strokeWidth="3" strokeLinejoin="round" />}
+                {id === 'paper' && <><path d="M31 24h58v72H31z" fill={gradient} stroke="#d2f8ff" strokeWidth="3" /><path d="M43 41h34M43 57h34M43 73h24" stroke="#083b55" strokeOpacity=".72" strokeWidth="5" strokeLinecap="round" /><path d="m31 24 13 10 13-10 13 10 19-10" fill="none" stroke="#fff" strokeOpacity=".68" strokeWidth="3" /></>}
+                {id === 'scissors' && <><path d="M33 31 86 80M87 31 34 80" stroke={gradient} strokeWidth="13" strokeLinecap="round" /><circle cx="34" cy="88" r="15" fill="none" stroke="#fff1b7" strokeWidth="7" /><circle cx="86" cy="88" r="15" fill="none" stroke="#fff1b7" strokeWidth="7" /><path d="m45 69 31 0" stroke="#fff" strokeOpacity=".8" strokeWidth="3" /></>}
+            </svg>
+            <span className="rps-glyph-fallback" aria-hidden="true">{hand}</span>
+        </span>
+    )
+}
 
 export default function RpsGame() {
     const { schedule } = useCancellableTimeouts()
@@ -123,6 +141,7 @@ export default function RpsGame() {
     const shownPlayer = playedChoice ?? OPTIONS.find(o => o.id === choice)
 
     return (
+        <div className="rps-game-root">
         <GameShell
             definition={liveDefinition}
             balance={balance}
@@ -140,7 +159,7 @@ export default function RpsGame() {
                         <div className="rps-choices">
                             {OPTIONS.map(o => (
                                 <button key={o.id} className={`rps-choice ${choice === o.id ? 'active' : ''}`} disabled={phase === 'slamming'} onClick={() => setChoice(o.id)}>
-                                    <span className="rps-hand" aria-hidden="true">{o.hand}</span>
+                                    <RpsEmblem id={o.id} hand={o.hand} />
                                     <span>{o.label}</span>
                                 </button>
                             ))}
@@ -169,7 +188,7 @@ export default function RpsGame() {
                             disabled={phase === 'slamming'}
                             onClick={() => setChoice(o.id)}
                         >
-                            <span className="rps-hand" aria-hidden="true">{o.hand}</span>
+                            <RpsEmblem id={o.id} hand={o.hand} />
                             <strong>{o.label}</strong>
                         </button>
                     ))}
@@ -177,12 +196,12 @@ export default function RpsGame() {
                 <div className={`rps-versus phase-${phase}`}>
                     <div className={`rps-side player ${phase === 'won' ? 'winner' : phase === 'lost' ? 'loser' : ''}`}>
                         <span>You</span>
-                        <span className="rps-hand" role="img" aria-label={shownPlayer.label}>{shownPlayer.hand}</span>
+                        <span className="rps-hand" role="img" aria-label={shownPlayer.label}><RpsEmblem id={shownPlayer.id} hand={shownPlayer.hand} /></span>
                     </div>
                     <strong className={`rps-vs ${phase === 'push' ? 'fx-shake' : ''}`}>VS</strong>
                     <div className={`rps-side dealer ${phase === 'lost' ? 'winner' : phase === 'won' ? 'loser' : ''}`}>
                         <span>Lab</span>
-                        {house ? <span className="rps-hand" role="img" aria-label={house.label}>{house.hand}</span> : <span style={{ fontSize: 60, opacity: 0.4 }}>?</span>}
+                        {house ? <span className="rps-hand" role="img" aria-label={house.label}><RpsEmblem id={house.id} hand={house.hand} /></span> : <span style={{ fontSize: 60, opacity: 0.4 }}>?</span>}
                     </div>
                 </div>
                 {lastWon && burstKey > 0 && <Particles key={burstKey} count={14} color="#00e701" />}
@@ -192,5 +211,6 @@ export default function RpsGame() {
             </CoreStageFrame>
             <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={getBigWinThreshold('rps')} />
         </GameShell>
+        </div>
     )
 }

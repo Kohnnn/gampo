@@ -1,4 +1,4 @@
-.color-stage {
+.color-game-root .color-stage {
     position: relative; /* anchors ResultToast/ActionLockOverlay */
     /* QA v4: scope decorative gradients to the panel so they never bleed
        into the sidebar / right rail. */
@@ -21,25 +21,25 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 -28px 58px rgba(0,0,0,.24), 0 20px 48px rgba(0,0,0,.28);
 }
 
-.color-stage::before { content: ''; position: absolute; inset: 12% 12% 24%; z-index: -1; border-radius: 50%; background: radial-gradient(circle, rgba(124,92,255,.22), transparent 68%); filter: blur(22px); pointer-events: none; }
-.color-stage-head { width: min(100%, 620px); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.color-kicker { display: block; color: #bbaaff; font-size: 10px; font-weight: 950; letter-spacing: .18em; }
-.color-stage-head h2 { margin: 3px 0 0; color: #fff; font-size: clamp(20px, 3vw, 28px); letter-spacing: -.03em; }
-.color-status { flex: 0 0 auto; padding: 8px 12px; border-radius: 999px; color: #ddd6ff; background: rgba(124,92,255,.14); border: 1px solid rgba(156,133,255,.4); font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .08em; }
-.color-status.live { color: #ffe39b; background: rgba(255,209,102,.12); border-color: rgba(255,209,102,.4); }
-.color-status.win { color: #b5ffd1; background: rgba(0,231,1,.12); border-color: rgba(0,231,1,.36); }
-.color-status.loss { color: #ffb4b4; background: rgba(255,80,80,.13); border-color: rgba(255,100,100,.4); }
+.color-game-root .color-stage::before { content: ''; position: absolute; inset: 12% 12% 24%; z-index: -1; border-radius: 50%; background: radial-gradient(circle, rgba(124,92,255,.22), transparent 68%); filter: blur(22px); pointer-events: none; }
+.color-game-root .color-stage-head { width: min(100%, 620px); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.color-game-root .color-stage .color-kicker { display: block; color: #bbaaff; font-size: 10px; font-weight: 950; letter-spacing: .18em; }
+.color-game-root .color-stage-head h2 { margin: 3px 0 0; color: #fff; font-size: clamp(20px, 3vw, 28px); letter-spacing: -.03em; }
+.color-game-root .color-stage .color-status { flex: 0 0 auto; padding: 8px 12px; border-radius: 999px; color: #ddd6ff; background: rgba(124,92,255,.14); border: 1px solid rgba(156,133,255,.4); font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .08em; }
+.color-game-root .color-stage .color-status.live { color: #ffe39b; background: rgba(255,209,102,.12); border-color: rgba(255,209,102,.4); }
+.color-game-root .color-stage .color-status.win { color: #b5ffd1; background: rgba(0,231,1,.12); border-color: rgba(0,231,1,.36); }
+.color-game-root .color-stage .color-status.loss { color: #ffb4b4; background: rgba(255,80,80,.13); border-color: rgba(255,100,100,.4); }
 
-.color-wheel-wrap {
+.color-game-root .color-stage .color-wheel-wrap {
     position: relative;
     display: grid;
     place-items: center;
     padding-top: 14px;
 }
 
-.color-wheel-caption { position: absolute; top: -3px; left: 50%; transform: translateX(-50%); width: max-content; color: rgba(255,255,255,.56); font-size: 10px; font-weight: 850; letter-spacing: .08em; text-transform: uppercase; }
+.color-game-root .color-stage .color-wheel-caption { position: absolute; top: -3px; left: 50%; transform: translateX(-50%); width: max-content; color: rgba(255,255,255,.56); font-size: 10px; font-weight: 850; letter-spacing: .08em; text-transform: uppercase; }
 
-.color-spectrum {
+.color-game-root .color-stage .color-spectrum {
     width: min(360px, 75vw);
     aspect-ratio: 1;
     border-radius: 50%;
@@ -54,14 +54,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .color-spectrum { transition: none; }
+    .color-game-root .color-stage .color-spectrum { transition: none; }
 }
-.gampo-reduce-motion .color-spectrum,
-.gampo-no-animations .color-spectrum {
+.color-game-root .color-stage .gampo-reduce-motion .color-spectrum,
+.color-game-root .color-stage .gampo-no-animations .color-spectrum {
     transition: none;
 }
 
-.color-spectrum::before {
+.color-game-root .color-stage .color-spectrum::before {
     content: '';
     position: absolute;
     inset: 30%;
@@ -71,7 +71,7 @@
     z-index: 1;
 }
 
-.color-pointer {
+.color-game-root .color-stage .color-pointer {
     position: absolute;
     top: 0;
     left: 50%;
@@ -85,7 +85,7 @@
     filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.6));
 }
 
-.color-result-label {
+.color-game-root .color-stage .color-result-label {
     color: var(--result-color, var(--text-primary));
     font-size: 26px;
     font-weight: 950;
@@ -98,13 +98,13 @@
     border: 1px solid currentColor;
 }
 
-.color-choices {
+.color-game-root .color-choices {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
 }
 
-.color-choice {
+.color-game-root .color-choice {
     min-width: 0;
     min-height: 56px;
     background: color-mix(in srgb, var(--swatch) 30%, var(--bg-tertiary));
@@ -122,58 +122,58 @@
     gap: 4px;
 }
 
-.color-choice:hover {
+.color-game-root .color-choice:hover {
     transform: translateY(-2px);
     filter: brightness(1.12);
 }
 
-.color-choice:focus-visible,
-.color-stage-btn:focus-visible {
+.color-game-root .color-choice:focus-visible,
+.color-game-root .color-stage-btn:focus-visible {
     outline: 2px solid #ffe6a8;
     outline-offset: 2px;
 }
 
-.color-choice.active {
+.color-game-root .color-choice.active {
     border-color: var(--swatch);
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--swatch) 50%, transparent), 0 0 10px color-mix(in srgb, var(--swatch) 35%, transparent);
     background: color-mix(in srgb, var(--swatch) 46%, var(--bg-tertiary));
 }
 
-.color-choice[data-color-id="gold"],
-.color-stage-btn[data-color-id="gold"] {
+.color-game-root .color-choice[data-color-id="gold"],
+.color-game-root .color-stage-btn[data-color-id="gold"] {
     background: #2b2310;
     color: #ffe28a;
 }
 
-.color-choice[data-color-id="gold"].active,
-.color-stage-btn[data-color-id="gold"].active {
+.color-game-root .color-choice[data-color-id="gold"].active,
+.color-game-root .color-stage-btn[data-color-id="gold"].active {
     background: #3a2d0d;
     color: #fff1b8;
     border-color: #ffcf5a;
 }
 
-.color-stage-choices {
+.color-game-root .color-stage-choices {
     display: none;
 }
 
 @media (max-width: 768px) {
-    .color-stage {
+    .color-game-root .color-stage {
         gap: 14px;
         padding: 14px 8px;
     }
 
-    .color-stage-head { align-items: flex-start; }
-    .color-stage-head h2 { font-size: 21px; }
-    .color-status { padding: 6px 9px; font-size: 9px; max-width: 42%; text-align: center; }
+    .color-game-root .color-stage-head { align-items: flex-start; }
+    .color-game-root .color-stage-head h2 { font-size: 21px; }
+    .color-game-root .color-stage .color-status { padding: 6px 9px; font-size: 9px; max-width: 42%; text-align: center; }
 
-    .color-stage-choices {
+    .color-game-root .color-stage-choices {
         width: min(100%, 356px);
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 6px;
     }
 
-    .color-stage-btn {
+    .color-game-root .color-stage-btn {
         min-width: 0;
         min-height: 44px;
         padding: 8px 4px;
@@ -188,15 +188,29 @@
         cursor: pointer;
     }
 
-    .color-stage-btn.active {
+    .color-game-root .color-stage-btn.active {
         border-color: var(--swatch);
         background: color-mix(in srgb, var(--swatch) 46%, var(--bg-tertiary));
         box-shadow: 0 0 0 2px color-mix(in srgb, var(--swatch) 50%, transparent);
     }
 
-    .color-spectrum {
+    .color-game-root .color-stage .color-spectrum {
         width: min(210px, 60vw);
         border-width: 10px;
     }
 }
 
+
+/* Arcade craft pass: faceted gem wheel, scoped to Color stage. */
+.color-game-root .color-stage .color-spectrum { background: conic-gradient(from 0deg, #a91d3c 0deg 90deg, #1c4cc0 90deg 180deg, #087f66 180deg 270deg, #b87718 270deg 360deg); border-color: #9f7422; }
+.color-game-root .color-stage .color-gem-wheel { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.color-game-root .color-stage .color-gem-wheel .color-gem { opacity: .92; mix-blend-mode: screen; }
+.color-game-root .color-stage .color-gem-wheel .color-gem path,
+.color-game-root .color-stage .color-gem-wheel .color-gem polygon { vector-effect: non-scaling-stroke; }
+.color-game-root .color-stage .color-gem-wheel circle { vector-effect: non-scaling-stroke; }
+.color-game-root .color-stage .color-pointer { border-top-color: #fff3b0; filter: drop-shadow(0 0 9px rgba(255,207,90,.85)); }
+.color-game-root .color-stage .color-result-label { background: rgba(5,13,18,.72); box-shadow: 0 0 20px color-mix(in srgb, var(--result-color, #34f1d1) 35%, transparent); }
+.color-game-root .color-stage .color-stage-btn.active { box-shadow: 0 0 0 2px color-mix(in srgb, var(--swatch) 66%, transparent), 0 0 18px color-mix(in srgb, var(--swatch) 48%, transparent); }
+.color-game-root .color-choice.active { box-shadow: 0 0 0 2px color-mix(in srgb, var(--swatch) 60%, transparent), 0 0 15px color-mix(in srgb, var(--swatch) 42%, transparent); }
+@media (prefers-reduced-motion: reduce) { .color-game-root .color-stage .color-gem-wheel { transform: none; } }
+.color-game-root { display: block; width: 100%; height: 100%; min-height: 0; }

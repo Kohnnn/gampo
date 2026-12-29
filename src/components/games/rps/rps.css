@@ -1,4 +1,4 @@
-.rps-stage {
+.rps-game-root .rps-stage {
     position: relative; /* anchors ResultToast/ActionLockOverlay */
     width: 100%;
     height: 100%;
@@ -22,17 +22,17 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 -28px 55px rgba(0,0,0,.24), 0 20px 48px rgba(0,0,0,.28);
 }
 
-.rps-stage::before { content: ''; position: absolute; inset: 14% 14% 30%; z-index: -1; background: radial-gradient(circle, rgba(239,71,111,.18), transparent 68%); filter: blur(22px); pointer-events: none; }
-.rps-stage-head { width: min(100%, 700px); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.rps-kicker { display: block; color: #ff9bb5; font-size: 10px; font-weight: 950; letter-spacing: .18em; }
-.rps-stage-head h2 { margin: 3px 0 0; color: #fff; font-size: clamp(20px, 3vw, 28px); letter-spacing: -.03em; }
-.rps-status { flex: 0 0 auto; padding: 8px 12px; border-radius: 999px; color: #ffd5df; background: rgba(239,71,111,.12); border: 1px solid rgba(239,71,111,.34); font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .08em; }
-.rps-status.live { color: #ffe39b; background: rgba(255,209,102,.12); border-color: rgba(255,209,102,.4); }
-.rps-status.win { color: #b5ffd1; background: rgba(0,231,1,.12); border-color: rgba(0,231,1,.36); }
-.rps-status.loss { color: #ffb4b4; background: rgba(255,80,80,.13); border-color: rgba(255,100,100,.4); }
-.rps-status.push { color: #bfe9ff; background: rgba(65,214,255,.12); border-color: rgba(65,214,255,.38); }
+.rps-game-root .rps-stage::before { content: ''; position: absolute; inset: 14% 14% 30%; z-index: -1; background: radial-gradient(circle, rgba(239,71,111,.18), transparent 68%); filter: blur(22px); pointer-events: none; }
+.rps-game-root .rps-stage-head { width: min(100%, 700px); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rps-game-root .rps-stage .rps-kicker { display: block; color: #ff9bb5; font-size: 10px; font-weight: 950; letter-spacing: .18em; }
+.rps-game-root .rps-stage-head h2 { margin: 3px 0 0; color: #fff; font-size: clamp(20px, 3vw, 28px); letter-spacing: -.03em; }
+.rps-game-root .rps-stage .rps-status { flex: 0 0 auto; padding: 8px 12px; border-radius: 999px; color: #ffd5df; background: rgba(239,71,111,.12); border: 1px solid rgba(239,71,111,.34); font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .08em; }
+.rps-game-root .rps-stage .rps-status.live { color: #ffe39b; background: rgba(255,209,102,.12); border-color: rgba(255,209,102,.4); }
+.rps-game-root .rps-stage .rps-status.win { color: #b5ffd1; background: rgba(0,231,1,.12); border-color: rgba(0,231,1,.36); }
+.rps-game-root .rps-stage .rps-status.loss { color: #ffb4b4; background: rgba(255,80,80,.13); border-color: rgba(255,100,100,.4); }
+.rps-game-root .rps-stage .rps-status.push { color: #bfe9ff; background: rgba(65,214,255,.12); border-color: rgba(65,214,255,.38); }
 
-.rps-versus {
+.rps-game-root .rps-stage .rps-versus {
     width: min(700px, calc(100% - 20px));
     flex: 1 1 0;
     min-height: 0;
@@ -44,7 +44,7 @@
     gap: 24px;
 }
 
-.rps-side {
+.rps-game-root .rps-stage .rps-side {
     min-height: 280px;
     border-radius: 14px;
     background: linear-gradient(160deg, rgba(47, 69, 83, 0.6), rgba(15, 33, 46, 0.8));
@@ -59,7 +59,7 @@
     transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.4s ease, opacity 0.4s ease, border-color 0.4s;
 }
 
-.rps-side > span:first-child {
+.rps-game-root .rps-stage .rps-side > span:first-child {
     color: var(--text-secondary);
     font-weight: 900;
     text-transform: uppercase;
@@ -67,42 +67,42 @@
     font-size: 14px;
 }
 
-.rps-hand {
+.rps-game-root .rps-stage .rps-hand {
     display: inline-grid;
     place-items: center;
     line-height: 1;
     filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.5));
 }
 
-.rps-side .rps-hand {
+.rps-game-root .rps-stage .rps-side .rps-hand {
     width: min(180px, 32vw);
     aspect-ratio: 1;
     font-size: clamp(60px, 11vw, 140px);
 }
 
-.rps-side.winner {
+.rps-game-root .rps-stage .rps-side.winner {
     transform: scale(1.12);
     border-color: var(--accent-green);
     filter: drop-shadow(0 0 24px rgba(0, 231, 1, 0.7));
     box-shadow: 0 0 40px rgba(0, 231, 1, 0.4);
 }
 
-.rps-side.loser {
+.rps-game-root .rps-stage .rps-side.loser {
     transform: scale(0.88);
     filter: grayscale(0.6) brightness(0.6);
     opacity: 0.6;
 }
 
-.rps-versus.phase-slamming .rps-side.player { animation: rpsSlamLeft 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.rps-versus.phase-slamming .rps-side.dealer { animation: rpsSlamRight 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.rps-game-root .rps-stage .rps-versus.phase-slamming .rps-side.player { animation: rpsSlamLeft 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.rps-game-root .rps-stage .rps-versus.phase-slamming .rps-side.dealer { animation: rpsSlamRight 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @media (prefers-reduced-motion: reduce) {
-    .rps-versus.phase-slamming .rps-side.player,
-    .rps-versus.phase-slamming .rps-side.dealer { animation: none; }
+    .rps-game-root .rps-stage .rps-versus.phase-slamming .rps-side.player,
+    .rps-game-root .rps-stage .rps-versus.phase-slamming .rps-side.dealer { animation: none; }
 }
-.gampo-reduce-motion .rps-versus.phase-slamming .rps-side.player,
-.gampo-reduce-motion .rps-versus.phase-slamming .rps-side.dealer,
-.gampo-no-animations .rps-versus.phase-slamming .rps-side.player,
-.gampo-no-animations .rps-versus.phase-slamming .rps-side.dealer { animation: none; }
+.rps-game-root .rps-stage .gampo-reduce-motion .rps-versus.phase-slamming .rps-side.player,
+.rps-game-root .rps-stage .gampo-reduce-motion .rps-versus.phase-slamming .rps-side.dealer,
+.rps-game-root .rps-stage .gampo-no-animations .rps-versus.phase-slamming .rps-side.player,
+.rps-game-root .rps-stage .gampo-no-animations .rps-versus.phase-slamming .rps-side.dealer { animation: none; }
 @keyframes rpsSlamLeft {
     from { transform: translateX(-120px) scale(0.7); opacity: 0; }
     to { transform: translateX(0) scale(1); opacity: 1; }
@@ -112,20 +112,20 @@
     to { transform: translateX(0) scale(1); opacity: 1; }
 }
 
-.rps-vs {
+.rps-game-root .rps-stage .rps-vs {
     color: var(--accent-green);
     font-size: 36px;
     font-weight: 950;
     text-shadow: 0 0 20px rgba(0, 231, 1, 0.5);
 }
 
-.rps-choices {
+.rps-game-root .rps-choices {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 8px;
 }
 
-.rps-choice {
+.rps-game-root .rps-choice {
     background: rgba(0, 0, 0, 0.3);
     border: 2px solid var(--border-color);
     border-radius: 10px;
@@ -139,48 +139,48 @@
     transition: all 0.15s;
 }
 
-.rps-choice .rps-hand { width: 56px; height: 56px; font-size: 42px; }
+.rps-game-root .rps-choice .rps-hand { width: 56px; height: 56px; font-size: 42px; }
 
-.rps-choice:hover {
+.rps-game-root .rps-choice:hover {
     color: var(--text-primary);
     border-color: #ef476f;
     transform: translateY(-2px);
 }
-.rps-choice:focus-visible,
-.rps-stage-choices button:focus-visible {
+.rps-game-root .rps-choice:focus-visible,
+.rps-game-root .rps-stage-choices button:focus-visible {
     outline: 2px solid #ffe6a8;
     outline-offset: 2px;
 }
 
-.rps-choice.active {
+.rps-game-root .rps-choice.active {
     color: #ef476f;
     border-color: #ef476f;
     background: rgba(239, 71, 111, 0.12);
     box-shadow: 0 0 16px rgba(239, 71, 111, 0.4);
 }
 
-.rps-stage-choices {
+.rps-game-root .rps-stage-choices {
     display: none;
 }
 
 @media (max-width: 768px) {
-    .rps-stage {
+    .rps-game-root .rps-stage {
         gap: 12px;
         padding: 12px 6px;
     }
 
-    .rps-stage-head { align-items: flex-start; }
-    .rps-stage-head h2 { font-size: 21px; }
-    .rps-status { padding: 6px 9px; font-size: 9px; }
+    .rps-game-root .rps-stage-head { align-items: flex-start; }
+    .rps-game-root .rps-stage-head h2 { font-size: 21px; }
+    .rps-game-root .rps-stage .rps-status { padding: 6px 9px; font-size: 9px; }
 
-    .rps-stage-choices {
+    .rps-game-root .rps-stage-choices {
         width: min(100%, 360px);
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 6px;
     }
 
-    .rps-stage-choices button {
+    .rps-game-root .rps-stage-choices button {
         appearance: none;
         min-height: 58px;
         border: 1px solid rgba(255, 255, 255, 0.11);
@@ -194,50 +194,50 @@
         cursor: pointer;
     }
 
-    .rps-stage-choices button.active {
+    .rps-game-root .rps-stage-choices button.active {
         color: #ffc3d1;
         border-color: #ef476f;
         background: rgba(239, 71, 111, 0.16);
         box-shadow: 0 0 16px rgba(239, 71, 111, 0.3);
     }
 
-    .rps-stage-choices .rps-hand {
+    .rps-game-root .rps-stage-choices .rps-hand {
         width: 30px;
         height: 30px;
         font-size: 26px;
     }
 
-    .rps-stage-choices strong {
+    .rps-game-root .rps-stage-choices strong {
         font-size: 10px;
     }
 
-    .rps-versus {
+    .rps-game-root .rps-stage .rps-versus {
         gap: 8px;
         grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr);
     }
 
-    .rps-side {
+    .rps-game-root .rps-stage .rps-side {
         min-height: 150px;
         padding: 12px 8px;
         gap: 8px;
         border-radius: 12px;
     }
 
-    .rps-side > span:first-child {
+    .rps-game-root .rps-stage .rps-side > span:first-child {
         font-size: 11px;
     }
 
-    .rps-side .rps-hand {
+    .rps-game-root .rps-stage .rps-side .rps-hand {
         width: min(96px, 28vw);
         font-size: 70px;
     }
 
-    .rps-vs {
+    .rps-game-root .rps-stage .rps-vs {
         font-size: 20px;
     }
 }
 
-.rps-stage .rps-side {
+.rps-game-root .rps-stage .rps-side {
     width: 100%;
     height: min(85%, 280px);
     min-height: 0;
@@ -247,44 +247,61 @@
     container-type: size;
 }
 
-.rps-stage .rps-side .rps-hand {
+.rps-game-root .rps-stage .rps-side .rps-hand {
     width: min(180px, 80cqw, 70cqh);
     font-size: min(140px, 70cqw, 65cqh);
 }
 
 @media (max-width: 768px) {
-    .rps-stage .rps-side {
+    .rps-game-root .rps-stage .rps-side {
         height: auto;
         min-height: 150px;
         padding: 12px 8px;
         gap: 8px;
     }
 
-    .rps-stage .rps-side.winner {
+    .rps-game-root .rps-stage .rps-side.winner {
         transform: scale(1.04);
     }
 }
 
 @media (min-width: 561px) and (max-width: 768px) and (max-height: 520px) and (orientation: landscape) {
-    .rps-stage {
+    .rps-game-root .rps-stage {
         display: grid;
         grid-template-columns: 100px minmax(0, 1fr);
         grid-template-rows: minmax(0, 1fr);
         gap: 8px;
         padding: 4px;
     }
-    .rps-stage-choices {
+    .rps-game-root .rps-stage-choices {
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows: repeat(3, minmax(44px, 1fr));
         min-height: 0;
         height: 100%;
         gap: 4px;
     }
-    .rps-stage-choices button {
+    .rps-game-root .rps-stage-choices button {
         min-height: 44px;
         grid-template-columns: 30px minmax(0, 1fr);
         padding: 4px;
     }
-    .rps-versus { gap: 4px; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr); }
-    .rps-vs { font-size: 18px; }
+    .rps-game-root .rps-stage .rps-versus { gap: 4px; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr); }
+    .rps-game-root .rps-stage .rps-vs { font-size: 18px; }
 }
+
+/* Arcade craft pass: SVG duel emblems and clash rails, scoped to RPS stage. */
+.rps-game-root .rps-stage .rps-emblem { position: relative; display: inline-grid; place-items: center; width: 100%; height: 100%; }
+.rps-game-root .rps-stage .rps-emblem svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 10px rgba(52,241,209,.2)); }
+.rps-game-root .rps-stage .rps-emblem-rock svg { filter: drop-shadow(0 0 12px rgba(255,84,125,.55)); }
+.rps-game-root .rps-stage .rps-emblem-paper svg { filter: drop-shadow(0 0 12px rgba(69,216,255,.55)); }
+.rps-game-root .rps-stage .rps-emblem-scissors svg { filter: drop-shadow(0 0 12px rgba(255,211,107,.5)); }
+.rps-game-root .rps-stage .rps-glyph-fallback { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.rps-game-root .rps-stage .rps-side { background: linear-gradient(145deg, rgba(48,61,69,.9), rgba(7,17,23,.95)); border-color: rgba(52,241,209,.24); box-shadow: inset 0 1px 0 rgba(255,255,255,.13), inset 0 -20px 30px rgba(0,0,0,.36), 0 16px 32px rgba(0,0,0,.42); }
+.rps-game-root .rps-stage .rps-versus::before { content: ''; position: absolute; left: 50%; top: 50%; width: min(60%, 360px); height: 3px; transform: translate(-50%, -50%); background: linear-gradient(90deg, transparent, #34f1d1, #ffcf5a, transparent); box-shadow: 0 0 20px rgba(52,241,209,.6); pointer-events: none; }
+.rps-game-root .rps-stage .rps-vs { position: relative; z-index: 1; color: #fff1ae; text-shadow: 0 0 10px #ffcf5a, 0 0 24px rgba(52,241,209,.8); }
+.rps-game-root .rps-stage .rps-side.winner { border-color: #ffcf5a; box-shadow: 0 0 34px rgba(255,207,90,.62), inset 0 0 22px rgba(255,207,90,.16); }
+.rps-game-root .rps-stage .rps-side.loser { filter: grayscale(.5) brightness(.55); }
+.rps-game-root .rps-choice.active { color: #fff0ad; border-color: #ffcf5a; background: linear-gradient(145deg, rgba(255,207,90,.18), rgba(239,71,111,.12)); box-shadow: 0 0 18px rgba(255,207,90,.32); }
+.rps-game-root .rps-stage .rps-stage-choices button.active { color: #fff0ad; border-color: #ffcf5a; background: rgba(255,207,90,.16); box-shadow: 0 0 16px rgba(255,207,90,.34); }
+@media (prefers-reduced-motion: reduce) { .rps-game-root .rps-stage .rps-versus::before { box-shadow: none; } }
+.rps-game-root { display: block; width: 100%; height: 100%; min-height: 0; }

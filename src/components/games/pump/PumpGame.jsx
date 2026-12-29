@@ -221,7 +221,18 @@ export default function PumpGame() {
                         </span>
                     </div>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
+                    <svg className="pump-psi-gauge" viewBox="0 0 180 108" role="img" aria-label={`Pressure gauge ${Math.round((pumps / MAX_PUMPS) * 100)} PSI`}>
+                        <defs><linearGradient id="pump-gauge-face" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#30152f" /><stop offset="1" stopColor="#110a19" /></linearGradient></defs>
+                        <path d="M18 86 A72 72 0 0 1 162 86" fill="url(#pump-gauge-face)" stroke="#ff9edc" strokeOpacity=".34" strokeWidth="2" />
+                        <path className="pump-psi-safe" d="M28 84 A62 62 0 0 1 112 31" fill="none" />
+                        <path className="pump-psi-danger" d="M112 31 A62 62 0 0 1 152 84" fill="none" />
+                        <path d="M28 84h8M45 48l5 8M90 25v10M135 48l-5 8M152 84h-8" stroke="#ffe7f6" strokeOpacity=".56" strokeWidth="2" />
+                        <path className="pump-psi-needle" d="M90 84 90 35" style={{ transform: `rotate(${-90 + (pumps / MAX_PUMPS) * 180}deg)` }} />
+                        <circle cx="90" cy="84" r="5" fill="#ffd166" />
+                        <text x="90" y="73" textAnchor="middle">{Math.round((pumps / MAX_PUMPS) * 100)} PSI</text>
+                    </svg>
                     <div data-mobile-critical-surface className={`pump-balloon ${busted ? 'busted' : ''}`} style={{ width: `${balloonSize}px`, height: `${balloonSize}px` }}>
+                        <svg className="pump-balloon-svg" viewBox="0 0 180 220" aria-hidden="true"><defs><radialGradient id="pump-balloon"><stop stopColor="#fff3ff"/><stop offset=".26" stopColor="#ff9edc"/><stop offset=".7" stopColor="#bf3b8a"/><stop offset="1" stopColor="#4a123b"/></radialGradient></defs><path d="M90 14C38 14 18 58 32 108c9 32 29 52 58 64 29-12 49-32 58-64C162 58 142 14 90 14Z" fill="url(#pump-balloon)" stroke="#ffd2ef" strokeWidth="3"/><path d="M78 174h24l-7 27H85Z" fill="#ffcf5a"/><path d="M67 203h46" stroke="#ffe7a8" strokeWidth="6" strokeLinecap="round"/><ellipse cx="64" cy="53" rx="15" ry="23" fill="#fff" opacity=".42"/></svg>
                         {pumps === 0 ? '0' : `${pumps}`}
                     </div>
                     <div className="pump-readout"><strong>{inRound ? `${currentMult.toFixed(2)}×` : '1.00×'}</strong><span>{inRound ? 'banked multiplier' : 'start a round to inflate'}</span></div>

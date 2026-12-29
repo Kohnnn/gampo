@@ -107,6 +107,7 @@ export default function ColorGame() {
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
 
     return (
+        <div className="color-game-root">
         <GameShell
             definition={definition}
             balance={balance}
@@ -155,7 +156,23 @@ export default function ColorGame() {
                 <div className="color-wheel-wrap">
                     <div className="color-wheel-caption">1 in 4 chance · {payout.toFixed(2)}× return</div>
                     <div className="color-pointer" />
-                    <div className="color-spectrum" data-mobile-critical-surface style={{ transform: `rotate(${rotation}deg)` }} />
+                    <div className="color-spectrum" data-mobile-critical-surface style={{ transform: `rotate(${rotation}deg)` }}>
+                        <svg className="color-gem-wheel" viewBox="0 0 360 360" aria-hidden="true">
+                            <defs>
+                                <linearGradient id="color-gem-red" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#ffbdc7" /><stop offset=".4" stopColor="#ed4160" /><stop offset="1" stopColor="#73152d" /></linearGradient>
+                                <linearGradient id="color-gem-blue" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#d0f7ff" /><stop offset=".4" stopColor="#4cb4ff" /><stop offset="1" stopColor="#173e9e" /></linearGradient>
+                                <linearGradient id="color-gem-green" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#b4ffe0" /><stop offset=".4" stopColor="#22d99a" /><stop offset="1" stopColor="#07654e" /></linearGradient>
+                                <linearGradient id="color-gem-gold" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#fff5b5" /><stop offset=".4" stopColor="#ffcf5a" /><stop offset="1" stopColor="#8d5412" /></linearGradient>
+                                <filter id="color-gem-shine"><feGaussianBlur stdDeviation="1.8" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+                            </defs>
+                            <g className="color-gem color-gem-red"><polygon points="180,35 208,66 180,180 152,66" fill="url(#color-gem-red)" /><path d="M160 63 180 45 194 66" fill="none" stroke="#fff" strokeOpacity=".72" strokeWidth="4" /></g>
+                            <g className="color-gem color-gem-blue"><polygon points="325,180 294,208 180,180 294,152" fill="url(#color-gem-blue)" /><path d="M297 160 314 180 295 194" fill="none" stroke="#fff" strokeOpacity=".72" strokeWidth="4" /></g>
+                            <g className="color-gem color-gem-green"><polygon points="180,325 152,294 180,180 208,294" fill="url(#color-gem-green)" /><path d="M160 297 180 315 195 295" fill="none" stroke="#fff" strokeOpacity=".72" strokeWidth="4" /></g>
+                            <g className="color-gem color-gem-gold"><polygon points="35,180 66,152 180,180 66,208" fill="url(#color-gem-gold)" /><path d="M63 160 45 180 65 195" fill="none" stroke="#fff" strokeOpacity=".72" strokeWidth="4" /></g>
+                            <circle cx="180" cy="180" r="42" fill="url(#color-gem-gold)" stroke="#fff0aa" strokeOpacity=".7" strokeWidth="3" filter="url(#color-gem-shine)" />
+                            <path d="M158 165 Q174 146 196 160" fill="none" stroke="#fff" strokeOpacity=".75" strokeWidth="7" strokeLinecap="round" />
+                        </svg>
+                    </div>
                 </div>
                 <div className="color-result-label">{result?.label || 'Pick'}</div>
                 {lastWon && burstKey > 0 && <Particles key={burstKey} count={20} color={result?.color || '#fff'} />}
@@ -166,5 +183,6 @@ export default function ColorGame() {
             <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={getBigWinThreshold('color')} />
             <EducationPanel definition={definition} betAmount={5} winProbability={0.25} payoutMultiplier={payout} balance={balance} recentProfit={recentProfit} />
         </GameShell>
+        </div>
     )
 }

@@ -172,6 +172,7 @@ export default function KenoGame() {
     ), [definition, liveRtp])
 
     return (
+        <div className="keno-game-root">
         <GameShell
             definition={liveDefinition}
             balance={balance}
@@ -193,6 +194,15 @@ export default function KenoGame() {
         >
             <CoreStageFrame minHeight={520} maxWidth={920} loading={!preloader.ready} className="keno-stage-frame" mobileScrollable>
                 <div className="keno-stage" ref={stageRef}>
+                    <svg className="keno-orelight" viewBox="0 0 800 220" preserveAspectRatio="none" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="keno-ore-vein" x1="0" x2="1"><stop offset="0" stopColor="#27e7bf" stopOpacity="0" /><stop offset=".45" stopColor="#27e7bf" stopOpacity=".85" /><stop offset="1" stopColor="#f4c45c" stopOpacity="0" /></linearGradient>
+                            <filter id="keno-ore-glow"><feGaussianBlur stdDeviation="4" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+                        </defs>
+                        <path d="M-20 156 C130 92 164 188 292 126 S506 72 820 132" fill="none" stroke="url(#keno-ore-vein)" strokeWidth="3" filter="url(#keno-ore-glow)" />
+                        <path d="M-20 174 C132 112 168 208 300 144 S528 90 820 150" fill="none" stroke="#f4c45c" strokeOpacity=".24" strokeWidth="1" />
+                        <path d="M100 38 L172 22 M620 44 L700 24" stroke="#8fffea" strokeOpacity=".2" strokeWidth="2" />
+                    </svg>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div className="keno-draw-deck" aria-live="polite">
                         <div className="keno-draw-deck-head"><span>DRAW TRAY</span><strong>{drawAnim.length ? `${drawAnim.length}/10 balls` : 'Awaiting draw'}</strong></div>
@@ -250,5 +260,6 @@ export default function KenoGame() {
             <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={getBigWinThreshold('keno')} />
             <DrawEducation game="keno" picks={selected.length} stake={stake} definition={definition} balance={balance} recentProfit={recentProfit} />
         </GameShell>
+        </div>
     )
 }

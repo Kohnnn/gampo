@@ -265,6 +265,7 @@ export default function MolesGame() {
                         <span className="moles-state-meta">{moleCount} moles · up to 5 picks</span>
                     </div>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
+                    <svg className="moles-turf-banner" viewBox="0 0 560 96" role="img" aria-label="Twilight turf with hard-hat mole"><defs><linearGradient id="moles-turf" x1="0" x2="0" y1="0" y2="1"><stop stopColor="#214b3b"/><stop offset="1" stopColor="#081b18"/></linearGradient><linearGradient id="moles-gold" x1="0" x2="1"><stop stopColor="#fff0a5"/><stop offset=".45" stopColor="#e39a28"/><stop offset="1" stopColor="#7d3e14"/></linearGradient></defs><path d="M0 82 Q90 40 180 75 T360 68 T560 70 V96 H0Z" fill="url(#moles-turf)"/><g transform="translate(232 14)"><circle cx="48" cy="41" r="29" fill="#5f3e2c" stroke="#d7a85d" strokeWidth="3"/><path d="M23 31 Q48 8 73 31 L68 17 Q48 4 28 17Z" fill="url(#moles-gold)"/><path d="M31 24 H65" stroke="#472817" strokeWidth="4"/><circle cx="37" cy="42" r="3" fill="#f7e7a7"/><circle cx="59" cy="42" r="3" fill="#f7e7a7"/><ellipse cx="48" cy="58" rx="10" ry="7" fill="#e7ae9c"/></g><path d="M18 82 Q24 62 31 82 M82 82 Q89 58 96 82 M466 82 Q474 60 481 82 M524 82 Q534 57 541 82" stroke="#52b87a" strokeWidth="4" strokeLinecap="round"/></svg>
                     <div className="moles-grid" data-mobile-critical-surface>
                         {Array.from({ length: GRID }, (_, i) => {
                             const isPicked = picks.includes(i)
@@ -285,6 +286,11 @@ export default function MolesGame() {
                             )
                         })}
                     </div>
+                    <svg className={`moles-hit-fx ${revealed ? 'active' : ''}`} viewBox="0 0 180 48" aria-hidden="true">
+                        <path d="M90 24 62 8 M90 24 52 24 M90 24 62 40 M90 24 118 8 M90 24 128 24 M90 24 118 40" />
+                        <path d="M90 24 90 3 M90 24 90 45" />
+                        <circle cx="90" cy="24" r="4" />
+                    </svg>
                     <ActionLockOverlay active={running} label="Revealing..." />
                     <ResultToast result={toast} onDismiss={() => setToast(null)} />
                     <MultiplierBadge label="Picks" value={picks.length} suffix="" size="sm" state={running ? 'active' : 'idle'} />

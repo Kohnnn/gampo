@@ -95,6 +95,7 @@ export default function LotteryGame() {
     ), [definition, liveRtp])
 
     return (
+        <div className="lottery-game-root">
         <GameShell
             definition={liveDefinition}
             balance={balance}
@@ -110,6 +111,15 @@ export default function LotteryGame() {
         >
             <CoreStageFrame minHeight={520} maxWidth={780} mobileScrollable className="lottery-stage-frame">
             <div className="lottery-stage">
+                <svg className="lottery-arcade-mark" viewBox="0 0 680 160" preserveAspectRatio="none" aria-hidden="true">
+                    <defs>
+                        <linearGradient id="lottery-plasma" x1="0" x2="1"><stop offset="0" stopColor="#34f1d1" stopOpacity="0" /><stop offset=".5" stopColor="#34f1d1" /><stop offset="1" stopColor="#ffcf5a" stopOpacity="0" /></linearGradient>
+                        <filter id="lottery-plasma-glow"><feGaussianBlur stdDeviation="3" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+                    </defs>
+                    <path d="M-20 120 Q120 18 260 90 T420 72 T700 42" fill="none" stroke="url(#lottery-plasma)" strokeWidth="2" filter="url(#lottery-plasma-glow)" />
+                    <path d="M-20 132 Q120 30 260 102 T420 84 T700 54" fill="none" stroke="#ffcf5a" strokeOpacity=".18" strokeWidth="1" />
+                    <circle cx="180" cy="58" r="3" fill="#fff2b0" /><circle cx="506" cy="52" r="2" fill="#a5fff0" />
+                </svg>
                 <div className="lottery-state-rail" aria-live="polite">
                     <span className="lottery-state-kicker">GOLDEN DRAW</span>
                     <span className={`lottery-state-chip ${drawing ? 'active' : lastWon ? 'win' : drawAnim.length ? 'revealed' : ''}`}>
@@ -119,6 +129,19 @@ export default function LotteryGame() {
                 </div>
                 <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                 <div className={`lot-tumbler ${drawing ? 'shaking' : ''} ${settling ? 'settling' : ''}`}>
+                    <svg className="lottery-drum-svg" viewBox="0 0 180 96" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="lottery-glass" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#ffffff" stopOpacity=".38" /><stop offset=".38" stopColor="#34f1d1" stopOpacity=".16" /><stop offset="1" stopColor="#06171d" stopOpacity=".7" /></linearGradient>
+                            <radialGradient id="lottery-ball-gold" cx="30%" cy="22%"><stop stopColor="#fff" /><stop offset=".3" stopColor="#ffe68b" /><stop offset=".72" stopColor="#d19727" /><stop offset="1" stopColor="#633908" /></radialGradient>
+                            <filter id="lottery-glass-glow"><feGaussianBlur stdDeviation="3" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+                        </defs>
+                        <ellipse cx="90" cy="48" rx="78" ry="39" fill="url(#lottery-glass)" stroke="#8effed" strokeOpacity=".52" strokeWidth="2" filter="url(#lottery-glass-glow)" />
+                        <path d="M25 34 Q90 3 155 34 M25 62 Q90 93 155 62" fill="none" stroke="#fff" strokeOpacity=".16" strokeWidth="2" />
+                        <g className="lottery-drum-svg-balls" fill="url(#lottery-ball-gold)" stroke="#fff3b0" strokeOpacity=".72">
+                            <circle cx="57" cy="35" r="10" /><circle cx="91" cy="27" r="10" /><circle cx="119" cy="48" r="10" /><circle cx="78" cy="62" r="10" /><circle cx="137" cy="67" r="8" />
+                        </g>
+                        <path d="M17 48h-8M163 48h8" stroke="#ffcf5a" strokeWidth="3" strokeLinecap="round" />
+                    </svg>
                     {/* Idle: rotating drum with ghost balls so the panel is never empty. */}
                     {drawAnim.length === 0 && !drawing && (
                         <>
@@ -154,5 +177,6 @@ export default function LotteryGame() {
             <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={getBigWinThreshold('lottery')} />
             <DrawEducation game="lottery" picks={selected.length} stake={stake} definition={definition} balance={balance} recentProfit={recentProfit} />
         </GameShell>
+        </div>
     )
 }
