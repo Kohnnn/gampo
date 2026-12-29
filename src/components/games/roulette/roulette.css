@@ -642,10 +642,9 @@
     background:
         radial-gradient(circle at center, rgba(255, 255, 255, 0.04), transparent 60%),
         repeating-linear-gradient(0deg, transparent 0 20px, rgba(0, 0, 0, 0.05) 20px 21px),
-        url('/images/generated/roulette-felt-rainbet.webp') center/cover,
         linear-gradient(180deg, #075f36, #023f22);
-    /* Keep the white highlight visible while the stripe and felt multiply into the base. */
-    background-blend-mode: normal, multiply, multiply, normal;
+    /* Keep the white highlight visible while the stripe multiplies into the base. */
+    background-blend-mode: normal, multiply, normal;
     border: 3px solid #4d2b10;
     border-radius: 16px;
     padding: 9px;
@@ -1348,3 +1347,120 @@
 .rou-ball { width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px; box-shadow: 0 5px 14px rgba(0,0,0,0.82), 0 0 16px rgba(255,255,255,0.32), inset 0 -2px 4px rgba(0,0,0,0.25); }
 .rou-seg.winner { filter: drop-shadow(0 0 7px rgba(255,230,128,0.8)); }
 @media (prefers-reduced-motion: reduce) { .rou-wheel-area::after { opacity: 0.5; } }
+
+/* VIP roulette craft. The wheel is assembled from CSS and inline SVG so the
+   brass turret, diamond deflectors, and mahogany rail stay crisp at any DPI. */
+.rou-wheel-turret {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 2;
+    pointer-events: none;
+    transform-origin: 50% 50%;
+    opacity: .9;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .72));
+}
+
+.rou-wheel.is-idle .rou-wheel-turret {
+    animation: rouTurretIdle 16s linear infinite reverse;
+}
+
+.rou-wheel.is-spinning .rou-wheel-turret {
+    animation: rouTurretCounter 3.2s cubic-bezier(.08, .72, .12, 1) both;
+}
+
+@keyframes rouTurretIdle { to { transform: rotate(360deg); } }
+@keyframes rouTurretCounter { from { transform: rotate(0deg); } to { transform: rotate(-2232deg); } }
+
+.rou-wheel {
+    background:
+        radial-gradient(circle at 50% 48%, rgba(222, 172, 83, .16) 0 10%, transparent 11% 22%, rgba(255, 232, 157, .08) 23% 24%, transparent 25%),
+        radial-gradient(circle at center, #3a2c23 0%, #1d1918 55%, #080a0c 100%);
+}
+
+.rou-seg.winner {
+    position: absolute;
+    isolation: isolate;
+}
+
+.rou-seg.winner::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: -9px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 244, 173, .98) 0 12%, rgba(255, 212, 88, .6) 28%, rgba(255, 189, 53, .18) 54%, transparent 74%);
+    filter: blur(1px);
+    animation: rouPocketSpotlight .72s ease-in-out infinite alternate;
+    pointer-events: none;
+}
+
+@keyframes rouPocketSpotlight {
+    from { opacity: .45; transform: scale(.78); }
+    to { opacity: 1; transform: scale(1.25); }
+}
+
+.rou-board {
+    position: relative;
+    overflow: hidden;
+    border-color: #a16b25;
+    background:
+        radial-gradient(ellipse at 50% -18%, rgba(80, 198, 125, .2), transparent 54%),
+        repeating-linear-gradient(135deg, rgba(255, 255, 255, .018) 0 2px, transparent 2px 9px),
+        repeating-linear-gradient(0deg, transparent 0 20px, rgba(0, 0, 0, .06) 20px 21px),
+        linear-gradient(180deg, #08643a 0%, #034a2a 48%, #02351f 100%);
+    box-shadow: inset 0 2px 0 rgba(255, 231, 145, .32), inset 0 0 42px rgba(0, 0, 0, .56), 0 13px 28px rgba(0, 0, 0, .45);
+}
+
+.rou-board::before,
+.rou-board::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    border: 1px solid rgba(255, 226, 139, .16);
+    border-radius: 50%;
+}
+
+.rou-board::before { inset: 10px 7%; }
+.rou-board::after { inset: 17px 13%; border-color: rgba(0, 0, 0, .22); }
+
+.rou-cell.has-bet::after {
+    border-color: #f5e7bd;
+    box-shadow:
+        0 2px 0 #9d6a24,
+        0 4px 0 #5b3513,
+        0 7px 9px rgba(0, 0, 0, .72),
+        inset 0 1px 0 rgba(255, 255, 255, .72);
+}
+
+.rou-extra-cell.has-bet,
+.rou-track-cell.has-bet {
+    overflow: visible;
+}
+
+.rou-extra-cell.has-bet::after,
+.rou-track-cell.has-bet::after {
+    content: '';
+    position: absolute;
+    right: 7px;
+    bottom: 6px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid #f5e7bd;
+    background: radial-gradient(circle at 32% 26%, #fff9e5 0 18%, #d59a35 34%, #6e3e13 78%);
+    box-shadow: 0 2px 0 #9d6a24, 0 4px 0 #5b3513, 0 6px 8px rgba(0, 0, 0, .7);
+    pointer-events: none;
+}
+
+.rou-cell.winner {
+    outline-color: #fff0a8;
+    box-shadow: 0 0 0 2px rgba(255, 235, 154, .72), 0 0 28px rgba(255, 205, 70, .92), inset 0 0 22px rgba(255, 229, 132, .42);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rou-wheel.is-idle .rou-wheel-turret,
+    .rou-wheel.is-spinning .rou-wheel-turret,
+    .rou-seg.winner::after { animation: none; }
+}

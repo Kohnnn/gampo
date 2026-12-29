@@ -19,7 +19,6 @@ import { useScrollActionIntoView } from '../../../hooks/useScrollActionIntoView'
 import { useCancellableFrames, useCancellableTimeouts } from '../../../utils/scheduling'
 import { recordGameAuthorityFinal } from '../../../authority/gameLedger'
 import './PokerGame.css'
-import { resolveImage } from '../../../utils/assetPaths'
 
 const BUY_INS = [1000, 5000, 25000, 100000, 500000]
 // 6-max sit-and-go: real tournament. No rebuys once seated, play to elimination,
@@ -48,7 +47,6 @@ const BOT_PERSONAS = [
     { name: 'straddle_sue', avatar: 4, aggression: 0.78, pokerStyle: 'loose-aggressive', chat: ['straddle pot', 'open jam', 'level it up'] },
     { name: 'fish_finn', avatar: 5, aggression: 0.34, pokerStyle: 'whale', chat: ['call call call', 'I had a draw', 'nh'] },
 ]
-const BOT_AVATARS = [1, 2, 3, 4, 5].map(i => resolveImage(`/assets/games/poker/poker-avatar-${i}.png`))
 
 function blindLevelForHand(handNumber) {
     const level = Math.min(BLIND_LADDER.length - 1, Math.floor((handNumber - 1) / LEVEL_HANDS))
@@ -111,7 +109,7 @@ function makePersona(slotId, usedNames) {
         id: slotId,
         difficulty,
         aggression: Math.max(0.18, Math.min(0.92, base.aggression + DIFFICULTY_TUNING[difficulty])),
-        avatar: BOT_AVATARS[base.avatar - 1],
+        avatar: null,
     }
 }
 
@@ -151,6 +149,36 @@ function PokerCard({ card, hidden }) {
                 <span className="pk-suit">{glyph}</span>
             </span>
         </div>
+    )
+}
+
+function PokerChipStack({ value, tone = 'gold', compact = false }) {
+    const numericValue = Number(value) || 0
+    const chipCount = Math.min(6, Math.max(2, Math.ceil(Math.log10(numericValue + 10))))
+    const chipColors = tone === 'green'
+        ? ['#b9ffcf', '#28c878', '#087448']
+        : ['#fff0aa', '#d5a944', '#704815']
+    return (
+        <span className={`pk-chip-stack pk-chip-stack-${tone} ${compact ? 'is-compact' : ''}`} aria-label={`${formatCredits(numericValue)} chips`}>
+            <svg viewBox="0 0 44 34" role="img" aria-hidden="true">
+                <defs>
+                    <linearGradient id={`pk-chip-${tone}`} x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stopColor={chipColors[0]} />
+                        <stop offset=".5" stopColor={chipColors[1]} />
+                        <stop offset="1" stopColor={chipColors[2]} />
+                    </linearGradient>
+                </defs>
+                {Array.from({ length: chipCount }, (_, index) => {
+                    const y = 28 - index * 4
+                    return <g key={index} transform={`translate(5 ${y})`}>
+                        <ellipse cx="17" cy="3" rx="15" ry="4" fill={`url(#pk-chip-${tone})`} stroke="rgba(255,255,255,.78)" strokeWidth=".8" />
+                        <path d="M2 3v3c0 2.2 6.7 4 15 4s15-1.8 15-4V3" fill={`url(#pk-chip-${tone})`} stroke="rgba(25,20,8,.72)" strokeWidth=".8" />
+                        <ellipse cx="17" cy="3" rx="8.5" ry="2" fill="none" stroke="rgba(255,255,255,.5)" strokeWidth=".8" />
+                    </g>
+                })}
+            </svg>
+            <span>{formatCredits(numericValue)}</span>
+        </span>
     )
 }
 
@@ -1049,7 +1077,10 @@ export default function PokerGame() {
                                 <div className="pk-board-bay" aria-label="Community card bay">
                                     <span>COMMUNITY</span>
                                 </div>
-                                <div className="pk-pot">Pot {formatCredits(state.pot)}</div>
+                                <div className="pk-pot">
+                                    <span>Pot {formatCredits(state.pot)}</span>
+                                    {state.pot > 0 && <PokerChipStack value={state.pot} />}
+                                </div>
                                 <div className="pk-board">
                                     {state.community.map((c, i) => <PokerCard key={i} card={c} />)}
                                     {Array.from({ length: 5 - state.community.length }, (_, i) => (
@@ -1060,7 +1091,7 @@ export default function PokerGame() {
                                     {state.players.map((p, i) => (
                                         <div key={p.id}
                                             className={`pk-seat seat-${i} ${p.status} ${p.isHuman ? 'is-human' : ''} ${i === state.toAct ? 'on-turn' : ''} ${i === state.buttonIndex ? 'has-button' : ''}`}>
-                                            {p.avatar ? <img className="pk-avatar" src={p.avatar} alt="" /> : <div className="pk-avatar pk-you">YOU</div>}
+                                            <div className="pk-avatar pk-avatar-token">{String(p.name || 'YOU').slice(0, 2).toUpperCase()}</div>
                                             {seatRole(i) && <span className={`pk-seat-puck pk-seat-puck-${seatRole(i).toLowerCase()}`}>{seatRole(i)}</span>}
                                             <div className="pk-seat-info">
                                                 <span className="pk-seat-line">
@@ -1072,7 +1103,7 @@ export default function PokerGame() {
                                                 <span className="pk-stack">{formatCredits(p.stack)}</span>
                                                 {p.lastAction && <span className={`pk-last pk-action-badge pk-action-${String(p.lastAction).toLowerCase().replace(/[^a-z]/g, '-')}`}>{p.lastAction}</span>}
                                                 {(p.putIn || 0) > 0 && state.street !== 'showdown' && (
-                                                    <span className="pk-bet">{formatCredits(p.putIn)}</span>
+                                                    <span className="pk-bet"><PokerChipStack value={p.putIn} tone="green" compact /></span>
                                                 )}
                                             </div>
                                             <div className="pk-seat-cards">
