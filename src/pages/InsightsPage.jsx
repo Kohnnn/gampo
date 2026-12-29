@@ -8,6 +8,32 @@ import { findGameDefinition } from '../data/gameDefinitions'
 import { formatCredits } from '../utils/simulationMath'
 import '../styles/insights.css'
 
+const insightsPolishCss = `
+.insights-page[data-polish="aaa"] { max-width: 1120px; gap: 18px; }
+.insights-page[data-polish="aaa"] .insights-hero,
+.insights-page[data-polish="aaa"] .insights-panel,
+.insights-page[data-polish="aaa"] .insights-scope,
+.insights-page[data-polish="aaa"] .insights-empty {
+    border-color: color-mix(in srgb, var(--accent, #00e701), transparent 78%);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, .22), inset 0 1px rgba(255, 255, 255, .04);
+}
+.insights-page[data-polish="aaa"] .insights-hero { padding: 24px; background: radial-gradient(circle at 90% 0%, color-mix(in srgb, var(--accent, #00e701), transparent 90%), transparent 48%), linear-gradient(145deg, rgba(13, 30, 43, .98), rgba(18, 38, 53, .94)); }
+.insights-page[data-polish="aaa"] .insights-kicker { padding: 5px 9px; border: 1px solid color-mix(in srgb, var(--accent, #00e701), transparent 65%); border-radius: 999px; background: color-mix(in srgb, var(--accent, #00e701), transparent 90%); }
+.insights-kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.insights-kpi { min-width: 0; padding: 14px; border: 1px solid rgba(255,255,255,.08); border-radius: 14px; background: linear-gradient(145deg, rgba(16, 33, 47, .96), rgba(7, 17, 26, .92)); box-shadow: inset 0 1px rgba(255,255,255,.04); }
+.insights-kpi-label { display: block; color: var(--text-muted, #909cb0); font-size: 10px; font-weight: 950; letter-spacing: .08em; text-transform: uppercase; }
+.insights-kpi-value { display: block; margin-top: 7px; color: var(--text-primary, #fff); font-size: 20px; font-weight: 950; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.insights-kpi-value.pos { color: var(--accent-green, #00e701); }
+.insights-kpi-value.neg { color: var(--accent-red, #ff5562); }
+.insights-kpi-meta { display: block; margin-top: 4px; color: var(--text-secondary, #9fb2c8); font-size: 11px; line-height: 1.35; }
+.insights-page[data-polish="aaa"] .insights-stat { border: 1px solid rgba(255,255,255,.06); background: linear-gradient(145deg, rgba(18, 36, 49, .82), rgba(0, 0, 0, .28)); }
+.insights-page[data-polish="aaa"] .insights-stat strong { font-size: 20px; }
+.insights-page[data-polish="aaa"] .insights-empty { min-height: 220px; justify-content: center; background: radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--accent, #00e701), transparent 92%), transparent 58%), rgba(12, 28, 40, .76); }
+.insights-page[data-polish="aaa"] .insights-cta { padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--accent, #00e701), transparent 45%); border-radius: 10px; background: color-mix(in srgb, var(--accent, #00e701), transparent 86%); }
+@media (max-width: 1050px) { .insights-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .insights-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .insights-kpi:last-child { grid-column: 1 / -1; } .insights-kpi { padding: 12px; } .insights-kpi-value { font-size: 18px; } }
+`
+
 function pct(v) {
     if (v == null) return '—'
     return `${(v * 100).toFixed(1)}%`
@@ -38,7 +64,8 @@ export default function InsightsPage() {
     const empty = allTime.count === 0
 
     return (
-        <div className="insights-page" data-ux-surface="stage">
+        <div className="insights-page" data-ux-surface="stage" data-polish="aaa">
+            <style>{insightsPolishCss}</style>
             <section className="insights-hero" data-ux-surface="stage">
                 <span className="insights-kicker"><BarChart3 size={18} /> Session insight</span>
                 <h1>Your variance, in numbers</h1>
@@ -60,6 +87,14 @@ export default function InsightsPage() {
                         <ScopeCard title="This session" data={session} />
                         <ScopeCard title="All time" data={allTime} highlight />
                     </div>
+
+                    <section className="insights-kpi-grid" aria-label="Performance summary">
+                        <KpiCard label="Wagered" value={formatCredits(allTime.wagered)} meta={`${allTime.count} rounds logged`} />
+                        <KpiCard label="Net P/L" value={`${allTime.profit >= 0 ? '+' : ''}${formatCredits(allTime.profit)}`} tone={allTime.profit >= 0 ? 'pos' : 'neg'} meta="Realized practice-credit result" />
+                        <KpiCard label="Win rate" value={pct(allTime.winRate)} meta={`${allTime.wins} wins · ${allTime.losses} losses`} />
+                        <KpiCard label="Biggest hit" value={`+${formatCredits(allTime.biggestWin)}`} tone="pos" meta="Largest single-round gain" />
+                        <KpiCard label="Session distribution" value={`${session.count} / ${allTime.count}`} meta={`${allTime.count > 0 ? Math.round((session.count / allTime.count) * 100) : 0}% of all rounds`} />
+                    </section>
 
                     <section className="insights-panel" data-ux-surface="aside">
                         <h2>Realized vs expected return</h2>
@@ -172,6 +207,16 @@ function Stat({ icon, label, value, tone = '' }) {
         <div className="insights-stat">
             <span>{icon}{label}</span>
             <strong className={tone}>{value}</strong>
+        </div>
+    )
+}
+
+function KpiCard({ label, value, meta, tone = '' }) {
+    return (
+        <div className="insights-kpi">
+            <span className="insights-kpi-label">{label}</span>
+            <strong className={`insights-kpi-value ${tone}`}>{value}</strong>
+            <small className="insights-kpi-meta">{meta}</small>
         </div>
     )
 }
