@@ -25,6 +25,7 @@ import CardFace, { CardBack } from '../../ui/CardFace'
 import EducationPanel from '../../EducationPanel'
 import './videopoker.css'
 import { useGameBgm } from '../../../audio/useBgm'
+import { PokerSuitArt, VideoPokerPaytableRail } from './VideoPokerArt'
 
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
 const SUITS = ['S', 'H', 'D', 'C']
@@ -229,7 +230,13 @@ export default function VideoPokerGame() {
             aside={<><StatsOverlay stats={session.stats} definition={definition} /><HistoryDrawer history={session.history} onClear={session.clear} /></>}
         >
             <CoreStageFrame minHeight={520} maxWidth={920} loading={!preloader.ready} className="vp-stage-frame" mobileScrollable>
-                <div className="vp-stage">
+                <div className={`vp-stage ${outcomeKey ? 'win-flash' : ''}`}>
+                    <div className="vp-cabinet-header" aria-label="Video Poker cabinet">
+                        <span className="vp-cabinet-kicker">GAMPO • VIDEO POKER</span>
+                        <strong>9/6 JACKS OR BETTER</strong>
+                        <span className="vp-cabinet-status">{phase === 'draw' ? 'SELECT YOUR HOLDS' : outcomeKey || 'READY FOR DEAL'}</span>
+                    </div>
+                    <VideoPokerPaytableRail active={outcomeKey} />
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     {phase === 'idle' && cards.length === 0 && (
                         <div className="vp-empty-overlay">Click Deal to start</div>
@@ -246,14 +253,17 @@ export default function VideoPokerGame() {
                                 aria-label={card ? `Card ${i + 1}: ${card.rank}${SUIT_NAMES[card.suit] ? ' of ' + SUIT_NAMES[card.suit] : ''}${held.includes(i) ? ', held' : ''}` : `Card slot ${i + 1}`}
                             >
                                 {card
-                                    ? <CardFace rank={card.rank} suit={card.suit} dealing size="lg" />
+                                    ? <>
+                                        <CardFace rank={card.rank} suit={card.suit} dealing size="lg" />
+                                        <PokerSuitArt rank={card.rank} suit={card.suit} />
+                                    </>
                                     : <CardBack size="lg" />}
-                                {held.includes(i) && <span className="vp-hold">HOLD</span>}
+                                {held.includes(i) && <span className="vp-hold">HELD</span>}
                             </button>
                         ))}
                     </div>
                     <details className="vp-paytable-shell" open>
-                        <summary>Paytable</summary>
+                        <summary>Paytable <span className="vp-paytable-summary-led">{outcomeKey || '9/6'}</span></summary>
                         <div className="vp-paytable">
                             {PAYTABLE.map(row => (
                                 <div key={row.key} className={`vp-paytable-row ${outcomeKey === row.key ? 'won' : ''}`}>

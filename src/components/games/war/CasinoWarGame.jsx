@@ -28,6 +28,7 @@ import CardFace, { CardBack } from '../../ui/CardFace'
 import EducationPanel from '../../EducationPanel'
 import './war.css'
 import { useGameBgm } from '../../../audio/useBgm'
+import WarDuelCrest from './WarArt'
 
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
 const SUITS = ['S', 'H', 'D', 'C']
@@ -197,19 +198,19 @@ export default function CasinoWarGame() {
             aside={<><StatsOverlay stats={session.stats} definition={definition} /><HistoryDrawer history={session.history} onClear={session.clear} /></>}
         >
             <CoreStageFrame minHeight={520} maxWidth={920} loading={!preloader.ready} className="war-stage-frame">
-                <div className={`war-stage ${hand?.outcome === 'win' || hand?.outcome === 'tie-win' ? 'win-flash' : (hand?.outcome === 'loss' || hand?.outcome === 'tie-loss') ? 'loss-flash' : ''}`}>
+                <div className={`war-stage ${hand?.outcome === 'win' || hand?.outcome === 'tie-win' ? 'win-flash' : (hand?.outcome === 'loss' || hand?.outcome === 'tie-loss') ? 'loss-flash' : ''} ${phase === 'tied' ? 'is-tie' : ''}`}>
                     <RecentResultsStrip results={session.stats.lastResults} />
                     <div className={`war-row ${slamming ? 'slamming' : ''}`}>
-                        <div className="war-side" data-mobile-critical-surface>
-                            <span>You</span>
+                        <div className="war-side war-player" data-mobile-critical-surface>
+                            <span>Player</span>
                             <div className={`war-card-slot ${hand?.outcome === 'win' || hand?.outcome === 'tie-win' ? 'win' : (hand?.outcome === 'loss' || hand?.outcome === 'tie-loss') ? 'loss' : ''}`}>
                                 {hand?.player
                                     ? <CardFace rank={hand.player.rank} suit={hand.player.suit} dealing size="lg" />
                                     : <CardBack size="lg" />}
                             </div>
                         </div>
-                        <strong className="war-versus">VS</strong>
-                        <div className="war-side" data-mobile-critical-surface>
+                        <div className="war-crest-divider" aria-hidden="true"><WarDuelCrest tie={phase === 'tied'} /><strong className="war-versus">VS</strong></div>
+                        <div className="war-side war-dealer" data-mobile-critical-surface>
                             <span>Dealer</span>
                             <div className={`war-card-slot ${hand?.outcome === 'loss' || hand?.outcome === 'tie-loss' ? 'win' : (hand?.outcome === 'win' || hand?.outcome === 'tie-win') ? 'loss' : ''}`}>
                                 {hand?.dealer
@@ -218,6 +219,7 @@ export default function CasinoWarGame() {
                             </div>
                         </div>
                     </div>
+                    {phase === 'tied' && <div className="war-tie-banner" role="status" aria-live="assertive"><span>GO TO WAR</span><small>THE RANKS ARE EQUAL</small></div>}
                     <p className="bp-bal-line" style={{ color: 'var(--text-secondary)' }}>{hand ? `Result: ${hand.outcome.toUpperCase()}` : 'Higher rank wins'}</p>
                     <MultiplierBadge label="Pay" value={2} suffix="x" size="sm" state={slamming ? 'active' : hand?.outcome?.includes('win') ? 'win' : hand?.outcome?.includes('loss') ? 'bust' : 'idle'} />
                     {(hand?.outcome === 'win' || hand?.outcome === 'tie-win') && burstKey > 0 && <Particles key={burstKey} count={14} color="#ff7ab6" />}
