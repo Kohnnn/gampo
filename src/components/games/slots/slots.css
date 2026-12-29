@@ -6488,24 +6488,27 @@
    stages.  A dedicated auto row keeps the board centered and gives it all
    remaining height without introducing a scroll region. */
 .slot-reel-wrap {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    align-items: stretch;
-    justify-items: stretch;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    height: 100%;
     min-width: 0;
     min-height: 0;
 }
 
 .slot-reel-wrap > .slot-ways-odometer,
 .slot-reel-wrap > .slot-megaways-odometer {
-    justify-self: center;
-    align-self: start;
+    flex: 0 0 auto;
     width: max-content;
     max-width: 100%;
     box-sizing: border-box;
 }
 
 .slot-reel-wrap > .slot-reel-frame-v2 {
+    flex: 1 1 0%;
     min-width: 0;
     min-height: 0;
     width: 100%;
