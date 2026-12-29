@@ -255,6 +255,13 @@ export default function LimboGame() {
                         <span>Hit chance {(chance * 100).toFixed(2)}%</span>
                     </div>
                     <div className="limbo-rocket-row">
+                        <svg className={`limbo-speedlines ${running ? 'is-launching' : ''}`} viewBox="0 0 520 300" preserveAspectRatio="none" aria-hidden="true">
+                            {Array.from({ length: 16 }, (_, i) => {
+                                const y = 18 + i * 18
+                                const x = 28 + (i % 4) * 26
+                                return <path key={i} d={`M${x} ${y + 28} L${x + 80 + (i % 3) * 22} ${y}`} />
+                            })}
+                        </svg>
                         <svg className="limbo-telemetry-arc" viewBox="0 0 420 260" aria-hidden="true">
                             <path d="M34 228 C72 64 250 18 392 72" pathLength="1" />
                             <path className="limbo-telemetry-progress" d="M34 228 C72 64 250 18 392 72" pathLength="1" style={{ '--limbo-progress': `${Math.max(0, Math.min(1, gaugePct / 100))}` }} />
@@ -265,7 +272,7 @@ export default function LimboGame() {
                             <div className="limbo-gauge-target" />
                         </div>
                         <div className={`limbo-ring ${lastWon === true ? 'won' : lastWon === false ? 'lost' : ''}`}>
-                            <span><NumberRoll value={last === null ? 1 : Number(last.toFixed(2))} format={v => `${v.toFixed(2)}×`} /></span>
+                            <span><NumberRoll className="limbo-odometer" value={last === null ? 1 : Number(last.toFixed(2))} format={v => `${v.toFixed(2)}×`} /></span>
                         </div>
                         {lastWon && burstKey > 0 && <Particles key={burstKey} count={18} color="#41d6ff" />}
                     </div>

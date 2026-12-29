@@ -1,4 +1,4 @@
-// Crash canvas chart with rocket / exhaust / explosion overlays.
+// Crash canvas chart with procedural rocket, exhaust, and bust effects.
 // Ported from example/stake-originals-clone CrashGame/GameChart.jsx but
 // trimmed to GamPo's needs: no antd chrome, no countdown text, accepts a
 // `phase` of 'idle' | 'running' | 'crashed' | 'cashed', plus the live
@@ -6,14 +6,7 @@
 // suppressed, when a static informative curve is drawn instead.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { resolveImage } from '../../../utils/assetPaths'
 import { useSettings } from '../../../hooks/useSettings'
-
-// Resolved at module scope: the build prunes raster originals once their WebP
-// sibling ships, so the literal `.png` path no longer exists on disk.
-const ROCKET_SRC    = resolveImage('/images/spaceship.png')
-const EXHAUST_SRC   = '/images/exhaust/exhaust02_preview.gif'
-const EXPLOSION_SRC = '/images/explosions/normal_explosion.gif'
 
 export default function CrashChart({ phase, multiplier, elapsedTime, players = [], target = 2 }) {
     const { reduceMotion, animations } = useSettings()
@@ -140,9 +133,9 @@ export default function CrashChart({ phase, multiplier, elapsedTime, players = [
     return (
         <div className="crash-chart-wrap">
             <canvas ref={canvasRef} className="crash-canvas" />
-            <img ref={rocketRef} src={ROCKET_SRC} alt="" className="crash-rocket" />
-            {!motionSuppressed && <img ref={exhaustRef} src={EXHAUST_SRC} alt="" className="crash-exhaust" />}
-            {!motionSuppressed && <img ref={explosionRef} src={EXPLOSION_SRC} alt="" className="crash-explosion" />}
+            <span ref={rocketRef} className="crash-rocket" aria-hidden="true" />
+            {!motionSuppressed && <span ref={exhaustRef} className="crash-exhaust" aria-hidden="true" />}
+            {!motionSuppressed && <span ref={explosionRef} className="crash-explosion" aria-hidden="true" />}
             {livePopups.map((p, index) => (
                 <span key={`${p.id}-${p.target}`} className="crash-cash-pop" style={{ left: `${endpoint.x}px`, top: `${endpoint.y}px`, '--pop-index': index, '--pop-color': p.color }}>
                     {p.name} +{(p.bet * (p.cashedAt - 1)).toFixed(2)}
@@ -150,6 +143,25 @@ export default function CrashChart({ phase, multiplier, elapsedTime, players = [
             ))}
         </div>
     )
+}
+
+function mixColor(a, b, amount) {
+    const parse = value => value.match(/\w\w/g).map(part => Number.parseInt(part, 16))
+    const aa = parse(a.replace('#', '')), bb = parse(b.replace('#', ''))
+    const t = Math.max(0, Math.min(1, amount))
+    return `rgb(${Math.round(aa[0] + (bb[0] - aa[0]) * t)}, ${Math.round(aa[1] + (bb[1] - aa[1]) * t)}, ${Math.round(aa[2] + (bb[2] - aa[2]) * t)})`
+}
+
+function heatColor(multiplier) {
+    const value = Math.max(1, Number(multiplier) || 1)
+    if (value <= 2) return mixColor('#39f6a1', '#f6d365', value - 1)
+    if (value <= 10) return mixColor('#f6d365', '#ff7a45', (value - 2) / 8)
+    if (value <= 20) return mixColor('#ff7a45', '#b56cff', (value - 10) / 10)
+    return mixColor('#b56cff', '#ff3b6b', Math.min(1, (value - 20) / 20))
+}
+
+function rgbaFromRgb(rgb, alpha) {
+    return rgb.replace('rgb(', 'rgba(').replace(')', `, ${alpha})`)
 }
 
 function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime, maxMult, target = 2, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, motionSuppressed = false, bustDecay = 0 }) {
@@ -245,9 +257,8 @@ function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime,
 
     const isIdle    = phase === 'idle'
     const isCrashed = phase === 'crashed'
-    const climbRatio = Math.max(0, Math.min(1, (multiplier - 1) / Math.max(1, maxMult - 1)))
-    const main      = isCrashed ? '#ed4245' : climbRatio > 0.76 ? '#ffd166' : climbRatio > 0.42 ? '#36e6d0' : '#5be38f'
-    const glow      = isCrashed ? 'rgba(237,66,69,0.18)' : climbRatio > 0.76 ? 'rgba(255,209,102,0.2)' : climbRatio > 0.42 ? 'rgba(54,230,208,0.2)' : 'rgba(91,227,143,0.2)'
+    const main      = isCrashed ? '#ff4668' : heatColor(multiplier)
+    const glow      = isCrashed ? 'rgba(255,53,82,0.24)' : rgbaFromRgb(main, 0.24)
 
     // Fill under curve
     const fillGrad = ctx.createLinearGradient(padding.left, height - padding.bottom, pts[numPoints].x, pts[numPoints].y)
@@ -256,9 +267,9 @@ function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime,
         fillGrad.addColorStop(0.5, 'rgba(237,66,69,0.22)')
         fillGrad.addColorStop(1, 'rgba(237,66,69,0.5)')
     } else {
-        fillGrad.addColorStop(0, 'rgba(255,165,0,0.02)')
-        fillGrad.addColorStop(0.6, 'rgba(255,180,50,0.32)')
-        fillGrad.addColorStop(1, 'rgba(255,200,80,0.55)')
+        fillGrad.addColorStop(0, 'rgba(57,246,161,0.02)')
+        fillGrad.addColorStop(0.45, rgbaFromRgb(heatColor(Math.max(1, multiplier * 0.55)), 0.14))
+        fillGrad.addColorStop(1, rgbaFromRgb(main, 0.46))
     }
     ctx.beginPath()
     ctx.moveTo(padding.left, height - padding.bottom)
@@ -284,16 +295,11 @@ function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime,
     // Main stroke
     ctx.shadowBlur = 0
     const lineGrad = ctx.createLinearGradient(padding.left, 0, pts[numPoints].x, 0)
-    if (isCrashed) {
-        lineGrad.addColorStop(0, '#f7931a')
-        lineGrad.addColorStop(0.7, '#ed4245')
-        lineGrad.addColorStop(1, '#ed4245')
-    } else {
-        lineGrad.addColorStop(0, '#45d483')
-        lineGrad.addColorStop(0.42, '#36e6d0')
-        lineGrad.addColorStop(0.78, '#ffd166')
-        lineGrad.addColorStop(1, '#fff7d6')
+    for (let i = 0; i <= numPoints; i += Math.max(1, Math.floor(numPoints / 18))) {
+        const t = (elapsedTime * i) / numPoints
+        lineGrad.addColorStop(i / numPoints, isCrashed ? heatColor(Math.max(10, Math.exp(0.1 * t))) : heatColor(Math.exp(0.1 * t)))
     }
+    lineGrad.addColorStop(1, isCrashed ? '#ff4668' : main)
     ctx.beginPath()
     ctx.moveTo(pts[0].x, pts[0].y)
     for (let i = 1; i <= numPoints; i++) ctx.lineTo(pts[i].x, pts[i].y)
@@ -368,9 +374,8 @@ function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime,
         ctx.globalAlpha = 1
     }
 
-    // Draw a compact vector rocket directly on the canvas as a reliable
-    // fallback beneath the optional sprite. This keeps the flight stage
-    // visually complete when a raster asset is still loading.
+    // Draw a compact vector rocket directly on the canvas. This keeps the
+    // flight stage visually complete at every display density.
     if (!isCrashed && typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function') {
         ctx.save?.()
         ctx.translate?.(endX, endY)
@@ -397,44 +402,71 @@ function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime,
         ctx.restore?.()
     }
 
-    // Position rocket / exhaust / explosion
+    // Procedural lifecycle hooks retain the established motion contract while
+    // the canvas supplies all visible rocket, exhaust, and blast art.
     if (rocketRef?.current) {
         if (phase === 'running' || phase === 'cashed') {
             rocketRef.current.style.display = 'block'
             rocketRef.current.style.left = `${endX}px`
-            rocketRef.current.style.top  = `${endY}px`
-            rocketRef.current.style.transform = `translate(-50%, -50%) rotate(${angle}rad) rotate(90deg)`
-        } else {
-            rocketRef.current.style.display = 'none'
-        }
+            rocketRef.current.style.top = `${endY}px`
+            rocketRef.current.style.transform = `translate(-50%, -50%) rotate(${angle}rad)`
+        } else rocketRef.current.style.display = 'none'
     }
     if (exhaustRef?.current) {
         if (phase === 'running' || phase === 'cashed') {
             exhaustRef.current.style.display = 'block'
             exhaustRef.current.style.left = `${endX}px`
-            exhaustRef.current.style.top  = `${endY}px`
-            exhaustRef.current.style.transform = `translate(-50%, -50%) rotate(${angle}rad) rotate(90deg) translate(0px, 80px)`
-        } else {
-            exhaustRef.current.style.display = 'none'
-        }
+            exhaustRef.current.style.top = `${endY}px`
+            exhaustRef.current.style.transform = `translate(-50%, -50%) rotate(${angle}rad)`
+        } else exhaustRef.current.style.display = 'none'
     }
-    if (explosionRef?.current) {
-        if (phase === 'crashed') {
-            const ex = bustEndpointRef?.current || { x: endX, y: endY }
-            // Animate explosion: grow scale + drift up + fade out so the
-            // canvas doesn't appear frozen after bust.
-            const t = Math.max(0, Math.min(1, bustDecay / 1.4))
-            const scale = 1 + 0.6 * t
-            const drift = 24 * t
-            const alpha = Math.max(0, 1 - t * t)
+
+    if (isCrashed) {
+        const ex = bustEndpointRef?.current || { x: endX, y: endY }
+        const t = Math.max(0, Math.min(1, bustDecay / 1.4))
+        const radius = 12 + t * Math.max(width, height) * 0.26
+        const alpha = Math.max(0, 0.88 - t * 0.88)
+        if (typeof ctx.arc === 'function') {
+            ctx.save?.()
+            ctx.globalCompositeOperation = 'lighter'
+            ctx.globalAlpha = alpha
+            ctx.strokeStyle = '#ff4768'
+            ctx.shadowColor = '#ff294f'
+            ctx.shadowBlur = 22
+            ctx.lineWidth = 4 - t * 2.4
+            ctx.beginPath(); ctx.arc(ex.x, ex.y, radius, 0, Math.PI * 2); ctx.stroke()
+            ctx.globalAlpha = alpha * 0.55
+            ctx.lineWidth = 1.5
+            ctx.beginPath(); ctx.arc(ex.x, ex.y, radius * 0.62, 0, Math.PI * 2); ctx.stroke()
+            ctx.restore?.()
+            ctx.save?.(); ctx.translate?.(ex.x, ex.y - t * 24); ctx.globalAlpha = alpha; ctx.fillStyle = '#ffebc7'; ctx.shadowColor = '#ff3a58'; ctx.shadowBlur = 18
+            for (let i = 0; i < 10; i += 1) {
+                const theta = i * 0.628 + t * 2
+                const distance = 10 + t * 74 + (i % 3) * 8
+                const size = Math.max(1, 3 - t * 2)
+                ctx.beginPath(); ctx.arc(Math.cos(theta) * distance, Math.sin(theta) * distance, size, 0, Math.PI * 2); ctx.fill()
+            }
+            ctx.restore?.()
+        }
+        if (typeof ctx.createRadialGradient === 'function' && typeof ctx.fillRect === 'function') {
+            const vignette = ctx.createRadialGradient(ex.x, ex.y, 0, ex.x, ex.y, Math.max(width, height) * 0.78)
+            vignette.addColorStop(0, `rgba(255, 40, 70, ${Math.max(0, 0.16 - t * 0.16)})`)
+            vignette.addColorStop(0.5, `rgba(160, 18, 44, ${Math.max(0, 0.1 - t * 0.1)})`)
+            vignette.addColorStop(1, 'rgba(90, 0, 20, 0)')
+            ctx.fillStyle = vignette; ctx.fillRect(0, 0, width, height)
+        } else if (typeof ctx.fillRect === 'function') {
+            ctx.fillStyle = `rgba(150, 18, 44, ${Math.max(0, 0.08 - t * 0.08)})`
+            ctx.fillRect(0, 0, width, height)
+        }
+        if (explosionRef?.current) {
             explosionRef.current.style.display = 'block'
             explosionRef.current.style.left = `${ex.x}px`
-            explosionRef.current.style.top  = `${ex.y - drift}px`
-            explosionRef.current.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)})`
-            explosionRef.current.style.opacity = alpha.toFixed(3)
-        } else {
-            explosionRef.current.style.display = 'none'
-            explosionRef.current.style.opacity = ''
+            explosionRef.current.style.top = `${ex.y - 24 * t}px`
+            explosionRef.current.style.opacity = Math.max(0, 1 - t * t).toFixed(3)
         }
+    } else if (explosionRef?.current) {
+        explosionRef.current.style.display = 'none'
+        explosionRef.current.style.opacity = ''
     }
+
 }
