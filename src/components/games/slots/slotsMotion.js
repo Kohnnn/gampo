@@ -13,6 +13,13 @@ export const SLOT_REEL_SPIN_DURATION_MS = Object.freeze({ normal: 85, turbo: 55 
 export const SLOT_REEL_SETTLE_MS = Object.freeze({ normal: 360, turbo: 180 })
 export const SLOT_REEL_BASE_STOP_MS = Object.freeze({ normal: 200, turbo: 80 })
 export const SLOT_REEL_ANTICIPATION_MULTIPLIER = 1.65
+// Landing tokens are intentionally kept in one place so the renderer and CSS
+// can share the same cadence.  The values describe the visual beat only and
+// never participate in reel resolution or payout timing.
+export const SLOT_REEL_SLAM_DURATION_MS = Object.freeze({ normal: 440, turbo: 250 })
+export const SLOT_REEL_LANDING_FLASH_MS = Object.freeze({ normal: 360, turbo: 220 })
+export const SLOT_REEL_STREAK_DURATION_MS = Object.freeze({ normal: 180, turbo: 120 })
+export const SLOT_DUEL_SLASH_STEP_MS = 112
 // Five columns is the baseline cadence.  Wide cluster/megaways boards need
 // more stop callbacks, but they should not make the final reel land later than
 // the regular grid.  Keeping the stagger budget fixed also leaves the landing
@@ -104,6 +111,142 @@ export function buildSlotStopSchedule({ cols = 5, mode = 'normal', reduceMotion 
         totalDelayMs: cumulative + settleDelayMs,
         anticipation: activeAnticipation,
     }
+}
+
+function isHighImpactLanding(symbol) {
+    if (!symbol) return false
+    const type = String(symbol?.type || '').toLowerCase()
+    const id = String(symbol?.id || '').toLowerCase()
+    return type === 'scatter'
+        || type === 'wild'
+        || type === 'coin'
+        || type === 'money'
+        || type === 'multiplier'
+        || /scatter|wild|multiplier|orb|coin|bomb/.test(id)
+}
+
+/**
+ * Build the presentation beat for one reel as it locks left-to-right.
+ * `col` is zero-based because it is commonly passed from a grid cell.  The
+ * returned values are plain numbers so callers can safely feed them into CSS
+ * custom properties without importing any browser APIs.
+ */
+export function buildReelLandingMotion({
+    col = 0,
+    mode = 'normal',
+    reduceMotion = false,
+    symbol = null,
+    critical = false,
+} = {}) {
+    const normalizedMode = normalizeSpinMode(mode)
+    const index = Math.max(0, Math.floor(toFiniteNumber(col, 0)))
+    const reduced = Boolean(reduceMotion || normalizedMode === 'instant')
+    const speedKey = normalizedMode === 'turbo' ? 'turbo' : 'normal'
+    const highImpact = Boolean(critical || isHighImpactLanding(symbol))
+    const stepMs = reduced ? 0 : (speedKey === 'turbo' ? 28 : 42)
+    const slamMs = reduced ? 0 : SLOT_REEL_SLAM_DURATION_MS[speedKey]
+    const flashMs = reduced ? 0 : SLOT_REEL_LANDING_FLASH_MS[speedKey]
+    return {
+        col: index,
+        delayMs: index * stepMs,
+        slamMs,
+        overshootPx: reduced ? 0 : (highImpact ? 14 : 9),
+        settleMs: reduced ? 0 : (highImpact ? 210 : 170),
+        flash: highImpact && !reduced,
+        flashMs: highImpact ? flashMs : 0,
+        shakeMs: highImpact && !reduced ? 150 : 0,
+        intensity: highImpact ? 1.2 : 1,
+        highImpact,
+    }
+}
+
+/**
+ * Pair a stop schedule with its landing beats.  The helper accepts either the
+ * output of buildSlotStopSchedule or a simple list of stop records, making it
+ * convenient for regular and Megaways grids alike.
+ */
+export function buildReelLandingSequence({ schedule = null, symbols = [], mode = 'normal', reduceMotion = false } = {}) {
+    const stops = Array.isArray(schedule?.stops) ? schedule.stops : (Array.isArray(schedule) ? schedule : [])
+    return stops.map((stop, order) => {
+        const column = Math.max(0, Math.floor(toFiniteNumber(stop?.col, order + 1)) - 1)
+        const landing = buildReelLandingMotion({
+            col: column,
+            mode,
+            reduceMotion,
+            symbol: symbols[column] || symbols[order],
+            critical: Boolean(stop?.anticipating && symbols[column]?.type === 'scatter'),
+        })
+        return { ...landing, stopAtMs: Math.max(0, toFiniteNumber(stop?.atMs, 0)) }
+    })
+}
+
+/**
+ * Return a compact profile for a spinning column's streak treatment.  The
+ * renderer can spread `cssVars` onto the reel cell while retaining the numeric
+ * values for inline styles or diagnostics.
+ */
+export function buildSpinStreakProfile({ mode = 'normal', reduceMotion = false, intensity = 1 } = {}) {
+    const normalizedMode = normalizeSpinMode(mode)
+    const reduced = Boolean(reduceMotion || normalizedMode === 'instant')
+    const speedKey = normalizedMode === 'turbo' ? 'turbo' : 'normal'
+    const strength = clamp(toFiniteNumber(intensity, 1), 0, 2)
+    const blurPx = reduced ? 0 : Math.round((speedKey === 'turbo' ? 5 : 3) * strength * 10) / 10
+    const opacity = reduced ? 0 : Math.min(0.72, 0.24 + (0.18 * strength))
+    const durationMs = reduced ? 0 : SLOT_REEL_STREAK_DURATION_MS[speedKey]
+    return {
+        durationMs,
+        blurPx,
+        opacity,
+        velocity: reduced ? 0 : (speedKey === 'turbo' ? 1.35 : 1),
+        cssVars: {
+            '--slot-streak-duration': `${durationMs}ms`,
+            '--slot-streak-blur': `${blurPx}px`,
+            '--slot-streak-opacity': opacity,
+        },
+    }
+}
+
+/**
+ * Add explicit pop and refill beats to an existing cascade timeline.  Existing
+ * timeline fields are preserved, so this remains backwards compatible with
+ * consumers that only need cells, popCells, or step payouts.
+ */
+export function buildCascadeBeatTimeline(timeline = [], { reduceMotion = false } = {}) {
+    if (!Array.isArray(timeline) || !timeline.length) return []
+    if (reduceMotion) {
+        return timeline.map((step, index) => ({
+            ...step,
+            popDurationMs: 0,
+            dropAtMs: step?.atMs || 0,
+            dropDurationMs: 0,
+            burst: false,
+            beatIndex: index,
+        }))
+    }
+    return timeline.map((step, index) => {
+        const popDurationMs = Math.max(80, Math.round(CASCADE_STEP_MS * CASCADE_POP_FRACTION))
+        return {
+            ...step,
+            popDurationMs,
+            dropAtMs: Math.max(0, toFiniteNumber(step?.atMs, 0)) + popDurationMs,
+            dropDurationMs: Math.max(120, CASCADE_STEP_MS - popDurationMs),
+            burst: Array.isArray(step?.popCells) && step.popCells.length > 0,
+            beatIndex: index,
+        }
+    })
+}
+
+/** Build deterministic alternating slash beats for Duel Reel overlays. */
+export function buildDuelSlashBeats({ count = 1, trigger = Date.now(), reduceMotion = false } = {}) {
+    const total = clamp(Math.floor(toFiniteNumber(count, 1)), 0, 12)
+    return Array.from({ length: total }, (_, index) => ({
+        id: `duel-slash-${trigger}-${index}`,
+        index,
+        delayMs: reduceMotion ? 0 : index * SLOT_DUEL_SLASH_STEP_MS,
+        angleDeg: index % 2 === 0 ? -14 : 14,
+        intensity: 1 + ((index % 3) * 0.12),
+        durationMs: reduceMotion ? 0 : 280 + (index % 2) * 40,
+    }))
 }
 
 export function buildHoldTileStates(board = {}) {

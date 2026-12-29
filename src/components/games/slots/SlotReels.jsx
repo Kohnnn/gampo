@@ -133,6 +133,8 @@ export function renderSlotReels({
                                     {cellsInCol.map(({ index }) => {
                                         const item = displayGrid[index] || config.symbols?.[0]
                                         const spinning = running && col >= stoppedCols && !lockedCols.has(col)
+                                        const landing = running && col === stoppedCols - 1 && !lockedCols.has(col)
+                                        const featureLanding = landing && (item?.type === 'scatter' || item?.type === 'wild' || item?.type === 'orb' || item?.type === 'coin' || item?.type === 'money')
                                         const winning = winningCells.includes(index)
                                         const popping = cascadePopCells.includes(index)
                                         const dropping = cascadeStepIndex >= 0 && !popping
@@ -142,8 +144,9 @@ export function renderSlotReels({
                                             <span
                                                 key={`mw-${index}`}
                                                 data-slot-cell-index={index}
-                                    className={`slot-cell type-${item?.type || 'pay'} symbol-${item?.id || 'na'} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${holdLockedByIndex.has(index) ? 'hold-locked' : ''} ${anticipating && col >= config.layout.cols - 2 ? 'anticipation-reel' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''}`}
+                                    className={`slot-cell type-${item?.type || 'pay'} symbol-${item?.id || 'na'} ${spinning ? 'spinning' : ''} ${landing ? 'reel-landing' : ''} ${featureLanding ? 'feature-landing' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${holdLockedByIndex.has(index) ? 'hold-locked' : ''} ${anticipating && col >= config.layout.cols - 2 ? 'anticipation-reel' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''}`}
                                                 data-anticipation={anticipating && running && col >= config.layout.cols - 2 && spinning ? 'true' : undefined}
+                                                style={{ animationDelay: `${col * 45}ms` }}
                                             >
                                                 <ReelSymbolStrip config={config} item={item} index={index} spinning={spinning} />
                                                 <em data-slot-symbol-label={item?.id}>{item?.label}</em>
@@ -171,6 +174,8 @@ export function renderSlotReels({
                             const item = displayGrid[index] || config.symbols?.[0]
                             if (!item) return null
                             const spinning = running && col >= stoppedCols && !lockedCols.has(col)
+                            const landing = running && col === stoppedCols - 1 && !lockedCols.has(col)
+                            const featureLanding = landing && (item?.type === 'scatter' || item?.type === 'wild' || item?.type === 'orb' || item?.type === 'coin' || item?.type === 'money')
                             const winning = winningCells.includes(index)
                             const popping = cascadePopCells.includes(index)
                             const dropping = cascadeStepIndex >= 0 && !popping
@@ -182,7 +187,7 @@ export function renderSlotReels({
                                 <div
                                     key={index}
                                     data-slot-cell-index={index}
-                                    className={`slot-cell type-${item.type || 'pay'} symbol-${item.id} ${spinning ? 'spinning' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${holdLockedByIndex.has(index) ? 'hold-locked' : ''} ${inAnticipationCol ? 'anticipating' : ''} ${anticipating && col >= config.layout.cols - 2 ? 'anticipation-reel' : ''} ${isSticky ? 'sticky' : ''} ${!spinning && wildColumns.has(col) ? 'wild-column' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''} ${lockedCols.has(col) ? 'is-locked-cell' : ''}`}
+                                    className={`slot-cell type-${item.type || 'pay'} symbol-${item.id} ${spinning ? 'spinning' : ''} ${landing ? 'reel-landing' : ''} ${featureLanding ? 'feature-landing' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${holdLockedByIndex.has(index) ? 'hold-locked' : ''} ${inAnticipationCol ? 'anticipating' : ''} ${anticipating && col >= config.layout.cols - 2 ? 'anticipation-reel' : ''} ${isSticky ? 'sticky' : ''} ${!spinning && wildColumns.has(col) ? 'wild-column' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''} ${lockedCols.has(col) ? 'is-locked-cell' : ''}`}
                                     data-anticipation={anticipating && running && col >= config.layout.cols - 2 && spinning ? 'true' : undefined}
                                     style={{ animationDelay: `${col * 45}ms` }}
                                 >

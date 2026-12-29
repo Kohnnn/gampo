@@ -1,9 +1,7 @@
-import Asset from '../primitives/Asset'
+import { SlotSymbolArt } from './slotSymbolArt'
 
-// Early slot templates originally recycled generic icons from the classic,
-// cyber, and mythic packs. Keep the override table local to presentation so
-// the economy-owned slot factory can continue to describe symbols and payouts
-// without knowing about the art files.
+// Compatibility aliases for older presentation consumers. SlotSymbol itself
+// never loads these paths. Visible art comes from procedural inline SVG.
 const THEME_SYMBOL_ART = Object.freeze({
     'vault-rush': {
         vault: '/assets/games/slots/vault/vault-rush-hero.webp',
@@ -43,11 +41,11 @@ export default function SlotSymbol({ symbol, templateId }) {
             </span>
         )
     }
-    const image = <Asset src={getSlotSymbolAsset(symbol, templateId)} alt={symbol?.label} fallback={<strong>{symbol?.label}</strong>} />
     return (
-        <>
-            {image}
+        <span className="slot-symbol-vector" data-slot-symbol={symbol?.id || symbol?.label}>
+            <SlotSymbolArt symbol={symbol} templateId={templateId} />
             {symbol?.tokenLabel && <span className="slot-symbol-token">{symbol.tokenLabel}</span>}
-        </>
+            <span className="slot-symbol-a11y-fallback" aria-hidden="true"><strong>{symbol?.label}</strong></span>
+        </span>
     )
 }
