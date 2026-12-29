@@ -177,13 +177,48 @@
     background: linear-gradient(90deg, color-mix(in srgb, var(--rank-accent, #ffd166), #ffffff 20%), var(--rank-accent, #ffd166));
 }
 
-@media (max-width: 480px) {
+@keyframes achToastInMobile {
+    from { transform: translate(-50%, -12px); opacity: 0; }
+    to { transform: translate(-50%, 0); opacity: 1; }
+}
+
+@media (max-width: 768px) {
     .ach-toast {
-        top: auto;
-        bottom: 84px;
-        right: 8px;
-        left: 8px;
-        width: auto;
+        top: calc(var(--header-height, 64px) + 8px);
+        right: auto;
+        bottom: auto;
+        left: 50%;
+        transform: translateX(-50%);
+        animation-name: achToastInMobile;
+        width: min(360px, calc(100vw - 16px));
+        min-height: 0;
+        padding: 8px 10px 9px;
+        grid-template-columns: 32px minmax(0, 1fr);
+        grid-template-rows: auto auto;
+        gap: 3px 8px;
+        pointer-events: auto;
+    }
+
+    .ach-toast-icon {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+    }
+
+    .ach-toast-body strong {
+        font-size: 13px;
+        line-height: 1.15;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .ach-toast-body em {
+        display: none;
+    }
+
+    .ach-toast-bar {
+        margin-top: 3px;
     }
 }
 

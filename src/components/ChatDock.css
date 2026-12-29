@@ -4,15 +4,22 @@
     bottom: 44px;
     width: 400px;
     max-height: 78vh;
-    background: linear-gradient(180deg, rgba(15, 33, 46, 0.98), rgba(20, 39, 51, 0.98));
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 12px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    background:
+        linear-gradient(145deg, rgba(28, 54, 70, 0.96), rgba(11, 24, 34, 0.985) 58%, rgba(9, 20, 29, 0.99)),
+        rgba(15, 33, 46, 0.98);
+    border: 1px solid rgba(188, 224, 238, 0.16);
+    border-radius: 14px;
+    box-shadow:
+        0 24px 60px rgba(0, 0, 0, 0.55),
+        0 0 0 1px rgba(0, 0, 0, 0.24),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
     z-index: var(--z-dock, 900);
     display: flex;
     flex-direction: column;
     overflow: hidden;
     container-type: inline-size;
+    isolation: isolate;
+    backdrop-filter: blur(18px) saturate(1.18);
 }
 
 /* Wave 21: single locked width regardless of active tab. */
@@ -51,8 +58,9 @@
     justify-content: space-between;
     align-items: center;
     padding: 8px 10px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-    background: rgba(0, 0, 0, 0.2);
+    border-bottom: 1px solid rgba(188, 224, 238, 0.14);
+    background: linear-gradient(180deg, rgba(4, 13, 20, 0.52), rgba(4, 13, 20, 0.22));
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.16);
 }
 
 .chat-dock-tabs {
@@ -75,8 +83,9 @@
 }
 
 .chat-dock-tabs button.active {
-    background: rgba(0, 231, 1, 0.14);
+    background: linear-gradient(180deg, rgba(0, 231, 1, 0.2), rgba(0, 183, 68, 0.11));
     color: var(--accent-green);
+    box-shadow: inset 0 0 0 1px rgba(0, 231, 1, 0.16), 0 4px 10px rgba(0, 90, 45, 0.2);
 }
 
 .chat-dock-tab-label {
@@ -173,15 +182,48 @@
     padding: 8px 10px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(170, 204, 217, 0.34) transparent;
+}
+
+.chat-dock-list::-webkit-scrollbar,
+.stats-panel::-webkit-scrollbar,
+.prog-panel::-webkit-scrollbar {
+    width: 8px;
+}
+
+.chat-dock-list::-webkit-scrollbar-track,
+.stats-panel::-webkit-scrollbar-track,
+.prog-panel::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.chat-dock-list::-webkit-scrollbar-thumb,
+.stats-panel::-webkit-scrollbar-thumb,
+.prog-panel::-webkit-scrollbar-thumb {
+    background: rgba(170, 204, 217, 0.28);
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+}
+
+.chat-dock-list::-webkit-scrollbar-thumb:hover,
+.stats-panel::-webkit-scrollbar-thumb:hover,
+.prog-panel::-webkit-scrollbar-thumb:hover {
+    background: rgba(0, 231, 1, 0.48);
+    background-clip: padding-box;
 }
 
 .chat-msg {
     font-size: 12px;
     line-height: 1.4;
     color: var(--text-primary);
-    padding: 4px 6px;
-    border-radius: 4px;
+    padding: 7px 9px;
+    border: 1px solid rgba(188, 224, 238, 0.08);
+    border-radius: 9px;
+    background: rgba(3, 13, 20, 0.28);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12);
 }
 
 .chat-msg-user {
@@ -191,7 +233,8 @@
 }
 
 .chat-msg-system {
-    background: rgba(255, 207, 90, 0.08);
+    background: rgba(255, 207, 90, 0.1);
+    border-color: rgba(255, 207, 90, 0.14);
 }
 
 .chat-msg-system .chat-msg-user {
@@ -199,7 +242,8 @@
 }
 
 .chat-msg-self {
-    background: rgba(20, 117, 225, 0.12);
+    background: rgba(20, 117, 225, 0.16);
+    border-color: rgba(88, 166, 255, 0.18);
 }
 
 .chat-msg-self .chat-msg-user {
@@ -210,14 +254,15 @@
     display: flex;
     padding: 8px;
     gap: 6px;
-    border-top: 1px solid rgba(255, 255, 255, 0.07);
+    border-top: 1px solid rgba(188, 224, 238, 0.14);
+    background: rgba(4, 13, 20, 0.24);
 }
 
 .chat-dock-input input {
     flex: 1;
     border: 1px solid var(--border-color);
     border-radius: 6px;
-    background: var(--bg-primary);
+    background: rgba(3, 13, 20, 0.58);
     color: var(--text-primary);
     padding: 6px 10px;
     font-size: 12px;
@@ -455,9 +500,10 @@
     .chat-dock.w-stats,
     .chat-dock.w-progress {
         right: 8px;
-        bottom: calc(var(--mobile-nav-height, 64px) + max(10px, env(safe-area-inset-bottom)));
+        bottom: calc(var(--mobile-nav-height, 64px) + var(--mobile-action-height, 0px) + max(12px, env(safe-area-inset-bottom)));
         width: calc(100vw - 16px);
-        max-height: min(54vh, 420px);
+        max-height: min(56vh, 420px);
+        border-radius: 14px;
     }
 
     .chat-dock.game-safe {

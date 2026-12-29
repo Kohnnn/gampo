@@ -310,7 +310,10 @@ export default function PokerGame() {
         playSound('deal')
         pokerSfx.play('deal')
         requestFrame(() => {
-            tableRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+            const table = tableRef.current
+            if (table && table.getBoundingClientRect().top < 0) {
+                table.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+            }
         })
     }
 
@@ -796,9 +799,11 @@ export default function PokerGame() {
     return (
             <div className="poker-page" data-ux-surface="shell">
             <div className="poker-titlebar" data-ux-surface="shell">
-                <Link to="/" className="poker-back" onClick={leaveToHub}>‹ Hub</Link>
-                <h1>Practice Poker (No-Limit Hold'em, 6-max)</h1>
-                <div className="poker-balance"><span>Balance</span><strong>{formatCredits(balance)}</strong></div>
+                <div className="poker-topbar poker-header">
+                    <Link to="/" className="poker-back" onClick={leaveToHub}>‹ Hub</Link>
+                    <h1>Practice Poker (No-Limit Hold'em, 6-max)</h1>
+                    <div className="poker-balance"><span>Balance</span><strong>{formatCredits(balance)}</strong></div>
+                </div>
             </div>
 
             {!seated && (

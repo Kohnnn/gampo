@@ -20,7 +20,7 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     scroll-padding-bottom: 24px;
-    padding: 16px;
+    padding: max(18px, env(safe-area-inset-top)) 16px 24px;
     background: radial-gradient(circle at 20% 0%, rgba(0, 231, 1, 0.05), transparent 50%), var(--bg-primary);
     touch-action: pan-x pan-y;
 }
@@ -37,14 +37,29 @@
 
 /* --- Titlebar ----------------------------------------------------------------- */
 .poker-titlebar {
+    position: sticky;
+    top: 0;
+    z-index: 8;
     display: flex;
     align-items: center;
     gap: 12px;
     width: 100%;
-    padding: 8px 0;
+    min-height: 58px;
+    padding: 10px 0 12px;
+    background: linear-gradient(180deg, rgba(4, 14, 12, 0.98), rgba(4, 14, 12, 0.92));
     border-bottom: 1px solid rgba(255,255,255,0.06);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+    overflow: visible;
 }
-.poker-titlebar h1 { min-width: 0; flex: 1; }
+.poker-topbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    overflow: visible;
+}
+.poker-titlebar h1 { min-width: 0; flex: 1; margin: 0; line-height: 1.2; }
 
 .poker-back {
     font-size: 1rem;
@@ -57,12 +72,18 @@
 .poker-back:hover { background: var(--pk-accent-soft); }
 
 .poker-balance {
+    flex: 0 0 auto;
+    min-width: max-content;
     margin-left: auto;
     text-align: right;
     font-size: 0.8rem;
     color: var(--text-muted, #888);
+    line-height: 1.2;
+    padding: 3px 0 2px;
+    white-space: nowrap;
 }
-.poker-balance strong { display: block; font-size: 1rem; color: var(--text-primary, #fff); }
+.poker-balance span { display: block; line-height: 1.15; }
+.poker-balance strong { display: block; font-size: 1rem; line-height: 1.2; color: var(--text-primary, #fff); }
 
 /* --- Lobby ------------------------------------------------------------------- */
 .poker-page:has(.poker-lobby) {
@@ -708,28 +729,52 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+    padding: 8px;
+    border: 1px solid rgba(145, 255, 195, 0.12);
+    border-radius: 14px;
+    background: linear-gradient(160deg, rgba(8, 24, 26, 0.88), rgba(5, 13, 19, 0.92));
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .poker-tabs {
     display: flex;
-    gap: 4px;
-    border-bottom: 1px solid rgba(255,255,255,0.06);
-    padding-bottom: 4px;
+    gap: 6px;
+    border: 1px solid rgba(145, 255, 195, 0.1);
+    border-radius: 10px;
+    padding: 4px;
+    background: rgba(2, 12, 17, 0.72);
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    backdrop-filter: blur(10px);
 }
 .poker-tab {
     flex: 1;
-    padding: 6px;
-    border: none;
-    border-radius: 6px 6px 0 0;
-    background: transparent;
+    min-height: 38px;
+    padding: 7px 6px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.025);
     color: var(--text-muted, #888);
     font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
     cursor: pointer;
-    transition: all 0.15s;
+    transition: color 0.15s, background 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+.poker-tab:hover:not(.active) {
+    color: var(--text-primary, #fff);
+    background: rgba(255, 255, 255, 0.08);
+}
+.poker-tab:focus-visible {
+    outline: 2px solid var(--accent-green, #00e701);
+    outline-offset: 1px;
 }
 .poker-tab.active {
     background: var(--pk-accent-soft);
     color: var(--accent-gold, #f0c040);
+    border-color: var(--pk-accent-line);
+    box-shadow: 0 0 0 1px rgba(0, 231, 1, 0.08), 0 5px 14px rgba(0, 0, 0, 0.2);
 }
 
 .poker-sidebar-body {
@@ -1290,6 +1335,9 @@
     background: linear-gradient(90deg, rgba(6,32,24,.9), rgba(8,19,22,.9));
     box-shadow: 0 8px 22px rgba(0,0,0,.22);
 }
+.pk-coach-hint {
+    border-left: 3px solid var(--accent-green, #00e701);
+}
 .pk-coach-hint-label {
     color: #f0c040;
     font-size: .58rem;
@@ -1347,10 +1395,17 @@
     border-color: rgba(145, 255, 195, 0.16);
     box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
 }
+.pk-action-status.is-live {
+    padding: 7px 10px;
+    border: 1px solid rgba(240, 192, 64, 0.32);
+    border-radius: 8px;
+    background: rgba(240, 192, 64, 0.08);
+}
 
 @media (max-width: 480px) {
-    .poker-page { padding: 8px; }
-    .poker-titlebar { gap: 6px; }
+    .poker-page { padding: 12px 8px 20px; }
+    .poker-titlebar { gap: 6px; min-height: 54px; padding: 8px 0 10px; }
+    .poker-topbar { gap: 6px; }
     .poker-balance strong { font-size: 0.86rem; }
     .poker-table-felt { border-radius: 12px; }
     .pk-seat { background: rgba(4, 22, 19, 0.84); }
@@ -1565,9 +1620,13 @@
     justify-content: center;
     aspect-ratio: 1 / 1;
     min-width: 0;
-    border-radius: 2px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 3px;
     font-size: clamp(0.42rem, 1.5vw, 0.6rem);
     font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    line-height: 1;
+    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.24);
     background: rgba(255, 255, 255, 0.04);
     color: var(--text-secondary, #b9c4cf);
 }
