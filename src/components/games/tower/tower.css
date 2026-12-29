@@ -223,3 +223,123 @@
 .tower-tile {
     min-height: 44px;
 }
+
+/* Stake-grade glass ladder pass. Every floor carries a beveled obsidian edge
+   so the tower still reads clearly before a round starts. */
+.tower-tile {
+    transform-style: preserve-3d;
+    background:
+        linear-gradient(145deg, rgba(255, 255, 255, .16), transparent 18%),
+        linear-gradient(160deg, rgba(35, 64, 78, .98), rgba(5, 17, 26, .99));
+    border: 1px solid rgba(132, 221, 246, .28);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, .2),
+        inset 0 -10px 18px rgba(0, 0, 0, .28),
+        0 8px 14px rgba(0, 0, 0, .44),
+        0 0 0 1px rgba(0, 231, 1, .06);
+}
+
+.tower-tile::after {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    border-radius: 7px;
+    pointer-events: none;
+    border: 1px solid rgba(255, 255, 255, .08);
+    background: linear-gradient(110deg, rgba(255, 255, 255, .08), transparent 28%, transparent 74%, rgba(0, 231, 1, .06));
+    opacity: .9;
+}
+
+.tower-tile.current:hover {
+    transform: translateY(-4px) rotateX(4deg) scale(1.015);
+    filter: brightness(1.14);
+}
+
+.tower-tile.current:active {
+    transform: translateY(2px) scale(.985);
+    filter: brightness(.94);
+}
+
+.tower-tile.lit {
+    background:
+        linear-gradient(145deg, rgba(198, 255, 222, .16), transparent 18%),
+        linear-gradient(160deg, rgba(0, 148, 94, .7), rgba(6, 47, 42, .96));
+    box-shadow:
+        inset 0 1px 0 rgba(226, 255, 237, .3),
+        inset 0 -10px 18px rgba(0, 31, 24, .3),
+        0 0 20px rgba(0, 231, 1, .34),
+        0 8px 14px rgba(0, 0, 0, .4);
+}
+
+.tower-multiplier-ladder {
+    width: min(500px, 92vw);
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 5px;
+    margin: -1px auto 0;
+    padding: 0 2px;
+    position: relative;
+    z-index: 2;
+}
+
+.tower-multiplier-ladder span {
+    height: 4px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(47, 65, 78, .8), rgba(14, 27, 37, .9));
+    border: 1px solid rgba(255, 255, 255, .08);
+    transition: background .35s ease, box-shadow .35s ease, transform .35s ease;
+}
+
+.tower-multiplier-ladder span.active {
+    background: linear-gradient(90deg, #00e701, #8dffb7 55%, #ffcf5a);
+    box-shadow: 0 0 11px rgba(0, 231, 1, .64), inset 0 1px rgba(255, 255, 255, .65);
+    transform: translateY(-1px);
+}
+
+.tower-hazard-burst {
+    position: absolute;
+    left: 50%;
+    top: 54%;
+    width: min(320px, 68vw);
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    border: 2px solid rgba(255, 70, 78, .84);
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 3;
+    mix-blend-mode: screen;
+    box-shadow: 0 0 24px rgba(237, 66, 69, .72), inset 0 0 22px rgba(237, 66, 69, .3);
+    animation: towerHazardShockwave .8s cubic-bezier(.16, .8, .22, 1) both;
+}
+
+.tower-hazard-burst::before,
+.tower-hazard-burst::after {
+    content: '';
+    position: absolute;
+    inset: 16%;
+    border: 1px dashed rgba(255, 207, 90, .86);
+    border-radius: 50%;
+    animation: towerHazardSpin .7s linear both;
+}
+
+.tower-hazard-burst::after { inset: 38%; border-color: rgba(255, 70, 78, .95); }
+.tower-hazard-burst span { position: absolute; inset: 48%; width: 4px; height: 4px; border-radius: 50%; background: #ffcf5a; box-shadow: 0 0 12px #ffcf5a; animation: towerHazardSpark .7s ease-out both; }
+.tower-hazard-burst span:nth-child(1) { transform: rotate(25deg) translateY(-125px); }
+.tower-hazard-burst span:nth-child(2) { transform: rotate(145deg) translateY(-105px); animation-delay: 60ms; }
+.tower-hazard-burst span:nth-child(3) { transform: rotate(260deg) translateY(-115px); animation-delay: 100ms; }
+
+@keyframes towerHazardShockwave { from { opacity: 1; transform: translate(-50%, -50%) scale(.2); } to { opacity: 0; transform: translate(-50%, -50%) scale(1.35); } }
+@keyframes towerHazardSpin { from { opacity: .9; transform: scale(.4) rotate(0); } to { opacity: 0; transform: scale(1.4) rotate(150deg); } }
+@keyframes towerHazardSpark { from { opacity: 1; } to { opacity: 0; transform: rotate(25deg) translateY(-160px) scale(.3); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .tower-hazard-burst,
+    .tower-hazard-burst::before,
+    .tower-hazard-burst::after,
+    .tower-hazard-burst span { animation: none; opacity: .6; }
+}
+
+.gampo-reduce-motion .tower-hazard-burst,
+.gampo-reduce-motion .tower-hazard-burst::before,
+.gampo-reduce-motion .tower-hazard-burst::after,
+.gampo-reduce-motion .tower-hazard-burst span { animation: none; opacity: .6; }

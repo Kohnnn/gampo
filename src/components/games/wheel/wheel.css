@@ -333,3 +333,41 @@
 .wheel-stage { max-width: 100%; overflow-x: clip; }
 .wheel-stage button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
 .wheel-stage :focus-visible { outline: 2px solid #ffe680; outline-offset: 3px; }
+
+/* Marquee and settled-segment polish. Each bezel bulb chases the pointer
+   with a phase offset while the winning pocket receives a studio spotlight. */
+.wheel-rim-hardware .wheel-led {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: wheelLedChase 1.35s ease-in-out infinite;
+    animation-delay: var(--led-delay, 0s);
+}
+@keyframes wheelLedChase {
+    0%, 100% { opacity: .42; filter: drop-shadow(0 0 1px rgba(255,230,128,.2)); transform: scale(.82); }
+    18% { opacity: 1; filter: drop-shadow(0 0 7px rgba(255,239,153,1)); transform: scale(1.32); }
+    36% { opacity: .58; transform: scale(.94); }
+}
+.wheel-stage .wheel-segment-label.winner {
+    color: #fffce6;
+    filter: drop-shadow(0 0 8px rgba(255,237,133,.96));
+    animation: wheelWinnerSpotlight .82s ease-out both;
+}
+.wheel-stage .wheel-segment-label.winner strong { text-shadow: 0 0 4px #fff, 0 0 14px rgba(255,221,108,.95), 0 2px 3px rgba(0,0,0,.95); }
+@keyframes wheelWinnerSpotlight {
+    0% { opacity: .68; transform: rotate(var(--segment-angle)) scale(.92); }
+    45% { opacity: 1; transform: rotate(var(--segment-angle)) scale(1.08); }
+    100% { opacity: 1; transform: rotate(var(--segment-angle)) scale(1); }
+}
+.wheel-stage.win-flash .wheel-disc::after { animation: wheelDiscSpotlight .86s ease-out both; }
+@keyframes wheelDiscSpotlight {
+    0% { box-shadow: inset 0 0 0 2px rgba(255,255,255,.36), 0 0 0 rgba(255,229,124,0); }
+    42% { box-shadow: inset 0 0 0 4px rgba(255,255,255,.66), 0 0 52px rgba(255,229,124,.8), 0 0 90px rgba(255,198,61,.35); }
+    100% { box-shadow: inset 0 0 0 2px rgba(255,255,255,.36), 0 0 18px rgba(255,229,124,.2); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .wheel-rim-hardware .wheel-led, .wheel-stage .wheel-segment-label.winner, .wheel-stage.win-flash .wheel-disc::after { animation: none; }
+}
+.gampo-reduce-motion .wheel-rim-hardware .wheel-led,
+.gampo-no-animations .wheel-rim-hardware .wheel-led,
+.gampo-reduce-motion .wheel-stage .wheel-segment-label.winner,
+.gampo-no-animations .wheel-stage .wheel-segment-label.winner { animation: none; }

@@ -95,6 +95,7 @@ export default function WheelGame() {
     const [rotation, setRotation] = useState(0)
     const [last, setLast] = useState(null)
     const [lastWon, setLastWon] = useState(null)
+    const [winningSegment, setWinningSegment] = useState(null)
     const [spinning, setSpinning] = useState(false)
     const [burstKey, setBurstKey] = useState(0)
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
@@ -116,9 +117,10 @@ export default function WheelGame() {
                 sfx.play('tick')
                 break
             case ROUND_EVENTS.ROUND_RESULT: {
-                const { won, multiplier, profit, segmentLabel } = ev.payload || {}
+                const { won, multiplier, profit, segmentLabel, segmentIndex } = ev.payload || {}
                 setLast(multiplier)
                 setLastWon(!!won)
+                setWinningSegment(Number.isInteger(segmentIndex) ? segmentIndex : null)
                 setBurstKey(k => k + 1)
                 setToast({
                     kind: won ? (multiplier >= 5 ? 'win' : 'win') : 'lose',
@@ -148,6 +150,7 @@ export default function WheelGame() {
         }
         setLastBet(betAmount)
         setLastWon(null)
+        setWinningSegment(null)
         setToast(null)
         playSound('tick')
         sfx.play('click')
@@ -263,7 +266,7 @@ export default function WheelGame() {
                         <div className="wheel-pointer" />
                         <div data-mobile-critical-surface className={`wheel-disc ${spinning ? 'spinning' : ''}`} style={{ transform: `rotate(${rotation}deg)`, background: wheelGradient }}>
                             {segments.map((segment, i) => (
-                                <span key={`${segment}-${i}`} className={`wheel-segment-label ${segment > 0 ? 'paying' : 'blank'}`} style={{ '--segment-angle': `${i * (360 / segments.length)}deg`, '--segment-counter-angle': `${-(i * (360 / segments.length) + rotation)}deg` }}>
+                                <span key={`${segment}-${i}`} className={`wheel-segment-label ${segment > 0 ? 'paying' : 'blank'} ${winningSegment === i && lastWon ? 'winner' : ''}`} style={{ '--segment-angle': `${i * (360 / segments.length)}deg`, '--segment-counter-angle': `${-(i * (360 / segments.length) + rotation)}deg` }}>
                                     <strong>{segment.toFixed(2)}×</strong>
                                 </span>
                             ))}
@@ -283,7 +286,7 @@ export default function WheelGame() {
                                     const angle = (i * 15 - 90) * Math.PI / 180
                                     const x = 50 + Math.cos(angle) * 45.2
                                     const y = 50 + Math.sin(angle) * 45.2
-                                    return <circle key={i} cx={x} cy={y} r="1.45" fill="url(#wheel-rim-metal)" stroke="#3d2808" strokeWidth="0.45" />
+                                    return <circle key={i} className="wheel-led" style={{ '--led-delay': `${i * -0.06}s` }} cx={x} cy={y} r="1.45" fill="url(#wheel-rim-metal)" stroke="#3d2808" strokeWidth="0.45" />
                                 })}
                             </svg>
                             <div className={`wheel-hub ${lastWon === true ? 'is-win' : ''}`} style={{ '--wheel-hub-counter': `${-rotation}deg` }} aria-live="polite">

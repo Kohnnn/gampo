@@ -2,8 +2,8 @@
 //
 // QA v3 update: drops are non-blocking. The play button never disables on a
 // running drop; rapid-fire spam works and each ball settles its own promise
-// via the engine's `ballId`. Per-ball image/colour propagates so a Ruby ball
-// dropped beside a Sapphire ball keeps its own art.
+// via the engine's `ballId`. Per-ball colour propagates so each ball keeps
+// its own procedural visual treatment.
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { useScrollActionIntoView } from '../../../hooks/useScrollActionIntoView'
@@ -94,7 +94,6 @@ const BALL_COLORS = {
 const BALL_TYPES = Object.fromEntries(PLINKO_BALLS.map(ball => [ball.id, {
     ...ball,
     color: BALL_COLORS[ball.id],
-    image: `/images/coins/coin_${ball.id === 'normal' ? 'original' : ball.id}.svg`,
 }]))
 
 export function expectedReturn(payouts) {
@@ -141,6 +140,7 @@ export default function PlinkoGame() {
     const [selectedBet, setSelectedBet] = useState(5)
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [highlightBin, setHighlightBin] = useState(null)
+    const [hitPopup, setHitPopup] = useState(null)
     const [payouts, setPayouts] = useState(null)
     const [binColors, setBinColors] = useState(null)
     const [engineReady, setEngineReady] = useState(false)
@@ -249,7 +249,9 @@ export default function PlinkoGame() {
                     }
                     if (!mountedRef.current) return
                     setHighlightBin(binIndex)
+                    setHitPopup({ id: `${ballId}-${Date.now()}`, binIndex, multiplier: payout.multiplier })
                     schedule(() => setHighlightBin(null), 800)
+                    schedule(() => setHitPopup(null), 1100)
                 },
                 onBalanceChange: () => { },
             })
@@ -308,13 +310,12 @@ export default function PlinkoGame() {
         })
     }, [rows, risk])
 
-    // The selected default ball image is preserved as engine-wide style for
-    // any ball dropped without explicit per-drop overrides.
+    // Keep the selected procedural ball style as the engine-wide default.
     useEffect(() => {
         const engine = engineRef.current
         if (!engine) return
         const ball = BALL_TYPES[ballType]
-        engine.updateBallStyle(ball.color, ball.image)
+        engine.updateBallStyle(ball.color)
     }, [ballType])
 
     // Admission is synchronous. A manual caller can also wait for the landing;
@@ -344,7 +345,7 @@ export default function PlinkoGame() {
         }
 
         engine.updateBetAmount(numericBet)
-        const droppedBall = engine.dropBall(binIndex, ballType, { color: ball.color, image: ball.image })
+        const droppedBall = engine.dropBall(binIndex, ballType, { color: ball.color })
         const ballId = droppedBall.id
         const roundId = crypto.randomUUID()
         addPendingPlinkoDrop({
@@ -547,7 +548,7 @@ export default function PlinkoGame() {
                                     title={`${b.name} · cost ${b.cost}× · bonus ${b.bonus}×`}
                                     onClick={() => setBallType(b.id)}
                                 >
-                                    <img src={b.image} alt={b.name} />
+                                    <span className="plinko-ball-swatch" style={{ '--ball-color': b.color }} aria-label={`${b.name} ball`} />
                                 </button>
                             ))}
                         </div>
@@ -586,6 +587,15 @@ export default function PlinkoGame() {
                                 <span className="plinko-nozzle-label">DROP ZONE</span>
                             </div>
                             <canvas ref={canvasRef} className="plinko-canvas" />
+                            {hitPopup && payouts && (
+                                <span
+                                    key={hitPopup.id}
+                                    className="plinko-hit-popup"
+                                    style={{ '--popup-bin': hitPopup.binIndex, '--popup-count': payouts.length }}
+                                >
+                                    +{Number(hitPopup.multiplier).toFixed(2)}×
+                                </span>
+                            )}
                             {payouts && binColors && (
                                 <div className="plinko-bins" style={{ '--bins': payouts.length }}>
                                     {payouts.map((m, i) => (

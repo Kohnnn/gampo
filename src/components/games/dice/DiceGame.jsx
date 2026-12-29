@@ -276,17 +276,19 @@ export default function DiceGame() {
                         </div>
                         {lastWon && burstKey > 0 && <Particles key={burstKey} count={20} color="#00e701" />}
                     </div>
-                    <div className="dice-track" data-mobile-critical-surface>
+                    <div className={`dice-track ${rollMode === 'over' ? 'over-mode' : ''}`} data-mobile-critical-surface>
                         <svg className="dice-track-grid" viewBox="0 0 700 80" preserveAspectRatio="none" aria-hidden="true">
                             <path d="M10 40 H690" />
                             {Array.from({ length: 11 }, (_, i) => <line key={i} x1={10 + i * 68} x2={10 + i * 68} y1="26" y2="54" />)}
                             <path className="dice-track-threshold" d={rollMode === 'under' ? `M${10 + winChance * 6.8} 6 V74` : `M${10 + (100 - winChance) * 6.8} 6 V74`} />
                         </svg>
                         <div className="dice-rule">{Array.from({ length: 11 }, (_, i) => <span key={i} data-n={i * 10} style={{ left: `${i * 10}%` }} />)}</div>
+                        <span className="dice-zone-label dice-zone-label-loss" aria-hidden="true">LOSE</span>
                         <div className="dice-safe-zone" style={rollMode === 'under' ? { width: `${winChance}%` } : { left: `${100 - winChance}%`, width: `${winChance}%` }} />
+                        <span className="dice-zone-label dice-zone-label-win" aria-hidden="true">WIN ZONE</span>
                         {!(running && lastWon === null) && (
                             <div className={`dice-marker ${lastWon === true ? 'won' : lastWon === false ? 'lost' : ''}`} style={{ left: `${lastRoll ?? 50}%` }}>
-                                <span><svg className="dice-marker-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="8" cy="8" r="1.5" /><circle cx="16" cy="16" r="1.5" /><circle cx="16" cy="8" r="1.5" /><circle cx="8" cy="16" r="1.5" /></svg></span>
+                                <span className="dice-marker-cube"><svg className="dice-marker-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="8" cy="8" r="1.5" /><circle cx="16" cy="16" r="1.5" /><circle cx="16" cy="8" r="1.5" /><circle cx="8" cy="16" r="1.5" /></svg></span>
                             </div>
                         )}
                     </div>

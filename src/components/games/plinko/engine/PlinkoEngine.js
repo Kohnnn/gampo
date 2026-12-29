@@ -47,6 +47,8 @@ class PlinkoEngine {
         this.pinsLastRowXCoords = [];
         this.pinGrid = [];
         this.pinAnimations = new Map();
+        this.impactRings = [];
+        this.bucketAnimations = new Map();
         this.betAmountOfExistingBalls = {};
         this.ballColor = '#ff0000';
         this.ballImage = null;
@@ -198,6 +200,7 @@ class PlinkoEngine {
 
         // Draw pins
         this.drawPins();
+        this.drawBuckets();
 
         // Update & draw balls
         this.updateBalls();
@@ -207,17 +210,19 @@ class PlinkoEngine {
     }
 
     triggerPinAnimation(pinId) {
-        this.pinAnimations.set(pinId, { frames: 12, maxFrames: 12 });
+        this.pinAnimations.set(pinId, { frames: 18, maxFrames: 18 });
+        const pin = this.pins.find(item => item.id === pinId)
+        if (pin) this.impactRings.push({ x: pin.x, y: pin.y, age: 0, maxAge: 18, color: '#67ffd0' })
     }
 
     // ─── DRAWING ─────────────────────────────────────────────────────────────
 
     drawPins() {
+        const ctx = this.ctx;
         this.pins.forEach(pin => {
             const anim = this.pinAnimations.get(pin.id);
             const hot = anim && anim.frames > 0;
-            const progress = hot ? anim.frames / 12 : 0;
-            const ctx = this.ctx;
+            const progress = hot ? anim.frames / anim.maxFrames : 0;
             const radial = typeof ctx.createRadialGradient === 'function'
                 ? ctx.createRadialGradient(pin.x - pin.radius * .35, pin.y - pin.radius * .4, 0.5, pin.x, pin.y, pin.radius * 1.15)
                 : null;
@@ -252,16 +257,30 @@ class PlinkoEngine {
             ctx.fillStyle = hot ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.68)';
             ctx.fill();
             if (hot && typeof ctx.stroke === 'function') {
-                const rippleRadius = pin.radius + (1 - progress) * 15;
+                const rippleRadius = pin.radius + (1 - progress) * 24;
                 ctx.beginPath();
                 ctx.arc(pin.x, pin.y, rippleRadius, 0, Math.PI * 2);
                 ctx.globalAlpha = progress * .72;
                 ctx.strokeStyle = '#72ffd0';
-                ctx.lineWidth = 1.8 * progress;
+                ctx.lineWidth = 2.4 * progress;
                 ctx.stroke();
                 ctx.globalAlpha = 1;
             }
         });
+        for (const ring of this.impactRings) {
+            const progress = ring.age / ring.maxAge
+            const radius = 4 + progress * 28
+            ctx.beginPath()
+            ctx.arc(ring.x, ring.y, radius, 0, Math.PI * 2)
+            ctx.globalAlpha = (1 - progress) * 0.78
+            ctx.strokeStyle = ring.color
+            ctx.shadowColor = ring.color
+            ctx.shadowBlur = 12 * (1 - progress)
+            ctx.lineWidth = Math.max(1, 2.6 * (1 - progress))
+            ctx.stroke()
+            ctx.globalAlpha = 1
+            ctx.shadowBlur = 0
+        }
     }
 
     // ─── UPDATE ──────────────────────────────────────────────────────────────
@@ -291,11 +310,20 @@ class PlinkoEngine {
                 }
             }
         });
+        this.impactRings = this.impactRings.filter(ring => {
+            ring.age += 1
+            return ring.age < ring.maxAge
+        })
+        this.bucketAnimations.forEach((anim, index) => {
+            anim.frames -= 1
+            if (anim.frames <= 0) this.bucketAnimations.delete(index)
+        })
     }
 
     _handleBallFinish(ball) {
         const binIndex = ball.binIndex;
         const payouts = BIN_PAYOUTS[this.rowCount]?.[this.riskLevel];
+        this.bucketAnimations.set(binIndex, { frames: 20, maxFrames: 20, multiplier: payouts?.[binIndex] || 1 });
 
         if (payouts && binIndex >= 0 && binIndex < payouts.length) {
             const betAmount = this.betAmountOfExistingBalls[ball.id] || 0;
@@ -457,6 +485,38 @@ class PlinkoEngine {
                 height: sinkHeight,
                 index: i
             });
+        }
+    }
+
+    drawBuckets() {
+        const ctx = this.ctx
+        const count = this.rowCount + 1
+        const width = this.pinDistanceX
+        const y = HEIGHT - 17
+        const start = this.pinsLastRowXCoords[0] + width / 2
+        for (let index = 0; index < count; index += 1) {
+            const x = start + index * width
+            const anim = this.bucketAnimations.get(index)
+            const progress = anim ? 1 - anim.frames / anim.maxFrames : 0
+            const recoil = anim ? Math.sin(progress * Math.PI) * 5 : 0
+            const gradient = ctx.createLinearGradient(x - width * 0.44, y - 10 - recoil, x + width * 0.44, y + 10 - recoil)
+            gradient.addColorStop(0, '#ecffff')
+            gradient.addColorStop(0.18, anim ? '#8bffd7' : '#8fa6b8')
+            gradient.addColorStop(0.52, '#334c60')
+            gradient.addColorStop(1, '#101c2a')
+            ctx.save?.()
+            ctx.translate?.(0, -recoil)
+            ctx.beginPath()
+            ctx.roundRect?.(x - width * 0.44, y - 9, width * 0.88, 18, 5)
+            if (!ctx.roundRect) ctx.rect(x - width * 0.44, y - 9, width * 0.88, 18)
+            ctx.fillStyle = gradient
+            ctx.shadowColor = anim ? '#6bffd0' : 'rgba(75, 179, 209, .35)'
+            ctx.shadowBlur = anim ? 20 : 6
+            ctx.fill()
+            ctx.strokeStyle = anim ? 'rgba(220,255,243,.95)' : 'rgba(181,218,232,.45)'
+            ctx.lineWidth = 1
+            ctx.stroke()
+            ctx.restore?.()
         }
     }
 

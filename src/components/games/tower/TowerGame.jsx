@@ -242,6 +242,12 @@ export default function TowerGame() {
                         {Array.from({ length: HEIGHT }, (_, i) => <circle key={i} cx="220" cy={376 - i * 50} r="5" />)}
                     </svg>
                     <div className="tower-spotlight" aria-hidden="true" />
+                    <div className="tower-multiplier-ladder" aria-label={`Multiplier ${multiplier.toFixed(2)} times`}>
+                        {[1, 2, 3, 4, 5, 6].map(step => {
+                            const threshold = [1, 1.5, 2, 3, 5, 8][step - 1]
+                            return <span key={step} className={multiplier >= threshold ? 'active' : ''} style={{ '--tower-heat-step': step }} />
+                        })}
+                    </div>
                     <div className="tower-stack" data-mobile-critical-surface style={{ transform: `translateY(${level * 4}px)` }}>
                         {Array.from({ length: HEIGHT }, (_, index) => {
                             const tileLevel = HEIGHT - index
@@ -260,6 +266,7 @@ export default function TowerGame() {
                             )
                         })}
                     </div>
+                    {fellAt !== null && <span className="tower-hazard-burst" aria-hidden="true"><span /><span /><span /></span>}
                     <p className="tower-status-line"><span>Level <strong>{level}</strong></span><span aria-hidden="true">·</span><span>Multiplier <strong>{multiplier.toFixed(2)}×</strong></span></p>
                     <MultiplierBadge label="Climb" value={multiplier} state={phase === 'climbing' ? 'active' : fellAt !== null ? 'bust' : 'idle'} size="sm" />
                     <div className="tower-action-btns">

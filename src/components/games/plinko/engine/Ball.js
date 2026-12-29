@@ -7,18 +7,6 @@ const DECIMAL_MULTIPLIER = 10000;
 const pad = (n) => n * DECIMAL_MULTIPLIER;
 const unpad = (n) => Math.floor(n / DECIMAL_MULTIPLIER);
 
-// Image cache for ball sprites
-const imageCache = new Map();
-
-function loadImage(src) {
-    if (!src) return null;
-    if (imageCache.has(src)) return imageCache.get(src);
-    const img = new Image();
-    img.src = src;
-    imageCache.set(src, img);
-    return img;
-}
-
 export class Ball {
     constructor(x, y, radius, color, ctx, obstacles, sinks, onFinish, gravity, hFriction, vFriction, ballImage, onCollidePin) {
         // x, y are already in PADDED space
@@ -26,7 +14,6 @@ export class Ball {
         this.y = y;
         this.radius = radius;       // visual radius (unpadded)
         this.color = color;
-        this.ballImage = ballImage ? loadImage(ballImage) : null;
         this.vx = 0;
         this.vy = 0;
         this.ctx = ctx;
@@ -60,9 +47,11 @@ export class Ball {
                     const point = this.trail[i]
                     const progress = (i + 1) / this.trail.length
                     this.ctx.beginPath()
-                    this.ctx.arc(point.x, point.y, Math.max(1, r * progress * 0.7), 0, Math.PI * 2)
-                    this.ctx.globalAlpha = progress * 0.16
+                    this.ctx.arc(point.x, point.y, Math.max(0.8, r * (0.18 + progress * 0.58)), 0, Math.PI * 2)
+                    this.ctx.globalAlpha = progress * 0.2
                     this.ctx.fillStyle = this.color || '#ff4d4f'
+                    this.ctx.shadowColor = this.color || '#ff4d4f'
+                    this.ctx.shadowBlur = 8 * progress
                     this.ctx.fill()
                 }
                 this.ctx.globalAlpha = 1
@@ -70,23 +59,21 @@ export class Ball {
                     this.ctx.beginPath()
                     this.ctx.moveTo(this.trail[0].x, this.trail[0].y)
                     for (let i = 1; i < this.trail.length; i += 1) this.ctx.lineTo(this.trail[i].x, this.trail[i].y)
-                    this.ctx.globalAlpha = .18
+                    this.ctx.globalAlpha = .3
                     this.ctx.strokeStyle = this.color || '#ff4d4f'
-                    this.ctx.lineWidth = Math.max(1, r * .35)
+                    this.ctx.lineWidth = Math.max(1, r * .45)
                     this.ctx.lineCap = 'round'
+                    this.ctx.shadowColor = this.color || '#ff4d4f'
+                    this.ctx.shadowBlur = 7
                     this.ctx.stroke()
                     this.ctx.globalAlpha = 1
+                    this.ctx.shadowBlur = 0
                 }
             }
         }
 
-        if (this.ballImage && this.ballImage.complete) {
-            // Draw SVG/image centered
-            this.ctx.drawImage(this.ballImage, ux - r, uy - r, r * 2, r * 2);
-        } else {
-            // Fallback: draw a lit casino ball with a soft radial specular
-            // highlight. The gradient path is optional for lightweight test
-            // canvas shims and older embedded webviews.
+        {
+            // Every ball is procedural for crisp rendering without asset fetches.
             this.ctx.beginPath();
             this.ctx.arc(ux, uy, r, 0, Math.PI * 2);
             const gradient = typeof this.ctx.createRadialGradient === 'function'
@@ -124,7 +111,7 @@ export class Ball {
         // Store unpadded coordinates after integration. Cap the history to
         // avoid unbounded allocations during rapid-fire multi-ball drops.
         this.trail.push({ x: unpad(this.x), y: unpad(this.y) });
-        if (this.trail.length > 5) this.trail.shift();
+        if (this.trail.length > 8) this.trail.shift();
 
         // Collision with obstacles (pins)
         for (const obstacle of this.obstacles) {

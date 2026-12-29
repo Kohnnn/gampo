@@ -71,6 +71,16 @@ function NavalMineIcon() {
     )
 }
 
+function MinesBlastIcon() {
+    return (
+        <svg className="mines-blast-svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+            <circle className="mines-blast-core" cx="50" cy="50" r="13" />
+            <circle className="mines-blast-ring" cx="50" cy="50" r="25" />
+            <path className="mines-blast-ray" d="M50 4v20M50 76v20M4 50h20M76 50h20M17 17l14 14M69 69l14 14M83 17 69 31M31 69 17 83" />
+        </svg>
+    )
+}
+
 // Multiplier after k safe picks given m bombs (no edge); we apply (1 - edge) at output.
 export function multiplierFor(picks, bombs) {
     if (picks <= 0) return 1
@@ -400,6 +410,12 @@ export default function MinesGame() {
                         <MultiplierBadge label="Current" value={currentMult} state={inRound ? 'active' : phase === 'cashed' ? 'win' : phase === 'busted' ? 'bust' : 'idle'} size="sm" />
                         {nextMult !== null && <span className="mines-next-preview"><MultiplierBadge label="Next pick" value={nextMult} size="sm" /></span>}
                     </div>
+                    <div className="mines-heat-ladder" aria-label={`Multiplier heat ${currentMult.toFixed(2)} times`}>
+                        {[1, 2, 3, 4, 5, 6].map(step => {
+                            const threshold = [1, 1.5, 2, 3, 5, 8][step - 1]
+                            return <span key={step} className={currentMult >= threshold ? 'active' : ''} style={{ '--heat-step': step }} />
+                        })}
+                    </div>
                     <div className="mines-grid" data-mobile-critical-surface ref={stageRef}>
                         {Array.from({ length: GRID }, (_, i) => {
                             const isRevealed = revealed.includes(i)
@@ -420,7 +436,7 @@ export default function MinesGame() {
                                         {isBomb ? (
                                             <>
                                                 <NavalMineIcon />
-                                                {isHit && <img src="/images/mines/bomb_effect.gif" alt="" className="mines-burst" />}
+                                                {isHit && <span className="mines-burst" aria-hidden="true"><MinesBlastIcon /></span>}
                                             </>
                                         ) : (
                                             <MinesGemIcon />
