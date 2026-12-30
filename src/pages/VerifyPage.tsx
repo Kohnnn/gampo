@@ -1,0 +1,23 @@
+import { useState } from 'react'
+import { CheckCircle2, Fingerprint, ShieldCheck, XCircle } from 'lucide-react'
+import { formatPct } from '../core/format'
+import { verifyRoll } from '../core/rng'
+
+export default function VerifyPage() {
+  const [serverSeed, setServerSeed] = useState('')
+  const [clientSeed, setClientSeed] = useState('')
+  const [nonce, setNonce] = useState('1')
+  const [scope, setScope] = useState('blackjack')
+  const [claimed, setClaimed] = useState('')
+  const [result, setResult] = useState<number | null>(null)
+  const [error, setError] = useState('')
+  const runVerification = () => {
+    if (!serverSeed.trim() || !clientSeed.trim()) { setError('Enter both seed values to continue.'); setResult(null); return }
+    const parsedNonce = Number(nonce)
+    if (!Number.isInteger(parsedNonce) || parsedNonce < 0) { setError('Nonce must be a non-negative whole number.'); setResult(null); return }
+    const roll = verifyRoll(serverSeed.trim(), clientSeed.trim(), parsedNonce, scope.trim())
+    setResult(roll); setError('')
+  }
+  const matches = result !== null && claimed.trim() !== '' && Math.abs(result - Number(claimed)) < 1e-9
+  return <main className="mx-auto w-full max-w-4xl space-y-8 px-4 py-8 text-slate-100 sm:px-6 lg:px-8"><header className="rounded-3xl border border-violet-400/20 bg-gradient-to-br from-violet-400/15 via-slate-900 to-slate-950 p-6 sm:p-8"><div className="flex items-start gap-4"><div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-violet-400/15 text-violet-200"><Fingerprint /></div><div><p className="text-xs font-semibold uppercase tracking-[0.24em] text-violet-300">Fairness toolkit</p><h1 className="mt-2 text-3xl font-semibold sm:text-4xl">Provably-fair verifier</h1><p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">Recompute a deterministic roll from a server seed, client seed, nonce, and game scope. The same inputs always produce the same result.</p></div></div></header><section className="rounded-2xl border border-white/10 bg-slate-900/70 p-6"><div className="grid gap-5 sm:grid-cols-2"><label className="text-sm text-slate-300">Server seed<input value={serverSeed} onChange={(event) => setServerSeed(event.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-3 font-mono text-sm text-slate-200" placeholder="Paste server seed" /></label><label className="text-sm text-slate-300">Client seed<input value={clientSeed} onChange={(event) => setClientSeed(event.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-3 font-mono text-sm text-slate-200" placeholder="Paste client seed" /></label><label className="text-sm text-slate-300">Nonce<input value={nonce} onChange={(event) => setNonce(event.target.value)} inputMode="numeric" className="mt-2 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-3 font-mono text-sm text-slate-200" /></label><label className="text-sm text-slate-300">Scope<input value={scope} onChange={(event) => setScope(event.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-3 font-mono text-sm text-slate-200" /></label><label className="text-sm text-slate-300 sm:col-span-2">Optional claimed roll<input value={claimed} onChange={(event) => setClaimed(event.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-3 font-mono text-sm text-slate-200" placeholder="0.00000000" /></label></div><button type="button" onClick={runVerification} className="mt-6 inline-flex items-center gap-2 rounded-xl bg-violet-300 px-4 py-3 text-sm font-semibold text-slate-950 hover:bg-violet-200"><ShieldCheck size={17} />Verify roll</button>{error && <p className="mt-4 text-sm text-rose-300">{error}</p>}</section>{result !== null && <section className="rounded-2xl border border-emerald-400/25 bg-emerald-400/5 p-6"><div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-xs uppercase tracking-[0.18em] text-emerald-300">Computed outcome</p><p className="mt-2 font-mono text-3xl font-semibold text-emerald-200">{result.toFixed(10)}</p><p className="mt-2 text-sm text-slate-400">Normalized roll · {formatPct(result * 100)} of the interval</p></div>{claimed.trim() && (matches ? <CheckCircle2 size={28} className="text-emerald-300" /> : <XCircle size={28} className="text-rose-300" />)}</div>{claimed.trim() && <p className={`mt-5 text-sm ${matches ? 'text-emerald-200' : 'text-rose-200'}`}>{matches ? 'The claimed roll matches the recomputed value.' : 'The claimed roll differs from the recomputed value.'}</p>}</section>}</main>
+}
