@@ -101,6 +101,15 @@ function suitGlyph(s) {
     return s
 }
 
+function chipImageFor(amount) {
+    const value = Number(amount) || 0
+    if (value >= 500) return '/assets/games/chips/chip-500.webp'
+    if (value >= 100) return '/assets/games/chips/chip-100.webp'
+    if (value >= 25) return '/assets/games/chips/chip-25.webp'
+    if (value >= 5) return '/assets/games/chips/chip-5.webp'
+    return '/assets/games/chips/chip-1.webp'
+}
+
 export default function BlackjackGame() {
     useGameBgm('blackjack', 'idle')
     const definition = findGameDefinition('blackjack') || { name: 'Blackjack', category: 'Tables' }
@@ -1150,6 +1159,7 @@ export default function BlackjackGame() {
             definition={definition}
             balance={balance}
             accent="#8aceff"
+            backdrop="/assets/games/backdrops/backdrop-felt-green.webp"
             variant="stake"
             panel={
                 <BetPanel
@@ -1218,9 +1228,14 @@ export default function BlackjackGame() {
                     <p className="bj-shortcut-hint" aria-hidden="true">Space · Deal / stand &nbsp; H · Hit &nbsp; S · Stand &nbsp; D · Double</p>
                     {chipSlide ? (
                         <span key={chipSlide.key} className="bj-chip-slide" aria-hidden="true">
-                            {formatCredits(chipSlide.amount)}
+                            <img src="/assets/games/chips/chip-stack.webp" alt="" />
+                            <b>{formatCredits(chipSlide.amount)}</b>
                         </span>
                     ) : null}
+                    <div className="bj-shoe" aria-label="Blackjack card shoe">
+                        <img src="/assets/games/cards/card-back-lux.webp" alt="" />
+                        <span>Shoe</span>
+                    </div>
                     <div className="bj-table-status" aria-label="Blackjack table status">
                         <div>
                             <span>Dealer up-card</span>
@@ -1238,9 +1253,9 @@ export default function BlackjackGame() {
                             <span>Active bet</span>
                             <strong>{activeBet ? `${formatCredits(activeHand.wager || activeBet)} / ${formatCredits(activeBet)}` : '—'}</strong>
                             <span className="bj-chip-stack" aria-label={activeBet ? `Bet stack ${formatCredits(activeBet)}` : 'Bet stack ready'}>
-                                <span className="bj-chip bj-chip-gold">{activeBet ? formatCredits(activeBet) : 'BET'}</span>
-                                <span className="bj-chip bj-chip-emerald" />
-                                <span className="bj-chip bj-chip-emerald" />
+                                <img className="bj-chip-image bj-chip-image-back" src={chipImageFor(activeBet || 100)} alt="" />
+                                <img className="bj-chip-image bj-chip-image-mid" src={chipImageFor(Math.max(5, Math.round((activeBet || 25) / 4)))} alt="" />
+                                <img className="bj-chip-image bj-chip-image-front" src={chipImageFor(Math.max(1, Math.round((activeBet || 5) / 20)))} alt="" />
                             </span>
                         </div>
                     </div>
@@ -1248,6 +1263,7 @@ export default function BlackjackGame() {
                         label={`Dealer ${dealer.length && !inRound ? scoreBlackjackHand(dealer) : inRound && dealer[0] ? `(${dealerUpValue(dealer[0])})` : '--'}`}
                         cards={dealer}
                         hideHole={inRound}
+                        isDealer
                         emptyHint={phase === 'idle' ? 'Press Deal to start' : null}
                     />
                     {hands.length > 1 && (
@@ -1353,10 +1369,10 @@ export default function BlackjackGame() {
     )
 }
 
-function Hand({ label, cards, hideHole = false, emptyHint = null, emptySlots = 2, active = false, status = null, wager = null }) {
+function Hand({ label, cards, hideHole = false, isDealer = false, emptyHint = null, emptySlots = 2, active = false, status = null, wager = null }) {
     const isEmpty = cards.length === 0
     return (
-        <div className={`bj-hand ${active ? 'active' : ''} ${status ? `status-${String(status).toLowerCase()}` : ''}`} data-mobile-critical-surface>
+        <div className={`bj-hand ${isDealer ? 'bj-dealer-hand' : ''} ${active ? 'active' : ''} ${status ? `status-${String(status).toLowerCase()}` : ''}`} data-mobile-critical-surface>
             <span className="bj-hand-label">
                 <span>{label}</span>
                 {status && <em className={`bj-callout bj-callout-${String(status).toLowerCase().replace(/\s+/g, '-')}`}>{status}</em>}
@@ -1379,7 +1395,7 @@ function Hand({ label, cards, hideHole = false, emptyHint = null, emptySlots = 2
                             suit={card.suit}
                             hidden={hidden}
                             dealing
-                            className="bj-card-flight"
+                            className={`bj-card-flight ${isDealer && i === 1 ? 'bj-dealer-hole' : ''}`}
                             size="md"
                         />
                     )

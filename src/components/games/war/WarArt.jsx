@@ -1,31 +1,7 @@
-// Procedural ceremonial mark and SVG playing-card face for the Casino War duel table.
-const SUIT_GLYPH = { S: '♠', H: '♥', D: '♦', C: '♣' }
-
+// Ceremonial mark and studio-backed playing-card face for the Casino War duel table.
+import CardFace from '../../ui/CardFace'
 export function WarCardFace({ rank, suit, dealing = false, size = 'md', className = '' }) {
-    const glyph = SUIT_GLYPH[suit] || suit || '?'
-    const red = suit === 'H' || suit === 'D'
-    return (
-        <span className={`gampo-card war-svg-card size-${size} ${red ? 'red' : 'black'} ${dealing ? 'dealing' : ''} ${className}`} role="img" aria-label={`${rank} of ${glyph}`}>
-            <svg viewBox="0 0 180 250" aria-hidden="true" focusable="false">
-                <defs>
-                    <linearGradient id="war-card-face" x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0" stopColor="#fffdf6" /><stop offset=".55" stopColor="#f3eee2" /><stop offset="1" stopColor="#d8cfbc" />
-                    </linearGradient>
-                    <linearGradient id="war-card-gold" x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0" stopColor="#8a6425" /><stop offset=".5" stopColor="#f3cf70" /><stop offset="1" stopColor="#8a6425" />
-                    </linearGradient>
-                </defs>
-                <rect x="3" y="3" width="174" height="244" rx="17" fill="url(#war-card-face)" stroke="url(#war-card-gold)" strokeWidth="4" />
-                <rect x="11" y="11" width="158" height="228" rx="12" fill="none" stroke="#9e7d3f" strokeOpacity=".36" />
-                <g className="war-svg-card-corner" fill="currentColor" textAnchor="middle">
-                    <text x="29" y="40">{rank}</text><text x="29" y="61" className="suit">{glyph}</text>
-                    <text x="151" y="215" transform="rotate(180 151 215)">{rank}</text><text x="151" y="194" transform="rotate(180 151 194)" className="suit">{glyph}</text>
-                </g>
-                <text x="90" y="148" className="war-svg-card-center" fill="currentColor" textAnchor="middle">{glyph}</text>
-                <path d="M25 24h72" stroke="#fff" strokeOpacity=".72" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-        </span>
-    )
+    return <CardFace rank={rank} suit={suit} dealing={dealing} size={size} className={`war-raster-card ${className}`} />
 }
 
 export default function WarDuelCrest({ tie = false }) {

@@ -99,6 +99,15 @@ function betLabel(key) {
     }
 }
 
+function baccaratChipImage(amount) {
+    const value = Number(amount) || 0
+    if (value >= 500) return '/assets/games/chips/chip-500.webp'
+    if (value >= 100) return '/assets/games/chips/chip-100.webp'
+    if (value >= 25) return '/assets/games/chips/chip-25.webp'
+    if (value >= 5) return '/assets/games/chips/chip-5.webp'
+    return '/assets/games/chips/chip-1.webp'
+}
+
 export default function BaccaratGame() {
     useGameBgm('baccarat', 'idle')
     const definition = findGameDefinition('baccarat')
@@ -293,6 +302,7 @@ export default function BaccaratGame() {
             definition={definition}
             balance={balance}
             accent="#f05252"
+            backdrop="/assets/games/backdrops/backdrop-felt-navy.webp"
             variant="stake"
             panel={
                 <BetPanel
@@ -385,10 +395,14 @@ export default function BaccaratGame() {
                             <h3>Player</h3>
                             <div className={`bac-score ${winner === 'player' ? 'winner-total' : ''}`}>{playerScore ?? '--'}</div>
                             {playerScore !== null && <span className={`bac-total-callout ${playerScore >= 8 ? 'bac-natural-badge' : ''}`}>{playerScore >= 8 ? `Natural ${playerScore}` : winner === 'player' ? 'Winning hand' : 'Player total'}</span>}
-                            <div className="bac-chip-stack" aria-hidden="true"><span /><span /><span /></div>
+                            <div className="bac-chip-stack" aria-hidden="true">
+                                <img src={baccaratChipImage(bets.player || chip)} alt="" />
+                                <img src={baccaratChipImage(Math.max(5, Math.round((bets.player || chip) / 4)))} alt="" />
+                                <img src={baccaratChipImage(Math.max(1, Math.round((bets.player || chip) / 20)))} alt="" />
+                            </div>
                             <div className="bac-cards">
                                 {(hand?.player || [{}, {}]).map((c, i) => c.rank ? (
-                                    <CardFace key={i} rank={c.rank} suit={c.suit} dealing size="lg" />
+                                    <CardFace key={i} rank={c.rank} suit={c.suit} dealing className="bac-card-reveal" size="lg" />
                                 ) : <CardBack key={i} size="lg" />)}
                             </div>
                         </div>
@@ -396,10 +410,14 @@ export default function BaccaratGame() {
                             <h3>Banker</h3>
                             <div className={`bac-score ${winner === 'banker' ? 'winner-total' : ''}`}>{bankerScore ?? '--'}</div>
                             {bankerScore !== null && <span className={`bac-total-callout ${bankerScore >= 8 ? 'bac-natural-badge' : ''}`}>{bankerScore >= 8 ? `Natural ${bankerScore}` : winner === 'banker' ? 'Winning hand' : 'Banker total'}</span>}
-                            <div className="bac-chip-stack" aria-hidden="true"><span /><span /><span /></div>
+                            <div className="bac-chip-stack" aria-hidden="true">
+                                <img src={baccaratChipImage(bets.banker || chip)} alt="" />
+                                <img src={baccaratChipImage(Math.max(5, Math.round((bets.banker || chip) / 4)))} alt="" />
+                                <img src={baccaratChipImage(Math.max(1, Math.round((bets.banker || chip) / 20)))} alt="" />
+                            </div>
                             <div className="bac-cards">
                                 {(hand?.banker || [{}, {}]).map((c, i) => c.rank ? (
-                                    <CardFace key={i} rank={c.rank} suit={c.suit} dealing size="lg" />
+                                    <CardFace key={i} rank={c.rank} suit={c.suit} dealing className="bac-card-reveal" size="lg" />
                                 ) : <CardBack key={i} size="lg" />)}
                             </div>
                         </div>
@@ -465,7 +483,7 @@ export default function BaccaratGame() {
                             { key: 'small', label: 'Small 2.5×', cls: 'tie' },
                         ].map(b => (
                             <button key={b.key} type="button" className={`bac-bet-cell ${b.cls} ${bets[b.key] ? 'has-bet' : ''}`} aria-pressed={Boolean(bets[b.key])} disabled={!canAddBaccaratChip} onClick={() => addBet(b.key)}>
-                                <span className="bac-medallion-label">{b.label}</span>{bets[b.key] ? <em className="bac-medallion-stake">{formatCredits(bets[b.key])}</em> : null}
+                                <span className="bac-medallion-label">{b.label}</span>{bets[b.key] ? <><img className="bac-bet-chip" src={baccaratChipImage(bets[b.key])} alt="" /><em className="bac-medallion-stake">{formatCredits(bets[b.key])}</em></> : null}
                             </button>
                         ))}
                     </div>
