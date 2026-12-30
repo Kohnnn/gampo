@@ -140,17 +140,17 @@
     overflow: hidden;
 }
 
-.rou-wheel-image {
+/* The rotor is vector-rendered from WHEEL_ORDER so every pocket is exactly
+   360/37 degrees and stays sharp on high-DPI displays. */
+.rou-wheel-vector {
     position: absolute;
     inset: 0;
+    display: block;
     width: 100%;
     height: 100%;
-    object-fit: cover;
-    border-radius: 50%;
     z-index: 1;
+    overflow: visible;
     pointer-events: none;
-    user-select: none;
-    filter: saturate(1.08) contrast(1.04) brightness(.98);
 }
 
 .rou-wheel-ring {
@@ -230,27 +230,6 @@
     from { transform: translateX(-50%) rotate(-7deg); }
     to { transform: translateX(-50%) rotate(7deg); }
 }
-
-.rou-center-medallion {
-    position: absolute;
-    inset: 41%;
-    z-index: 7;
-    display: grid;
-    place-items: center;
-    align-content: center;
-    gap: 1px;
-    border-radius: 50%;
-    color: #fff9dc;
-    text-align: center;
-    background: radial-gradient(circle at 34% 24%, #f8e7a7, #b97f2d 32%, #4b290d 72%, #160b04);
-    border: 2px solid rgba(255, 242, 179, .74);
-    box-shadow: inset 0 0 0 3px rgba(54, 27, 8, .8), 0 2px 8px rgba(0,0,0,.75);
-    transition: transform .35s ease, filter .35s ease;
-}
-.rou-center-medallion.is-settled { transform: scale(1.08); filter: drop-shadow(0 0 12px rgba(0,231,1,.55)); }
-.rou-center-medallion span { font-size: 6px; font-weight: 950; letter-spacing: .12em; opacity: .78; }
-.rou-center-medallion strong { font-size: clamp(17px, 4.8cqw, 28px); line-height: .9; font-weight: 950; }
-.rou-center-medallion em { font-size: 6px; font-style: normal; font-weight: 850; opacity: .88; white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
     .rou-wheel::after, .rou-pointer.is-active { animation: none; }
@@ -448,51 +427,7 @@
     50% { box-shadow: 0 0 24px rgba(109, 183, 255, 0.42); }
 }
 
-.rou-num-pop {
-    position: absolute;
-    width: 84px;
-    height: 84px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    font-size: 38px;
-    font-weight: 950;
-    color: #fff;
-    background: #111820;
-    border: 5px solid #d4a33b;
-    box-shadow: 0 0 32px rgba(0, 0, 0, 0.7), inset 0 2px 0 rgba(255, 255, 255, 0.1);
-    z-index: 4;
-    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
-    animation: rouNumPop 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-@keyframes rouNumPop {
-    0% { transform: scale(0); opacity: 0; }
-    60% { transform: scale(1.2); opacity: 1; }
-    100% { transform: scale(1); opacity: 1; }
-}
-
-.rou-num-pop.red { background: linear-gradient(135deg, #c93237, #8a1f23); }
-.rou-num-pop.green { background: linear-gradient(135deg, #14a050, #0a6633); }
-.rou-num-pop.black { background: linear-gradient(135deg, #2a2f36, #0a0d12); }
-.rou-num-pop.idle {
-    color: rgba(255, 255, 255, 0.55);
-    font-size: 30px;
-    background: rgba(15, 33, 46, 0.95);
-    animation: none;
-}
-.rou-num-pop.idle span {
-    display: inline-block;
-    animation: rouIdleSpin 4s linear infinite;
-}
-
-@keyframes rouIdleSpin {
-    from { transform: rotate(0deg); }
-    to   { transform: rotate(360deg); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-    .rou-num-pop.idle span,
     .rou-wheel.is-idle,
     .rou-wheel-area,
     .rou-ball,
@@ -506,7 +441,6 @@
         transition-duration: 1ms !important;
     }
 }
-.gampo-reduce-motion .rou-num-pop.idle span,
 .gampo-reduce-motion .rou-wheel.is-idle,
 .gampo-reduce-motion .rou-wheel-area,
 .gampo-reduce-motion .rou-ball,
@@ -1085,34 +1019,78 @@
 
 .rou-controls {
     display: flex;
-    gap: 8px;
+    gap: 9px;
     align-items: center;
     flex-wrap: wrap;
     justify-content: center;
 }
 
 .rou-chip {
-    width: 48px;
-    height: 48px;
+    position: relative;
+    width: 56px;
+    height: 56px;
+    display: grid;
+    place-items: center;
+    padding: 0;
     border-radius: 50%;
-    border: 3px dashed rgba(255, 255, 255, 0.2);
-    background: radial-gradient(circle at 35% 30%, #2a3845, #0f212e);
-    color: var(--text-secondary);
-    font-weight: 950;
-    font-size: 13px;
+    border: 2px solid transparent;
+    background: transparent;
     cursor: pointer;
-    transition: all 0.15s;
+    transition: transform 160ms ease, filter 160ms ease, box-shadow 160ms ease;
 }
 
-.rou-chip:hover { color: var(--text-primary); }
+.rou-chip img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: contain;
+    pointer-events: none;
+    user-select: none;
+    filter: drop-shadow(0 4px 5px rgba(0, 0, 0, .4));
+    transition: inherit;
+}
+
+.rou-chip:hover:not(:disabled) {
+    filter: brightness(1.14);
+    transform: translateY(-2px) scale(1.04);
+}
 
 .rou-chip.active {
-    background: radial-gradient(circle at 35% 30%, #f0f5ff, #6db7ff);
-    border-style: solid;
-    border-color: #dcecff;
-    color: #06121b;
-    transform: scale(1.1) translateY(-2px);
-    box-shadow: 0 6px 16px rgba(109, 183, 255, 0.42);
+    border-color: rgba(255, 223, 133, .92);
+    transform: scale(1.08) translateY(-2px);
+    box-shadow: 0 0 0 2px rgba(255, 215, 112, .3), 0 0 18px rgba(238, 180, 48, .66), 0 7px 16px rgba(0, 0, 0, .42);
+}
+
+.rou-chip.active img {
+    filter: brightness(1.12) drop-shadow(0 0 7px rgba(255, 210, 92, .72));
+}
+
+/* Roulette's three mode labels must stay fully readable in the narrow panel. */
+.game-shell:has(.roulette-stage) .bp-tabs {
+    width: 100%;
+    min-width: 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+    padding: 3px;
+}
+
+.game-shell:has(.roulette-stage) .bp-tab {
+    min-width: 0;
+    padding-inline: 5px;
+    gap: 3px;
+    white-space: nowrap;
+    overflow: visible;
+    font-size: clamp(9px, 1.7vw, 11px);
+    letter-spacing: .025em;
+}
+
+.game-shell:has(.roulette-stage) .bp-tab svg {
+    flex: 0 0 auto;
+}
+
+.game-shell:has(.roulette-stage) .bp-tab span {
+    min-width: 0;
+    overflow: visible;
 }
 
 @media (max-width: 860px) {
@@ -1485,9 +1463,8 @@
 
 @media (max-width: 640px) {
     .rou-chip {
-        width: 40px;
-        height: 40px;
-        font-size: 11px;
+        width: 44px;
+        height: 44px;
     }
 
     .rou-summary {
@@ -1612,7 +1589,8 @@
     position: absolute;
     z-index: 9;
     left: 50%;
-    bottom: 4%;
+    top: -31px;
+    bottom: auto;
     display: grid;
     gap: 2px;
     min-width: 96px;

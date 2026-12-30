@@ -13,12 +13,103 @@ import { FRENCH_CALL_BETS, WHEEL_ORDER, buildRouletteCoverage, colorOf, makeBet,
 import EducationPanel from '../../EducationPanel'
 import './roulette.css'
 import { useGameBgm } from '../../../audio/useBgm'
+import confetti from 'canvas-confetti'
 
 const CHIP_VALUES = [1, 5, 25, 100, 500]
 const BOARD_NUMBERS = Array.from({ length: 36 }, (_, index) => index + 1)
 const SIM_NAMES = ['Kira', 'Reno', 'Mika', 'Jules', 'Vex', 'Nia', 'Sable', 'Ozzy', 'Tess', 'Rune', 'Bex', 'Cy', 'Dax', 'Fenn', 'Gio', 'Hux', 'Indi', 'Jax', 'Kol', 'Lux', 'Moss', 'Nox', 'Oda', 'Pia', 'Roux', 'Sol']
 const BETTING_OPEN_MS = 6000
 const CHIP_ASSET_VALUES = [1, 5, 25, 100, 500]
+const POCKET_ANGLE = 360 / WHEEL_ORDER.length
+const POCKET_INNER_RADIUS = 21
+const POCKET_OUTER_RADIUS = 46
+
+function polarPoint(radius, angleDegrees) {
+    const angle = angleDegrees * Math.PI / 180
+    return {
+        x: 50 + radius * Math.sin(angle),
+        y: 50 - radius * Math.cos(angle),
+    }
+}
+
+function annularPocketPath(index) {
+    const start = index * POCKET_ANGLE - POCKET_ANGLE / 2
+    const end = index * POCKET_ANGLE + POCKET_ANGLE / 2
+    const outerStart = polarPoint(POCKET_OUTER_RADIUS, start)
+    const outerEnd = polarPoint(POCKET_OUTER_RADIUS, end)
+    const innerEnd = polarPoint(POCKET_INNER_RADIUS, end)
+    const innerStart = polarPoint(POCKET_INNER_RADIUS, start)
+    return [
+        `M ${outerStart.x.toFixed(4)} ${outerStart.y.toFixed(4)}`,
+        `A ${POCKET_OUTER_RADIUS} ${POCKET_OUTER_RADIUS} 0 0 1 ${outerEnd.x.toFixed(4)} ${outerEnd.y.toFixed(4)}`,
+        `L ${innerEnd.x.toFixed(4)} ${innerEnd.y.toFixed(4)}`,
+        `A ${POCKET_INNER_RADIUS} ${POCKET_INNER_RADIUS} 0 0 0 ${innerStart.x.toFixed(4)} ${innerStart.y.toFixed(4)}`,
+        'Z',
+    ].join(' ')
+}
+
+function RouletteWheelVector({ winner }) {
+    return (
+        <svg className="rou-wheel-vector" viewBox="0 0 100 100" role="img" aria-label="European roulette wheel with 37 exact pockets">
+            <defs>
+                <radialGradient id="rouWoodBowl" cx="35%" cy="28%" r="78%">
+                    <stop offset="0" stopColor="#7a4722" />
+                    <stop offset=".28" stopColor="#4f2814" />
+                    <stop offset=".68" stopColor="#241109" />
+                    <stop offset="1" stopColor="#0c0705" />
+                </radialGradient>
+                <radialGradient id="rouBrass" cx="31%" cy="22%" r="78%">
+                    <stop offset="0" stopColor="#fff2a6" />
+                    <stop offset=".24" stopColor="#e9b94c" />
+                    <stop offset=".58" stopColor="#8e551a" />
+                    <stop offset="1" stopColor="#2b1708" />
+                </radialGradient>
+                <linearGradient id="rouDeflector" x1="0" x2="1" y1="0" y2="1">
+                    <stop offset="0" stopColor="#6b3a0d" />
+                    <stop offset=".45" stopColor="#fff0a0" />
+                    <stop offset=".72" stopColor="#b2711d" />
+                    <stop offset="1" stopColor="#3d210b" />
+                </linearGradient>
+                <filter id="rouPocketGlow" x="-80%" y="-80%" width="260%" height="260%">
+                    <feGaussianBlur stdDeviation="1.4" result="blur" />
+                    <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+                </filter>
+            </defs>
+            <circle cx="50" cy="50" r="49" fill="url(#rouWoodBowl)" stroke="#d19a3d" strokeWidth=".9" />
+            <circle cx="50" cy="50" r="47.1" fill="none" stroke="#6f3d14" strokeWidth="1.3" />
+            <circle cx="50" cy="50" r="46.5" fill="none" stroke="#f4d477" strokeOpacity=".5" strokeWidth=".35" />
+            <g className="rou-pocket-ring">
+                {WHEEL_ORDER.map((number, index) => {
+                    const color = colorOf(number)
+                    const highlighted = winner === number
+                    const labelPoint = polarPoint(37.5, index * POCKET_ANGLE)
+                    return (
+                        <g key={`${number}-${index}`} className={`rou-pocket ${highlighted ? 'winner' : ''}`}>
+                            <path d={annularPocketPath(index)} fill={color === 'green' ? '#0f8a4b' : color === 'red' ? '#b91c1c' : '#14151a'} stroke="#e0b54e" strokeWidth={highlighted ? '1.15' : '.42'} filter={highlighted ? 'url(#rouPocketGlow)' : undefined} />
+                            <text className="rou-pocket-label" x={labelPoint.x.toFixed(4)} y={labelPoint.y.toFixed(4)} transform={`rotate(${index * POCKET_ANGLE} ${labelPoint.x.toFixed(4)} ${labelPoint.y.toFixed(4)})`}>{number}</text>
+                            {highlighted && <circle className="rou-pocket-lamp" cx={polarPoint(43.4, index * POCKET_ANGLE).x.toFixed(4)} cy={polarPoint(43.4, index * POCKET_ANGLE).y.toFixed(4)} r="1.15" />}
+                        </g>
+                    )
+                })}
+            </g>
+            <circle cx="50" cy="50" r="22" fill="url(#rouBrass)" stroke="#f6d774" strokeWidth=".7" />
+            <g className="rou-wheel-turret" stroke="#f7dc87" strokeLinecap="round">
+                <circle cx="50" cy="50" r="19.5" fill="none" stroke="#5d340f" strokeWidth="1" />
+                {[0, 90, 180, 270].map(angle => (
+                    <path key={angle} d="M 50 50 L 50 31" transform={`rotate(${angle} 50 50)`} stroke="url(#rouBrass)" strokeWidth="3.6" />
+                ))}
+                <circle cx="50" cy="50" r="7.1" fill="url(#rouBrass)" stroke="#ffe99c" strokeWidth=".75" />
+                <circle cx="50" cy="50" r="2.2" fill="#4b280d" stroke="#fff0a4" strokeWidth=".45" />
+            </g>
+            <circle cx="50" cy="50" r="15.2" fill="none" stroke="#fff0a5" strokeOpacity=".28" strokeWidth=".42" />
+            {Array.from({ length: 8 }, (_, index) => {
+                const point = polarPoint(40.6, index * 45 + 22.5)
+                return <polygon key={index} points={`${point.x},${point.y - 2.5} ${point.x + 1.5},${point.y} ${point.x},${point.y + 2.5} ${point.x - 1.5},${point.y}`} fill="url(#rouDeflector)" stroke="#ffe58b" strokeWidth=".25" transform={`rotate(${index * 45 + 22.5} ${point.x} ${point.y})`} />
+            })}
+            <circle cx="50" cy="50" r="48.1" fill="none" stroke="#fff0a0" strokeOpacity=".32" strokeWidth=".5" strokeDasharray=".7 2.3" />
+        </svg>
+    )
+}
 
 const SPIN_PHASE_LABELS = {
     idle: 'Ready',
@@ -313,6 +404,18 @@ export default function RouletteGame() {
             } else {
                 playSound(profit > 0 ? 'win' : 'loss')
             }
+            if (profit > 0 && typeof window !== 'undefined' && typeof document !== 'undefined') {
+                confetti({
+                    particleCount: effectiveMult >= 5 ? 140 : 72,
+                    spread: effectiveMult >= 5 ? 78 : 58,
+                    startVelocity: effectiveMult >= 5 ? 34 : 26,
+                    gravity: 1.05,
+                    scalar: 0.82,
+                    origin: { x: 0.5, y: 0.34 },
+                    colors: ['#f8d477', '#f4b942', '#fff1b5', '#c9922e'],
+                    disableForReducedMotion: true,
+                })
+            }
             sfx.play(profit > 0 ? 'win' : 'lose', { volume: profit > 0 ? 0.72 : 0.5 })
             setToast({
                 kind: profit > 0 ? 'win' : profit === 0 ? 'push' : 'lose',
@@ -329,6 +432,7 @@ export default function RouletteGame() {
 
         // Begin spin animation.
         const beginSpin = () => {
+            setResult(null)
             setSpinning(true)
             setSpinPhase('launch')
             sfx.play('spin', { volume: 0.52 })
@@ -345,9 +449,16 @@ export default function RouletteGame() {
             // Keep the pointer fixed at twelve o'clock and rotate the selected
             // wheel pocket beneath it. The ball counter-rotates to that same
             // fixed angle before dropping to pocket depth.
-            const wheelTargetOffset = (360 - idx * segAngle - (wheelStart % 360) + 360) % 360
-            const wheelEnd = wheelStart + 360 * 6 + wheelTargetOffset
-            const ballEnd = ballStart - 360 * 9 - (ballStart % 360)
+            const targetPocketAngle = -idx * segAngle
+            const minimumEnd = wheelStart + 360 * 6
+            const turns = Math.ceil((minimumEnd - targetPocketAngle) / 360)
+            const wheelEnd = targetPocketAngle + turns * 360
+            // The ball's final world angle is the selected pocket's world angle.
+            // Since wheelEnd puts that pocket exactly beneath the twelve-o'clock
+            // pointer, the settled ball is mathematically inside the same wedge.
+            const settledWorldAngle = idx * segAngle + wheelEnd
+            const ballTurns = Math.max(9, Math.ceil((settledWorldAngle - ballStart) / 360) + 9)
+            const ballEnd = settledWorldAngle - 360 * ballTurns
             roulettePhysicsRef.current = { lastTick: -1, active: true }
             const frameStart = performance.now()
             const animatePhysics = now => {
@@ -358,7 +469,7 @@ export default function RouletteGame() {
                 const ballAngle = ballStart + (ballEnd - ballStart) * (1 - Math.pow(1 - progress, 2.35))
                 const radialProgress = Math.max(0, (progress - 0.42) / 0.58)
                 const bounce = progress > 0.9 ? Math.sin((progress - 0.9) * Math.PI * 12) * (1 - progress) * 2.8 : 0
-                const radius = progress < 0.42 ? 46 : 46 - radialProgress * 18 + bounce
+                const radius = progress < 0.42 ? 46 : 46 - radialProgress * 12 + bounce
                 setWheelRotation(wheelAngle)
                 setBallRotation(ballAngle)
                 setBallRadius(`${radius.toFixed(2)}%`)
@@ -376,10 +487,13 @@ export default function RouletteGame() {
             }, reducedMotion ? 20 : 160)
             schedule(() => {
                 setSpinPhase('drop')
-                setBallRadius('28%')
+                setBallRadius('34%')
                 sfx.play('tick', { volume: 0.58 })
             }, reducedMotion ? 40 : 1500)
             schedule(() => {
+                setWheelRotation(wheelEnd)
+                setBallRotation(ballEnd)
+                setBallRadius('34%')
                 settleRound(false)
             }, spinMs)
         }
@@ -486,7 +600,17 @@ export default function RouletteGame() {
                         <label className="bp-label">Chip Value</label>
                         <div className="rou-controls">
                             {CHIP_VALUES.map(v => (
-                                <button key={v} className={`rou-chip ${chip === v ? 'active' : ''}`} onClick={() => setChip(v)}>{v}</button>
+                                <button
+                                    key={v}
+                                    type="button"
+                                    className={`rou-chip ${chip === v ? 'active' : ''}`}
+                                    onClick={() => setChip(v)}
+                                    aria-label={v}
+                                    title={`Select ${v} credit chip`}
+                                    aria-pressed={chip === v}
+                                >
+                                    <img src={`/assets/games/chips/chip-${v}.webp`} alt={`${v} credit chip`} draggable="false" />
+                                </button>
                             ))}
                         </div>
                     </div>
@@ -546,31 +670,18 @@ export default function RouletteGame() {
                                     '--rou-idle-end': `${wheelRotation + 360}deg`,
                                 }}
                         >
-                            <img className="rou-wheel-image" src="/assets/games/roulette/roulette-wheel-lux.webp" alt="European roulette wheel" draggable="false" />
-                            <span className="rou-wheel-ring" aria-hidden="true" />
-                            <span className="rou-deflectors" aria-hidden="true">
-                                {Array.from({ length: 8 }, (_, i) => <i key={i} style={{ '--deflector-angle': `${i * 45 + 22.5}deg` }} />)}
-                            </span>
-                            <div className="rou-spindle" />
-                            <div className={`rou-center-medallion ${result !== null ? 'is-settled' : ''}`} aria-live="polite">
-                                <span>SETTLED</span>
-                                <strong>{result === null ? '—' : result}</strong>
-                                <em>{result === null ? 'Awaiting spin' : `${makeBet('straight', { n: result }).payout}× payout`}</em>
-                            </div>
-                            {result !== null && (
-                                <div className={`rou-winning-badge ${meta?.color || ''}`} aria-label={`Winning pocket ${result}`}>
-                                    <span>WINNING POCKET</span>
-                                    <strong>{result} · {meta?.color}</strong>
-                                </div>
-                            )}
+                            <RouletteWheelVector winner={spinning ? null : result} />
                         </div>
                         <span className={`rou-pointer ${spinning ? 'is-active' : ''}`} aria-hidden="true" />
-                        <div className={`rou-ball-track spin-phase-${spinPhase}`} style={{ transform: `rotate(${ballRotation}deg)`, transition: spinning ? 'none' : undefined }}>
+                        <div className={`rou-ball-track spin-phase-${spinPhase}`} style={{ transform: `rotate(${ballRotation}deg)`, transition: 'none' }}>
                             <img className={`rou-ball ${spinning ? 'spinning' : ''} ${result !== null ? 'is-settled' : ''} spin-phase-${spinPhase}`} src="/assets/games/roulette/roulette-ball.webp" alt="Roulette ball" draggable="false" />
                         </div>
-                        <div className={`rou-num-pop ${meta?.color || ''} ${result === null ? 'idle' : ''}`}>
-                            {result === null ? <span aria-hidden="true">⟳</span> : result}
-                        </div>
+                        {result !== null && (
+                            <div className={`rou-winning-badge ${meta?.color || ''}`} aria-label={`Winning pocket ${result}`}>
+                                <span>WINNING POCKET</span>
+                                <strong>{result} · {meta?.color}</strong>
+                            </div>
+                        )}
                         <ResultToast result={toast} onDismiss={() => setToast(null)} />
                     </div>
                     <div className="rou-recent-rail-col">
