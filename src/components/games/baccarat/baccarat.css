@@ -588,32 +588,32 @@
 
 /* VIP card-room deck: keep the arena and live road intelligence together above the fold. */
 .bac-stage {
-    gap: 9px;
-    padding: 5px;
+    gap: 6px;
+    padding: 4px;
 }
-.bac-round-status div { padding: 7px 10px; }
-.bac-ticket-strip { min-height: 38px; padding: 5px 7px; }
-.bac-table-ornament { height: 34px; margin: -8px 0 -4px; }
+.bac-round-status div { padding: 5px 9px; }
+.bac-ticket-strip { min-height: 32px; padding: 4px 7px; }
+.bac-table-ornament { height: 14px; margin: -6px 0 -4px; }
 .bac-vip-deck {
     width: min(900px, 100%);
     display: grid;
     grid-template-columns: minmax(0, 1.22fr) minmax(280px, .88fr);
-    gap: 12px;
+    gap: 10px;
     align-items: start;
 }
 .bac-vip-deck .bac-table {
     width: 100%;
-    gap: 12px;
+    gap: 10px;
 }
 .bac-vip-deck .bac-side {
-    min-height: 232px;
-    padding: 14px 10px 12px;
+    min-height: 174px;
+    padding: 10px 8px;
 }
 .bac-vip-deck .bac-side .bac-score {
-    font-size: 38px;
-    margin-bottom: 8px;
+    font-size: 32px;
+    margin-bottom: 4px;
 }
-.bac-vip-deck .bac-cards { gap: 10px; margin-top: 10px; }
+.bac-vip-deck .bac-cards { gap: 8px; margin-top: 6px; }
 .bac-scoreboard-stack {
     min-width: 0;
     display: grid;

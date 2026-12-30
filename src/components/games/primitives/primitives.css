@@ -2452,21 +2452,6 @@ dialog.odds-popup-backdrop::backdrop {
         text-align: center;
         white-space: normal;
     }
-
-/* Keep the disabled reason available to assistive technology without reserving
-   a bulky visual block in the compact bet rail. The button title remains a
-   useful pointer for sighted users on hover. */
-.bp-disabled-reason {
-    position: absolute !important;
-    width: 1px !important;
-    height: 1px !important;
-    padding: 0 !important;
-    margin: -1px !important;
-    overflow: hidden !important;
-    clip: rect(0, 0, 0, 0) !important;
-    white-space: nowrap !important;
-    border: 0 !important;
-}
     .bp-mobile-summary {
         min-width: 0;
         display: flex;
@@ -3232,4 +3217,18 @@ dialog.odds-popup-backdrop::backdrop {
     background: rgba(255, 255, 255, 0.08);
     color: var(--text-primary, #fff);
     box-shadow: none;
+}
+
+/* Keep the disabled reason available to assistive technology at all viewports
+   without reserving a bulky visual block in the compact bet rail. */
+.bp-disabled-reason {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
 }
