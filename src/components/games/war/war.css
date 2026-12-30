@@ -333,6 +333,57 @@
 }
 .war-stage .war-tie-banner span { font-size: clamp(20px, 4vw, 32px); font-weight: 950; letter-spacing: .16em; text-shadow: 0 0 14px #ff667b; }
 .war-stage .war-tie-banner small { color: #ffd7d2; font-size: 9px; font-weight: 900; letter-spacing: .18em; }
+.war-stage .war-tie-odds {
+    max-width: 560px;
+    color: #ffe7bd;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .03em;
+    line-height: 1.45;
+    text-transform: none;
+}
+.war-stage .war-tie-odds strong { color: #fff5c8; }
+.war-stage .war-tie-odds b { color: #ffbd73; padding: 0 4px; }
+.war-stage .war-burn-zone {
+    width: min(680px, 100%);
+    display: grid;
+    justify-items: center;
+    gap: 7px;
+    padding: 8px 10px 10px;
+    border: 1px solid rgba(255, 217, 120, .25);
+    border-radius: 12px;
+    background: rgba(3, 19, 17, .54);
+    box-shadow: inset 0 0 22px rgba(0, 0, 0, .32), 0 0 18px rgba(255, 217, 120, .06);
+}
+.war-stage .war-burn-title {
+    color: #f9d986;
+    font-size: 9px;
+    font-weight: 950;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+}
+.war-stage .war-burn-lane {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 12px;
+}
+.war-stage .war-burn-cards { display: flex; justify-content: center; gap: 6px; min-width: 0; }
+.war-stage .war-burn-cards .gampo-card {
+    width: clamp(42px, 5vw, 58px);
+    min-height: clamp(58px, 7vw, 80px);
+    padding: 4px;
+    border-radius: 7px;
+    box-shadow: 0 8px 15px rgba(0, 0, 0, .36);
+    animation: war-burn-deal .4s ease both;
+}
+.war-stage .war-burn-cards .gampo-card-pip { font-size: clamp(15px, 2vw, 22px); }
+.war-stage .war-burn-cards .gampo-card-corner { font-size: clamp(7px, 1vw, 10px); }
+.war-stage .war-burn-divider { color: var(--war-gold); font-size: 10px; font-weight: 950; letter-spacing: .16em; }
+.war-stage .war-showdown-card { transform-style: preserve-3d; backface-visibility: hidden; animation: war-card-flip .7s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes war-card-flip { 0% { opacity: 0; transform: perspective(700px) rotateY(90deg) translateY(-10px) scale(.84); } 65% { opacity: 1; transform: perspective(700px) rotateY(-10deg) translateY(2px) scale(1.04); } 100% { opacity: 1; transform: perspective(700px) rotateY(0) translateY(0) scale(1); } }
+@keyframes war-burn-deal { from { opacity: 0; transform: translateY(-14px) rotate(-8deg) scale(.8); } to { opacity: 1; transform: translateY(0) rotate(0) scale(1); } }
 @keyframes war-win-flash { 0% { filter: brightness(1); } 35% { filter: brightness(1.65) saturate(1.35); box-shadow: inset 0 0 100px rgba(111, 255, 181, .32), 0 0 45px rgba(111, 255, 181, .65); } 100% { filter: brightness(1); } }
 @keyframes war-tie-sweep { 0% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
 @keyframes war-banner-pulse { from { transform: scale(.99); filter: brightness(.9); } to { transform: scale(1.015); filter: brightness(1.2); } }
@@ -344,6 +395,7 @@
     .war-stage .war-row.slamming .war-card-slot,
     .war-stage .war-tie-banner,
     .war-stage .war-duel-crest { animation: none; transition: none; }
+    .war-stage .war-showdown-card { animation: none; }
 }
 @media (max-width: 768px) {
     .war-stage { min-height: 460px; gap: 12px; padding: 14px 6px 22px; border-radius: 14px; }
@@ -358,6 +410,8 @@
     .war-stage .war-card-slot .gampo-card-pip { font-size: clamp(30px, 10vw, 44px); }
     .war-stage .war-card-slot .gampo-card-corner { font-size: clamp(11px, 3vw, 15px); }
     .war-stage .war-tie-banner { padding: 7px 10px; }
+    .war-stage .war-burn-lane { gap: 6px; }
+    .war-stage .war-burn-cards { gap: 3px; }
 }
 @media (max-width: 480px) {
     .war-stage { gap: 8px; padding: 10px 3px 18px; }
@@ -368,5 +422,31 @@
     .war-stage .war-card-slot .gampo-card { width: clamp(66px, 25vw, 104px); min-height: clamp(98px, 35vw, 144px); padding: 6px; }
     .war-stage .war-card-slot .gampo-card-pip { font-size: clamp(26px, 9vw, 40px); }
     .war-stage .war-tie-banner span { font-size: 21px; }
+    .war-stage .war-tie-odds { font-size: 9px; }
+    .war-stage .war-burn-zone { padding-inline: 4px; }
+    .war-stage .war-burn-title { font-size: 8px; letter-spacing: .1em; }
 }
 
+
+.war-stage .war-svg-card { padding: 0; }
+.war-stage .war-svg-card svg { display: block; width: 100%; height: auto; }
+.war-stage .war-svg-card-corner { font-size: 24px; font-weight: 900; font-family: Georgia, serif; }
+.war-stage .war-svg-card-corner .suit { font-size: 18px; }
+.war-stage .war-svg-card-center { font-size: 74px; font-family: Georgia, serif; }
+
+.war-stage .war-final-banner {
+    width: min(600px, 100%);
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    padding: 8px 14px;
+    border: 1px solid rgba(255, 226, 135, .66);
+    border-radius: 8px;
+    background: linear-gradient(90deg, rgba(7, 49, 34, .92), rgba(24, 107, 68, .76), rgba(7, 49, 34, .92));
+    box-shadow: 0 0 24px rgba(80, 236, 161, .28), inset 0 1px 0 rgba(255,255,255,.18);
+    color: #fff1b1;
+    text-align: center;
+    animation: war-banner-pulse .7s ease-in-out infinite alternate;
+}
+.war-stage .war-final-banner span { font-size: clamp(14px, 3vw, 22px); font-weight: 950; letter-spacing: .1em; }
+.war-stage .war-final-banner small { color: #d8f8e4; font-size: 9px; font-weight: 900; letter-spacing: .14em; }

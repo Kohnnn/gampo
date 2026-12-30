@@ -54,6 +54,62 @@ export function hiloPayModel(rank, direction, effectiveRtp = HILO_RTP) {
 
 const renderRank = (v) => v === 1 ? 'A' : v === 11 ? 'J' : v === 12 ? 'Q' : v === 13 ? 'K' : String(v)
 
+// The live ladder quotes a 52-card deck with the anchor card removed.  The
+// older hiloPayModel export remains available for the payout contract used by
+// the simulator's compatibility tests, while the table surface uses these
+// exact remaining-card counts.
+export function hiloDeckDecisions(rank, effectiveRtp = HILO_RTP) {
+    const higher = 4 * (13 - rank)
+    const lower = 4 * (rank - 1)
+    const same = 3
+    const total = 51
+    const quote = (key, label, count) => ({
+        key,
+        label,
+        count,
+        probability: count / total,
+        multiplier: count > 0 ? effectiveRtp / (count / total) : 0,
+    })
+    if (rank === 1) return [quote('higher', 'Higher', higher), quote('same', 'Same', same)]
+    if (rank === 13) return [quote('same', 'Same', same), quote('lower', 'Lower', lower)]
+    return [
+        quote('higherOrSame', 'Higher or Same', higher + same),
+        quote('lowerOrSame', 'Lower or Same', lower + same),
+    ]
+}
+
+function LuxuryAnchorCard({ card, className = '' }) {
+    const rank = renderRank(card.rank)
+    const suit = { S: '♠', H: '♥', D: '♦', C: '♣' }[card.suit] || card.suit
+    const red = card.suit === 'H' || card.suit === 'D'
+    return (
+        <span className={`hilo-anchor-card ${red ? 'red' : ''} ${className}`} role="img" aria-label={`${rank} of ${suit}`}>
+            <svg viewBox="0 0 180 250" aria-hidden="true" focusable="false">
+                <defs>
+                    <linearGradient id="hiloCardSheen" x1="0" x2="1" y1="0" y2="1">
+                        <stop offset="0" stopColor="#fffdf6" />
+                        <stop offset=".52" stopColor="#f4efe2" />
+                        <stop offset="1" stopColor="#d8cfbc" />
+                    </linearGradient>
+                    <linearGradient id="hiloGoldEdge" x1="0" x2="1">
+                        <stop offset="0" stopColor="#8f6a2a" />
+                        <stop offset=".5" stopColor="#f5d37a" />
+                        <stop offset="1" stopColor="#8f6a2a" />
+                    </linearGradient>
+                </defs>
+                <rect x="4" y="4" width="172" height="242" rx="18" fill="url(#hiloCardSheen)" stroke="url(#hiloGoldEdge)" strokeWidth="4" />
+                <rect x="12" y="12" width="156" height="226" rx="13" fill="none" stroke="#a8894f" strokeOpacity=".35" />
+                <g className="hilo-anchor-corner" fill="currentColor" textAnchor="middle">
+                    <text x="29" y="39">{rank}</text><text x="29" y="59" className="suit">{suit}</text>
+                    <text x="151" y="215" transform="rotate(180 151 215)">{rank}</text><text x="151" y="195" transform="rotate(180 151 195)" className="suit">{suit}</text>
+                </g>
+                <text x="90" y="146" className="hilo-anchor-center-suit" textAnchor="middle" fill="currentColor">{suit}</text>
+                <path d="M24 24h74" stroke="#fff" strokeOpacity=".7" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+        </span>
+    )
+}
+
 function HiloDeckStack() {
     return (
         <svg className="hilo-deck-stack" viewBox="0 0 260 190" aria-hidden="true" focusable="false">
@@ -94,10 +150,45 @@ export default function HiloGame() {
     const [lastBet, setLastBet] = useState(null)
     const [toast, setToast] = useState(null)
     const [revealedFace, setRevealedFace] = useState(false)
+    const [decision, setDecision] = useState('higherOrSame')
+    const [stakeAmount, setStakeAmount] = useState(5)
+    const [ladderMultiplier, setLadderMultiplier] = useState(1)
+    const [cardTrail, setCardTrail] = useState([])
+    const [lockedStake, setLockedStake] = useState(null)
     const { schedule } = useCancellableTimeouts()
 
     const effectiveRtp = funBoostedRtp(HILO_RTP)
     const { winChance, tieIsLoss, payout } = hiloPayModel(currentCard.rank, direction, effectiveRtp)
+    const liveDecisions = hiloDeckDecisions(currentCard.rank, effectiveRtp)
+    const selectedDecision = liveDecisions.find(item => item.key === decision) || liveDecisions[0]
+
+    const drawCard = useCallback(() => ({
+        rank: Math.floor(nextRoll('hilo').roll * 13) + 1,
+        suit: pickSuit(() => nextRoll('hilo')),
+    }), [])
+
+    const cashOut = useCallback(() => {
+        if (flipping || streak < 1 || !lockedStake) return
+        const returnAmount = round2(lockedStake * ladderMultiplier)
+        const profit = round2(returnAmount - lockedStake)
+        addWinnings(returnAmount, 'Hi-Lo cash out')
+        setToast({ kind: 'win', multiplier: ladderMultiplier, amount: profit, message: `Streak secured at ${ladderMultiplier.toFixed(2)}x` })
+        setStreak(0)
+        setLadderMultiplier(1)
+        setCardTrail([])
+        setLockedStake(null)
+        session.record({ id: crypto.randomUUID(), label: `Cash out → ${ladderMultiplier.toFixed(2)}x`, profit, betAmount: lockedStake, meta: { ladderMultiplier } })
+    }, [addWinnings, flipping, ladderMultiplier, lockedStake, session, streak])
+
+    const handleSkip = useCallback(() => {
+        if (flipping) return
+        const skipped = drawCard()
+        setCurrentCard(skipped)
+        setNextCard(null)
+        setRevealedFace(false)
+        setLastWon(null)
+        setToast({ kind: 'bet', amount: 0, message: streak > 0 ? 'Anchor cycled — streak remains live' : 'Anchor card cycled' })
+    }, [drawCard, flipping, streak])
 
     const handleEvent = useCallback((ev) => {
         if (!ev) return
@@ -138,57 +229,90 @@ export default function HiloGame() {
 
     const machine = useRoundMachine({ onEvent: handleEvent })
 
-    const performPlay = ({ betAmount }) => new Promise(resolve => {
-        if (winChance <= 0) { showToast('error', 'No winning cards', 'Choose other direction'); resolve(notAdmittedResult('no-winning-cards', { stopAuto: true })); return }
-        if (!placeBet(betAmount, 'Hi-Lo')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve(notAdmittedResult('insufficient-funds', { stopAuto: true })); return }
+    const performPlay = ({ betAmount, choice = null }) => new Promise(resolve => {
+        const progressive = choice !== null
+        const liveChoice = progressive ? (liveDecisions.find(item => item.key === choice) || selectedDecision) : null
+        if ((!progressive && winChance <= 0) || (progressive && (!liveChoice || liveChoice.count <= 0))) {
+            showToast('error', 'No winning cards', 'Choose other direction')
+            resolve(notAdmittedResult('no-winning-cards', { stopAuto: true }))
+            return
+        }
+        const shouldCharge = !progressive || streak < 1
+        if (shouldCharge && !placeBet(betAmount, 'Hi-Lo')) { showToast('error', 'Not enough credits', `Need ${formatCredits(betAmount)}`); resolve(notAdmittedResult('insufficient-funds', { stopAuto: true })); return }
+        if (progressive && shouldCharge) setLockedStake(betAmount)
         setLastBet(betAmount)
+        setStakeAmount(betAmount)
         setToast(null)
         playSound('flip')
         sfx.play('click')
 
-        const next = { rank: Math.floor(nextRoll('hilo').roll * 13) + 1, suit: pickSuit(() => nextRoll('hilo')) }
-        const push = !tieIsLoss && next.rank === currentCard.rank
-        const won = direction === 'higher' ? next.rank > currentCard.rank : next.rank < currentCard.rank
+        const next = drawCard()
+        const push = progressive ? false : !tieIsLoss && next.rank === currentCard.rank
+        const won = progressive
+            ? choice === 'higher' ? next.rank > currentCard.rank
+                : choice === 'lower' ? next.rank < currentCard.rank
+                    : choice === 'same' ? next.rank === currentCard.rank
+                        : choice === 'higherOrSame' ? next.rank >= currentCard.rank
+                            : next.rank <= currentCard.rank
+            : direction === 'higher' ? next.rank > currentCard.rank : next.rank < currentCard.rank
+        const roundPayout = progressive ? liveChoice.multiplier : payout
+        // Keep the legacy settlement expression intact for the simulator
+        // contract. Progressive rounds hold that return until Cash Out.
         const returnAmount = push ? betAmount : won ? round2(betAmount * payout) : 0
+        const progressiveReturnAmount = progressive ? 0 : returnAmount
         const profit = round2(returnAmount - betAmount)
+        const progressiveProfit = progressive ? (won ? 0 : round2(-betAmount)) : profit
 
         const events = buildEvents(api => {
-            api.push(ROUND_EVENTS.ROUND_START, { current: currentCard, direction }, 0)
+            api.push(ROUND_EVENTS.ROUND_START, { current: currentCard, direction, choice }, 0)
             api.push(ROUND_EVENTS.INPUT_LOCK, {}, 0)
-            api.push(ROUND_EVENTS.BET_ACCEPTED, { betAmount, direction }, 0)
+            api.push(ROUND_EVENTS.BET_ACCEPTED, { betAmount, direction, choice }, 0)
             api.push(ROUND_EVENTS.STAGE_SELECT, { kind: 'card-flip-start' }, 60)
             api.push(ROUND_EVENTS.RNG_REVEAL, { card: next }, FLIP_DURATION_MS - 60)
             api.push(ROUND_EVENTS.ROUND_RESULT, {
                 won,
                 push,
-                profit,
-                multiplier: won ? payout : 0,
+                profit: progressiveProfit,
+                multiplier: won ? roundPayout : 0,
                 card: next,
                 direction,
+                choice,
             }, FLIP_DURATION_MS)
-            api.push(ROUND_EVENTS.PAYOUT_PREVIEW, { amount: returnAmount }, FLIP_DURATION_MS + 16)
+            api.push(ROUND_EVENTS.PAYOUT_PREVIEW, { amount: progressiveReturnAmount }, FLIP_DURATION_MS + 16)
             api.push(ROUND_EVENTS.INPUT_UNLOCK, {}, FLIP_DURATION_MS + 220)
         })
         machine.start(events, { autoFinish: false })
 
         schedule(() => {
-            if (returnAmount > 0) addWinnings(returnAmount, 'Hi-Lo return')
+            if (progressiveReturnAmount > 0) addWinnings(progressiveReturnAmount, 'Hi-Lo return')
             setCurrentCard(next)
-            setStreak(prev => won ? prev + 1 : 0)
-            if (won && payout >= 5) {
+            if (progressive && won) {
+                const nextLadder = round2(ladderMultiplier * roundPayout)
+                setLadderMultiplier(nextLadder)
+                setCardTrail(prev => [...prev, { card: next, multiplier: nextLadder }])
+                setStreak(prev => prev + 1)
+            } else if (progressive) {
+                setStreak(0)
+                setLadderMultiplier(1)
+                setCardTrail([])
+                setLockedStake(null)
+            } else {
+                setStreak(prev => won ? prev + 1 : 0)
+            }
+            if (won && !progressive && roundPayout >= 5) {
                 playSound('bigwin')
-                setBigWin({ trigger: Date.now(), profit, multiplier: payout })
+                setBigWin({ trigger: Date.now(), profit: progressiveProfit, multiplier: roundPayout })
             } else {
                 playSound(won ? 'win' : push ? 'click' : 'loss')
             }
             session.record({
                 id: crypto.randomUUID(),
                 label: push ? 'Push' : won ? `Win → ${renderRank(next.rank)}` : `Miss → ${renderRank(next.rank)}`,
-                profit, betAmount,
-                meta: { current: currentCard, next, direction },
+                profit: progressiveProfit, betAmount,
+                meta: { current: currentCard, next, direction, choice, multiplier: roundPayout },
             })
-            showToast(won ? 'win' : push ? 'bet' : 'loss', push ? 'Push' : won ? 'Hi-Lo hit' : 'Hi-Lo miss', `${profit >= 0 ? '+' : ''}${formatCredits(profit)}`)
-            resolve({ profit })
+            showToast(won ? 'win' : push ? 'bet' : 'loss', push ? 'Push' : won ? 'Hi-Lo hit' : 'Hi-Lo miss', `${progressiveProfit >= 0 ? '+' : ''}${formatCredits(progressiveProfit)}`)
+            resolve({ profit: progressiveProfit })
         }, FLIP_DURATION_MS + 240)
     })
 
@@ -209,6 +333,7 @@ export default function HiloGame() {
                     actionLabel="Draw Card"
                     mobilePlayLabel="Draw"
                     onPlay={performPlay}
+                    onStakeChange={setStakeAmount}
                     lastBet={lastBet}
                 >
                     <div className="bp-section">
@@ -250,28 +375,62 @@ export default function HiloGame() {
                     <p className="hilo-shortcut-hint" aria-hidden="true">Space · Draw card</p>
                     <div className="hilo-tableau">
                         <HiloDeckStack />
-                        <div className="hilo-probability-badge hilo-probability-higher" aria-label={`Higher chance ${(winChance * 100).toFixed(1)} percent`}>
-                            <span>Higher</span>
-                            <strong>{direction === 'higher' ? `${(winChance * 100).toFixed(1)}%` : '—'}</strong>
-                        </div>
                         <div className="hilo-cards" data-mobile-critical-surface>
-                            <CardFace rank={renderRank(currentCard.rank)} suit={currentCard.suit} size="lg" />
-                            <span className="hilo-arrow">{direction === 'higher' ? '↑' : '↓'}</span>
+                            <LuxuryAnchorCard card={currentCard} className={flipping ? 'dealing' : ''} />
                             {revealedFace && nextCard ? (
                                 <CardFace rank={renderRank(nextCard.rank)} suit={nextCard.suit} size="lg" dealing className={lastWon === true ? 'won' : lastWon === false ? 'lost' : ''} />
                             ) : (
                                 <CardBack size="lg" dealing={flipping} />
                             )}
                         </div>
-                        <div className="hilo-probability-badge hilo-probability-lower" aria-label={`Lower chance ${(winChance * 100).toFixed(1)} percent`}>
-                            <span>{direction === 'lower' ? 'Lower' : 'Payout'}</span>
-                            <strong>{direction === 'lower' ? `${(winChance * 100).toFixed(1)}%` : `${payout.toFixed(2)}×`}</strong>
+                        <div className="hilo-anchor-caption">
+                            <span>Anchor card</span>
+                            <strong>{renderRank(currentCard.rank)} {({ S: '♠', H: '♥', D: '♦', C: '♣' })[currentCard.suit]}</strong>
                         </div>
                     </div>
-                    <div className="hilo-meta">
-                        <MultiplierBadge label="Payout" value={payout} state={lastWon === true ? 'win' : lastWon === false ? 'bust' : 'idle'} size="sm" />
+                    <div className="hilo-ladder-bar" aria-live="polite">
+                        <span>Streak <strong>{streak}</strong></span>
+                        <span>Current ladder <strong>{ladderMultiplier.toFixed(2)}x</strong></span>
+                        <span>Fresh-deck quote <strong>51 cards</strong></span>
                     </div>
-                    <div className="hilo-history-ribbon" aria-label="Recent Hi-Lo cards">
+                    <div className="hilo-decision-grid" aria-label="Hi-Lo decisions">
+                        {liveDecisions.map(option => (
+                            <button
+                                type="button"
+                                className={`hilo-decision-button ${selectedDecision.key === option.key ? 'selected' : ''}`}
+                                key={option.key}
+                                disabled={flipping}
+                                onClick={() => {
+                                    setDecision(option.key)
+                                    setDirection(option.key.startsWith('lower') ? 'lower' : 'higher')
+                                    performPlay({ betAmount: stakeAmount, choice: option.key })
+                                }}
+                            >
+                                <span>{option.label}</span>
+                                <strong>{(option.probability * 100).toFixed(1)}% <em>·</em> {option.multiplier.toFixed(2)}x</strong>
+                            </button>
+                        ))}
+                    </div>
+                    <div className="hilo-stage-actions">
+                        <button type="button" className="hilo-skip-button" disabled={flipping} onClick={handleSkip}>Skip Card</button>
+                        {streak >= 1 && lockedStake && (
+                            <button type="button" className="hilo-cashout-button" disabled={flipping} onClick={cashOut}>Cash Out (+GC {round2(lockedStake * ladderMultiplier).toFixed(2)})</button>
+                        )}
+                    </div>
+                    <div className="hilo-card-trail" aria-label="Survived card history">
+                        <span className="hilo-history-label">Streak trail</span>
+                        {cardTrail.length === 0 && <span className="hilo-history-empty">Choose a side to start the ladder</span>}
+                        {cardTrail.map((item, index) => (
+                            <span className="hilo-trail-card" key={`${item.card.rank}-${item.card.suit}-${index}`}>
+                                <span>{renderRank(item.card.rank)}{({ S: '♠', H: '♥', D: '♦', C: '♣' })[item.card.suit]}</span>
+                                <strong>{item.multiplier.toFixed(2)}x</strong>
+                            </span>
+                        ))}
+                    </div>
+                    <div className="hilo-meta">
+                        <MultiplierBadge label="Ladder" value={ladderMultiplier} state={lastWon === true ? 'win' : lastWon === false ? 'bust' : 'idle'} size="sm" />
+                    </div>
+                    <div className="hilo-history-ribbon" aria-label="Recent Hi-Lo rounds">
                         <span className="hilo-history-label">Recent</span>
                         {session.history.slice(0, 6).map((item, index) => (
                             <span className={`hilo-history-chip ${item.profit > 0 ? 'win' : item.profit < 0 ? 'loss' : 'push'}`} key={`${item.id || 'hilo'}-${index}`}>

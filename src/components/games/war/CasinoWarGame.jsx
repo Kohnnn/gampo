@@ -24,11 +24,11 @@ import { getBigWinThreshold,
 import { notAdmittedResult, rejectedResult } from '../primitives/autoAccounting'
 import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreloader'
 import { Particles } from '../../fx'
-import CardFace, { CardBack } from '../../ui/CardFace'
+import { CardBack } from '../../ui/CardFace'
 import EducationPanel from '../../EducationPanel'
 import './war.css'
 import { useGameBgm } from '../../../audio/useBgm'
-import WarDuelCrest from './WarArt'
+import WarDuelCrest, { WarCardFace } from './WarArt'
 
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
 const SUITS = ['S', 'H', 'D', 'C']
@@ -71,6 +71,9 @@ export default function CasinoWarGame() {
     const [pendingBet, setPendingBet] = useState(0)
     const [lastBet, setLastBet] = useState(null)
     const [toast, setToast] = useState(null)
+    const [warBurns, setWarBurns] = useState({ player: [], dealer: [] })
+    const [warFinal, setWarFinal] = useState(null)
+    const [warPhase, setWarPhase] = useState('idle') // idle | burning | showdown
     const { schedule, cancelAll } = useCancellableTimeouts()
 
     const machine = useRoundMachine({})
@@ -81,6 +84,9 @@ export default function CasinoWarGame() {
         cancelAll()
         setLastBet(betAmount)
         setToast(null)
+        setWarBurns({ player: [], dealer: [] })
+        setWarFinal(null)
+        setWarPhase('idle')
         playSound('deal')
         sfx.play('click')
         machine.start([
@@ -109,6 +115,7 @@ export default function CasinoWarGame() {
                 setTiedHand({ player, dealer })
                 setHand({ player, dealer, outcome: 'tie' })
                 setPhase('tied')
+                setWarPhase('idle')
                 setToast({ kind: 'push', message: 'Tie! Surrender or Go to War' })
                 showToast('bet', 'Tie!', 'Surrender or Go to War')
                 resolve({ profit: 0 })
@@ -130,15 +137,34 @@ export default function CasinoWarGame() {
         addWinnings(refund, 'Casino War surrender')
         const profit = round2(refund - pendingBet)
         session.record({ id: crypto.randomUUID(), label: 'Surrender', profit, betAmount: pendingBet })
-        setPhase('idle'); setTiedHand(null); setHand(null)
+        setPhase('idle'); setTiedHand(null); setHand(null); setWarBurns({ player: [], dealer: [] }); setWarFinal(null); setWarPhase('idle')
         showToast('loss', 'Surrender', `${formatCredits(profit)}`)
     }
 
     const goToWar = () => {
         if (!tiedHand || slamming) return
         if (!placeBet(pendingBet, 'Casino War double')) { showToast('error', 'Not enough credits', 'Cannot go to war'); return }
-        playSound('deal'); setSlamming(true)
+        playSound('deal'); setSlamming(true); setWarPhase('burning'); setWarBurns({ player: [], dealer: [] }); setWarFinal(null)
+        // Casino War burns three cards from each side before the final showdown.
+        // Reserve the final showdown pair first so the existing shoe order remains
+        // stable while the three-card burn animation plays in front of it.
         const np = drawCard(); const nd = drawCard()
+        const burnPlayer = [drawCard(), drawCard(), drawCard()]
+        const burnDealer = [drawCard(), drawCard(), drawCard()]
+        for (let index = 0; index < 3; index += 1) {
+            schedule(() => {
+                setWarBurns(current => ({
+                    player: [...current.player, burnPlayer[index]],
+                    dealer: [...current.dealer, burnDealer[index]],
+                }))
+                sfx.play('deal')
+            }, 120 + index * 120)
+        }
+        schedule(() => {
+            setWarPhase('showdown')
+            setWarFinal({ player: np, dealer: nd })
+            sfx.play('reveal')
+        }, 470)
         const pv = rankValue(np.rank); const dv = rankValue(nd.rank)
         schedule(() => {
             setSlamming(false)
@@ -204,8 +230,8 @@ export default function CasinoWarGame() {
                         <div className="war-side war-player" data-mobile-critical-surface>
                             <span>Player</span>
                             <div className={`war-card-slot ${hand?.outcome === 'win' || hand?.outcome === 'tie-win' ? 'win' : (hand?.outcome === 'loss' || hand?.outcome === 'tie-loss') ? 'loss' : ''}`}>
-                                {hand?.player
-                                    ? <CardFace rank={hand.player.rank} suit={hand.player.suit} dealing size="lg" />
+                                {(warFinal?.player || hand?.player)
+                                    ? <WarCardFace rank={(warFinal?.player || hand.player).rank} suit={(warFinal?.player || hand.player).suit} dealing={warPhase === 'showdown'} className={warPhase === 'showdown' ? 'war-showdown-card' : ''} size="lg" />
                                     : <CardBack size="lg" />}
                             </div>
                         </div>
@@ -213,13 +239,22 @@ export default function CasinoWarGame() {
                         <div className="war-side war-dealer" data-mobile-critical-surface>
                             <span>Dealer</span>
                             <div className={`war-card-slot ${hand?.outcome === 'loss' || hand?.outcome === 'tie-loss' ? 'win' : (hand?.outcome === 'win' || hand?.outcome === 'tie-win') ? 'loss' : ''}`}>
-                                {hand?.dealer
-                                    ? <CardFace rank={hand.dealer.rank} suit={hand.dealer.suit} dealing size="lg" />
+                                {(warFinal?.dealer || hand?.dealer)
+                                    ? <WarCardFace rank={(warFinal?.dealer || hand.dealer).rank} suit={(warFinal?.dealer || hand.dealer).suit} dealing={warPhase === 'showdown'} className={warPhase === 'showdown' ? 'war-showdown-card' : ''} size="lg" />
                                     : <CardBack size="lg" />}
                             </div>
                         </div>
                     </div>
-                    {phase === 'tied' && <div className="war-tie-banner" role="status" aria-live="assertive"><span>GO TO WAR</span><small>THE RANKS ARE EQUAL</small></div>}
+                    {warPhase !== 'idle' && <div className="war-burn-zone" aria-label="Three burn cards before the final showdown">
+                        <span className="war-burn-title">WAR BURN · 3 CARDS EACH</span>
+                        <div className="war-burn-lane" aria-hidden="true">
+                            <div className="war-burn-cards">{[0, 1, 2].map(index => warBurns.player[index] ? <WarCardFace key={`player-burn-${index}`} rank={warBurns.player[index].rank} suit={warBurns.player[index].suit} dealing size="sm" /> : <CardBack key={`player-burn-${index}`} size="sm" dealing />)}</div>
+                            <span className="war-burn-divider">VS</span>
+                            <div className="war-burn-cards">{[0, 1, 2].map(index => warBurns.dealer[index] ? <WarCardFace key={`dealer-burn-${index}`} rank={warBurns.dealer[index].rank} suit={warBurns.dealer[index].suit} dealing size="sm" /> : <CardBack key={`dealer-burn-${index}`} size="sm" dealing />)}</div>
+                        </div>
+                    </div>}
+                    {phase === 'tied' && <div className="war-tie-banner" role="status" aria-live="assertive"><span>GO TO WAR</span><small>THE RANKS ARE EQUAL · VIRTUAL CREDITS ONLY</small><div className="war-tie-odds"><strong>Go to War</strong> 46.2% win · 46.2% loss · 7.7% tie <b>•</b> <strong>Surrender</strong> returns 50% of the original stake</div></div>}
+                    {(hand?.outcome === 'tie-win' || hand?.outcome === 'tie-loss') && <div className="war-final-banner" role="status" aria-live="polite"><span>{hand.outcome === 'tie-win' ? 'WAR TIE RESOLVED · PLAYER WINS' : 'WAR TIE RESOLVED · DEALER WINS'}</span><small>FINAL SHOWDOWN COMPLETE · VIRTUAL CREDITS ONLY</small></div>}
                     <p className="bp-bal-line" style={{ color: 'var(--text-secondary)' }}>{hand ? `Result: ${hand.outcome.toUpperCase()}` : 'Higher rank wins'}</p>
                     <MultiplierBadge label="Pay" value={2} suffix="x" size="sm" state={slamming ? 'active' : hand?.outcome?.includes('win') ? 'win' : hand?.outcome?.includes('loss') ? 'bust' : 'idle'} />
                     {(hand?.outcome === 'win' || hand?.outcome === 'tie-win') && burstKey > 0 && <Particles key={burstKey} count={14} color="#ff7ab6" />}

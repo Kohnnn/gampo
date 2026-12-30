@@ -216,3 +216,148 @@
     .hilo-probability-lower { right: 0; top: 12%; }
     .hilo-deck-stack { width: 110px; right: -2%; opacity: .58; }
 }
+
+/* Progressive stake ladder stage */
+.hilo-stage {
+    gap: 12px;
+    padding: 18px clamp(12px, 2vw, 28px) 16px;
+    min-height: 0;
+    overflow: hidden;
+    background:
+        radial-gradient(ellipse at 50% 18%, rgba(29, 112, 77, .26), transparent 58%),
+        linear-gradient(160deg, rgba(4, 34, 26, .98), rgba(5, 22, 20, .98));
+    border: 1px solid rgba(214, 177, 93, .23);
+    box-shadow: inset 0 1px 0 rgba(255, 240, 184, .1), 0 20px 52px rgba(0, 0, 0, .28);
+}
+.hilo-tableau {
+    min-height: 238px;
+    width: min(100%, 620px);
+    border-radius: 20px;
+    background: radial-gradient(circle at 50% 50%, rgba(27, 122, 80, .2), transparent 64%);
+}
+.hilo-cards { gap: clamp(18px, 4vw, 44px); padding-right: 0; }
+.hilo-anchor-card {
+    width: min(180px, 29vw);
+    display: inline-block;
+    color: #172c25;
+    filter: drop-shadow(0 20px 22px rgba(0, 0, 0, .48));
+    perspective: 900px;
+    transform-style: preserve-3d;
+    animation: hiloAnchorEnter .55s cubic-bezier(.2,.8,.2,1);
+}
+.hilo-anchor-card svg { display: block; width: 100%; height: auto; }
+.hilo-anchor-card.dealing { animation: hiloAnchorEnter .55s cubic-bezier(.2,.8,.2,1); }
+.hilo-anchor-card.red { color: #9d3840; }
+.hilo-anchor-corner { font-size: 25px; font-weight: 900; font-family: Georgia, serif; }
+.hilo-anchor-corner .suit { font-size: 19px; }
+.hilo-anchor-center-suit { font-size: 74px; font-family: Georgia, serif; }
+@keyframes hiloAnchorEnter {
+    from { opacity: .1; transform: rotateY(82deg) translateY(12px) scale(.84); }
+    to { opacity: 1; transform: rotateY(0) translateY(0) scale(1); }
+}
+.hilo-anchor-caption {
+    position: absolute;
+    bottom: 3px;
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    color: #aabeb2;
+    font-size: 10px;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+}
+.hilo-anchor-caption strong { color: #f4d17b; font-size: 14px; letter-spacing: .08em; }
+.hilo-ladder-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(12px, 4vw, 48px);
+    width: min(100%, 600px);
+    color: #94b1a1;
+    font-size: 11px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+.hilo-ladder-bar strong { margin-left: 5px; color: #f5d47e; font-size: 15px; font-variant-numeric: tabular-nums; }
+.hilo-decision-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    width: min(100%, 600px);
+}
+.hilo-decision-button {
+    min-height: 56px;
+    padding: 10px 12px;
+    border: 1px solid rgba(219, 180, 91, .44);
+    border-radius: 12px;
+    background: linear-gradient(160deg, rgba(22, 87, 61, .94), rgba(8, 45, 35, .98));
+    color: #f8eed1;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 8px 18px rgba(0,0,0,.24);
+    cursor: pointer;
+    transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease, filter .18s ease;
+}
+.hilo-decision-button:hover:not(:disabled), .hilo-decision-button.selected {
+    border-color: #f4ce71;
+    box-shadow: 0 0 20px rgba(244, 206, 113, .2), inset 0 1px 0 rgba(255,255,255,.16);
+    transform: translateY(-1px);
+}
+.hilo-decision-button:disabled { opacity: .56; cursor: wait; }
+.hilo-decision-button span { display: block; font-size: 14px; font-weight: 900; letter-spacing: .02em; }
+.hilo-decision-button strong { display: block; margin-top: 5px; color: #b9e8cc; font-size: 12px; font-variant-numeric: tabular-nums; }
+.hilo-decision-button em { color: #d7b45d; font-style: normal; padding: 0 3px; }
+.hilo-stage-actions { display: flex; justify-content: center; gap: 10px; width: min(100%, 600px); }
+.hilo-skip-button, .hilo-cashout-button {
+    min-height: 38px;
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-size: 12px;
+    font-weight: 850;
+    letter-spacing: .04em;
+    cursor: pointer;
+}
+.hilo-skip-button { color: #c7d8ce; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.16); }
+.hilo-cashout-button {
+    color: #052119;
+    background: linear-gradient(135deg, #b8f0c2, #44d784);
+    border: 1px solid #c4ffce;
+    box-shadow: 0 0 24px rgba(68, 215, 132, .32), inset 0 1px 0 rgba(255,255,255,.55);
+}
+.hilo-skip-button:hover:not(:disabled), .hilo-cashout-button:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.06); }
+.hilo-skip-button:disabled, .hilo-cashout-button:disabled { opacity: .5; cursor: wait; }
+.hilo-card-trail {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    width: min(100%, 600px);
+    min-height: 37px;
+    overflow-x: auto;
+    padding: 3px 4px;
+    color: #9fb8aa;
+    font-size: 10px;
+    white-space: nowrap;
+}
+.hilo-trail-card {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    border: 1px solid rgba(225, 192, 111, .32);
+    border-radius: 8px;
+    background: rgba(11, 52, 39, .8);
+    color: #eee2bf;
+}
+.hilo-trail-card strong { color: #f3ca69; font-variant-numeric: tabular-nums; }
+.hilo-meta { display: none; }
+@media (max-width: 768px) {
+    .hilo-stage { padding: 12px 8px; gap: 10px; }
+    .hilo-tableau { min-height: 185px; }
+    .hilo-anchor-card { width: 122px; }
+    .hilo-cards .gampo-card { width: 90px; height: 126px; min-height: 126px; }
+    .hilo-ladder-bar { gap: 12px; font-size: 9px; }
+    .hilo-ladder-bar strong { font-size: 12px; }
+    .hilo-decision-button { min-height: 51px; padding: 8px; }
+    .hilo-decision-button span { font-size: 12px; }
+    .hilo-decision-button strong { font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .hilo-anchor-card { animation: none; } }
