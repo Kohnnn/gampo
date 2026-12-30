@@ -533,9 +533,18 @@
     display: none;
 }
 
-.slot-fullscreen-toggle {
+.slot-stage-header-actions {
     grid-column: 2;
     grid-row: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+    min-width: 0;
+    justify-content: flex-end;
+}
+
+.slot-fullscreen-toggle {
     min-height: 40px;
     display: inline-flex;
     align-items: center;
@@ -1195,7 +1204,7 @@
 }
 
 .slot-cell.reel-landing:not(.winning) {
-    animation: slotReelSlamStop .46s cubic-bezier(.15, 1.34, .32, 1) both;
+    animation: slotReelSlamStop .46s cubic-bezier(0.22, 1.28, 0.36, 1) both;
 }
 
 @keyframes slotReelSlamStop {
@@ -2054,10 +2063,8 @@
 .slot-auto-actions button:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .slot-autoplay-pill {
-    position: absolute;
-    top: 18px;
-    right: 18px;
-    z-index: 5;
+    position: static;
+    z-index: auto;
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -2067,6 +2074,9 @@
     background: rgba(15, 28, 44, 0.92);
     color: var(--slot-text);
     box-shadow: 0 8px 18px rgba(0, 0, 0, 0.36);
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: nowrap;
 }
 
 .slot-autoplay-pill strong {
@@ -2453,8 +2463,8 @@
     margin-top: 4px;
 }
 
-/* Big-session payoff: a gold celebratory treatment + falling coins so the
-   bonus exit total feels like the climax instead of a flat slide-in. */
+/* Big-session payoff: a gold celebratory treatment paired with the
+   canvas-confetti burst emitted by SlotStageEffects. */
 .slot-bonus-end-banner.is-bigwin {
     border-color: #ffd76a;
     box-shadow: 0 24px 56px rgba(0, 0, 0, 0.6), 0 0 80px rgba(255, 200, 80, 0.45);
@@ -2463,28 +2473,6 @@
 .slot-bonus-end-banner.is-bigwin strong {
     color: #fff3c4;
     text-shadow: 0 0 30px rgba(255, 200, 80, 0.7);
-}
-.slot-bonus-end-coins {
-    position: absolute;
-    inset: -10px 0 auto 0;
-    height: 0;
-    pointer-events: none;
-}
-.slot-bonus-end-coins i {
-    position: absolute;
-    top: 0;
-    width: 12px;
-    height: 12px;
-    margin: 0;
-    border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, #fff3c4, #f7b733 60%, #b8860b);
-    box-shadow: 0 0 8px rgba(255, 200, 80, 0.7);
-    animation: slotBonusEndCoinFall 1.5s ease-in forwards;
-}
-@keyframes slotBonusEndCoinFall {
-    0% { transform: translateY(-20px) scale(0.8); opacity: 0; }
-    15% { opacity: 1; }
-    100% { transform: translateY(260px) scale(1); opacity: 0; }
 }
 @keyframes slotBonusEndPulse {
     0%, 100% { transform: translate(-50%, -50%) scale(1); }
@@ -2503,13 +2491,8 @@
 .gampo-no-animations .slot-bonus-end-banner.is-bigwin {
     animation: none;
 }
-.gampo-reduce-motion .slot-bonus-end-coins,
-.gampo-no-animations .slot-bonus-end-coins {
-    display: none;
-}
 @media (prefers-reduced-motion: reduce) {
     .slot-bonus-end-banner.is-bigwin { animation: none; }
-    .slot-bonus-end-coins { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -5083,33 +5066,6 @@
     100% { opacity: 0; transform: translate(-50%, -8px) scale(0.98); }
 }
 
-/* S-anim: coin-shower particle burst on a big win. Lightweight CSS-only coins
-   fall from the top of the stage. Purely decorative (aria-hidden); the win
-   amount is announced by the BigWinOverlay + live region. */
-.slot-coin-shower {
-    position: absolute;
-    inset: 0;
-    z-index: 28;
-    overflow: hidden;
-    pointer-events: none;
-}
-.slot-coin-shower .slot-coin {
-    position: absolute;
-    top: -8%;
-    left: var(--coin-x, 50%);
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, #fff2a8, #ffcf33 55%, #c98a12);
-    box-shadow: 0 0 8px rgba(255, 207, 51, 0.8);
-    animation: slotCoinFall var(--coin-dur, 1000ms) linear var(--coin-delay, 0ms) forwards;
-}
-@keyframes slotCoinFall {
-    0% { opacity: 0; transform: translateY(0) rotate(0deg); }
-    10% { opacity: 1; }
-    100% { opacity: 0; transform: translateY(360px) rotate(420deg); }
-}
-
 /* Near-miss "so close" callout — the bonus scatter landed one short. A quick
    amber pulse that makes a non-winning spin still feel eventful. */
 .slot-near-miss {
@@ -5190,13 +5146,6 @@
 }
 .slot-bonus-cine-gate-left { left: 0; border-right: 2px solid; }
 .slot-bonus-cine-gate-right { right: 0; border-left: 2px solid; }
-.slot-bonus-cine-sweep {
-    position: absolute;
-    inset: -20% -40%;
-    background: linear-gradient(115deg, transparent 42%, color-mix(in srgb, var(--slot-accent, #ffd166), transparent 25%) 50%, transparent 58%);
-    opacity: 0;
-    transform: translateX(-120%);
-}
 .slot-bonus-cine-core {
     position: relative;
     z-index: 2;
@@ -5251,8 +5200,8 @@
 /* Family: rise — the core ignites and lifts from below. */
 .slot-bonus-cine.cine-rise .slot-bonus-cine-core { animation: slotCineRise var(--cine-ms, 1.5s) cubic-bezier(0.16, 0.84, 0.24, 1) forwards; }
 
-/* Family: slash — a diagonal blade sweep wipes across the stage. */
-.slot-bonus-cine.cine-slash .slot-bonus-cine-sweep { animation: slotCineSlash var(--cine-ms, 1.5s) cubic-bezier(0.7, 0, 0.3, 1) forwards; }
+/* Family: slash — a sharp gate transition reveals the core without a loose
+   decorative arc crossing the reels. */
 .slot-bonus-cine.cine-slash .slot-bonus-cine-core { animation: slotCineSlashCore var(--cine-ms, 1.5s) cubic-bezier(0.2, 0.9, 0.2, 1) forwards; }
 
 /* Family: burst — radial shockwave punch. */
@@ -5335,19 +5284,13 @@
     animation-duration: 0.001ms;
 }
 
-/* S-anim reduced-motion: feature announce settles in place (no slide/scale);
-   coin shower is suppressed entirely (also gated off in JS). */
+/* Reduced-motion: feature announce settles in place without slide or scale. */
 :root.gampo-reduce-motion .slot-feature-announce,
 .gampo-reduce-motion .slot-feature-announce {
     animation: none;
     opacity: 1;
     transform: translateX(-50%);
 }
-:root.gampo-reduce-motion .slot-coin-shower,
-.gampo-reduce-motion .slot-coin-shower {
-    display: none;
-}
-
 :root.gampo-reduce-motion .slot-bonus-cine *,
 .gampo-reduce-motion .slot-bonus-cine * {
     animation-duration: 0.001ms !important;
@@ -5359,9 +5302,7 @@
 :root.gampo-reduce-motion .slot-bonus-cine .slot-bonus-cine-gate,
 .gampo-reduce-motion .slot-bonus-cine .slot-bonus-cine-gate,
 :root.gampo-reduce-motion .slot-bonus-cine .slot-bonus-cine-veil,
-.gampo-reduce-motion .slot-bonus-cine .slot-bonus-cine-veil,
-:root.gampo-reduce-motion .slot-bonus-cine .slot-bonus-cine-sweep,
-.gampo-reduce-motion .slot-bonus-cine .slot-bonus-cine-sweep {
+.gampo-reduce-motion .slot-bonus-cine .slot-bonus-cine-veil {
     display: none;
 }
 
@@ -6956,6 +6897,12 @@
     animation: slotWinPulse 0.82s ease-in-out infinite, slotWinCellScale 0.82s cubic-bezier(.2, 1.15, .3, 1) both;
 }
 
+/* Keep the winning path legible at a glance. Settled non-winning cells dim
+   softly while the selected cells retain their rim glow and spring pulse. */
+.slot-reel-frame-v2:not([aria-busy="true"]):has(.slot-cell.winning) .slot-cell:not(.winning) {
+    filter: brightness(0.76) saturate(0.78);
+}
+
 @keyframes slotWinCellScale {
     0%, 100% { transform: scale(1); }
     44% { transform: scale(1.045); }
@@ -7355,7 +7302,7 @@
     animation-delay: var(--slot-reel-stop-delay, 0ms);
 }
 .slot-cell.reel-landing .slot-reel-symbol-track {
-    animation: slotReelSlamTrack var(--slot-reel-slam-duration, 460ms) cubic-bezier(.15, 1.34, .32, 1) both;
+    animation: slotReelSlamTrack var(--slot-reel-slam-duration, 460ms) cubic-bezier(0.22, 1.28, 0.36, 1) both;
 }
 @keyframes slotReelSlamTrack {
     0% { transform: translate3d(0, -5%, 0) scaleY(1.08); }

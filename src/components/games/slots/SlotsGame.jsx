@@ -1799,20 +1799,23 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                             </button>
                         </div>
                     </div>
-                    {fullscreenAvailable && (
-                        <button
-                            type="button"
-                            className="slot-fullscreen-toggle"
-                            data-slot-fullscreen
-                            onClick={toggleStageFullscreen}
-                            onKeyDown={event => { if (event.key === ' ') event.stopPropagation() }}
-                            aria-label={stageFullscreen ? 'Exit reel fullscreen' : 'Enter reel fullscreen'}
-                            aria-pressed={stageFullscreen}
-                        >
-                            {stageFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-                            <span>{stageFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span>
-                        </button>
-                    )}
+                    <div className="slot-stage-header-actions">
+                        {autoplayActive && renderSlotAutoplayPill({ autoplayRemaining, activeStopChips, stopAutoplayManually })}
+                        {fullscreenAvailable && (
+                            <button
+                                type="button"
+                                className="slot-fullscreen-toggle"
+                                data-slot-fullscreen
+                                onClick={toggleStageFullscreen}
+                                onKeyDown={event => { if (event.key === ' ') event.stopPropagation() }}
+                                aria-label={stageFullscreen ? 'Exit reel fullscreen' : 'Enter reel fullscreen'}
+                                aria-pressed={stageFullscreen}
+                            >
+                                {stageFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                                <span>{stageFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span>
+                            </button>
+                        )}
+                    </div>
                     {config.id === 'wanted-revelation' && (
                         <div className="slot-wanted-status" role="status">
                             {mysteryReveal && !running && (
@@ -1889,7 +1892,6 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                     dialogRef: autoplayDialogRef, closeAutoplay, autoplayCount, setAutoplayCount, autoplayInfinite, setAutoplayInfinite,
                     advancedStops, setAdvancedStops, activeStopChips, autoplayActive, startAutoplay, stopAutoplayManually,
                 })}
-                {autoplayActive && renderSlotAutoplayPill({ autoplayRemaining, activeStopChips, stopAutoplayManually })}
                 {showBuyModal && renderSlotBonusBuy({
                     buyTiers, betAmount, approximateSpins: config.features?.scatter?.awardFreeSpins || config.features?.freeSpins?.count || 0,
                     rtpDisclosure, funActive, onPickTier: handlePickTier, onClose: () => setShowBuyModal(false),
