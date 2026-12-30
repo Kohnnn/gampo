@@ -157,3 +157,27 @@
 .gampo-reduce-motion .darts-board-shell.has-impact .darts-board-readout, .gampo-reduce-motion .darts-sector.is-hit .darts-sector-face, .gampo-reduce-motion .darts-sector.is-hit .darts-double-ring, .gampo-reduce-motion .darts-sector.is-hit .darts-treble-ring { animation: none; }
 /* The new SVG shell owns its clipping. Keep the zone key visible below the board. */
 .darts-stage .darts-board { overflow: visible; }
+
+/* Studio board treatment. The transparent WebP carries the physical board, while
+   these layers supply the exact target geometry and flight instrumentation. */
+.darts-stage .darts-board { width: min(100%, 430px); height: auto; min-height: 0; background: none; box-shadow: none; }
+.darts-board-shell { width: min(100%, 430px); aspect-ratio: 1; }
+.darts-board-visual { position: relative; width: 100%; aspect-ratio: 1; isolation: isolate; }
+.darts-board-asset { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; filter: drop-shadow(0 22px 26px rgba(0,0,0,.45)); }
+.darts-board-overlay { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.darts-target-ring { fill: rgba(255, 210, 91, .22); stroke: #ffe9a0; stroke-width: 3; filter: url(#darts-overlay-glow); animation: dartsTargetPing 1.35s ease-in-out infinite; }
+.darts-target-bull { fill: rgba(255, 210, 91, .24); stroke: #ffe9a0; stroke-width: 3; filter: url(#darts-overlay-glow); animation: dartsTargetPing 1.35s ease-in-out infinite; }
+.darts-target-ping { position: absolute; z-index: 1; inset: 15%; border: 1px solid rgba(255, 217, 113, .18); border-radius: 50%; pointer-events: none; animation: dartsPingOrbit 2.8s linear infinite; }
+.darts-throw-arc { fill: none; stroke: url(#darts-arc-metal); stroke-width: 3; stroke-linecap: round; stroke-dasharray: .08 .92; stroke-dashoffset: .08; filter: drop-shadow(0 0 6px rgba(255, 209, 101, .95)); animation: dartsFlightArc .72s cubic-bezier(.18,.8,.22,1) both; }
+.darts-dart-pointer { transition: transform 420ms cubic-bezier(.16,.84,.24,1); filter: drop-shadow(0 3px 4px rgba(0,0,0,.5)); }
+.darts-dart-pointer.in-flight { opacity: .35; transform-origin: center; }
+.darts-dart-pointer .darts-dart-shaft { fill: url(#darts-arc-metal); }
+.darts-impact { animation: dartsImpactWobble .56s ease-out both; transform-box: fill-box; transform-origin: center; }
+.darts-board-shell.has-impact .darts-board-asset { animation: dartsBoardWobble .46s cubic-bezier(.36,.07,.19,.97) both; }
+@keyframes dartsFlightArc { 0% { opacity: 0; stroke-dashoffset: 1; } 12% { opacity: 1; } 82% { opacity: .9; stroke-dashoffset: .08; } 100% { opacity: 0; stroke-dashoffset: 0; } }
+@keyframes dartsTargetPing { 0%,100% { opacity: .48; stroke-width: 2; } 50% { opacity: 1; stroke-width: 5; } }
+@keyframes dartsPingOrbit { from { transform: rotate(0deg) scale(.94); opacity: .35; } 50% { opacity: .8; } to { transform: rotate(360deg) scale(1.04); opacity: .35; } }
+@keyframes dartsImpactWobble { 0% { opacity: 0; transform: scale(.55) rotate(-8deg); } 30% { opacity: 1; transform: scale(1.12) rotate(5deg); } 48% { transform: scale(.96) rotate(-3deg); } 66% { transform: scale(1.03) rotate(1deg); } 100% { opacity: 0; transform: scale(1.35) rotate(0deg); } }
+@keyframes dartsBoardWobble { 0%,100% { transform: translate3d(0,0,0) rotate(0); } 22% { transform: translate3d(-1px,1px,0) rotate(-.4deg); } 44% { transform: translate3d(1px,-1px,0) rotate(.35deg); } 66% { transform: translate3d(-.5px,0,0) rotate(-.15deg); } }
+@media (prefers-reduced-motion: reduce) { .darts-target-ring, .darts-target-bull, .darts-target-ping, .darts-throw-arc, .darts-impact, .darts-board-shell.has-impact .darts-board-asset { animation: none; } }
+.gampo-reduce-motion .darts-target-ring, .gampo-reduce-motion .darts-target-bull, .gampo-reduce-motion .darts-target-ping, .gampo-reduce-motion .darts-throw-arc, .gampo-reduce-motion .darts-impact, .gampo-reduce-motion .darts-board-shell.has-impact .darts-board-asset { animation: none; }

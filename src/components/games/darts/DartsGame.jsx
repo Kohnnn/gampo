@@ -48,7 +48,6 @@ const BULL_HIT_CHANCE = 0.078
 const SECTOR_HIT_CHANCE = 0.6
 const NEIGHBOR_HIT_CHANCE = 0.25
 const BOARD_CENTER = 180
-const BOARD_RADIUS = 164
 const DARTBOARD_SECTORS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19]
 
 function polarPoint(radius, angle) {
@@ -74,106 +73,72 @@ function wedgePath(innerRadius, outerRadius, startAngle, endAngle) {
     ].join(' ')
 }
 
-function landingPoint(outcome) {
+function landingPoint(outcome, difficulty = 'standard') {
     const sectorIdx = outcome?.kind === 'bull' ? 0 : (outcome?.hitSector ?? 0)
     const angle = (sectorIdx / SECTOR_COUNT) * 360
-    const radius = outcome?.kind === 'bull' ? 0 : 93
+    const radius = ringRadiusForOutcome(outcome, difficulty)
     const point = polarPoint(radius, angle)
     return { x: point.x - BOARD_CENTER, y: point.y - BOARD_CENTER }
 }
 
-function DartBoard({ target, hit, pointer, difficulty, impactKey }) {
-    const selectedSector = target === 'bull' ? null : Number(target)
-    const hitSector = hit?.kind === 'bull' ? null : hit?.hitSector
-    const impact = hit ? landingPoint(hit) : null
+function ringRadiusForOutcome(outcome, difficulty = 'standard') {
+    if (outcome?.kind === 'bull') return 0
     const ringGeometry = difficulty === 'precision'
         ? { trebleInner: 102, trebleOuter: 114, doubleInner: 145, doubleOuter: 158 }
         : difficulty === 'challenge'
             ? { trebleInner: 90, trebleOuter: 105, doubleInner: 138, doubleOuter: 151 }
             : { trebleInner: 96, trebleOuter: 108, doubleInner: 141, doubleOuter: 153 }
+    if (outcome?.kind === 'sector') return (ringGeometry.trebleInner + ringGeometry.trebleOuter) / 2
+    if (outcome?.kind === 'neighbor') return (ringGeometry.doubleInner + ringGeometry.doubleOuter) / 2
+    return 78
+}
+
+function DartBoard({ target, hit, pointer, difficulty, impactKey, flightTarget, throwKey, running }) {
+    const selectedSector = target === 'bull' ? null : Number(target)
+    const impact = hit ? landingPoint(hit, difficulty) : null
+    const ringGeometry = difficulty === 'precision'
+        ? { trebleInner: 102, trebleOuter: 114, doubleInner: 145, doubleOuter: 158 }
+        : difficulty === 'challenge'
+            ? { trebleInner: 90, trebleOuter: 105, doubleInner: 138, doubleOuter: 151 }
+            : { trebleInner: 96, trebleOuter: 108, doubleInner: 141, doubleOuter: 153 }
+    const targetPath = selectedSector == null
+        ? null
+        : wedgePath(ringGeometry.trebleInner - 5, ringGeometry.trebleOuter + 5, selectedSector * 30 + 1.3, (selectedSector + 1) * 30 - 1.3)
+    const flight = flightTarget || pointer
+    const arcEnd = { x: BOARD_CENTER + flight.x, y: BOARD_CENTER + flight.y }
+    const arcPath = `M 34 326 Q 68 112 ${arcEnd.x.toFixed(2)} ${arcEnd.y.toFixed(2)}`
+    const impactPoint = impact ? { x: BOARD_CENTER + impact.x, y: BOARD_CENTER + impact.y } : null
 
     return (
-        <div className={`darts-board-shell ${hit ? 'has-impact' : ''}`} data-difficulty={difficulty}>
-            <svg
-                className="darts-board-svg"
-                viewBox="0 0 360 360"
-                role="img"
-                aria-label="Precision dartboard with numbered sectors, double and treble rings"
-            >
-                <defs>
-                    <radialGradient id="darts-board-face" cx="50%" cy="42%">
-                        <stop offset="0%" stopColor="#314247" />
-                        <stop offset="72%" stopColor="#17262a" />
-                        <stop offset="100%" stopColor="#0b1216" />
-                    </radialGradient>
-                    <linearGradient id="darts-metal-wire" x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0%" stopColor="#f4f8f2" />
-                        <stop offset="34%" stopColor="#87959a" />
-                        <stop offset="72%" stopColor="#26343a" />
-                        <stop offset="100%" stopColor="#dbe7e3" />
-                    </linearGradient>
-                    <filter id="darts-neon-glow" x="-80%" y="-80%" width="260%" height="260%">
-                        <feGaussianBlur stdDeviation="4" result="blur" />
-                        <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-                    </filter>
-                </defs>
-                <circle cx={BOARD_CENTER} cy={BOARD_CENTER} r="174" className="darts-board-rim-shadow" />
-                <circle cx={BOARD_CENTER} cy={BOARD_CENTER} r="170" className="darts-board-rim" />
-                <circle cx={BOARD_CENTER} cy={BOARD_CENTER} r={BOARD_RADIUS} fill="url(#darts-board-face)" className="darts-board-face" />
-
-                {DARTBOARD_SECTORS.map((number, index) => {
-                    const startAngle = index * 30 + 1.3
-                    const endAngle = (index + 1) * 30 - 1.3
-                    const isTarget = selectedSector === index
-                    const isHit = hitSector === index
-                    const tone = index % 2 === 0 ? 'dark' : 'light'
-                    return (
-                        <g key={number} className={`darts-sector ${tone} ${isTarget ? 'is-target' : ''} ${isHit ? 'is-hit' : ''}`}>
-                            <title>{`Sector ${number}${isTarget ? ' · selected' : ''}${isHit ? ' · landed' : ''}`}</title>
-                            <path d={wedgePath(40, BOARD_RADIUS - 2, startAngle, endAngle)} className="darts-sector-face" />
-                            <path d={wedgePath(ringGeometry.doubleInner, ringGeometry.doubleOuter, startAngle, endAngle)} className="darts-double-ring" />
-                            <path d={wedgePath(ringGeometry.trebleInner, ringGeometry.trebleOuter, startAngle, endAngle)} className="darts-treble-ring" />
-                            <text {...polarPoint(150, index * 30 + 15)} className="darts-sector-number">{number}</text>
+        <div className={`darts-board-shell ${hit ? 'has-impact' : ''} ${running ? 'is-throwing' : ''}`} data-difficulty={difficulty}>
+            <div className="darts-board-visual" role="img" aria-label="Luxury tournament dartboard with numbered sectors and target ring">
+                <img className="darts-board-asset" src="/assets/games/darts/darts-board.webp" alt="Tournament bristle dartboard" draggable="false" />
+                <svg className="darts-board-overlay" viewBox="0 0 360 360" aria-hidden="true">
+                    <defs>
+                        <filter id="darts-overlay-glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="4" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+                        <linearGradient id="darts-arc-metal" x1="0" y1="1" x2="1" y2="0"><stop stopColor="#fff2ba" /><stop offset=".35" stopColor="#ffbe45" /><stop offset=".7" stopColor="#fff" /><stop offset="1" stopColor="#8bf5e1" /></linearGradient>
+                    </defs>
+                    {targetPath && <path d={targetPath} className="darts-target-ring" />}
+                    {target === 'bull' && <circle cx={BOARD_CENTER} cy={BOARD_CENTER} r="24" className="darts-target-bull" />}
+                    {running && flightTarget && <path key={`arc-${throwKey}`} d={arcPath} pathLength="1" className="darts-throw-arc" />}
+                    {impactPoint && (
+                        <g key={impactKey} className="darts-impact" transform={`translate(${impactPoint.x} ${impactPoint.y})`}>
+                            <circle r="8" className="darts-impact-core" />
+                            <circle r="18" className="darts-impact-ripple" />
+                            <path d="M 0 -11 L 0 -29 M 11 0 L 29 0 M 0 11 L 0 29 M -11 0 L -29 0" className="darts-impact-burst" />
                         </g>
-                    )
-                })}
-
-                <circle cx={BOARD_CENTER} cy={BOARD_CENTER} r="40" className="darts-outer-bull" />
-                <circle cx={BOARD_CENTER} cy={BOARD_CENTER} r="20" className={`darts-inner-bull ${target === 'bull' ? 'is-target' : ''} ${hit?.kind === 'bull' ? 'is-hit' : ''}`} />
-                <circle cx={BOARD_CENTER} cy={BOARD_CENTER} r="5" className="darts-bull-core" />
-
-                {Array.from({ length: SECTOR_COUNT }, (_, index) => {
-                    const point = polarPoint(BOARD_RADIUS, index * 30)
-                    return <line key={`wire-${index}`} x1={BOARD_CENTER} y1={BOARD_CENTER} x2={point.x} y2={point.y} className="darts-wire" />
-                })}
-                <circle cx={BOARD_CENTER} cy={BOARD_CENTER} r={ringGeometry.doubleInner} className="darts-ring-wire" />
-                <circle cx={BOARD_CENTER} cy={BOARD_CENTER} r={ringGeometry.doubleOuter} className="darts-ring-wire" />
-                <circle cx={BOARD_CENTER} cy={BOARD_CENTER} r={ringGeometry.trebleInner} className="darts-ring-wire" />
-                <circle cx={BOARD_CENTER} cy={BOARD_CENTER} r={ringGeometry.trebleOuter} className="darts-ring-wire" />
-
-                <g className="darts-ring-labels" aria-hidden="true">
-                    <text x="180" y="34">DOUBLE</text>
-                    <text x="180" y="74">TREBLE</text>
-                    <text x="180" y="177">OUTER BULL</text>
-                </g>
-
-                {impact && (
-                    <g key={impactKey} className="darts-impact" transform={`translate(${BOARD_CENTER + impact.x} ${BOARD_CENTER + impact.y})`} aria-hidden="true">
-                        <circle r="8" className="darts-impact-core" />
-                        <circle r="18" className="darts-impact-ripple" />
-                        <path d="M 0 -11 L 0 -29 M 11 0 L 29 0 M 0 11 L 0 29 M -11 0 L -29 0" className="darts-impact-burst" />
+                    )}
+                    <g className={`darts-dart-pointer ${running ? 'in-flight' : ''}`} style={{ transform: `translate(${BOARD_CENTER + pointer.x}px, ${BOARD_CENTER + pointer.y}px)` }}>
+                        <path d="M -5 7 L 0 -24 L 5 7 Z" className="darts-dart-shaft" />
+                        <path d="M 0 -24 L -4 -34 L 4 -34 Z" className="darts-dart-flight" />
+                        <circle r="5" className="darts-dart-tip" />
                     </g>
-                )}
-
-                <g className="darts-dart-pointer" style={{ transform: `translate(${BOARD_CENTER + pointer.x}px, ${BOARD_CENTER + pointer.y}px)` }} aria-hidden="true">
-                    <path d="M -5 7 L 0 -24 L 5 7 Z" className="darts-dart-shaft" />
-                    <path d="M 0 -24 L -4 -34 L 4 -34 Z" className="darts-dart-flight" />
-                    <circle r="5" className="darts-dart-tip" />
-                </g>
-            </svg>
-            <div className="darts-board-readout" aria-live="polite">
-                <span>{hit ? (hit.kind === 'bull' ? 'BULLSEYE' : hit.kind === 'sector' ? `SECTOR ${DARTBOARD_SECTORS[hit.hitSector]}` : hit.kind === 'neighbor' ? 'NEIGHBOR' : 'MISS') : 'READY'}</span>
-                <strong>{hit?.kind === 'bull' ? '12×' : hit?.kind === 'sector' ? '1.60×' : '—'}</strong>
+                </svg>
+                <div className="darts-target-ping" aria-hidden="true" />
+                <div className="darts-board-readout" aria-live="polite">
+                    <span>{hit ? (hit.kind === 'bull' ? 'BULLSEYE' : hit.kind === 'sector' ? `SECTOR ${DARTBOARD_SECTORS[hit.hitSector]}` : hit.kind === 'neighbor' ? 'NEIGHBOR' : 'MISS') : 'READY'}</span>
+                    <strong>{hit?.kind === 'bull' ? '12×' : hit?.kind === 'sector' ? '1.60×' : '—'}</strong>
+                </div>
             </div>
             <div className="darts-zone-legend" aria-label="Dartboard practice zones">
                 <span><i className="zone-miss" />MISS</span>
@@ -221,6 +186,8 @@ export default function DartsGame() {
     const [lastBet, setLastBet] = useState(null)
     const [toast, setToast] = useState(null)
     const [pointer, setPointer] = useState({ x: 0, y: 0 })
+    const [flightTarget, setFlightTarget] = useState(null)
+    const [throwKey, setThrowKey] = useState(0)
     const { schedule } = useCancellableTimeouts()
 
     const handleEvent = useCallback((ev) => {
@@ -235,6 +202,8 @@ export default function DartsGame() {
             case ROUND_EVENTS.RNG_REVEAL:
                 if (ev.payload?.outcome) {
                     setHit(ev.payload.outcome)
+                    // A short low transient gives the impact a crisp thud without adding a private asset.
+                    playSound('explode')
                     setImpactKey(key => key + 1)
                 }
                 break
@@ -255,7 +224,7 @@ export default function DartsGame() {
             default:
                 break
         }
-    }, [sfx])
+    }, [sfx, playSound])
 
     const machine = useRoundMachine({ onEvent: handleEvent })
 
@@ -269,6 +238,7 @@ export default function DartsGame() {
         setLastBet(betAmount)
         setHit(null)
         setToast(null)
+        setThrowKey(key => key + 1)
         playSound('tick')
         sfx.play('click')
 
@@ -287,7 +257,8 @@ export default function DartsGame() {
         const profit = round2(returnAmount - betAmount)
 
         // Pointer position: place dart inside the chosen sector ring.
-        const { x, y } = landingPoint(outcome)
+        const { x, y } = landingPoint(outcome, difficulty)
+        setFlightTarget({ x, y })
 
         const events = buildEvents(api => {
             api.push(ROUND_EVENTS.ROUND_START, { target }, 0)
@@ -398,7 +369,7 @@ export default function DartsGame() {
                 <div className="darts-stage">
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div className="darts-board" data-mobile-critical-surface>
-                        <DartBoard target={target} hit={hit} pointer={pointer} difficulty={difficulty} impactKey={impactKey} />
+                        <DartBoard target={target} hit={hit} pointer={pointer} difficulty={difficulty} impactKey={impactKey} flightTarget={flightTarget} throwKey={throwKey} running={running} />
                     </div>
                     <div>
                         <MultiplierBadge label={target === 'bull' ? 'Bullseye' : `Sector ${DARTBOARD_SECTORS[Number(target)]}`} value={target === 'bull' ? BULLSEYE_PAYOUT : SECTOR_PAYOUT} state={running ? 'active' : 'idle'} size="sm" />

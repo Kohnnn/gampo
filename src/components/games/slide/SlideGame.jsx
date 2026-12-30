@@ -4,7 +4,7 @@
 // slides to a uniform-random landing point. Hitting inside the target
 // pays a multiplier inversely proportional to the window width.
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -38,6 +38,14 @@ const TRAVEL_MS = 720
 const HOUSE_EDGE = 0.04
 const SLIDE_LADDER = [1.05, 1.25, 1.55, 1.95, 2.55, 3.4, 4.6, 6.2]
 
+function multiplierRarity(value) {
+    if (value >= 6) return 'mythic'
+    if (value >= 4) return 'legendary'
+    if (value >= 2.5) return 'epic'
+    if (value >= 1.6) return 'rare'
+    return 'common'
+}
+
 export default function SlideGame() {
     useGameBgm('slide', 'idle')
     const definition = findGameDefinition('slide') || { name: 'Slide', category: 'Arcade originals' }
@@ -55,7 +63,62 @@ export default function SlideGame() {
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [lastBet, setLastBet] = useState(null)
     const [toast, setToast] = useState(null)
+    const markerPositionRef = useRef(marker)
+    const markerFrameRef = useRef(null)
+    const markerTickRef = useRef(-1)
     const { schedule } = useCancellableTimeouts()
+
+    useEffect(() => {
+        markerPositionRef.current = marker
+    }, [marker])
+
+    const animateMarkerTo = useCallback((destination, duration = TRAVEL_MS) => {
+        if (markerFrameRef.current !== null && typeof window !== 'undefined' && window.cancelAnimationFrame) {
+            window.cancelAnimationFrame(markerFrameRef.current)
+        }
+        const target = clamp(Number(destination) || 0, 0, 100)
+        const from = clamp(markerPositionRef.current, 0, 100)
+        const startedAt = { value: null }
+        markerTickRef.current = Math.floor(from / 10)
+
+        const step = (timestamp) => {
+            if (startedAt.value === null) startedAt.value = timestamp
+            const progress = Math.min(1, Math.max(0, (timestamp - startedAt.value) / duration))
+            // Exponential deceleration gives the needle a physical rail stop.
+            const decay = 1 - Math.exp(-6 * progress)
+            const normalized = decay / (1 - Math.exp(-6))
+            const next = from + (target - from) * normalized
+            markerPositionRef.current = next
+            setMarker(next)
+
+            const tile = Math.floor(next / 10)
+            if (tile !== markerTickRef.current) {
+                markerTickRef.current = tile
+                playSound('tick')
+                sfx.play('tick', { volume: 0.16 })
+            }
+            if (progress < 1 && typeof window !== 'undefined' && window.requestAnimationFrame) {
+                markerFrameRef.current = window.requestAnimationFrame(step)
+            } else {
+                markerPositionRef.current = target
+                setMarker(target)
+                markerFrameRef.current = null
+            }
+        }
+
+        if (typeof window !== 'undefined' && window.requestAnimationFrame) {
+            markerFrameRef.current = window.requestAnimationFrame(step)
+        } else {
+            markerPositionRef.current = target
+            setMarker(target)
+        }
+    }, [playSound, sfx])
+
+    useEffect(() => () => {
+        if (markerFrameRef.current !== null && typeof window !== 'undefined' && window.cancelAnimationFrame) {
+            window.cancelAnimationFrame(markerFrameRef.current)
+        }
+    }, [])
 
     const winChance = useMemo(() => Math.max(0.05, Math.min(0.95, targetWidth / 100)), [targetWidth])
     const payout = useMemo(() => Math.max(1.05, ((1 - HOUSE_EDGE) / winChance)), [winChance])
@@ -70,7 +133,6 @@ export default function SlideGame() {
                 break
             case ROUND_EVENTS.RNG_REVEAL:
                 if (Number.isFinite(ev.payload?.position)) {
-                    setMarker(ev.payload.position)
                     sfx.play('reveal')
                 }
                 break
@@ -92,7 +154,7 @@ export default function SlideGame() {
             default:
                 break
         }
-    }, [sfx])
+    }, [animateMarkerTo, sfx])
 
     const machine = useRoundMachine({ onEvent: handleEvent })
 
@@ -114,6 +176,7 @@ export default function SlideGame() {
         const won = position >= left && position <= right
         const returnAmount = won ? round2(betAmount * payout) : 0
         const profit = round2(returnAmount - betAmount)
+        animateMarkerTo(position, TRAVEL_MS)
 
         const events = buildEvents(api => {
             api.push(ROUND_EVENTS.ROUND_START, { left, right }, 0)
@@ -208,7 +271,7 @@ export default function SlideGame() {
                         <path d="M380 38 L380 126" stroke="#ffd86a" strokeWidth="3" filter="url(#slide-glow)"/><path d="M380 38 L369 57 L391 57Z" fill="#ffe9a1"/>
                     </svg>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
-                    <div className="slide-track" data-mobile-critical-surface>
+                    <div className={`slide-track ${lastWon === true ? 'win-pulse' : ''}`} data-mobile-critical-surface data-physics="exponential-deceleration">
                         <div className="slide-target" style={{ left: `${left}%`, width: `${right - left}%` }} />
                         <div className="slide-target-band" style={{ left: `${left}%`, width: `${right - left}%` }} aria-hidden="true"><span>TARGET WINDOW · {payout.toFixed(2)}×</span></div>
                         <div className="slide-pointer" aria-hidden="true"><span /></div>
@@ -219,7 +282,10 @@ export default function SlideGame() {
                     </div>
                     <MultiplierBadge label="Payout" value={payout} state={running ? 'active' : lastWon === true ? 'win' : lastWon === false ? 'bust' : 'idle'} size="sm" />
                     <div className="slide-ladder" aria-label="Practice multiplier ladder">
-                        {SLIDE_LADDER.map((value) => <span key={value} className={Math.abs(value - payout) < 0.2 ? 'active' : ''}>{value.toFixed(2)}×</span>)}
+                        {SLIDE_LADDER.map((value) => {
+                            const active = Math.abs(value - payout) < 0.2
+                            return <span key={value} data-rarity={multiplierRarity(value)} className={`${active ? 'active' : ''} ${lastWon === true && active ? 'winning-tile' : ''}`}>{value.toFixed(2)}×</span>
+                        })}
                     </div>
                     <div className="slide-roll-pills" aria-live="polite" aria-label="Recent slide rolls">
                         {(session.stats.lastResults || []).slice(0, 6).map((item, index) => {

@@ -51,3 +51,95 @@
 @keyframes drillStrataPulse { 0%,100% { opacity:.34; } 50% { opacity:.72; } }
 @media (max-width:768px) { .drill-stage { gap:9px; padding:14px 8px 18px; } .drill-stage .drill-art { width:min(100%,420px); } .drill-stage .drill-layer { min-height:38px; padding-inline:10px; font-size:10px; } .drill-stage .drill-stage-head strong { font-size:12px; } .drill-stage .drill-telemetry-frame { grid-template-columns:1fr auto; } .drill-stage .drill-telemetry-ruler { grid-column:1 / -1; grid-row:2; } }
 @media (prefers-reduced-motion:reduce) { .drill-stage .drill-layer { transition:none; } .drill-stage .drill-gauge-needle { transition:none; } .drill-stage .drill-art.is-drilling .drill-metal,.drill-stage .drill-art.is-drilling .drill-sparks,.drill-stage .drill-depth-strata { animation:none; } }
+
+/* Studio drill-bit treatment. The supplied transparent raster sits above a
+   scrolling geological bed, with the heat and particle energy tied to depth. */
+.drill-stage .drill-visual {
+    position: relative;
+    z-index: 1;
+    width: min(100%, 560px);
+    height: clamp(168px, 25vw, 226px);
+    overflow: hidden;
+    isolation: isolate;
+    border: 1px solid rgba(255, 211, 106, .28);
+    border-radius: 18px;
+    background: radial-gradient(ellipse at 50% 8%, rgba(255, 154, 46, .24), transparent 43%), linear-gradient(180deg, #121d25, #080c12 62%, #150d0e);
+    box-shadow: inset 0 0 34px rgba(0,0,0,.62), 0 12px 26px rgba(0,0,0,.35);
+}
+.drill-visual::before,
+.drill-visual::after {
+    content: '';
+    position: absolute;
+    z-index: 5;
+    left: 12px;
+    right: 12px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255,231,160,.72), transparent);
+    box-shadow: 0 0 10px rgba(255, 183, 58, .7);
+    pointer-events: none;
+}
+.drill-visual::before { top: 19%; }
+.drill-visual::after { bottom: 15%; opacity: .48; }
+.drill-bedrock {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    background: linear-gradient(180deg, rgba(2, 7, 12, .06), rgba(3, 6, 10, .88));
+}
+.bedrock-stratum {
+    position: absolute;
+    left: -8%;
+    width: 116%;
+    height: 34%;
+    border-top: 1px solid rgba(255,255,255,.13);
+    transform: translate3d(0, var(--drill-shift, 0px), 0);
+    will-change: transform, background-position;
+    animation: drillStrataScroll 5.6s linear infinite;
+}
+.stratum-obsidian { top: -5%; background: repeating-linear-gradient(166deg, rgba(10,14,22,.94) 0 14px, rgba(31,37,51,.92) 15px 18px, rgba(8,10,16,.96) 19px 30px); }
+.stratum-basalt { top: 21%; background: repeating-linear-gradient(14deg, rgba(28,31,39,.96) 0 12px, rgba(58,49,47,.9) 13px 17px, rgba(17,18,25,.96) 18px 28px); }
+.stratum-lava { top: 47%; background: repeating-linear-gradient(172deg, rgba(81,30,27,.92) 0 13px, rgba(142,44,22,.8) 14px 17px, rgba(32,16,18,.94) 18px 29px); box-shadow: inset 0 7px 0 rgba(255,104,34,.12), 0 0 22px rgba(255,64,25,.12); }
+.stratum-iron { top: 70%; background: repeating-linear-gradient(12deg, rgba(46,37,36,.95) 0 10px, rgba(117,61,35,.78) 11px 15px, rgba(31,24,27,.96) 16px 26px); }
+.stratum-core { top: 89%; height: 22%; background: repeating-linear-gradient(170deg, rgba(19,20,27,.98) 0 10px, rgba(197,106,34,.72) 11px 14px, rgba(35,20,23,.98) 15px 26px); }
+.drill-bedrock::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,.56), transparent 30%, transparent 70%, rgba(0,0,0,.6)), linear-gradient(180deg, transparent 40%, rgba(255,93,28,.16), transparent); pointer-events:none; }
+.drill-bit-art {
+    position: absolute;
+    z-index: 3;
+    left: 50%;
+    top: 7%;
+    width: auto;
+    height: 93%;
+    max-width: 38%;
+    object-fit: contain;
+    transform: translateX(-50%);
+    filter: drop-shadow(0 8px 8px rgba(0,0,0,.75)) drop-shadow(0 0 12px rgba(255, 176, 55, .28));
+    user-select: none;
+    pointer-events: none;
+}
+.drill-visual.is-drilling .drill-bit-art { animation: drillAugerThrust .18s linear infinite; }
+.drill-visual.is-extracted .drill-bit-art { animation: drillExtraction .7s cubic-bezier(.16,.84,.24,1) both; filter: drop-shadow(0 0 17px rgba(89,255,211,.95)) drop-shadow(0 0 30px rgba(255,190,72,.7)); }
+.drill-visual.is-collapsed .drill-bit-art { animation: drillOverload .48s cubic-bezier(.36,.07,.19,.97) both; filter: grayscale(.35) drop-shadow(0 0 16px rgba(255,75,47,.94)); }
+.drill-bit-pin { position:absolute; z-index:4; left:50%; bottom:13%; width:11%; height:4px; transform:translateX(-50%); border-radius:999px; background:linear-gradient(90deg, transparent, #fff2b5 30%, #ff9f31 70%, transparent); box-shadow:0 0 16px rgba(255,112,38,.9); opacity:var(--drill-heat); }
+.drill-heat-haze { position:absolute; z-index:2; left:35%; right:35%; bottom:4%; height:52%; border-radius:50%; background:radial-gradient(ellipse, rgba(255,85,28,.36), transparent 68%); filter:blur(10px); opacity:var(--drill-heat); animation:drillHeatPulse .8s ease-in-out infinite; pointer-events:none; }
+.drill-bore-light { position:absolute; z-index:2; left:50%; bottom:0; width:34%; height:80%; transform:translateX(-50%); background:linear-gradient(180deg, transparent, rgba(255,159,42,.1), rgba(255,87,28,.28)); clip-path:polygon(35% 0,65% 0,100% 100%,0 100%); opacity:var(--drill-heat); mix-blend-mode:screen; pointer-events:none; }
+.drill-spark-field { position:absolute; z-index:4; inset:0; opacity:var(--drill-heat); pointer-events:none; }
+.drill-spark-field i { position:absolute; left:calc(50% + var(--spark-x)); bottom:var(--spark-bottom); width:3px; height:var(--spark-height); border-radius:999px; background:linear-gradient(#fff7bd, #ff7a22); box-shadow:0 0 8px #ff8b32; transform:rotate(var(--spark-angle)); animation:drillSparkRise .78s ease-out infinite; animation-delay:var(--spark-delay); }
+.drill-visual-depth { position:absolute; z-index:6; right:12px; bottom:9px; color:#ffe8a8; font-size:10px; font-weight:950; letter-spacing:.15em; text-shadow:0 0 10px rgba(255,177,67,.8); }
+.drill-burst { position:absolute; z-index:7; inset:0; display:grid; place-items:center; pointer-events:none; }
+.drill-burst strong { color:#fff4c0; font-size:clamp(12px, 2.4vw, 18px); font-weight:950; letter-spacing:.24em; text-shadow:0 0 16px currentColor; animation:drillBurstLabel .72s ease-out both; }
+.drill-burst i { position:absolute; left:50%; top:50%; width:3px; height:28%; border-radius:99px; background:linear-gradient(#fff6be, #ff6a2a 48%, transparent); transform-origin:50% 100%; transform:rotate(var(--burst-angle)) scaleY(.1); animation:drillBurstShard .65s cubic-bezier(.16,.84,.24,1) both; animation-delay:var(--burst-delay); }
+.drill-burst.extraction strong { color:#baffdf; }
+.drill-burst.extraction i { background:linear-gradient(#d8fff0, #3df3c3 48%, transparent); }
+@keyframes drillAugerThrust { 0%,100% { transform:translate(-50%, 0) rotate(-.7deg); } 50% { transform:translate(-50%, 7px) rotate(.7deg); } }
+@keyframes drillExtraction { 0% { transform:translate(-50%, 4px) scale(1); } 45% { transform:translate(-50%, -28px) scale(1.04); } 100% { transform:translate(-50%, -120%) scale(.82); opacity:.12; } }
+@keyframes drillOverload { 0% { transform:translateX(-50%) rotate(0); } 20% { transform:translate(calc(-50% + 7px), 0) rotate(3deg); } 40% { transform:translate(calc(-50% - 8px), 3px) rotate(-4deg); } 100% { transform:translate(calc(-50% + 2px), 5px) rotate(1deg); opacity:.28; } }
+@keyframes drillStrataScroll {
+    0% { transform:translate3d(0,calc(var(--drill-shift, 0px) + 14px),0); background-position:0 0; }
+    100% { transform:translate3d(0,calc(var(--drill-shift, 0px) - 24px),0); background-position:34px 22px; }
+}
+@keyframes drillHeatPulse { 0%,100% { transform:scale(.82); opacity:.58; } 50% { transform:scale(1.12); opacity:var(--drill-heat); } }
+@keyframes drillSparkRise { 0% { opacity:0; transform:translateY(8px) rotate(0) scale(.5); } 24% { opacity:1; } 100% { opacity:0; transform:translateY(-76px) translateX(var(--spark-drift)) rotate(30deg) scale(1.1); } }
+@keyframes drillBurstShard { 0% { opacity:0; transform:rotate(var(--burst-angle)) scaleY(.1); } 24% { opacity:1; } 100% { opacity:0; transform:rotate(var(--burst-angle)) scaleY(1.45); } }
+@keyframes drillBurstLabel { 0% { opacity:0; transform:scale(.72); } 35% { opacity:1; transform:scale(1.08); } 100% { opacity:0; transform:scale(1.15); } }
+@media (prefers-reduced-motion:reduce) { .drill-visual.is-drilling .drill-bit-art,.drill-visual.is-extracted .drill-bit-art,.drill-visual.is-collapsed .drill-bit-art,.drill-heat-haze,.drill-spark-field i,.drill-burst i,.drill-burst strong,.bedrock-stratum { animation:none; } }
