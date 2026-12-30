@@ -18,7 +18,7 @@ function imageRequestSource(source) {
 }
 
 /** @param {Omit<import('react').ComponentPropsWithoutRef<'img'>, 'src'> & {src?: string | null, rarity?: string, kind?: string, category?: string}} props */
-export default function CaseArt({ src, alt = '', className = '', style, loading = 'lazy', rarity = '', kind = '', category = '', ...rest }) {
+export default function CaseArt({ src, alt = '', className = '', style, loading = 'lazy', rarity = '', kind = '', category = '', onLoad, onError, ...rest }) {
     // Failure is keyed by the original source. Proxy errors get one direct retry,
     // then the same unavailable-art crest used for an actual direct failure.
     const [failedSrc, setFailedSrc] = useState(null)
@@ -62,14 +62,31 @@ export default function CaseArt({ src, alt = '', className = '', style, loading 
             {...rest}
             src={displaySrc}
             alt={alt}
-            className={artClass}
+            className={`${artClass} ${failedSrc === `${src}::loaded` ? 'cases-art-loaded' : 'cases-art-loading'}`.trim()}
             style={style}
             loading={loading}
             decoding="async"
             referrerPolicy="no-referrer"
-            onError={() => setFailedSrc(usesProxy && !directRetry ? src : `${src}::direct`)}
+            onLoad={event => {
+                const target = event?.currentTarget
+                if (target && typeof target.naturalWidth === 'number' && target.naturalWidth === 0) {
+                    setFailedSrc(usesProxy && !directRetry ? src : `${src}::direct`)
+                    return
+                }
+                setFailedSrc(`${src}::loaded`)
+                if (target?.classList) {
+                    target.classList.remove('cases-art-loading')
+                    target.classList.add('cases-art-loaded')
+                }
+                onLoad?.(event)
+            }}
+            onError={event => {
+                setFailedSrc(usesProxy && !directRetry ? src : `${src}::direct`)
+                onError?.(event)
+            }}
             data-case-art="true"
             data-case-art-proxy={usesProxy ? 'true' : undefined}
+            data-case-art-state={failedSrc === `${src}::loaded` ? 'loaded' : 'loading'}
         />
     )
 }

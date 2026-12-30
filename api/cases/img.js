@@ -1,7 +1,9 @@
 const CACHE_HEADERS = {
-    'cache-control': 'public, max-age=86400, s-maxage=2592000, stale-while-revalidate=86400',
+    'cache-control': 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400',
     'x-content-type-options': 'nosniff',
 }
+
+const UPSTREAM_TIMEOUT_MS = 8000
 
 const UPSTREAM_HEADERS = {
     accept: 'image/webp,image/png,image/*;q=0.8',
@@ -58,12 +60,35 @@ function sleep(milliseconds) {
     return new Promise(resolve => setTimeout(resolve, milliseconds))
 }
 
-async function fetchWithRetry(url, fetchImpl) {
+async function fetchWithTimeout(url, fetchImpl) {
     if (typeof fetchImpl !== 'function') throw new Error('fetch unavailable')
-    let response = await fetchImpl(url, { method: 'GET', headers: UPSTREAM_HEADERS })
+    const controller = typeof AbortController === 'function' ? new AbortController() : null
+    let timeoutId
+    const timeout = new Promise((_, reject) => {
+        timeoutId = setTimeout(() => {
+            controller?.abort()
+            reject(new Error('upstream image timeout'))
+        }, UPSTREAM_TIMEOUT_MS)
+    })
+    try {
+        return await Promise.race([
+            fetchImpl(url, {
+                method: 'GET',
+                headers: UPSTREAM_HEADERS,
+                ...(controller ? { signal: controller.signal } : {}),
+            }),
+            timeout,
+        ])
+    } finally {
+        clearTimeout(timeoutId)
+    }
+}
+
+async function fetchWithRetry(url, fetchImpl) {
+    let response = await fetchWithTimeout(url, fetchImpl)
     if (response && (response.status === 429 || response.status === 503)) {
         await sleep(300 + Math.floor(Math.random() * 101))
-        response = await fetchImpl(url, { method: 'GET', headers: UPSTREAM_HEADERS })
+        response = await fetchWithTimeout(url, fetchImpl)
     }
     return response
 }

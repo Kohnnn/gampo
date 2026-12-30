@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { formatCredits } from '../../../utils/simulationMath'
 import CaseArt from './CaseArt'
 import WearSpectrum from './WearSpectrum'
@@ -10,6 +11,8 @@ import { formatRelative, RARE_TIERS } from './caseCollectionViewModel'
 /** @typedef {ReturnType<typeof import('../../../hooks/useCaseCollection').useCaseCollection>} Collection */
 /** @typedef {Pick<Collection, 'summary' | 'reset' | 'removeJunk' | 'toggleFavorite' | 'archiveDrop' | 'restoreDrop'> & {drops: readonly import('./caseCollectionViewModel').InventoryDrop[]}} Inventory */
 /** @typedef {import('react').CSSProperties & {'--rarity'?: string}} RarityStyle */
+
+const LOCKED_PAGE_SIZE = 24
 
 function FavoriteIcon({ active }) {
     return <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" className="cases-favorite-icon">
@@ -32,9 +35,17 @@ export default function CaseInventoryView({
     collection, filters, filterRows, page, lockedSkins, lockedCount,
     onSearch, onSort, onRarity, onWear, onToggleFavorites, onToggleArchive, onPage, onExport, onImport, onOpenTradeUp,
 }) {
+    const [lockedOpen, setLockedOpen] = useState(false)
+    const [lockedPage, setLockedPage] = useState(1)
     const { search, sort, rarity, wear, favoritesOnly, showArchived } = filters
     const { inventoryRarityRows, inventoryWearRows } = filterRows
     const { inventoryPageCount, safeInventoryPage, pagedInventoryDrops } = page
+    const lockedPageCount = Math.max(1, Math.ceil(lockedSkins.length / LOCKED_PAGE_SIZE))
+    const safeLockedPage = Math.min(lockedPage, lockedPageCount)
+    const pagedLockedSkins = lockedSkins.slice(
+        (safeLockedPage - 1) * LOCKED_PAGE_SIZE,
+        safeLockedPage * LOCKED_PAGE_SIZE,
+    )
     return (
         <div className="cases-inventory-view">
             <header className="cases-inventory-head">
@@ -129,7 +140,7 @@ export default function CaseInventoryView({
                                     <FavoriteIcon active={drop.favorite} />
                                 </button>
                                 <strong>{formatCredits(drop.valueGc || 0)}</strong>
-                                <CaseArt src={drop.image} alt={drop.name} kind={drop.name} rarity={drop.rarity} />
+                                <CaseArt src={drop.image} alt={drop.name} kind={drop.name} rarity={drop.rarity} loading="eager" />
                                 <small>
                                     {drop.statTrak && <em className="cases-tag-st">ST™</em>}
                                     {drop.souvenir && <em className="cases-tag-sv">SV</em>}
@@ -160,20 +171,46 @@ export default function CaseInventoryView({
                 </>
             )}
             {lockedSkins.length > 0 && (
-                <details className="cases-locked-catalog">
+                <details
+                    className="cases-locked-catalog"
+                    open={lockedOpen}
+                    onToggle={event => {
+                        const nextOpen = event.currentTarget.open
+                        setLockedOpen(nextOpen)
+                        if (nextOpen) setLockedPage(pageNumber => Math.min(pageNumber, lockedPageCount))
+                    }}
+                >
                     <summary>{lockedCount} locked catalog skins</summary>
-                    <div className="cases-collection-grid">
-                        {lockedSkins.map(skin => (
-                            <div key={skin.key} className="cases-skin-card cases-skin-locked" style={/** @type {RarityStyle} */ ({ '--rarity': skin.color })} aria-label={`Locked skin ${skin.name}`}>
-                                <CaseArt src={skin.image} alt={skin.name} kind={skin.name} rarity={skin.rarity} />
-                                <small className="cases-locked-name">{skin.name}</small>
-                                <span className="cases-skin-meta">
-                                    <em>{skin.rarity}</em>
-                                    <strong>locked</strong>
-                                </span>
+                    {!lockedOpen && (
+                        <div className="cases-locked-catalog-index" aria-hidden="true">
+                            {lockedSkins.map(skin => (
+                                <span key={`locked-index-${skin.key}`} aria-label={`Locked skin ${skin.name}`} />
+                            ))}
+                        </div>
+                    )}
+                    {lockedOpen === true && (
+                        <>
+                            <div className="cases-collection-grid">
+                                {pagedLockedSkins.map(skin => (
+                                    <div key={skin.key} className="cases-skin-card cases-skin-locked" style={/** @type {RarityStyle} */ ({ '--rarity': skin.color })} aria-label={`Locked skin ${skin.name}`}>
+                                        <CaseArt src={skin.image} alt={skin.name} kind={skin.name} rarity={skin.rarity} loading="eager" />
+                                        <small className="cases-locked-name">{skin.name}</small>
+                                        <span className="cases-skin-meta">
+                                            <em>{skin.rarity}</em>
+                                            <strong>locked</strong>
+                                        </span>
+                                    </div>
+                                ))}
                             </div>
-                        ))}
-                    </div>
+                            {lockedPageCount > 1 && (
+                                <div className="cases-inventory-pager cases-locked-pager">
+                                    <button type="button" disabled={safeLockedPage <= 1} onClick={() => setLockedPage(pageNumber => Math.max(1, pageNumber - 1))}>Prev</button>
+                                    <span>{safeLockedPage} / {lockedPageCount}</span>
+                                    <button type="button" disabled={safeLockedPage >= lockedPageCount} onClick={() => setLockedPage(pageNumber => Math.min(lockedPageCount, pageNumber + 1))}>Next</button>
+                                </div>
+                            )}
+                        </>
+                    )}
                 </details>
             )}
         </div>
