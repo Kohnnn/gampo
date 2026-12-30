@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { findGameDefinition } from '../../../data/gameDefinitions'
@@ -39,7 +39,7 @@ export default function SicBoGame() {
     const definition = findGameDefinition('sicbo')
     const { balance, placeBet, addWinnings, showToast } = useCredits()
     const { play: playSound } = useAudio()
-    const sfx = useSfx('sicbo')
+    const sfx = useSfx('dice')
     const session = useGameSession('sicbo')
 
     const [chip, setChip] = useState(5)
@@ -59,8 +59,18 @@ export default function SicBoGame() {
     const [lastTotal, setLastTotal] = useState(null)
     const [toast, setToast] = useState(null)
     const [winningZones, setWinningZones] = useState([])
+    const rattleTimerRef = useRef(null)
     const { schedule, cancelAll } = useCancellableTimeouts()
     const stageRef = useRef(null)
+
+    const stopRattle = () => {
+        if (rattleTimerRef.current) {
+            clearInterval(rattleTimerRef.current)
+            rattleTimerRef.current = null
+        }
+    }
+
+    useEffect(() => stopRattle, [])
 
     // When the dice roll starts, bring the dice/result stage into view so mobile
     // players see the shake + reveal instead of it firing below the bet board.
@@ -163,11 +173,18 @@ export default function SicBoGame() {
         setRunning(true)
         setShaking(true)
         setRevealed([false, false, false])
+        sfx.play('roll')
+        stopRattle()
+        rattleTimerRef.current = setInterval(() => {
+            sfx.play('tick', { volume: .42 })
+        }, 92)
         const next = rollDice(() => nextRoll('sicbo').roll)
         schedule(() => {
             setShaking(false)
+            stopRattle()
             setDice(next)
             playSound('flip')
+            sfx.play('land')
             setRevealed([true, false, false])
             schedule(() => { playSound('flip'); setRevealed([true, true, false]) }, 250)
             schedule(() => {
@@ -221,7 +238,16 @@ export default function SicBoGame() {
 
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
     const cellOn = (key) => bets[key] > 0
-    const chipToken = (key) => cellOn(key) ? <span className="sb-chip-token" aria-label={`${formatCredits(bets[key])} credits placed`}>{formatCredits(bets[key])}</span> : null
+    const chipDenomination = (amount) => [500, 100, 25, 5, 1].find(value => amount >= value) || 1
+    const chipToken = (key) => {
+        if (!cellOn(key)) return null
+        const amount = Number(bets[key]) || 0
+        const denomination = chipDenomination(amount)
+        return <span className="sb-chip-token" aria-label={`${formatCredits(amount)} credits placed`}>
+            <img className="sb-chip-image" src={`/assets/games/chips/chip-${denomination}.webp`} alt="" draggable="false" />
+            <span>{formatCredits(amount)}</span>
+        </span>
+    }
     const rollTotal = dice.reduce((sum, value) => sum + value, 0)
     const rollBadge = dice.every(value => value === dice[0]) ? 'TRIPLE' : rollTotal <= 10 ? 'SMALL' : 'BIG'
     const payoutHint = (key) => {
@@ -282,13 +308,14 @@ export default function SicBoGame() {
                 <RecentResultsStrip results={session.stats.lastResults} />
                 <div className={`sb-shaker-stage ${shaking ? 'is-shaking' : ''}`}>
                     <SicBoDome values={dice} shaking={shaking} />
-                    {!shaking ? <div className="sb-landing-tray" aria-label="Recessed velvet dice landing tray">
+                    <div className={`sb-landing-tray ${shaking ? 'is-tumbling' : ''}`} aria-label="Recessed velvet dice landing tray">
                         <div className="sb-dice" aria-live="polite">
                             {dice.map((v, i) => (
                                 <SicBoDie
                                     key={i}
                                     value={v}
                                     revealed={revealed[i]}
+                                    rolling={shaking}
                                     className={revealed[i] && winningZones.includes('triple') ? 'triple-win' : ''}
                                 />
                             ))}
@@ -297,7 +324,8 @@ export default function SicBoGame() {
                             <span className="sb-total"><span>Total</span><strong>{revealed.every(Boolean) ? rollTotal : '—'}</strong></span>
                             <span className={`sb-result-badge ${winningZones.includes('triple') ? 'is-triple' : ''}`}>{revealed.every(Boolean) ? rollBadge : 'TUMBLE'}</span>
                         </div>
-                    </div> : <div className="sb-shake-status" aria-live="polite">Dice tumbling under glass</div>}
+                    </div>
+                    {shaking && <div className="sb-shake-status" aria-live="polite">Dice tumbling under glass</div>}
                 </div>
                 <ActionLockOverlay active={running} label="Rolling..." />
                 <ResultToast result={toast} onDismiss={() => setToast(null)} />
