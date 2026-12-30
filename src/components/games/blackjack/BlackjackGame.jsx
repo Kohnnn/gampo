@@ -1197,22 +1197,22 @@ export default function BlackjackGame() {
         >
             <CoreStageFrame minHeight={520} maxWidth={920} loading={!preloader.ready} className="bj-stage-frame" mobileScrollable>
                 <div className="bj-stage" ref={stageRef}>
-                    <svg className="bj-stage-ornament" viewBox="0 0 920 220" preserveAspectRatio="none" aria-hidden="true">
+                    <svg className="bj-stage-ornament" viewBox="0 0 920 500" preserveAspectRatio="none" aria-hidden="true">
                         <defs>
                             <linearGradient id="bj-arc-line" x1="0" x2="1">
                                 <stop offset="0" stopColor="#f5cf73" stopOpacity="0" />
                                 <stop offset=".5" stopColor="#f5cf73" stopOpacity=".72" />
                                 <stop offset="1" stopColor="#f5cf73" stopOpacity="0" />
                             </linearGradient>
-                            <path id="bj-arc-text-path" d="M 122 184 Q 460 34 798 184" fill="none" />
+                            <path id="bj-arc-text-path" d="M 122 350 Q 460 230 798 350" fill="none" />
                         </defs>
-                        <ellipse cx="460" cy="184" rx="380" ry="152" fill="none" stroke="url(#bj-arc-line)" strokeWidth="1" />
-                        <ellipse cx="460" cy="184" rx="300" ry="112" fill="none" stroke="#f5cf73" strokeOpacity=".2" strokeWidth="1" />
-                        <path d="M80 184 Q460 18 840 184" fill="none" stroke="#e4b957" strokeOpacity=".28" strokeWidth="2" strokeDasharray="3 12" />
+                        <ellipse cx="460" cy="350" rx="380" ry="110" fill="none" stroke="url(#bj-arc-line)" strokeWidth="1" />
+                        <ellipse cx="460" cy="350" rx="300" ry="80" fill="none" stroke="#f5cf73" strokeOpacity=".2" strokeWidth="1" />
+                        <path d="M80 350 Q460 212 840 350" fill="none" stroke="#e4b957" strokeOpacity=".28" strokeWidth="2" strokeDasharray="3 12" />
                         <text className="bj-arc-engraving" aria-hidden="true">
                             <textPath href="#bj-arc-text-path" startOffset="50%" textAnchor="middle">BLACKJACK PAYS 3 TO 2 · DEALER STANDS ON ALL 17s</textPath>
                         </text>
-                        <circle cx="460" cy="184" r="7" fill="#e4b957" fillOpacity=".24" />
+                        <circle cx="460" cy="350" r="7" fill="#e4b957" fillOpacity=".24" />
                     </svg>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <p className="bj-shortcut-hint" aria-hidden="true">Space · Deal / stand &nbsp; H · Hit &nbsp; S · Stand &nbsp; D · Double</p>
@@ -1234,15 +1234,15 @@ export default function BlackjackGame() {
                             <span>Rule</span>
                             <strong>{decks} decks · {hitsSoft17 ? 'H17' : 'S17'}</strong>
                         </div>
-                        <div>
+                        <div className="bj-active-bet">
                             <span>Active bet</span>
                             <strong>{activeBet ? `${formatCredits(activeHand.wager || activeBet)} / ${formatCredits(activeBet)}` : '—'}</strong>
+                            <span className="bj-chip-stack" aria-label={activeBet ? `Bet stack ${formatCredits(activeBet)}` : 'Bet stack ready'}>
+                                <span className="bj-chip bj-chip-gold">{activeBet ? formatCredits(activeBet) : 'BET'}</span>
+                                <span className="bj-chip bj-chip-emerald" />
+                                <span className="bj-chip bj-chip-emerald" />
+                            </span>
                         </div>
-                    </div>
-                    <div className="bj-chip-stack" aria-label={activeBet ? `Bet stack ${formatCredits(activeBet)}` : 'Bet stack ready'}>
-                        <span className="bj-chip bj-chip-gold">{activeBet ? formatCredits(activeBet) : 'BET'}</span>
-                        <span className="bj-chip bj-chip-emerald" />
-                        <span className="bj-chip bj-chip-emerald" />
                     </div>
                     <Hand
                         label={`Dealer ${dealer.length && !inRound ? scoreBlackjackHand(dealer) : inRound && dealer[0] ? `(${dealerUpValue(dealer[0])})` : '--'}`}

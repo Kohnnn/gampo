@@ -660,3 +660,43 @@
     .bj-hand.status-blackjack,
     .bj-hand.status-natural { animation: none; }
 }
+
+/* VIP layout correction: keep the engraving in the open felt band and dock
+   the stack inside the active-bet stat so neither surface can overlap. */
+.bj-stage-ornament {
+    height: 500px;
+    max-height: 500px;
+    opacity: .52;
+}
+.bj-active-bet {
+    position: relative;
+    overflow: visible;
+    padding-right: 74px !important;
+}
+.bj-active-bet .bj-chip-stack {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    z-index: 2;
+    width: 58px;
+    height: 48px;
+    pointer-events: none;
+    transform: translateY(-50%) scale(.78);
+    transform-origin: right center;
+    filter: drop-shadow(0 8px 10px rgba(0,0,0,.36));
+}
+.bj-active-bet .bj-chip-stack::before {
+    left: 5px;
+    right: 1px;
+}
+.bj-active-bet .bj-chip {
+    left: 1px;
+    width: 54px;
+}
+@media (max-width: 768px) {
+    .bj-active-bet { padding-right: 66px !important; }
+    .bj-active-bet .bj-chip-stack {
+        right: 5px;
+        transform: translateY(-50%) scale(.68);
+    }
+}

@@ -1362,6 +1362,95 @@
     filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .72));
 }
 
+.rou-pocket-svg {
+    position: absolute;
+    inset: 3.5%;
+    width: 93%;
+    height: 93%;
+    z-index: 3;
+    overflow: visible;
+    pointer-events: none;
+    filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .66));
+}
+
+.rou-pocket-label {
+    fill: #fff9dc;
+    font-size: 3.8px;
+    font-weight: 900;
+    letter-spacing: .02em;
+    paint-order: stroke;
+    stroke: rgba(0, 0, 0, .72);
+    stroke-width: .42px;
+    text-anchor: middle;
+    dominant-baseline: middle;
+}
+
+.rou-pocket.winner path {
+    stroke: #fff0a6;
+    stroke-width: 1.1;
+    filter: drop-shadow(0 0 2px rgba(255, 217, 86, .98));
+}
+
+.rou-pocket.winner .rou-pocket-label {
+    fill: #fffbe6;
+    font-size: 4.25px;
+}
+
+.rou-pocket-lamp {
+    fill: #fff6b6;
+    stroke: #d48d25;
+    stroke-width: .55;
+    filter: drop-shadow(0 0 3px rgba(255, 211, 72, .98));
+    animation: rouPocketLamp 780ms ease-in-out infinite alternate;
+}
+
+@keyframes rouPocketLamp {
+    from { opacity: .55; transform: scale(.78); transform-origin: center; }
+    to { opacity: 1; transform: scale(1.2); transform-origin: center; }
+}
+
+.rou-winning-badge {
+    position: absolute;
+    z-index: 9;
+    left: 50%;
+    bottom: 4%;
+    display: grid;
+    gap: 2px;
+    min-width: 96px;
+    padding: 5px 9px 6px;
+    transform: translateX(-50%);
+    border: 1px solid rgba(255, 239, 157, .84);
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(115, 72, 17, .94), rgba(33, 16, 5, .96));
+    box-shadow: 0 0 18px rgba(255, 203, 72, .52), inset 0 1px 0 rgba(255, 255, 255, .32);
+    color: #fff2a8;
+    text-align: center;
+    pointer-events: none;
+    animation: rouWinningBadgeIn .5s cubic-bezier(.2, .8, .2, 1) both;
+}
+
+.rou-winning-badge span {
+    font-size: 6px;
+    font-weight: 950;
+    letter-spacing: .12em;
+}
+
+.rou-winning-badge strong {
+    color: #fffdf0;
+    font-size: 18px;
+    line-height: .9;
+    font-variant-numeric: tabular-nums;
+}
+
+.rou-winning-badge.red { border-color: rgba(255, 154, 151, .86); }
+.rou-winning-badge.black { border-color: rgba(220, 230, 238, .68); }
+.rou-winning-badge.green { border-color: rgba(121, 255, 186, .82); }
+
+@keyframes rouWinningBadgeIn {
+    from { opacity: 0; transform: translateX(-50%) translateY(10px) scale(.78); }
+    to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+
 .rou-wheel.is-idle .rou-wheel-turret {
     animation: rouTurretIdle 16s linear infinite reverse;
 }
@@ -1462,5 +1551,35 @@
 @media (prefers-reduced-motion: reduce) {
     .rou-wheel.is-idle .rou-wheel-turret,
     .rou-wheel.is-spinning .rou-wheel-turret,
+    .rou-pocket-lamp,
     .rou-seg.winner::after { animation: none; }
+}
+
+/* Keep the complete table in the first viewport on standard desktop captures.
+   The wheel remains in the 220–250px craft range while the information rails
+   and racetrack lose only decorative whitespace. */
+@media (min-width: 769px) and (max-height: 1000px) {
+    .roulette-stage { gap: 4px; padding: 6px; }
+    .rou-top-deck { gap: 6px; }
+    .rou-wheel-area { width: min(232px, 21vw); }
+    .rou-recent-rail-col,
+    .rou-feed-col { gap: 4px; }
+    .rou-player-feed { max-height: 148px; }
+    .rou-ticket-strip { padding: 4px; }
+    .rou-ticket-head { min-width: 70px; padding: 4px 7px; }
+    .rou-ticket-empty,
+    .rou-ticket-chip { min-height: 28px; padding: 3px 6px; }
+    .rou-board { padding: 4px; }
+    .rou-cell { height: 25px; font-size: 10px; }
+    .rou-bottom { grid-auto-rows: 25px; }
+    .rou-advanced { gap: 3px; }
+    .rou-advanced summary { padding: 5px 8px; }
+    .rou-advanced[open] .rou-extra-row,
+    .rou-advanced[open] .rou-racetrack { margin-top: 3px; }
+    .rou-extra-row,
+    .rou-racetrack { gap: 3px; }
+    .rou-extra-cell,
+    .rou-track-cell { padding: 5px 3px; font-size: 9px; }
+    .rou-winning-badge { min-width: 82px; padding: 4px 7px 5px; }
+    .rou-winning-badge strong { font-size: 15px; }
 }

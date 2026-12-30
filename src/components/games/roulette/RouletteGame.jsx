@@ -28,6 +28,33 @@ const SPIN_PHASE_LABELS = {
     settled: 'Settled',
 }
 
+const ROULETTE_POCKET_RADIUS = {
+    inner: 28,
+    outer: 47,
+    label: 39,
+}
+
+function polarPoint(radius, angle) {
+    const radians = (angle - 90) * (Math.PI / 180)
+    return [50 + radius * Math.cos(radians), 50 + radius * Math.sin(radians)]
+}
+
+function pocketWedgePath(index, radius = ROULETTE_POCKET_RADIUS) {
+    const segment = 360 / WHEEL_ORDER.length
+    const start = index * segment - segment / 2
+    const end = index * segment + segment / 2
+    const [x1, y1] = polarPoint(radius.inner, start)
+    const [x2, y2] = polarPoint(radius.outer, start)
+    const [x3, y3] = polarPoint(radius.outer, end)
+    const [x4, y4] = polarPoint(radius.inner, end)
+    return `M ${x1.toFixed(3)} ${y1.toFixed(3)} L ${x2.toFixed(3)} ${y2.toFixed(3)} A ${radius.outer} ${radius.outer} 0 0 1 ${x3.toFixed(3)} ${y3.toFixed(3)} L ${x4.toFixed(3)} ${y4.toFixed(3)} A ${radius.inner} ${radius.inner} 0 0 0 ${x1.toFixed(3)} ${y1.toFixed(3)} Z`
+}
+
+function pocketLabelPosition(index, radius = ROULETTE_POCKET_RADIUS.label) {
+    const segment = 360 / WHEEL_ORDER.length
+    return polarPoint(radius, index * segment)
+}
+
 // Fake table crowd for the sim-bettor rail. `number` is the REAL nextRoll-derived
 // landed number passed in by the caller; these fake bettors only compare their fake
 // pick against it so the rail can render won/lost chips. Nothing here touches the
@@ -499,20 +526,57 @@ export default function RouletteGame() {
                                 })}
                             </svg>
                             <span className={`rou-pointer ${spinning ? 'is-active' : ''}`} aria-hidden="true" />
-                            <div className="rou-pocket-ring">
+                            <svg className="rou-pocket-svg" viewBox="0 0 100 100" role="img" aria-label="European roulette wheel with 37 numbered pockets">
+                                <defs>
+                                    <linearGradient id="rou-pocket-red" x1="0" y1="0" x2="1" y2="1">
+                                        <stop offset="0" stopColor="#e44a50" />
+                                        <stop offset=".48" stopColor="#a91f2b" />
+                                        <stop offset="1" stopColor="#4a1018" />
+                                    </linearGradient>
+                                    <linearGradient id="rou-pocket-black" x1="0" y1="0" x2="1" y2="1">
+                                        <stop offset="0" stopColor="#313b45" />
+                                        <stop offset=".48" stopColor="#10161d" />
+                                        <stop offset="1" stopColor="#030507" />
+                                    </linearGradient>
+                                    <linearGradient id="rou-pocket-green" x1="0" y1="0" x2="1" y2="1">
+                                        <stop offset="0" stopColor="#34c27b" />
+                                        <stop offset=".48" stopColor="#087746" />
+                                        <stop offset="1" stopColor="#023824" />
+                                    </linearGradient>
+                                    <linearGradient id="rou-fret-gold" x1="0" y1="0" x2="1" y2="1">
+                                        <stop offset="0" stopColor="#fff4b0" />
+                                        <stop offset=".38" stopColor="#d6a545" />
+                                        <stop offset="1" stopColor="#6f3f12" />
+                                    </linearGradient>
+                                </defs>
+                                <circle cx="50" cy="50" r="48.2" fill="#2a1609" stroke="url(#rou-fret-gold)" strokeWidth="1.1" />
                                 {WHEEL_ORDER.map((n, i) => {
-                                    const angle = i * (360 / 37)
+                                    const [x, y] = pocketLabelPosition(i)
+                                    const angle = i * (360 / WHEEL_ORDER.length)
+                                    const fill = n === 0 ? 'url(#rou-pocket-green)' : colorOf(n) === 'red' ? 'url(#rou-pocket-red)' : 'url(#rou-pocket-black)'
+                                    const winner = result === n
                                     return (
-                                        <span key={n} className={`rou-seg ${colorOf(n)} ${result === n ? 'winner' : ''}`} style={{ transform: `rotate(${angle}deg) translateY(-44%) rotate(${-angle}deg)` }}>{n}</span>
+                                        <g key={n} className={`rou-pocket ${winner ? 'winner' : ''}`}>
+                                            <path d={pocketWedgePath(i)} fill={fill} stroke="url(#rou-fret-gold)" strokeWidth=".46" />
+                                            <text x={x} y={y} transform={`rotate(${angle} ${x} ${y})`} className="rou-pocket-label">{n}</text>
+                                            {winner && <circle cx={x} cy={y - 4.6} r="2.2" className="rou-pocket-lamp" />}
+                                        </g>
                                     )
                                 })}
-                            </div>
+                                <circle cx="50" cy="50" r="28" fill="none" stroke="rgba(255,243,184,.62)" strokeWidth=".65" />
+                            </svg>
                             <div className="rou-spindle" />
                             <div className={`rou-center-medallion ${result !== null ? 'is-settled' : ''}`} aria-live="polite">
                                 <span>SETTLED</span>
                                 <strong>{result === null ? '—' : result}</strong>
                                 <em>{result === null ? 'Awaiting spin' : `${makeBet('straight', { n: result }).payout}× payout`}</em>
                             </div>
+                            {result !== null && (
+                                <div className={`rou-winning-badge ${meta?.color || ''}`} aria-label={`Winning pocket ${result}`}>
+                                    <span>WINNING POCKET</span>
+                                    <strong>{result}</strong>
+                                </div>
+                            )}
                         </div>
                         <div className={`rou-ball-track spin-phase-${spinPhase}`} style={{ transform: `rotate(${ballRotation}deg)` }}>
                             <span className={`rou-ball ${spinning ? 'spinning' : ''} spin-phase-${spinPhase}`} />
