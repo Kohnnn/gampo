@@ -122,6 +122,30 @@
     --z-toast: 1600;
 }
 
+/* Luxury obsidian system tokens. Components may layer these values without
+   changing their existing interaction contracts. */
+:root {
+    --bg-primary: #080c13;
+    --bg-secondary: #0f1622;
+    --bg-tertiary: #162030;
+    --bg-input: #101b28;
+    --casino-dark: #080c13;
+    --casino-panel: #0f1622;
+    --casino-surface: #121c2a;
+    --casino-elevated: #1a2938;
+    --casino-border: rgba(255, 255, 255, 0.09);
+    --accent-green: #10b981;
+    --accent-green-hover: #059669;
+    --gold: #f5c451;
+    --feature-gold: #f5c451;
+    --feature-gold-soft: rgba(245, 196, 81, 0.16);
+    --border-color: rgba(255, 255, 255, 0.09);
+    --stage-bg: linear-gradient(180deg, #162030 0%, #0b111b 100%);
+    --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.26);
+    --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.34);
+    --shadow-lg: 0 26px 70px rgba(0, 0, 0, 0.48);
+}
+
 /* ===== Reset & Base ===== */
 *,
 *::before,
@@ -140,7 +164,9 @@ body {
 
 body {
     font-family: var(--font-family);
-    background-color: var(--bg-primary);
+    background:
+        radial-gradient(ellipse 85% 50% at 50% -16%, rgba(30, 70, 87, 0.28), transparent 68%),
+        linear-gradient(180deg, #080c13 0%, #0f1622 52%, #080c13 100%);
     color: var(--text-primary);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
@@ -153,7 +179,9 @@ body {
     display: flex;
     flex-direction: column;
     height: 100vh;
-    background: var(--bg-primary);
+    background:
+        radial-gradient(ellipse 100% 62% at 50% -20%, rgba(16, 185, 129, 0.07), transparent 62%),
+        linear-gradient(180deg, #080c13 0%, #0f1622 56%, #080c13 100%);
 }
 
 /* ===== Header ===== */
@@ -2414,3 +2442,12 @@ body {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
 }
+
+
+/* Header balance and rank feedback */
+.header-rank-chip { border: 1px solid rgba(245, 196, 81, 0.34); background: linear-gradient(180deg, rgba(245, 196, 81, 0.16), rgba(120, 78, 18, 0.12)); color: #ffe9a3; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 16px rgba(245, 196, 81, 0.08); }
+.credit-pill.balance-gain { animation: balanceGain 720ms ease both; }
+.credit-pill.balance-loss { animation: balanceLoss 720ms ease both; }
+@keyframes balanceGain { 0% { box-shadow: 0 0 0 rgba(16, 185, 129, 0); } 35% { box-shadow: 0 0 0 5px rgba(16, 185, 129, 0.22), 0 0 28px rgba(16, 185, 129, 0.38); } 100% { box-shadow: 0 0 0 rgba(16, 185, 129, 0); } }
+@keyframes balanceLoss { 0% { box-shadow: 0 0 0 rgba(239, 68, 68, 0); } 35% { box-shadow: 0 0 0 5px rgba(239, 68, 68, 0.2), 0 0 28px rgba(239, 68, 68, 0.32); } 100% { box-shadow: 0 0 0 rgba(239, 68, 68, 0); } }
+@media (prefers-reduced-motion: reduce) { .credit-pill.balance-gain, .credit-pill.balance-loss { animation: none; } }

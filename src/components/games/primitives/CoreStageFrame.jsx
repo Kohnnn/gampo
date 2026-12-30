@@ -36,6 +36,7 @@ export default function CoreStageFrame({
     if (backdrop) style.backgroundImage = `url("${backdrop}")`
     const classes = [
         'core-stage',
+        'core-stage-luxury',
         loading ? 'is-loading' : '',
         mobileScrollable ? 'core-stage-mobile-scroll' : '',
         className,

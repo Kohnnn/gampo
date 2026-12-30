@@ -17,7 +17,7 @@ const ICONS = {
     award: Award,
 }
 
-const AUTO_DISMISS_MS = 5800
+const AUTO_DISMISS_MS = 3600
 
 export default function MissionToast() {
     const { recentComplete, dismiss } = useMissions()
@@ -43,7 +43,7 @@ export default function MissionToast() {
             type="button"
             className={`mission-toast ${periodClass}`}
             onClick={onClick}
-            aria-label={`Mission complete: ${recentComplete.name}`}
+            aria-label={`Open mission complete update: ${recentComplete.name}`}
             data-ux-surface="toast"
         >
             <span className="mission-toast-icon"><Icon size={20} /></span>
@@ -52,6 +52,7 @@ export default function MissionToast() {
                 <strong>{recentComplete.name}</strong>
                 <em>+{recentComplete.reward?.credits || 0} credits ready to claim</em>
             </span>
+            <span className="mission-toast-dismiss" aria-hidden="true">×</span>
             <span className="mission-toast-bar" aria-hidden><i /></span>
         </button>
     )

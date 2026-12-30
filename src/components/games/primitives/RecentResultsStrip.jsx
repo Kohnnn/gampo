@@ -32,14 +32,14 @@ export default function RecentResultsStrip({ results = [], limit = 14, mode = 'a
 
     if (!visible.length) {
         return (
-            <div className="rrs-strip rrs-empty" aria-live="polite">
+            <div className="rrs-strip rrs-empty" aria-live="polite" aria-label="Recent results">
                 <span className="rrs-empty-text">{emptyHint}</span>
             </div>
         )
     }
 
     return (
-        <div className="rrs-strip" aria-live="polite">
+        <div className="rrs-strip" aria-live="polite" aria-label="Recent results">
             {visible.map((item, i) => {
                 const profit = Number(item.profit) || 0
                 const dir = profit > 0 ? 'win' : profit < 0 ? 'loss' : 'push'

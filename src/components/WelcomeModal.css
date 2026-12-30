@@ -145,3 +145,14 @@
     font-size: 11px;
     text-align: center;
 }
+
+
+/* Luxury welcome surface */
+.welcome-backdrop { background: rgba(3, 7, 12, 0.78); backdrop-filter: blur(12px) saturate(1.1); }
+.welcome-card { border-color: rgba(245, 196, 81, 0.28); border-radius: 20px; background: radial-gradient(circle at 86% 0%, rgba(245, 196, 81, 0.14), transparent 34%), linear-gradient(150deg, rgba(22, 32, 48, 0.99), rgba(8, 12, 19, 0.99)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 32px 90px rgba(0, 0, 0, 0.68); }
+.welcome-card::before { content: ''; position: absolute; inset: 0; pointer-events: none; border-top: 1px solid rgba(255, 255, 255, 0.14); background: linear-gradient(112deg, transparent 18%, rgba(255, 255, 255, 0.05) 48%, transparent 66%); }
+.welcome-content, .welcome-cta, .welcome-close { position: relative; z-index: 1; }
+.welcome-kicker { color: #f5c451; }
+.welcome-point-icon { background: rgba(16, 185, 129, 0.14); color: #7af2b8; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.welcome-points li { border: 1px solid rgba(255, 255, 255, 0.07); background: rgba(4, 9, 15, 0.48); }
+.welcome-cta { background: linear-gradient(180deg, #10b981, #059669); color: #effff7; box-shadow: inset 0 -3px 0 rgba(0, 57, 39, 0.34), 0 12px 24px rgba(16, 185, 129, 0.24); }
