@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { Hand as SolverHand } from 'pokersolver'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -20,7 +21,7 @@ import { useCancellableFrames, useCancellableTimeouts } from '../../../utils/sch
 import { recordGameAuthorityFinal } from '../../../authority/gameLedger'
 import './PokerGame.css'
 
-const BUY_INS = [1000, 5000, 25000, 100000, 500000]
+const BUY_INS = [100, 250, 500, 1000, 5000, 25000, 100000, 500000]
 // 6-max sit-and-go: real tournament. No rebuys once seated, play to elimination,
 // top 3 paid from the 6-buy-in prize pool at 50/30/20.
 const SNG_SEATS = 6
@@ -75,6 +76,17 @@ function prettyStreet(street) {
     if (!street) return 'Waiting'
     if (street === 'showdown') return 'Showdown'
     return street.charAt(0).toUpperCase() + street.slice(1)
+}
+
+function heroHandStrength(hole, community) {
+    if (!hole?.length) return 'Waiting for cards'
+    if (!community?.length) return 'Preflop · live cards'
+    try {
+        const cards = [...hole, ...community].map(card => card.toUpperCase())
+        return SolverHand.solve(cards).descr
+    } catch {
+        return 'Live hand'
+    }
 }
 
 // Short read-tag per play style so opponent tendencies are legible at a glance.
@@ -139,6 +151,14 @@ function PokerCard({ card, hidden }) {
     const glyph = suitGlyph(s)
     return (
         <div className={`pk-card ${suitClass(s)}`}>
+            <svg className="pk-card-svg" viewBox="0 0 100 140" aria-hidden="true">
+                <rect x="1" y="1" width="98" height="138" rx="9" fill="none" stroke="currentColor" strokeOpacity=".16" />
+                <text x="10" y="22" fontSize="17" fontWeight="800" fill="currentColor">{rankPretty(r)}</text>
+                <text x="10" y="39" fontSize="14" fill="currentColor">{glyph}</text>
+                <text x="50" y="82" textAnchor="middle" fontSize="34" fill="currentColor">{glyph}</text>
+                <text x="90" y="125" textAnchor="end" fontSize="17" fontWeight="800" fill="currentColor">{rankPretty(r)}</text>
+                <text x="90" y="139" textAnchor="end" fontSize="14" fill="currentColor">{glyph}</text>
+            </svg>
             <span className="pk-corner pk-corner-tl">
                 <span className="pk-rank">{rankPretty(r)}</span>
                 <span className="pk-suit">{glyph}</span>
@@ -245,6 +265,17 @@ export default function PokerGame() {
     const thinkRafRef = useRef(null)
     const thinkStartRef = useRef(0)
     const tableRef = useRef(null)
+
+    const affordableBuyIns = useMemo(
+        () => BUY_INS.filter(amount => amount <= Math.max(0, Number(balance) || 0)),
+        [balance],
+    )
+
+    useEffect(() => {
+        if (affordableBuyIns.length > 0 && !affordableBuyIns.includes(buyIn)) {
+            setBuyIn(affordableBuyIns[affordableBuyIns.length - 1])
+        }
+    }, [affordableBuyIns, buyIn])
 
     useEffect(() => {
         let active = true
@@ -808,6 +839,7 @@ export default function PokerGame() {
     const facingAmount = state && human ? Math.max(0, (state.currentBet || 0) - (human.putIn || 0)) : 0
     const potOdds = facingAmount > 0 ? facingAmount / Math.max(1, state.pot + facingAmount) : 0
     const heroCards = human?.hole?.length ? human.hole.map(cardCode).join(' ') : '—'
+    const handStrength = heroHandStrength(human?.hole, state?.community)
     const tableStateLabel = state?.street === 'showdown'
         ? 'Showdown'
         : isHumanTurn
@@ -835,74 +867,113 @@ export default function PokerGame() {
             </div>
 
             {!seated && (
-                <div className="poker-lobby">
-                    <h2>Sit down</h2>
-                    <p>{format === 'sng'
-                        ? '6-max sit-and-go. No rebuys — play to elimination. Top 3 paid 50/30/20 of the prize pool. Practice credits only.'
-                        : 'Fresh 6-handed cash table. Bots rotate when busted; top up or rebuy any time. Practice credits only.'}</p>
-                    <div className="poker-format-toggle" role="tablist" aria-label="Format">
+                <div className="poker-lobby-stage">
+                    <div className="poker-preview-felt" aria-hidden="true">
+                        <svg className="poker-preview-geometry" viewBox="0 0 1000 560" role="img" aria-label="Six seat emerald poker table preview">
+                            <defs>
+                                <radialGradient id="pk-preview-felt" cx="50%" cy="40%" r="68%">
+                                    <stop offset="0" stopColor="#3fb77a" stopOpacity=".8" />
+                                    <stop offset=".58" stopColor="#0e5a40" stopOpacity=".96" />
+                                    <stop offset="1" stopColor="#031b16" />
+                                </radialGradient>
+                                <linearGradient id="pk-preview-rail" x1="0" y1="0" x2="1" y2="1">
+                                    <stop offset="0" stopColor="#f8e29a" />
+                                    <stop offset=".5" stopColor="#a97732" />
+                                    <stop offset="1" stopColor="#f8d67c" />
+                                </linearGradient>
+                                <filter id="pk-preview-glow" x="-30%" y="-30%" width="160%" height="160%">
+                                    <feGaussianBlur stdDeviation="7" result="blur" />
+                                    <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+                                </filter>
+                            </defs>
+                            <ellipse cx="500" cy="280" rx="452" ry="236" fill="url(#pk-preview-felt)" stroke="url(#pk-preview-rail)" strokeWidth="12" filter="url(#pk-preview-glow)" />
+                            <ellipse cx="500" cy="280" rx="412" ry="198" fill="none" stroke="#caffdf" strokeOpacity=".2" strokeWidth="2" strokeDasharray="4 12" />
+                            <ellipse cx="500" cy="280" rx="328" ry="142" fill="none" stroke="#d9ffea" strokeOpacity=".12" strokeWidth="2" />
+                        </svg>
+                        <div className="poker-preview-mark">GAMPO <span>6-MAX</span></div>
+                        <div className="poker-preview-pot"><span>Practice table</span><strong>Pot · 0 GC</strong></div>
+                        <div className="poker-preview-board" aria-label="Community board preview">
+                            {['A♠', 'K♥', 'Q♦', '—', '—'].map((card, index) => <span key={`${card}-${index}`} className={card === '—' ? 'is-empty' : ''}>{card}</span>)}
+                        </div>
+                        <div className="poker-preview-seats">
+                            {['YOU', 'LUNA', 'BYTE', 'ACE', 'MINT', 'NOVA'].map((name, index) => (
+                                <div key={name} className={`poker-preview-seat seat-${index}`}>
+                                    <span className="poker-preview-avatar">{name.slice(0, 2)}</span>
+                                    <span><b>{name}</b><em>{index === 0 ? 'Your seat' : 'Ready to play'}</em></span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                    <div className="poker-lobby">
+                        <div className="poker-lobby-kicker">Emerald room · 6-max practice</div>
+                        <h2>Sit down at the felt</h2>
+                        <p>{format === 'sng'
+                            ? '6-max sit-and-go. No rebuys — play to elimination. Top 3 paid 50/30/20 of the prize pool. Practice credits only.'
+                            : 'Fresh 6-handed cash table. Bots rotate when busted; top up or rebuy any time. Practice credits only.'}</p>
+                        <div className="poker-format-toggle" role="tablist" aria-label="Format">
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={format === 'sng'}
+                                className={format === 'sng' ? 'active' : ''}
+                                onClick={() => setFormat('sng')}
+                            >Sit-and-go ({SNG_SEATS}-max)</button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={format === 'cash'}
+                                className={format === 'cash' ? 'active' : ''}
+                                onClick={() => setFormat('cash')}
+                            >Cash game (5/10)</button>
+                        </div>
+                        <span className="poker-buyin-label">Choose your practice stack</span>
+                        <div className="poker-buyin-options">
+                            {affordableBuyIns.map(amount => (
+                                <button type="button" key={amount} className={buyIn === amount ? 'active' : ''} onClick={() => setBuyIn(amount)}>{formatCredits(amount)}</button>
+                            ))}
+                        </div>
+                        {balance < BUY_INS[0] && (
+                            <div className="poker-lobby-lowbalance" role="status">
+                                <p>Your balance ({formatCredits(balance)}) is below the minimum buy-in of {formatCredits(BUY_INS[0])}.</p>
+                                <button type="button" className="poker-lobby-topup" onClick={() => grantPracticeCredits(BUY_INS[0] - balance)}>
+                                    Add {formatCredits(BUY_INS[0] - balance)} practice credits
+                                </button>
+                            </div>
+                        )}
+                        {sngComplete && sngResult && (
+                            <div className="pk-sng-result" role="status">
+                                <strong>
+                                    {sngResult.place <= 3 ? 'In the money' : 'Out of the money'} — {ordinal(sngResult.place)} of {sngResult.seats}
+                                </strong>
+                                {sngResult.prize > 0
+                                    ? <p>Won {formatCredits(sngResult.prize)} from a {formatCredits(sngResult.pool)} prize pool (top 3 pay 50/30/20).</p>
+                                    : <p>Only the top 3 of {sngResult.seats} cash. Prize pool was {formatCredits(sngResult.pool)}.</p>}
+                                {sngPlacements.length > 0 && (
+                                    <ol className="pk-sng-places">
+                                        {sngPlacements.map(pl => (
+                                            <li key={pl.place} className={pl.isHuman ? 'is-human' : ''}>
+                                                <span>{ordinal(pl.place)}</span>
+                                                <b>{pl.isHuman ? 'You' : pl.name}</b>
+                                                <em>{SNG_PAYOUTS[pl.place - 1] ? formatCredits(Math.round(sngResult.pool * SNG_PAYOUTS[pl.place - 1])) : '—'}</em>
+                                            </li>
+                                        ))}
+                                    </ol>
+                                )}
+                                <span className="pk-sng-hint">Choose a stake to sit a fresh table.</span>
+                            </div>
+                        )}
                         <button
                             type="button"
-                            role="tab"
-                            aria-selected={format === 'sng'}
-                            className={format === 'sng' ? 'active' : ''}
-                            onClick={() => setFormat('sng')}
-                        >Sit-and-go ({SNG_SEATS}-max)</button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={format === 'cash'}
-                            className={format === 'cash' ? 'active' : ''}
-                            onClick={() => setFormat('cash')}
-                        >Cash game (5/10)</button>
+                            className="poker-buyin"
+                            disabled={balance < buyIn}
+                            onClick={() => enterPokerSession(format, buyIn)}
+                            data-poker-action="sit-down"
+                            data-mobile-hit-target="primary"
+                            data-ux-primary-action
+                        >
+                            Sit Down {formatCredits(buyIn)}
+                        </button>
                     </div>
-                    <span className="poker-buyin-label">Buy-in</span>
-                    <div className="poker-buyin-options">
-                        {BUY_INS.map(amount => (
-                            <button type="button" key={amount} className={buyIn === amount ? 'active' : ''} disabled={balance < amount} onClick={() => setBuyIn(amount)}>{formatCredits(amount)}</button>
-                        ))}
-                    </div>
-                    {balance < BUY_INS[0] && (
-                        <div className="poker-lobby-lowbalance" role="status">
-                            <p>Your balance ({formatCredits(balance)}) is below the minimum buy-in of {formatCredits(BUY_INS[0])}.</p>
-                            <button type="button" className="poker-lobby-topup" onClick={() => grantPracticeCredits(BUY_INS[0] - balance)}>
-                                Add {formatCredits(BUY_INS[0] - balance)} practice credits
-                            </button>
-                        </div>
-                    )}
-                    {sngComplete && sngResult && (
-                        <div className="pk-sng-result" role="status">
-                            <strong>
-                                {sngResult.place <= 3 ? 'In the money' : 'Out of the money'} — {ordinal(sngResult.place)} of {sngResult.seats}
-                            </strong>
-                            {sngResult.prize > 0
-                                ? <p>Won {formatCredits(sngResult.prize)} from a {formatCredits(sngResult.pool)} prize pool (top 3 pay 50/30/20).</p>
-                                : <p>Only the top 3 of {sngResult.seats} cash. Prize pool was {formatCredits(sngResult.pool)}.</p>}
-                            {sngPlacements.length > 0 && (
-                                <ol className="pk-sng-places">
-                                    {sngPlacements.map(pl => (
-                                        <li key={pl.place} className={pl.isHuman ? 'is-human' : ''}>
-                                            <span>{ordinal(pl.place)}</span>
-                                            <b>{pl.isHuman ? 'You' : pl.name}</b>
-                                            <em>{SNG_PAYOUTS[pl.place - 1] ? formatCredits(Math.round(sngResult.pool * SNG_PAYOUTS[pl.place - 1])) : '—'}</em>
-                                        </li>
-                                    ))}
-                                </ol>
-                            )}
-                            <span className="pk-sng-hint">Choose a stake to sit a fresh table.</span>
-                        </div>
-                    )}
-                    <button
-                        type="button"
-                        className="poker-buyin"
-                        disabled={balance < buyIn}
-                        onClick={() => enterPokerSession(format, buyIn)}
-                        data-poker-action="sit-down"
-                        data-mobile-hit-target="primary"
-                        data-ux-primary-action
-                    >
-                        Sit Down {formatCredits(buyIn)}
-                    </button>
                 </div>
             )}
 
@@ -1041,6 +1112,10 @@ export default function PokerGame() {
                                 <div>
                                     <span>Your hand</span>
                                     <strong>{heroCards}</strong>
+                                </div>
+                                <div>
+                                    <span>Hand strength</span>
+                                    <strong>{handStrength}</strong>
                                 </div>
                                 <div>
                                     <span>Facing</span>
@@ -1192,11 +1267,11 @@ export default function PokerGame() {
                                                 return (
                                                     <div key={a.type} className="pk-raise pk-raise-open-panel">
                                                         <div className="pk-raise-presets">
-                                                            <button onClick={() => setRaiseAmount(Math.min(r.max, Math.max(r.min, Math.round(state.pot * 0.5))))}>½ pot</button>
-                                                            <button onClick={() => setRaiseAmount(Math.min(r.max, Math.max(r.min, Math.round(state.pot * 0.75))))}>¾ pot</button>
+                                                            <button onClick={() => setRaiseAmount(Math.min(r.max, Math.max(r.min, Math.round(state.pot * 0.5))))}>½ Pot</button>
+                                                            <button onClick={() => setRaiseAmount(Math.min(r.max, Math.max(r.min, Math.round(state.pot * 0.75))))}>¾ Pot</button>
                                                             <button onClick={() => setRaiseAmount(Math.min(r.max, Math.max(r.min, state.pot)))}>Pot</button>
                                                             <button onClick={() => setRaiseAmount(Math.min(r.max, Math.max(r.min, state.pot * 1.5)))}>1.5× pot</button>
-                                                            <button onClick={() => setRaiseAmount(r.max)}>All-in</button>
+                                                            <button onClick={() => setRaiseAmount(r.max)}>All-In</button>
                                                         </div>
                                                         <input type="range" min={r.min} max={r.max} value={raiseAmount ?? r.min} onChange={e => setRaiseAmount(Number(e.target.value))} />
                                                         <button className="pk-act raise" disabled={!isHumanTurn} onClick={() => { handleAction({ type: 'raise', amount: raiseAmount ?? r.min }); setRaiseOpen(false) }} data-poker-action="raise" data-ux-primary-action>Raise to {formatCredits(raiseAmount ?? r.min)}</button>

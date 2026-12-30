@@ -1773,3 +1773,196 @@
     font-style: italic;
     color: rgba(255, 255, 255, 0.5);
 }
+
+/* --- Always-on room preview and frosted sit-down launcher ------------------ */
+.poker-lobby-stage {
+    position: relative;
+    isolation: isolate;
+    width: min(1200px, 100%);
+    min-height: min(690px, calc(100dvh - 96px));
+    margin: 12px auto 0;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 28px;
+    background: radial-gradient(circle at 50% 42%, rgba(44, 172, 109, .18), transparent 42%), rgba(1, 10, 9, .72);
+    border: 1px solid rgba(240, 210, 125, .16);
+    box-shadow: 0 26px 80px rgba(0, 0, 0, .42), inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+.poker-lobby-stage::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(115deg, rgba(255, 231, 154, .04), transparent 26%, transparent 74%, rgba(84, 255, 173, .06));
+    pointer-events: none;
+    z-index: 3;
+}
+.poker-preview-felt {
+    position: absolute;
+    inset: 30px 18px;
+    overflow: hidden;
+    border-radius: 50% / 44%;
+    background: #061b15;
+    box-shadow: inset 0 0 100px rgba(0, 0, 0, .72), 0 0 55px rgba(65, 240, 157, .12);
+}
+.poker-preview-felt::after {
+    content: '';
+    position: absolute;
+    inset: 15px;
+    border-radius: inherit;
+    border: 1px solid rgba(218, 255, 232, .12);
+    background-image: radial-gradient(rgba(255,255,255,.12) .7px, transparent .7px);
+    background-size: 13px 13px;
+    opacity: .12;
+    pointer-events: none;
+}
+.poker-preview-geometry { position: absolute; inset: 0; width: 100%; height: 100%; }
+.poker-preview-mark {
+    position: absolute;
+    top: 16%;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(236, 255, 241, .56);
+    font-size: clamp(.62rem, 1vw, .82rem);
+    font-weight: 800;
+    letter-spacing: .34em;
+    white-space: nowrap;
+}
+.poker-preview-mark span { color: #f4d980; font-size: .72em; letter-spacing: .18em; }
+.poker-preview-pot {
+    position: absolute;
+    top: 35%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: grid;
+    gap: 4px;
+    min-width: 150px;
+    padding: 12px 18px;
+    border-radius: 14px;
+    border: 1px solid rgba(245, 216, 133, .4);
+    background: rgba(3, 22, 17, .62);
+    box-shadow: 0 10px 25px rgba(0, 0, 0, .24), 0 0 24px rgba(240, 192, 64, .1);
+    text-align: center;
+    color: rgba(223, 255, 237, .72);
+    text-transform: uppercase;
+    letter-spacing: .12em;
+    font-size: .55rem;
+}
+.poker-preview-pot strong { color: #f5dc8b; font-size: .83rem; letter-spacing: .04em; }
+.poker-preview-board {
+    position: absolute;
+    top: 51%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    gap: 7px;
+}
+.poker-preview-board span {
+    display: grid;
+    place-items: center;
+    width: clamp(36px, 4.5vw, 54px);
+    aspect-ratio: 5 / 7;
+    border-radius: 8px;
+    color: #174936;
+    background: linear-gradient(145deg, #fff, #cfe1d7);
+    box-shadow: 0 9px 18px rgba(0,0,0,.3), inset 0 1px 0 #fff;
+    font-weight: 800;
+    font-size: clamp(.72rem, 1.5vw, 1rem);
+}
+.poker-preview-board span:nth-child(2), .poker-preview-board span:nth-child(3) { color: #a83a42; }
+.poker-preview-board .is-empty { color: rgba(221, 255, 234, .5); background: rgba(255,255,255,.09); border: 1px dashed rgba(221,255,234,.28); box-shadow: none; }
+.poker-preview-seats { position: absolute; inset: 0; }
+.poker-preview-seat {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 150px;
+    padding: 7px 9px;
+    border: 1px solid rgba(214, 255, 229, .15);
+    border-radius: 12px;
+    background: rgba(4, 27, 21, .72);
+    box-shadow: 0 8px 18px rgba(0,0,0,.24);
+    color: #dcffea;
+}
+.poker-preview-seat.seat-0 { left: 50%; bottom: 5%; transform: translateX(-50%); border-color: rgba(244, 216, 133, .52); box-shadow: 0 0 24px rgba(240,192,64,.14); }
+.poker-preview-seat.seat-1 { left: 7%; bottom: 25%; }
+.poker-preview-seat.seat-2 { left: 10%; top: 18%; }
+.poker-preview-seat.seat-3 { left: 50%; top: 4%; transform: translateX(-50%); }
+.poker-preview-seat.seat-4 { right: 10%; top: 18%; }
+.poker-preview-seat.seat-5 { right: 7%; bottom: 25%; }
+.poker-preview-avatar {
+    display: grid;
+    place-items: center;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: #fff0b5;
+    background: radial-gradient(circle at 30% 25%, #e8ffd7, #38b77b 32%, #0b4c36 68%, #062019);
+    border: 1px solid rgba(245, 216, 133, .75);
+    font-size: .58rem;
+    font-weight: 900;
+}
+.poker-preview-seat b, .poker-preview-seat em { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.poker-preview-seat b { color: #f1f6e8; font-size: .66rem; letter-spacing: .04em; }
+.poker-preview-seat em { margin-top: 2px; color: rgba(193, 235, 207, .58); font-size: .55rem; font-style: normal; }
+.poker-lobby {
+    position: relative;
+    z-index: 5;
+    width: min(480px, calc(100% - 32px));
+    margin: 0;
+    padding: 26px;
+    border: 1px solid rgba(245, 218, 139, .35);
+    border-radius: 22px;
+    background: linear-gradient(145deg, rgba(7, 25, 23, .88), rgba(5, 14, 19, .78));
+    box-shadow: 0 24px 60px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.08), 0 0 34px rgba(91, 244, 169, .08);
+    backdrop-filter: blur(18px) saturate(1.25);
+}
+.poker-lobby-kicker {
+    color: #f4d980;
+    font-size: .62rem;
+    font-weight: 800;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+}
+.poker-lobby h2 { font-size: clamp(1.45rem, 3vw, 2rem); letter-spacing: -.02em; }
+.poker-lobby > p { color: rgba(225, 242, 231, .72); }
+.poker-lobby .poker-buyin-options button { border-color: rgba(220, 255, 232, .2); background: rgba(255,255,255,.055); }
+.poker-lobby .poker-buyin-options button:hover:not(.active) { border-color: rgba(245, 218, 139, .7); color: #ffe7a2; }
+.poker-lobby .poker-buyin-options button.active { background: linear-gradient(145deg, #ffe9a3, #c9973f); border-color: #fff0bf; color: #1d1608; box-shadow: 0 0 0 3px rgba(245, 218, 139, .16), 0 8px 18px rgba(0,0,0,.2); }
+.poker-lobby .poker-buyin { background: linear-gradient(145deg, #ffe9a3, #c9973f); color: #211706; box-shadow: 0 10px 22px rgba(202, 151, 63, .2); }
+.pk-table-status > div:nth-child(5) strong { color: #ffe4a1; }
+
+@media (max-width: 768px) {
+    .poker-lobby-stage { min-height: 650px; margin-top: 8px; border-radius: 18px; }
+    .poker-preview-felt { inset: 26px -56px; border-radius: 50% / 40%; opacity: .78; }
+    .poker-preview-seat { width: 116px; padding: 5px; gap: 5px; }
+    .poker-preview-seat.seat-1 { left: 1%; }
+    .poker-preview-seat.seat-2 { left: 4%; }
+    .poker-preview-seat.seat-4 { right: 4%; }
+    .poker-preview-seat.seat-5 { right: 1%; }
+    .poker-preview-avatar { flex-basis: 26px; width: 26px; height: 26px; }
+    .poker-lobby { padding: 20px 16px; }
+}
+
+/* Crisp SVG card faces keep the community board legible at a glance. */
+.poker-page .pk-card { transform-style: preserve-3d; }
+.poker-page .pk-card-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: .22; }
+.poker-page .pk-card > .pk-corner,
+.poker-page .pk-card > .pk-pip { z-index: 1; }
+.poker-page .pk-board .pk-card:not(.empty) { animation: pkBoardFlip .48s cubic-bezier(.2,.76,.22,1) both; }
+@keyframes pkBoardFlip {
+    from { opacity: 0; transform: perspective(360px) rotateY(88deg) translateY(8px); }
+    60% { opacity: 1; transform: perspective(360px) rotateY(-9deg) translateY(-2px); }
+    to { opacity: 1; transform: perspective(360px) rotateY(0) translateY(0); }
+}
+.poker-page .pk-seat.on-turn {
+    border-color: rgba(246, 211, 104, .94);
+    box-shadow: 0 0 0 1px rgba(246, 211, 104, .42), 0 0 24px rgba(240, 192, 64, .28), 0 10px 22px rgba(0,0,0,.28);
+}
+.poker-page .pk-seat.on-turn::after {
+    border-color: rgba(255, 226, 132, .95);
+    animation-name: pkTurnPulseGold;
+}
+@keyframes pkTurnPulseGold { 0%,100% { opacity: .38; box-shadow: 0 0 0 0 rgba(240,192,64,.35); } 50% { opacity: 1; box-shadow: 0 0 0 5px rgba(240,192,64,0); } }
