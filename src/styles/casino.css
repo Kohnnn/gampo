@@ -2368,3 +2368,249 @@
         transform: rotate(8deg);
     }
 }
+
+/* Round-10 catalog pass. Catalog routes start with a compact information band
+   so the first two rows of games remain visible at desktop viewport heights. */
+.casino-page.catalog-page .section-hero {
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 18px;
+    margin-bottom: 16px;
+    padding: 20px 26px;
+    border-color: rgba(255, 215, 113, 0.18);
+    background:
+        radial-gradient(circle at 88% 12%, rgba(0, 231, 1, 0.13), transparent 30%),
+        radial-gradient(circle at 72% 100%, rgba(255, 215, 0, 0.09), transparent 34%),
+        linear-gradient(135deg, rgba(17, 24, 39, 0.98), rgba(21, 47, 56, 0.9) 62%, rgba(15, 23, 42, 0.76));
+}
+
+.casino-page.catalog-page .section-hero > div:first-child {
+    min-width: 0;
+}
+
+.casino-page.catalog-page .section-hero h1 {
+    margin-bottom: 8px;
+    font-size: clamp(32px, 4vw, 54px);
+    line-height: 0.98;
+}
+
+.casino-page.catalog-page .section-hero p {
+    max-width: 66ch;
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.catalog-hero-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 34px;
+    padding: 6px 11px;
+    border: 1px solid rgba(255, 215, 113, 0.32);
+    border-radius: 999px;
+    background: rgba(5, 15, 20, 0.54);
+    color: #e5f5e4;
+    font-size: 11px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 20px rgba(0, 0, 0, 0.16);
+}
+
+.casino-page.catalog-page .casino-game-card {
+    min-height: 0;
+    border-radius: 14px;
+    transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.casino-page.catalog-page .casino-game-card:hover,
+.casino-page.catalog-page .casino-game-card:focus-visible {
+    transform: translateY(-4px);
+    border-color: color-mix(in srgb, var(--accent), white 28%);
+    box-shadow:
+        0 18px 36px rgba(0, 0, 0, 0.3),
+        0 0 0 1px color-mix(in srgb, var(--accent), transparent 34%),
+        0 0 30px color-mix(in srgb, var(--accent), transparent 78%);
+}
+
+.casino-page.catalog-page .casino-game-art {
+    height: clamp(192px, 18vw, 250px) !important;
+}
+
+.casino-page.catalog-page .casino-game-titlemark {
+    inset: auto 0 0;
+    z-index: 1;
+    align-items: flex-start;
+    gap: 5px;
+    padding: 54px 14px 12px;
+    border: 0;
+    border-radius: 0;
+    background: linear-gradient(180deg, transparent 0%, rgba(7, 12, 22, 0.88) 45%, rgba(7, 12, 22, 0.98) 100%);
+    box-shadow: none;
+    text-align: left;
+}
+
+.casino-page.catalog-page .casino-game-titlemark span,
+.casino-page.catalog-page .casino-game-titlemark strong {
+    max-width: 100%;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+}
+
+.casino-page.catalog-page .casino-game-titlemark span {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+}
+
+.casino-page.catalog-page .casino-game-titlemark strong {
+    font-size: clamp(16px, 1.4vw, 18px);
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+
+.casino-page.catalog-page .casino-game-overlay-meta {
+    justify-content: flex-start;
+    gap: 6px;
+}
+
+.casino-page.catalog-page .casino-game-overlay-meta b,
+.casino-page.catalog-page .casino-game-overlay-meta em {
+    flex: 0 0 auto;
+}
+
+.casino-page.catalog-page .casino-game-overlay-meta b {
+    padding: 4px 7px;
+    border-color: rgba(92, 231, 139, 0.34);
+    background: rgba(10, 70, 45, 0.42);
+    font-size: 9px;
+}
+
+.casino-page.catalog-page .casino-game-overlay-meta em {
+    padding: 5px 10px;
+    background: linear-gradient(135deg, #ffe7a4, #dba544);
+    box-shadow: 0 4px 12px rgba(219, 165, 68, 0.24);
+}
+
+.casino-page.catalog-page .casino-game-body {
+    min-height: 44px;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px 8px;
+    background: linear-gradient(180deg, rgba(10, 19, 29, 0.98), rgba(7, 12, 20, 0.99));
+}
+
+.casino-page.catalog-page .casino-game-body > span {
+    display: none;
+}
+
+.casino-page.catalog-page .casino-game-badges {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 5px;
+    margin-top: 0;
+}
+
+.casino-page.catalog-page .casino-game-badges b {
+    min-height: 22px;
+    padding: 4px 6px;
+    font-size: 10px;
+}
+
+@media (max-width: 780px) {
+    .casino-page.catalog-page .section-hero {
+        grid-template-columns: 1fr;
+        gap: 10px;
+        padding: 18px 16px;
+    }
+
+    .casino-page.catalog-page .section-hero h1 {
+        font-size: clamp(30px, 11vw, 44px);
+    }
+
+    .catalog-hero-meta {
+        justify-self: start;
+    }
+
+    .casino-page.catalog-page .casino-game-art {
+        height: clamp(150px, 42vw, 205px) !important;
+    }
+
+    .casino-page.catalog-page .casino-game-titlemark {
+        padding: 44px 10px 9px;
+    }
+
+    .casino-page.catalog-page .casino-game-titlemark strong {
+        font-size: 15px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .casino-page.catalog-page .casino-game-card {
+        transition: none;
+    }
+
+    .casino-page.catalog-page .casino-game-card:hover,
+    .casino-page.catalog-page .casino-game-card:focus-visible {
+        transform: none;
+    }
+}
+
+/* Keep the catalog metrics in the same unobstructed art dock as the title. The
+   shared GameGrid owns the body markup, so this route-specific positioning
+   composes its badges with the titlemark without changing other surfaces. */
+.casino-page.catalog-page .casino-game-card {
+    display: block;
+}
+
+.casino-page.catalog-page .casino-game-titlemark {
+    z-index: 2;
+    padding-bottom: 48px;
+}
+
+.casino-page.catalog-page .casino-game-overlay-meta {
+    position: absolute;
+    right: 14px;
+    bottom: 11px;
+    width: auto;
+    justify-content: flex-end;
+}
+
+.casino-page.catalog-page .casino-game-body {
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 3;
+    min-height: 0;
+    display: block;
+    padding: 0 14px 11px;
+    background: transparent;
+    pointer-events: none;
+}
+
+.casino-page.catalog-page .casino-game-badges {
+    width: max-content;
+    max-width: calc(100% - 132px);
+    margin: 0;
+}
+
+@media (max-width: 780px) {
+    .casino-page.catalog-page .casino-game-titlemark {
+        padding-bottom: 44px;
+    }
+
+    .casino-page.catalog-page .casino-game-overlay-meta {
+        right: 10px;
+        bottom: 9px;
+    }
+
+    .casino-page.catalog-page .casino-game-body {
+        padding: 0 10px 9px;
+    }
+
+    .casino-page.catalog-page .casino-game-badges {
+        max-width: calc(100% - 108px);
+    }
+}

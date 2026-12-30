@@ -42,10 +42,12 @@ function missionRouteFor(mission) {
 export function OriginalsPage() {
     return (
         <CasinoSection
+            className="catalog-page"
             kicker="Casino originals"
             title="Originals and arcade classics"
             text="Originals-style games, Xaxino-style arcade mechanics, table games and card decisions — all powered by virtual credits."
             icon={<Radio size={18} />}
+            action={<CatalogHeroMeta count={gameDefinitions.length} label="Originals" />}
         >
             <GameGrid games={gameDefinitions} eagerCount={gameDefinitions.length} />
         </CasinoSection>
@@ -55,10 +57,12 @@ export function OriginalsPage() {
 export function SlotsLobbyPage() {
     return (
         <CasinoSection
+            className="catalog-page"
             kicker="Slots catalogue"
             title="Slots lobby"
             text="A catalogue-style slot floor with premium titles and progressive jackpots."
             icon={<Activity size={18} />}
+            action={<CatalogHeroMeta count={slotCatalog.length} label="Slots" />}
         >
             <GameGrid games={slotCatalog} eagerCount={2} />
         </CasinoSection>
@@ -407,9 +411,19 @@ export function PromotionsPage() {
     )
 }
 
-function CasinoSection({ kicker, title, text, icon, action, children }) {
+function CatalogHeroMeta({ count, label }) {
     return (
-        <div className="casino-page" data-ux-surface="stage">
+        <div className="catalog-hero-meta" aria-label={`${count} ${label} titles in this catalogue`}>
+            <strong>{count}</strong>
+            <span>{label} titles</span>
+            <small>Practice catalogue</small>
+        </div>
+    )
+}
+
+function CasinoSection({ className = '', kicker, title, text, icon, action, children }) {
+    return (
+        <div className={`casino-page ${className}`.trim()} data-ux-surface="stage">
             <section className="section-hero" data-ux-surface="stage">
                 <div>
                     <span className="casino-kicker">{icon}{kicker}</span>
