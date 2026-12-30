@@ -22,6 +22,23 @@ import { recordGameAuthorityFinal } from '../../../authority/gameLedger'
 import './PokerGame.css'
 
 const BUY_INS = [100, 250, 500, 1000, 5000, 25000, 100000, 500000]
+const POKER_ASSETS = {
+    cardBack: '/assets/games/cards/card-back-lux.webp',
+    felt: '/assets/games/poker/poker-felt.webp',
+    backdrop: '/assets/games/backdrops/backdrop-felt-green.webp',
+    dealer: '/assets/games/poker/poker-dealer-button.webp',
+    smallBlind: '/assets/games/poker/poker-blinds-sb.webp',
+    bigBlind: '/assets/games/poker/poker-blinds-bb.webp',
+    avatar: index => `/assets/games/poker/poker-avatar-${index}.webp`,
+    chip: value => {
+        const amount = Number(value) || 0
+        if (amount >= 500) return '/assets/games/chips/chip-500.webp'
+        if (amount >= 100) return '/assets/games/chips/chip-100.webp'
+        if (amount >= 25) return '/assets/games/chips/chip-25.webp'
+        if (amount >= 5) return '/assets/games/chips/chip-5.webp'
+        return '/assets/games/chips/chip-1.webp'
+    },
+}
 // 6-max sit-and-go: real tournament. No rebuys once seated, play to elimination,
 // top 3 paid from the 6-buy-in prize pool at 50/30/20.
 const SNG_SEATS = 6
@@ -121,7 +138,7 @@ function makePersona(slotId, usedNames) {
         id: slotId,
         difficulty,
         aggression: Math.max(0.18, Math.min(0.92, base.aggression + DIFFICULTY_TUNING[difficulty])),
-        avatar: null,
+        avatar: base.avatar,
     }
 }
 
@@ -146,7 +163,7 @@ function botLine(persona, decision, state) {
 
 function PokerCard({ card, hidden }) {
     if (!card) return <div className="pk-card empty">--</div>
-    if (hidden) return <div className="pk-card hidden"><div className="pk-card-back" /></div>
+    if (hidden) return <div className="pk-card hidden"><div className="pk-card-back"><img src={POKER_ASSETS.cardBack} alt="Face-down card" /></div></div>
     const r = card[0]; const s = card[1]
     const glyph = suitGlyph(s)
     return (
@@ -175,28 +192,13 @@ function PokerCard({ card, hidden }) {
 function PokerChipStack({ value, tone = 'gold', compact = false }) {
     const numericValue = Number(value) || 0
     const chipCount = Math.min(6, Math.max(2, Math.ceil(Math.log10(numericValue + 10))))
-    const chipColors = tone === 'green'
-        ? ['#b9ffcf', '#28c878', '#087448']
-        : ['#fff0aa', '#d5a944', '#704815']
     return (
         <span className={`pk-chip-stack pk-chip-stack-${tone} ${compact ? 'is-compact' : ''}`} aria-label={`${formatCredits(numericValue)} chips`}>
-            <svg viewBox="0 0 44 34" role="img" aria-hidden="true">
-                <defs>
-                    <linearGradient id={`pk-chip-${tone}`} x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0" stopColor={chipColors[0]} />
-                        <stop offset=".5" stopColor={chipColors[1]} />
-                        <stop offset="1" stopColor={chipColors[2]} />
-                    </linearGradient>
-                </defs>
-                {Array.from({ length: chipCount }, (_, index) => {
-                    const y = 28 - index * 4
-                    return <g key={index} transform={`translate(5 ${y})`}>
-                        <ellipse cx="17" cy="3" rx="15" ry="4" fill={`url(#pk-chip-${tone})`} stroke="rgba(255,255,255,.78)" strokeWidth=".8" />
-                        <path d="M2 3v3c0 2.2 6.7 4 15 4s15-1.8 15-4V3" fill={`url(#pk-chip-${tone})`} stroke="rgba(25,20,8,.72)" strokeWidth=".8" />
-                        <ellipse cx="17" cy="3" rx="8.5" ry="2" fill="none" stroke="rgba(255,255,255,.5)" strokeWidth=".8" />
-                    </g>
-                })}
-            </svg>
+            <span className="pk-chip-stack-art" aria-hidden="true">
+                {Array.from({ length: chipCount }, (_, index) => (
+                    <img key={index} src={POKER_ASSETS.chip(numericValue)} alt="" loading="lazy" />
+                ))}
+            </span>
             <span>{formatCredits(numericValue)}</span>
         </span>
     )
@@ -1165,9 +1167,13 @@ export default function PokerGame() {
                                 <div className="pk-seats">
                                     {state.players.map((p, i) => (
                                         <div key={p.id}
-                                            className={`pk-seat seat-${i} ${p.status} ${p.isHuman ? 'is-human' : ''} ${i === state.toAct ? 'on-turn' : ''} ${i === state.buttonIndex ? 'has-button' : ''}`}>
-                                            <div className="pk-avatar pk-avatar-token">{String(p.name || 'YOU').slice(0, 2).toUpperCase()}</div>
-                                            {seatRole(i) && <span className={`pk-seat-puck pk-seat-puck-${seatRole(i).toLowerCase()}`}>{seatRole(i)}</span>}
+                                            className={`pk-seat seat-${i} ${p.status} ${p.isHuman ? 'is-human' : ''} ${i === state.toAct ? 'on-turn' : ''} ${i === state.buttonIndex ? 'has-button' : ''} ${state.street === 'showdown' && state.winners.some(w => w.id === p.id) ? 'is-winner' : ''}`}>
+                                            {p.isHuman ? (
+                                                <div className="pk-avatar pk-avatar-token">YOU</div>
+                                            ) : (
+                                                <img className="pk-avatar pk-avatar-image" src={POKER_ASSETS.avatar(Number(p.avatar || p.persona?.avatar || 1))} alt={`${p.name} avatar`} loading="lazy" />
+                                            )}
+                                            {seatRole(i) && <span className={`pk-seat-puck pk-seat-puck-${seatRole(i).toLowerCase()}`}><img src={seatRole(i) === 'BTN' ? POKER_ASSETS.dealer : seatRole(i) === 'SB' ? POKER_ASSETS.smallBlind : POKER_ASSETS.bigBlind} alt={`${seatRole(i)} marker`} /></span>}
                                             <div className="pk-seat-info">
                                                 <span className="pk-seat-line">
                                                     <span className="pk-name">{p.name}</span>
@@ -1194,7 +1200,7 @@ export default function PokerGame() {
                                             {i === state.toAct && !p.isHuman && thinkProgress > 0 && (
                                                 <span className="pk-think-ring" style={{ '--p': thinkProgress }} aria-hidden="true" />
                                             )}
-                                            {i === state.buttonIndex && <span className="pk-button-chip">D</span>}
+                                            {i === state.buttonIndex && <span className="pk-button-chip"><img src={POKER_ASSETS.dealer} alt="Dealer button" /></span>}
                                             {i === state.toAct && <span className="pk-turn-label">{p.isHuman ? 'YOUR TURN' : 'THINKING'}</span>}
                                         </div>
                                     ))}
@@ -1205,7 +1211,8 @@ export default function PokerGame() {
                                         className={`pk-chip-motion seat-${motion.seat}`}
                                         aria-hidden="true"
                                     >
-                                        +{formatCredits(motion.amount)}
+                                        <img src={POKER_ASSETS.chip(motion.amount)} alt="" />
+                                        <span>+{formatCredits(motion.amount)}</span>
                                     </span>
                                 ))}
                             </div>

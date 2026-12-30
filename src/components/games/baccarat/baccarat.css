@@ -174,9 +174,9 @@
 .bac-score.winner-total { animation: bacTotalPulse 1.2s ease-in-out infinite; }
 @keyframes bacTotalPulse { 0%,100% { text-shadow: 0 0 22px rgba(255,207,90,.5), 0 2px 4px rgba(0,0,0,.6); } 50% { text-shadow: 0 0 34px rgba(255,230,128,.95), 0 2px 4px rgba(0,0,0,.6); } }
 
-.bac-chip-stack { position: absolute; right: 14px; top: 14px; width: 34px; height: 30px; opacity: .85; filter: drop-shadow(0 6px 8px rgba(0,0,0,.4)); }
-.bac-chip-stack span { position: absolute; left: 2px; width: 30px; height: 9px; border-radius: 50%; border: 1px dashed rgba(255,255,255,.74); background: linear-gradient(180deg,#fff0ad,#c7972a 62%,#7c5411); }
-.bac-chip-stack span:nth-child(1) { top: 1px; } .bac-chip-stack span:nth-child(2) { top: 10px; } .bac-chip-stack span:nth-child(3) { top: 19px; }
+.bac-chip-stack { position: absolute; right: 12px; top: 12px; width: 38px; height: 38px; opacity: .94; filter: drop-shadow(0 6px 8px rgba(0,0,0,.4)); z-index: 2; }
+.bac-chip-stack img { position: absolute; left: 2px; width: 34px; height: 18px; object-fit: contain; }
+.bac-chip-stack img:nth-child(1) { top: 0; } .bac-chip-stack img:nth-child(2) { top: 10px; } .bac-chip-stack img:nth-child(3) { top: 20px; }
 
 .bac-cards {
     display: flex;
@@ -260,6 +260,8 @@
 .bac-bet-cell:focus-visible { outline: 3px solid #ffe6a8; outline-offset: 2px; }
 .bac-bet-cell:disabled { opacity: 0.48; cursor: not-allowed; }
 .bac-bet-cell.has-bet { box-shadow: inset 0 0 0 2px var(--bet-marker), 0 0 16px rgba(109, 183, 255, 0.4); }
+.bac-bet-cell { position: relative; overflow: hidden; }
+.bac-bet-chip { position: absolute; top: 5px; right: 5px; width: 28px; height: 28px; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(0,0,0,.42)); }
 
 .bac-roads {
     display: grid;
@@ -487,6 +489,23 @@
 .bac-cards .gampo-card.dealing:nth-child(3) { animation-delay: 160ms; }
 .bac-cards .gampo-card-face { background: linear-gradient(145deg, #ffffff 0%, #eef3fb 58%, #cbd7e8 100%); border-color: rgba(255,255,255,0.72); box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), inset -2px -3px 6px rgba(16,33,47,0.14), 0 8px 14px rgba(0,0,0,0.34); }
 .bac-cards .gampo-card-back { box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 8px 14px rgba(0,0,0,0.4); }
+.bac-cards .gampo-card-back {
+    background: center / cover no-repeat url('/assets/games/cards/card-back-lux.webp');
+    border-color: rgba(246, 210, 125, .68);
+}
+.bac-cards .gampo-card-back-pattern { opacity: 0; }
+.bac-cards .bac-card-reveal {
+    transform-origin: 50% 100%;
+    animation: bacSqueezeFlip .62s cubic-bezier(.18,.88,.2,1) both;
+}
+.bac-cards .bac-card-reveal:nth-child(2) { animation-delay: 90ms; }
+.bac-cards .bac-card-reveal:nth-child(3) { animation-delay: 180ms; }
+@keyframes bacSqueezeFlip {
+    0% { opacity: 0; transform: translate3d(0,-38px,0) rotateY(82deg) rotateZ(-4deg) scale(.72,.92); }
+    45% { opacity: 1; transform: translate3d(0,3px,0) rotateY(-12deg) rotateZ(1deg) scale(1.04,.98); }
+    72% { transform: translate3d(0,-2px,0) rotateY(3deg) rotateZ(-.5deg) scale(.99,1.02); }
+    100% { opacity: 1; transform: translate3d(0,0,0) rotateY(0) rotateZ(0) scale(1); }
+}
 @media (prefers-reduced-motion: reduce) { .bac-cards .gampo-card { transition: none; } }
 
 /* Macau VIP finish: velvet depth, gilded betting medallions, and readable roads. */

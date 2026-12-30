@@ -34,6 +34,15 @@ const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
 const SUITS = ['S', 'H', 'D', 'C']
 function rankValue(r) { return r === 'A' ? 14 : r === 'K' ? 13 : r === 'Q' ? 12 : r === 'J' ? 11 : Number(r) }
 
+function warChipImage(amount) {
+    const value = Number(amount) || 0
+    if (value >= 500) return '/assets/games/chips/chip-500.webp'
+    if (value >= 100) return '/assets/games/chips/chip-100.webp'
+    if (value >= 25) return '/assets/games/chips/chip-25.webp'
+    if (value >= 5) return '/assets/games/chips/chip-5.webp'
+    return '/assets/games/chips/chip-1.webp'
+}
+
 function buildShuffledShoe() {
     const out = []
     for (const s of SUITS) for (const r of RANKS) out.push({ rank: r, suit: s })
@@ -192,7 +201,7 @@ export default function CasinoWarGame() {
             definition={definition}
             balance={balance}
             accent="#ff7ab6"
-            backdrop="/assets/games/backdrops/backdrop-felt-green.png"
+            backdrop="/assets/games/backdrops/backdrop-felt-green.webp"
             variant="stake"
             panel={
                 <BetPanel
@@ -226,6 +235,12 @@ export default function CasinoWarGame() {
             <CoreStageFrame minHeight={520} maxWidth={920} loading={!preloader.ready} className="war-stage-frame">
                 <div className={`war-stage ${hand?.outcome === 'win' || hand?.outcome === 'tie-win' ? 'win-flash' : (hand?.outcome === 'loss' || hand?.outcome === 'tie-loss') ? 'loss-flash' : ''} ${phase === 'tied' ? 'is-tie' : ''}`}>
                     <RecentResultsStrip results={session.stats.lastResults} />
+                    <div className="war-chip-tray" aria-label={pendingBet ? `Current wager ${formatCredits(pendingBet)}` : 'Casino War chip tray'}>
+                        <img src={warChipImage(pendingBet || 100)} alt="" />
+                        <img src={warChipImage(Math.max(5, Math.round((pendingBet || 25) / 4)))} alt="" />
+                        <img src={warChipImage(Math.max(1, Math.round((pendingBet || 5) / 20)))} alt="" />
+                        <strong>{pendingBet ? formatCredits(pendingBet) : 'BET'}</strong>
+                    </div>
                     <div className={`war-row ${slamming ? 'slamming' : ''}`}>
                         <div className="war-side war-player" data-mobile-critical-surface>
                             <span>Player</span>
@@ -235,7 +250,7 @@ export default function CasinoWarGame() {
                                     : <CardBack size="lg" />}
                             </div>
                         </div>
-                        <div className="war-crest-divider" aria-hidden="true"><WarDuelCrest tie={phase === 'tied'} /><strong className="war-versus">VS</strong></div>
+                        <div className="war-crest-divider" aria-hidden="true"><WarDuelCrest tie={phase === 'tied'} /><strong className="war-versus">VS</strong>{(phase === 'tied' || warPhase !== 'idle') && <span className="war-clash-sparks" />}</div>
                         <div className="war-side war-dealer" data-mobile-critical-surface>
                             <span>Dealer</span>
                             <div className={`war-card-slot ${hand?.outcome === 'loss' || hand?.outcome === 'tie-loss' ? 'win' : (hand?.outcome === 'win' || hand?.outcome === 'tie-win') ? 'loss' : ''}`}>
