@@ -10,20 +10,6 @@
  * 5. After the game, the serverSeed is revealed so the player can verify
  */
 
-// Convert hex string to array of bytes
-function hexToBytes(hex) {
-    const bytes = [];
-    for (let i = 0; i < hex.length; i += 2) {
-        bytes.push(parseInt(hex.substr(i, 2), 16));
-    }
-    return bytes;
-}
-
-// Simple string to bytes
-function stringToBytes(str) {
-    return Array.from(str).map(c => c.charCodeAt(0));
-}
-
 // SHA-256 using Web Crypto API (async)
 async function sha256(message) {
     const msgBuffer = new TextEncoder().encode(message);
@@ -174,16 +160,8 @@ class ProvablyFair {
         let binIndex = 0;
 
         // Convert deterministic hash chunks into path decisions.
-        // Extract 4 bytes at a time per row to convert to a float [0, 1)
+        // Use 4 hex chars (2 bytes) per row => 16 rows * 4 = 64 chars (SHA-256).
         for (let i = 0; i < rowCount; i++) {
-            const hexOffset = i * 4 * 2; // Each round needs 4 bytes = 8 hex chars
-            const byteStr = hash.substr(hexOffset, 8);
-
-            // Reached end of 256-bit hash (32 bytes = 64 chars)? Wait, Plinko is max 16 rows.
-            // 16 rows * 8 chars = 128 chars needed... wait, SHA-256 is only 64 chars!
-
-            // Correct approach: if using 1 byte per row, modulo 2 is sometimes biased in JS.
-            // Let's use 4 hex chars (2 bytes) per row => 16 rows * 4 = 64 chars (Perfect match for SHA-256)
             const chunk = hash.substr(i * 4, 4);
             const value = parseInt(chunk, 16);
             const floatValue = value / 65536; // 16-bit integer max

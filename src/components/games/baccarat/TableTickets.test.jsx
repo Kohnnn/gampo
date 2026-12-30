@@ -119,7 +119,11 @@ for (const [name, Game, target, chip] of [
             find(tree, target).props.onClick()
             find(tree, target).props.onClick()
             tree = render(Game)
-            find(panel(tree), node => String(node.props?.children) === '25' && typeof node.props?.onClick === 'function' && /chip|bet-btn/.test(String(node.props?.className))).props.onClick()
+            find(panel(tree), node => (
+                String(node.props?.children) === '25'
+                || String(node.props?.['aria-label']) === '25'
+                || String(node.props?.['aria-label'] || '').includes('Select 25 ')
+            ) && typeof node.props?.onClick === 'function' && /chip|bet-btn/.test(String(node.props?.className))).props.onClick()
             tree = render(Game)
             expect(dock(tree)).toEqual(['Ticket stake', 'GC 10.00']) // denomination change alone reprices nothing
             find(tree, target).props.onClick()

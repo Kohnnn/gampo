@@ -18,6 +18,10 @@ vi.mock('react', async () => {
         useCallback: callback => callback,
     }
 })
+vi.mock('framer-motion', () => {
+    const motion = new Proxy({}, { get: (_target, tag) => ({ children, ...props }) => ({ $$typeof: Symbol.for('react.element'), type: tag, props: { ...props, children } }) })
+    return { motion, AnimatePresence: ({ children }) => children, useReducedMotion: () => false }
+})
 vi.mock('../context/CreditContext', () => ({ useCredits: () => ({ balance: 1000, placeBet: () => true, addWinnings: fixture.winnings, showToast: () => {} }) }))
 vi.mock('../audio/AudioProvider', () => ({ useAudio: () => ({ play: () => {} }) }))
 vi.mock('../audio/useSfx', () => ({ useSfx: () => ({ play: () => {} }) }))

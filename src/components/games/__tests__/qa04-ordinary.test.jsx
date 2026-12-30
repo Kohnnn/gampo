@@ -65,6 +65,10 @@ vi.mock('react', async original => {
     }
 })
 vi.mock('react-dom', async original => ({ ...await original(), createPortal: () => null }))
+vi.mock('framer-motion', () => {
+    const motion = new Proxy({}, { get: (_target, tag) => tag })
+    return { motion, AnimatePresence: ({ children }) => children, useReducedMotion: () => false }
+})
 vi.mock('../../../context/CreditContext', () => ({ useCredits: () => ({
     balance: fixture.balance, placeBet: fixture.debit, addWinnings: fixture.credit, showToast() {},
 }) }))
@@ -287,7 +291,9 @@ describe('QA04 ordinary route behavior', { timeout: 3000 }, () => {
         await click(game.panel(isPlay))
         expect(game.stage(hasLabel('Rung 2, column 2')).props.disabled).toBe(true)
         click(game.stage(hasLabel('Rung 1, column 2')))
-        expect(text(game.stage(hasLabel('Rung 1, column 1')))).toBe('🐍')
+        const snakeCell = game.stage(hasLabel('Rung 1, column 1'))
+        expect(snakeCell.props.className).toContain('snake')
+        expect(Children.toArray(snakeCell.props.children).some(child => typeof child?.type === 'function' && child.type.name === 'SnakeIcon')).toBe(true)
         expect(game.stage(hasLabel('Rung 2, column 2')).props.disabled).toBe(false)
         expectUnsettled()
         const cashout = game.panel(isPlay)

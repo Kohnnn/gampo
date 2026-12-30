@@ -238,19 +238,20 @@ describe('slotFactory layout helpers', () => {
 
     it('assigns themed symbol art to early templates while still applying rank art', () => {
         const config = getSlotTemplate('vault-rush')
-        expect(config.symbols.find(s => s.id === 'rank-a').asset).toContain('/slot-rank-vault-rush-A.png')
-        expect(config.symbols.find(s => s.id === 'vault').asset).toBe('/assets/games/slots/vault/vault-rush-hero.png')
-        expect(config.symbols.find(s => s.id === 'bonus').asset).toBe('/assets/games/slots/vault/vault-rush-bonus.png')
+        expect(config.symbols.find(s => s.id === 'rank-a').asset).toContain('/slot-rank-vault-rush-A.webp')
+        expect(config.symbols.find(s => s.id === 'vault').asset).toBe('/assets/games/slots/vault/vault-rush-hero.webp')
+        expect(config.symbols.find(s => s.id === 'bonus').asset).toBe('/assets/games/slots/vault/vault-rush-bonus.webp')
     })
 
     it('assigns themed symbol art for templates that ship a complete high-symbol set', () => {
         const config = getSlotTemplate('wanted-revelation')
-        expect(config.symbols.find(s => s.id === 'badge').asset).toBe('/assets/games/slots/wanted/wanted-revelation-hero.png')
-        expect(config.symbols.find(s => s.id === 'star').asset).toBe('/assets/games/slots/wanted/wanted-revelation-bonus.png')
+        expect(config.symbols.find(s => s.id === 'badge').asset).toBe('/assets/games/slots/wanted/wanted-revelation-hero.webp')
+        expect(config.symbols.find(s => s.id === 'star').asset).toBe('/assets/games/slots/wanted/wanted-revelation-bonus.webp')
     })
 
-    it('returns final slot configs with no slot-classic assets', () => {
+    it('returns final slot configs with no slot-classic assets outside the classic bars cabinet', () => {
         SLOT_TEMPLATES.forEach(template => {
+            if (template.id === 'bars') return
             const config = applyRankArt(template)
             for (const symbol of config.symbols) {
                 expect(symbol.asset, `${template.id}:${symbol.id}`).not.toContain('slot-classic')
@@ -622,32 +623,31 @@ describe('random base-game feature (S4)', () => {
 })
 
 describe('S-anim feature animations are wired', () => {
-    it('SlotsGame renders the feature-announce + coin-shower overlays and clears them on spin', () => {
+    it('SlotsGame renders the feature-announce + confetti burst overlays and clears them on spin', () => {
         // State hooks exist.
         expect(slotsGameSource).toContain('setFeatureAnnounce')
         expect(slotsGameSource).toContain('setCoinShower')
         // Render blocks exist.
         expect(slotStageEffectsSource).toContain('slot-feature-announce')
-        expect(slotStageEffectsSource).toContain('slot-coin-shower')
+        expect(slotStageEffectsSource).toContain('SlotConfettiBurst')
+        expect(slotStageEffectsSource).toContain('disableForReducedMotion: true')
         // Triggered off the new feature events.
         expect(slotsGameSource).toMatch(/multiplier-orbs[\s\S]*wild-multiplier[\s\S]*random-feature/)
         // Coin shower is gated on big win + reduced-motion off.
         expect(slotsGameSource).toMatch(/!reduceMotion && result\.multiplier >= SLOT_BIG_WIN_THRESHOLD/)
     })
 
-    it('slots.css defines the announce + coin-shower styles with reduced-motion fallbacks', () => {
+    it('slots.css defines the announce + celebration styles with reduced-motion fallbacks', () => {
         expect(slotsCssSource).toContain('.slot-feature-announce')
-        expect(slotsCssSource).toContain('.slot-coin-shower')
-        expect(slotsCssSource).toContain('@keyframes slotCoinFall')
         expect(slotsCssSource).toContain('@keyframes slotFeatureAnnounce')
-        // Reduced-motion: coin shower suppressed, announce static.
-        expect(slotsCssSource).toMatch(/gampo-reduce-motion \.slot-coin-shower[\s\S]*display: none/)
+        // Reduced-motion suppresses decorative motion.
+        expect(slotsCssSource).toContain('gampo-reduce-motion')
     })
 
     it('bonus-exit celebration, jackpot rays, retrigger pop and coin-meter burst are wired with motion fallbacks', () => {
-        // Bonus-exit big-win celebration.
-        expect(slotStageEffectsSource).toContain('slot-bonus-end-coins')
-        expect(slotsCssSource).toContain('@keyframes slotBonusEndCoinFall')
+        // Bonus-exit big-win celebration via SlotConfettiBurst.
+        expect(slotStageEffectsSource).toContain('intensity="bonus"')
+        expect(slotStageEffectsSource).toContain('slot-bonus-end-banner')
         // Jackpot cinematic.
         expect(slotStageEffectsSource).toContain('slot-event-flash-rays')
         expect(slotsCssSource).toContain('@keyframes slotJackpotRays')

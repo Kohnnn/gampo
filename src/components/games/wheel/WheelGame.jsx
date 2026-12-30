@@ -48,20 +48,24 @@ const WHEEL_COLORS = ['#d63b4c', '#0f8b79', '#d8962d', '#3159a8', '#8d3f96', '#1
 
 function isWheelMotionReduced() {
     return typeof document !== 'undefined'
-        && (document.documentElement?.classList.contains('gampo-reduce-motion')
-            || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches))
+        && (Boolean(document.documentElement?.classList?.contains('gampo-reduce-motion'))
+            || Boolean(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches))
 }
 
 function celebrateWheelWin(multiplier) {
-    if (isWheelMotionReduced() || typeof window === 'undefined' || typeof document === 'undefined') return
-    confetti({
-        particleCount: Math.min(120, 52 + Math.round(Number(multiplier || 0) * 5)),
-        spread: 80,
-        startVelocity: 44,
-        origin: { x: 0.5, y: 0.52 },
-        colors: ['#ffcf5a', '#ff7ab6', '#9bf08a', '#6db7ff'],
-        disableForReducedMotion: true,
-    })
+    if (isWheelMotionReduced() || typeof window === 'undefined' || typeof document === 'undefined' || typeof document.createElement !== 'function') return
+    try {
+        confetti({
+            particleCount: Math.min(120, 52 + Math.round(Number(multiplier || 0) * 5)),
+            spread: 80,
+            startVelocity: 44,
+            origin: { x: 0.5, y: 0.52 },
+            colors: ['#ffcf5a', '#ff7ab6', '#9bf08a', '#6db7ff'],
+            disableForReducedMotion: true,
+        })
+    } catch {
+        // Celebratory particles must never abort settlement or history recording.
+    }
 }
 
 function wheelColor(segment, index) {
@@ -209,8 +213,15 @@ export default function WheelGame() {
             if (progress < 1) spinFrameRef.current = requestAnimationFrame(animateSpin)
             else spinFrameRef.current = null
         }
-        if (spinFrameRef.current !== null) cancelAnimationFrame(spinFrameRef.current)
-        spinFrameRef.current = requestAnimationFrame(animateSpin)
+        const hasRaf = typeof requestAnimationFrame === 'function' && typeof cancelAnimationFrame === 'function'
+        if (hasRaf) {
+            if (spinFrameRef.current !== null) cancelAnimationFrame(spinFrameRef.current)
+            spinFrameRef.current = requestAnimationFrame(animateSpin)
+        } else {
+            const finalRotation = startRotation + targetDelta
+            rotationRef.current = finalRotation
+            setRotation(finalRotation)
+        }
 
         const events = buildEvents(api => {
             api.push(ROUND_EVENTS.ROUND_START, { risk, segments }, 0)

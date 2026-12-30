@@ -287,7 +287,15 @@ function first(root, predicate, label) {
     for (const node of nodes(root)) if (predicate(node)) return node
     throw new Error(`Missing Cases element: ${label}`)
 }
-const text = node => Array.isArray(node) ? node.map(text).join('') : React.isValidElement(node) ? text(node.props.children) : typeof node === 'string' || typeof node === 'number' ? String(node) : ''
+const text = node => Array.isArray(node)
+    ? node.map(text).join('')
+    : React.isValidElement(node)
+        ? (typeof node.type === 'function' && node.type.name === 'WearSpectrum'
+            ? text(node.type(node.props))
+            : text(node.props.children))
+        : typeof node === 'string' || typeof node === 'number'
+            ? String(node)
+            : ''
 const hasClass = cls => node => node.props.className?.split(' ').includes(cls) || false
 const commands = () => panel ||= tree.props.aside.type(tree.props.aside.props)
 const playfield = () => stage ||= first(tree, hasClass('cases-stage'), 'stage')

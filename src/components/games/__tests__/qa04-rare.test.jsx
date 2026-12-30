@@ -64,6 +64,10 @@ vi.mock('react', async original => {
         },
     }
 })
+vi.mock('framer-motion', () => {
+    const motion = new Proxy({}, { get: (_target, tag) => tag })
+    return { motion, AnimatePresence: ({ children }) => children, useReducedMotion: () => false }
+})
 vi.mock('../../../context/CreditContext', () => ({ useCredits: () => ({
     balance: h.balance, placeBet: h.debit, addWinnings: h.credit, grantPracticeCredits: h.grant, showToast: h.toast,
 }) }))
@@ -444,7 +448,7 @@ describe('QA04 /poker', () => {
         expect(stack(game)).toBe('Your stackGC 995.00')
         expect(text(byAria(game(), 'Hand info'))).toContain('GC 5.00 / GC 10.00')
         await opponents(game, 4)
-        raise(game, '½ pot') // min raise is 20, even though half the pot is 7.5
+        raise(game, '½ Pot') // min raise is 20, even though half the pot is 7.5
         expect(stack(game)).toBe('Your stackGC 980.00')
         expect(text(byAria(game(), 'Hand info'))).toContain('PotGC 30.00')
         expect(h.debit).toHaveBeenCalledTimes(1)
@@ -494,7 +498,7 @@ describe('QA04 /poker', () => {
         expect(button(game(), 'Cash out and leave the table')).toBeUndefined()
         expect(button(game(), 'Forfeit Sit-and-Go and leave the table')).toBeDefined()
         await opponents(game, 4)
-        raise(game, 'All-in')
+        raise(game, 'All-In')
         await opponents(game, 5)
         expect(text(byAria(game(), 'Simulated poker table status'))).toContain('StreetShowdown')
         expect(text(game())).toContain('You won GC 6,000.00')
@@ -511,7 +515,7 @@ describe('QA04 /poker', () => {
         h.bot.mockImplementation(callOrCheck)
         const game = enter('cash', '2h As 3h 4h 5h 6h 2d Ks 3d 4d 5d 6d Qs Js Ts 8c 9c')
         await opponents(game, 4)
-        raise(game, 'All-in')
+        raise(game, 'All-In')
         await opponents(game, 5)
         expect(stack(game)).toBe('Your stackGC 0.00')
         expect(h.credit).not.toHaveBeenCalled()
@@ -612,30 +616,40 @@ describe('QA04 /roulette', () => {
     it('on green zero pays the straight and overlapping outside wheel sectors, not even/color/column', async () => {
         rolls('roulette', [0.5 / 37])
         const game = mount(RouletteGame)
-        for (const label of ['Number 0', 'Voisins', 'Zero Neighbours', 'Even', 'Red', 'Column 1', 'Tier', 'Orphelins']) click(button(game(), label))
+        for (const label of [
+            'Number 0',
+            'Voisins du Zéro, 9 chips',
+            'Zero, 4 chips',
+            'Even',
+            'Red',
+            'Column 1',
+            'Tiers du Cylindre, 6 chips',
+            'Orphelins, 5 chips',
+        ]) click(button(game(), label))
         const round = play(game, 0, 'auto')
-        expect(h.debit).toHaveBeenCalledExactlyOnceWith(40, 'Roulette')
+        expect(h.debit).toHaveBeenCalledExactlyOnceWith(140, 'Roulette')
         expect(h.record).not.toHaveBeenCalled()
         await tick(120)
-        await expect(round).resolves.toEqual({ profit: 176.3 })
-        expect(h.credit).toHaveBeenCalledExactlyOnceWith(216.3, 'Roulette return')
-        recorded({ label: '0 green', betAmount: 40, profit: 176.3, meta: { number: 0, color: 'green', legs: 8 } })
+        await expect(round).resolves.toEqual({ profit: 250 })
+        expect(h.credit).toHaveBeenCalledExactlyOnceWith(390, 'Roulette return')
+        recorded({ label: '0 green', betAmount: 140, profit: 250, meta: { number: 0, color: 'green', legs: 28 } })
     })
 
     it.each([
-        ['Tier', 13, 15],
-        ['Orphelins', 17, 22.5],
-    ])('credits a covered pocket on %s without covering green zero', async (sector, pocket, gross) => {
+        ['Tiers du Cylindre, 6 chips', 13, 30, 90, 6],
+        ['Orphelins, 5 chips', 17, 25, 180, 5],
+    ])('credits a covered pocket on %s without covering green zero', async (sectorLabel, pocket, stake, gross, legs) => {
         rolls('roulette', [(pocket + 0.5) / 37])
         const game = mount(RouletteGame)
-        click(button(game(), sector))
+        click(button(game(), sectorLabel))
         expect(byAria(game(), 'Number 0')).toBeDefined()
-        expect(byAria(game(), `Number ${pocket} · Covered by ${sector} GC 5.00`)).toBeDefined()
+        const coveredCell = find(game(), node => typeof node.props['aria-label'] === 'string' && node.props['aria-label'].startsWith(`Number ${pocket} · Covered by `))
+        expect(coveredCell).toBeDefined()
         const round = play(game, 0, 'auto')
         await tick(120)
-        await expect(round).resolves.toEqual({ profit: gross - 5 })
+        await expect(round).resolves.toEqual({ profit: gross - stake })
         expect(h.credit).toHaveBeenCalledExactlyOnceWith(gross, 'Roulette return')
-        recorded({ betAmount: 5, profit: gross - 5, meta: expect.objectContaining({ number: pocket, legs: 1 }) })
+        recorded({ betAmount: stake, profit: gross - stake, meta: expect.objectContaining({ number: pocket, legs }) })
     })
 
     it('wraps a generic wheel-neighbour wager across zero in the engine', () => {

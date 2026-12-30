@@ -217,8 +217,12 @@ export default function MinesGame() {
                 const totalReturn = round2(betAmount * m)
                 const profit = round2(totalReturn - betAmount)
                 addWinnings(totalReturn, 'Mines auto return')
-                if (!reducedMotion && typeof document !== 'undefined' && profit > 0) {
-                    confetti({ particleCount: m >= 5 ? 96 : 48, spread: m >= 5 ? 78 : 58, startVelocity: m >= 5 ? 34 : 26, origin: { y: 0.62 } })
+                if (!reducedMotion && typeof window !== 'undefined' && typeof document !== 'undefined' && typeof document.createElement === 'function' && profit > 0) {
+                    try {
+                        confetti({ particleCount: m >= 5 ? 96 : 48, spread: m >= 5 ? 78 : 58, startVelocity: m >= 5 ? 34 : 26, origin: { y: 0.62 }, disableForReducedMotion: true })
+                    } catch {
+                        // Celebratory particles must never abort settlement or history recording.
+                    }
                 }
                 playSound(m >= 5 ? 'bigwin' : 'win')
                 sfx.play('cashout')
@@ -295,8 +299,12 @@ export default function MinesGame() {
         const totalReturn = round2(stake * m)
         const profit = round2(totalReturn - stake)
         addWinnings(totalReturn, 'Mines return')
-        if (!reducedMotion && typeof document !== 'undefined' && profit > 0) {
-            confetti({ particleCount: m >= 5 ? 110 : 56, spread: m >= 5 ? 84 : 62, startVelocity: m >= 5 ? 38 : 28, origin: { y: 0.62 } })
+        if (!reducedMotion && typeof window !== 'undefined' && typeof document !== 'undefined' && typeof document.createElement === 'function' && profit > 0) {
+            try {
+                confetti({ particleCount: m >= 5 ? 110 : 56, spread: m >= 5 ? 84 : 62, startVelocity: m >= 5 ? 38 : 28, origin: { y: 0.62 }, disableForReducedMotion: true })
+            } catch {
+                // Celebratory particles must never abort settlement or history recording.
+            }
         }
         if (m >= 5) {
             playSound('bigwin')

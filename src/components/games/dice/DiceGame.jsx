@@ -276,7 +276,7 @@ export default function DiceGame() {
                             <div className={`dice-odometer-display ${lastWon === true ? 'win' : lastWon === false ? 'loss' : ''}`}>
                                 <span className="dice-odometer-bracket" aria-hidden="true">[</span>
                                 <div className={`dice-big ${lastWon === true ? 'win' : lastWon === false ? 'loss' : 'idle'}`}>
-                                    {lastWon === null ? '50.00' : lastRoll.toFixed(2)}
+                                    {running && lastWon === null ? '--.--' : lastWon === null ? '50.00' : lastRoll.toFixed(2)}
                                 </div>
                                 <span className="dice-odometer-bracket" aria-hidden="true">]</span>
                             </div>

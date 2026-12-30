@@ -11,6 +11,10 @@ vi.mock('react', async importOriginal => ({
         return [fixture.states[index], value => { fixture.states[index] = typeof value === 'function' ? value(fixture.states[index]) : value }]
     },
 }))
+vi.mock('framer-motion', () => {
+    const motion = new Proxy({}, { get: (_target, tag) => tag })
+    return { motion, AnimatePresence: ({ children }) => children, useReducedMotion: () => false }
+})
 vi.mock('../../../context/CreditContext', () => ({ useCredits: () => ({ balance: 100, placeBet: () => true, addWinnings: fixture.credit, showToast: () => {} }) }))
 vi.mock('../../../audio/AudioProvider', () => ({ useAudio: () => ({ play: () => {} }) }))
 vi.mock('../../../audio/useSfx', () => ({ useSfx: () => ({ play: () => {} }) }))
@@ -56,7 +60,7 @@ function reveal(index) {
     return render()
 }
 const expectNoNextPick = html => {
-    expect(html).not.toContain('aria-label="Next pick"')
+    expect(html).toContain('<div class="mines-progress-card next"><span>Next safe multiplier</span><strong>—</strong></div>')
     expect(html).not.toContain('Infinity')
     expect(html).not.toContain('NaN')
     expect(html).toContain('<span>Next pick</span><strong>No next pick</strong>')
@@ -68,7 +72,9 @@ describe('Mines next-pick availability', () => {
     it('quotes a finite next pick only during an active round and removes it after a bust', async () => {
         expectNoNextPick(render())
         await fixture.play({ betAmount: 5 })
-        expect(render()).toContain('aria-label="Next pick"')
+        const activeHtml = render()
+        expect(activeHtml).toContain('<span>Next pick</span><strong>1.13×</strong>')
+        expect(activeHtml).toContain('<div class="mines-progress-card next"><span>Next safe multiplier</span><strong>1.13×</strong></div>')
         expectNoNextPick(reveal(0))
         expect(fixture.record).toHaveBeenCalledWith(expect.objectContaining({ profit: -5 }))
         fixture.timers.forEach(callback => callback())
@@ -115,7 +121,7 @@ describe('Mines next-pick availability', () => {
         expectNoNextPick(after24Html)
         expect(after24Html).toContain('Bombs (24)')
         expect(after24Html).toContain('<span>Current</span><strong>1.00×</strong>')
-        expect(after24Html).toContain('<output aria-label="Current">1</output>')
+        expect(after24Html).toContain('<div class="mines-progress-card current"><span>Current multiplier</span><strong>1.00×</strong></div>')
         expect(after24Html).not.toContain('Mines cashed out')
         expect(cells().every(cell => cell.props['aria-label'] === 'Hidden cell')).toBe(true)
         expect(fixture.credit).toHaveBeenCalledExactlyOnceWith(6.43, 'Mines return')

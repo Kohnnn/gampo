@@ -482,7 +482,8 @@ it.each([
     await page.time(1)
     expect(await settled).toMatchObject({ multiplier: 315.59 })
     expectRound(page, { id: 'bars', stake: 5, gross: 1577.95, opening: 1000, feature: 'jackpot' })
-    expect(nodes(page.tree, hasClass('slot-coin-shower'))).toHaveLength(reduced ? 0 : 1)
+    const confettiBursts = nodes(page.tree, node => typeof node.type === 'function' && node.type.name === 'SlotConfettiBurst' && !node.props.reduceMotion)
+    expect(confettiBursts.length).toBe(reduced ? 0 : 2)
 })
 
 it('disabling decorative animations shortens the real Wanted reveal without changing settlement', async () => {

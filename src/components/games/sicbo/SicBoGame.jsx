@@ -215,14 +215,26 @@ export default function SicBoGame() {
                     playSound(profit > 0 ? 'win' : 'loss')
                     if (profit > 0) sfx.play('win'); else sfx.play('lose')
                 }
-                if (typeof document !== 'undefined' && profit > 0 && (effectiveMult >= 8 || next.every(value => value === next[0]))) {
-                    confetti({
-                        particleCount: effectiveMult >= 30 ? 150 : 95,
-                        spread: 78,
-                        startVelocity: 34,
-                        origin: { y: 0.58 },
-                        colors: ['#ffdb73', '#ff8f3d', '#fff4ba', '#55e6a5'],
-                    })
+                if (
+                    typeof window !== 'undefined'
+                    && typeof document !== 'undefined'
+                    && typeof document.createElement === 'function'
+                    && !document.documentElement?.classList?.contains('gampo-reduce-motion')
+                    && profit > 0
+                    && (effectiveMult >= 8 || next.every(value => value === next[0]))
+                ) {
+                    try {
+                        confetti({
+                            particleCount: effectiveMult >= 30 ? 150 : 95,
+                            spread: 78,
+                            startVelocity: 34,
+                            origin: { y: 0.58 },
+                            colors: ['#ffdb73', '#ff8f3d', '#fff4ba', '#55e6a5'],
+                            disableForReducedMotion: true,
+                        })
+                    } catch {
+                        // Celebratory particles must never abort settlement or lock the table.
+                    }
                 }
                 setToast({
                     kind: profit > 0 ? 'win' : profit === 0 ? 'push' : 'lose',

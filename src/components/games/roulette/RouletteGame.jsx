@@ -404,17 +404,21 @@ export default function RouletteGame() {
             } else {
                 playSound(profit > 0 ? 'win' : 'loss')
             }
-            if (profit > 0 && typeof window !== 'undefined' && typeof document !== 'undefined') {
-                confetti({
-                    particleCount: effectiveMult >= 5 ? 140 : 72,
-                    spread: effectiveMult >= 5 ? 78 : 58,
-                    startVelocity: effectiveMult >= 5 ? 34 : 26,
-                    gravity: 1.05,
-                    scalar: 0.82,
-                    origin: { x: 0.5, y: 0.34 },
-                    colors: ['#f8d477', '#f4b942', '#fff1b5', '#c9922e'],
-                    disableForReducedMotion: true,
-                })
+            if (profit > 0 && typeof window !== 'undefined' && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+                try {
+                    confetti({
+                        particleCount: effectiveMult >= 5 ? 140 : 72,
+                        spread: effectiveMult >= 5 ? 78 : 58,
+                        startVelocity: effectiveMult >= 5 ? 34 : 26,
+                        gravity: 1.05,
+                        scalar: 0.82,
+                        origin: { x: 0.5, y: 0.34 },
+                        colors: ['#f8d477', '#f4b942', '#fff1b5', '#c9922e'],
+                        disableForReducedMotion: true,
+                    })
+                } catch {
+                    // Celebratory particles must never abort settlement or history recording.
+                }
             }
             sfx.play(profit > 0 ? 'win' : 'lose', { volume: profit > 0 ? 0.72 : 0.5 })
             setToast({

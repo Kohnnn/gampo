@@ -208,7 +208,7 @@ describe('Plinko current stake and accepted outcomes', () => {
 
         const primary = find(render(), node => node.props?.className === 'plinko-stage')
         expect(find(primary, node => node.props?.label === 'Last').props.value).toBe(33)
-        expect(find(primary, node => node.props?.className === 'plinko-bin-chip hit').props.children).toEqual([33, '×'])
+        expect(find(primary, node => typeof node.props?.className === 'string' && node.props.className.split(' ').includes('plinko-bin-chip') && node.props.className.split(' ').includes('hit')).props.children).toEqual([33, '×'])
         expect(find(primary, node => node.props?.title === 'Sim drops')).toBeNull()
         expect(history()).toHaveLength(1)
         const receipts = [...fixture.store]
@@ -236,7 +236,7 @@ describe('Plinko current stake and accepted outcomes', () => {
         vi.advanceTimersByTime(2500)
         const board = find(returned.tree, node => node.props?.className === 'plinko-stage')
         expect(find(board, node => node.props?.label === 'Last').props.value).toBe(33)
-        const inFlight = find(board, node => node.type === 'span' && node.props.children?.[0] === 'In flight ')
+        const inFlight = find(board, node => node.type === 'span' && node.props.children?.[0]?.props?.children === 'In flight')
         expect(inFlight.props.children[1].props.children).toBe(0)
         expect(returned.tree.props.balance).toBe(1192)
         expect(fixture.roll).toHaveBeenCalledTimes(24)

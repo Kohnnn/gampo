@@ -26,9 +26,9 @@ describe('Limbo multiplier legibility (QA004)', () => {
     it('renders the multiplier in an un-rotated span inside the ring', () => {
         const html = renderToStaticMarkup(<LimboGame />)
         expect(html).toContain('class="limbo-ring ')
-        // The multiplier number is a direct span child of the ring, not rotated.
-        expect(html).toMatch(/<div class="limbo-ring [^"]*"><span><span[^>]*>1\.00×<\/span><\/span><\/div>/)
-        expect(html).not.toMatch(/limbo-ring[^>]*><span[^>]*transform:\s*rotate/)
+        // The multiplier number lives upright inside .limbo-ring > .limbo-gauge-core > .limbo-value, never rotated.
+        expect(html).toMatch(/<div class="limbo-ring [^"]*">[\s\S]*?<span class="limbo-value"><span[^>]*>1\.00×<\/span><\/span>/)
+        expect(html).not.toMatch(/limbo-value[^>]*transform:\s*rotate/)
     })
 
     it('keeps a named Target multiplier badge beside the ring', () => {
