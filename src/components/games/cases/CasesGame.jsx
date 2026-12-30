@@ -167,6 +167,12 @@ function getFeaturedCaseDrops(caseData, limit = 4) {
     return selected
 }
 
+function getWearFloatPercent(value) {
+    const floatValue = Number(value)
+    if (!Number.isFinite(floatValue)) return 0
+    return Math.min(100, Math.max(0, floatValue * 100))
+}
+
 function cubicOut(t) {
     return 1 - Math.pow(1 - t, 3)
 }
@@ -194,16 +200,20 @@ export function CaseReelTile({
     compact = false,
 }) {
     const isTarget = tileIndex === CASE_PRIZE_INDEX
+    const rarityHighlight = Boolean(item.isRare)
+        || RARE_TIERS.has(item.rarity)
+        || /(?:knife|glove|karambit|bayonet|butterfly|huntsman|talon|dagger|bowie)/i.test(item.name || '')
     const displayName = `${item.statTrak ? 'ST™ ' : ''}${item.souvenir ? 'SV ' : ''}${item.name}`
     return (
         <div
             key={`${rowIndex}-${tileIndex}-${item.id}-${item.variantKey || 'base'}`}
-            className={`cases-carousel-tile ${compact ? 'is-mini' : ''} ${targetReady ? 'is-target' : ''} ${isPrize ? 'is-prize' : ''}`}
+            className={`cases-carousel-tile ${compact ? 'is-mini' : ''} ${targetReady ? 'is-target' : ''} ${isPrize ? 'is-prize' : ''} ${rarityHighlight ? 'is-rarity-highlight' : ''}`}
             style={{ borderColor: item.color, '--rarity': item.color }}
             data-case-target={isTarget ? 'true' : undefined}
             data-case-outcome-id={item.skinId || item.id}
             data-case-outcome-variant={item.variantKey || ''}
         >
+            <span className="cases-rarity-backdrop" aria-hidden="true" />
             <CaseArt
                 src={item.image}
                 alt={item.name}
@@ -743,15 +753,18 @@ export default function CasesGame() {
         const colors = isRareSpecial
             ? ['#ffd166', '#fff3b0', '#f5a623', '#fff8dc']
             : ['#ef4444', '#ff6b6b', '#b91c1c', '#fecaca']
+        const rarityScale = celebrationDrop.rarity === 'Contraband' || celebrationDrop.rarity === '★'
+            ? 1.35
+            : isRareSpecial ? 1.15 : 0.9
         const timer = window.setTimeout(() => {
             confetti({
-                particleCount: isRareSpecial ? 92 : 64,
-                spread: isRareSpecial ? 74 : 62,
-                startVelocity: isRareSpecial ? 34 : 28,
+                particleCount: Math.round((isRareSpecial ? 92 : 64) * rarityScale),
+                spread: Math.round((isRareSpecial ? 74 : 62) * rarityScale),
+                startVelocity: Math.round((isRareSpecial ? 34 : 28) * rarityScale),
                 origin: { x: 0.5, y: 0.46 },
                 colors,
                 ticks: 180,
-                scalar: isRareSpecial ? 0.9 : 0.82,
+                scalar: (isRareSpecial ? 0.9 : 0.82) * rarityScale,
                 disableForReducedMotion: true,
             })
         }, 40)
@@ -1882,7 +1895,7 @@ export default function CasesGame() {
                                                 data-case-outcome-variant={r.variantKey || ''}
                                             >
                                                 <span className="cases-holo-foil" aria-hidden="true" />
-                                                <CaseArt src={r.image} alt={r.name} kind={r.name} rarity={r.rarity} />
+                                                <CaseArt src={r.image} alt={r.name} kind={r.name} rarity={r.rarity} loading="eager" />
                                                 <div className="cases-result-badges">
                                                     {r.statTrak && <b className="stattrak">StatTrak™</b>}
                                                     {r.souvenir && <b className="souvenir">Souvenir</b>}
@@ -1939,13 +1952,17 @@ export default function CasesGame() {
                                 >
                                     <div className="cases-prize-card">
                                         <span className="cases-holo-foil" aria-hidden="true" />
-                                        <CaseArt src={celebrationDrop.image} alt={celebrationDrop.name} kind={celebrationDrop.name} rarity={celebrationDrop.rarity} />
+                                        <CaseArt src={celebrationDrop.image} alt={celebrationDrop.name} kind={celebrationDrop.name} rarity={celebrationDrop.rarity} loading="eager" />
                                         <span>
                                             {celebrationDrop.statTrak && <em>StatTrak™ </em>}
                                             {celebrationDrop.souvenir && <em>Souvenir </em>}
                                             {celebrationDrop.name}
                                         </span>
                                         <strong>{formatCredits(celebrationDrop.valueGc || 0)}</strong>
+                                        <div className="cases-wear-float" aria-label={`Wear float ${celebrationDrop.float?.toFixed?.(3) ?? '—'}`}>
+                                            <span className="cases-wear-float-track"><i style={{ width: `${getWearFloatPercent(celebrationDrop.float)}%` }} /></span>
+                                            <small>{celebrationDrop.wearShort || 'Wear unknown'} · float {celebrationDrop.float?.toFixed?.(3) ?? '—'}</small>
+                                        </div>
                                         <small>{(celebrationDrop.profitGc || 0) >= 0 ? '+' : ''}{formatCredits(celebrationDrop.profitGc || 0)} vs open</small>
                                         <span className="cases-particles" aria-hidden>
                                             {Array.from({ length: 18 }).map((_, p) => (

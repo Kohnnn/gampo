@@ -50,7 +50,7 @@ export default function CaseTradeUpPanel({ drops = [], catalogItems = [], collec
 
     return (
         <div className="cases-trade-up-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
-            <section className="cases-trade-up-modal" role="dialog" aria-modal="true" aria-labelledby="cases-trade-up-title">
+            <section className={`cases-trade-up-modal ${canCraft ? 'is-contract-ready' : ''}`} role="dialog" aria-modal="true" aria-labelledby="cases-trade-up-title">
                 <header className="cases-trade-up-head">
                     <div>
                         <span>Inventory workshop</span>
@@ -63,6 +63,24 @@ export default function CaseTradeUpPanel({ drops = [], catalogItems = [], collec
                     <span><small>Selected</small><strong>{selected.length}/{CONTRACT_SIZE}</strong></span>
                     <span><small>Input rarity</small><strong>{selectedRarity || '—'}</strong></span>
                     <span><small>Output tier</small><strong>{nextRarity || '—'}</strong></span>
+                </div>
+                <div className="cases-trade-up-workbench" aria-label="Trade-up contract slots">
+                    <div className="cases-trade-up-workbench-head">
+                        <span>Contract workbench</span>
+                        <small>{canCraft ? 'Forge ready' : 'Fill ten matching skins'}</small>
+                    </div>
+                    <div className="cases-trade-up-slots">
+                        {Array.from({ length: CONTRACT_SIZE }, (_, index) => {
+                            const drop = selected[index]
+                            return (
+                                <div key={`slot-${index}`} className={`cases-trade-up-slot ${drop ? 'filled' : ''}`} data-slot-index={index}>
+                                    {drop ? (
+                                        <CaseArt src={drop.image} alt={drop.name} kind={drop.name} rarity={drop.rarity} loading="eager" />
+                                    ) : <span>{index + 1}</span>}
+                                </div>
+                            )
+                        })}
+                    </div>
                 </div>
                 {activeDrops.length === 0 ? (
                     <p className="cases-empty">Open cases to add skins to the contract.</p>
@@ -81,7 +99,7 @@ export default function CaseTradeUpPanel({ drops = [], catalogItems = [], collec
                                     aria-pressed={isSelected}
                                     title={`${drop.name} · ${drop.rarity || 'Unknown'} · ${drop.wearShort || ''}`}
                                 >
-                                    <CaseArt src={drop.image} alt={drop.name} kind={drop.name} rarity={drop.rarity} />
+                                    <CaseArt src={drop.image} alt={drop.name} kind={drop.name} rarity={drop.rarity} loading="eager" />
                                     <strong>{drop.statTrak ? 'StatTrak™ ' : ''}{drop.name}</strong>
                                     <span>{drop.rarity || 'Unknown'} · {drop.wearShort || '—'} · {drop.float?.toFixed(3) ?? '—'}</span>
                                     <em>{formatCredits(drop.valueGc || 0)}</em>
