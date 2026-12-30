@@ -147,3 +147,11 @@
 @keyframes drillBurstShard { 0% { opacity:0; transform:rotate(var(--burst-angle)) scaleY(.1); } 24% { opacity:1; } 100% { opacity:0; transform:rotate(var(--burst-angle)) scaleY(1.45); } }
 @keyframes drillBurstLabel { 0% { opacity:0; transform:scale(.72); } 35% { opacity:1; transform:scale(1.08); } 100% { opacity:0; transform:scale(1.15); } }
 @media (prefers-reduced-motion:reduce) { .drill-visual.is-drilling .drill-bit-art,.drill-visual.is-extracted .drill-bit-art,.drill-visual.is-collapsed .drill-bit-art,.drill-heat-haze,.drill-spark-field i,.drill-burst i,.drill-burst strong,.bedrock-stratum { animation:none; } }
+
+/* Metallic auger depth pass with brighter ore sparks. */
+.drill-stage .drill-bit-art { filter: drop-shadow(0 0 10px rgba(255,176,67,.7)) drop-shadow(0 9px 14px rgba(0,0,0,.52)); }
+.drill-stage .drill-visual.is-drilling .drill-bit-art { animation: drillAugerSpin .46s linear infinite, drillAugerThrust .86s ease-in-out infinite; }
+.drill-stage .drill-gauge-needle { box-shadow: 0 0 8px #fff3b0, 0 0 18px rgba(255,143,50,.8); }
+.drill-stage .drill-telemetry-frame.is-live .drill-telemetry-ruler { box-shadow: 0 0 18px rgba(255,151,47,.34), inset 0 0 10px rgba(255,255,255,.06); }
+@keyframes drillAugerSpin { from { rotate: 0deg; } to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .drill-stage .drill-visual.is-drilling .drill-bit-art { animation: none; } }

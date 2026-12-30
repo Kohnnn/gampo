@@ -106,3 +106,12 @@
 .snakes-stage .snakes-rung.disabled { color: rgba(197,255,219,.72); background: linear-gradient(145deg,rgba(18,111,78,.58),rgba(4,42,38,.85)); border-color: rgba(80,236,170,.24); }
 .snakes-stage .snakes-rung.snake { color: #ffd1b8; background: radial-gradient(circle at 70% 24%,rgba(255,106,86,.26),transparent 38%), linear-gradient(145deg,rgba(130,41,43,.82),rgba(49,17,27,.92)); border-color: rgba(255,120,99,.72); }
 .snakes-stage .snakes-rung.snake .snakes-rung-icon { filter: drop-shadow(0 0 8px rgba(255,92,78,.82)); }
+
+/* Viper aura and hop glow keep the active rung visually anchored. */
+.snakes-stage .snakes-viper-emblem { filter: drop-shadow(0 0 12px rgba(255,83,78,.65)) drop-shadow(0 0 24px rgba(52,241,209,.25)); animation: snakesViperAura 1.8s ease-in-out infinite; }
+.snakes-stage .snakes-rung.current { animation: snakesCurrentHop .72s cubic-bezier(.2,.8,.2,1) both; }
+.snakes-stage .snakes-rung.current::before { content: ''; position: absolute; inset: -4px; border-radius: 14px; border: 1px solid rgba(255,216,111,.42); box-shadow: 0 0 20px rgba(255,216,111,.34); pointer-events: none; animation: snakesRungHalo 1.25s ease-in-out infinite; }
+@keyframes snakesViperAura { 0%,100% { transform: translateY(0) rotate(-2deg); filter: drop-shadow(0 0 9px rgba(255,83,78,.52)) drop-shadow(0 0 18px rgba(52,241,209,.2)); } 50% { transform: translateY(-4px) rotate(2deg); filter: drop-shadow(0 0 16px rgba(255,83,78,.9)) drop-shadow(0 0 28px rgba(52,241,209,.38)); } }
+@keyframes snakesCurrentHop { 0% { transform: scale(.94) translateY(5px); } 55% { transform: scale(1.08) translateY(-3px); } 100% { transform: scale(1.05) translateY(0); } }
+@keyframes snakesRungHalo { 0%,100% { opacity: .35; transform: scale(.98); } 50% { opacity: 1; transform: scale(1.02); } }
+@media (prefers-reduced-motion: reduce) { .snakes-stage .snakes-viper-emblem, .snakes-stage .snakes-rung.current, .snakes-stage .snakes-rung.current::before { animation: none; } }

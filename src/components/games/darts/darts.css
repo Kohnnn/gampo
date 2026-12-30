@@ -187,3 +187,11 @@
 @media (min-width: 1200px) and (min-height: 820px) {
     .darts-stage { min-height: 700px; padding-block: 28px 34px; }
 }
+
+/* Throw arc and impact shockwave polish. */
+.darts-stage .darts-board-shell { isolation: isolate; }
+.darts-stage .darts-dart-pointer.in-flight { filter: drop-shadow(0 0 9px rgba(255,216,106,.9)); }
+.darts-stage .darts-impact-ripple { animation: dartsShockwave .6s cubic-bezier(.16,.84,.24,1) both; }
+.darts-stage .darts-impact-core { box-shadow: 0 0 14px #fff4b0, 0 0 32px rgba(52,241,209,.8); }
+@keyframes dartsShockwave { 0% { opacity: .95; transform: translate(-50%,-50%) scale(.2); border-width: 4px; } 45% { opacity: .8; transform: translate(-50%,-50%) scale(.9); border-width: 2px; } 100% { opacity: 0; transform: translate(-50%,-50%) scale(1.8); border-width: 1px; } }
+@media (prefers-reduced-motion: reduce) { .darts-stage .darts-impact-ripple { animation: none; opacity: .5; } }

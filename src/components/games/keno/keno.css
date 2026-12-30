@@ -306,3 +306,10 @@
     .keno-game-root .keno-stage .keno-payout-ribbon-head { align-items: flex-start; flex-direction: column; gap: 4px; }
     .keno-game-root .keno-stage .keno-payout-ribbon-chips { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
+
+/* Emerald draw-wave finish: each landed gem carries a crisp electric burst. */
+.keno-game-root .keno-stage .keno-grid button.drawn { animation-delay: calc(var(--draw-index, 0) * 70ms); }
+.keno-game-root .keno-stage .keno-grid button.hit { position: relative; isolation: isolate; }
+.keno-game-root .keno-stage .keno-grid button.hit::after { content: ''; position: absolute; inset: -18%; z-index: -1; border-radius: 50%; background: conic-gradient(from 0deg, transparent 0 12%, rgba(125,255,210,.95) 16%, transparent 21% 34%, rgba(255,235,146,.9) 39%, transparent 44% 64%, rgba(52,241,209,.85) 70%, transparent 76%); filter: blur(1px); opacity: 0; animation: kenoElectricBurst .62s cubic-bezier(.16,.84,.24,1) both; pointer-events: none; }
+@keyframes kenoElectricBurst { 0% { opacity: .1; transform: scale(.28) rotate(-25deg); } 28% { opacity: 1; transform: scale(.82) rotate(24deg); } 100% { opacity: 0; transform: scale(1.55) rotate(110deg); } }
+@media (prefers-reduced-motion: reduce) { .keno-game-root .keno-stage .keno-grid button.hit::after { animation: none; opacity: .28; } }

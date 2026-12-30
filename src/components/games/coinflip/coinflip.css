@@ -240,3 +240,12 @@
 .coinflip-stage { max-width: 100%; overflow-x: clip; }
 .coinflip-stage button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
 .coinflip-stage :focus-visible { outline: 2px solid #ffcf5a; outline-offset: 3px; }
+
+/* True perspective coin treatment with a moving specular glint. */
+.coin3d-stage { perspective: 900px; transform-style: preserve-3d; }
+.coin3d { transform-style: preserve-3d; }
+.coin3d-stage.flipping .coin3d { animation: coinPerspectiveSpin .9s cubic-bezier(.16,.84,.24,1) both; }
+.coin3d-face::after { background: linear-gradient(110deg, transparent 20%, rgba(255,255,255,.75) 34%, transparent 44% 70%, rgba(112,56,5,.2)); background-size: 220% 100%; animation: coinSpecularSweep 2.4s linear infinite; }
+@keyframes coinPerspectiveSpin { 0% { transform: rotateY(0) rotateX(-8deg) scale(.9); } 52% { transform: rotateY(900deg) rotateX(14deg) scale(1.08); } 100% { transform: rotateY(1440deg) rotateX(0) scale(1); } }
+@keyframes coinSpecularSweep { 0% { background-position: 180% 0; } 100% { background-position: -40% 0; } }
+@media (prefers-reduced-motion: reduce) { .coin3d-stage.flipping .coin3d, .coin3d-face::after { animation: none; } }
