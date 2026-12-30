@@ -26,7 +26,7 @@ const ICONS = {
     crown: Crown,
 }
 
-const AUTO_DISMISS_MS = 5200
+const AUTO_DISMISS_MS = 3600
 
 export default function AchievementToast() {
     const { recentUnlock, dismissUnlock } = useProgress()
@@ -52,7 +52,7 @@ export default function AchievementToast() {
                 type="button"
                 className="ach-toast ach-toast-levelup"
                 onClick={dismissLevelUp}
-                aria-label={`Level up: reached level ${recentLevelUp.level}`}
+                aria-label={`Dismiss level up: reached level ${recentLevelUp.level}`}
                 style={{ '--rank-accent': recentLevelUp.rank?.accent || '#ffd166' }}
                 data-ux-surface="toast"
             >
@@ -62,7 +62,8 @@ export default function AchievementToast() {
                     <strong>Level {recentLevelUp.level} · {recentLevelUp.rank?.label}</strong>
                     <em>{recentLevelUp.rankUp ? `You are now a ${recentLevelUp.rank?.label}.` : 'Keep playing to climb the ranks.'}</em>
                 </span>
-                <span className="ach-toast-bar" aria-hidden>
+                <span className="ach-toast-dismiss" aria-hidden="true">×</span>
+            <span className="ach-toast-bar" aria-hidden>
                     <i />
                 </span>
             </button>
@@ -79,7 +80,7 @@ export default function AchievementToast() {
             type="button"
             className={`ach-toast ${tierClass}`}
             onClick={dismissUnlock}
-            aria-label={`Achievement unlocked: ${recentUnlock.name}`}
+            aria-label={`Dismiss achievement unlocked: ${recentUnlock.name}`}
             data-ux-surface="toast"
         >
             <span className="ach-toast-icon"><Icon size={20} /></span>
@@ -88,6 +89,7 @@ export default function AchievementToast() {
                 <strong>{recentUnlock.name}</strong>
                 <em>{recentUnlock.detail}</em>
             </span>
+            <span className="ach-toast-dismiss" aria-hidden="true">×</span>
             <span className="ach-toast-bar" aria-hidden>
                 <i />
             </span>

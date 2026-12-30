@@ -67,8 +67,10 @@ function LayoutShell() {
             </div>
             <ChatDock />
             <MobileBottomNav />
-            <AchievementToast />
-            <MissionToast />
+            <div className="toast-rail" aria-live="polite" aria-label="Progress updates" style={{ position: 'fixed', top: '72px', right: '16px', zIndex: 60, pointerEvents: 'none', maxWidth: '296px', width: 'calc(100vw - 32px)', display: 'grid', gap: '8px' }}>
+                <AchievementToast />
+                <MissionToast />
+            </div>
             <SessionGuardBanner />
             <WelcomeModal />
             <FooterDisclaimer />

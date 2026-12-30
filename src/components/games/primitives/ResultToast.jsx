@@ -36,7 +36,7 @@ export default function ResultToast({
     const kind = latched.kind || 'win'
     return (
         <div
-            className={`rt-toast rt-${kind} ${visible ? 'in' : 'out'}`}
+            className={`rt-toast rt-${kind} ${visible ? 'in' : 'out'} rt-luxury`}
             role="status"
             data-ux-surface="toast"
             style={{

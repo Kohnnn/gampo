@@ -228,3 +228,52 @@
 }
 .gampo-reduce-motion .ach-toast { animation: none; }
 .gampo-reduce-motion .ach-toast-bar i { animation-duration: 0.001ms; }
+
+
+/* Compact glass pill mounted in Layout's non-blocking top-right rail. */
+.ach-toast {
+    position: relative;
+    inset: auto;
+    z-index: auto;
+    width: 100%;
+    max-width: 296px;
+    min-height: 0;
+    grid-template-columns: 32px minmax(0, 1fr) 22px;
+    grid-template-rows: auto auto;
+    gap: 3px 9px;
+    padding: 10px 10px 10px 11px;
+    border-radius: 13px;
+    background: linear-gradient(145deg, rgba(20, 29, 40, .97), rgba(8, 13, 21, .98));
+    border-color: color-mix(in srgb, #f5c451, transparent 38%);
+    box-shadow: 0 12px 28px rgba(0,0,0,.45), 0 0 18px color-mix(in srgb, #f5c451, transparent 76%), inset 0 1px 0 rgba(255,255,255,.09);
+    pointer-events: auto;
+    animation: ach-toastRailIn .24s cubic-bezier(.2,.8,.2,1) both;
+}
+.ach-toast-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+}
+.ach-toast-body strong { font-size: 12px; line-height: 1.2; }
+.ach-toast-body em { font-size: 10px; line-height: 1.25; }
+.ach-toast-dismiss {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: start;
+    justify-self: end;
+    color: rgba(255,255,255,.58);
+    font-size: 18px;
+    line-height: 1;
+    font-weight: 500;
+    pointer-events: none;
+}
+.ach-toast:hover .ach-toast-dismiss { color: #fff; }
+.ach-toast-bar { grid-column: 1 / -1; margin-top: 3px; }
+@keyframes ach-toastRailIn { from { transform: translateY(-7px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+@media (max-width: 768px) {
+  .ach-toast { top: auto; right: auto; bottom: auto; left: auto; transform: none; width: 100%; animation-name: ach-toastRailIn; }
+  .ach-toast-body em { display: block; }
+}
+
+.toast-rail .ach-toast { position: relative; }
+.toast-rail .ach-toast-bar i { animation-duration: 3.6s; }

@@ -53,7 +53,8 @@ export const LiveWinsTicker = memo(function LiveWinsTicker() {
 
     return (
         <div
-            className="casino-live-ticker"
+            className="casino-live-ticker luxury-live-ticker"
+            style={{ borderColor: 'rgba(245,196,81,.2)', background: 'linear-gradient(90deg, rgba(8,12,19,.96), rgba(15,22,34,.9), rgba(8,12,19,.96))', boxShadow: 'inset 0 1px 0 rgba(255,255,255,.06), 0 10px 30px rgba(0,0,0,.18)' }}
             aria-label={usingLocal ? 'Your recent local practice credits' : 'Illustrative example credits (simulated)'}
         >
             <div className="casino-live-ticker-inner">

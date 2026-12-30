@@ -5,6 +5,7 @@ import { useCredits } from '../context/CreditContext'
 import { fullGameCatalog } from '../data/casinoCatalog'
 import { SLOT_TEMPLATE_ROUTES } from '../data/slotRoutes'
 import { useSidebarUI } from '../context/SidebarUIContext'
+import { useXp } from '../hooks/useXp'
 import { searchGames } from '../utils/gameSearch'
 
 const GAME_PATHS = [
@@ -55,6 +56,10 @@ function Header() {
         transactions,
         toasts,
     } = useCredits()
+    const { level, rank } = useXp()
+    const previousBalance = useRef(balance)
+    const flashTimer = useRef(null)
+    const [balanceFlash, setBalanceFlash] = useState('')
     const [showCredits, setShowCredits] = useState(false)
     const [grantAmount, setGrantAmount] = useState('')
     const [searchQuery, setSearchQuery] = useState('')
@@ -75,6 +80,19 @@ function Header() {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
     })
+
+    useEffect(() => {
+        if (previousBalance.current !== balance) {
+            const direction = balance > previousBalance.current ? 'gain' : 'loss'
+            setBalanceFlash(direction)
+            previousBalance.current = balance
+            if (flashTimer.current) window.clearTimeout(flashTimer.current)
+            flashTimer.current = window.setTimeout(() => setBalanceFlash(''), 720)
+        }
+        return () => {
+            if (flashTimer.current) window.clearTimeout(flashTimer.current)
+        }
+    }, [balance])
 
     useEffect(() => {
         const handleClickOutside = (event) => {
@@ -176,6 +194,7 @@ function Header() {
                     <span className="logo">GamPo</span>
                 </Link>
                 <span className="header-mode">Practice</span>
+                <span className="header-rank-chip" title={`${rank?.current?.label || 'Rookie'} · Level ${level}`}>LV {level} · {rank?.current?.label || 'Rookie'}</span>
             </div>
 
             <div className="header-center">
@@ -244,7 +263,7 @@ function Header() {
             </div>
                 <div className="header-credits">
                     <button
-                        className={`credit-pill ${showCredits ? 'is-open' : ''}`}
+                        className={`credit-pill ${showCredits ? 'is-open' : ''} ${balanceFlash ? `balance-${balanceFlash}` : ''}`}
                         onClick={() => setShowCredits(prev => !prev)}
                         aria-expanded={showCredits}
                         aria-label={`Practice credits balance ${formattedBalance}. Click to top up or review activity.`}

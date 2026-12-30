@@ -573,11 +573,11 @@ function Sidebar({ isOpen, toggleSidebar }) {
                 id="app-sidebar"
                 ref={sidebarRef}
                 style={{
-                    background: 'linear-gradient(180deg, rgba(13, 24, 34, 0.98), rgba(9, 18, 27, 0.98))',
-                    borderRightColor: 'rgba(255, 255, 255, 0.08)',
+                    background: 'linear-gradient(180deg, rgba(8, 12, 19, 0.99), rgba(15, 22, 34, 0.98))',
+                    borderRightColor: 'rgba(245, 196, 81, 0.16)', boxShadow: '12px 0 40px rgba(0,0,0,.22), inset -1px 0 rgba(255,255,255,.04)',
                 }}
             >
-            <div className="sidebar-header" style={{ borderBottomColor: 'rgba(255, 255, 255, 0.08)' }}>
+            <div className="sidebar-header" style={{ borderBottomColor: 'rgba(245, 196, 81, 0.14)', boxShadow: '0 1px 0 rgba(255,255,255,.03)' }}>
                 {/* The in-drawer toggle is an ordinary user dismissal, so it
                     must record intent like Escape and the backdrop — otherwise
                     closing the drawer from its own button drops focus to the

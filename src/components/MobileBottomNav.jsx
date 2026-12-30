@@ -29,7 +29,7 @@ function MobileBottomNav() {
     }
 
     return (
-        <nav className="mobile-bottom-nav" data-mobile-bottom-nav data-ux-surface="dock" aria-label="Mobile primary navigation">
+        <nav className="mobile-bottom-nav luxury-mobile-nav" data-mobile-bottom-nav data-ux-surface="dock" aria-label="Mobile primary navigation" style={{ background: 'rgba(8,12,19,.96)', borderTopColor: 'rgba(245,196,81,.16)', boxShadow: '0 -10px 30px rgba(0,0,0,.24)' }}>
             {navItems.map(item => {
                 const Icon = item.icon
                 const active = item.match(location.pathname)

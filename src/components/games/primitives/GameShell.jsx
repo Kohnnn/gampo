@@ -153,7 +153,7 @@ export default function GameShell({
     const backdropSrc = resolveImage(backdrop)
     return (
         <div
-            className={`game-shell gs-variant-${safeVariant}`}
+            className={`game-shell gs-variant-${safeVariant} gs-luxury-shell`}
             ref={shellRef}
             data-primary-stage={primaryStage || undefined}
             data-variant={safeVariant}
@@ -173,7 +173,7 @@ export default function GameShell({
                 </div>
             </div>
             <div className="gs-layout">
-                <div className="gs-panel" data-ux-surface="controls">{panel}</div>
+                <div className="gs-panel gs-control-dock" data-ux-surface="controls">{panel}</div>
                 <div className="gs-playfield" ref={playfieldRef} role="region" aria-label={playfieldLabel} tabIndex={0} data-mobile-scroll-surface data-ux-surface="stage">{children}</div>
                 <div className="gs-aside" data-ux-surface="aside">{aside}</div>
             </div>

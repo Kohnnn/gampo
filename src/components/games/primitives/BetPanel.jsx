@@ -453,9 +453,9 @@ export default function BetPanel({
                     Close
                 </button>
 
-                <div className="bp-tabs">
+                <div className="bp-tabs" role="tablist" aria-label="Bet mode">
                 {TABS.filter(t => t !== 'auto' || !disableAuto).map(t => (
-                    <button key={t} className={`bp-tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>
+                    <button key={t} className={`bp-tab ${tab === t ? 'active' : ''}`} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
                         {t === 'manual' ? <ChevronsRight size={14} /> : t === 'auto' ? <Settings size={14} /> : <Sliders size={14} />}
                         <span>{t}</span>
                     </button>
@@ -627,7 +627,7 @@ export default function BetPanel({
     )
 
     return (
-        <div className={`bp-panel ${mobileControlsOpen ? 'mobile-open' : ''}`} ref={panelRef} data-ux-surface="controls">
+        <div className={`bp-panel ${mobileControlsOpen ? 'mobile-open' : ''}`} data-bet-mode={tab} ref={panelRef} data-ux-surface="controls">
             {portalRoot ? createPortal(mobileDock, portalRoot) : mobileDock}
 
             {/* Desktop renders the sheet in-flow (display:contents). On mobile it
