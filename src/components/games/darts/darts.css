@@ -15,6 +15,8 @@
     background:
         radial-gradient(ellipse at center, rgba(255, 100, 100, 0.16), transparent 60%),
         linear-gradient(180deg, #1a1416 0%, #0c0a0d 100%);
+    min-height: clamp(540px, calc(100dvh - 248px), 760px);
+    contain: layout paint;
 }
 
 .darts-board {
@@ -181,3 +183,7 @@
 @keyframes dartsBoardWobble { 0%,100% { transform: translate3d(0,0,0) rotate(0); } 22% { transform: translate3d(-1px,1px,0) rotate(-.4deg); } 44% { transform: translate3d(1px,-1px,0) rotate(.35deg); } 66% { transform: translate3d(-.5px,0,0) rotate(-.15deg); } }
 @media (prefers-reduced-motion: reduce) { .darts-target-ring, .darts-target-bull, .darts-target-ping, .darts-throw-arc, .darts-impact, .darts-board-shell.has-impact .darts-board-asset { animation: none; } }
 .gampo-reduce-motion .darts-target-ring, .gampo-reduce-motion .darts-target-bull, .gampo-reduce-motion .darts-target-ping, .gampo-reduce-motion .darts-throw-arc, .gampo-reduce-motion .darts-impact, .gampo-reduce-motion .darts-board-shell.has-impact .darts-board-asset { animation: none; }
+
+@media (min-width: 1200px) and (min-height: 820px) {
+    .darts-stage { min-height: 700px; padding-block: 28px 34px; }
+}

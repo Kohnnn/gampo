@@ -9,6 +9,8 @@
 // wild that affects only the *next* draw.
 
 import { useCallback, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
+import confetti from 'canvas-confetti'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -94,6 +96,7 @@ export default function TomeOfLifeGame() {
     const [toast, setToast] = useState(null)
     const { schedule, cancelAll } = useCancellableTimeouts()
     const settledRef = useRef(false)
+    const prefersReducedMotion = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
 
     const machine = useRoundMachine({})
 
@@ -233,6 +236,15 @@ export default function TomeOfLifeGame() {
         } else {
             playSound(breakEven ? 'click' : 'loss')
         }
+        if (profit > 0 && page >= 2 && !prefersReducedMotion && typeof window !== 'undefined') {
+            confetti({
+                particleCount: page >= PAGE_COUNT ? 128 : 88,
+                spread: page >= PAGE_COUNT ? 84 : 70,
+                startVelocity: 34,
+                origin: { y: 0.6 },
+                colors: ['#f3c96c', '#9ff4bf', '#d9b6ff'],
+            })
+        }
         if (!breakEven) sfx.play(profit > 0 ? 'win' : 'lose')
         session.record({
             id: crypto.randomUUID(),
@@ -296,6 +308,7 @@ export default function TomeOfLifeGame() {
         >
             <CoreStageFrame minHeight={620} maxWidth={760} loading={!preloader.ready} className="tome-stage-frame">
                 <div className="tome-stage tome-game">
+                    {bigWin.trigger > 0 && <span key={bigWin.trigger} className="tome-win-flash" aria-hidden="true" />}
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div className="tome-manuscript-header">
                         <TomeCabinetArt />
@@ -333,7 +346,13 @@ export default function TomeOfLifeGame() {
                                 p?.id === 'star' ? 'wild' : '',
                             ].join(' ')
                             return (
-                                <div key={idx} className={`tome-page ${cls}`}>
+                                <motion.div
+                                    key={`${idx}-${p?.id || 'hidden'}`}
+                                    className={`tome-page motion-spring ${cls}`}
+                                    initial={prefersReducedMotion ? false : { opacity: 0.35, rotateY: -88, y: 12, scale: 0.94 }}
+                                    animate={prefersReducedMotion ? { opacity: 1, rotateY: 0, y: isActive ? -6 : 0, scale: isActive ? 1.025 : 1 } : { opacity: 1, rotateY: 0, y: isActive ? -6 : 0, scale: isActive ? 1.025 : 1 }}
+                                    transition={prefersReducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 380, damping: 25, mass: 0.72 }}
+                                >
                                     {p ? (
                                         <>
                                             <div className="tome-symbol-wrap">
@@ -352,7 +371,7 @@ export default function TomeOfLifeGame() {
                                             <span className="tome-name">Page {idx + 1}</span>
                                         </>
                                     )}
-                                </div>
+                                </motion.div>
                             )
                             })}
                         </div>

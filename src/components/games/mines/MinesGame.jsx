@@ -8,6 +8,8 @@
 // future deterministic replay can read the round transcript.
 
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
+import confetti from 'canvas-confetti'
 import { useScrollActionIntoView } from '../../../hooks/useScrollActionIntoView'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
@@ -102,6 +104,7 @@ export default function MinesGame() {
     const [toast, setToast] = useState(null)
     const [autoCashoutPicks, setAutoCashoutPicks] = useState(3)
     const [simFeed, setSimFeed] = useState(() => makeInitialSimBetRows('mines', { bombs: 3, count: 9, cap: 10 }))
+    const reducedMotion = useReducedMotion()
     const simSeqRef = useRef(0)
     const stageRef = useRef(null)
     // Bring the mine grid into view when a round starts (mobile reachability).
@@ -214,6 +217,9 @@ export default function MinesGame() {
                 const totalReturn = round2(betAmount * m)
                 const profit = round2(totalReturn - betAmount)
                 addWinnings(totalReturn, 'Mines auto return')
+                if (!reducedMotion && typeof document !== 'undefined' && profit > 0) {
+                    confetti({ particleCount: m >= 5 ? 96 : 48, spread: m >= 5 ? 78 : 58, startVelocity: m >= 5 ? 34 : 26, origin: { y: 0.62 } })
+                }
                 playSound(m >= 5 ? 'bigwin' : 'win')
                 sfx.play('cashout')
                 session.record({
@@ -289,6 +295,9 @@ export default function MinesGame() {
         const totalReturn = round2(stake * m)
         const profit = round2(totalReturn - stake)
         addWinnings(totalReturn, 'Mines return')
+        if (!reducedMotion && typeof document !== 'undefined' && profit > 0) {
+            confetti({ particleCount: m >= 5 ? 110 : 56, spread: m >= 5 ? 84 : 62, startVelocity: m >= 5 ? 38 : 28, origin: { y: 0.62 } })
+        }
         if (m >= 5) {
             playSound('bigwin')
             setBigWin({ trigger: Date.now(), profit, multiplier: m })
@@ -310,7 +319,7 @@ export default function MinesGame() {
         setSettledMult(m)
         setPhase('cashed')
         schedule(() => setPhase('idle'), 1100)
-    }, [revealed, inRound, bombs, stake, addWinnings, playSound, sfx, session, showToast, machine, schedule])
+    }, [revealed, inRound, bombs, stake, addWinnings, playSound, sfx, session, showToast, machine, schedule, reducedMotion])
 
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
 
@@ -415,11 +424,13 @@ export default function MinesGame() {
                             const isHit = phase === 'busted' && isBomb && revealed[revealed.length - 1] === i
                             const flipped = isRevealed || showBomb
                             return (
-                                <button
+                                    <motion.button
                                     key={i}
                                     disabled={!inRound}
                                     className={`mines-cell ${flipped ? 'flipped' : ''} ${isRevealed ? 'revealed' : ''} ${showBomb ? 'bomb' : ''} ${isHit ? 'hit' : ''}`}
                                     onClick={() => reveal(i)}
+                                    whileTap={reducedMotion ? undefined : { scale: 0.96, y: 2 }}
+                                    transition={{ type: 'spring', stiffness: 520, damping: 28, mass: 0.7 }}
                                     aria-label={flipped ? (isBomb ? 'Bomb' : 'Diamond') : 'Hidden cell'}
                                 >
                                     <span className="mines-face mines-face-back" aria-hidden="true"><img className="mines-tile-art" src="/assets/games/mines/mines-tile.webp" alt="" draggable="false" /></span>
@@ -433,7 +444,7 @@ export default function MinesGame() {
                                             <MinesGemIcon variant={i} />
                                         )}
                                     </span>
-                                </button>
+                                </motion.button>
                             )
                         })}
                     </div>

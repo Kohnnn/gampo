@@ -50,6 +50,7 @@ import { CREDIT_STORAGE_KEY } from '../../../context/CreditContext'
 import EducationPanel from '../../EducationPanel'
 import './plinko.css'
 import { useGameBgm } from '../../../audio/useBgm'
+import confetti from 'canvas-confetti'
 
 // Engine code is lazy-loaded; per-row outcome data is fetched separately as
 // static JSON only when the selected Plinko board needs it.
@@ -69,6 +70,24 @@ const DEFINITION = findGameDefinition('plinko') || { name: 'Plinko', category: '
 // The target-bin model cannot supply physical RTP or edge.
 const SHELL_DEFINITION = { ...DEFINITION, rtp: null, houseEdge: null }
 const PHYSICAL_ODDS = { label: 'Physical landing odds unavailable. See Game Info for the Galton target-bin model.' }
+
+function isPlinkoMotionReduced() {
+    return typeof document !== 'undefined'
+        && (document.documentElement?.classList.contains('gampo-reduce-motion')
+            || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches))
+}
+
+function celebratePlinkoWin(multiplier) {
+    if (isPlinkoMotionReduced() || typeof window === 'undefined' || typeof document === 'undefined') return
+    confetti({
+        particleCount: Math.min(130, 54 + Math.round(Number(multiplier || 0) * 3)),
+        spread: 84,
+        startVelocity: 46,
+        origin: { x: 0.5, y: 0.62 },
+        colors: ['#ffcf5a', '#9bf08a', '#6db7ff', '#ff7ab6'],
+        disableForReducedMotion: true,
+    })
+}
 
 // QA008: keep the canvas backing store equal to the rendered CSS box × clamped
 // DPR, so the fixed 760×570 model art never drifts out of its frame.
@@ -427,6 +446,7 @@ export default function PlinkoGame() {
                 lastBigWinAtRef.current = now
                 playSound('bigwin')
                 setBigWin({ trigger: now, profit, multiplier: mult })
+                celebratePlinkoWin(mult)
             } else {
                 playSound(profit > 0 ? 'win' : profit === 0 ? 'click' : 'loss')
             }

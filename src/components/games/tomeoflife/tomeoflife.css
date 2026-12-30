@@ -337,6 +337,21 @@
     animation: tomeGamePageReveal 420ms cubic-bezier(.18, .89, .32, 1.2) both;
 }
 
+.tome-game .tome-page.motion-spring.revealed {
+    animation: none;
+}
+
+.tome-game .tome-win-flash {
+    position: absolute;
+    z-index: 3;
+    inset: 10px;
+    border: 1px solid rgba(159, 244, 191, .82);
+    border-radius: 13px;
+    box-shadow: 0 0 0 0 rgba(243, 201, 108, .7), inset 0 0 30px rgba(159, 244, 191, .24);
+    pointer-events: none;
+    animation: tomeGameWinPulse 760ms cubic-bezier(.18, .89, .32, 1.12) both;
+}
+
 .tome-game .tome-page.skull {
     border-color: rgba(255, 116, 112, .82);
     background:
@@ -552,6 +567,12 @@
     0% { opacity: .35; transform: rotateY(-88deg) scale(.94); filter: brightness(1.6); }
     64% { transform: rotateY(8deg) scale(1.035); }
     100% { opacity: 1; transform: rotateY(0) scale(1); filter: brightness(1); }
+}
+
+@keyframes tomeGameWinPulse {
+    0% { opacity: 0; transform: scale(.98); box-shadow: 0 0 0 0 rgba(243, 201, 108, .05), inset 0 0 12px rgba(159, 244, 191, .08); }
+    28% { opacity: 1; box-shadow: 0 0 0 8px rgba(243, 201, 108, .2), 0 0 42px rgba(159, 244, 191, .4), inset 0 0 36px rgba(159, 244, 191, .28); }
+    100% { opacity: 0; transform: scale(1.02); box-shadow: 0 0 0 28px rgba(243, 201, 108, 0), 0 0 70px rgba(159, 244, 191, 0), inset 0 0 52px rgba(159, 244, 191, 0); }
 }
 
 @keyframes tomeGameRuneOrbit {

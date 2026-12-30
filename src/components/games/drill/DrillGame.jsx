@@ -18,6 +18,8 @@
 //     multiplier reached.
 
 import { useCallback, useMemo, useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
+import confetti from 'canvas-confetti'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -76,6 +78,7 @@ export default function DrillGame() {
     const sfx = useSfx('drill')
     const session = useGameSession('drill')
     const preloader = useOriginalsPreloader('drill')
+    const prefersReducedMotion = useReducedMotion()
 
     const [phase, setPhase] = useState('idle') // idle | playing | busted | cashed
     const [depth, setDepth] = useState(0) // layers cleared (0..LAYERS.length)
@@ -159,6 +162,9 @@ export default function DrillGame() {
         if (m >= 5) {
             playSound('bigwin')
             setBigWin({ trigger: Date.now(), profit, multiplier: m })
+            if (!prefersReducedMotion && typeof window !== 'undefined') {
+                confetti({ particleCount: 84, spread: 68, startVelocity: 30, origin: { y: 0.56 }, colors: ['#3df3c3', '#ffd36a', '#fff4bd'] })
+            }
         } else {
             playSound('win')
         }
@@ -245,9 +251,11 @@ export default function DrillGame() {
                         </div>
                         <span className="drill-telemetry-readout">{String(depth * 6).padStart(2, '0')}m / {String(LAYERS.length * 6).padStart(2, '0')}m</span>
                     </div>
-                    <div
+                    <motion.div
                         className={`drill-visual ${inRound ? 'is-drilling' : ''} ${phase === 'cashed' ? 'is-extracted' : ''} ${phase === 'busted' ? 'is-collapsed' : ''}`}
                         style={{ '--drill-depth': `${Math.round((depth / LAYERS.length) * 100)}%`, '--drill-shift': `${-Math.round((depth / LAYERS.length) * 65)}px`, '--drill-heat': 0.2 + (depth / LAYERS.length) * 0.8 }}
+                        animate={!prefersReducedMotion ? { scale: phase === 'busted' ? [1, 1.018, 0.996, 1] : phase === 'cashed' ? [1, 1.025, 1] : 1 } : { scale: 1 }}
+                        transition={{ duration: phase === 'busted' ? 0.42 : 0.58, ease: 'easeOut' }}
                         role="img"
                         aria-label={`Tungsten drill at ${depth} of ${LAYERS.length} layers`}
                     >
@@ -272,7 +280,7 @@ export default function DrillGame() {
                             </div>
                         )}
                         <span className="drill-visual-depth" aria-hidden="true">{depth * 6}m</span>
-                    </div>
+                    </motion.div>
                     <svg className="drill-depth-gauge" viewBox="0 0 132 76" role="img" aria-label={`Depth meter ${depth} of ${LAYERS.length}`}>
                         <defs><linearGradient id="drill-gauge-gradient" x1="0" x2="1"><stop stopColor="#3df3c3" /><stop offset="1" stopColor="#ffd36a" /></linearGradient></defs>
                         <path className="drill-gauge-track" d="M14 62 A52 52 0 0 1 118 62" fill="none" />

@@ -72,8 +72,17 @@
 
 @media (min-width: 1400px) {
     .crash-screen {
-        min-height: 600px;
+        /* The shell reserves the header and action rail at 1440×900. Keep
+           the flight surface inside that budget so the chart and cashout
+           affordances remain fully visible instead of clipping below it. */
+        min-height: min(600px, calc(100dvh - 280px));
     }
+}
+
+@media (min-width: 1200px) and (max-height: 920px) {
+    .crash-deck { min-height: 0; }
+    .crash-screen { min-height: min(560px, calc(100dvh - 320px)); }
+    .crash-side-rail ul { max-height: min(540px, calc(100dvh - 390px)); }
 }
 
 /* Twinkling starfield behind the curve. Pure CSS, no extra DOM. */

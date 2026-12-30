@@ -5,6 +5,7 @@
 // bonus; Major Arcana are high-variance omen cards.
 
 import { useMemo, useState } from 'react'
+import confetti from 'canvas-confetti'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -56,6 +57,7 @@ export default function TarotGame() {
     const [toast, setToast] = useState(null)
     const [payoutSummary, setPayoutSummary] = useState(null)
     const { schedule } = useCancellableTimeouts()
+    const prefersReducedMotion = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
 
     const machine = useRoundMachine({})
     const matchedCount = revealed.filter(r => r && r.matched).length
@@ -132,6 +134,15 @@ export default function TarotGame() {
                 setBigWin({ trigger: Date.now(), profit, multiplier: headlineMult })
             } else {
                 playSound(won ? 'win' : 'loss')
+            }
+            if (won && (headlineMult >= 5 || contributions.filter(c => c.matched).length >= 2) && !prefersReducedMotion && typeof window !== 'undefined') {
+                confetti({
+                    particleCount: arcanaCombo ? 128 : 92,
+                    spread: arcanaCombo ? 86 : 72,
+                    startVelocity: 36,
+                    origin: { y: 0.58 },
+                    colors: ['#ffe69d', '#b478ff', '#8be9d4'],
+                })
             }
             sfx.play(won ? 'win' : 'lose')
             session.record({

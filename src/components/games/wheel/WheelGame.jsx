@@ -33,6 +33,7 @@ import EducationPanel from '../../EducationPanel'
 import './wheel.css'
 import { rejectedResult } from '../primitives/autoAccounting'
 import { useGameBgm } from '../../../audio/useBgm'
+import confetti from 'canvas-confetti'
 
 // Wave 2 retrofit. Spin animation timing stays at 2.2s; events emit at
 // the matching wallclock so sfx + toast stay in sync with the visible
@@ -44,6 +45,24 @@ const TICK_COUNT = 8
 const WHEEL_RTP = 0.96
 
 const WHEEL_COLORS = ['#d63b4c', '#0f8b79', '#d8962d', '#3159a8', '#8d3f96', '#147a9a']
+
+function isWheelMotionReduced() {
+    return typeof document !== 'undefined'
+        && (document.documentElement?.classList.contains('gampo-reduce-motion')
+            || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches))
+}
+
+function celebrateWheelWin(multiplier) {
+    if (isWheelMotionReduced() || typeof window === 'undefined' || typeof document === 'undefined') return
+    confetti({
+        particleCount: Math.min(120, 52 + Math.round(Number(multiplier || 0) * 5)),
+        spread: 80,
+        startVelocity: 44,
+        origin: { x: 0.5, y: 0.52 },
+        colors: ['#ffcf5a', '#ff7ab6', '#9bf08a', '#6db7ff'],
+        disableForReducedMotion: true,
+    })
+}
 
 function wheelColor(segment, index) {
     if (segment <= 0) return '#1a2634'
@@ -220,6 +239,7 @@ export default function WheelGame() {
             if (won && multiplier >= 5) {
                 playSound('bigwin')
                 setBigWin({ trigger: Date.now(), profit, multiplier })
+                celebrateWheelWin(multiplier)
             } else {
                 playSound(won ? 'win' : 'loss')
             }
@@ -318,7 +338,7 @@ export default function WheelGame() {
                     <div className="wheel-last">
                         <MultiplierBadge label="Last" value={last === null ? 0 : last} state={lastWon === true ? 'win' : lastWon === false ? 'bust' : 'idle'} size="sm" />
                     </div>
-                    {lastWon && burstKey > 0 && <Particles key={burstKey} count={20} color="#ffcf5a" />}
+                    {lastWon && burstKey > 0 && !isWheelMotionReduced() && <Particles key={burstKey} count={20} color="#ffcf5a" />}
                     <ActionLockOverlay active={spinning} label="Spinning..." />
                     <ResultToast result={toast} onDismiss={() => setToast(null)} />
                 </div>

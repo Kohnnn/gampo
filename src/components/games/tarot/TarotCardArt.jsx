@@ -167,8 +167,8 @@ function Pips({ suit, color }) {
     </g>)}</g>
 }
 
-function Back() {
-    return <img className="tarot-art-image tarot-art-back" src="/assets/games/cards/card-back-lux.webp" alt="" aria-hidden="true" />
+function Back({ className = '' }) {
+    return <img className={`tarot-art-image tarot-art-back ${className}`.trim()} src="/assets/games/cards/card-back-lux.webp" alt="" aria-hidden="true" />
 }
 
 export default function TarotCardArt({ card, hidden, position, matched, synergy, multiplier }) {
@@ -181,6 +181,7 @@ export default function TarotCardArt({ card, hidden, position, matched, synergy,
     const accent = major ? info[2] : suit.color
     const reversed = Boolean(card.reversed ?? (Number(card.sourceId) % 7 === 0))
     return <div className={'tarot-card-art tarot-card ' + (matched ? 'matched ' : '') + (synergy ? 'synergy ' : '') + (major ? 'major ' : '') + (reversed ? 'reversed' : '')} style={{ '--rarity': accent }}>
+        <Back className="tarot-art-back-flip" />
         <img className="tarot-art-image tarot-art-front" src={tarotCardImage(card)} alt={`${card.name}${reversed ? ', reversed' : ''}`} loading="eager" decoding="async" />
         <Frame id={id} accent={accent} major={major} label={position + ': ' + card.name}>
             {major ? <Scene id={id} motif={info[3]} accent={accent} title={info[1]} /> : <g className="tarot-minor-scene"><circle cx="130" cy="178" r="70" fill="none" stroke={accent} strokeOpacity=".25" strokeDasharray="3 5" /><Pips suit={card} color={accent} /><text x="130" y="299" textAnchor="middle" fill={accent} fontSize="10" fontWeight="900" letterSpacing="2">{suit.name.toUpperCase()}</text></g>}
