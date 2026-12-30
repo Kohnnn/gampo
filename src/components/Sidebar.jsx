@@ -225,13 +225,21 @@ const icons = {
     slots:       <path d="M3 5h18v14H3V5zm3 3v8h3V8H6zm6 0v8h3V8h-3zm6 0v8h0V8h0zM5 7h2v2H5V7zm6 0h2v2h-2V7zm6 0h2v2h-2V7z" />,
 }
 
+const navItemClassName = ({ isActive }) => `nav-item ${isActive ? 'active' : ''}`
+const navItemStyle = ({ isActive }) => isActive ? {
+    borderLeft: '2px solid var(--accent-green, #00e701)',
+    background: 'linear-gradient(90deg, rgba(0, 231, 1, 0.16), rgba(0, 231, 1, 0.03) 76%, transparent)',
+    boxShadow: 'inset 10px 0 24px rgba(0, 231, 1, 0.05), 0 0 18px rgba(0, 231, 1, 0.08)',
+} : undefined
+
 const GameRow = memo(function GameRow({ item, isPinned, onPinToggle }) {
     return (
         <div className="nav-row">
             <NavLink
                 to={item.path}
                 title={item.label}
-                className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                className={navItemClassName}
+                style={navItemStyle}
             >
                 <span className="nav-icon">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{icons[item.icon] || icons.dice}</svg>
@@ -280,7 +288,8 @@ const CasinoSidebar = memo(function CasinoSidebar({ search, setSearch }) {
                             key={item.path}
                             to={item.path}
                             title={item.label}
-                            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                            className={navItemClassName}
+                            style={navItemStyle}
                         >
                             <span className="nav-icon">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{icons[item.icon] || icons.home}</svg>
@@ -364,7 +373,8 @@ const SportsbookSidebar = memo(function SportsbookSidebar() {
                         key={view.id}
                         to={sportsbookPathForView({ view: view.view })}
                         end={view.view === 'home'}
-                        className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                        className={navItemClassName}
+                        style={navItemStyle}
                         title={view.label}
                     >
                         <span className="nav-icon">
@@ -381,7 +391,8 @@ const SportsbookSidebar = memo(function SportsbookSidebar() {
                     <NavLink
                         key={sport.id}
                         to={sportsbookPathForView({ view: 'sport', sportId: sport.id })}
-                        className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                        className={navItemClassName}
+                        style={navItemStyle}
                         title={sport.label}
                     >
                         <span className="nav-icon">
@@ -398,7 +409,8 @@ const SportsbookSidebar = memo(function SportsbookSidebar() {
                     <NavLink
                         key={sport.id}
                         to={sportsbookPathForView({ view: 'sport', sportId: sport.id })}
-                        className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                        className={navItemClassName}
+                        style={navItemStyle}
                         title={sport.label}
                     >
                         <span className="nav-icon">
@@ -411,11 +423,11 @@ const SportsbookSidebar = memo(function SportsbookSidebar() {
 
             <div className="nav-section compact">
                 <h3 className="nav-title">Account</h3>
-                <NavLink to="/race" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} title="Race">
+                <NavLink to="/race" className={navItemClassName} style={navItemStyle} title="Race">
                     <span className="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{icons.race}</svg></span>
                     <span>Race</span>
                 </NavLink>
-                <NavLink to="/activity" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} title="Activity">
+                <NavLink to="/activity" className={navItemClassName} style={navItemStyle} title="Activity">
                     <span className="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{icons.activity}</svg></span>
                     <span>Activity</span>
                 </NavLink>
@@ -557,10 +569,15 @@ function Sidebar({ isOpen, toggleSidebar }) {
             <aside
                 className={`app-sidebar ${!isOpen ? 'app-sidebar-hidden' : ''} ${isSportsRoute ? 'app-sidebar-sports' : 'app-sidebar-casino'}`}
                 data-ux-surface="shell"
+                data-shell="obsidian"
                 id="app-sidebar"
                 ref={sidebarRef}
+                style={{
+                    background: 'linear-gradient(180deg, rgba(13, 24, 34, 0.98), rgba(9, 18, 27, 0.98))',
+                    borderRightColor: 'rgba(255, 255, 255, 0.08)',
+                }}
             >
-            <div className="sidebar-header">
+            <div className="sidebar-header" style={{ borderBottomColor: 'rgba(255, 255, 255, 0.08)' }}>
                 {/* The in-drawer toggle is an ordinary user dismissal, so it
                     must record intent like Escape and the backdrop — otherwise
                     closing the drawer from its own button drops focus to the
@@ -569,10 +586,25 @@ function Sidebar({ isOpen, toggleSidebar }) {
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 6h18v2H3V6m0 5h18v2H3v-2m0 5h18v2H3v-2z"></path></svg>
                 </button>
                 <div className="sidebar-switcher">
-                    <NavLink to="/" end className={({ isActive }) => `switch-btn ${isActive || (!isSportsRoute) ? 'active' : ''}`}>
+                    <NavLink
+                        to="/"
+                        end
+                        className={({ isActive }) => `switch-btn ${isActive || (!isSportsRoute) ? 'active' : ''}`}
+                        style={({ isActive }) => (isActive || !isSportsRoute) ? {
+                            background: 'linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.05))',
+                            boxShadow: '0 0 16px rgba(0, 231, 1, 0.1)',
+                        } : undefined}
+                    >
                         Games
                     </NavLink>
-                    <NavLink to="/sportsbook" className={() => `switch-btn ${isSportsRoute ? 'active' : ''}`}>
+                    <NavLink
+                        to="/sportsbook"
+                        className={() => `switch-btn ${isSportsRoute ? 'active' : ''}`}
+                        style={() => isSportsRoute ? {
+                            background: 'linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.05))',
+                            boxShadow: '0 0 16px rgba(0, 231, 1, 0.1)',
+                        } : undefined}
+                    >
                         Sports
                     </NavLink>
                 </div>

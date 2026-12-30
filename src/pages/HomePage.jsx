@@ -354,10 +354,18 @@ function CategoryRow({ icon, title, link, games, eagerCount = 0 }) {
                         <div className="category-art" style={{ height: '170px' }}>
                             <GameArt image={game.image} name={game.name} eager={index < eagerCount} highPriority={eagerCount > 0 && index === 0} />
                             {game.tag ? <span className="casino-game-tag">{game.tag}</span> : null}
+                            <div className="category-card-overlay">
+                                <span>{game.category || game.provider || 'GamPo Lab'}</span>
+                                <strong>{game.name}</strong>
+                                <div>
+                                    <b>{game.rtp ? `House edge ${((1 - game.rtp) * 100).toFixed(1)}%` : 'Practice lab'}</b>
+                                    <em>Play</em>
+                                </div>
+                            </div>
                             <i className="category-glow" />
                         </div>
-                        <h3>{game.name}</h3>
-                        <small>{game.provider || game.category || 'GamPo Lab'}</small>
+                        <h3 className="sr-only">{game.name}</h3>
+                        <small className="sr-only">{game.provider || game.category || 'GamPo Lab'}</small>
                     </Link>
                 ))}
             </div>
@@ -393,6 +401,10 @@ export const GameGrid = memo(function GameGrid({ games = [], eagerCount = 0 }) {
                             <div className="casino-game-titlemark">
                                 <span>{game.category?.split(' ')[0] || 'Game'}</span>
                                 <strong>{game.name}</strong>
+                                <div className="casino-game-overlay-meta">
+                                    <b>{game.rtp ? `House edge ${((1 - game.rtp) * 100).toFixed(1)}%` : 'Practice lab'}</b>
+                                    <em>Play</em>
+                                </div>
                             </div>
                         </div>
                         <div className="casino-game-body">
