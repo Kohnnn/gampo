@@ -1750,8 +1750,13 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                 className={`slot-stage-v2 gs-primary-stage slot-template-${config.id} skin-${config.skin} phase-${spinPhase} ${anticipating ? 'is-anticipating' : ''} ${freeSpinSession || freeSpins > 0 ? 'is-bonus-active' : ''} ${lastResult?.featureEvents?.length ? 'has-feature-event' : ''} ${slotAssetsReady ? '' : 'is-loading'}`}
                 ref={stageRef}
                 data-slot-spinning={running ? 'true' : undefined}
+                data-slot-cabinet="luxury"
+                data-slot-theme={config.skin}
+                data-slot-layout={`${config.layout.cols}x${config.layout.rows}`}
                 style={{
                     '--slot-accent': config.accent,
+                    '--slot-rim': config.accent,
+                    '--slot-rim-soft': `color-mix(in srgb, ${config.accent}, transparent 62%)`,
                     '--slot-cover': `url(${cover})`,
                     '--slot-rows': config.layout.rows,
                     '--slot-cols': config.layout.cols,

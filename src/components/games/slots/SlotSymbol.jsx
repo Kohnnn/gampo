@@ -34,15 +34,22 @@ export function getSlotSymbolAsset(symbol, templateId) {
 }
 
 export default function SlotSymbol({ symbol, templateId }) {
+    const symbolType = String(symbol?.type || (String(symbol?.label || '').toUpperCase() === 'BONUS' ? 'scatter' : 'pay')).toLowerCase()
+    const symbolId = String(symbol?.id || symbol?.label || 'symbol').toLowerCase().replace(/[^a-z0-9_-]/g, '-')
     if (symbol?.barCount) {
         return (
-            <span className="slot-bar-token" role="img" aria-label={`${symbol.barCount} BAR${symbol.barCount === 1 ? '' : 'S'}`}>
+            <span className={`slot-bar-token slot-bar-token--${symbol.barCount}`} data-slot-symbol-type="bar" data-slot-symbol-id={symbolId} role="img" aria-label={`${symbol.barCount} BAR${symbol.barCount === 1 ? '' : 'S'}`}>
                 {Array.from({ length: symbol.barCount }, (_, index) => <span key={index}>BAR</span>)}
             </span>
         )
     }
     return (
-        <span className="slot-symbol-vector" data-slot-symbol={symbol?.id || symbol?.label}>
+        <span
+            className={`slot-symbol-vector slot-symbol-vector--${symbolType} slot-symbol-vector--${symbolId}`}
+            data-slot-symbol={symbol?.id || symbol?.label}
+            data-slot-symbol-id={symbolId}
+            data-slot-symbol-type={symbolType}
+        >
             <SlotSymbolArt symbol={symbol} templateId={templateId} />
             {symbol?.tokenLabel && <span className="slot-symbol-token">{symbol.tokenLabel}</span>}
             <span className="slot-symbol-a11y-fallback" aria-hidden="true"><strong>{symbol?.label}</strong></span>
