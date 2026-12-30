@@ -257,7 +257,7 @@ export default function TomeOfLifeGame() {
             definition={definition}
             balance={balance}
             accent="#ffd166"
-            backdrop="/assets/games/backdrops/backdrop-stars.png"
+            backdrop="/assets/games/backdrops/backdrop-parchment.webp"
             variant="stake"
             panel={
                 <BetPanel

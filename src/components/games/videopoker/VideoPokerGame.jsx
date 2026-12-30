@@ -25,7 +25,7 @@ import CardFace, { CardBack } from '../../ui/CardFace'
 import EducationPanel from '../../EducationPanel'
 import './videopoker.css'
 import { useGameBgm } from '../../../audio/useBgm'
-import { PokerSuitArt, VideoPokerPaytableRail } from './VideoPokerArt'
+import { VideoPokerPaytableRail } from './VideoPokerArt'
 
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
 const SUITS = ['S', 'H', 'D', 'C']
@@ -257,7 +257,7 @@ export default function VideoPokerGame() {
             definition={definition}
             balance={balance}
             accent="#8ae66e"
-            backdrop="/assets/games/backdrops/backdrop-felt-green.png"
+            backdrop="/assets/games/backdrops/backdrop-felt-navy.webp"
             variant="stake"
             panel={
                 <BetPanel
@@ -309,10 +309,9 @@ export default function VideoPokerGame() {
                                 {card
                                     ? <>
                                         <CardFace rank={card.rank} suit={card.suit} dealing size="lg" />
-                                        <PokerSuitArt rank={card.rank} suit={card.suit} />
                                     </>
-                                    : <CardBack size="lg" />}
-                                {held.includes(i) && <span className="vp-hold">HOLD</span>}
+                                    : <CardBack size="lg" className="vp-lux-card-back" />}
+                                {held.includes(i) && <span className="vp-hold">HELD</span>}
                                 {showHoldGuide && hintIndices.includes(i) && !held.includes(i) && phase === 'draw' && <span className="vp-hint-mark">GUIDE</span>}
                             </button>
                         ))}

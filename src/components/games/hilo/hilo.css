@@ -144,7 +144,8 @@
 .hilo-deck-stack {
     position: absolute;
     width: min(30vw, 210px);
-    height: auto;
+    height: min(22vw, 154px);
+    aspect-ratio: 260 / 190;
     left: auto;
     right: 2%;
     top: 50%;
@@ -153,6 +154,13 @@
     filter: drop-shadow(0 20px 30px rgba(0,0,0,.38));
     pointer-events: none;
 }
+
+.hilo-deck-stack img { position: absolute; width: 62%; height: 82%; object-fit: cover; border-radius: 13px; box-shadow: 0 14px 24px rgba(0,0,0,.35); }
+.hilo-deck-stack img:nth-child(1) { left: 15%; top: 15%; transform: rotate(-9deg); opacity: .72; }
+.hilo-deck-stack img:nth-child(2) { left: 23%; top: 10%; transform: rotate(-4deg); opacity: .86; }
+.hilo-deck-stack img:nth-child(3) { left: 30%; top: 6%; transform: rotate(5deg); }
+.hilo-lux-card-back { background: url('/assets/games/cards/card-back-lux.webp') center / cover no-repeat !important; }
+.hilo-lux-card-back .gampo-card-back-pattern { display: none; }
 
 .hilo-deck-shadow { fill: #091721; opacity: .78; }
 .hilo-deck-card { fill: #233f4e; stroke: rgba(194,237,255,.58); stroke-width: 2; }
@@ -214,7 +222,7 @@
     .hilo-probability-badge strong { font-size: 14px; }
     .hilo-probability-higher { left: 0; top: 12%; transform: none; }
     .hilo-probability-lower { right: 0; top: 12%; }
-    .hilo-deck-stack { width: 110px; right: -2%; opacity: .58; }
+    .hilo-deck-stack { width: 110px; height: 80px; right: -2%; opacity: .58; }
 }
 
 /* Progressive stake ladder stage */
@@ -239,18 +247,30 @@
 .hilo-anchor-card {
     width: min(180px, 29vw);
     display: inline-block;
+    aspect-ratio: 180 / 250;
+    position: relative;
+    padding: 4px;
+    box-sizing: border-box;
+    border: 3px solid #b88a3e;
+    border-radius: 18px;
+    background: linear-gradient(145deg, #fffdf6, #f4efe2 52%, #d8cfbc);
     color: #172c25;
     filter: drop-shadow(0 20px 22px rgba(0, 0, 0, .48));
     perspective: 900px;
     transform-style: preserve-3d;
     animation: hiloAnchorEnter .55s cubic-bezier(.2,.8,.2,1);
 }
-.hilo-anchor-card svg { display: block; width: 100%; height: auto; }
+.hilo-anchor-card::before { content: ''; position: absolute; inset: 7px; border: 1px solid rgba(89, 65, 25, .35); border-radius: 12px; pointer-events: none; }
+.hilo-anchor-inner { position: relative; display: block; width: 100%; height: 100%; }
 .hilo-anchor-card.dealing { animation: hiloAnchorEnter .55s cubic-bezier(.2,.8,.2,1); }
 .hilo-anchor-card.red { color: #9d3840; }
-.hilo-anchor-corner { font-size: 25px; font-weight: 900; font-family: Georgia, serif; }
-.hilo-anchor-corner .suit { font-size: 19px; }
-.hilo-anchor-center-suit { font-size: 74px; font-family: Georgia, serif; }
+.hilo-anchor-corner { position: absolute; z-index: 1; display: grid; justify-items: center; gap: 1px; font: 900 clamp(20px, 4vw, 26px)/.9 Georgia, serif; }
+.hilo-anchor-corner b { font-weight: 900; }
+.hilo-anchor-corner i { font: normal clamp(16px, 3vw, 20px)/.9 Georgia, serif; }
+.hilo-anchor-corner.top { left: 10%; top: 8%; }
+.hilo-anchor-corner.bottom { right: 10%; bottom: 8%; transform: rotate(180deg); }
+.hilo-anchor-center-suit { position: absolute; inset: 0; display: grid; place-items: center; font: normal clamp(58px, 11vw, 78px)/1 Georgia, serif; }
+.hilo-anchor-sheen { position: absolute; left: 9%; top: 8%; width: 42%; height: 2px; border-radius: 999px; background: rgba(255,255,255,.8); }
 @keyframes hiloAnchorEnter {
     from { opacity: .1; transform: rotateY(82deg) translateY(12px) scale(.84); }
     to { opacity: 1; transform: rotateY(0) translateY(0) scale(1); }

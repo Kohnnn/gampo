@@ -7,6 +7,25 @@ export const MATCH_BONUS = 2.5
 export const OFF_SUIT_FACTOR = 0.45
 export const TAROT_BACK_IMAGE = TAROT_CARD_BACK
 
+// The studio deck is shipped with mixed WebP/JPEG extensions. Keep the
+// mapping deterministic so every one of the 78 cards resolves to a file that
+// exists in public/assets/tarot/plateau without relying on a fallback probe.
+const PLATEAU_JPG_IDS = new Set([3, 4, 5, 6, 7, 8, 12, 14, 15, 20, 21, 22, 28, 29, 35, 36, 42, 43, 69, 74, 77])
+
+function plateauSlug(name) {
+    return String(name || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+}
+
+function plateauImage(card) {
+    const sourceId = Number(card?.sourceId)
+    if (!sourceId || !card?.name) return ''
+    const extension = PLATEAU_JPG_IDS.has(sourceId) ? 'jpg' : 'webp'
+    return `/assets/tarot/plateau/${String(sourceId).padStart(2, '0')}-${plateauSlug(card.name)}.${extension}`
+}
+
 export const SUITS = {
     wands: { id: 'wands', name: 'Wands', mark: 'W', symbol: 'wand', color: '#ff7a7c' },
     cups: { id: 'cups', name: 'Cups', mark: 'C', symbol: 'cup', color: '#4cc9f0' },
@@ -89,6 +108,7 @@ function displayRank(card) {
 
 export const DECK = TAROT_DECK.map(card => ({
     ...card,
+    image: plateauImage(card),
     displayRank: displayRank(card),
     base: card.arcana === 'major' ? majorBase(card) : minorRankBase(card.rank),
     isMajor: card.arcana === 'major',

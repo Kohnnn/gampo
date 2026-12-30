@@ -13,7 +13,7 @@
     isolation: isolate;
     border-radius: inherit;
     border: 1px solid rgba(219, 169, 63, 0.35);
-    background: radial-gradient(ellipse at 50% -12%, rgba(139, 102, 255, 0.42), transparent 45%), radial-gradient(ellipse at 50% 120%, rgba(13, 116, 103, 0.22), transparent 50%), repeating-linear-gradient(0deg, rgba(255, 217, 128, 0.025) 0 1px, transparent 1px 4px), linear-gradient(180deg, #171339 0%, #080818 100%);
+    background: radial-gradient(ellipse at 50% -12%, rgba(139, 102, 255, 0.42), transparent 45%), radial-gradient(ellipse at 50% 120%, rgba(13, 116, 103, 0.22), transparent 50%), repeating-linear-gradient(0deg, rgba(255, 217, 128, 0.025) 0 1px, transparent 1px 4px), linear-gradient(180deg, rgba(23,19,57,.88) 0%, rgba(8,8,24,.94) 100%), url('/assets/games/backdrops/backdrop-stars.webp');
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -80px 100px rgba(0, 0, 0, 0.46), 0 18px 44px rgba(0, 0, 0, 0.28);
 }
 
@@ -153,6 +153,60 @@
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 18px 34px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 221, 136, 0.12);
     transition: transform 260ms cubic-bezier(0.18, 0.89, 0.32, 1.15), box-shadow 260ms;
     animation: tarot-art-flip 620ms cubic-bezier(0.18, 0.89, 0.32, 1.1) both;
+}
+
+.tarot-stage .tarot-card-art {
+    transform-style: preserve-3d;
+    isolation: isolate;
+}
+.tarot-stage .tarot-art-image {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.tarot-stage .tarot-art-front {
+    z-index: 0;
+    opacity: .92;
+    filter: saturate(1.08) contrast(1.04) brightness(.9);
+    transition: transform 520ms cubic-bezier(.18,.89,.32,1.1), filter 240ms ease;
+}
+.tarot-stage .tarot-art-svg {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    opacity: .64;
+}
+.tarot-stage .tarot-art-back {
+    z-index: 1;
+    object-fit: cover;
+    filter: saturate(1.08) contrast(1.06) brightness(.82);
+}
+.tarot-stage .tarot-card-art.reversed .tarot-art-front {
+    transform: rotate(180deg);
+}
+.tarot-stage .tarot-card-art.reversed .tarot-art-svg {
+    transform: rotate(180deg);
+}
+.tarot-stage .tarot-card-art.reversed::before {
+    content: 'REVERSED';
+    position: absolute;
+    z-index: 3;
+    top: 8px;
+    right: 8px;
+    padding: 3px 6px;
+    border: 1px solid rgba(255, 227, 142, .58);
+    border-radius: 999px;
+    color: #ffe39a;
+    background: rgba(15, 8, 36, .72);
+    font-size: 7px;
+    font-weight: 950;
+    letter-spacing: .12em;
 }
 
 .tarot-stage .tarot-card-art::after {

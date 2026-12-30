@@ -93,49 +93,9 @@ export function TomeSymbolArt({ symbol = 'mystery', index = 0 }) {
 
 export function TomeCabinetArt() {
     return (
-        <svg className="tome-cabinet-art" viewBox="0 0 360 142" role="img" aria-label="Illuminated Tome of Life grimoire" focusable="false">
-            <defs>
-                <linearGradient id="tome-cabinet-cover" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0" stopColor="#7d5525" />
-                    <stop offset=".35" stopColor="#3a2115" />
-                    <stop offset=".68" stopColor="#170e0b" />
-                    <stop offset="1" stopColor="#8b6129" />
-                </linearGradient>
-                <linearGradient id="tome-cabinet-page" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stopColor="#fff0b4" />
-                    <stop offset=".18" stopColor="#d7ae56" />
-                    <stop offset="1" stopColor="#65451f" />
-                </linearGradient>
-                <radialGradient id="tome-cabinet-lamp" cx="50%" cy="46%" r="52%">
-                    <stop offset="0" stopColor="#fff6b7" stopOpacity=".9" />
-                    <stop offset=".34" stopColor="#f4bd56" stopOpacity=".45" />
-                    <stop offset="1" stopColor="#e88c33" stopOpacity="0" />
-                </radialGradient>
-                <filter id="tome-cabinet-soft-glow" x="-50%" y="-100%" width="200%" height="300%">
-                    <feGaussianBlur stdDeviation="6" result="blur" />
-                    <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-                </filter>
-                <pattern id="tome-cabinet-hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(25)">
-                    <path d="M0 0v9" stroke="#d5a64d" strokeOpacity=".13" strokeWidth="2" />
-                </pattern>
-            </defs>
-            <ellipse cx="180" cy="76" rx="148" ry="63" fill="url(#tome-cabinet-lamp)" filter="url(#tome-cabinet-soft-glow)" />
-            <path className="tome-cabinet-frame" d="M55 25Q180 4 305 25l-8 95q-117 15-234 0Z" fill="#120b09" fillOpacity=".82" stroke="#d8a84f" strokeOpacity=".55" />
-            <path d="M48 22Q180-2 312 22M48 122Q180 142 312 122" fill="none" stroke="#f8d77f" strokeOpacity=".72" strokeWidth="2" strokeDasharray="2 7" />
-            <path d="m71 27 8 9-8 9-8-9ZM289 27l-8 9 8 9 8-9Z" fill="#ffe79b" fillOpacity=".75" stroke="#a66e2b" strokeWidth="1" />
-            <path d="M62 31Q121 20 174 29v88q-57-13-108-2Z" fill="url(#tome-cabinet-cover)" stroke="#f0c86b" strokeWidth="2" />
-            <path d="M186 29q53-9 112 2l-4 85q-51-11-108 2Z" fill="url(#tome-cabinet-cover)" stroke="#f0c86b" strokeWidth="2" />
-            <path d="M70 38Q121 29 168 36v72q-46-10-94-3ZM192 36q47-7 98 2l-3 69q-48-8-95 3Z" fill="url(#tome-cabinet-page)" stroke="#f7dc8e" strokeOpacity=".8" />
-            <path d="M70 38Q121 29 168 36v72q-46-10-94-3ZM192 36q47-7 98 2l-3 69q-48-8-95 3Z" fill="url(#tome-cabinet-hatch)" />
-            <path d="M180 29v91" stroke="#e5b75a" strokeWidth="4" />
-            <path d="M82 50q38-12 73-4M82 61q40-11 73-4M82 72q39-10 73-3M202 46q39-7 74 5M202 58q38-7 73 5M202 70q38-7 72 5" fill="none" stroke="#956b2e" strokeOpacity=".56" strokeWidth="2" />
-            <path d="M104 95q17-22 29-4 11-20 23 1" fill="none" stroke="#3a7b54" strokeWidth="2" />
-            <path d="M106 91q-8-9-12-1M116 84q-2-12 8-13M131 92q8-11 15-7" fill="none" stroke="#8bc16d" strokeWidth="2" />
-            <circle cx="241" cy="79" r="15" fill="none" stroke="#8bb7cc" strokeWidth="2" />
-            <path d="M241 57v44M219 79h44M226 64l30 30M256 64l-30 30" stroke="#8bb7cc" strokeOpacity=".66" strokeWidth="1.5" />
-            <path d="m180 67 4 9 10 1-8 6 2 10-8-5-8 5 2-10-8-6 10-1 4-9Z" fill="#ffe69b" stroke="#a8732d" strokeWidth="1.5" />
-            <path d="M57 28l-12 10 10 13 13-8ZM303 28l12 10-10 13-13-8ZM56 113l-11 8 10 12 13-10ZM304 113l11 8-10 12-13-10Z" fill="#d5a34d" stroke="#fff0a4" strokeWidth="1.5" />
-            <path d="M43 122h274" stroke="#f4ca6b" strokeOpacity=".7" strokeWidth="3" />
-        </svg>
+        <div className="tome-cabinet-art" role="img" aria-label="Illuminated Tome of Life grimoire">
+            <img className="tome-grimoire-image" src="/assets/games/tomeoflife/tome-grimoire.webp" alt="Ornate Tome of Life grimoire" loading="eager" decoding="async" />
+            <span className="tome-grimoire-aura" aria-hidden="true" />
+        </div>
     )
 }

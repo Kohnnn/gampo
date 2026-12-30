@@ -254,7 +254,7 @@ export default function PacksGame() {
             definition={definition}
             balance={balance}
             accent="#b478ff"
-            backdrop="/assets/games/backdrops/backdrop-felt-navy.png"
+            backdrop="/assets/games/backdrops/backdrop-felt-navy.webp"
             variant="stake"
             panel={
                 <BetPanel
@@ -303,7 +303,7 @@ export default function PacksGame() {
                     </div>
                     <div className={`packs-row ${running ? 'opening' : ''}`} data-opening={running ? 'true' : 'false'}>
                         {revealed.map((r, i) => (
-                            <div key={i} className={`packs-card ${r ? `revealed packs-rarity-${rarityBand(r)}` : 'hidden'}`} style={{ '--rarity': r?.color }} data-pack-state={r ? 'revealed' : 'sealed'}>
+                            <div key={i} className={`packs-card ${r ? `revealed packs-rarity-${rarityBand(r)}` : 'hidden'}`} style={{ '--rarity': r?.color }} data-pack-state={r ? 'revealed' : 'sealed'} onPointerMove={event => { const rect = event.currentTarget.getBoundingClientRect(); const x = ((event.clientX - rect.left) / rect.width - .5) * 14; const y = ((event.clientY - rect.top) / rect.height - .5) * -14; event.currentTarget.style.setProperty('--tilt-x', `${x.toFixed(2)}deg`); event.currentTarget.style.setProperty('--tilt-y', `${y.toFixed(2)}deg`) }} onPointerLeave={event => { event.currentTarget.style.setProperty('--tilt-x', '0deg'); event.currentTarget.style.setProperty('--tilt-y', '0deg') }}>
                                 {r ? (
                                     <>
                                         <span className="packs-aura-beam" aria-hidden="true" />
