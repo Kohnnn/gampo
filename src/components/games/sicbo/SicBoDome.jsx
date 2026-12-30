@@ -1,34 +1,6 @@
-const PIP_LAYOUT = {
-    1: ['mc'],
-    2: ['tl', 'br'],
-    3: ['tl', 'mc', 'br'],
-    4: ['tl', 'tr', 'bl', 'br'],
-    5: ['tl', 'tr', 'mc', 'bl', 'br'],
-    6: ['tl', 'tr', 'ml', 'mr', 'bl', 'br'],
-}
-
-const PIP_POINTS = {
-    tl: [16, 16], tc: [50, 16], tr: [84, 16],
-    ml: [16, 50], mc: [50, 50], mr: [84, 50],
-    bl: [16, 84], bc: [50, 84], br: [84, 84],
-}
-
-function SvgDie({ value, x, y, index }) {
-    const pips = PIP_LAYOUT[value] || []
-    return (
-        <g className="sb-dome-die" transform={'translate(' + x + ' ' + y + ') rotate(' + (index % 2 ? 4 : -4) + ' 30 30)'}>
-            <rect className="sb-dome-die-face" width="60" height="60" rx="12" />
-            {pips.map(slot => {
-                const [cx, cy] = PIP_POINTS[slot]
-                return <circle key={slot} className="sb-dome-pip" cx={cx} cy={cy} r="5.2" />
-            })}
-        </g>
-    )
-}
-
 export default function SicBoDome({ values = [1, 2, 3], shaking = false }) {
     return (
-        <div className={'sb-dome-shell ' + (shaking ? 'is-shaking' : '')} role="img" aria-label={shaking ? 'Glass dice shaker in motion' : 'Glass dice shaker'}>
+        <div className={'sb-dome-shell ' + (shaking ? 'is-shaking' : '')} role="img" aria-label={shaking ? 'Glass dice shaker in motion' : 'Glass dice shaker'} data-values={values.slice(0, 3).join('-')}>
             <svg className="sb-dome-svg" viewBox="0 0 360 208" aria-hidden="true" focusable="false">
                 <defs>
                     <radialGradient id="sbDomeGlass" cx="35%" cy="20%" r="80%">
@@ -58,12 +30,8 @@ export default function SicBoDome({ values = [1, 2, 3], shaking = false }) {
                     <path d="M49 101 24 86M311 101l25-15M67 58 48 36M293 58l19-22M180 34V10" />
                     <circle cx="31" cy="82" r="3" /><circle cx="329" cy="82" r="3" /><circle cx="53" cy="30" r="2" /><circle cx="307" cy="30" r="2" />
                 </g>
-                <g className="sb-dome-dice" clipPath="url(#sbDomeClip)">
-                    {values.slice(0, 3).map((value, index) => (
-                        <SvgDie key={value + '-' + index} value={value} x={index * 62 + 83} y={index % 2 ? 91 : 107} index={index} />
-                    ))}
-                </g>
                 <path className="sb-dome-glass" d="M31 155C34 61 95 17 180 17s146 44 149 138c-45 21-229 21-298 0Z" />
+                <path className="sb-dome-lens" d="M58 132C70 71 112 34 177 28c-44 22-70 56-79 104Z" />
                 <path className="sb-dome-highlight" d="M76 108C88 60 118 38 157 31" />
                 <ellipse className="sb-dome-rim-glow" cx="180" cy="158" rx="149" ry="24" />
                 <ellipse className="sb-dome-rim" cx="180" cy="158" rx="145" ry="20" />

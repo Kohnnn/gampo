@@ -70,3 +70,49 @@
     .sicbo-root .sicbo-die { width: 56px; height: 56px; padding: 5px; }
     .sicbo-root .sicbo-pip { width: 9px; height: 9px; }
 }
+
+/* G3 ivory dice finish with a faceted bevel and recessed velvet pips. */
+.sicbo-root .sicbo-die {
+    overflow: hidden;
+    background:
+        linear-gradient(145deg, rgba(255,255,255,.98) 0 10%, transparent 10% 100%),
+        radial-gradient(circle at 26% 18%, #fffdf5 0%, rgba(255,253,245,.8) 18%, transparent 38%),
+        linear-gradient(145deg, #fffaf0 0%, #eed9c1 48%, #be8b6b 100%);
+    border: 2px solid #f5df9b;
+    box-shadow:
+        0 9px 16px rgba(0, 0, 0, .54),
+        inset 2px 2px 0 rgba(255, 255, 255, .75),
+        inset -5px -6px 8px rgba(98, 36, 22, .3),
+        0 0 0 1px rgba(92, 40, 17, .75),
+        0 0 15px rgba(255, 219, 113, .28);
+}
+
+.sicbo-root .sicbo-die::after {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    border: 1px solid rgba(255, 255, 255, .48);
+    border-radius: 10px;
+    pointer-events: none;
+}
+
+.sicbo-root .sicbo-pip {
+    position: relative;
+    z-index: 1;
+    width: 12px;
+    height: 12px;
+    background:
+        radial-gradient(circle at 30% 24%, #ffb19a 0%, #c9263d 36%, #6d091a 78%, #3d0610 100%);
+    box-shadow:
+        inset 1px 1px 2px rgba(255, 255, 255, .5),
+        inset -1px -2px 2px rgba(43, 0, 7, .55),
+        0 0 5px rgba(193, 38, 54, .55);
+}
+
+.sicbo-root .sb-die.triple-win {
+    border-color: #fff0a0;
+    box-shadow:
+        0 0 0 2px rgba(255, 240, 160, .42),
+        0 0 30px rgba(255, 215, 105, .9),
+        0 16px 30px rgba(0, 0, 0, .52);
+}

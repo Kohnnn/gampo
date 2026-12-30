@@ -38,7 +38,9 @@ import { useGameBgm } from '../../../audio/useBgm'
 
 const REVEAL_MS = 600
 
-// Gems sorted by descending rarity.
+// Gems sorted by descending rarity. The visual catalogue includes Ruby as a
+// seventh cut, while the simulator's six weighted outcomes remain unchanged
+// so the calibrated RTP math stays transparent and stable.
 export const GEMS = [
     { sym: 'diamond', label: 'Diamond', weight: 1 },
     { sym: 'sapphire', label: 'Sapphire', weight: 2 },
@@ -47,6 +49,36 @@ export const GEMS = [
     { sym: 'amethyst', label: 'Amethyst', weight: 6 },
     { sym: 'citrine', label: 'Citrine', weight: 8 },
 ]
+
+const COMBO_TIERS = [
+    { key: 'five', count: 5, label: '5 of a Kind', tone: 'prism' },
+    { key: 'four', count: 4, label: '4 of a Kind', tone: 'violet' },
+    { key: 'full-house', count: 3, label: 'Full House', tone: 'gold' },
+    { key: 'three', count: 3, label: '3 of a Kind', tone: 'emerald' },
+    { key: 'two-pair', count: 2, label: 'Two Pair', tone: 'sapphire' },
+    { key: 'pair', count: 2, label: 'Pair', tone: 'ruby' },
+]
+
+const GEM_CATALOG = [
+    { index: 0, label: 'Diamond' },
+    { index: 1, label: 'Sapphire' },
+    { index: 3, label: 'Emerald' },
+    { index: 6, label: 'Ruby' },
+    { index: 4, label: 'Amethyst' },
+    { index: 2, label: 'Topaz' },
+    { index: 5, label: 'Citrine' },
+]
+
+function comboTierForCounts(counts) {
+    const ranked = counts.filter(Boolean).sort((a, b) => b - a)
+    if (ranked[0] === 5) return 'five'
+    if (ranked[0] === 4) return 'four'
+    if (ranked[0] === 3 && ranked[1] === 2) return 'full-house'
+    if (ranked[0] === 3) return 'three'
+    if (ranked.filter(count => count === 2).length >= 2) return 'two-pair'
+    if (ranked[0] === 2) return 'pair'
+    return null
+}
 
 // Raw payout shape per match-count (relative). Calibrated below so realized
 // RTP equals DIAMONDS_RTP — previously these raw values gave ~258% RTP because
@@ -123,16 +155,26 @@ function GemSvg({ index, label, slot, compact = false }) {
         <path d="M50 6 91 42 76 91 24 91 9 42Z" />,
         <path d="M28 12 72 12 91 50 72 88 28 88 9 50Z" />,
         <path d="M50 6 C67 19 80 34 78 55 76 76 61 91 50 95 39 91 24 76 22 55 20 34 33 19 50 6Z" />,
+        <path d="M50 6 82 24 91 56 66 92 34 92 9 56 18 24Z" />,
     ]
-    const gradientId = `gem-metal-${index}-${slot}`
-    return <svg className={`gem-svg gem-cut-${index}${compact ? ' gem-legend-svg' : ''}`} style={compact ? { width: '1.35em', height: '1.35em', verticalAlign: 'middle', marginRight: '0.35em' } : undefined} viewBox="0 0 100 100" role="img" aria-label={label} focusable="false">
+    const safeIndex = Number.isInteger(index) && index >= 0 && index < shapes.length ? index : 0
+    const gradientId = `gem-metal-${safeIndex}-${slot}`
+    return <svg className={`gem-svg gem-cut-${safeIndex}${compact ? ' gem-legend-svg' : ''}`} style={compact ? { width: '1.35em', height: '1.35em', verticalAlign: 'middle', marginRight: '0.35em' } : undefined} viewBox="0 0 100 100" role="img" aria-label={label} focusable="false">
         <defs><linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffffff" stopOpacity=".95" /><stop offset=".26" stopColor="currentColor" stopOpacity=".92" /><stop offset=".7" stopColor="currentColor" stopOpacity=".58" /><stop offset="1" stopColor="#09131c" stopOpacity=".72" /></linearGradient></defs>
-        <g className="gem-body" fill={`url(#${gradientId})`}>{shapes[index]}</g>
+        <g className="gem-body" fill={`url(#${gradientId})`}>{shapes[safeIndex]}</g>
         <path className="gem-facet gem-facet-a" d="M50 8 50 92 24 78 15 45Z" />
         <path className="gem-facet gem-facet-b" d="M50 8 85 43 72 78 50 92Z" />
         <path className="gem-glint" d="M31 25 42 17 36 47 24 53Z" />
         <circle className="gem-core" cx="50" cy="52" r="4" />
     </svg>
+}
+
+function GemPedestal({ index, label, slot, placeholder = false }) {
+    return <div className={`gem-pedestal${placeholder ? ' is-placeholder' : ''}`}>
+        <span className="gem-light-beam" aria-hidden="true" />
+        <GemSvg index={index} slot={slot} label={label} />
+        <span className="gem-pedestal-base" aria-hidden="true"><span /></span>
+    </div>
 }
 
 export default function DiamondsGame() {
@@ -147,6 +189,8 @@ export default function DiamondsGame() {
 
     const [slots, setSlots] = useState(Array(5).fill(null))
     const [matchedIndex, setMatchedIndex] = useState(null) // gem index that scored
+    const [matchedIndices, setMatchedIndices] = useState([])
+    const [activeTier, setActiveTier] = useState(null)
     const [running, setRunning] = useState(false)
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [lastBet, setLastBet] = useState(null)
@@ -178,6 +222,8 @@ export default function DiamondsGame() {
             case ROUND_EVENTS.RNG_REVEAL:
                 if (Array.isArray(ev.payload?.slots)) setSlots(ev.payload.slots)
                 if (Number.isFinite(ev.payload?.matchedIndex)) setMatchedIndex(ev.payload.matchedIndex)
+                if (Array.isArray(ev.payload?.matchedIndices)) setMatchedIndices(ev.payload.matchedIndices)
+                setActiveTier(ev.payload?.tier || null)
                 sfx.play('reveal')
                 break
             case ROUND_EVENTS.ROUND_RESULT: {
@@ -216,6 +262,8 @@ export default function DiamondsGame() {
         setLastBet(betAmount)
         setToast(null)
         setMatchedIndex(null)
+        setMatchedIndices([])
+        setActiveTier(null)
         setSlots(Array(5).fill(null))
         playSound('tick')
         sfx.play('click')
@@ -234,19 +282,29 @@ export default function DiamondsGame() {
         const multiplier = payoutFor(bestCount, bestIdx === -1 ? GEMS.length - 1 : bestIdx, funBoost)
         const { won, returnAmount, profit } = diamondsReturn(betAmount, multiplier)
         const matchedGemIndex = won ? bestIdx : null
+        const comboTier = won ? comboTierForCounts(counts) : null
+        const matchedGemIndices = won
+            ? counts.reduce((indices, count, index) => {
+                const include = comboTier === 'full-house' || comboTier === 'two-pair'
+                    ? count >= 2
+                    : index === bestIdx
+                return include ? [...indices, index] : indices
+            }, [])
+            : []
         const label = won ? `${bestCount}x ${GEMS[bestIdx].label}` : 'No match'
 
         const events = buildEvents(api => {
             api.push(ROUND_EVENTS.ROUND_START, { betAmount }, 0)
             api.push(ROUND_EVENTS.INPUT_LOCK, {}, 0)
             api.push(ROUND_EVENTS.BET_ACCEPTED, { betAmount }, 0)
-            api.push(ROUND_EVENTS.RNG_REVEAL, { slots: drawn, matchedIndex: matchedGemIndex }, REVEAL_MS - 80)
+            api.push(ROUND_EVENTS.RNG_REVEAL, { slots: drawn, matchedIndex: matchedGemIndex, matchedIndices: matchedGemIndices, tier: comboTier }, REVEAL_MS - 80)
             api.push(ROUND_EVENTS.ROUND_RESULT, {
                 won,
                 profit,
                 multiplier,
                 slots: drawn,
                 matchCount: bestCount,
+                tier: comboTier,
             }, REVEAL_MS)
             api.push(ROUND_EVENTS.PAYOUT_PREVIEW, { amount: returnAmount }, REVEAL_MS + 16)
             api.push(ROUND_EVENTS.INPUT_UNLOCK, {}, REVEAL_MS + 220)
@@ -326,20 +384,39 @@ export default function DiamondsGame() {
             <CoreStageFrame minHeight={520} maxWidth={840} loading={!preloader.ready} className="diamonds-stage-frame">
                 <div className="diamonds-stage">
                     <div className="diamonds-stage-kicker" aria-hidden="true"><span className="diamonds-stage-dot" />FACETED DRAW <span className="diamonds-stage-dot" /></div>
+                    <div className="diamonds-spectrum" aria-label="Faceted gem catalogue">
+                        {GEM_CATALOG.map((gem, i) => <span key={gem.label} className="diamonds-spectrum-gem"><GemSvg index={gem.index} slot={`spectrum-${i}`} label={gem.label} compact /><span>{gem.label}</span></span>)}
+                    </div>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div className={`diamonds-row ${Number.isInteger(matchedIndex) ? 'has-match' : ''}`} data-mobile-critical-surface>
-                        <svg className="diamond-connectors" viewBox="0 0 500 110" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M46 55H454" /></svg>
+                        <svg className="diamond-connectors" viewBox="0 0 500 110" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                            <path className="diamond-arc diamond-arc-top" d="M42 58 C132 5 368 5 458 58" />
+                            <path className="diamond-arc diamond-arc-bottom" d="M42 58 C132 111 368 111 458 58" />
+                        </svg>
                         {slots.map((g, i) => {
-                            const isMatch = Number.isInteger(matchedIndex) && g === matchedIndex
+                            const isMatch = matchedIndices.includes(g) || (Number.isInteger(matchedIndex) && g === matchedIndex)
                             return (
-                                <div key={i} data-slot={i + 1} className={`diamond-slot ${g !== null ? 'revealed' : ''} ${isMatch ? 'match' : ''}`}>
-                                    {g === null ? <span className="diamond-placeholder"><span className="diamond-placeholder-mark">?</span></span> : <GemSvg index={g} slot={i} label={GEMS[g].label} />}
+                                <div key={i} data-slot={i + 1} data-gem-index={g === null ? undefined : g} className={`diamond-slot ${g !== null ? 'revealed' : ''} ${isMatch ? 'match' : ''}`}>
+                                    {g === null
+                                        ? <GemPedestal index={[0, 1, 3, 6, 4][i]} slot={`pedestal-${i}`} label="Faceted gem pedestal" placeholder />
+                                        : <GemPedestal index={g} slot={i} label={GEMS[g].label} />}
                                 </div>
                             )
                         })}
                     </div>
+                    <div className="diamonds-tier-ladder" role="list" aria-label="Combo Hand Tier Ladder">
+                        <div className="diamonds-tier-heading" role="presentation"><span>COMBO HAND</span><span>RTP-NORMALIZED RETURN</span></div>
+                        {COMBO_TIERS.map(tier => {
+                            const active = activeTier === tier.key
+                            return <div key={tier.key} role="listitem" className={`diamonds-tier tier-${tier.tone}${active ? ' active-tier' : ''}`} data-tier={tier.key} aria-current={active ? 'true' : undefined}>
+                                <span className="tier-spark" aria-hidden="true" />
+                                <strong>{tier.label}</strong>
+                                <span>{tier.count} matching · from {payoutFor(tier.count, GEMS.length - 1, funBoost).toFixed(2)}×</span>
+                            </div>
+                        })}
+                    </div>
                     <table className="diamonds-paytable" aria-label="Gross payout multipliers by gem and match count">
-                        <caption>Best match pays · RTP-normalized gross return{funBoost !== 1 ? ' · Fun Mode applied' : ''}</caption>
+                        <caption>Combo Hand Tier Ladder · Best match pays · RTP-normalized gross return{funBoost !== 1 ? ' · Fun Mode applied' : ''}</caption>
                         <thead><tr><th scope="col">Gem</th>{[2, 3, 4, 5].map(count => <th key={count} scope="col">{count} match</th>)}</tr></thead>
                         <tbody>{GEMS.map((gem, gemIndex) => <tr key={gem.label} className={gemIndex === matchedIndex && matchedCount >= 2 ? 'active-tier' : ''}>
                             <th scope="row"><GemSvg index={gemIndex} slot={`legend-${gemIndex}`} label={gem.label} compact />{gem.label}</th>
