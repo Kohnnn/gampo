@@ -305,8 +305,16 @@ export default function TomeOfLifeGame() {
                             <small>Read the runes. Choose your fate.</small>
                         </div>
                     </div>
-                    <div className="tome-pages" data-mobile-critical-surface>
-                        {pages.map((p, idx) => {
+                    <div className={`tome-pages-stage ${pendingDouble ? 'wild-armed' : ''} ${pages.some(Boolean) ? 'has-reveals' : ''}`} data-mobile-critical-surface>
+                        <svg className="tome-payline-overlay" viewBox="0 0 430 200" aria-hidden="true" focusable="false">
+                            <path className="tome-payline-shadow" d="M62 102 C132 50 212 154 284 94 S360 72 396 102" />
+                            <path className="tome-payline-trace" d="M62 102 C132 50 212 154 284 94 S360 72 396 102" />
+                            <circle className="tome-payline-node" cx="62" cy="102" r="4" />
+                            <circle className="tome-payline-node" cx="214" cy="112" r="4" />
+                            <circle className="tome-payline-node" cx="366" cy="94" r="4" />
+                        </svg>
+                        <div className="tome-pages">
+                            {pages.map((p, idx) => {
                             const isActive = inRound && idx === pageIndex && p === null
                             const isRevealed = p !== null
                             let effectText
@@ -322,6 +330,7 @@ export default function TomeOfLifeGame() {
                                 isRevealed ? 'revealed' : '',
                                 p?.id === 'skull' ? 'skull' : '',
                                 p?.id === 'star' ? 'star' : '',
+                                p?.id === 'star' ? 'wild' : '',
                             ].join(' ')
                             return (
                                 <div key={idx} className={`tome-page ${cls}`}>
@@ -329,6 +338,7 @@ export default function TomeOfLifeGame() {
                                         <>
                                             <div className="tome-symbol-wrap">
                                                 <TomeSymbolArt symbol={p.id} index={idx} />
+                                                {p.id === 'star' && <span className="tome-wild-burst" aria-hidden="true" />}
                                             </div>
                                             <span className="tome-name">{p.name}</span>
                                             <span className="tome-mult">{effectText}</span>
@@ -344,7 +354,12 @@ export default function TomeOfLifeGame() {
                                     )}
                                 </div>
                             )
-                        })}
+                            })}
+                        </div>
+                        <div className="tome-wild-atmosphere" aria-hidden="true">
+                            <span>WILD BOOK</span>
+                            <strong>×2 ARMED</strong>
+                        </div>
                     </div>
                     <div className="tome-actions">
                         <StageActionButton disabled={!inRound || running || pageIndex >= PAGE_COUNT} onClick={readNextPage}>

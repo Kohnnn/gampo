@@ -146,6 +146,7 @@ function App() {
                 <Route path="drill" element={lazied(<DrillGame />, 'drill')} />
                 <Route path="packs" element={lazied(<PacksGame />, 'packs')} />
                 <Route path="tomeoflife" element={lazied(<TomeOfLifeGame />, 'tomeoflife')} />
+                <Route path="tome-of-life" element={<Navigate to="/tomeoflife" replace />} />
                 <Route path="tarot" element={lazied(<TarotGame />, 'tarot')} />
                 <Route path="sandbox" element={lazied(<StrategySandboxPage />, 'sandbox')} />
                 <Route path="strategy-sandbox" element={<Navigate to="/sandbox" replace />} />

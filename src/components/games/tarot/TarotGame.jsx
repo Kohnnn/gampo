@@ -29,7 +29,7 @@ import { getBigWinThreshold,
 import { useOriginalsPreloader } from '../../games/resources/useOriginalsPreloader'
 import { useCancellableTimeouts } from '../../../utils/scheduling'
 import EducationPanel from '../../EducationPanel'
-import TarotCardArt from './TarotCardArt'
+import TarotCardArt, { SuitEmblem } from './TarotCardArt'
 import { contributionFor, drawSpread, expectedMultiplierForSuit, MATCH_BONUS, readingFor, SUITS, TARGET_RTP, topContributionForSuit } from './tarotModel'
 import './tarot.css'
 import { rejectedResult } from '../primitives/autoAccounting'
@@ -54,11 +54,14 @@ export default function TarotGame() {
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [lastBet, setLastBet] = useState(null)
     const [toast, setToast] = useState(null)
+    const [payoutSummary, setPayoutSummary] = useState(null)
     const { schedule } = useCancellableTimeouts()
 
     const machine = useRoundMachine({})
     const matchedCount = revealed.filter(r => r && r.matched).length
+    const synergyCount = revealed.filter(r => r && r.synergy).length
     const majorCount = revealed.filter(r => r?.card?.isMajor).length
+    const arcanaCombo = majorCount >= 2
     const bgmMode = running || majorCount > 0 || matchedCount >= 2 ? 'bonus' : 'idle'
     useGameBgm('tarot', bgmMode)
 
@@ -72,6 +75,7 @@ export default function TarotGame() {
         setLastBet(betAmount)
         setRunning(true)
         setToast(null)
+        setPayoutSummary(null)
         setActiveReadingIndex(null)
         setRevealed([null, null, null])
         playSound('click')
@@ -79,7 +83,14 @@ export default function TarotGame() {
         sfx.play('deal', { volume: 0.5 })
 
         const draws = drawSpread(() => nextRoll('tarot').roll)
-        const contributions = draws.map(c => ({ card: c, contribution: contributionFor(c, pickedSuit), matched: c.suit === pickedSuit }))
+        const majorDrawCount = draws.filter(card => card.isMajor).length
+        const hasArcanaCombo = majorDrawCount >= 2
+        const contributions = draws.map(c => ({
+            card: c,
+            contribution: contributionFor(c, pickedSuit),
+            matched: c.suit === pickedSuit,
+            synergy: c.suit === pickedSuit || (c.isMajor && hasArcanaCombo),
+        }))
         const totalMult = Number(contributions.reduce((s, r) => s + r.contribution, 0).toFixed(3))
         const returnAmount = round2(betAmount * totalMult)
         const profit = round2(returnAmount - betAmount)
@@ -114,6 +125,7 @@ export default function TarotGame() {
                 amount: profit,
                 message: contributions.map(c => c.card.name).join(', '),
             })
+            setPayoutSummary({ multiplier: headlineMult, returnAmount, profit, matchedCount: contributions.filter(c => c.matched).length, synergyCount: contributions.filter(c => c.synergy).length, arcanaCombo: hasArcanaCombo })
             if (won && headlineMult >= 5) {
                 playSound('bigwin')
                 sfx.play('bonus', { volume: 0.72 })
@@ -195,7 +207,7 @@ export default function TarotGame() {
                                 disabled={running}
                                 onClick={() => setPickedSuit(s)}
                             >
-                                <span className="glyph" style={{ color: SUITS[s].color }}>{SUITS[s].mark}</span>
+                                <span className="glyph" style={{ color: SUITS[s].color }}><SuitEmblem suit={s} color={SUITS[s].color} size={30} /></span>
                                 {SUITS[s].name}
                             </button>
                         ))}
@@ -204,12 +216,14 @@ export default function TarotGame() {
                         {revealed.map((entry, i) => {
                             const card = entry?.card
                             const matched = entry?.matched
+                            const synergy = entry?.synergy
                             const cls = [
                                 entry ? '' : 'hidden',
                                 matched ? 'matched' : '',
+                                synergy ? 'synergy' : '',
                             ].join(' ')
                             return (
-                                <div key={i} className={`tarot-slot ${cls}`} style={{ '--rarity': matched ? SUITS[pickedSuit].color : 'rgba(180, 120, 255, 0.45)' }}>
+                                <div key={i} className={`tarot-slot ${cls}`} style={{ '--rarity': synergy ? SUITS[pickedSuit].color : 'rgba(180, 120, 255, 0.45)', '--flip-delay': `${i * REVEAL_STAGGER_MS}ms` }}>
                                     <button
                                         className="tarot-card-button"
                                         type="button"
@@ -218,17 +232,19 @@ export default function TarotGame() {
                                         onClick={() => setActiveReadingIndex(i)}
                                     >
                                         <TarotCardArt
+                                            key={`${i}-${card?.id || 'back'}`}
                                             card={card}
                                             hidden={!card}
                                             position={POSITIONS[i]}
                                             matched={matched}
+                                            synergy={synergy}
                                             multiplier={entry?.contribution || 0}
                                         />
                                     </button>
                                     {card && (
                                         <div className="tarot-card-readout">
                                             <span>{SUITS[card.suit]?.name || 'Major Arcana'}</span>
-                                            <strong>{card.isMajor ? 'Major omen' : matched ? 'Matched omen' : 'Base omen'}</strong>
+                                        <strong>{synergy && !matched ? 'Arcana combo' : card.isMajor ? 'Major omen' : matched ? 'Matched omen' : 'Base omen'}</strong>
                                         </div>
                                     )}
                                 </div>
@@ -236,8 +252,17 @@ export default function TarotGame() {
                         })}
                     </div>
                     <div>
-                        <MultiplierBadge label="Matched" value={matchedCount} suffix="" size="sm" state={running ? 'active' : 'idle'} />
+                        <div className="tarot-signal-row">
+                            <MultiplierBadge label="Matched" value={matchedCount} suffix="" size="sm" state={running ? 'active' : 'idle'} />
+                            <MultiplierBadge label="Synergy" value={synergyCount} suffix="" size="sm" state={synergyCount > 0 ? 'win' : 'idle'} />
+                            {arcanaCombo && <span className="tarot-combo-badge">ARCANA COMBO</span>}
+                        </div>
                     </div>
+                    <section className="tarot-payout-summary" aria-live="polite">
+                        <div><span>Spread payout</span><strong>{payoutSummary ? `×${payoutSummary.multiplier.toFixed(2)}` : 'Awaiting pull'}</strong></div>
+                        <div><span>Return</span><strong>{payoutSummary ? formatCredits(payoutSummary.returnAmount) : '—'}</strong></div>
+                        <div><span>Net practice credits</span><strong className={payoutSummary?.profit >= 0 ? 'positive' : 'negative'}>{payoutSummary ? `${payoutSummary.profit >= 0 ? '+' : ''}${formatCredits(payoutSummary.profit)}` : '—'}</strong></div>
+                    </section>
                     {activeReading && (
                         <section className="tarot-reading-panel" aria-live="polite">
                             <header>

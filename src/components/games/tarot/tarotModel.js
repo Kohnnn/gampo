@@ -8,10 +8,10 @@ export const OFF_SUIT_FACTOR = 0.45
 export const TAROT_BACK_IMAGE = TAROT_CARD_BACK
 
 export const SUITS = {
-    wands: { id: 'wands', name: 'Wands', mark: 'W', color: '#ff7a7c' },
-    cups: { id: 'cups', name: 'Cups', mark: 'C', color: '#4cc9f0' },
-    swords: { id: 'swords', name: 'Swords', mark: 'S', color: '#c7d1e0' },
-    pentacles: { id: 'pentacles', name: 'Pentacles', mark: 'P', color: '#ffd166' },
+    wands: { id: 'wands', name: 'Wands', mark: 'W', symbol: 'wand', color: '#ff7a7c' },
+    cups: { id: 'cups', name: 'Cups', mark: 'C', symbol: 'cup', color: '#4cc9f0' },
+    swords: { id: 'swords', name: 'Swords', mark: 'S', symbol: 'sword', color: '#c7d1e0' },
+    pentacles: { id: 'pentacles', name: 'Pentacles', mark: 'P', symbol: 'pentacle', color: '#ffd166' },
     major: { id: 'major', name: 'Major Arcana', mark: 'M', color: '#b478ff' },
 }
 
