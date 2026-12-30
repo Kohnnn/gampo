@@ -45,6 +45,15 @@ const PACK_REVEAL_DELAY_MS = 320
 
 const packStake = (amount, cost) => Math.max(1, Math.round(amount * cost * 100) / 100)
 
+function rarityBand(item) {
+    if (!item) return 'sealed'
+    if (item.mult >= 12) return 'mythic'
+    if (item.mult >= 2) return 'gold'
+    if (item.mult >= 1) return 'blue'
+    if (item.mult > 0) return 'silver'
+    return 'bronze'
+}
+
 export const TIERS = {
     common: {
         label: 'Common',
@@ -292,11 +301,12 @@ export default function PacksGame() {
                             </button>
                         ))}
                     </div>
-                    <div className="packs-row">
+                    <div className={`packs-row ${running ? 'opening' : ''}`} data-opening={running ? 'true' : 'false'}>
                         {revealed.map((r, i) => (
-                            <div key={i} className={`packs-card ${r ? 'revealed' : 'hidden'}`} style={{ '--rarity': r?.color }} data-pack-state={r ? 'revealed' : 'sealed'}>
+                            <div key={i} className={`packs-card ${r ? `revealed packs-rarity-${rarityBand(r)}` : 'hidden'}`} style={{ '--rarity': r?.color }} data-pack-state={r ? 'revealed' : 'sealed'}>
                                 {r ? (
                                     <>
+                                        <span className="packs-aura-beam" aria-hidden="true" />
                                         <span className="icon" aria-hidden="true"><PackArt revealed item={r} tier={tier} id={`pack-card-${i}`} index={i} /></span>
                                         <span className="name">{r.name}</span>
                                         <span className="mult">×{r.mult.toFixed(2)}</span>
@@ -311,6 +321,11 @@ export default function PacksGame() {
                         {tierConf.pool.map((p, i) => (
                             <span key={i} style={{ color: p.color }}><PackPrizeIcon type={p.icon} color={p.color} label={p.name} /> ×{p.mult.toFixed(2)}</span>
                         ))}
+                    </div>
+                    <div className="packs-odds-strip" aria-label={`${tierConf.label} probability summary`}>
+                        <span><b>EV</b> ×{tierStats.expectedMult.toFixed(2)}</span>
+                        <span><b>Win odds</b> {(tierStats.winProbability * 100).toFixed(1)}%</span>
+                        <span><b>Reveal</b> 3 cards · mean payout</span>
                     </div>
                     <MultiplierBadge label="Tier" value={tierConf.cost} suffix="" size="sm" state={running ? 'active' : 'idle'} />
                     {acceptedPack && <ActionLockOverlay active label={`Opening ${acceptedPack.label} · Accepted stake ${formatCredits(acceptedPack.stake)}`} />}

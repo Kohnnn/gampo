@@ -14,6 +14,18 @@ export function resolveTierArt(tier = 'common') {
     return TIER_ART[tier] || TIER_ART.common
 }
 
+/** Shared micro-foil geometry keeps each tier's pack surface metallic while
+ * allowing the prismatic Mythic treatment to read at small card sizes. */
+export function foilPatternSpec(tier = 'common') {
+    const art = resolveTierArt(tier)
+    return {
+        size: tier === 'mythic' ? 14 : tier === 'rare' ? 16 : 18,
+        edge: art.edge,
+        accent: art.accent,
+        opacity: tier === 'mythic' ? .24 : .18,
+    }
+}
+
 /** Return a deterministic SVG-safe identifier for React's inline definitions. */
 export function svgId(prefix = 'pack') {
     return String(prefix).replace(/[^a-z0-9_-]/gi, '-').toLowerCase()

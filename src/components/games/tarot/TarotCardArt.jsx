@@ -26,6 +26,19 @@ const MAJOR = {
 }
 const SUIT_GLYPH = { wands: 'wand', cups: 'cup', swords: 'sword', pentacles: 'pentacle' }
 
+/** Compact suit sigil used by the selector. Kept as an inline SVG so the
+ * selector stays sharp at every scale and does not fall back to letter marks. */
+export function SuitEmblem({ suit, color, size = 24 }) {
+    const stroke = color || SUITS[suit]?.color || '#ffeaa0'
+    const common = { fill: 'none', stroke, strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }
+    let art
+    if (suit === 'wands') art = <><path d="M7 21 17 3" {...common} /><path d="M5 21h4M15 3h4" {...common} /><path d="m8 7 3 2M5 13l3 2" {...common} /></>
+    if (suit === 'cups') art = <><path d="M4 5h16v5c0 5-3 8-8 8s-8-3-8-8z" {...common} /><path d="M4 8H2c0 5 2 7 6 7M20 8h2c0 5-2 7-6 7M12 18v3M8 23h8" {...common} /></>
+    if (suit === 'swords') art = <><path d="m12 2 3 12-3 5-3-5z" fill={stroke} fillOpacity=".18" {...common} /><path d="M4 15h16M12 19v4M9 23h6" {...common} /></>
+    if (suit === 'pentacles') art = <><circle cx="12" cy="12" r="9" {...common} /><path d="m12 5 2.1 4.3 4.7.7-3.4 3.3.8 4.7-4.2-2.2-4.2 2.2.8-4.7-3.4-3.3 4.7-.7z" {...common} /></>
+    return <svg className="tarot-suit-emblem" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="rgba(3,8,20,.42)" stroke={stroke} strokeOpacity=".28" />{art || <circle cx="12" cy="12" r="5" {...common} />}</svg>
+}
+
 function majorKey(name) {
     return String(name || '').toLowerCase().replace(/^the\s+/, '').replace(/[^a-z0-9]/g, '')
 }
@@ -162,7 +175,7 @@ function Back({ id }) {
     </svg>
 }
 
-export default function TarotCardArt({ card, hidden, position, matched, multiplier }) {
+export default function TarotCardArt({ card, hidden, position, matched, synergy, multiplier }) {
     const safe = String(card?.id || 'back') + '-' + String(position || 'card')
     const id = 'tarot-' + safe.toLowerCase().replace(/[^a-z0-9-]/g, '-')
     if (hidden || !card) return <div className="tarot-card-art tarot-card"><Back id={id} /><span className="tarot-card-position">{position}</span><span className="tarot-hidden-label">Pull</span></div>
@@ -170,7 +183,7 @@ export default function TarotCardArt({ card, hidden, position, matched, multipli
     const major = Boolean(card.isMajor)
     const info = MAJOR[majorKey(card.name)] || MAJOR.world
     const accent = major ? info[2] : suit.color
-    return <div className={'tarot-card-art tarot-card ' + (matched ? 'matched ' : '') + (major ? 'major' : '')} style={{ '--rarity': accent }}>
+    return <div className={'tarot-card-art tarot-card ' + (matched ? 'matched ' : '') + (synergy ? 'synergy ' : '') + (major ? 'major' : '')} style={{ '--rarity': accent }}>
         <Frame id={id} accent={accent} major={major} label={position + ': ' + card.name}>
             {major ? <Scene id={id} motif={info[3]} accent={accent} title={info[1]} /> : <g className="tarot-minor-scene"><circle cx="130" cy="178" r="70" fill="none" stroke={accent} strokeOpacity=".25" strokeDasharray="3 5" /><Pips suit={card} color={accent} /><text x="130" y="299" textAnchor="middle" fill={accent} fontSize="10" fontWeight="900" letterSpacing="2">{suit.name.toUpperCase()}</text></g>}
             <text x="130" y="33" textAnchor="middle" fill="#fff" fontSize="9" fontWeight="900" letterSpacing="1.5">{String(position).toUpperCase()}</text><text x="30" y="34" fill="#ffeaa0" fontSize="11" fontWeight="900">{card.displayRank || card.rank}</text><TarotGlyph name={major ? info[0] : SUIT_GLYPH[card.suit]} color={accent} /><text x="130" y="348" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="900" letterSpacing=".7">{card.name.toUpperCase()}</text><text x="130" y="362" textAnchor="middle" fill={accent} fontSize="11" fontWeight="900">x{Number(multiplier || 0).toFixed(2)}</text>

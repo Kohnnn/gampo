@@ -120,7 +120,9 @@ export function TomeCabinetArt() {
                 </pattern>
             </defs>
             <ellipse cx="180" cy="76" rx="148" ry="63" fill="url(#tome-cabinet-lamp)" filter="url(#tome-cabinet-soft-glow)" />
-            <path d="M55 25Q180 4 305 25l-8 95q-117 15-234 0Z" fill="#120b09" fillOpacity=".82" stroke="#d8a84f" strokeOpacity=".55" />
+            <path className="tome-cabinet-frame" d="M55 25Q180 4 305 25l-8 95q-117 15-234 0Z" fill="#120b09" fillOpacity=".82" stroke="#d8a84f" strokeOpacity=".55" />
+            <path d="M48 22Q180-2 312 22M48 122Q180 142 312 122" fill="none" stroke="#f8d77f" strokeOpacity=".72" strokeWidth="2" strokeDasharray="2 7" />
+            <path d="m71 27 8 9-8 9-8-9ZM289 27l-8 9 8 9 8-9Z" fill="#ffe79b" fillOpacity=".75" stroke="#a66e2b" strokeWidth="1" />
             <path d="M62 31Q121 20 174 29v88q-57-13-108-2Z" fill="url(#tome-cabinet-cover)" stroke="#f0c86b" strokeWidth="2" />
             <path d="M186 29q53-9 112 2l-4 85q-51-11-108 2Z" fill="url(#tome-cabinet-cover)" stroke="#f0c86b" strokeWidth="2" />
             <path d="M70 38Q121 29 168 36v72q-46-10-94-3ZM192 36q47-7 98 2l-3 69q-48-8-95 3Z" fill="url(#tome-cabinet-page)" stroke="#f7dc8e" strokeOpacity=".8" />
