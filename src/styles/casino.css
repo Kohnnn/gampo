@@ -2579,6 +2579,10 @@
     justify-content: flex-end;
 }
 
+.casino-page.catalog-page .casino-game-overlay-meta b {
+    display: none;
+}
+
 .casino-page.catalog-page .casino-game-body {
     position: absolute;
     inset: auto 0 0;
@@ -2592,8 +2596,12 @@
 
 .casino-page.catalog-page .casino-game-badges {
     width: max-content;
-    max-width: calc(100% - 132px);
+    max-width: calc(100% - 68px);
     margin: 0;
+}
+
+.casino-page.catalog-page .casino-game-badges .casino-game-more {
+    display: none;
 }
 
 @media (max-width: 780px) {
@@ -2611,6 +2619,6 @@
     }
 
     .casino-page.catalog-page .casino-game-badges {
-        max-width: calc(100% - 108px);
+        max-width: calc(100% - 62px);
     }
 }
