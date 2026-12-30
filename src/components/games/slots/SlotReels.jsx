@@ -48,7 +48,7 @@ function ReelSymbolStrip({ config, item, index, spinning = false }) {
  * }} props
  */
 export function renderSlotReels({
-    config, stageFullscreen, reelFrameRef, running, stoppedCols, anticipating, anticipationScatters,
+    config, cabinetAtmosphere = config?.cabinetAtmosphere, stageFullscreen, reelFrameRef, running, stoppedCols, anticipating, anticipationScatters,
     lockedCols, toggleColLock, wildColumns, displayGrid, cellPositions, lastResult, winningCells,
     cascadePopCells, stickyWilds, cascadeStepIndex, cascadeTraceCells, retriggerFlyers, retriggerPop,
     showPaylines, paylinesInfo, duelReels = [], nearMiss = null,
@@ -106,6 +106,15 @@ export function renderSlotReels({
                 data-slot-near-miss={nearMiss && !running ? 'true' : undefined}
                 data-slot-cabinet="luxury"
                 data-slot-reels={`${config.layout.cols}x${config.layout.rows}`}
+                data-slot-atmosphere={cabinetAtmosphere?.name}
+                style={{
+                    '--slot-cabinet-surface': cabinetAtmosphere?.surface,
+                    '--slot-cabinet-surface-deep': cabinetAtmosphere?.surfaceDeep,
+                    '--slot-cabinet-rim': cabinetAtmosphere?.rim,
+                    '--slot-cabinet-glow': cabinetAtmosphere?.glow,
+                    '--slot-cabinet-highlight': cabinetAtmosphere?.highlight,
+                    '--slot-cabinet-shadow': cabinetAtmosphere?.shadow,
+                }}
             >
                 {config.layout.evaluation === 'megaways' ? (
                     <div className="slot-megaways-grid" style={{

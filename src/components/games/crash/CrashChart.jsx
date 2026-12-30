@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSettings } from '../../../hooks/useSettings'
 
-export default function CrashChart({ phase, multiplier, elapsedTime, players = [], target = 2 }) {
+export default function CrashChart({ phase, multiplier, elapsedTime, players = [], target = 2, targetLines = [] }) {
     const { reduceMotion, animations } = useSettings()
     const [osReduced, setOsReduced] = useState(() => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches))
     const motionSuppressed = reduceMotion || !animations || osReduced
@@ -71,13 +71,13 @@ export default function CrashChart({ phase, multiplier, elapsedTime, players = [
                 if (explosionRef.current) explosionRef.current.style.display = 'none'
                 drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase: 'idle', multiplier: Math.exp(0.4), elapsedTime: 4, maxTime: 8, maxMult: 4 })
             }
-            else drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase, multiplier, elapsedTime, maxTime, maxMult, target, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, motionSuppressed, bustDecay: motionSuppressed ? 1.4 : explosionTickRef.current.t })
+            else drawCanvas({ canvas: canvasRef.current, size: sizeRef.current, phase, multiplier, elapsedTime, maxTime, maxMult, target, targetLines, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, motionSuppressed, bustDecay: motionSuppressed ? 1.4 : explosionTickRef.current.t })
             if (phase !== 'idle' && !motionSuppressed && players.some(p => p.cashed && multiplier >= p.target && multiplier - p.target < 0.22)) {
                 forceRender(v => (v + 1) % 100000)
             }
         }
         redrawRef.current()
-    }, [phase, multiplier, elapsedTime, maxTime, maxMult, target, motionSuppressed, players])
+    }, [phase, multiplier, elapsedTime, maxTime, maxMult, target, targetLines, motionSuppressed, players])
 
     useEffect(() => {
         if (phase !== 'idle' || motionSuppressed) {
@@ -164,7 +164,7 @@ function rgbaFromRgb(rgb, alpha) {
     return rgb.replace('rgb(', 'rgba(').replace(')', `, ${alpha})`)
 }
 
-function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime, maxMult, target = 2, rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, motionSuppressed = false, bustDecay = 0 }) {
+function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime, maxMult, target = 2, targetLines = [], rocketRef, exhaustRef, explosionRef, endpointRef, bustEndpointRef, motionSuppressed = false, bustDecay = 0 }) {
     if (!canvas) return
     const { width, height, dpr } = size
     if (!width || !height) return
@@ -244,6 +244,48 @@ function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime,
     ctx.font = '700 10px system-ui, sans-serif'
     ctx.fillText(`AUTO ${safeTarget.toFixed(2)}×`, padding.left + 8, targetY - 6)
     ctx.restore?.()
+
+    // Dual-bet altitude guides. Each active slot gets its own clean runway
+    // line, and a locked green pin is placed on the curve at its cashout.
+    const guides = Array.isArray(targetLines) ? targetLines.filter(line => Number(line?.target) > 1) : []
+    guides.forEach((line, index) => {
+        const lineTarget = Number(line.target)
+        const y = Math.max(padding.top + 2, Math.min(height - padding.bottom - 2, multToY(Math.min(maxMult, lineTarget))))
+        const color = line.color || (index ? '#d29cff' : '#74ffd2')
+        ctx.save?.()
+        ctx.setLineDash?.([3, 6])
+        ctx.strokeStyle = color
+        ctx.globalAlpha = line.active === false ? 0.28 : 0.7
+        ctx.lineWidth = line.active === false ? 1 : 1.5
+        ctx.beginPath()
+        ctx.moveTo(padding.left, y)
+        ctx.lineTo(width - padding.right, y)
+        ctx.stroke()
+        ctx.setLineDash?.([])
+        ctx.globalAlpha = line.active === false ? 0.45 : 0.95
+        ctx.fillStyle = color
+        ctx.font = '800 9px system-ui, sans-serif'
+        ctx.textAlign = 'right'
+        ctx.fillText(`${line.id || 'BET'} ${lineTarget.toFixed(2)}×`, width - padding.right - 8, y - 5)
+        const cashout = Number(line.cashoutAt)
+        if (cashout > 1 && elapsedTime > 0) {
+            const markerTime = Math.min(elapsedTime, Math.max(0, Math.log(cashout) / 0.1))
+            const markerX = timeToX(markerTime)
+            const markerY = Math.max(padding.top, multToY(Math.min(maxMult, cashout)))
+            ctx.globalCompositeOperation = 'lighter'
+            ctx.shadowColor = '#53ffae'
+            ctx.shadowBlur = 14
+            ctx.fillStyle = '#53ffae'
+            ctx.beginPath(); ctx.arc(markerX, markerY, 5, 0, Math.PI * 2); ctx.fill()
+            ctx.shadowBlur = 0
+            ctx.strokeStyle = '#eafff4'
+            ctx.lineWidth = 1.5
+            ctx.beginPath(); ctx.moveTo(markerX, markerY - 12); ctx.lineTo(markerX, markerY - 4); ctx.stroke()
+            ctx.beginPath(); ctx.moveTo(markerX - 4, markerY - 12); ctx.lineTo(markerX + 4, markerY - 12); ctx.lineTo(markerX, markerY - 17); ctx.closePath(); ctx.fill()
+            ctx.globalCompositeOperation = 'source-over'
+        }
+        ctx.restore?.()
+    })
 
     // Curve
     if (elapsedTime <= 0) return

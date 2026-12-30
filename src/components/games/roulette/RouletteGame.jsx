@@ -9,7 +9,7 @@ import { useCancellableFrames, useCancellableTimeouts } from '../../../utils/sch
 import { useScrollActionIntoView } from '../../../hooks/useScrollActionIntoView'
 import { getBigWinThreshold, BetPanel, BigWinOverlay, CoreStageFrame, GameShell, HistoryDrawer, RecentResultsStrip, StatsOverlay, useGameSession, ResultToast } from '../primitives'
 import { notAdmittedResult, rejectedResult } from '../primitives/autoAccounting'
-import { WHEEL_ORDER, buildRouletteCoverage, colorOf, makeBet, resolveRouletteTicket } from './layout'
+import { FRENCH_CALL_BETS, WHEEL_ORDER, buildRouletteCoverage, colorOf, makeBet, neighboursOf, resolveRouletteTicket } from './layout'
 import EducationPanel from '../../EducationPanel'
 import './roulette.css'
 import { useGameBgm } from '../../../audio/useBgm'
@@ -157,6 +157,7 @@ export default function RouletteGame() {
     const [lastChips, setLastChips] = useState([])
     const [lastTotal, setLastTotal] = useState(null)
     const [hoveredCoverage, setHoveredCoverage] = useState(null)
+    const [callBetsOpen, setCallBetsOpen] = useState(true)
 
     const roundLocked = spinning || bettingMs > 0
     const totalStake = bets.reduce((sum, b) => sum + b.amount, 0)
@@ -173,10 +174,47 @@ export default function RouletteGame() {
         sfx.play('chip', { volume: type === 'straight' ? 0.42 : 0.56 })
     }
 
+    const addCallBet = (call) => {
+        if (roundLocked || chip <= 0) return
+        const callGroup = crypto.randomUUID()
+        const legs = []
+        for (const leg of call.legs) {
+            for (let i = 0; i < (leg.count || 1); i += 1) {
+                legs.push({
+                    ...bestBetForCell(makeBet(leg.type, leg.params).numbers, chip, leg.type, leg.params),
+                    callGroup,
+                    callId: call.id,
+                    callLabel: call.label,
+                })
+            }
+        }
+        setBets(prev => [...prev, ...legs])
+        sfx.play('chip', { volume: 0.58 })
+    }
+
+    const addNeighboursBet = (number) => {
+        if (roundLocked || chip <= 0) return
+        const callGroup = crypto.randomUUID()
+        const numbers = neighboursOf(number, 2)
+        const legs = numbers.map(n => ({
+            ...bestBetForCell([n], chip, 'straight', { n }),
+            callGroup,
+            callId: `neighbours-${number}`,
+            callLabel: `Neighbors ±2 · ${number}`,
+        }))
+        setBets(prev => [...prev, ...legs])
+        sfx.play('chip', { volume: 0.52 })
+    }
+
     const undo = () => {
         if (roundLocked) return
         sfx.play('click', { volume: 0.28 })
-        setBets(prev => prev.slice(0, -1))
+        setBets(prev => {
+            const last = prev[prev.length - 1]
+            if (!last) return prev
+            if (!last.callGroup) return prev.slice(0, -1)
+            return prev.filter(bet => bet.callGroup !== last.callGroup)
+        })
     }
     const clear = () => {
         if (roundLocked) return
@@ -222,7 +260,14 @@ export default function RouletteGame() {
         }
         inFlightRef.current = true
         // Snapshot for Rebet/Auto.
-        setLastChips(activeBets.map(b => ({ type: b.type, params: b.params, amount: b.amount })))
+        setLastChips(activeBets.map(b => ({
+            type: b.type,
+            params: b.params,
+            amount: b.amount,
+            callGroup: b.callGroup,
+            callId: b.callId,
+            callLabel: b.callLabel,
+        })))
         setLastTotal(stake)
         playSound('tick')
         sfx.play('click', { volume: 0.35 })
@@ -364,12 +409,12 @@ export default function RouletteGame() {
     const groupedBets = useMemo(() => {
         const map = new Map()
         for (const bet of bets) {
-            const key = `${bet.type}:${JSON.stringify(bet.params || {})}`
+            const key = bet.callGroup || `${bet.type}:${JSON.stringify(bet.params || {})}`
             const current = map.get(key) || {
-                label: betLabel(bet.type, bet.params),
+                label: bet.callLabel || betLabel(bet.type, bet.params),
                 amount: 0,
                 count: 0,
-                payout: makeBet(bet.type, bet.params).payout,
+                payout: bet.callGroup ? null : makeBet(bet.type, bet.params).payout,
             }
             current.amount += bet.amount
             current.count += 1
@@ -627,7 +672,7 @@ export default function RouletteGame() {
                         ) : groupedBets.map(item => (
                             <span key={item.label} className="rou-ticket-chip">
                                 <b>{item.label}</b>
-                                <em>{formatCredits(item.amount)} · {item.payout.toFixed(2)}x</em>
+                                <em>{formatCredits(item.amount)} · {item.count} chip{item.count === 1 ? '' : 's'}{item.payout === null ? '' : ` · ${item.payout.toFixed(2)}x`}</em>
                             </span>
                         ))}
                     </div>
@@ -700,24 +745,45 @@ export default function RouletteGame() {
                             >{row.label}{betTotal(row.type) ? ` · ${formatCredits(betTotal(row.type))}` : ''}</button>
                         ))}
                     </div>
-                    <div className="rou-racetrack">
-                        {[
-                            { type: 'voisins', label: 'Voisins 17' },
-                            { type: 'tier', label: 'Tier 12' },
-                            { type: 'orphelins', label: 'Orphelins 8' },
-                            { type: 'zeroNeighbours', label: 'Zero 7' },
-                        ].map(row => (
-                            <button key={row.type} type="button"
-                                className={`rou-track-cell ${betTotal(row.type) ? 'has-bet' : ''}`}
-                                aria-label={betLabel(row.type)} aria-pressed={betTotal(row.type) > 0} disabled={roundLocked}
-                                onMouseEnter={() => setHoveredCoverage({ type: row.type })}
-                                onMouseLeave={() => setHoveredCoverage(null)}
-                                onFocus={() => setHoveredCoverage({ type: row.type })}
-                                onBlur={() => setHoveredCoverage(null)}
-                                onClick={() => addBet(row.type)}
-                            >{row.label}{betTotal(row.type) ? ` · ${formatCredits(betTotal(row.type))}` : ''}</button>
-                        ))}
-                    </div>
+                    <section className="rou-call-strip" aria-label="French racetrack call bets">
+                        <div className="rou-call-strip-head">
+                            <div>
+                                <span>French racetrack</span>
+                                <strong>Call bets</strong>
+                            </div>
+                            <button type="button" className="rou-call-toggle" aria-expanded={callBetsOpen} onClick={() => setCallBetsOpen(value => !value)}>
+                                {callBetsOpen ? 'Hide strip' : 'Show strip'}
+                            </button>
+                        </div>
+                        {callBetsOpen && (
+                            <div className="rou-call-strip-body">
+                                <div className="rou-call-grid">
+                                    {FRENCH_CALL_BETS.map(call => {
+                                        const active = bets.some(bet => bet.callId === call.id)
+                                        return (
+                                            <button key={call.id} type="button" className={`rou-call-cell ${active ? 'has-bet' : ''}`} disabled={roundLocked}
+                                                aria-label={`${call.label}, ${call.chips} chips`} aria-pressed={active}
+                                                onMouseEnter={() => setHoveredCoverage({ type: call.id })}
+                                                onMouseLeave={() => setHoveredCoverage(null)}
+                                                onClick={() => addCallBet(call)}>
+                                                <b>{call.label}</b>
+                                                <small>{call.chips} chips{active ? ' · active' : ''}</small>
+                                            </button>
+                                        )
+                                    })}
+                                </div>
+                                <div className="rou-neighbour-row">
+                                    <span className="rou-neighbour-label">Neighbors ±2</span>
+                                    <div className="rou-neighbour-chips" role="group" aria-label="Neighbors plus or minus two quick bets">
+                                        {Array.from({ length: 37 }, (_, number) => (
+                                            <button key={number} type="button" className={`rou-neighbour-chip ${bets.some(bet => bet.callId === `neighbours-${number}`) ? 'has-bet' : ''}`} disabled={roundLocked}
+                                                aria-label={`Neighbors plus or minus two around ${number}`} onClick={() => addNeighboursBet(number)}>{number}</button>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </section>
                 </details>
             </div>
             </CoreStageFrame>

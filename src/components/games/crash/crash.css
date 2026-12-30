@@ -526,6 +526,35 @@
 .crash-stage button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
 .crash-stage :focus-visible { outline: 2px solid #9cc8ff; outline-offset: 3px; }
 
+.crash-mode-toggle button.active {
+    border-color: rgba(116, 255, 214, .64);
+    color: #c9ffec;
+    background: linear-gradient(180deg, rgba(35, 159, 131, .3), rgba(8, 48, 48, .6));
+    box-shadow: 0 0 14px rgba(53, 255, 188, .16);
+}
+.crash-dual-config {
+    display: grid;
+    gap: 8px;
+    padding: 9px;
+    border: 1px solid rgba(116, 255, 214, .2);
+    border-radius: 10px;
+    background: linear-gradient(180deg, rgba(10, 50, 50, .26), rgba(4, 17, 25, .28));
+}
+.crash-dual-config .bp-section { padding: 0; }
+.crash-dual-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.crash-slot-cashout {
+    min-height: 38px;
+    border: 1px solid rgba(116, 255, 214, .58);
+    border-radius: 8px;
+    background: rgba(37, 173, 135, .2);
+    color: #caffea;
+    font-size: 10px;
+    font-weight: 950;
+    letter-spacing: .03em;
+}
+.crash-slot-cashout.alt { border-color: rgba(210, 156, 255, .58); background: rgba(127, 77, 172, .2); color: #f0ddff; }
+.crash-slot-cashout:disabled { opacity: .38; cursor: not-allowed; }
+
 /* Standby launch readout gives the empty stage a live target and a clear
    launch state before the multiplier starts moving. */
 .crash-screen.standby {
