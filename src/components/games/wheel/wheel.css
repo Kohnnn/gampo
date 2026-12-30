@@ -4,7 +4,7 @@
     height: 100%;
     min-height: 0;
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
     /* Pointer, disc, and result rail share one calibrated stack. Keep the
        stage gap at zero so the pointer never drifts from the wheel rim. */
     gap: 0;
@@ -36,7 +36,7 @@
 }
 
 .wheel-disc {
-    width: min(440px, 70.710678cqw, 70.710678cqh);
+    width: min(380px, 70.710678cqw, 70.710678cqh);
     aspect-ratio: 1;
     border-radius: 50%;
     position: relative;
@@ -278,7 +278,7 @@
     --wheel-pointer-depth: 50px;
     position: absolute;
     left: 50%;
-    top: calc(50% - min(220px, 35.355339cqw, 35.355339cqh) - var(--wheel-pointer-depth));
+    top: calc(50% - min(190px, 35.355339cqw, 35.355339cqh) - var(--wheel-pointer-depth));
     z-index: 7;
     margin: 0;
     transform: translateX(-50%);
@@ -371,3 +371,74 @@
 .gampo-no-animations .wheel-rim-hardware .wheel-led,
 .gampo-reduce-motion .wheel-stage .wheel-segment-label.winner,
 .gampo-no-animations .wheel-stage .wheel-segment-label.winner { animation: none; }
+
+/* The compact payout rail keeps every selected-risk tier visible beneath the
+   wheel without consuming the vertical space reserved for the hero. */
+.wheel-legend {
+    width: min(620px, 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 8px;
+    border: 1px solid rgba(255, 207, 90, .18);
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(9, 21, 31, .9), rgba(4, 12, 19, .82));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 8px 18px rgba(0, 0, 0, .22);
+}
+
+.wheel-legend-tier {
+    min-width: 54px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 5px 9px;
+    border: 1px solid color-mix(in srgb, var(--tier-color) 46%, transparent);
+    border-radius: 999px;
+    color: color-mix(in srgb, var(--tier-color) 84%, white);
+    background: color-mix(in srgb, var(--tier-color) 13%, rgba(8, 18, 27, .94));
+    font-size: 11px;
+    font-weight: 900;
+    letter-spacing: .01em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transition: box-shadow .25s ease, transform .25s ease, border-color .25s ease;
+}
+
+.wheel-legend-tier i {
+    width: 7px;
+    height: 7px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: var(--tier-color);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--tier-color) 75%, transparent);
+}
+
+.wheel-legend-tier.tier-0 { --tier-color: #8899ad; }
+.wheel-legend-tier.tier-1 { --tier-color: #41d6ff; }
+.wheel-legend-tier.tier-2 { --tier-color: #00e701; }
+.wheel-legend-tier.tier-3 { --tier-color: #ffcf5a; }
+.wheel-legend-tier.tier-4 { --tier-color: #ff8c69; }
+.wheel-legend-tier.tier-5 { --tier-color: #d99bff; }
+
+.wheel-legend-tier.is-landed {
+    border-color: color-mix(in srgb, var(--tier-color) 82%, white);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--tier-color) 22%, transparent), 0 0 18px color-mix(in srgb, var(--tier-color) 46%, transparent), inset 0 0 12px color-mix(in srgb, var(--tier-color) 16%, transparent);
+    transform: translateY(-1px) scale(1.04);
+}
+
+@media (max-width: 560px) {
+    .wheel-legend {
+        gap: 4px;
+        padding: 5px;
+        border-radius: 14px;
+    }
+
+    .wheel-legend-tier {
+        min-width: 47px;
+        padding: 4px 6px;
+        font-size: 10px;
+    }
+}

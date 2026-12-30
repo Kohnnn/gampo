@@ -106,6 +106,7 @@ export default function WheelGame() {
     const effectiveRtp = funBoostedRtp(WHEEL_RTP)
     const segments = normalizeWheel(wheelShapes[risk], effectiveRtp)
     const wheelGradient = wheelGradientFor(segments)
+    const multiplierTiers = [...new Set(segments.map(segment => segment.toFixed(2)))].sort((a, b) => Number(a) - Number(b))
 
     const handleEvent = useCallback((ev) => {
         if (!ev) return
@@ -294,6 +295,17 @@ export default function WheelGame() {
                                 <strong>{last === null ? '—' : `${last.toFixed(2)}×`}</strong>
                             </div>
                         </div>
+                    </div>
+                    <div className="wheel-legend" aria-label={`${risk} risk multiplier tiers`}>
+                        {multiplierTiers.map((tier, index) => {
+                            const isLanded = last !== null && Number(tier) === last
+                            return (
+                                <span key={tier} className={`wheel-legend-tier tier-${index % 6} ${isLanded ? 'is-landed' : ''}`}>
+                                    <i aria-hidden="true" />
+                                    <strong>{tier}×</strong>
+                                </span>
+                            )
+                        })}
                     </div>
                     <div className="wheel-last">
                         <MultiplierBadge label="Last" value={last === null ? 0 : last} state={lastWon === true ? 'win' : lastWon === false ? 'bust' : 'idle'} size="sm" />

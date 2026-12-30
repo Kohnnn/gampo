@@ -254,15 +254,22 @@ export default function TowerGame() {
                             const isCurrent = tileLevel === level + 1 && phase === 'climbing'
                             const isLit = tileLevel <= level
                             const isFallen = fellAt !== null && tileLevel === fellAt + 1
+                            const isSummit = tileLevel === HEIGHT
                             return (
-                                <span
+                                <button
+                                    type="button"
                                     key={`${index}-${ladderPulseKey}`}
-                                    className={`tower-tile ${isLit ? 'lit ladder-reveal' : ''} ${isCurrent ? 'current' : ''} ${isFallen ? 'fallen' : ''}`}
+                                    className={`tower-tile ${isLit ? 'lit ladder-reveal' : 'locked'} ${isCurrent ? 'current' : ''} ${isSummit ? 'summit' : ''} ${isFallen ? 'fallen' : ''}`}
                                     style={{ '--tower-reveal-delay': `${index * 60}ms` }}
+                                    disabled={!isCurrent}
+                                    onClick={isCurrent ? climb : undefined}
+                                    aria-label={`Floor ${tileLevel} · ${Math.pow(config.growth, tileLevel).toFixed(2)}x${isCurrent ? ' · active' : isSummit ? ' · summit' : isLit ? ' · safe' : ' · locked'}`}
                                 >
+                                    <span className="tower-tile-beacon" aria-hidden="true" />
                                     <span className="tower-tile-floor">{tileLevel}</span>
+                                    <span className="tower-tile-state" aria-hidden="true">{isCurrent ? 'ACTIVE' : isSummit ? 'SUMMIT' : isLit ? 'SAFE' : 'LOCKED'}</span>
                                     <small className="tower-tile-mult">{Math.pow(config.growth, tileLevel).toFixed(2)}×</small>
-                                </span>
+                                </button>
                             )
                         })}
                     </div>
