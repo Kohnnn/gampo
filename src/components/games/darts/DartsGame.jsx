@@ -6,6 +6,8 @@
 // with lower hit chance and bigger payout.
 
 import { useCallback, useMemo, useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
+import confetti from 'canvas-confetti'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -176,6 +178,7 @@ export default function DartsGame() {
     const sfx = useSfx('darts')
     const session = useGameSession('darts')
     const preloader = useOriginalsPreloader('darts')
+    const prefersReducedMotion = useReducedMotion()
 
     const [target, setTarget] = useState('bull') // 'bull' | sector index 0..11
     const [difficulty, setDifficulty] = useState('standard')
@@ -287,6 +290,9 @@ export default function DartsGame() {
             if (won && multiplier >= 12) {
                 playSound('bigwin')
                 setBigWin({ trigger: Date.now(), profit, multiplier })
+                if (!prefersReducedMotion && typeof window !== 'undefined') {
+                    confetti({ particleCount: 96, spread: 72, startVelocity: 34, origin: { y: 0.62 }, colors: ['#ffcf5a', '#8bf5e1', '#fff4bd'] })
+                }
             } else {
                 playSound(won ? 'win' : 'loss')
             }
@@ -368,9 +374,14 @@ export default function DartsGame() {
             <CoreStageFrame minHeight={520} maxWidth={840} loading={!preloader.ready} className="darts-stage-frame">
                 <div className="darts-stage">
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
-                    <div className="darts-board" data-mobile-critical-surface>
+                    <motion.div
+                        className="darts-board"
+                        data-mobile-critical-surface
+                        animate={running && !prefersReducedMotion ? { scale: [1, 1.012, 1] } : { scale: 1 }}
+                        transition={{ duration: 0.46, ease: 'easeOut' }}
+                    >
                         <DartBoard target={target} hit={hit} pointer={pointer} difficulty={difficulty} impactKey={impactKey} flightTarget={flightTarget} throwKey={throwKey} running={running} />
-                    </div>
+                    </motion.div>
                     <div>
                         <MultiplierBadge label={target === 'bull' ? 'Bullseye' : `Sector ${DARTBOARD_SECTORS[Number(target)]}`} value={target === 'bull' ? BULLSEYE_PAYOUT : SECTOR_PAYOUT} state={running ? 'active' : 'idle'} size="sm" />
                     </div>

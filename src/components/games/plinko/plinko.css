@@ -5,6 +5,13 @@
     gap: 10px;
     color: var(--text-primary);
     min-height: 0;
+    contain: layout;
+}
+
+@media (min-width: 1200px) and (max-height: 920px) {
+    .plinko-stage-frame .core-stage-body { min-height: 0; }
+    .plinko-stage { gap: 6px; }
+    .plinko-canvas-wrap { --plinko-bin-height: 24px; }
 }
 
 .plinko-board-viewport {

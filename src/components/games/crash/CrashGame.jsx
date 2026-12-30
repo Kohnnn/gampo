@@ -40,10 +40,23 @@ import { rollCrashMultiplier } from './crashMath'
 import './crash.css'
 import { notAdmittedResult, rejectedResult } from '../primitives/autoAccounting'
 import { useGameBgm } from '../../../audio/useBgm'
+import confetti from 'canvas-confetti'
 
 const HOUSE_EDGE = 0.01
 const TARGET_PRESETS = [1.25, 1.5, 2, 3, 5, 10, 25, 50, 100]
 const BETTING_OPEN_MS = 3500
+
+function celebrateCrashWin(reduceMotion, multiplier) {
+    if (reduceMotion || typeof window === 'undefined' || typeof document === 'undefined') return
+    confetti({
+        particleCount: Math.min(110, 48 + Math.round(Number(multiplier || 0) * 4)),
+        spread: 76,
+        startVelocity: 42,
+        origin: { x: 0.5, y: 0.56 },
+        colors: ['#ff7ab6', '#9bf08a', '#6db7ff', '#ffcf5a'],
+        disableForReducedMotion: true,
+    })
+}
 
 // Time → multiplier curve, Rainbet-style. Slow ease-in for first 5s
 // (~1.07× per second) then accelerates (~1.10× per second) so big rounds
@@ -338,6 +351,10 @@ export default function CrashGame() {
             slot.profit = round2(slot.stake * effective - slot.stake)
             addWinnings(round2(slot.stake * effective), `Crash ${id} return`)
             setDualSlots(current => ({ ...current, [id]: { ...current[id], status: 'cashed', cashedAt: effective } }))
+            if (effective >= 5) {
+                setBigWin({ trigger: Date.now(), profit: slot.profit, multiplier: effective })
+                celebrateCrashWin(reduceMotion, effective)
+            }
             setToast({ kind: 'cashout', amount: slot.profit, multiplier: effective, message: `Slot ${id} cashed out` })
             setPhase('cashed')
             return true
@@ -464,6 +481,7 @@ export default function CrashGame() {
                     if (eff >= 5) {
                         playSound('bigwin')
                         setBigWin({ trigger: Date.now(), profit, multiplier: eff })
+                        celebrateCrashWin(reduceMotion, eff)
                         if (!reduceMotion) triggerTremor(screenRef, 'lg')
                     } else {
                         playSound('win')
@@ -506,6 +524,7 @@ export default function CrashGame() {
                 if (effective >= 5) {
                     playSound('bigwin')
                     setBigWin({ trigger: Date.now(), profit, multiplier: effective })
+                    celebrateCrashWin(reduceMotion, effective)
                     if (!reduceMotion) triggerTremor(screenRef, 'lg')
                 } else {
                     playSound('win')
@@ -592,6 +611,7 @@ export default function CrashGame() {
         if (effective >= 5) {
             playSound('bigwin')
             setBigWin({ trigger: Date.now(), profit, multiplier: effective })
+            celebrateCrashWin(reduceMotion, effective)
             if (!reduceMotion) triggerTremor(screenRef, 'lg')
         } else {
             playSound('win')

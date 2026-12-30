@@ -1,5 +1,5 @@
 /* Geological drill stage. Every style rule is rooted in .drill-stage. */
-.drill-stage { --drill-gold:#ffd36a; --drill-mint:#3df3c3; position:relative; display:flex; flex-direction:column; align-items:center; gap:12px; min-width:0; min-height:100%; padding:18px 14px 22px; overflow:hidden; isolation:isolate; color:#e7f7f6; border:1px solid rgba(61,243,195,.26); border-radius:inherit; background:radial-gradient(ellipse at 50% 8%,rgba(61,243,195,.14),transparent 33%),linear-gradient(180deg,#172d35 0%,#1b1a1b 42%,#0b1014 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,.12),inset 0 -40px 70px rgba(0,0,0,.38),0 18px 42px rgba(0,0,0,.3);}
+.drill-stage { --drill-gold:#ffd36a; --drill-mint:#3df3c3; position:relative; display:flex; flex-direction:column; align-items:center; gap:12px; min-width:0; min-height:clamp(620px, calc(100dvh - 210px), 820px); padding:18px 14px 22px; overflow:hidden; isolation:isolate; contain:layout paint; color:#e7f7f6; border:1px solid rgba(61,243,195,.26); border-radius:inherit; background:radial-gradient(ellipse at 50% 8%,rgba(61,243,195,.14),transparent 33%),linear-gradient(180deg,#172d35 0%,#1b1a1b 42%,#0b1014 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,.12),inset 0 -40px 70px rgba(0,0,0,.38),0 18px 42px rgba(0,0,0,.3);}
 .drill-stage::before { content:'GEO CORE / DEPTH PROTOCOL 07'; position:absolute; top:13px; left:16px; color:rgba(197,255,243,.65); font-size:9px; font-weight:950; letter-spacing:.16em; }
 .drill-stage::after { content:''; position:absolute; inset:11% 12% 8%; z-index:-1; border:1px solid rgba(255,211,106,.12); border-radius:42%; box-shadow:0 0 80px rgba(61,243,195,.08); pointer-events:none; }
 .drill-stage .drill-stage-head { position:relative; z-index:1; display:flex; align-items:center; justify-content:space-between; width:min(100%,560px); gap:12px; margin-top:8px; }
@@ -51,6 +51,10 @@
 @keyframes drillStrataPulse { 0%,100% { opacity:.34; } 50% { opacity:.72; } }
 @media (max-width:768px) { .drill-stage { gap:9px; padding:14px 8px 18px; } .drill-stage .drill-art { width:min(100%,420px); } .drill-stage .drill-layer { min-height:38px; padding-inline:10px; font-size:10px; } .drill-stage .drill-stage-head strong { font-size:12px; } .drill-stage .drill-telemetry-frame { grid-template-columns:1fr auto; } .drill-stage .drill-telemetry-ruler { grid-column:1 / -1; grid-row:2; } }
 @media (prefers-reduced-motion:reduce) { .drill-stage .drill-layer { transition:none; } .drill-stage .drill-gauge-needle { transition:none; } .drill-stage .drill-art.is-drilling .drill-metal,.drill-stage .drill-art.is-drilling .drill-sparks,.drill-stage .drill-depth-strata { animation:none; } }
+
+@media (min-width: 1200px) and (min-height: 820px) {
+    .drill-stage { min-height: 740px; padding-bottom: 34px; }
+}
 
 /* Studio drill-bit treatment. The supplied transparent raster sits above a
    scrolling geological bed, with the heat and particle energy tied to depth. */

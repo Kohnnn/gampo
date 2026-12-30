@@ -6,6 +6,8 @@
 // panel.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
+import confetti from 'canvas-confetti'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -180,6 +182,7 @@ export default function DiamondsGame() {
     const [toast, setToast] = useState(null)
     const [lastMultiplier, setLastMultiplier] = useState(0)
     const [lastProfit, setLastProfit] = useState(0)
+    const reducedMotion = useReducedMotion()
     const inFlightRef = useRef(false)
     const pendingSettleRef = useRef(null)
     useFunMode()
@@ -310,6 +313,15 @@ export default function DiamondsGame() {
                 resolve({ profit })
                 return
             }
+            const highTier = ['five', 'four', 'full-house', 'three'].includes(comboTier)
+            if (!reducedMotion && typeof document !== 'undefined' && profit > 0 && highTier) {
+                confetti({
+                    particleCount: comboTier === 'five' ? 140 : comboTier === 'four' ? 112 : 84,
+                    spread: comboTier === 'five' ? 90 : 76,
+                    startVelocity: comboTier === 'five' ? 42 : 32,
+                    origin: { y: 0.58 },
+                })
+            }
             if (profit > 0 && multiplier >= 12) {
                 playSound('bigwin')
                 setBigWin({ trigger: Date.now(), profit, multiplier })
@@ -378,11 +390,19 @@ export default function DiamondsGame() {
                         {slots.map((g, i) => {
                             const isMatch = matchedIndices.includes(g) || (Number.isInteger(matchedIndex) && g === matchedIndex)
                             return (
-                                <div key={i} data-slot={i + 1} data-gem-index={g === null ? undefined : g} className={`diamond-slot ${g !== null ? 'revealed' : ''} ${isMatch ? 'match' : ''}`}>
+                                <motion.div
+                                    key={i}
+                                    data-slot={i + 1}
+                                    data-gem-index={g === null ? undefined : g}
+                                    className={`diamond-slot ${g !== null ? 'revealed' : ''} ${isMatch ? 'match' : ''}`}
+                                    initial={reducedMotion ? false : { opacity: 0.25, y: -28, rotateY: 82, scale: 0.88 }}
+                                    animate={g !== null || reducedMotion ? { opacity: 1, y: g !== null ? -2 : 0, rotateY: 0, scale: 1 } : { opacity: 1, y: 0, rotateY: 0, scale: 1 }}
+                                    transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 360, damping: 24, mass: 0.72, delay: i * 0.08 }}
+                                >
                                     {g === null
                                         ? <GemPedestal index={[0, 1, 3, 5, 4][i]} label="Faceted gem pedestal" placeholder />
                                         : <GemPedestal index={g} label={GEMS[g].label} />}
-                                </div>
+                                </motion.div>
                             )
                         })}
                     </div>
