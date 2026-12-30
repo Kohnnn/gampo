@@ -114,6 +114,54 @@ const CASE_REEL_OVERSHOOT_PX = 46
 // best drop can finish with a finale pulse.
 const CASE_MULTI_SETTLE_STAGGER_MS = 110
 
+// Keep the featured-drop rail deterministic and sourced from the selected
+// case's actual table. A single item per rarity tier makes the showcase read
+// as a useful preview instead of three repeated thumbnails from a sparse
+// manifest. The fallback order still prefers the most valuable distinct drops.
+const FEATURED_DROP_RANK = new Map([
+    ['Contraband', 6],
+    ['★', 6],
+    ['Extraordinary', 5],
+    ['Covert', 4],
+    ['Classified', 3],
+    ['Restricted', 2],
+    ['Mil-Spec Grade', 1],
+    ['Industrial Grade', 0],
+    ['Consumer Grade', 0],
+])
+
+function getFeaturedCaseDrops(caseData, limit = 4) {
+    const items = Array.isArray(caseData?.items) ? caseData.items : []
+    const ranked = items
+        .filter(item => item && item.id)
+        .slice()
+        .sort((a, b) => {
+            const aRank = a.isRare ? 6 : (FEATURED_DROP_RANK.get(a.rarity) || 0)
+            const bRank = b.isRare ? 6 : (FEATURED_DROP_RANK.get(b.rarity) || 0)
+            return bRank - aRank || (Number(b.valueGc) || Number(b.multiplier) || 0) - (Number(a.valueGc) || Number(a.multiplier) || 0) || String(a.name || '').localeCompare(String(b.name || ''))
+        })
+    const selected = []
+    const usedRarities = new Set()
+    for (const item of ranked) {
+        const rarityKey = item.isRare ? 'Rare special' : (item.rarity || 'Unknown')
+        if (!usedRarities.has(rarityKey)) {
+            selected.push(item)
+            usedRarities.add(rarityKey)
+        }
+        if (selected.length >= limit) break
+    }
+    if (selected.length < limit) {
+        const selectedIds = new Set(selected.map(item => item.id))
+        for (const item of ranked) {
+            if (selectedIds.has(item.id)) continue
+            selected.push(item)
+            selectedIds.add(item.id)
+            if (selected.length >= limit) break
+        }
+    }
+    return selected
+}
+
 function cubicOut(t) {
     return 1 - Math.pow(1 - t, 3)
 }
@@ -1473,11 +1521,16 @@ export default function CasesGame() {
                                             <b>{casePriceBand(casePrice)}</b>
                                         </div>
                                     </div>
-                                    <div className="cases-selected-rares" aria-label="Rare item preview">
-                                        {(activeCase.rarePreview || []).map(item => (
-                                            <span key={item.id} title={`${item.name} · ${item.rarity || 'Rare'}`} style={{ '--rarity': item.color }}>
+                                    <div className="cases-featured-drops" aria-label="Featured drops">
+                                        {getFeaturedCaseDrops(activeCase).map(item => (
+                                            <article key={item.id} className="cases-featured-drop" style={{ '--rarity': item.color || '#ffd166' }}>
                                                 <CaseArt src={item.image} alt="" kind={item.name} rarity={item.rarity} />
-                                            </span>
+                                                <div>
+                                                    <span>{item.isRare ? 'Rare special' : (item.rarity || 'Drop')}</span>
+                                                    <strong title={item.name}>{item.name}</strong>
+                                                </div>
+                                                <b>{formatCredits(item.valueGc || item.multiplier || 0)}</b>
+                                            </article>
                                         ))}
                                     </div>
                                     <aside>
@@ -1545,6 +1598,28 @@ export default function CasesGame() {
                                 onCase={selectCase}
                             />
                             <div className="cases-reel-area" ref={reelAreaRef}>
+                            {tracks.length === 0 && reelPreviewRows.length > 0 && (
+                                <div className="cases-idle-reel" aria-label="Case item preview reel">
+                                    <div className="cases-idle-reel-head">
+                                        <span>Live drop reel</span>
+                                        <small>Ready to roll</small>
+                                    </div>
+                                    <div className="cases-carousel-frame cases-idle-reel-frame">
+                                        <div className="cases-carousel-track cases-idle-reel-track">
+                                            {reelPreviewRows[0].map((item, idx) => (
+                                                <CaseReelTile
+                                                    key={`idle-${idx}-${item.id}-${item.variantKey || 'base'}`}
+                                                    item={item}
+                                                    rowIndex={0}
+                                                    tileIndex={idx}
+                                                />
+                                            ))}
+                                        </div>
+                                        <span className="cases-carousel-pointer" />
+                                        <CasePrecisionPointer />
+                                    </div>
+                                </div>
+                            )}
                             {tracks.length > 0 && rows === 10 && (
                                 <CaseMultiOpenGrid
                                     activeCase={activeCase}

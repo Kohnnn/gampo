@@ -24,7 +24,6 @@ import { getBigWinThreshold,
     RecentResultsStrip,
     StatsOverlay,
     useGameSession,
-    MultiplierBadge,
     ResultToast,
     ActionLockOverlay,
     CoreStageFrame,
@@ -406,9 +405,23 @@ export default function MinesGame() {
             <CoreStageFrame minHeight={520} maxWidth={920} loading={!preloader.ready} className="mines-stage-frame">
                 <div className={`mines-stage phase-${phase}`}>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
-                    <div className="mines-multiplier-row">
-                        <MultiplierBadge label="Current" value={currentMult} state={inRound ? 'active' : phase === 'cashed' ? 'win' : phase === 'busted' ? 'bust' : 'idle'} size="sm" />
-                        {nextMult !== null && <span className="mines-next-preview"><MultiplierBadge label="Next pick" value={nextMult} size="sm" /></span>}
+                    <div className="mines-progress-rail" aria-label="Mines next pick progression">
+                        <div className="mines-progress-card current">
+                            <span>Current multiplier</span>
+                            <strong>{currentMult.toFixed(2)}×</strong>
+                        </div>
+                        <div className="mines-progress-card next">
+                            <span>Next safe multiplier</span>
+                            <strong>{nextMult === null ? '—' : `${nextMult.toFixed(2)}×`}</strong>
+                        </div>
+                        <div className="mines-progress-card profit">
+                            <span>Profit on next pick</span>
+                            <strong>{nextMult === null ? '—' : `+${formatCredits(round2((stake || selectedStake) * nextMult - (stake || selectedStake)))}`}</strong>
+                        </div>
+                        <div className="mines-progress-card inventory">
+                            <span>Board remaining</span>
+                            <strong><b>{Math.max(0, GRID - bombs - picks)}</b> gems <i>·</i> <b>{bombs}</b> bombs</strong>
+                        </div>
                     </div>
                     <div className="mines-heat-ladder" aria-label={`Multiplier heat ${currentMult.toFixed(2)} times`}>
                         {[1, 2, 3, 4, 5, 6].map(step => {
