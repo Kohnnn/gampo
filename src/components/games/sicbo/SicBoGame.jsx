@@ -307,7 +307,9 @@ export default function SicBoGame() {
             <div ref={stageRef} className={`sb-stage sicbo-root ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`} data-mobile-scroll-surface>
                 <RecentResultsStrip results={session.stats.lastResults} />
                 <div className={`sb-shaker-stage ${shaking ? 'is-shaking' : ''}`}>
-                    <SicBoDome values={dice} shaking={shaking} />
+                    <div className="sb-dome-hero">
+                        <SicBoDome values={dice} shaking={shaking} />
+                    </div>
                     <div className={`sb-landing-tray ${shaking ? 'is-tumbling' : ''}`} aria-label="Recessed velvet dice landing tray">
                         <div className="sb-dice" aria-live="polite">
                             {dice.map((v, i) => (

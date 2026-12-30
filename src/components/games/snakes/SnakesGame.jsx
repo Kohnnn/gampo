@@ -41,7 +41,7 @@ const ROWS = 8
 const HOUSE_EDGE = 0.04
 
 function SnakeIcon() {
-    return <svg className="snakes-rung-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M7 23c5 5 13 3 13-3 0-5-8-4-8-9 0-5 7-6 11-2" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /><circle cx="23" cy="8" r="3.5" fill="currentColor" /><circle cx="24" cy="7" r=".8" fill="#152019" /><path d="m26 9 3 1.5-3 1.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+    return <img className="snakes-rung-viper" src="/assets/games/snakes/snakes-viper.webp" alt="" aria-hidden="true" />
 }
 
 function CheckIcon() {
@@ -107,6 +107,9 @@ export default function SnakesGame() {
     const [toast, setToast] = useState(null)
     const { schedule } = useCancellableTimeouts()
     const [bustHit, setBustHit] = useState(null) // { row, col }
+    const [tokenCol, setTokenCol] = useState(1)
+    const [tokenHop, setTokenHop] = useState(0)
+    const [diceRoll, setDiceRoll] = useState(0)
 
     const machine = useRoundMachine({})
 
@@ -127,6 +130,9 @@ export default function SnakesGame() {
         setRung(0)
         setRevealedRows([])
         setBustHit(null)
+        setTokenCol(1)
+        setTokenHop(0)
+        setDiceRoll(prev => prev + 1)
         setToast(null)
         playSound('click')
         sfx.play('click')
@@ -143,6 +149,9 @@ export default function SnakesGame() {
         if (!inRound || !ladder) return
         const row = ROWS - 1 - rung // bottom-up
         const isSnake = ladder[row][col]
+        setTokenCol(col)
+        setTokenHop(prev => prev + 1)
+        setDiceRoll(prev => prev + 1)
         if (isSnake) {
             sfx.play('lose')
             playSound('explode')
@@ -259,9 +268,9 @@ export default function SnakesGame() {
             }
         >
             <CoreStageFrame minHeight={620} maxWidth={840} loading={!preloader.ready} className="snakes-stage-frame">
-                <div className="snakes-stage">
+                <div className={`snakes-stage ${phase === 'busted' && bustHit ? 'snakes-hazard' : ''}`}>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
-                    <div className="snakes-board-glow" aria-hidden="true"><svg viewBox="0 0 420 84" role="img" aria-label="Emerald serpent casino board"><defs><linearGradient id="snake-emerald" x1="0" x2="1"><stop stopColor="#082a23"/><stop offset=".5" stopColor="#2ce7a0"/><stop offset="1" stopColor="#b5ffcf"/></linearGradient></defs><path d="M12 58 C72 8 124 100 186 44 S310 12 408 54" fill="none" stroke="#d2ab52" strokeOpacity=".22" strokeWidth="18"/><path d="M12 58 C72 8 124 100 186 44 S310 12 408 54" fill="none" stroke="url(#snake-emerald)" strokeWidth="9"/><circle cx="397" cy="51" r="12" fill="#c7f6d9"/><circle cx="401" cy="48" r="3" fill="#122c24"/><circle cx="393" cy="48" r="3" fill="#122c24"/></svg></div>
+                    <div className="snakes-board-glow" aria-label="Emerald cybernetic viper emblem"><img className="snakes-viper-emblem" src="/assets/games/snakes/snakes-viper.webp" alt="Emerald cybernetic viper" /></div>
                     <div className="snakes-ladder" data-mobile-critical-surface>
                         {ladderRows.map(realRow => (
                             Array.from({ length: COLS }, (_, c) => {
@@ -283,8 +292,8 @@ export default function SnakesGame() {
                                         onClick={() => stepOn(c)}
                                         aria-label={`Rung ${ROWS - realRow}, column ${c + 1}`}
                                     >
-                                        {isSnake ? <SnakeIcon /> : isCleared ? <CheckIcon /> : isCurrent ? '?' : ''}
-                                        {isCurrent && c === 1 && <PlayerToken />}
+                                        {isSnake ? <SnakeIcon /> : isCleared ? <><CheckIcon /><span className="snakes-safe-gem" aria-label="Safe multiplier gem">◆</span></> : isCurrent ? '?' : ''}
+                                        {isCurrent && c === tokenCol && <PlayerToken key={`token-${tokenHop}`} />}
                                         {!isCurrent && !isCleared && !isSnake ? <span className="snakes-cell-mult">{multiplierFor(ROWS - realRow, snakesPerRow).toFixed(2)}×</span> : null}
                                         {isBust ? ' !' : ''}
                                     </button>
@@ -292,7 +301,7 @@ export default function SnakesGame() {
                             })
                         ))}
                     </div>
-                    <div className={`snakes-dice ${inRound ? 'is-rolling' : ''}`} aria-label="Animated two-dice practice roll tray"><span key={`d1-${rung}`}><DieIcon face={rung % 2 ? 3 : 5} /></span><span key={`d2-${rung}`}><DieIcon face={rung % 3 ? 6 : 2} /></span></div>
+                    <div className={`snakes-dice ${inRound ? 'is-rolling' : ''}`} aria-label="Animated two-dice practice roll tray"><span key={`d1-${diceRoll}`}><DieIcon face={rung % 2 ? 3 : 5} /></span><span key={`d2-${diceRoll}`}><DieIcon face={rung % 3 ? 6 : 2} /></span></div>
                     <div className="snakes-meta">
                         <div className="snakes-ladder-caption"><span>LIVE LADDER</span><strong>RUNG {Math.min(rung + 1, ROWS)} / {ROWS}</strong></div>
                         <MultiplierBadge label="Current" value={currentMult} state={inRound ? 'active' : phase === 'cashed' ? 'win' : phase === 'busted' ? 'bust' : 'idle'} size="md" />
