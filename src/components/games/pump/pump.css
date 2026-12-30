@@ -15,15 +15,28 @@
 .pump-stage .pump-psi-danger { stroke:#ff5f69; stroke-width:8; filter:drop-shadow(0 0 7px rgba(255,95,105,.75)); }
 .pump-stage .pump-psi-needle { transform-origin:90px 84px; stroke:#fff0a9; stroke-width:3; stroke-linecap:round; filter:drop-shadow(0 0 4px rgba(255,209,102,.8)); }
 .pump-stage .pump-psi-gauge text { fill:#ffe7f6; font-size:9px; font-weight:950; letter-spacing:.12em; }
-.pump-stage .pump-balloon { position:relative; display:flex; align-items:center; justify-content:center; overflow:visible; color:#fff; background:radial-gradient(circle at 35% 30%,#ff8ad4,#c1377a 60%,#5a1240 100%); border-radius:50%; box-shadow:inset 0 -10px 24px rgba(0,0,0,.4),0 18px 36px -16px rgba(0,0,0,.7); transition:width 220ms cubic-bezier(.25,.46,.45,.94),height 220ms cubic-bezier(.25,.46,.45,.94),box-shadow .2s; }
-.pump-stage .pump-balloon::after { content:''; position:absolute; inset:-12px; border:1px solid rgba(255,138,212,.26); border-radius:50%; box-shadow:0 0 26px rgba(255,138,212,.18); pointer-events:none; }
+.pump-stage .pump-balloon { --pump-pressure:0; position:relative; display:flex; align-items:center; justify-content:center; overflow:visible; color:#fff; border-radius:50%; background:radial-gradient(circle at 38% 32%,rgba(255,255,255,.14),rgba(255,138,212,.06) 42%,rgba(36,8,49,.52) 100%); box-shadow:inset 0 -10px 24px rgba(0,0,0,.34),0 18px 36px -16px rgba(0,0,0,.7),0 0 calc(14px + (var(--pump-pressure) * 26px)) rgba(255,54,217,calc(.12 + (var(--pump-pressure) * .28))); transition:width 220ms cubic-bezier(.25,.46,.45,.94),height 220ms cubic-bezier(.25,.46,.45,.94),box-shadow .2s; }
+.pump-stage .pump-balloon::after { content:''; position:absolute; inset:-12px; border:1px solid rgba(255,138,212,.34); border-radius:50%; box-shadow:0 0 calc(22px + (var(--pump-pressure) * 30px)) rgba(255,138,212,calc(.2 + (var(--pump-pressure) * .32))),inset 0 0 16px rgba(255,209,102,calc(var(--pump-pressure) * .22)); pointer-events:none; z-index:2; }
+.pump-stage .pump-orb-overcharge-ring { position:absolute; inset:-19px; z-index:1; border:2px solid rgba(255,112,226,.66); border-radius:50%; background:conic-gradient(from 20deg,rgba(255,209,102,.04),rgba(255,93,219,.55),rgba(74,239,255,.22),rgba(255,209,102,.04)); box-shadow:0 0 calc(16px + (var(--pump-pressure) * 32px)) rgba(255,71,217,calc(.25 + (var(--pump-pressure) * .42))); opacity:calc(.22 + (var(--pump-pressure) * .78)); transform:rotate(calc(var(--pump-pressure) * 180deg)); transition:opacity .2s,transform .35s,box-shadow .2s; pointer-events:none; }
+.pump-stage .pump-orb-art { position:absolute; inset:4%; z-index:2; width:92%; height:92%; object-fit:contain; pointer-events:none; user-select:none; filter:saturate(1.12) contrast(1.04) drop-shadow(0 0 calc(7px + (var(--pump-pressure) * 12px)) rgba(255,69,220,.42)); animation:pumpFloatA 2.5s ease-in-out infinite; }
+.pump-stage .pump-orb-step { position:relative; z-index:3; display:grid; place-items:center; width:31%; height:31%; border:1px solid rgba(255,255,255,.34); border-radius:50%; color:#fff; background:rgba(29,5,42,.4); box-shadow:0 0 14px rgba(255,255,255,.2),inset 0 0 12px rgba(255,138,212,.3); font-size:clamp(15px,3vw,23px); font-weight:950; text-shadow:0 0 12px rgba(255,255,255,.75); backdrop-filter:blur(2px); }
 .pump-stage .pump-balloon.busted { background:radial-gradient(circle at 35% 30%,#ff6b6b,#a01a1a 70%,#3d0606); transform:scale(.92); box-shadow:0 0 32px rgba(255,60,60,.5); }
-.pump-stage .pump-balloon.busted::before { content:''; position:absolute; inset:-22%; z-index:-1; border-radius:50%; background:conic-gradient(from 0deg,transparent 0 7deg,#ffcf5a 7deg 10deg,transparent 10deg 31deg,#ff5f69 31deg 34deg,transparent 34deg 62deg,#ffcf5a 62deg 65deg,transparent 65deg 100deg,#ff5f69 100deg 103deg,transparent 103deg 145deg,#ffcf5a 145deg 148deg,transparent 148deg 210deg,#ff5f69 210deg 213deg,transparent 213deg 280deg,#ffcf5a 280deg 283deg,transparent 283deg); opacity:.9; animation:pumpBurstA .5s ease-out both; }
-.pump-stage .pump-balloon-svg { position:absolute; inset:6%; width:88%; height:88%; pointer-events:none; }
-.pump-stage .pump-balloon:not(.busted) .pump-balloon-svg { animation:pumpFloatA 2.5s ease-in-out infinite; }
+.pump-stage .pump-balloon.busted::before { content:''; position:absolute; inset:-22%; z-index:0; border-radius:50%; background:conic-gradient(from 0deg,transparent 0 7deg,#ffcf5a 7deg 10deg,transparent 10deg 31deg,#ff5f69 31deg 34deg,transparent 34deg 62deg,#ffcf5a 62deg 65deg,transparent 65deg 100deg,#ff5f69 100deg 103deg,transparent 103deg 145deg,#ffcf5a 145deg 148deg,transparent 148deg 210deg,#ff5f69 210deg 213deg,transparent 213deg 280deg,#ffcf5a 280deg 283deg,transparent 283deg); opacity:.9; animation:pumpBurstA .5s ease-out both; }
+.pump-stage .pump-balloon.busted .pump-orb-art { animation:pumpOrbShatter .5s ease-out both; filter:grayscale(.25) saturate(1.5) brightness(1.3) drop-shadow(0 0 18px rgba(255,62,84,.8)); }
+.pump-stage .pump-balloon.busted .pump-orb-overcharge-ring { opacity:1; animation:pumpRingBurst .6s ease-out both; }
+.pump-stage.phase-cashed .pump-balloon { background:radial-gradient(circle at 38% 32%,rgba(255,255,255,.28),rgba(89,255,170,.2) 42%,rgba(19,89,66,.5) 100%); box-shadow:inset 0 -10px 24px rgba(0,0,0,.24),0 0 38px rgba(89,255,170,.58),0 0 74px rgba(255,209,102,.25); }
+.pump-stage.phase-cashed .pump-orb-overcharge-ring { border-color:rgba(151,255,196,.86); box-shadow:0 0 28px rgba(89,255,170,.72); }
+.pump-stage .pump-shockwave { position:absolute; inset:-35%; z-index:4; border:3px solid rgba(255,224,135,.9); border-radius:50%; box-shadow:0 0 22px rgba(255,74,117,.9),inset 0 0 14px rgba(255,74,117,.4); pointer-events:none; animation:pumpShockwave .62s cubic-bezier(.12,.6,.25,1) both; }
+.pump-stage .pump-shatter { position:absolute; z-index:5; width:8px; height:24px; border-radius:4px; background:linear-gradient(180deg,#fff6cb,#ff5f8e); box-shadow:0 0 9px rgba(255,214,130,.8); pointer-events:none; animation:pumpShardFly .58s cubic-bezier(.13,.68,.25,1) both; }
+.pump-stage .pump-shatter-a { transform:rotate(18deg); --shard-x:-74px; --shard-y:-64px; }
+.pump-stage .pump-shatter-b { transform:rotate(92deg); --shard-x:70px; --shard-y:-48px; animation-delay:.03s; }
+.pump-stage .pump-shatter-c { transform:rotate(143deg); --shard-x:78px; --shard-y:58px; animation-delay:.06s; }
+.pump-stage .pump-shatter-d { transform:rotate(228deg); --shard-x:-78px; --shard-y:52px; animation-delay:.09s; }
 .pump-stage .pump-readout { display:grid; justify-items:center; gap:2px; min-height:52px; }
 .pump-stage .pump-readout strong { color:#fff; font-size:clamp(24px,4vw,34px); letter-spacing:-.04em; text-shadow:0 0 22px rgba(255,138,212,.5); }
 .pump-stage .pump-readout span { color:rgba(255,255,255,.6); font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+.pump-stage .pump-readout .pump-telemetry { display:flex; align-items:center; gap:7px; margin-top:4px; color:#8df6ff; font-size:9px; font-weight:950; letter-spacing:.14em; text-transform:uppercase; }
+.pump-stage .pump-telemetry i { display:block; width:4px; height:4px; border-radius:50%; background:#ffd166; box-shadow:0 0 8px #ffd166; }
 .pump-stage .pump-meter { display:flex; gap:4px; width:min(100%,220px); }
 .pump-stage .pump-meter span { flex:1; height:7px; border-radius:4px; background:rgba(255,255,255,.12); box-shadow:inset 0 1px 2px rgba(0,0,0,.4); }
 .pump-stage .pump-meter span.filled { background:linear-gradient(90deg,#ff8ad4,#ffd166); box-shadow:0 0 10px rgba(255,138,212,.38); }
@@ -31,8 +44,12 @@
 .pump-stage .pump-actions .stage-action-btn { flex:1; max-width:none; min-height:46px; }
 @keyframes pumpFloatA { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-4px)} }
 @keyframes pumpBurstA { from { transform:scale(.35) rotate(-20deg); opacity:0; } 35% { opacity:1; } to { transform:scale(1.18) rotate(12deg); opacity:0; } }
+@keyframes pumpOrbShatter { 0% { transform:scale(1); opacity:1; } 25% { transform:scale(1.1) rotate(-3deg); opacity:1; } 100% { transform:scale(.58) rotate(8deg); opacity:.08; } }
+@keyframes pumpRingBurst { from { transform:scale(.8) rotate(0); opacity:1; } to { transform:scale(1.75) rotate(110deg); opacity:0; } }
+@keyframes pumpShockwave { 0% { transform:scale(.18); opacity:0; } 20% { opacity:1; } 100% { transform:scale(1); opacity:0; } }
+@keyframes pumpShardFly { 0% { transform:translate(0,0) rotate(18deg) scale(.4); opacity:0; } 18% { opacity:1; } 100% { transform:translate(var(--shard-x),var(--shard-y)) rotate(140deg) scale(1); opacity:0; } }
 @media (max-width:560px) { .pump-stage { gap:9px; padding:14px 8px 18px; } .pump-stage .pump-stage-head { align-items:flex-start; } .pump-stage .pump-stage-head h2 { font-size:21px; } .pump-stage .pump-status { padding:6px 9px; font-size:9px; } }
-@media (prefers-reduced-motion:reduce) { .pump-stage .pump-balloon:not(.busted) .pump-balloon-svg { animation:none; } .pump-stage .pump-balloon { transition:none; } .pump-stage .pump-balloon.busted::before { animation:none; opacity:.8; } }
+@media (prefers-reduced-motion:reduce) { .pump-stage .pump-orb-art,.pump-stage .pump-balloon { animation:none; } .pump-stage .pump-balloon { transition:none; } .pump-stage .pump-balloon.busted::before,.pump-stage .pump-balloon.busted .pump-orb-art,.pump-stage .pump-balloon.busted .pump-orb-overcharge-ring,.pump-stage .pump-shockwave,.pump-stage .pump-shatter { animation:none; opacity:.8; } }
 
 /* Valve-release cashout rail. The rail mirrors the BetPanel action and keeps the
    current virtual-credit return visible inside the pressure chamber. */
@@ -58,5 +75,6 @@
 .pump-stage .pump-balloon.tension-3 { animation: pumpTension .86s ease-in-out infinite; }
 .pump-stage .pump-balloon.tension-4 { animation: pumpTension .68s ease-in-out infinite; }
 .pump-stage .pump-balloon.tension-5 { animation: pumpTension .52s ease-in-out infinite; }
-@keyframes pumpTension { 0%,100% { transform:translateY(0) rotate(0deg); box-shadow:inset 0 -10px 24px rgba(0,0,0,.4),0 18px 36px -16px rgba(0,0,0,.7),0 0 0 rgba(255,95,105,0); } 50% { transform:translateY(-2px) rotate(.8deg); box-shadow:inset 0 -10px 24px rgba(0,0,0,.4),0 18px 36px -16px rgba(0,0,0,.7),0 0 22px rgba(255,95,105,.28); } }
+@keyframes pumpTension { 0%,100% { transform:translateY(0) rotate(0deg); box-shadow:inset 0 -10px 24px rgba(0,0,0,.4),0 18px 36px -16px rgba(0,0,0,.7),0 0 calc(14px + (var(--pump-pressure) * 26px)) rgba(255,54,217,calc(.12 + (var(--pump-pressure) * .28))); } 50% { transform:translateY(-2px) rotate(.8deg); box-shadow:inset 0 -10px 24px rgba(0,0,0,.4),0 18px 36px -16px rgba(0,0,0,.7),0 0 calc(22px + (var(--pump-pressure) * 34px)) rgba(255,95,105,calc(.22 + (var(--pump-pressure) * .42))); } }
+ .pump-stage .pump-balloon.busted { animation:none; }
 @media (prefers-reduced-motion:reduce) { .pump-stage .pump-balloon.tension-1,.pump-stage .pump-balloon.tension-2,.pump-stage .pump-balloon.tension-3,.pump-stage .pump-balloon.tension-4,.pump-stage .pump-balloon.tension-5 { animation:none; } }
