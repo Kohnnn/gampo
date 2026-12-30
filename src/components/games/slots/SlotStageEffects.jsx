@@ -27,6 +27,7 @@ export function SlotWinTierCelebration({ multiplier = 0, amount = 0, trigger = 0
             aria-label={`${tier.label}, ${formatCredits(amount)}, ${multiplier.toFixed(2)} times the bet`}
             data-win-tier={tier.id}
             data-win-trigger={trigger}
+            data-slot-effect="win-celebration"
             tabIndex={0}
             onKeyDown={event => {
                 if (event.key === ' ' || event.key === 'Spacebar' || event.key === 'Enter') {
@@ -60,6 +61,7 @@ export function renderSlotStageEffects({ running, reduceMotion, templateId, bonu
                 <div
                     className={`slot-bonus-cine cine-${bonusCine.family}`}
                     key={`cine-${bonusCine.trigger}`}
+                    data-slot-effect="bonus-cinematic"
                     style={bonusCine.accent ? { '--slot-accent': bonusCine.accent } : undefined}
                     aria-hidden="true"
                 >
@@ -78,7 +80,7 @@ export function renderSlotStageEffects({ running, reduceMotion, templateId, bonu
             )}
 
             {eventFlash && !running && (
-                <div className={`slot-event-flash ${eventFlash.kind === 'jackpot' ? 'is-jackpot' : ''}`} key={`flash-${eventFlash.trigger}`} aria-hidden="true">
+                <div className={`slot-event-flash ${eventFlash.kind === 'jackpot' ? 'is-jackpot' : ''}`} key={`flash-${eventFlash.trigger}`} data-slot-effect="event-flash" aria-hidden="true">
                     {eventFlash.kind === 'jackpot' && !reduceMotion && <span className="slot-event-flash-rays" />}
                     <strong>{eventFlash.label}</strong>
                 </div>
@@ -88,6 +90,7 @@ export function renderSlotStageEffects({ running, reduceMotion, templateId, bonu
                 <div
                     className={`slot-feature-announce kind-${featureAnnounce.kind}`}
                     key={`feat-${featureAnnounce.trigger}`}
+                    data-slot-effect="feature-announce"
                     aria-hidden="true"
                 >
                     <strong>{featureAnnounce.label}</strong>
@@ -95,7 +98,7 @@ export function renderSlotStageEffects({ running, reduceMotion, templateId, bonu
             )}
 
             {coinShower && !running && (
-                <div className="slot-coin-shower" key={`coins-${coinShower.trigger}`} aria-hidden="true">
+                <div className="slot-coin-shower" key={`coins-${coinShower.trigger}`} data-slot-effect="coin-shower" aria-hidden="true">
                     {Array.from({ length: 18 }).map((_, i) => (
                         <i
                             key={i}
@@ -111,7 +114,7 @@ export function renderSlotStageEffects({ running, reduceMotion, templateId, bonu
             )}
 
             {nearMiss && !running && (
-                <div className="slot-near-miss" key={`near-${nearMiss.trigger}`} aria-hidden="true">
+                <div className="slot-near-miss" key={`near-${nearMiss.trigger}`} data-slot-effect="near-miss" aria-hidden="true">
                     <span>So close</span>
                     <strong>{nearMiss.hits} / {nearMiss.need}</strong>
                     <em>bonus just missed</em>

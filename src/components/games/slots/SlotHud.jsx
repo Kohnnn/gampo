@@ -118,9 +118,10 @@ export function renderSlotHud({
                 </div>
             )}
             {freeSpinSession && (
-                <div className="slot-bonus-banner-strip" aria-label="Free spin session">
+                <div className="slot-bonus-banner-strip" aria-label="Free spin session" data-free-spins-remaining={freeSpins}>
                     <span>FREE SPINS</span>
                     <strong>{freeSpinSession.totalAwarded - freeSpins}/{freeSpinSession.totalAwarded}</strong>
+                    <small>{freeSpins} remaining</small>
                     <em>CREDITED {formatCredits(freeSpinSession.totalWin)}</em>
                     {freeSpinSession.retriggers > 0 && <i>+{freeSpinSession.retriggers} retrigger</i>}
                     {freeSpinSession.trail?.length > 0 && (
@@ -250,6 +251,13 @@ export function renderSlotHud({
                 const rollupActive = winRollup.target === lastResult.returnAmount && winRollup.amount < winRollup.target
                 const shownWin = rollupActive ? winRollup.amount : lastResult.returnAmount
                 const tier = winTier(lastResult.multiplier)
+                const headline = lastResult.multiplier >= 50
+                    ? 'MEGA WIN'
+                    : lastResult.multiplier >= 8
+                        ? 'BIG WIN'
+                        : tier.label
+                            ? tier.label.toUpperCase()
+                            : (lastResult.winBreakdown?.some(win => win.kind === 'scatter') ? 'BONUS WIN' : 'LINE WIN')
                 return (
                     <div
                         className={`slot-result-banner ${config.features?.darkWinOverlay ? 'dark' : ''} tier-${tier.id} ${rollupActive ? 'is-rolling' : ''}`}
@@ -257,10 +265,10 @@ export function renderSlotHud({
                         aria-live="polite"
                         aria-label={`Total paid return ${formatCredits(shownWin)}, ${lastResult.multiplier.toFixed(2)} times the bet`}
                         data-win-multiplier={lastResult.multiplier}
+                        data-win-label={headline}
+                        data-win-rollup={rollupActive ? 'active' : 'settled'}
                     >
-                        {tier.label && (
-                            <i className="slot-win-tier">{tier.label}</i>
-                        )}
+                        <i className={`slot-win-tier slot-win-tier--headline ${tier.id === 'none' ? 'is-standard' : ''}`}>{headline}</i>
                         <span>Total paid return</span>
                         <strong>{formatCredits(shownWin)}</strong>
                         <em>{lastResult.multiplier.toFixed(2)}×</em>

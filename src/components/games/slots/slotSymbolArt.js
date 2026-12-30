@@ -23,11 +23,45 @@ const THEME_ALIASES = Object.freeze({
   mummy: "mummy-cascade",
   forge: "forge-anvil"
 });
+// Rank faces and feature badges need their own identities so a busy reel can
+// be read in one glance. These are presentation-only palettes. They never
+// touch the symbol definition or the resolver's weights and payouts.
+const RANK_PALETTES = Object.freeze({
+  A: { bg: "#351327", ink: "#210b1b", primary: "#ef476f", secondary: "#ff9fba", hi: "#fff0f5", glow: "#ff557d" },
+  K: { bg: "#102b48", ink: "#071525", primary: "#2699ff", secondary: "#76e0ff", hi: "#e8fbff", glow: "#2fc5ff" },
+  Q: { bg: "#291548", ink: "#12081f", primary: "#a765ff", secondary: "#f0a6ff", hi: "#fff1ff", glow: "#c27cff" },
+  J: { bg: "#123a35", ink: "#071d1b", primary: "#24c98e", secondary: "#8bf2ca", hi: "#ecfff7", glow: "#36e6a8" },
+  "10": { bg: "#3b2b12", ink: "#211506", primary: "#efad27", secondary: "#ffe680", hi: "#fff9d8", glow: "#ffd45b" },
+});
+const SYMBOL_PALETTES = Object.freeze({
+  vault: { bg: "#2b2410", ink: "#160f05", primary: "#e9ac2f", secondary: "#fff0a3", hi: "#fffbe0", glow: "#ffd766" },
+  diamond: { bg: "#102f39", ink: "#06151d", primary: "#28d7b2", secondary: "#8af8ed", hi: "#eaffff", glow: "#45f4d1" },
+  watch: { bg: "#102844", ink: "#071321", primary: "#4f9dff", secondary: "#9de7ff", hi: "#effbff", glow: "#66c8ff" },
+  cash: { bg: "#3b171e", ink: "#1b070c", primary: "#ef5267", secondary: "#ffb17a", hi: "#fff2d9", glow: "#ff667d" },
+  coin: { bg: "#35240d", ink: "#170e04", primary: "#e0a227", secondary: "#ffe27b", hi: "#fff7cf", glow: "#ffd55a" },
+  crown: { bg: "#35220c", ink: "#170b03", primary: "#f4b52e", secondary: "#fff0a1", hi: "#fffce4", glow: "#ffd45a" },
+  gem: { bg: "#251448", ink: "#10061f", primary: "#bc67ff", secondary: "#f0b1ff", hi: "#fff2ff", glow: "#d486ff" },
+  safe: { bg: "#102d3d", ink: "#06151e", primary: "#33b9d7", secondary: "#b6f4ff", hi: "#ecffff", glow: "#5ee6ff" },
+  ring: { bg: "#351522", ink: "#19060d", primary: "#e64568", secondary: "#ff9fbe", hi: "#fff0f4", glow: "#ff5b7d" },
+  bell: { bg: "#321521", ink: "#17070d", primary: "#e64b63", secondary: "#ffb17e", hi: "#fff2df", glow: "#ff667a" },
+  chalice: { bg: "#281747", ink: "#11071e", primary: "#a266f2", secondary: "#e9a8ff", hi: "#fff0ff", glow: "#c681ff" },
+  star: { bg: "#281747", ink: "#11071e", primary: "#a266f2", secondary: "#e9a8ff", hi: "#fff0ff", glow: "#c681ff" },
+  pearl: { bg: "#102d45", ink: "#061420", primary: "#519eff", secondary: "#a6ebff", hi: "#f1fdff", glow: "#6ed1ff" },
+});
+const FEATURE_PALETTES = Object.freeze({
+  wild: { bg: "#20153d", ink: "#0c081b", primary: "#ffc94f", secondary: "#49e7ff", hi: "#fffbe9", glow: "#ff4bd8" },
+  scatter: { bg: "#26143e", ink: "#0d071b", primary: "#ff4fd8", secondary: "#54e8ff", hi: "#fff9ff", glow: "#ffd34f" },
+});
 function safeKey(value) {
   return String(value || "symbol").replace(/[^a-z0-9_-]/gi, "-").toLowerCase();
 }
-function getSlotSymbolPalette(templateId) {
-  return PALETTES[templateId] || PALETTES[THEME_ALIASES[templateId]] || PALETTES.default;
+function getSlotSymbolPalette(templateId, symbol) {
+  const theme = PALETTES[templateId] || PALETTES[THEME_ALIASES[templateId]] || PALETTES.default;
+  const rank = rankLetter(symbol);
+  const symbolPalette = rank ? RANK_PALETTES[rank] : SYMBOL_PALETTES[String(symbol?.id || "").toLowerCase()];
+  const type = String(symbol?.type || "").toLowerCase();
+  const featurePalette = FEATURE_PALETTES[type] || (String(symbol?.label || "").toUpperCase() === "BONUS" ? FEATURE_PALETTES.scatter : null);
+  return symbolPalette || featurePalette ? { ...theme, ...symbolPalette, ...featurePalette } : theme;
 }
 function rankLetter(symbol) {
   const id = String(symbol?.id || "").toLowerCase();
@@ -54,12 +88,27 @@ function Gem({ x, y, size, palette }) {
 }
 function Royal({ palette, letter }) {
   return /* @__PURE__ */ jsxs(Fragment, { children: [
-    /* @__PURE__ */ jsx("path", { d: "M24 29L34 38L50 21L66 38L76 29L72 69Q50 82 28 69Z", fill: palette.primary, stroke: palette.ink, strokeWidth: "3" }),
+    /* @__PURE__ */ jsx("path", { d: "M24 29L34 38L50 21L66 38L76 29L72 69Q50 82 28 69Z", fill: `url(#${palette.jewelId || "slot-jewel-gradient"})`, stroke: palette.ink, strokeWidth: "3" }),
     /* @__PURE__ */ jsx("path", { d: "M28 62Q50 74 72 62L70 73Q50 86 30 73Z", fill: palette.secondary, stroke: palette.ink, strokeWidth: "2" }),
     /* @__PURE__ */ jsx("circle", { cx: "34", cy: "37", r: "3.5", fill: palette.hi }),
     /* @__PURE__ */ jsx("circle", { cx: "50", cy: "22", r: "3.5", fill: palette.hi }),
     /* @__PURE__ */ jsx("circle", { cx: "66", cy: "37", r: "3.5", fill: palette.hi }),
     /* @__PURE__ */ jsx("text", { x: "50", y: "61", textAnchor: "middle", fill: palette.hi, fontSize: letter === "10" ? "23" : "29", fontWeight: "950", fontFamily: "system-ui, sans-serif", stroke: palette.ink, strokeWidth: "1.6", paintOrder: "stroke", children: letter })
+  ] });
+}
+function CrestBadge({ palette, label, kind = "bonus" }) {
+  const isWild = kind === "wild";
+  const isScatter = kind === "scatter";
+  const textSize = label.length > 5 ? "11" : label.length > 4 ? "13" : "16";
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    /* @__PURE__ */ jsx("path", { d: isWild ? "M50 12L63 25L82 22L78 42L90 50L78 58L82 78L63 75L50 88L37 75L18 78L22 58L10 50L22 42L18 22L37 25Z" : "M50 11L58 28L77 20L71 39L89 50L71 61L77 80L58 72L50 89L42 72L23 80L29 61L11 50L29 39L23 20L42 28Z", fill: `url(#${palette.jewelId || "slot-jewel-gradient"})`, stroke: palette.ink, strokeWidth: "3" }),
+    /* @__PURE__ */ jsx("circle", { cx: "50", cy: "50", r: isScatter ? "28" : "27", fill: palette.bg, stroke: palette.secondary, strokeWidth: "3" }),
+    /* @__PURE__ */ jsx("circle", { cx: "50", cy: "50", r: "22", fill: "none", stroke: palette.primary, strokeOpacity: ".8", strokeWidth: "2", strokeDasharray: isWild ? "4 3" : "2 4" }),
+    /* @__PURE__ */ jsx("rect", { x: label.length > 5 ? "19" : "24", y: "42", width: label.length > 5 ? "62" : "52", height: "16", rx: "8", fill: palette.primary, fillOpacity: ".3", stroke: palette.secondary, strokeOpacity: ".78", strokeWidth: "1.3" }),
+    /* @__PURE__ */ jsx("text", { x: "50", y: "55", textAnchor: "middle", fill: palette.hi, fontSize: textSize, fontWeight: "950", fontFamily: "system-ui, sans-serif", letterSpacing: "1", stroke: palette.ink, strokeWidth: "1.5", paintOrder: "stroke", children: label }),
+    /* @__PURE__ */ jsx("path", { d: "M28 30Q38 20 49 24", fill: "none", stroke: palette.hi, strokeOpacity: ".9", strokeWidth: "3", strokeLinecap: "round" }),
+    Spark({ x: 78, y: 27, r: 2.2, color: palette.hi }),
+    Spark({ x: 23, y: 72, r: 1.7, color: palette.secondary })
   ] });
 }
 function PhoenixArt({ symbol, palette }) {
@@ -236,14 +285,20 @@ function GenericEmblem({ symbol, palette }) {
   ] });
 }
 function SymbolBody({ templateId, symbol, palette }) {
+  const type = String(symbol?.type || "").toLowerCase();
+  const label = String(symbol?.label || "").toUpperCase();
+  if (type === "wild") return CrestBadge({ palette, label: "WILD", kind: "wild" });
+  if (type === "scatter" || label === "BONUS" || label === "SCAT") {
+    return CrestBadge({ palette, label: label === "SCAT" ? "SCATTER" : "BONUS", kind: "scatter" });
+  }
   const letter = rankLetter(symbol);
   if (letter) return Royal({ palette, letter });
   const art = templateId === "phoenix-megaways" ? PhoenixArt({ symbol, palette }) : templateId === "gummy-drops" ? GummyArt({ symbol, palette }) : templateId === "vault-rush" ? VaultArt({ symbol, palette }) : templateId === "wanted-revelation" ? WantedArt({ symbol, palette }) : ThemeCrest({ templateId, symbol, palette });
   return art || GenericEmblem({ symbol, palette });
 }
 function SlotSymbolArt({ symbol, templateId = "default" }) {
-  const palette = getSlotSymbolPalette(templateId);
   const key = safeKey(`${templateId}-${symbol?.id || symbol?.label || "symbol"}`);
+  const palette = { ...getSlotSymbolPalette(templateId, symbol), jewelId: `slot-jewel-${key}` };
   const label = symbol?.label || symbol?.id || "slot symbol";
   return /* @__PURE__ */ jsxs("svg", { className: "slot-symbol-art", viewBox: "0 0 100 100", role: "img", "aria-label": label, focusable: "false", preserveAspectRatio: "xMidYMid meet", children: [
     /* @__PURE__ */ jsxs("defs", { children: [
@@ -258,9 +313,16 @@ function SlotSymbolArt({ symbol, templateId = "default" }) {
         /* @__PURE__ */ jsx("stop", { offset: "0", stopColor: palette.hi, stopOpacity: ".85" }),
         /* @__PURE__ */ jsx("stop", { offset: ".38", stopColor: palette.primary }),
         /* @__PURE__ */ jsx("stop", { offset: "1", stopColor: palette.secondary })
+      ] }),
+      /* @__PURE__ */ jsxs("linearGradient", { id: palette.jewelId, x1: "0", y1: "0", x2: "1", y2: "1", children: [
+        /* @__PURE__ */ jsx("stop", { offset: "0", stopColor: palette.hi, stopOpacity: ".92" }),
+        /* @__PURE__ */ jsx("stop", { offset: ".22", stopColor: palette.primary }),
+        /* @__PURE__ */ jsx("stop", { offset: ".58", stopColor: palette.secondary }),
+        /* @__PURE__ */ jsx("stop", { offset: "1", stopColor: palette.primary, stopOpacity: ".72" })
       ] })
     ] }),
     /* @__PURE__ */ jsx("g", { filter: `url(#slot-glow-${key})`, children: Tile({ palette, children: SymbolBody({ templateId, symbol, palette }) }) }),
+    /* @__PURE__ */ jsx("rect", { x: "9", y: "9", width: "82", height: "82", rx: "17", fill: `url(#${palette.jewelId})`, opacity: ".1", pointerEvents: "none" }),
     /* @__PURE__ */ jsx("path", { d: "M18 18H82Q92 18 92 28V36H8V28Q8 18 18 18Z", fill: `url(#slot-metal-${key})`, opacity: ".16", pointerEvents: "none" }),
     /* @__PURE__ */ jsx("path", { d: "M20 24H70", stroke: palette.hi, strokeOpacity: ".72", strokeWidth: "2", strokeLinecap: "round", pointerEvents: "none" })
   ] });

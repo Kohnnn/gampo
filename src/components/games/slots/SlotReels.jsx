@@ -95,7 +95,7 @@ export function renderSlotReels({
                 </div>
             )}
             <div
-                className={`slot-reel-frame-v2 ${anticipating && running ? 'is-anticipating' : ''} ${anticipating && running && Number(anticipationScatters?.have) >= 3 ? 'is-anticipating-critical' : ''} ${paylineLaserPaths.length > 0 ? 'has-payline-lasers' : ''}`}
+                className={`slot-reel-frame-v2 slot-cabinet-luxury ${anticipating && running ? 'is-anticipating' : ''} ${anticipating && running && Number(anticipationScatters?.have) >= 3 ? 'is-anticipating-critical' : ''} ${paylineLaserPaths.length > 0 ? 'has-payline-lasers' : ''}`}
                 ref={reelFrameRef}
                 role="group"
                 aria-label={`Slot reels, ${config.layout.cols} by ${config.layout.rows}`}
@@ -104,6 +104,8 @@ export function renderSlotReels({
                 data-slot-anticipation-scatter-count={anticipating && running ? anticipationScatters?.have : undefined}
                 data-slot-anticipation-scatter-needed={anticipating && running ? anticipationScatters?.need : undefined}
                 data-slot-near-miss={nearMiss && !running ? 'true' : undefined}
+                data-slot-cabinet="luxury"
+                data-slot-reels={`${config.layout.cols}x${config.layout.rows}`}
             >
                 {config.layout.evaluation === 'megaways' ? (
                     <div className="slot-megaways-grid" style={{
@@ -202,6 +204,11 @@ export function renderSlotReels({
                         })}
                     </div>
                 )}
+                <div className="slot-reel-divider-layer" aria-hidden="true">
+                    {Array.from({ length: Math.max(0, Number(config.layout.cols) - 1) }, (_, index) => (
+                        <span key={`divider-${index}`} className="slot-reel-divider" style={{ '--divider-index': index + 1, '--divider-count': config.layout.cols }} />
+                    ))}
+                </div>
                 {paylineLaserPaths.length > 0 && (
                     <svg className="slot-payline-lasers" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                         <defs>
