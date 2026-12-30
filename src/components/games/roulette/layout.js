@@ -21,6 +21,66 @@ export const TIER = [27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33] // 12 numbers
 export const ORPHELINS = [17, 34, 6, 1, 20, 14, 31, 9] // 8 numbers
 export const ZERO_NEIGHBOURS = [12, 35, 3, 26, 0, 32, 15] // 7 numbers around zero
 
+// French call bets are bundles of ordinary European inside bets. Keeping the
+// legs explicit lets the ticket, undo stack, and settlement engine treat every
+// chip exactly like a player placing it on the felt.
+export const FRENCH_CALL_BETS = [
+    {
+        id: 'voisins-du-zero',
+        label: 'Voisins du Zéro',
+        shortLabel: 'Voisins',
+        chips: 9,
+        legs: [
+            { type: 'street', params: { ns: [0, 2, 3] }, count: 2 },
+            { type: 'corner', params: { ns: [25, 26, 28, 29] }, count: 2 },
+            { type: 'split', params: { ns: [4, 7] } },
+            { type: 'split', params: { ns: [12, 15] } },
+            { type: 'split', params: { ns: [18, 21] } },
+            { type: 'split', params: { ns: [19, 22] } },
+            { type: 'split', params: { ns: [32, 35] } },
+        ],
+    },
+    {
+        id: 'tiers-du-cylindre',
+        label: 'Tiers du Cylindre',
+        shortLabel: 'Tiers',
+        chips: 6,
+        legs: [
+            { type: 'split', params: { ns: [5, 8] } },
+            { type: 'split', params: { ns: [10, 11] } },
+            { type: 'split', params: { ns: [13, 16] } },
+            { type: 'split', params: { ns: [23, 24] } },
+            { type: 'split', params: { ns: [27, 30] } },
+            { type: 'split', params: { ns: [33, 36] } },
+        ],
+    },
+    {
+        id: 'orphelins',
+        label: 'Orphelins',
+        shortLabel: 'Orphelins',
+        chips: 5,
+        legs: [
+            { type: 'straight', params: { n: 1 } },
+            { type: 'split', params: { ns: [6, 9] } },
+            { type: 'split', params: { ns: [14, 17] } },
+            { type: 'split', params: { ns: [17, 20] } },
+            { type: 'split', params: { ns: [31, 34] } },
+        ],
+    },
+    {
+        id: 'zero',
+        label: 'Zero',
+        shortLabel: 'Zero',
+        chips: 4,
+        legs: [
+            { type: 'split', params: { ns: [0, 3] } },
+            { type: 'split', params: { ns: [12, 15] } },
+            { type: 'straight', params: { n: 26 } },
+            { type: 'split', params: { ns: [32, 35] } },
+        ],
+    },
+]
+
 // Returns the neighbours-of-N (N + adjacent on each side, default ±2).
 export function neighboursOf(n, span = 2) {
     const idx = WHEEL_ORDER.indexOf(n)

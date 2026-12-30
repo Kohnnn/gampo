@@ -23,6 +23,38 @@ const spirit = '/assets/games/slots/spirit'
 const forge = '/assets/games/slots/forge'
 const gummy = '/assets/games/slots/gummy'
 
+// Cabinet atmosphere is presentation-only. Keeping the palette contract here
+// lets the stage, reel frame, and feature effects switch as one unit when a
+// template changes, while leaving the resolver and RTP contract untouched.
+const SLOT_CABINET_ATMOSPHERES = {
+    'vault-rush': { name: 'vault gold steel', surface: '#172231', surfaceDeep: '#090f1a', rim: '#f5c84b', glow: '#ffdb74', highlight: '#fff2b2', shadow: '#6b4715' },
+    'river-catcher': { name: 'emerald river glass', surface: '#102d2b', surfaceDeep: '#061513', rim: '#ffd24d', glow: '#65e0b0', highlight: '#c6ffe5', shadow: '#0b5c4c' },
+    'dust-rail': { name: 'western sunset amber', surface: '#332016', surfaceDeep: '#120b08', rim: '#f1cc48', glow: '#ff8b45', highlight: '#ffe3a1', shadow: '#7b321b' },
+    'storm-banner': { name: 'arctic storm lightning', surface: '#142b46', surfaceDeep: '#071323', rim: '#9dd7ff', glow: '#58b8ff', highlight: '#e8f7ff', shadow: '#1e4d78' },
+    'bassline-bonus': { name: 'neon synthwave magenta cyan', surface: '#241231', surfaceDeep: '#0d0a1b', rim: '#ff5fb7', glow: '#4cc9f0', highlight: '#ffd7f0', shadow: '#65209a' },
+    'scarab-spin': { name: 'emerald obsidian temple', surface: '#1b2925', surfaceDeep: '#080f0d', rim: '#ffcf5a', glow: '#55d79b', highlight: '#e2ffc1', shadow: '#225b4b' },
+    bars: { name: 'polished ruby classic', surface: '#2c1720', surfaceDeep: '#12080d', rim: '#ffd166', glow: '#ff6b6b', highlight: '#fff0bc', shadow: '#7f2738' },
+    'blue-samurai': { name: 'midnight cobalt dojo', surface: '#10243a', surfaceDeep: '#060d18', rim: '#4cc9f0', glow: '#4c7dff', highlight: '#d4ecff', shadow: '#204b82' },
+    'wanted-revelation': { name: 'frontier poster brass', surface: '#2c2016', surfaceDeep: '#100a07', rim: '#f6a141', glow: '#ffcf5a', highlight: '#fff0b8', shadow: '#8d4c25' },
+    'gates-ascent': { name: 'celestial marble gold', surface: '#25221a', surfaceDeep: '#0d0d0b', rim: '#fbcd5b', glow: '#d6f0ff', highlight: '#fff8d4', shadow: '#76612b' },
+    'bass-bayou': { name: 'bayou emerald copper', surface: '#162b23', surfaceDeep: '#07120e', rim: '#9bd86b', glow: '#59d6a0', highlight: '#e2ffba', shadow: '#316b4d' },
+    'mummy-cascade': { name: 'sandstone ember tomb', surface: '#332117', surfaceDeep: '#120a07', rim: '#f57c4a', glow: '#ffb35b', highlight: '#ffe0a4', shadow: '#874329' },
+    'phoenix-megaways': { name: 'phoenix molten sunrise', surface: '#32170e', surfaceDeep: '#130604', rim: '#ff6b3a', glow: '#ffbd54', highlight: '#fff0b2', shadow: '#9f331e' },
+    'mansion-megaways': { name: 'amethyst velvet mansion', surface: '#211931', surfaceDeep: '#0c0815', rim: '#a47cff', glow: '#e28aff', highlight: '#f4dcff', shadow: '#542b86' },
+    'ghostblade-strike': { name: 'ronin moon steel', surface: '#142732', surfaceDeep: '#071017', rim: '#5fd1ff', glow: '#9ce8ff', highlight: '#e5fbff', shadow: '#245d78' },
+    'iron-fist': { name: 'iron forge copper', surface: '#2a211c', surfaceDeep: '#100b09', rim: '#ff7b3a', glow: '#ffbb62', highlight: '#ffe0b8', shadow: '#8a4122' },
+    'coop-cluck': { name: 'sunlit barn brass', surface: '#32251a', surfaceDeep: '#110c08', rim: '#ffd166', glow: '#ff9d4d', highlight: '#fff1bd', shadow: '#8a5424' },
+    'miko-spirit': { name: 'lantern spirit rose', surface: '#2b1829', surfaceDeep: '#110812', rim: '#ff8db4', glow: '#d59bff', highlight: '#ffe6f0', shadow: '#7a3468' },
+    'forge-anvil': { name: 'volcanic forge iron', surface: '#2c1b16', surfaceDeep: '#110907', rim: '#ffae44', glow: '#ff633b', highlight: '#ffe0a0', shadow: '#8c331e' },
+    'gummy-drops': { name: 'candy glass arcade', surface: '#2a1630', surfaceDeep: '#100914', rim: '#ff66c4', glow: '#65e7ff', highlight: '#ffe2f5', shadow: '#7a3dc1' },
+}
+
+export function getSlotCabinetAtmosphere(config = {}) {
+    return SLOT_CABINET_ATMOSPHERES[config.id]
+        || SLOT_CABINET_ATMOSPHERES[config.skin]
+        || SLOT_CABINET_ATMOSPHERES['vault-rush']
+}
+
 function symbol(id, label, asset, weight, payout, extra = {}) {
     return { id, label, asset, weight, payout, ...extra }
 }
@@ -860,7 +892,7 @@ for (const template of SLOT_TEMPLATES) {
 
 export function getSlotTemplate(id) {
     const base = SLOT_TEMPLATES.find(template => template.id === id) || SLOT_TEMPLATES[0]
-    return applyRankArt(base)
+    return { ...applyRankArt(base), cabinetAtmosphere: getSlotCabinetAtmosphere(base) }
 }
 
 /**

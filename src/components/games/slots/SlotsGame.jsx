@@ -29,6 +29,7 @@ import {
     getCellPositions,
     getColumnRows,
     getSlotTemplate,
+    getSlotCabinetAtmosphere,
     getSlotMechanicTags,
     makeInitialGrid,
     randomVisualSymbol,
@@ -134,6 +135,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
 
     const [templateId, setTemplateId] = useState(startId)
     const config = useMemo(() => getSlotTemplate(templateId), [templateId])
+    const cabinetAtmosphere = useMemo(() => config.cabinetAtmosphere || getSlotCabinetAtmosphere(config), [config])
     const rtpDisclosure = useMemo(() => getSlotRtpDisclosure(config, funActive), [config, funActive])
     const educationDefinition = useMemo(() => ({ ...definition, name: config.title, volatility: config.volatility, rtp: rtpDisclosure.rtp, houseEdge: 1 - rtpDisclosure.rtp }), [config, definition, rtpDisclosure])
     useEffect(() => {
@@ -1761,6 +1763,12 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                     '--slot-rows': config.layout.rows,
                     '--slot-cols': config.layout.cols,
                     '--slot-reel-spin-duration': `${getSlotReelSpinDurationMs({ mode: spinMode, reduceMotion })}ms`,
+                    '--slot-cabinet-surface': cabinetAtmosphere.surface,
+                    '--slot-cabinet-surface-deep': cabinetAtmosphere.surfaceDeep,
+                    '--slot-cabinet-rim': cabinetAtmosphere.rim,
+                    '--slot-cabinet-glow': cabinetAtmosphere.glow,
+                    '--slot-cabinet-highlight': cabinetAtmosphere.highlight,
+                    '--slot-cabinet-shadow': cabinetAtmosphere.shadow,
                 }}
             >
                 {!slotAssetsReady && (
@@ -1819,7 +1827,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                 </header>
 
                 {renderSlotReels({
-                    config, stageFullscreen, reelFrameRef, running, stoppedCols, anticipating, anticipationScatters,
+                    config, cabinetAtmosphere, stageFullscreen, reelFrameRef, running, stoppedCols, anticipating, anticipationScatters,
                     lockedCols, toggleColLock, wildColumns, displayGrid, cellPositions, lastResult, winningCells,
                     cascadePopCells, stickyWilds, cascadeStepIndex, cascadeTraceCells, retriggerFlyers, retriggerPop,
                     showPaylines, paylinesInfo, duelReels: lastResult?.duelReels, nearMiss,

@@ -169,6 +169,10 @@ export default function CrashGame() {
     const [multiplier, setMultiplier] = useState(1)
     const [elapsed, setElapsed] = useState(0)
     const [target, setTarget] = useState(2)
+    const [betMode, setBetMode] = useState('single')
+    const [slotBStake, setSlotBStake] = useState(5)
+    const [slotBTarget, setSlotBTarget] = useState(10)
+    const [dualSlots, setDualSlots] = useState({ A: null, B: null })
     const [crashedAt, setCrashedAt] = useState(null)
     const [cashedAt, setCashedAt] = useState(null)
     const [missedAt, setMissedAt] = useState(null)
@@ -191,6 +195,7 @@ export default function CrashGame() {
     const lastTickMultRef = useRef(1)
     const bettingDeadlineRef = useRef(0)
     const bettingTickRef = useRef(null)
+    const dualRoundRef = useRef(null)
     const pendingResolveRef = useRef(null)
     const targetRef = useRef(target)
     const cashRoundRef = useRef(null)
@@ -229,6 +234,7 @@ export default function CrashGame() {
     useEffect(() => () => {
         if (tickRef.current) window.cancelAnimationFrame(tickRef.current)
         if (bettingTickRef.current) window.cancelAnimationFrame(bettingTickRef.current)
+        if (dualRoundRef.current?.raf) window.cancelAnimationFrame(dualRoundRef.current.raf)
     }, [])
 
     // QA v4: visibility recovery. Browsers throttle requestAnimationFrame to
@@ -274,7 +280,101 @@ export default function CrashGame() {
         return () => document.removeEventListener('visibilitychange', onVisible)
     }, [phase, playSound, schedule])
 
-    const performPlay = ({ betAmount }) => new Promise(resolve => {
+    // Dual mode runs one shared flight while keeping two independent tickets.
+    // Each ticket has its own stake, target, cashout state, and payout.
+    const performDualPlay = ({ betAmount }) => new Promise(resolve => {
+        if (phase === 'running' || phase === 'cashed' || phase === 'betting') { resolve(notAdmittedResult('in-round')); return }
+        const slots = [
+            { id: 'A', stake: clamp(Number(betAmount) || 0, 0.01, 10000), target: clamp(Number(target) || 1.01, 1.01, 1000) },
+            { id: 'B', stake: clamp(Number(slotBStake) || 0, 0.01, 10000), target: clamp(Number(slotBTarget) || 1.01, 1.01, 1000) },
+        ]
+        const totalStake = round2(slots.reduce((sum, slot) => sum + slot.stake, 0))
+        if (!placeBet(totalStake, 'Crash Dual Bet')) {
+            showToast('error', 'Not enough credits', `Need ${formatCredits(totalStake)}`)
+            resolve(rejectedResult('insufficient-funds')); return
+        }
+        cancelAll()
+        const { roll } = nextRoll('crash')
+        const bust = rollCrashMultiplier(roll)
+        const round = { slots, bust, resolve, startTs: 0, raf: null, settled: false }
+        dualRoundRef.current = round
+        setLastBet(totalStake)
+        setPlayers(simulatePlayers(bust))
+        setDualSlots({ A: { ...slots[0], status: 'armed', cashedAt: null }, B: { ...slots[1], status: 'armed', cashedAt: null } })
+        setCrashedAt(null); setCashedAt(null); setMissedAt(null); setMultiplier(1); setElapsed(0); setToast(null)
+        setPhase('betting')
+        bettingDeadlineRef.current = performance.now() + BETTING_OPEN_MS
+        setBettingMs(BETTING_OPEN_MS)
+        playSound('tick'); sfx.play('click')
+
+        const settleDual = () => {
+            if (round.settled) return
+            round.settled = true
+            if (round.raf) { window.cancelAnimationFrame(round.raf); round.raf = null }
+            const totalProfit = round2(round.slots.reduce((sum, slot) => sum + (slot.cashoutAt ? slot.profit : -slot.stake), 0))
+            const cashed = round.slots.filter(slot => slot.cashoutAt)
+            session.record({
+                id: crypto.randomUUID(),
+                label: cashed.length ? `Dual cashout ${cashed.map(slot => `${slot.id} ${slot.cashoutAt.toFixed(2)}×`).join(' · ')}` : `Dual bust ${round.bust.toFixed(2)}×`,
+                profit: totalProfit,
+                betAmount: totalStake,
+                multiplier: cashed.length ? Math.max(...cashed.map(slot => slot.cashoutAt)) : 0,
+                meta: { bust: round.bust, slots: round.slots.map(slot => ({ id: slot.id, stake: slot.stake, target: slot.target, cashedAt: slot.cashoutAt })) },
+            })
+            if (totalProfit > 0) playSound('win'); else playSound('explode')
+            showToast(totalProfit >= 0 ? 'win' : 'loss', cashed.length ? 'Dual bet settled' : 'Crashed', `${totalProfit >= 0 ? '+' : ''}${formatCredits(totalProfit)}`)
+            machine.finish({ kind: totalProfit >= 0 ? 'cashed' : 'bust', profit: totalProfit, multiplier, bust: round.bust })
+            schedule(() => { setPhase('idle'); setDualSlots({ A: null, B: null }) }, 1800)
+            dualRoundRef.current = null
+            resolve({ profit: totalProfit })
+        }
+
+        const cashDualSlot = (id, value) => {
+            if (round.settled || round.startTs <= 0) return false
+            const slot = round.slots.find(item => item.id === id)
+            if (!slot || slot.cashoutAt) return false
+            const effective = Number(Math.max(1, value).toFixed(2))
+            slot.cashoutAt = effective
+            slot.profit = round2(slot.stake * effective - slot.stake)
+            addWinnings(round2(slot.stake * effective), `Crash ${id} return`)
+            setDualSlots(current => ({ ...current, [id]: { ...current[id], status: 'cashed', cashedAt: effective } }))
+            setToast({ kind: 'cashout', amount: slot.profit, multiplier: effective, message: `Slot ${id} cashed out` })
+            setPhase('cashed')
+            return true
+        }
+        round.cashSlot = cashDualSlot
+
+        const startDual = () => {
+            if (round.settled) return
+            setPhase('running'); setBettingMs(0); round.startTs = performance.now()
+            const tickDual = () => {
+                if (round.settled) return
+                const t = (performance.now() - round.startTs) / 1000
+                const m = multiplierAt(t)
+                setElapsed(t); setMultiplier(m)
+                round.slots.forEach(slot => {
+                    if (!slot.cashoutAt && m >= slot.target && round.bust >= slot.target) cashDualSlot(slot.id, slot.target)
+                })
+                if (m >= round.bust) {
+                    setMultiplier(round.bust); setCrashedAt(round.bust)
+                    setPhase('crashed'); settleDual(); return
+                }
+                round.raf = window.requestAnimationFrame(tickDual)
+            }
+            round.raf = window.requestAnimationFrame(tickDual)
+        }
+        const beat = () => {
+            const remaining = Math.max(0, bettingDeadlineRef.current - performance.now())
+            setBettingMs(remaining)
+            if (remaining <= 0) { bettingTickRef.current = null; startDual(); return }
+            bettingTickRef.current = window.requestAnimationFrame(beat)
+        }
+        bettingTickRef.current = window.requestAnimationFrame(beat)
+    })
+
+    const performPlay = ({ betAmount }) => {
+        if (betMode === 'dual') return performDualPlay({ betAmount })
+        return new Promise(resolve => {
         // QA021: a refusal must be distinguishable from a settled round, or Auto
         // counts a declined stake as a completed one and drifts its P/L.
         if (phase === 'running' || phase === 'cashed' || phase === 'betting') { resolve(notAdmittedResult('in-round')); return }
@@ -455,8 +555,22 @@ export default function CrashGame() {
             tickRef.current = window.requestAnimationFrame(tick)
         }
     })
+    }
+
+    const cashOutSlot = slotId => {
+        if (betMode === 'dual' && dualRoundRef.current?.cashSlot) {
+            dualRoundRef.current.cashSlot(slotId, multiplier)
+            return
+        }
+        if (slotId !== 'A') return
+        cashOut()
+    }
 
     const cashOut = () => {
+        if (betMode === 'dual') {
+            cashOutSlot('A')
+            return
+        }
         if (phase !== 'running') return
         const m = multiplier
         const effective = Number(m.toFixed(2))
@@ -491,6 +605,15 @@ export default function CrashGame() {
     const inRound = phase === 'running' || phase === 'cashed' || phase === 'betting'
     const tagText = phase === 'crashed' ? 'BUST' : phase === 'cashed' ? 'CASHED - STILL FLYING' : phase === 'betting' ? 'BETTING OPEN' : null
     const bettingSeconds = (bettingMs / 1000).toFixed(1)
+    const chartTargets = betMode === 'dual'
+        ? [
+            dualSlots.A && { id: 'A', target: dualSlots.A.target, cashoutAt: dualSlots.A.cashedAt, active: dualSlots.A.status !== 'cashed', color: '#74ffd2' },
+            dualSlots.B && { id: 'B', target: dualSlots.B.target, cashoutAt: dualSlots.B.cashedAt, active: dualSlots.B.status !== 'cashed', color: '#d29cff' },
+        ].filter(Boolean)
+        : [{ id: 'A', target, cashoutAt: cashedAt, active: !cashedAt, color: '#74ffd2' }]
+    const displayCashedAt = betMode === 'dual'
+        ? (dualSlots.A?.cashedAt || dualSlots.B?.cashedAt || null)
+        : cashedAt
 
     return (
         <GameShell
@@ -503,6 +626,7 @@ export default function CrashGame() {
                 <BetPanel
                     balance={balance}
                     initialBet={5}
+                    betLabel={betMode === 'dual' ? 'Slot A stake' : 'Bet Amount'}
                     runningRound={false}
                     actionLabel="Place Bet"
                     mobilePlayLabel={inRound ? `Cash ${multiplier.toFixed(2)}x` : 'Bet'}
@@ -513,7 +637,14 @@ export default function CrashGame() {
                     onPlayPhaseAction={cashOut}
                 >
                     <div className="bp-section">
-                        <label className="bp-label" htmlFor="crash-auto-cashout">Auto Cashout (×)</label>
+                        <span className="bp-label">Bet mode</span>
+                        <div className="bp-quick-actions crash-mode-toggle" role="group" aria-label="Crash bet mode">
+                            <button type="button" className={betMode === 'single' ? 'active' : ''} disabled={inRound} onClick={() => setBetMode('single')}>Single</button>
+                            <button type="button" className={betMode === 'dual' ? 'active' : ''} disabled={inRound} onClick={() => setBetMode('dual')}>Dual Bet</button>
+                        </div>
+                    </div>
+                    <div className="bp-section">
+                        <label className="bp-label" htmlFor="crash-auto-cashout">{betMode === 'dual' ? 'Slot A Auto Cashout (×)' : 'Auto Cashout (×)'}</label>
                         <input
                             id="crash-auto-cashout"
                             type="number"
@@ -531,6 +662,27 @@ export default function CrashGame() {
                             ))}
                         </div>
                     </div>
+                    {betMode === 'dual' && (
+                        <div className="crash-dual-config" aria-label="Slot B configuration">
+                            <div className="bp-section">
+                                <label className="bp-label" htmlFor="crash-slot-b-stake">Slot B stake</label>
+                                <input id="crash-slot-b-stake" className="bp-bet-input" type="number" min="0.01" max="10000" step="0.5" value={slotBStake} disabled={inRound} onChange={e => setSlotBStake(Math.max(0.01, Number(e.target.value) || 0.01))} />
+                            </div>
+                            <div className="bp-section">
+                                <label className="bp-label" htmlFor="crash-slot-b-target">Slot B Auto Cashout (×)</label>
+                                <input id="crash-slot-b-target" className="bp-bet-input" type="number" min="1.01" max="1000" step="0.1" value={slotBTarget} disabled={inRound} onChange={e => setSlotBTarget(clamp(Number(e.target.value) || 1.01, 1.01, 1000))} />
+                                <div className="bp-quick-actions">
+                                    {[1.5, 2, 5, 10, 25].map(t => <button type="button" key={t} onClick={() => !inRound && setSlotBTarget(t)}>{t}×</button>)}
+                                </div>
+                            </div>
+                            {inRound && (
+                                <div className="crash-dual-actions" role="group" aria-label="Dual cash out controls">
+                                    <button type="button" className="crash-slot-cashout" disabled={!dualSlots.A || dualSlots.A.status === 'cashed'} onClick={() => cashOutSlot('A')}>Cash Out A · {multiplier.toFixed(2)}×</button>
+                                    <button type="button" className="crash-slot-cashout alt" disabled={!dualSlots.B || dualSlots.B.status === 'cashed'} onClick={() => cashOutSlot('B')}>Cash Out B · {multiplier.toFixed(2)}×</button>
+                                </div>
+                            )}
+                        </div>
+                    )}
                     <div className="bp-bal-line">
                         <span>Hit chance</span>
                         <strong>{((1 - HOUSE_EDGE) / target * 100).toFixed(1)}%</strong>
@@ -564,7 +716,7 @@ export default function CrashGame() {
                     </div>
                     <div className="crash-deck">
                         <div ref={screenRef} className={`crash-screen ${phase === 'crashed' ? 'busted' : ''} ${phase === 'cashed' ? 'cashed' : ''} ${phase === 'betting' ? 'betting' : ''} ${phase === 'idle' ? 'standby' : ''}`}>
-                            <CrashChart phase={phase === 'betting' ? 'idle' : phase} multiplier={multiplier} elapsedTime={elapsed} target={target} players={players} />
+                            <CrashChart phase={phase === 'betting' ? 'idle' : phase} multiplier={multiplier} elapsedTime={elapsed} target={target} targetLines={chartTargets} players={players} />
                             <div className="crash-mult">
                                 {phase === 'betting' ? (
                                     <>
@@ -582,7 +734,7 @@ export default function CrashGame() {
                                     <>
                                         <span className="crash-mult-num">{multiplier.toFixed(2)}<span className="crash-mult-x">×</span></span>
                                         {tagText && <span className={`crash-tag ${phase === 'cashed' ? 'good' : ''}`}>{tagText}</span>}
-                                        {cashedAt && phase === 'cashed' && <span className="crash-missed">You locked {cashedAt.toFixed(2)}×. Current miss: {Math.max(0, multiplier - cashedAt).toFixed(2)}×</span>}
+                                        {displayCashedAt && phase === 'cashed' && <span className="crash-missed">You locked {displayCashedAt.toFixed(2)}×. Current miss: {Math.max(0, multiplier - displayCashedAt).toFixed(2)}×</span>}
                                         {missedAt && <span className="crash-missed danger">Missed runway: {missedAt.toFixed(2)}×</span>}
                                     </>
                                 )}
@@ -593,7 +745,7 @@ export default function CrashGame() {
                     </div>
                     <div className="crash-meta">
                         <MultiplierBadge label="Target" value={target} state={inRound ? 'active' : 'idle'} size="sm" />
-                        <span>{phase === 'betting' ? `Round opens in ${bettingSeconds}s` : phase === 'crashed' ? `Last bust ${crashedAt?.toFixed(2)}×` : phase === 'cashed' ? `Cashed ${cashedAt?.toFixed(2)}×` : phase === 'running' ? `Running ${multiplier.toFixed(2)}×` : 'Stable'}</span>
+                        <span>{phase === 'betting' ? `Round opens in ${bettingSeconds}s` : phase === 'crashed' ? `Last bust ${crashedAt?.toFixed(2)}×` : phase === 'cashed' ? `Cashed ${displayCashedAt?.toFixed(2)}×` : phase === 'running' ? `Running ${multiplier.toFixed(2)}×` : 'Stable'}</span>
                     </div>
                     <ActionLockOverlay active={phase === 'crashed'} label="Bust" />
                     <ResultToast result={toast} onDismiss={() => setToast(null)} />
