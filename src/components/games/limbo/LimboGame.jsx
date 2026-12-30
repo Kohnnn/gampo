@@ -272,7 +272,7 @@ export default function LimboGame() {
                         <path d="M40 196 H880 M140 184 H780 M250 171 H670" stroke="#7ce5ff" strokeOpacity=".14" strokeWidth="1" />
                         <circle cx="742" cy="72" r="24" fill="none" stroke="#ad7cff" strokeOpacity=".22" strokeWidth="2" /><circle cx="742" cy="72" r="34" fill="none" stroke="#ad7cff" strokeOpacity=".1" strokeWidth="1" />
                     </svg>
-                    <div className="limbo-target-label">
+                    <div className={`limbo-target-label ${lastWon === true ? 'is-hit' : ''}`}>
                         <MultiplierBadge label="Target" value={target} state={running ? 'active' : lastWon === true ? 'win' : lastWon === false ? 'bust' : 'idle'} size="sm" />
                         <span>Hit chance {(chance * 100).toFixed(2)}%</span>
                     </div>

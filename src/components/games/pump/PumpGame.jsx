@@ -268,7 +268,7 @@ export default function PumpGame() {
                     </div>
                     <div className="pump-meter">
                         {Array.from({ length: MAX_PUMPS }, (_, i) => (
-                            <span key={i} className={i < pumps ? 'filled' : ''} />
+                            <span key={i} className={i < pumps ? 'filled' : ''} data-step={i + 1} />
                         ))}
                     </div>
                     <div className="pump-actions">
@@ -279,6 +279,7 @@ export default function PumpGame() {
                         <span><b>Cash Out</b><small>{inRound && pumps > 0 ? `Release at ${currentMult.toFixed(2)}×` : 'Bank your virtual credits'}</small></span>
                         <strong>{inRound && pumps > 0 ? `${currentMult.toFixed(2)}×` : '—'}</strong>
                     </button>
+                    {phase === 'cashed' && <span className="pump-cashout-shockwave" aria-hidden="true" />}
                     <div>
                         <MultiplierBadge label={inRound ? 'Current' : 'Ready'} value={inRound ? currentMult : 1} state={inRound ? 'active' : phase === 'cashed' ? 'win' : phase === 'busted' ? 'bust' : 'idle'} size="md" />
                         {inRound && pumps < MAX_PUMPS && (

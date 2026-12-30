@@ -453,3 +453,12 @@
         font-size: 10px;
     }
 }
+
+/* Individual bezel bulbs give the wheel a readable luxury rim at every size. */
+.wheel-rim-bulbs { position: absolute; width: min(416px,77cqw,77cqh); aspect-ratio: 1; border-radius: 50%; z-index: 6; pointer-events: none; transform: rotate(-90deg); }
+.wheel-rim-bulbs i { position: absolute; left: 50%; top: -1.5%; width: 9px; height: 9px; margin: -4.5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%,#fffde0 0 22%,#ffe680 38%,#d88e26 72%,#6b3d0a 100%); box-shadow: 0 0 5px #ffe680,0 0 14px rgba(255,207,90,.8); transform: rotate(var(--bulb-angle)) translateY(calc(min(208px,38.5cqw,38.5cqh))) rotate(calc(var(--bulb-angle) * -1)); animation: wheelBulbChase 1.28s ease-in-out infinite; animation-delay: var(--bulb-delay); }
+@keyframes wheelBulbChase { 0%,100% { opacity:.38; filter:brightness(.75); transform:rotate(var(--bulb-angle)) translateY(calc(min(208px,38.5cqw,38.5cqh))) rotate(calc(var(--bulb-angle) * -1)) scale(.78); } 18% { opacity:1; filter:brightness(1.4); transform:rotate(var(--bulb-angle)) translateY(calc(min(208px,38.5cqw,38.5cqh))) rotate(calc(var(--bulb-angle) * -1)) scale(1.35); } 40% { opacity:.58; } }
+.wheel-disc::after { background: repeating-conic-gradient(from -90deg,transparent 0 14deg,rgba(255,245,184,.46) 14.4deg 15deg,transparent 15.4deg 30deg); mask: radial-gradient(circle,transparent 0 67%,#000 68% 72%,transparent 73%); opacity: .72; }
+@media (max-width:768px) { .wheel-rim-bulbs { width:min(182px,77cqw,77cqh); } .wheel-rim-bulbs i { width:6px; height:6px; margin:-3px; } }
+@media (prefers-reduced-motion:reduce) { .wheel-rim-bulbs i { animation:none; } }
+.gampo-reduce-motion .wheel-rim-bulbs i { animation:none; }

@@ -541,9 +541,11 @@ class PlinkoEngine {
             const anim = this.bucketAnimations.get(index)
             const progress = anim ? 1 - anim.frames / anim.maxFrames : 0
             const recoil = anim ? Math.sin(progress * Math.PI) * 5 : 0
+            const hitMultiplier = Number(anim?.multiplier || 0)
+            const hitColor = hitMultiplier >= 10 ? '#ff6ba8' : hitMultiplier >= 2 ? '#ffd36b' : '#67ffd0'
             const gradient = ctx.createLinearGradient(x - width * 0.44, y - 10 - recoil, x + width * 0.44, y + 10 - recoil)
             gradient.addColorStop(0, '#ecffff')
-            gradient.addColorStop(0.18, anim ? '#8bffd7' : '#8fa6b8')
+            gradient.addColorStop(0.18, anim ? hitColor : '#8fa6b8')
             gradient.addColorStop(0.52, '#334c60')
             gradient.addColorStop(1, '#101c2a')
             ctx.save?.()
@@ -552,10 +554,10 @@ class PlinkoEngine {
             ctx.roundRect?.(x - width * 0.44, y - 9, width * 0.88, 18, 5)
             if (!ctx.roundRect) ctx.rect(x - width * 0.44, y - 9, width * 0.88, 18)
             ctx.fillStyle = gradient
-            ctx.shadowColor = anim ? '#6bffd0' : 'rgba(75, 179, 209, .35)'
-            ctx.shadowBlur = anim ? 20 : 6
+            ctx.shadowColor = anim ? hitColor : 'rgba(75, 179, 209, .35)'
+            ctx.shadowBlur = anim ? 24 : 6
             ctx.fill()
-            ctx.strokeStyle = anim ? 'rgba(220,255,243,.95)' : 'rgba(181,218,232,.45)'
+            ctx.strokeStyle = anim ? '#fff8dc' : 'rgba(181,218,232,.45)'
             ctx.lineWidth = 1
             ctx.stroke()
             ctx.restore?.()

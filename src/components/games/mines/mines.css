@@ -441,6 +441,7 @@
 }
 .mines-cell:hover:not(:disabled):not(.flipped) {
     transform: translateY(-2px) translateZ(0);
+    filter: brightness(1.12) saturate(1.12);
 }
 
 @media (max-width: 768px) {
@@ -528,3 +529,63 @@
     .mines-progress-card span { font-size: 8px; }
     .mines-progress-card strong { font-size: 13px; }
 }
+
+/* In-stage cash-out rail keeps the round action adjacent to the board. */
+.mines-cashout-bar {
+    width: min(100%, 560px);
+    margin: 2px auto 0;
+    border-radius: 16px;
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    border: 1px solid rgba(93, 255, 190, .38);
+    background:
+        radial-gradient(circle at 14% 50%, rgba(0, 231, 153, .24), transparent 38%),
+        linear-gradient(115deg, rgba(8, 49, 42, .98), rgba(5, 22, 31, .98) 62%, rgba(16, 27, 45, .98));
+    box-shadow: 0 0 0 1px rgba(0, 231, 153, .08), 0 12px 30px rgba(0, 0, 0, .34), 0 0 34px rgba(0, 231, 153, .16), inset 0 1px 0 rgba(232, 255, 246, .12);
+}
+.mines-cashout-bar::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(100deg, transparent 12%, rgba(180, 255, 218, .14) 45%, transparent 72%);
+    transform: translateX(-110%);
+    animation: minesCashoutSweep 3.8s ease-in-out infinite;
+}
+.mines-cashout-bar.ready { animation: minesCashoutPulse 1.8s ease-in-out infinite; }
+.mines-cashout-bar.waiting { border-color: rgba(115, 247, 223, .22); box-shadow: 0 0 0 1px rgba(115, 247, 223, .05), 0 10px 26px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(232, 255, 246, .1); }
+.mines-cashout-action,
+.mines-cashout-prompt {
+    width: 100%;
+    min-height: 66px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 12px 18px;
+    color: #effff7;
+}
+.mines-cashout-action {
+    appearance: none;
+    border: 0;
+    cursor: pointer;
+    flex-direction: column;
+    background: transparent;
+    text-align: center;
+}
+.mines-cashout-action:hover { background: linear-gradient(90deg, rgba(64, 255, 176, .12), rgba(255, 212, 105, .08)); }
+.mines-cashout-action:focus-visible { outline: 2px solid #c4ffe0; outline-offset: -4px; }
+.mines-cashout-kicker { color: rgba(194, 255, 222, .72); font-size: 10px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; }
+.mines-cashout-action strong { color: #baffd6; font-size: clamp(16px, 2.7vw, 21px); font-weight: 950; letter-spacing: -.02em; text-shadow: 0 0 18px rgba(74, 255, 175, .34); }
+.mines-cashout-action em { color: #ffe59a; font-style: normal; font-size: .82em; }
+.mines-cashout-prompt { color: rgba(227, 255, 242, .78); font-size: 14px; font-weight: 800; letter-spacing: .01em; }
+.mines-cashout-orb { width: 12px; height: 12px; flex: 0 0 auto; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #f3fff8 0 12%, #68ffb4 28%, #00a977 68%, transparent 70%); box-shadow: 0 0 0 5px rgba(67, 255, 175, .08), 0 0 18px rgba(67, 255, 175, .8); animation: minesOrbPulse 1.8s ease-in-out infinite; }
+@keyframes minesCashoutSweep { 0%, 25% { transform: translateX(-110%); } 58%, 100% { transform: translateX(110%); } }
+@keyframes minesCashoutPulse { 0%, 100% { box-shadow: 0 0 0 1px rgba(0, 231, 153, .08), 0 12px 30px rgba(0, 0, 0, .34), 0 0 28px rgba(0, 231, 153, .14), inset 0 1px 0 rgba(232, 255, 246, .12); } 50% { box-shadow: 0 0 0 1px rgba(0, 231, 153, .16), 0 14px 34px rgba(0, 0, 0, .38), 0 0 48px rgba(0, 231, 153, .3), inset 0 1px 0 rgba(232, 255, 246, .18); } }
+@keyframes minesOrbPulse { 0%, 100% { transform: scale(.88); opacity: .72; } 50% { transform: scale(1.16); opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+    .mines-cashout-bar, .mines-cashout-bar::before, .mines-cashout-orb { animation: none; }
+}
+.gampo-reduce-motion .mines-cashout-bar, .gampo-reduce-motion .mines-cashout-bar::before, .gampo-reduce-motion .mines-cashout-orb { animation: none; }
