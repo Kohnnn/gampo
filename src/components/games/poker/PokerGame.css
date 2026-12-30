@@ -37,15 +37,13 @@
 
 /* --- Titlebar ----------------------------------------------------------------- */
 .poker-titlebar {
-    position: sticky;
-    top: 0;
-    z-index: 8;
+    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
     width: 100%;
-    min-height: 58px;
-    padding: 10px 0 12px;
+    min-height: 48px;
+    padding: 8px 0 10px;
     background: linear-gradient(180deg, rgba(4, 14, 12, 0.98), rgba(4, 14, 12, 0.92));
     border-bottom: 1px solid rgba(255,255,255,0.06);
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
@@ -59,7 +57,7 @@
     min-width: 0;
     overflow: visible;
 }
-.poker-titlebar h1 { min-width: 0; flex: 1; margin: 0; line-height: 1.2; }
+.poker-titlebar h1 { min-width: 0; flex: 1; margin: 0; line-height: 1.2; font-size: clamp(1.1rem, 1.7vw, 1.4rem); }
 
 .poker-back {
     font-size: 1rem;
