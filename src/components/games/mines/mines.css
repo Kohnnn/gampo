@@ -22,9 +22,9 @@
     grid-template-columns: repeat(5, 1fr);
     gap: 10px;
     padding: 18px;
-    width: min(100%, 480px);
+    width: min(100%, 560px);
     min-width: 0;
-    max-width: 480px;
+    max-width: 560px;
     min-height: 0;
     aspect-ratio: 1 / 1;
     margin: 0 auto;
@@ -39,7 +39,7 @@
 }
 
 .mines-heat-ladder {
-    width: min(100%, 480px);
+    width: min(100%, 560px);
     display: grid;
     grid-template-columns: repeat(6, 1fr);
     gap: 5px;
@@ -356,7 +356,7 @@
 }
 
 .mines-multiplier-row {
-    width: min(100%, 480px);
+    width: min(100%, 560px);
     margin: 0 auto;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -442,3 +442,65 @@
 .mines-stage { max-width: 100%; overflow-x: clip; }
 .mines-stage button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
 .mines-stage :focus-visible { outline: 2px solid #7dffae; outline-offset: 3px; }
+
+/* Next-pick rail keeps the risk/reward readout legible above the board. */
+.mines-progress-rail {
+    width: min(100%, 560px);
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 7px;
+    padding: 8px;
+    border: 1px solid rgba(101, 239, 190, .22);
+    border-radius: 14px;
+    background:
+        radial-gradient(circle at 50% 0%, rgba(0, 231, 153, .12), transparent 58%),
+        linear-gradient(180deg, rgba(8, 29, 31, .94), rgba(5, 14, 23, .96));
+    box-shadow: inset 0 1px 0 rgba(206, 255, 235, .08), 0 12px 28px rgba(0, 0, 0, .32), 0 0 32px rgba(0, 231, 153, .08);
+}
+
+.mines-progress-card {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 8px 9px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, .045);
+    border: 1px solid rgba(255, 255, 255, .08);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+.mines-progress-card span {
+    overflow: hidden;
+    color: rgba(195, 223, 224, .68);
+    font-size: 9px;
+    font-weight: 900;
+    letter-spacing: .065em;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+.mines-progress-card strong {
+    color: #f2fff9;
+    font-size: 14px;
+    font-weight: 950;
+    letter-spacing: -.01em;
+    line-height: 1.1;
+    white-space: nowrap;
+}
+.mines-progress-card.current strong { color: #baffd6; text-shadow: 0 0 12px rgba(77, 255, 175, .34); }
+.mines-progress-card.next { border-color: rgba(75, 235, 209, .24); }
+.mines-progress-card.next strong { color: #73f7df; }
+.mines-progress-card.profit strong { color: #ffdf7b; }
+.mines-progress-card.inventory strong { color: #d4e7ef; font-size: 12px; }
+.mines-progress-card.inventory b { color: #73f7df; }
+.mines-progress-card.inventory i { color: rgba(255,255,255,.35); font-style: normal; padding: 0 2px; }
+
+@media (max-width: 620px) {
+    .mines-progress-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 7px; }
+    .mines-progress-card { padding: 7px 8px; }
+    .mines-progress-card span { font-size: 8px; }
+    .mines-progress-card strong { font-size: 13px; }
+}

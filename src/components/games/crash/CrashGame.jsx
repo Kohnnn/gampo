@@ -563,14 +563,21 @@ export default function CrashGame() {
                         </div>
                     </div>
                     <div className="crash-deck">
-                        <div ref={screenRef} className={`crash-screen ${phase === 'crashed' ? 'busted' : ''} ${phase === 'cashed' ? 'cashed' : ''} ${phase === 'betting' ? 'betting' : ''}`}>
+                        <div ref={screenRef} className={`crash-screen ${phase === 'crashed' ? 'busted' : ''} ${phase === 'cashed' ? 'cashed' : ''} ${phase === 'betting' ? 'betting' : ''} ${phase === 'idle' ? 'standby' : ''}`}>
                             <CrashChart phase={phase === 'betting' ? 'idle' : phase} multiplier={multiplier} elapsedTime={elapsed} target={target} players={players} />
                             <div className="crash-mult">
                                 {phase === 'betting' ? (
                                     <>
                                         <span className="crash-countdown">{bettingSeconds}s</span>
                                         <span className="crash-tag">BETTING OPEN</span>
+                                        <span className="crash-standby-readout"><b>Target payout</b><strong>+{formatCredits(5 * target)}</strong><small>Launch readiness · {target.toFixed(2)}× auto cashout</small></span>
                                     </>
+                                ) : phase === 'idle' ? (
+                                    <div className="crash-standby-readout ready">
+                                        <span className="crash-standby-kicker">NEXT ROUND STANDBY</span>
+                                        <strong>+{formatCredits(5 * target)} target payout</strong>
+                                        <small>Launch ready · auto cashout at {target.toFixed(2)}×</small>
+                                    </div>
                                 ) : (
                                     <>
                                         <span className="crash-mult-num">{multiplier.toFixed(2)}<span className="crash-mult-x">×</span></span>

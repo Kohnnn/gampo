@@ -154,9 +154,9 @@ function mixColor(a, b, amount) {
 
 function heatColor(multiplier) {
     const value = Math.max(1, Number(multiplier) || 1)
-    if (value <= 2) return mixColor('#39f6a1', '#f6d365', value - 1)
-    if (value <= 10) return mixColor('#f6d365', '#ff7a45', (value - 2) / 8)
-    if (value <= 20) return mixColor('#ff7a45', '#b56cff', (value - 10) / 10)
+    if (value <= 2) return mixColor('#39f6a1', '#36d9ff', value - 1)
+    if (value <= 4) return mixColor('#36d9ff', '#f6d365', (value - 2) / 2)
+    if (value <= 20) return mixColor('#f6d365', '#b56cff', (value - 4) / 16)
     return mixColor('#b56cff', '#ff3b6b', Math.min(1, (value - 20) / 20))
 }
 
@@ -350,6 +350,30 @@ function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime,
     const endX = pts[numPoints].x
     const endY = pts[numPoints].y
     if (endpointRef?.current) endpointRef.current = { x: endX, y: endY, angle }
+
+    // A live orb and cashout halo make the trajectory tip readable against
+    // the dark stage, including when the player has locked a payout.
+    if (!motionSuppressed && (phase === 'running' || phase === 'cashed') && typeof ctx.createRadialGradient === 'function') {
+        const pulse = phase === 'cashed' ? (0.72 + Math.sin(elapsedTime * 8) * 0.18) : 0.46
+        const orb = ctx.createRadialGradient(endX, endY, 0, endX, endY, phase === 'cashed' ? 28 : 20)
+        orb.addColorStop(0, `rgba(255,255,235,${Math.min(1, pulse + .2)})`)
+        orb.addColorStop(.2, rgbaFromRgb(main, Math.min(.9, pulse)))
+        orb.addColorStop(1, rgbaFromRgb(main, 0))
+        ctx.save?.()
+        ctx.globalCompositeOperation = 'lighter'
+        ctx.fillStyle = orb
+        ctx.beginPath()
+        ctx.arc(endX, endY, phase === 'cashed' ? 28 : 20, 0, Math.PI * 2)
+        ctx.fill()
+        if (phase === 'cashed') {
+            ctx.strokeStyle = rgbaFromRgb(main, .62)
+            ctx.lineWidth = 2.5
+            ctx.beginPath()
+            ctx.arc(endX, endY, 18 + Math.sin(elapsedTime * 8) * 5, 0, Math.PI * 2)
+            ctx.stroke()
+        }
+        ctx.restore?.()
+    }
 
     // Small deterministic sparks at the live tip add a sense of velocity
     // without introducing DOM particles or extra animation loops.
