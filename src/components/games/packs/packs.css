@@ -202,7 +202,6 @@
 .packs-stage .packs-card.revealed {
     background: linear-gradient(135deg, rgba(255,255,255,.09), transparent 28%), linear-gradient(180deg, rgba(25, 15, 48, .96), rgba(6, 3, 18, .96));
     transform: rotateY(0deg) translateZ(0);
-    animation: packs-card-flip 560ms cubic-bezier(.18,.89,.32,1.15) both;
 }
 .packs-stage .packs-card.revealed::after {
     opacity: 1;
@@ -289,36 +288,72 @@
     mix-blend-mode: screen;
 }
 
-.packs-stage .packs-card .packs-art {
+.packs-stage .packs-card-content {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 12px 10px 10px;
+    text-align: center;
+}
+.packs-stage .packs-rarity-pill {
+    flex: 0 0 auto;
+    max-width: 100%;
+    padding: 4px 9px;
+    border: 1px solid color-mix(in srgb, var(--rarity, #b478ff), white 22%);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--rarity, #b478ff), #070914 76%);
+    color: #fff;
+    font-size: 8px;
+    font-weight: 950;
+    letter-spacing: .12em;
+    line-height: 1;
+    text-transform: uppercase;
+    box-shadow: 0 0 14px color-mix(in srgb, var(--rarity, #b478ff), transparent 58%);
+}
+.packs-stage .packs-prize-art-wrap {
+    display: grid;
+    place-items: center;
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    padding: 2px 4px;
+}
+.packs-stage .packs-prize-art-wrap .packs-art-card {
     display: block;
     width: 100%;
     height: 100%;
-    overflow: visible;
+    max-height: 92px;
+    object-fit: contain;
+    filter: drop-shadow(0 0 12px color-mix(in srgb, var(--rarity, #b478ff), transparent 24%)) saturate(1.12);
 }
-.packs-stage .packs-card .name {
-    position: absolute;
-    z-index: 4;
-    left: 13px;
-    right: 13px;
-    bottom: 24px;
+.packs-stage .packs-prize-name {
+    flex: 0 0 auto;
+    max-width: 100%;
+    min-height: 2.2em;
+    display: grid;
+    place-items: center;
+    color: #fff;
     font-size: 10px;
     font-weight: 900;
-    text-align: center;
     line-height: 1.1;
-    text-transform: uppercase;
-    letter-spacing: .04em;
+    text-wrap: balance;
     text-shadow: 0 1px 4px #05030d;
 }
-.packs-stage .packs-card .mult {
-    position: absolute;
-    z-index: 4;
-    left: 0;
-    right: 0;
-    bottom: 8px;
-    text-align: center;
+.packs-stage .packs-prize-mult {
+    flex: 0 0 auto;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--rarity, #b478ff), #070914 64%);
+    border: 1px solid color-mix(in srgb, var(--rarity, #b478ff), white 12%);
+    color: #fff;
     font-size: 12px;
     font-weight: 950;
-    color: var(--rarity, var(--text-primary, #fff));
+    line-height: 1;
     text-shadow: 0 0 10px color-mix(in srgb, var(--rarity, #fff), transparent 40%);
 }
 .packs-stage .packs-paytable {
@@ -329,6 +364,9 @@
     max-width: 570px;
 }
 .packs-stage .packs-paytable span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     padding: 5px 9px;
     border-radius: 8px;
     background: rgba(0, 0, 0, 0.34);
@@ -338,6 +376,12 @@
     font-weight: 850;
     text-transform: uppercase;
     letter-spacing: 0.04em;
+}
+.packs-stage .packs-paytable span img {
+    width: 20px;
+    height: 20px;
+    object-fit: contain;
+    filter: drop-shadow(0 0 5px currentColor);
 }
 .packs-stage .packs-odds-strip {
     display: flex;
@@ -473,14 +517,22 @@
         border-radius: 11px;
         padding: 4px;
     }
-    .packs-stage .packs-card .name {
-        left: 7px;
-        right: 7px;
-        bottom: 19px;
+    .packs-stage .packs-card-content {
+        gap: 4px;
+        padding: 8px 6px 7px;
+    }
+    .packs-stage .packs-rarity-pill {
+        padding: 3px 6px;
         font-size: 8px;
     }
-    .packs-stage .packs-card .mult {
-        bottom: 5px;
+    .packs-stage .packs-prize-art-wrap .packs-art-card {
+        max-height: 58px;
+    }
+    .packs-stage .packs-prize-name {
+        font-size: 8px;
+    }
+    .packs-stage .packs-prize-mult {
+        padding: 4px 7px;
         font-size: 10px;
     }
     .packs-stage .packs-paytable {

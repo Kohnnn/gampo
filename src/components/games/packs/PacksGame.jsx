@@ -11,6 +11,8 @@
 // prize pool (no case carousel, no real CS data).
 
 import { useMemo, useState } from 'react'
+import { motion } from 'framer-motion'
+import confetti from 'canvas-confetti'
 import { useCredits } from '../../../context/CreditContext'
 import { useAudio } from '../../../audio/AudioProvider'
 import { useSfx } from '../../../audio/useSfx'
@@ -54,60 +56,53 @@ function rarityBand(item) {
     return 'bronze'
 }
 
+function prizeRarityLabel(item) {
+    if (!item) return 'COMMON'
+    if (item.mult >= 12) return 'MYTHIC'
+    if (item.mult >= 4) return 'EPIC'
+    if (item.mult >= 1) return 'RARE'
+    return 'COMMON'
+}
+
 export const TIERS = {
     common: {
         label: 'Common',
         cost: 1,
         pool: [
-            { name: 'Junk Sticker', icon: 'bandage', color: '#9aa3b3', mult: 0, weight: 30 },
-            { name: 'Bronze Coin', icon: 'coin', color: '#cd7f32', mult: 0.5, weight: 28 },
-            { name: 'Silver Coin', icon: 'silver', color: '#bdc3c7', mult: 1, weight: 22 },
-            { name: 'Gold Coin', icon: 'gold', color: '#ffd166', mult: 1.6, weight: 14 },
-            { name: 'Ruby', icon: 'ruby', color: '#ff6b6b', mult: 4.32, weight: 5 },
-            { name: 'Emerald Charm', icon: 'emerald', color: '#4cffa6', mult: 12, weight: 1 },
+            { name: 'Junk Sticker', icon: 'bandage', asset: '/assets/games/mines/gem-blue.webp', color: '#9aa3b3', mult: 0, weight: 30 },
+            { name: 'Bronze Coin', icon: 'coin', asset: '/assets/games/coin/coin-heads.webp', color: '#cd7f32', mult: 0.5, weight: 28 },
+            { name: 'Silver Coin', icon: 'silver', asset: '/assets/games/diamonds/gem-sapphire.webp', color: '#bdc3c7', mult: 1, weight: 22 },
+            { name: 'Gold Coin', icon: 'gold', asset: '/assets/games/diamonds/gem-topaz.webp', color: '#ffd166', mult: 1.6, weight: 14 },
+            { name: 'Ruby', icon: 'ruby', asset: '/assets/games/diamonds/gem-ruby.webp', color: '#ff6b6b', mult: 4.32, weight: 5 },
+            { name: 'Emerald Charm', icon: 'emerald', asset: '/assets/games/diamonds/gem-emerald.webp', color: '#4cffa6', mult: 12, weight: 1 },
         ],
     },
     rare: {
         label: 'Rare',
         cost: 3,
         pool: [
-            { name: 'Bronze Idol', icon: 'idol', color: '#cd7f32', mult: 0, weight: 42 },
-            { name: 'Silver Idol', icon: 'silver', color: '#bdc3c7', mult: 0.4, weight: 25 },
-            { name: 'Gold Idol', icon: 'gold', color: '#ffd166', mult: 1, weight: 17 },
-            { name: 'Ruby Mask', icon: 'diamond', color: '#ff6b6b', mult: 2, weight: 9 },
-            { name: 'Sapphire Mask', icon: 'sapphire', color: '#4cc9f0', mult: 3.5, weight: 4 },
-            { name: 'Emerald Mask', icon: 'emerald', color: '#4cffa6', mult: 6.5, weight: 2 },
-            { name: 'Mythic Sigil', icon: 'sigil', color: '#b478ff', mult: 20, weight: 1 },
+            { name: 'Bronze Idol', icon: 'idol', asset: '/assets/games/diamonds/gem-amethyst.webp', color: '#cd7f32', mult: 0, weight: 42 },
+            { name: 'Silver Idol', icon: 'silver', asset: '/assets/games/diamonds/gem-diamond.webp', color: '#bdc3c7', mult: 0.4, weight: 25 },
+            { name: 'Gold Idol', icon: 'gold', asset: '/assets/games/diamonds/gem-topaz.webp', color: '#ffd166', mult: 1, weight: 17 },
+            { name: 'Ruby Mask', icon: 'diamond', asset: '/assets/games/diamonds/gem-ruby.webp', color: '#ff6b6b', mult: 2, weight: 9 },
+            { name: 'Sapphire Mask', icon: 'sapphire', asset: '/assets/games/diamonds/gem-sapphire.webp', color: '#4cc9f0', mult: 3.5, weight: 4 },
+            { name: 'Emerald Mask', icon: 'emerald', asset: '/assets/games/diamonds/gem-emerald.webp', color: '#4cffa6', mult: 6.5, weight: 2 },
+            { name: 'Mythic Sigil', icon: 'sigil', asset: '/assets/games/tomeoflife/tome-grimoire.webp', color: '#b478ff', mult: 20, weight: 1 },
         ],
     },
     mythic: {
         label: 'Mythic',
         cost: 8,
         pool: [
-            { name: 'Lesser Charm', icon: 'coin', color: '#bdc3c7', mult: 0, weight: 121 },
-            { name: 'Greater Charm', icon: 'gold', color: '#ffd166', mult: 0.25, weight: 32 },
-            { name: 'Heart of Stone', icon: 'stone', color: '#9aa3b3', mult: 1, weight: 22 },
-            { name: 'Heart of Fire', icon: 'flame', color: '#ff7a7c', mult: 2.5, weight: 12 },
-            { name: 'Heart of Stars', icon: 'star', color: '#ffd166', mult: 4.5, weight: 8 },
-            { name: 'Mythic Crown', icon: 'crown', color: '#b478ff', mult: 12, weight: 4 },
-            { name: 'Eldritch Crown', icon: 'nebula', color: '#ff4cfa', mult: 40, weight: 1 },
+            { name: 'Lesser Charm', icon: 'coin', asset: '/assets/games/coin/coin-tails.webp', color: '#bdc3c7', mult: 0, weight: 121 },
+            { name: 'Greater Charm', icon: 'gold', asset: '/assets/games/diamonds/gem-topaz.webp', color: '#ffd166', mult: 0.25, weight: 32 },
+            { name: 'Heart of Stone', icon: 'stone', asset: '/assets/games/mines/gem-purple.webp', color: '#9aa3b3', mult: 1, weight: 22 },
+            { name: 'Heart of Fire', icon: 'flame', asset: '/assets/games/mines/gem-pink.webp', color: '#ff7a7c', mult: 2.5, weight: 12 },
+            { name: 'Heart of Stars', icon: 'star', asset: '/assets/games/diamonds/gem-diamond.webp', color: '#ffd166', mult: 4.5, weight: 8 },
+            { name: 'Mythic Crown', icon: 'crown', asset: '/assets/games/slots/olympus/gates-ascent-hero.webp', color: '#b478ff', mult: 12, weight: 4 },
+            { name: 'Eldritch Crown', icon: 'nebula', asset: '/assets/games/slots/vault/vault-rush-hero.webp', color: '#ff4cfa', mult: 40, weight: 1 },
         ],
     },
-}
-
-function PackPrizeIcon({ type, color, label }) {
-    const stroke = color || 'currentColor'
-    const common = { fill: 'none', stroke, strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round' }
-    let art
-    if (type === 'coin' || type === 'silver' || type === 'gold') art = <><circle cx="12" cy="12" r="8" fill={stroke} fillOpacity=".22" {...common} /><path d="M8 9.5c1.3-1.1 4.7-1.1 6 0M8 14.5c1.3 1.1 4.7 1.1 6 0" {...common} /><path d="M12 7v10" {...common} /></>
-    else if (type === 'ruby' || type === 'diamond' || type === 'sapphire' || type === 'emerald') art = <><path d="M12 2 20 8 16.5 19h-9L4 8z" fill={stroke} fillOpacity=".28" {...common} /><path d="M4 8h16M8 5l4 14 4-14M8 5h8" {...common} /></>
-    else if (type === 'crown') art = <><path d="m3 7 4 4 5-7 5 7 4-4-2 11H5z" fill={stroke} fillOpacity=".28" {...common} /><path d="M5 20h14" {...common} /></>
-    else if (type === 'flame') art = <path d="M12 21c4 0 7-2.6 7-6.6 0-3.1-2-5.2-4.1-7.4-.1 2.1-1.1 3.4-2.1 4.3.1-3.7-1.7-6.2-3.3-8.3C9.1 6.2 5 8.9 5 14.4 5 18.4 8 21 12 21Z" fill={stroke} fillOpacity=".38" {...common} />
-    else if (type === 'star' || type === 'sigil' || type === 'nebula') art = <><path d="m12 2 2.4 6.2L21 9l-5 4.2 1.6 6.7-5.6-3.5-5.6 3.5L8 13.2 3 9l6.6-.8z" fill={stroke} fillOpacity=".28" {...common} /><circle cx="12" cy="12" r="2" fill={stroke} /></>
-    else if (type === 'stone' || type === 'idol') art = <path d="m6 5 9-2 4 5-2 10-10 1-4-7z" fill={stroke} fillOpacity=".3" {...common} />
-    else if (type === 'bandage') art = <><rect x="4" y="8" width="16" height="8" rx="4" transform="rotate(-35 12 12)" fill={stroke} fillOpacity=".22" {...common} /><circle cx="10" cy="11" r="1" fill={stroke} /><circle cx="14" cy="13" r="1" fill={stroke} /></>
-    else art = <circle cx="12" cy="12" r="7" fill={stroke} fillOpacity=".24" {...common} />
-    return <svg className="packs-prize-icon" style={{ width: '1.1em', height: '1.1em', verticalAlign: 'middle' }} viewBox="0 0 24 24" role="img" aria-label={label || type} focusable="false">{art}</svg>
 }
 
 function weightedPick(pool) {
@@ -208,6 +203,16 @@ export default function PacksGame() {
                     out[i] = p
                     return out
                 })
+                if (typeof document !== 'undefined' && (tier !== 'common' || p.mult >= 2)) {
+                    confetti({
+                        particleCount: p.mult >= 12 ? 120 : 56,
+                        spread: p.mult >= 12 ? 78 : 54,
+                        startVelocity: p.mult >= 12 ? 34 : 26,
+                        scalar: .85,
+                        colors: [p.color, '#ffffff', '#ffd166'],
+                        origin: { y: .55 },
+                    })
+                }
                 sfx.play('reveal')
             }, PACK_REVEAL_DELAY_MS + i * REVEAL_STAGGER_MS)
         })
@@ -303,23 +308,26 @@ export default function PacksGame() {
                     </div>
                     <div className={`packs-row ${running ? 'opening' : ''}`} data-opening={running ? 'true' : 'false'}>
                         {revealed.map((r, i) => (
-                            <div key={i} className={`packs-card ${r ? `revealed packs-rarity-${rarityBand(r)}` : 'hidden'}`} style={{ '--rarity': r?.color }} data-pack-state={r ? 'revealed' : 'sealed'} onPointerMove={event => { const rect = event.currentTarget.getBoundingClientRect(); const x = ((event.clientX - rect.left) / rect.width - .5) * 14; const y = ((event.clientY - rect.top) / rect.height - .5) * -14; event.currentTarget.style.setProperty('--tilt-x', `${x.toFixed(2)}deg`); event.currentTarget.style.setProperty('--tilt-y', `${y.toFixed(2)}deg`) }} onPointerLeave={event => { event.currentTarget.style.setProperty('--tilt-x', '0deg'); event.currentTarget.style.setProperty('--tilt-y', '0deg') }}>
+                            <motion.div key={i} initial={r ? { rotateY: 90, scale: .84, opacity: .3 } : false} animate={r ? { rotateY: 0, scale: 1, opacity: 1 } : { rotateY: 0, scale: 1, opacity: 1 }} transition={{ duration: .58, delay: r ? .02 : 0, ease: [.18, .89, .32, 1.15] }} className={`packs-card ${r ? `revealed packs-rarity-${rarityBand(r)}` : 'hidden'}`} style={{ '--rarity': r?.color }} data-pack-state={r ? 'revealed' : 'sealed'} onPointerMove={event => { const rect = event.currentTarget.getBoundingClientRect(); const x = ((event.clientX - rect.left) / rect.width - .5) * 14; const y = ((event.clientY - rect.top) / rect.height - .5) * -14; event.currentTarget.style.setProperty('--tilt-x', `${x.toFixed(2)}deg`); event.currentTarget.style.setProperty('--tilt-y', `${y.toFixed(2)}deg`) }} onPointerLeave={event => { event.currentTarget.style.setProperty('--tilt-x', '0deg'); event.currentTarget.style.setProperty('--tilt-y', '0deg') }}>
                                 {r ? (
                                     <>
                                         <span className="packs-aura-beam" aria-hidden="true" />
-                                        <span className="icon" aria-hidden="true"><PackArt revealed item={r} tier={tier} id={`pack-card-${i}`} index={i} /></span>
-                                        <span className="name">{r.name}</span>
-                                        <span className="mult">×{r.mult.toFixed(2)}</span>
+                                        <div className="packs-card-content">
+                                            <span className="packs-rarity-pill">{prizeRarityLabel(r)}</span>
+                                            <span className="packs-prize-art-wrap"><PackArt revealed item={r} tier={tier} id={`pack-card-${i}`} index={i} /></span>
+                                            <span className="packs-prize-name">{r.name}</span>
+                                            <span className="packs-prize-mult">×{r.mult.toFixed(2)}</span>
+                                        </div>
                                     </>
                                 ) : (
                                     <span className="icon" aria-hidden="true"><PackArt tier={tier} id={`sealed-pack-${i}`} index={i} /></span>
                                 )}
-                            </div>
+                            </motion.div>
                         ))}
                     </div>
                     <div className="packs-paytable">
                         {tierConf.pool.map((p, i) => (
-                            <span key={i} style={{ color: p.color }}><PackPrizeIcon type={p.icon} color={p.color} label={p.name} /> ×{p.mult.toFixed(2)}</span>
+                            <span key={i} style={{ color: p.color }}><img src={p.asset} alt="" aria-hidden="true" /> {p.name} · ×{p.mult.toFixed(2)}</span>
                         ))}
                     </div>
                     <div className="packs-odds-strip" aria-label={`${tierConf.label} probability summary`}>

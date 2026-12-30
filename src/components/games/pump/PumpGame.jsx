@@ -32,6 +32,7 @@ import { nextStepQuote, rejectedResult } from '../primitives/autoAccounting'
 import EducationPanel from '../../EducationPanel'
 import './pump.css'
 import { useGameBgm } from '../../../audio/useBgm'
+import confetti from 'canvas-confetti'
 
 const STEP_BUST_CHANCE = 0.12
 // RTP-lock the growth: per-step EV = survival × ramp must equal the target RTP
@@ -39,7 +40,7 @@ const STEP_BUST_CHANCE = 0.12
 const PUMP_RTP = 0.96
 const STEP_RAMP = Number(((PUMP_RTP) / (1 - STEP_BUST_CHANCE)).toFixed(4))
 const MAX_PUMPS = 10
-const BASE_SIZE = 128
+const BASE_SIZE = 96
 const definition = {
     ...(findGameDefinition('pump') || { name: 'Pump', category: 'Arcade originals' }),
     lesson: `Each risky pump has a ${(STEP_BUST_CHANCE * 100).toFixed(0)}% chance to burst. A safe pump grows the multiplier by about ${STEP_RAMP.toFixed(2)}×. At the cap, Pump or Cashout pays the banked amount.`,
@@ -145,6 +146,15 @@ export default function PumpGame() {
         const profit = round2(totalReturn - stake)
         addWinnings(totalReturn, 'Pump return')
         setToast({ kind: 'cashout', multiplier: m, amount: profit, message: 'Cashed out' })
+        if (profit > 0 && typeof document !== 'undefined') {
+            confetti({
+                particleCount: m >= 5 ? 120 : 70,
+                spread: m >= 5 ? 84 : 64,
+                startVelocity: m >= 5 ? 38 : 30,
+                origin: { y: 0.62 },
+                colors: ['#ff8ad4', '#ffd166', '#8df6ff', '#ffffff'],
+            })
+        }
         if (m >= 5) {
             playSound('bigwin')
             setBigWin({ trigger: Date.now(), profit, multiplier: m })
@@ -166,7 +176,7 @@ export default function PumpGame() {
 
     const recentProfit = session.history.slice(0, 12).reduce((sum, item) => sum + (item.profit || 0), 0)
     const pressurePercent = Math.round((pumps / MAX_PUMPS) * 100)
-    const balloonSize = BASE_SIZE + pumps * 16
+    const balloonSize = BASE_SIZE + pumps * 10
 
     return (
         <GameShell
@@ -230,8 +240,10 @@ export default function PumpGame() {
                         <path d="M28 84h8M45 48l5 8M90 25v10M135 48l-5 8M152 84h-8" stroke="#ffe7f6" strokeOpacity=".56" strokeWidth="2" />
                         <path className="pump-psi-needle" d="M90 84 90 35" style={{ transform: `rotate(${-90 + (pumps / MAX_PUMPS) * 180}deg)` }} />
                         <circle cx="90" cy="84" r="5" fill="#ffd166" />
-                        <text x="90" y="73" textAnchor="middle">{pressurePercent} PSI</text>
                     </svg>
+                    <div className="pump-psi-readout" aria-live="polite">
+                        <strong>{pressurePercent} PSI</strong>
+                    </div>
                     <div
                         data-mobile-critical-surface
                         className={`pump-balloon tension-${Math.min(5, pumps)} ${busted ? 'busted' : ''}`}
@@ -241,7 +253,6 @@ export default function PumpGame() {
                     >
                         <span className="pump-orb-overcharge-ring" aria-hidden="true" />
                         <img className="pump-orb-art" src="/assets/games/pump/pump-orb.webp" alt="" draggable="false" />
-                        <span className="pump-orb-step" aria-hidden="true">{pumps === 0 ? '0' : `${pumps}`}</span>
                         {busted && <>
                             <span className="pump-shockwave" aria-hidden="true" />
                             <span className="pump-shatter pump-shatter-a" aria-hidden="true" />
