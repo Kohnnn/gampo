@@ -21,6 +21,11 @@ const SPORT_ALIASES = [
     ['league-of-legends', ['league of legends', 'lol']],
 ]
 
+// Keep the first paint responsive when the optional server-side feed is slow.
+// The feed remains attributable when it succeeds, while a timed-out probe
+// settles into the shell's retryable error state instead of holding skeletons.
+export const FREE_FEED_TIMEOUT_MS = 2200
+
 export function sportIdFromTitle(title = '') {
     const text = String(title).toLowerCase()
     const found = SPORT_ALIASES.find(([, tokens]) => tokens.some(token => text.includes(token)))
@@ -70,11 +75,24 @@ function isLocalVitePreview() {
 
 export async function fetchFreeProviderFeed() {
     if (isLocalVitePreview()) return { events: [], errors: [], quotas: {} }
+    let timeoutId
     try {
-        const response = await fetch('/api/sportsbook/free-feed', {
+        const request = fetch('/api/sportsbook/free-feed', {
             method: 'GET',
             headers: { accept: 'application/json' },
+        }).then(async response => ({
+            response,
+            payload: response.ok ? await response.json() : null,
+        }))
+        const timeout = new Promise((_, reject) => {
+            timeoutId = setTimeout(() => {
+                const error = new Error('free feed proxy timed out')
+                error.code = 'free-feed-timeout'
+                reject(error)
+            }, FREE_FEED_TIMEOUT_MS)
         })
+        const result = await Promise.race([request, timeout])
+        const { response, payload } = result
         if (!response.ok) {
             return {
                 events: [],
@@ -82,10 +100,17 @@ export async function fetchFreeProviderFeed() {
                 quotas: {},
             }
         }
-        const payload = await response.json()
         return normalizeFreeProviderPayload(payload)
-    } catch {
-        return { events: [], errors: [], quotas: {} }
+    } catch (error) {
+        const timedOut = error?.code === 'free-feed-timeout'
+        return {
+            events: [],
+            errors: [timedOut ? 'free feed proxy timed out' : 'free feed proxy request failed'],
+            quotas: {},
+            feedState: { status: 'error' },
+        }
+    } finally {
+        if (timeoutId) clearTimeout(timeoutId)
     }
 }
 

@@ -373,6 +373,75 @@
     background: rgba(0, 231, 1, 0.1);
 }
 
+/* Keep the legacy sports surface aligned with the sportsbook board when it is
+   rendered in isolation. */
+.sports-tabs button {
+    border-color: rgba(172, 224, 199, 0.28);
+    background: rgba(18, 48, 39, 0.82);
+    color: #dff8e9;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.sports-tabs button:hover,
+.sports-tabs button:focus-visible {
+    border-color: #8dffc0;
+    background: rgba(35, 112, 77, 0.7);
+    color: #ffffff;
+    transform: translateY(-1px);
+}
+
+.sports-tabs button.active {
+    border-color: #a5ffd0;
+    color: #ffffff;
+    background: linear-gradient(180deg, #278d62, #176442);
+    box-shadow: 0 0 0 1px rgba(165, 255, 208, 0.34), 0 8px 16px rgba(0, 0, 0, 0.18);
+}
+
+.fixture-card {
+    border-color: rgba(172, 224, 199, 0.2);
+    background: linear-gradient(180deg, rgba(18, 48, 39, 0.9), rgba(13, 31, 26, 0.96));
+}
+
+.market-grid button {
+    border-color: rgba(172, 224, 199, 0.28);
+    background: linear-gradient(180deg, rgba(16, 48, 40, 0.98), rgba(9, 30, 27, 0.98));
+}
+
+.market-grid button:hover,
+.market-grid button.active {
+    border-color: #a5ffd0;
+    background: linear-gradient(180deg, rgba(35, 112, 77, 0.9), rgba(15, 65, 46, 0.98));
+    box-shadow: 0 0 0 1px rgba(165, 255, 208, 0.3), 0 0 18px rgba(0, 231, 1, 0.2);
+}
+
+.market-grid button.active {
+    box-shadow: 0 0 0 2px rgba(165, 255, 208, 0.46), 0 0 22px rgba(0, 231, 1, 0.3);
+}
+
+.betslip {
+    border-color: rgba(172, 224, 199, 0.24);
+    background: linear-gradient(180deg, rgba(18, 48, 39, 0.94), rgba(13, 31, 26, 0.98));
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.2);
+}
+
+.ticket-metrics div {
+    border: 1px solid rgba(172, 224, 199, 0.16);
+    background: rgba(18, 57, 42, 0.68);
+}
+
+.place-ticket-btn {
+    box-shadow: 0 5px 16px rgba(0, 231, 1, 0.2);
+}
+
+.place-ticket-btn:disabled,
+.clear-ticket-btn:disabled {
+    border-color: rgba(172, 224, 199, 0.12);
+    background: #26352f;
+    color: #9fb6ab;
+    opacity: 1;
+    cursor: not-allowed;
+}
+
 .live-indicator {
     display: inline-flex;
     align-items: center;
