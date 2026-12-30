@@ -241,29 +241,6 @@ export function renderSlotReels({
                         <span key={`divider-${index}`} className="slot-reel-divider" style={{ '--divider-index': index + 1, '--divider-count': config.layout.cols }} />
                     ))}
                 </div>
-                {paylineLaserPaths.length > 0 && (
-                    <svg className="slot-payline-lasers" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                        <defs>
-                            <filter id="slot-payline-laser-glow" x="-30%" y="-30%" width="160%" height="160%">
-                                <feGaussianBlur stdDeviation="1.1" result="blur" />
-                                <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-                            </filter>
-                        </defs>
-                        {paylineLaserPaths.map(path => (
-                            <g key={path.id} className="slot-payline-laser-beam" style={{ '--laser-delay': `${path.delayMs}ms`, '--laser-color': path.color }}>
-                                <path
-                                    d={path.d}
-                                    pathLength="1"
-                                    className="slot-payline-laser"
-                                    filter="url(#slot-payline-laser-glow)"
-                                />
-                                {path.points?.map((point, pointIndex) => (
-                                    <circle key={`${path.id}-node-${pointIndex}`} className="slot-payline-laser-node" cx={point.x} cy={point.y} r="1.15" />
-                                ))}
-                            </g>
-                        ))}
-                    </svg>
-                )}
                 {cascadeTraceCells.length > 0 && (
                     <div className="slot-cascade-trace-layer" aria-hidden>
                         {cascadeTraceCells.map(cell => (
