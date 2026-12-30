@@ -1,0 +1,19 @@
+import { useState } from 'react'
+import { ArrowLeft, Heart, Search } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { catalog } from '../core/catalog'
+import { walletStore } from '../core/walletStore'
+import type { GameCatalogEntry } from '../core/types'
+
+function Card({ game, eager }: { game: GameCatalogEntry; eager: boolean }) {
+  const favorite = walletStore((s) => s.favorites.includes(game.slug))
+  const toggleFavorite = walletStore((s) => s.toggleFavorite)
+  return <article className="group overflow-hidden rounded-2xl border border-white/10 bg-[#0d1421] transition hover:-translate-y-1 hover:border-[#f5c451]/60"><Link to={game.route} className="block"><div className="relative aspect-[4/3] overflow-hidden"><img src={game.cover} alt={`${game.title} studio cover`} loading={eager ? 'eager' : 'lazy'} className="h-full w-full object-cover transition duration-500 group-hover:scale-105" /><div className="absolute inset-0 bg-gradient-to-t from-[#070b12] via-transparent to-transparent" /><span className="absolute left-3 top-3 rounded-full border border-[#f5c451]/40 bg-[#070b12]/75 px-2 py-1 text-[10px] font-semibold tracking-widest text-[#f5c451] uppercase">Slot studio</span><button type="button" aria-label={`${favorite ? 'Remove' : 'Add'} ${game.title} favorite`} onClick={(e) => { e.preventDefault(); toggleFavorite(game.slug) }} className="absolute right-3 top-3 grid size-8 place-items-center rounded-full border border-white/15 bg-[#070b12]/75 text-white/70 hover:text-[#f5c451]"><Heart className={favorite ? 'size-4 fill-[#f5c451] text-[#f5c451]' : 'size-4'} /></button><div className="absolute inset-x-3 bottom-3"><h2 className="font-semibold text-white">{game.title}</h2><p className="text-xs text-white/60">{game.subtitle}</p></div></div></Link><div className="flex justify-between px-3 py-3 text-xs"><span className="text-white/45">Pattern lab</span><b className="text-[#f5c451]">{game.rtpPct.toFixed(1)}% RTP</b></div></article>
+}
+export function SlotsLobbyPage() {
+  const [query, setQuery] = useState('')
+  const games = catalog.filter((g) => g.category === 'slots' && `${g.title} ${g.subtitle}`.toLowerCase().includes(query.toLowerCase()))
+  return <main className="min-h-screen bg-[#070b12] px-4 py-6 text-white sm:px-6 lg:px-10"><div className="mx-auto max-w-[1480px]"><Link to="/" className="inline-flex items-center gap-2 text-sm text-white/55 hover:text-[#f5c451]"><ArrowLeft className="size-4" /> Back to lobby</Link><header className="mt-6 flex flex-wrap items-end justify-between gap-4"><div><p className="text-[11px] font-semibold tracking-[.28em] text-[#f5c451] uppercase">Reels & patterns</p><h1 className="mt-1 text-4xl font-semibold">Slots Lobby</h1><p className="mt-2 text-sm text-white/55">Explore symbol weights, payline structure, and bonus frequency.</p></div><span className="rounded-2xl border border-[#10b981]/30 bg-[#10b981]/10 px-4 py-3 text-xs text-[#6ee7b7]">{games.length} cabinets · virtual credits</span></header><label className="mt-8 flex max-w-xl items-center gap-2 rounded-xl border border-white/10 bg-[#0d1421] px-3 py-3"><Search className="size-4 text-white/40" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search slot studios" className="w-full bg-transparent text-sm outline-none placeholder:text-white/35" /></label><div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{games.map((game, i) => <Card key={game.slug} game={game} eager={i < 4} />)}</div>{games.length === 0 && <p className="mt-12 text-center text-sm text-white/50">No slot studio matches that search.</p>}<footer className="mt-16 border-t border-white/10 py-8 text-center text-xs text-white/45">GamPo is a virtual-credit educational simulator. No real money, accounts, or payouts.</footer></div></main>
+}
+
+export default SlotsLobbyPage
