@@ -290,6 +290,12 @@
     text-shadow: 0 0 40px rgba(255, 122, 182, 0.7), 0 0 12px rgba(0, 0, 0, 0.45);
     font-variant-numeric: tabular-nums;
     line-height: 1;
+    animation: crashMultiplierGlow 1.15s ease-in-out infinite;
+}
+
+@keyframes crashMultiplierGlow {
+    0%, 100% { transform: scale(1); filter: saturate(1); }
+    50% { transform: scale(1.025); filter: saturate(1.18) brightness(1.08); }
 }
 
 @media (max-width: 1023px) {
@@ -301,6 +307,11 @@
 .crash-screen.busted .crash-mult-num {
     color: #ff5a5d;
     text-shadow: 0 0 32px rgba(237, 66, 69, 0.6);
+    animation: crashMultiplierBust .42s cubic-bezier(.16,.8,.2,1) both;
+}
+@keyframes crashMultiplierBust {
+    0% { transform: scale(1.22); filter: brightness(1.45); }
+    100% { transform: scale(1); filter: brightness(1); }
 }
 .crash-screen.cashed .crash-mult-num {
     color: #2af04a;
@@ -540,6 +551,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .crash-rocket, .crash-exhaust, .crash-explosion { display: none !important; }
+    .crash-mult-num { animation: none; }
 }
 
 /* Arcade polish: keep the flight surface contained on narrow viewports and

@@ -382,6 +382,7 @@ export default function HiloGame() {
                     </div>
                     <div className="hilo-card-trail" aria-label="Survived card history">
                         <span className="hilo-history-label">Streak trail</span>
+                        <span className="hilo-streak-progress" aria-hidden="true"><i style={{ width: `${Math.min(100, streak * 12.5)}%` }} /></span>
                         {cardTrail.length === 0 && <span className="hilo-history-empty">Choose a side to start the ladder</span>}
                         {cardTrail.map((item, index) => (
                             <span className="hilo-trail-card" key={`${item.card.rank}-${item.card.suit}-${index}`}>

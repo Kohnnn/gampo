@@ -107,6 +107,26 @@
     text-shadow: 0 0 12px rgba(0, 231, 1, 0.6);
 }
 
+.tower-tile.lit .tower-tile-state::before {
+    content: '✦';
+    display: inline-block;
+    margin-right: 4px;
+    color: #c7ffe5;
+    text-shadow: 0 0 10px rgba(107, 255, 196, .9);
+    animation: towerGemSpark 1.4s ease-in-out infinite;
+}
+.tower-tile.fallen .tower-tile-state::before {
+    content: '☠';
+    display: inline-block;
+    margin-right: 4px;
+    color: #ffe3c1;
+    text-shadow: 0 0 12px rgba(255, 82, 96, .95);
+}
+@keyframes towerGemSpark {
+    0%, 100% { opacity: .55; transform: scale(.9) rotate(0); }
+    50% { opacity: 1; transform: scale(1.18) rotate(8deg); }
+}
+
 .tower-tile.lit.ladder-reveal {
     animation: towerLadderReveal 0.42s cubic-bezier(0.2, 0.9, 0.2, 1) both;
     animation-delay: var(--tower-reveal-delay, 0ms);
@@ -190,17 +210,34 @@
 /* CTA uses the shared StageActionButton primitive; only layout stays local. */
 .tower-action-btns .stage-action-btn { flex: 1; }
 
+.tower-action-btns .tower-cashout-action {
+    color: #06170f;
+    border-color: rgba(210, 255, 224, .86);
+    background: linear-gradient(180deg, #a8ffd1, #31d98b 52%, #0b8e5f);
+    box-shadow: 0 0 18px rgba(61, 255, 177, .38), inset 0 1px 0 rgba(255, 255, 255, .82);
+    text-shadow: none;
+    animation: towerCashoutPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes towerCashoutPulse {
+    0%, 100% { filter: brightness(1); transform: translateY(0); }
+    50% { filter: brightness(1.12); transform: translateY(-1px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .tower-tile.current,
     .tower-tile.fallen,
     .tower-tile.lit.ladder-reveal {
         animation: none;
     }
+    .tower-action-btns .tower-cashout-action, .tower-tile.lit::before { animation: none; }
 }
 
 .gampo-reduce-motion .tower-tile.current,
 .gampo-reduce-motion .tower-tile.fallen,
-.gampo-reduce-motion .tower-tile.lit.ladder-reveal {
+.gampo-reduce-motion .tower-tile.lit.ladder-reveal,
+.gampo-reduce-motion .tower-tile.lit .tower-tile-state::before,
+.gampo-reduce-motion .tower-action-btns .tower-cashout-action {
     animation: none;
 }
 

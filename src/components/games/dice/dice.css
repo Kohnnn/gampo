@@ -615,3 +615,11 @@
     .dice-marker-glyph { width: 18px; height: 18px; }
     .dice-marker::before { top: 22px; border-left-width: 5px; border-right-width: 5px; border-top-width: 7px; }
 }
+
+/* Live travel keeps the die visibly in motion during the roll window. */
+.dice-marker.rolling { animation: diceMarkerSlide .72s cubic-bezier(.25,.72,.28,1) infinite; filter: drop-shadow(0 0 14px rgba(124,229,255,.95)); }
+@keyframes diceMarkerSlide { 0%,100% { left: 12% !important; transform: translateX(-50%) rotate(-4deg); } 50% { left: 88% !important; transform: translateX(-50%) rotate(4deg); } }
+.dice-safe-zone::after { content: ''; position: absolute; inset: 5px 8px; border: 1px solid rgba(231,255,224,.54); border-radius: inherit; box-shadow: 0 0 14px rgba(0,231,1,.38); opacity: .72; animation: diceWinZonePulse 1.4s ease-in-out infinite; }
+@keyframes diceWinZonePulse { 0%,100% { opacity: .42; } 50% { opacity: .92; } }
+@media (prefers-reduced-motion: reduce) { .dice-marker.rolling, .dice-safe-zone::after { animation: none; } }
+.gampo-reduce-motion .dice-marker.rolling, .gampo-reduce-motion .dice-safe-zone::after { animation: none; }

@@ -88,3 +88,12 @@
     .pump-stage .pump-actions .stage-action-btn { min-height:36px; }
     .pump-stage .pump-cashout-bar { min-height:40px; }
 }
+
+/* Milestone labels and a cashout pressure release pulse. */
+.pump-stage .pump-meter span { position: relative; }
+.pump-stage .pump-meter span.filled::after { content: attr(data-step); position: absolute; inset: -17px 0 auto; color: rgba(255,236,198,.82); font-size: 8px; font-weight: 950; text-align: center; text-shadow: 0 0 7px rgba(255,209,102,.72); }
+.pump-stage .pump-meter span.filled { animation: pumpMilestoneGlow .7s ease-out both; }
+@keyframes pumpMilestoneGlow { 0% { filter:brightness(1.8); transform:scaleY(1.45); } 100% { filter:brightness(1); transform:scaleY(1); } }
+.pump-stage .pump-cashout-shockwave { position:absolute; left:50%; bottom:70px; width:180px; height:58px; border:2px solid rgba(151,255,196,.92); border-radius:50%; transform:translateX(-50%) scale(.3); box-shadow:0 0 24px rgba(89,255,170,.74),inset 0 0 18px rgba(255,209,102,.25); pointer-events:none; animation:pumpCashoutShockwave .72s cubic-bezier(.16,1,.3,1) both; }
+@keyframes pumpCashoutShockwave { 0% { opacity:.95; transform:translateX(-50%) scale(.28); } 100% { opacity:0; transform:translateX(-50%) scale(1.5); } }
+@media (prefers-reduced-motion:reduce) { .pump-stage .pump-cashout-shockwave,.pump-stage .pump-meter span.filled { animation:none; } }

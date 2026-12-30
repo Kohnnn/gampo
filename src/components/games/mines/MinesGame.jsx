@@ -359,8 +359,8 @@ export default function MinesGame() {
                     }
                     lastBet={lastBet}
                     onStakeChange={setSelectedStake}
-                    playPhase={inRound && picks > 0 ? 'in-round' : null}
-                    playLabel={inRound && picks > 0 ? `Cashout ${currentMult.toFixed(2)}×` : 'Place Bet'}
+                    playPhase={inRound ? 'in-round' : null}
+                    playLabel={inRound ? `Cash Out ${currentMult.toFixed(2)}×` : 'Place Bet'}
                     onPlayPhaseAction={() => cashOut()}
                 >
                     <div className="bp-section">
@@ -429,6 +429,7 @@ export default function MinesGame() {
                                     disabled={!inRound}
                                     className={`mines-cell ${flipped ? 'flipped' : ''} ${isRevealed ? 'revealed' : ''} ${showBomb ? 'bomb' : ''} ${isHit ? 'hit' : ''}`}
                                     onClick={() => reveal(i)}
+                                    whileHover={reducedMotion ? undefined : { y: -4, rotateX: 4, rotateY: i % 2 ? -3 : 3, scale: 1.025 }}
                                     whileTap={reducedMotion ? undefined : { scale: 0.96, y: 2 }}
                                     transition={{ type: 'spring', stiffness: 520, damping: 28, mass: 0.7 }}
                                     aria-label={flipped ? (isBomb ? 'Bomb' : 'Diamond') : 'Hidden cell'}
@@ -448,6 +449,21 @@ export default function MinesGame() {
                             )
                         })}
                     </div>
+                    {inRound && (
+                        <div className={`mines-cashout-bar ${picks > 0 ? 'ready' : 'waiting'}`} role="status" aria-live="polite">
+                            {picks > 0 ? (
+                                <button type="button" className="mines-cashout-action" onClick={() => cashOut()}>
+                                    <span className="mines-cashout-kicker">Secure your run</span>
+                                    <strong>Cash Out · +{formatCredits(round2(stake * currentMult - stake))} <em>({currentMult.toFixed(2)}×)</em></strong>
+                                </button>
+                            ) : (
+                                <div className="mines-cashout-prompt">
+                                    <span className="mines-cashout-orb" aria-hidden="true" />
+                                    <strong>Pick a tile to uncover a gem</strong>
+                                </div>
+                            )}
+                        </div>
+                    )}
                     <SimBetStrip rows={simFeed} title="Sim mines" />
                     {(phase === 'cashed' || phase === 'playing') && burstKey > 0 && <Particles key={burstKey} count={phase === 'cashed' ? 22 : 8} color={phase === 'cashed' ? '#6db7ff' : '#9bf08a'} />}
                     <ActionLockOverlay active={phase === 'busted'} label="Bust" />

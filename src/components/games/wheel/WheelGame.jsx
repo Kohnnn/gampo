@@ -311,6 +311,9 @@ export default function WheelGame() {
                     <div className="wheel-pointer-grid-spacer" aria-hidden="true" />
                     <div className="wheel-disc-row">
                         <div key={pointerKick} className={`wheel-pointer ${pointerKick > 0 ? 'kick' : ''}`} />
+                        <div className="wheel-rim-bulbs" aria-hidden="true">
+                            {Array.from({ length: 18 }, (_, index) => <i key={index} style={{ '--bulb-angle': `${index * 20}deg`, '--bulb-delay': `${index * -0.075}s` }} />)}
+                        </div>
                         <div data-mobile-critical-surface className={`wheel-disc ${spinning ? 'spinning' : ''}`} style={{ transform: `rotate(${rotation}deg)`, background: wheelGradient }}>
                             {segments.map((segment, i) => (
                                 <span key={`${segment}-${i}`} className={`wheel-segment-label ${segment > 0 ? 'paying' : 'blank'} ${winningSegment === i && lastWon ? 'winner' : ''}`} style={{ '--segment-angle': `${i * (360 / segments.length)}deg`, '--segment-counter-angle': `${-(i * (360 / segments.length) + rotation)}deg` }}>

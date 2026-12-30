@@ -298,11 +298,9 @@ export default function DiceGame() {
                         <span className="dice-zone-label dice-zone-label-loss" aria-hidden="true">LOSE</span>
                         <div className="dice-safe-zone" style={rollMode === 'under' ? { width: `${winChance}%` } : { left: `${100 - winChance}%`, width: `${winChance}%` }} />
                         <span className="dice-zone-label dice-zone-label-win" aria-hidden="true">WIN ZONE</span>
-                        {!(running && lastWon === null) && (
-                            <div className={`dice-marker ${lastWon === true ? 'won' : lastWon === false ? 'lost' : ''}`} style={{ left: `${lastRoll ?? 50}%` }}>
+                        <div className={`dice-marker ${running ? 'rolling' : ''} ${lastWon === true ? 'won' : lastWon === false ? 'lost' : ''}`} style={{ left: `${lastRoll ?? 50}%` }}>
                                 <span className="dice-marker-cube"><img className="dice-marker-glyph" src="/assets/games/dice/dice-set.webp" alt="" aria-hidden="true" /></span>
-                            </div>
-                        )}
+                        </div>
                     </div>
                     <div className="dice-meta-row">
                         <div className="dice-meta-card target">

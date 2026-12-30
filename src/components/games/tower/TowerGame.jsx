@@ -284,6 +284,11 @@ export default function TowerGame() {
                     <MultiplierBadge label="Climb" value={multiplier} state={phase === 'climbing' ? 'active' : fellAt !== null ? 'bust' : 'idle'} size="sm" />
                     <div className="tower-action-btns">
                         <StageActionButton disabled={phase !== 'climbing' || level >= HEIGHT} onClick={climb}>Climb up</StageActionButton>
+                        {phase === 'climbing' && level > 0 && (
+                            <StageActionButton className="tower-cashout-action" onClick={cashout}>
+                                Cash Out · {multiplier.toFixed(2)}×
+                            </StageActionButton>
+                        )}
                     </div>
                     {burstKey > 0 && phase === 'idle' && session.history[0]?.profit > 0 && <Particles key={burstKey} count={18} color="#41d6ff" />}
                     <ActionLockOverlay active={fellAt !== null} label="Fell" />

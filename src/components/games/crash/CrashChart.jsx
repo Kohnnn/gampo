@@ -180,12 +180,15 @@ function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime,
     const multToY = m => height - padding.bottom - ((m - 1) / (maxMult - 1)) * chartH
 
     // Grid
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)'
+    // Altitude grid lines breathe with the flight so the chart keeps a clear
+    // sense of lift even when the multiplier is moving slowly.
+    ctx.strokeStyle = phase === 'crashed' ? 'rgba(255, 92, 108, 0.12)' : 'rgba(135, 228, 205, 0.1)'
     ctx.lineWidth = 1
     ctx.setLineDash([4, 6])
     ctx.beginPath()
     for (let i = 0; i <= 5; i++) {
         const y = padding.top + (chartH * i) / 5
+        ctx.globalAlpha = 0.66 + (Math.sin((elapsedTime || 0) * 1.8 + i) + 1) * 0.08
         ctx.moveTo(padding.left, y)
         ctx.lineTo(width - padding.right, y)
     }
@@ -195,6 +198,7 @@ function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime,
         ctx.lineTo(x, height - padding.bottom)
     }
     ctx.stroke()
+    ctx.globalAlpha = 1
     ctx.setLineDash([])
 
     // Axis labels
@@ -309,9 +313,12 @@ function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime,
         fillGrad.addColorStop(0.5, 'rgba(237,66,69,0.22)')
         fillGrad.addColorStop(1, 'rgba(237,66,69,0.5)')
     } else {
-        fillGrad.addColorStop(0, 'rgba(57,246,161,0.02)')
-        fillGrad.addColorStop(0.45, rgbaFromRgb(heatColor(Math.max(1, multiplier * 0.55)), 0.14))
-        fillGrad.addColorStop(1, rgbaFromRgb(main, 0.46))
+        // The under-curve runway intentionally transitions emerald → gold →
+        // crimson as altitude increases, matching the live trajectory stroke.
+        fillGrad.addColorStop(0, 'rgba(57,246,161,0.03)')
+        fillGrad.addColorStop(0.38, 'rgba(57,246,161,0.2)')
+        fillGrad.addColorStop(0.68, 'rgba(246,211,101,0.28)')
+        fillGrad.addColorStop(1, 'rgba(255,70,104,0.44)')
     }
     ctx.beginPath()
     ctx.moveTo(padding.left, height - padding.bottom)
@@ -356,7 +363,7 @@ function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime,
     // adding DOM particles. The points are deterministic from the endpoint,
     // so resize and reduced-motion redraws remain stable and cheap.
     if (!isCrashed && !motionSuppressed && pts.length > 2) {
-        const trailCount = 6
+        const trailCount = 10
         for (let i = trailCount; i >= 1; i -= 1) {
             const source = pts[Math.max(0, numPoints - i * 2)]
             const prev = pts[Math.max(0, numPoints - i * 2 - 2)]
@@ -368,15 +375,18 @@ function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime,
             const jitter = ((i * 17 + Math.floor(elapsedTime * 10)) % 7) - 3
             const x = source.x + nx * (8 + i * 3) + ny * jitter
             const y = source.y + ny * (8 + i * 3) - nx * jitter
-            const radius = Math.max(1, 3.5 - i * 0.45)
-            ctx.globalAlpha = 0.06 + (trailCount - i) * 0.025
-            ctx.fillStyle = i % 2 ? '#ffe680' : '#f7931a'
+            const radius = Math.max(1, 3.8 - i * 0.34)
+            ctx.globalAlpha = 0.08 + (trailCount - i) * 0.024
+            ctx.fillStyle = i % 3 === 0 ? '#fff2a5' : i % 2 ? '#ffc44d' : '#ff704f'
             ctx.beginPath()
             ctx.moveTo(x - radius, y)
             ctx.lineTo(x, y - radius)
             ctx.lineTo(x + radius, y)
             ctx.lineTo(x, y + radius)
             ctx.closePath()
+            ctx.fill()
+            ctx.beginPath()
+            ctx.arc(x + nx * radius * 2, y + ny * radius * 2, Math.max(.6, radius * .38), 0, Math.PI * 2)
             ctx.fill()
         }
         ctx.globalAlpha = 1
@@ -504,6 +514,9 @@ function drawCanvas({ canvas, size, phase, multiplier = 1, elapsedTime, maxTime,
             ctx.globalAlpha = alpha * 0.55
             ctx.lineWidth = 1.5
             ctx.beginPath(); ctx.arc(ex.x, ex.y, radius * 0.62, 0, Math.PI * 2); ctx.stroke()
+            ctx.globalAlpha = alpha * 0.32
+            ctx.lineWidth = 1
+            ctx.beginPath(); ctx.arc(ex.x, ex.y, radius * 1.24, 0, Math.PI * 2); ctx.stroke()
             ctx.restore?.()
             ctx.save?.(); ctx.translate?.(ex.x, ex.y - t * 24); ctx.globalAlpha = alpha; ctx.fillStyle = '#ffebc7'; ctx.shadowColor = '#ff3a58'; ctx.shadowBlur = 18
             for (let i = 0; i < 10; i += 1) {
