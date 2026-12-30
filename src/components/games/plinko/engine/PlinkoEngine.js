@@ -13,6 +13,14 @@ const PADDING_X = 52;
 const PADDING_TOP = 36;
 const PADDING_BOTTOM = 28;
 
+function loadRaster(src) {
+    if (typeof Image === 'undefined') return null;
+    const image = new Image();
+    image.decoding = 'async';
+    image.src = src;
+    return image;
+}
+
 // Physics tuning per row count (gravity, hFriction, vFriction)
 // QA v4: cranked gravity higher so balls fall faster — players reported the
 // physics felt sluggish during autoplay.
@@ -39,6 +47,7 @@ class PlinkoEngine {
         this.riskLevel = options.riskLevel || 'medium';
         this.onBallEnterBin = options.onBallEnterBin || (() => { });
         this.onBalanceChange = options.onBalanceChange || (() => { });
+        this.onPegHit = options.onPegHit || (() => { });
 
         this.balls = [];
         this.pins = [];           // { id, x, y, radius } — x,y in UNPADDED screen coords
@@ -48,10 +57,12 @@ class PlinkoEngine {
         this.pinGrid = [];
         this.pinAnimations = new Map();
         this.impactRings = [];
+        this.sparkBursts = [];
         this.bucketAnimations = new Map();
         this.betAmountOfExistingBalls = {};
         this.ballColor = '#ff0000';
-        this.ballImage = null;
+        this.ballImage = options.ballImage || loadRaster('/assets/games/plinko/plinko-ball.webp');
+        this.pegImage = options.pegImage || loadRaster('/assets/games/plinko/plinko-peg.webp');
 
         this.animationId = null;
 
@@ -212,7 +223,14 @@ class PlinkoEngine {
     triggerPinAnimation(pinId) {
         this.pinAnimations.set(pinId, { frames: 18, maxFrames: 18 });
         const pin = this.pins.find(item => item.id === pinId)
-        if (pin) this.impactRings.push({ x: pin.x, y: pin.y, age: 0, maxAge: 18, color: '#67ffd0' })
+        if (pin) {
+            this.impactRings.push({ x: pin.x, y: pin.y, age: 0, maxAge: 18, color: '#67ffd0' })
+            for (let i = 0; i < 7; i += 1) {
+                const angle = (Math.PI * 2 * i) / 7
+                this.sparkBursts.push({ x: pin.x, y: pin.y, vx: Math.cos(angle) * (1.5 + (i % 2) * .55), vy: Math.sin(angle) * (1.5 + (i % 2) * .55), age: 0, maxAge: 14 })
+            }
+            this.onPegHit(pin)
+        }
     }
 
     // ─── DRAWING ─────────────────────────────────────────────────────────────
@@ -266,6 +284,12 @@ class PlinkoEngine {
                 ctx.stroke();
                 ctx.globalAlpha = 1;
             }
+            if (hot && this.pegImage && this.pegImage.complete && this.pegImage.naturalWidth > 0 && typeof ctx.drawImage === 'function') {
+                ctx.save?.()
+                ctx.globalAlpha = Math.min(1, .2 + progress)
+                ctx.drawImage(this.pegImage, pin.x - pin.radius * 1.55, pin.y - pin.radius * 1.55, pin.radius * 3.1, pin.radius * 3.1)
+                ctx.restore?.()
+            }
         });
         for (const ring of this.impactRings) {
             const progress = ring.age / ring.maxAge
@@ -278,6 +302,20 @@ class PlinkoEngine {
             ctx.shadowBlur = 12 * (1 - progress)
             ctx.lineWidth = Math.max(1, 2.6 * (1 - progress))
             ctx.stroke()
+            ctx.globalAlpha = 1
+            ctx.shadowBlur = 0
+        }
+        for (const spark of this.sparkBursts) {
+            const progress = spark.age / spark.maxAge
+            const x = spark.x + spark.vx * spark.age
+            const y = spark.y + spark.vy * spark.age + progress * progress * 7
+            ctx.beginPath()
+            ctx.arc(x, y, Math.max(.5, 2.2 * (1 - progress)), 0, Math.PI * 2)
+            ctx.globalAlpha = (1 - progress) * .9
+            ctx.fillStyle = '#d7fff0'
+            ctx.shadowColor = '#67ffd0'
+            ctx.shadowBlur = 8 * (1 - progress)
+            ctx.fill()
             ctx.globalAlpha = 1
             ctx.shadowBlur = 0
         }
@@ -313,6 +351,10 @@ class PlinkoEngine {
         this.impactRings = this.impactRings.filter(ring => {
             ring.age += 1
             return ring.age < ring.maxAge
+        })
+        this.sparkBursts = this.sparkBursts.filter(spark => {
+            spark.age += 1
+            return spark.age < spark.maxAge
         })
         this.bucketAnimations.forEach((anim, index) => {
             anim.frames -= 1

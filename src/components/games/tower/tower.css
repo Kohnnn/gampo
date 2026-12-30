@@ -58,6 +58,37 @@
     cursor: default;
 }
 
+.tower-tile-art {
+    position: absolute;
+    inset: 3px;
+    width: calc(100% - 6px);
+    height: calc(100% - 6px);
+    object-fit: contain;
+    pointer-events: none;
+    opacity: .52;
+    filter: drop-shadow(0 0 8px rgba(65, 214, 255, .34));
+    transition: opacity .24s ease, filter .24s ease, transform .24s ease;
+}
+
+.tower-tile.lit .tower-tile-art,
+.tower-tile.current .tower-tile-art {
+    opacity: .86;
+    filter: drop-shadow(0 0 11px rgba(0, 231, 1, .62));
+}
+
+.tower-tile.fallen .tower-tile-art {
+    opacity: 1;
+    filter: drop-shadow(0 0 14px rgba(237, 66, 69, .8));
+    animation: towerBrokenShudder .7s cubic-bezier(.2, .8, .2, 1) both;
+}
+
+@keyframes towerBrokenShudder {
+    0% { transform: rotate(0) scale(.86); }
+    35% { transform: rotate(-7deg) scale(1.08); }
+    65% { transform: rotate(5deg) scale(1.02); }
+    100% { transform: rotate(0) scale(1); }
+}
+
 .tower-tile.current:hover {
     background:
         linear-gradient(160deg, rgba(65, 214, 255, 0.4), rgba(20, 117, 225, 0.25)),

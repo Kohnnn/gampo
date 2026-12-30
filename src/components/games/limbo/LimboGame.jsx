@@ -65,11 +65,14 @@ export default function LimboGame() {
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [lastBet, setLastBet] = useState(null)
     const [toast, setToast] = useState(null)
+    const [supernovaKey, setSupernovaKey] = useState(0)
+    const [odometerValue, setOdometerValue] = useState(1)
     const [simFeed, setSimFeed] = useState(() => makeInitialSimBetRows('limbo', { count: 9, cap: 10 }))
     const { schedule } = useCancellableTimeouts()
     const simSeqRef = useRef(0)
     const inFlightRef = useRef(false)
     const pendingSettleRef = useRef(null)
+    const odometerValueRef = useRef(1)
     useEffect(() => () => {
         const settlePending = pendingSettleRef.current
         if (settlePending) {
@@ -79,6 +82,23 @@ export default function LimboGame() {
         }
     }, [])
     const chance = limboWinChance(target)
+
+    useEffect(() => {
+        const targetValue = last === null ? 1 : Number(last.toFixed(2))
+        const startValue = odometerValueRef.current
+        const startedAt = performance.now()
+        let frame = 0
+        const tick = now => {
+            const progress = Math.min(1, (now - startedAt) / 110)
+            const eased = 1 - ((1 - progress) ** 3)
+            const nextValue = startValue + ((targetValue - startValue) * eased)
+            odometerValueRef.current = nextValue
+            setOdometerValue(nextValue)
+            if (progress < 1) frame = requestAnimationFrame(tick)
+        }
+        frame = requestAnimationFrame(tick)
+        return () => cancelAnimationFrame(frame)
+    }, [last])
 
     const handleEvent = useCallback((ev) => {
         if (!ev) return
@@ -99,6 +119,7 @@ export default function LimboGame() {
                 setLast(multiplier)
                 setLastWon(!!won)
                 setBurstKey(k => k + 1)
+                if (won) setSupernovaKey(k => k + 1)
                 setToast({
                     kind: won ? 'win' : 'lose',
                     multiplier: won ? multiplier : null,
@@ -199,7 +220,7 @@ export default function LimboGame() {
             definition={definition}
             balance={balance}
             accent="#41d6ff"
-            backdrop="/assets/games/backdrops/backdrop-stars.png"
+            backdrop="/assets/games/backdrops/backdrop-stars.webp"
             variant="stake"
             primaryStage
             secondary={
@@ -269,6 +290,7 @@ export default function LimboGame() {
                             <circle cx="392" cy="72" r="5" />
                         </svg>
                         <div className={`limbo-ring ${lastWon === true ? 'won' : lastWon === false ? 'lost' : ''}`}>
+                            {supernovaKey > 0 && <span key={supernovaKey} className="limbo-supernova" aria-hidden="true" />}
                             <div className="limbo-nebula" aria-hidden="true" />
                             <svg className="limbo-orbital-gauge" viewBox="0 0 320 320" role="img" aria-label="Limbo multiplier orbital gauge">
                                 <defs>
@@ -289,7 +311,7 @@ export default function LimboGame() {
                                 <circle className="limbo-orbit-node" cx="160" cy="28" r="5" filter="url(#limboOrbitGlow)" />
                             </svg>
                             <div className="limbo-gauge-core" data-mobile-critical-surface>
-                                <span className="limbo-value"><NumberRoll className="limbo-odometer" value={last === null ? 1 : Number(last.toFixed(2))} format={v => `${v.toFixed(2)}×`} /></span>
+                                <span className="limbo-value"><NumberRoll className="limbo-odometer" value={odometerValue} format={v => `${v.toFixed(2)}×`} /></span>
                                 <span className="limbo-value-caption">Live multiplier</span>
                             </div>
                             <div className="limbo-telemetry-pills" aria-label="Round telemetry">

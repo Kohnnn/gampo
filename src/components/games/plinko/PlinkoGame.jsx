@@ -180,6 +180,7 @@ export default function PlinkoGame() {
         let resizeObserver = null
         let dprQuery = null
         let dprCleanup = null
+        let lastPegPingAt = 0
         function armDpr() {
             if (typeof window.matchMedia !== 'function') return
             dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
@@ -256,6 +257,15 @@ export default function PlinkoGame() {
                     schedule(() => setHighlightBin(null), 800)
                     schedule(() => setHitPopup(null), 1100)
                     schedule(() => setImpactRipples(prev => prev.filter(ripple => ripple.id !== impactId)), 720)
+                },
+                onPegHit: () => {
+                    // Keep the board's bounce pings musical without flooding
+                    // the shared audio bus when a ball grazes two pins in one
+                    // frame.
+                    const now = Date.now()
+                    if (now - lastPegPingAt < 42) return
+                    lastPegPingAt = now
+                    playSound('tick')
                 },
                 onBalanceChange: () => { },
             })

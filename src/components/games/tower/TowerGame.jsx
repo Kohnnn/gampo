@@ -265,6 +265,12 @@ export default function TowerGame() {
                                     onClick={isCurrent ? climb : undefined}
                                     aria-label={`Floor ${tileLevel} · ${Math.pow(config.growth, tileLevel).toFixed(2)}x${isCurrent ? ' · active' : isSummit ? ' · summit' : isLit ? ' · safe' : ' · locked'}`}
                                 >
+                                    <img
+                                        className="tower-tile-art"
+                                        src={isFallen ? '/assets/games/tower/tower-broken.webp' : '/assets/games/tower/tower-tile.webp'}
+                                        alt=""
+                                        aria-hidden="true"
+                                    />
                                     <span className="tower-tile-beacon" aria-hidden="true" />
                                     <span className="tower-tile-floor">{tileLevel}</span>
                                     <span className="tower-tile-state" aria-hidden="true">{isCurrent ? 'ACTIVE' : isSummit ? 'SUMMIT' : isLit ? 'SAFE' : 'LOCKED'}</span>
