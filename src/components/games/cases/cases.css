@@ -1738,6 +1738,29 @@
     gap: 10px;
     padding: 9px 11px;
 }
+.cases-stage.has-result {
+    gap: 10px;
+}
+.cases-stage.has-result .cases-this-case-stats {
+    margin-top: 0;
+    padding: 8px 10px;
+}
+.cases-stage.has-result .cases-this-case-head {
+    margin-bottom: 5px;
+}
+.cases-stage.has-result .cases-this-case-grid {
+    gap: 6px;
+}
+.cases-stage.has-result .cases-this-case-lucky {
+    margin-top: 5px;
+}
+.cases-stage.has-result .cases-results-panel {
+    gap: 7px;
+}
+.cases-stage.has-result .cases-result-card.single {
+    min-height: 208px;
+    gap: 4px;
+}
 .cases-stage.has-result .cases-selected-case > .cases-art {
     width: 72px;
     height: 52px;
@@ -4639,18 +4662,17 @@
 }
 
 .cases-wear-spectrum {
-    display: grid;
-    grid-template-columns: minmax(84px, 1fr) auto;
-    grid-template-rows: auto auto;
-    gap: 2px 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
     min-width: 0;
-    align-items: center;
+    width: 100%;
 }
 
 .cases-wear-spectrum-track {
     position: relative;
-    grid-column: 1 / -1;
     display: block;
+    width: 100%;
     height: 5px;
     overflow: hidden;
     border-radius: 999px;
@@ -4672,7 +4694,8 @@
 }
 
 .cases-wear-spectrum b,
-.cases-wear-spectrum small {
+.cases-wear-spectrum small,
+.cases-wear-spectrum strong {
     min-width: 0;
     color: var(--text-secondary, #b1bad3);
     font-size: 8px;
@@ -4687,11 +4710,43 @@
     font-variant-numeric: tabular-nums;
 }
 
-.cases-wear-spectrum small:last-child {
-    justify-self: end;
+.cases-wear-spectrum-value {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+    line-height: 1;
+}
+
+.cases-wear-spectrum-value strong {
+    color: var(--rarity, #ffd166);
+    font-size: 8px;
+    font-weight: 950;
+    letter-spacing: 0.04em;
+}
+
+.cases-wear-spectrum-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.cases-wear-spectrum-endpoints {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
 }
 
 .cases-art.cases-art-fallback {
+    position: relative;
+    isolation: isolate;
     display: grid;
     place-items: center;
     overflow: hidden;
@@ -4715,6 +4770,29 @@
     font-weight: 900;
     letter-spacing: 0.04em;
     text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+}
+.cases-art.cases-art-fallback::after {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    inset: -35% -60%;
+    pointer-events: none;
+    background: linear-gradient(112deg, transparent 38%, rgba(255, 255, 255, 0.24) 48%, rgba(255, 255, 255, 0.06) 53%, transparent 63%);
+    transform: translateX(-58%) rotate(9deg);
+    mix-blend-mode: screen;
+    animation: casesArtFallbackShimmer 2.8s ease-in-out infinite;
+}
+@keyframes casesArtFallbackShimmer {
+    0%, 42% { transform: translateX(-58%) rotate(9deg); opacity: 0; }
+    55% { opacity: 1; }
+    78%, 100% { transform: translateX(58%) rotate(9deg); opacity: 0; }
+}
+.gampo-reduce-motion .cases-art.cases-art-fallback::after {
+    animation: none;
+    opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+    .cases-art.cases-art-fallback::after { animation: none; opacity: 0; }
 }
 
 /* Round-3 precision reel treatment. Everything is scoped to the cases game so
