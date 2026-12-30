@@ -1,15 +1,34 @@
 import { useState } from 'react'
 import { buildCaseArtSvgDataUri, classifyCaseArt } from './caseArtSvg'
 
+function isProxyableImage(source) {
+    if (!source || typeof source !== 'string') return false
+    try {
+        const url = new URL(source)
+        if (url.protocol !== 'https:') return false
+        const host = url.hostname.toLowerCase()
+        return host === 'community.akamai.steamstatic.com' || host.endsWith('.akamaihd.net')
+    } catch {
+        return false
+    }
+}
+
+function imageRequestSource(source) {
+    return isProxyableImage(source) ? `/api/cases/img?u=${encodeURIComponent(source)}` : source
+}
+
 /** @param {Omit<import('react').ComponentPropsWithoutRef<'img'>, 'src'> & {src?: string | null, rarity?: string, kind?: string, category?: string}} props */
 export default function CaseArt({ src, alt = '', className = '', style, loading = 'lazy', rarity = '', kind = '', category = '', ...rest }) {
-    // Keyed by source, not a bare boolean: the selected-case slot reuses this
-    // component as `activeCase` changes, and a sticky flag would let one broken
-    // image permanently mask every later valid one.
+    // Failure is keyed by the original source. Proxy errors get one direct retry,
+    // then the same unavailable-art crest used for an actual direct failure.
     const [failedSrc, setFailedSrc] = useState(null)
-    const failed = failedSrc !== null && failedSrc === src
+    const proxiedSrc = imageRequestSource(src)
+    const usesProxy = Boolean(src) && proxiedSrc !== src
+    const directRetry = usesProxy && failedSrc === src
+    const failed = !src || (!usesProxy && failedSrc === `${src}::direct`) || (usesProxy && failedSrc === `${src}::direct`)
+    const displaySrc = directRetry ? src : proxiedSrc
     const artClass = `cases-art ${className}`.trim()
-    if (failed || !src) {
+    if (failed) {
         const kindHint = String(kind || '').trim().toLowerCase()
         const categoryHint = String(category || '').trim().toLowerCase()
         const isCaseHint = /^(?:(?:weapon|glove|knife)\s+)?case$|^(?:souvenir\s+)?package$|^(?:sticker\s+)?capsule$|^(?:music\s+kit\s+)?box$|^crate$/.test(kindHint)
@@ -41,15 +60,16 @@ export default function CaseArt({ src, alt = '', className = '', style, loading 
     return (
         <img
             {...rest}
-            src={src}
+            src={displaySrc}
             alt={alt}
             className={artClass}
             style={style}
             loading={loading}
             decoding="async"
             referrerPolicy="no-referrer"
-            onError={() => setFailedSrc(src)}
+            onError={() => setFailedSrc(usesProxy && !directRetry ? src : `${src}::direct`)}
             data-case-art="true"
+            data-case-art-proxy={usesProxy ? 'true' : undefined}
         />
     )
 }

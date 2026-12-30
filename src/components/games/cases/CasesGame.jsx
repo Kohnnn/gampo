@@ -109,6 +109,7 @@ import {
 } from './casePendingRecovery'
 import { useGameBgm } from '../../../audio/useBgm'
 import StreakGauge from './StreakGauge'
+import confetti from 'canvas-confetti'
 const ROW_OPTIONS = [1, 3, 5, 10]
 // C2: the reel travels this many px PAST its final resting offset, then eases
 // back, so the landing reads as momentum rather than a hard stop.
@@ -168,6 +169,20 @@ function getFeaturedCaseDrops(caseData, limit = 4) {
 
 function cubicOut(t) {
     return 1 - Math.pow(1 - t, 3)
+}
+
+function getCaseArtPreloadSource(source) {
+    if (!source || typeof source !== 'string') return ''
+    try {
+        const parsed = new URL(source, window.location.href)
+        const host = parsed.hostname.toLowerCase()
+        if (host === 'community.akamai.steamstatic.com' || host === 'steamcdn-a.akamaihd.net') {
+            return `/api/cases/img?u=${encodeURIComponent(source)}`
+        }
+    } catch {
+        return source
+    }
+    return source
 }
 
 export function CaseReelTile({
@@ -719,6 +734,31 @@ export default function CasesGame() {
     useGameBgm('cases', casesBgmMode)
 
     useEffect(() => {
+        if (!celebrationDrop) return undefined
+        const isRareSpecial = Boolean(celebrationDrop.isRare)
+            || /(?:knife|glove|karambit|bayonet|butterfly|huntsman|talon|dagger|bowie)/i.test(celebrationDrop.name || '')
+        const isCovert = celebrationDrop.rarity === 'Covert'
+        if (!isRareSpecial && !isCovert) return undefined
+        if (typeof document === 'undefined' || typeof document.createElement !== 'function') return undefined
+        const colors = isRareSpecial
+            ? ['#ffd166', '#fff3b0', '#f5a623', '#fff8dc']
+            : ['#ef4444', '#ff6b6b', '#b91c1c', '#fecaca']
+        const timer = window.setTimeout(() => {
+            confetti({
+                particleCount: isRareSpecial ? 92 : 64,
+                spread: isRareSpecial ? 74 : 62,
+                startVelocity: isRareSpecial ? 34 : 28,
+                origin: { x: 0.5, y: 0.46 },
+                colors,
+                ticks: 180,
+                scalar: isRareSpecial ? 0.9 : 0.82,
+                disableForReducedMotion: true,
+            })
+        }, 40)
+        return () => window.clearTimeout(timer)
+    }, [celebrationDrop])
+
+    useEffect(() => {
         if (view === 'pokedex') csCatalog.load()
     }, [view, csCatalog.load])
 
@@ -779,6 +819,41 @@ export default function CasesGame() {
 
     const activeCase = useMemo(() => (pricedCases || []).find(c => c.id === caseId) || categoryCases[0], [pricedCases, caseId, categoryCases])
     const casesReady = manifestStatus === 'ready' && Boolean(activeCase) && preloader.ready
+    const visibleSidebarCases = useMemo(() => {
+        const query = caseSwitchSearch.trim().toLowerCase()
+        return (pricedCases || [])
+            .filter(c => !query || c.name.toLowerCase().includes(query) || (c.type || '').toLowerCase().includes(query))
+            .slice(0, 8)
+    }, [pricedCases, caseSwitchSearch])
+    const preloadedCaseImagesRef = useRef(new Set())
+    useEffect(() => {
+        if (!activeCase && visibleSidebarCases.length === 0) return undefined
+        const sources = new Set()
+        for (const item of activeCase?.items || []) {
+            if (item?.image) sources.add(item.image)
+        }
+        for (const caseData of visibleSidebarCases) {
+            if (caseData?.image) sources.add(caseData.image)
+        }
+        const ImageCtor = typeof globalThis.Image === 'function' ? globalThis.Image : null
+        if (!ImageCtor) return undefined
+        const images = []
+        for (const source of sources) {
+            const requestSource = getCaseArtPreloadSource(source)
+            if (!requestSource || preloadedCaseImagesRef.current.has(requestSource)) continue
+            preloadedCaseImagesRef.current.add(requestSource)
+            const image = new ImageCtor()
+            image.decoding = 'async'
+            image.loading = 'eager'
+            image.src = requestSource
+            images.push(image)
+        }
+        return () => {
+            // Keep the browser cache warm, while releasing references as soon as
+            // the selected case changes so a long browsing session stays small.
+            images.length = 0
+        }
+    }, [activeCase, visibleSidebarCases])
     useEffect(() => {
         const priorFocus = manifestFocusRef.current
         if (!casesReady || !priorFocus) return
