@@ -112,6 +112,7 @@
 .gem-cut-3 { color: #39e795; } /* emerald */
 .gem-cut-4 { color: #c58aff; } /* amethyst hex */
 .gem-cut-5 { color: #ffe65b; } /* citrine pear */
+.gem-cut-6 { color: #ff557b; } /* ruby shield */
 .diamond-slot.revealed .gem-svg { animation: gemReveal .48s cubic-bezier(.2,.8,.2,1) both; }
 .diamond-slot.match .gem-svg { filter: drop-shadow(0 0 9px currentColor) drop-shadow(0 9px 12px rgba(0,0,0,.42)); }
 .diamond-slot.match .gem-glint { animation: gemGlint .8s ease-in-out infinite alternate; }
@@ -125,6 +126,9 @@
 .diamonds-stage { gap: 14px; min-height: 100%; padding: 18px 22px 22px; background: radial-gradient(ellipse at 50% 14%, rgba(117, 219, 255, .18), transparent 42%), radial-gradient(ellipse at 50% 100%, rgba(104, 36, 188, .13), transparent 54%), linear-gradient(180deg, #101d2b 0%, #071018 100%); }
 .diamonds-stage-kicker { display: flex; align-items: center; gap: 9px; color: rgba(205, 236, 255, .7); font-size: 10px; letter-spacing: .22em; font-weight: 900; }
 .diamonds-stage-dot { width: 5px; height: 5px; border-radius: 50%; background: #7ceaff; box-shadow: 0 0 10px #54ddff; }
+.diamonds-spectrum { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; width: 100%; max-width: 610px; padding: 2px 0 0; }
+.diamonds-spectrum-gem { display: inline-flex; align-items: center; gap: 2px; color: rgba(214, 239, 255, .6); font-size: 8px; font-weight: 800; letter-spacing: .02em; white-space: nowrap; }
+.diamonds-spectrum-gem .gem-svg { width: 17px; height: 17px; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .4)); }
 .diamonds-row { max-width: 610px; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; padding: 18px 8px 20px; }
 .diamond-slot { min-height: 122px; border-radius: 16px; border-color: rgba(151, 208, 255, .18); background: linear-gradient(150deg, rgba(25, 52, 70, .94), rgba(5, 13, 21, .95)); box-shadow: inset 0 2px 0 rgba(255,255,255,.1), inset 0 -18px 24px rgba(0,0,0,.3), 0 12px 24px rgba(0,0,0,.35); transform-style: preserve-3d; }
 .diamond-slot::after { content: ''; position: absolute; inset: 7px; border-radius: 11px; border: 1px solid rgba(136, 219, 255, .1); pointer-events: none; }
@@ -152,3 +156,106 @@
 .diamonds-stage { max-width: 100%; overflow-x: clip; }
 .diamonds-stage button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
 .diamonds-stage :focus-visible { outline: 2px solid #8ef7ff; outline-offset: 3px; }
+
+/* G3-Diamonds: every face is a jewel pedestal, including the unrevealed
+   state. This keeps the cabinet tactile and removes flat question-mark boxes. */
+.diamond-slot { perspective: 720px; }
+.gem-pedestal {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    width: 100%;
+    height: 100%;
+    min-height: 104px;
+    align-items: center;
+    justify-content: flex-end;
+    flex-direction: column;
+    transform-style: preserve-3d;
+}
+.gem-pedestal .gem-svg {
+    position: relative;
+    z-index: 2;
+    width: 76%;
+    height: 76%;
+    flex: 1 1 auto;
+    min-height: 72px;
+}
+.gem-pedestal-base {
+    position: relative;
+    z-index: 3;
+    display: block;
+    width: 74%;
+    height: 13px;
+    flex: 0 0 13px;
+    margin: -4px auto 7px;
+    border: 1px solid rgba(213, 242, 255, .38);
+    border-radius: 50%;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .38), rgba(103, 164, 198, .19) 32%, rgba(4, 12, 20, .88));
+    box-shadow: inset 0 2px 2px rgba(255, 255, 255, .24), 0 7px 13px rgba(0, 0, 0, .5), 0 0 14px currentColor;
+    transform: rotateX(64deg) translateZ(3px);
+}
+.gem-pedestal-base span {
+    display: block;
+    width: 54%;
+    height: 3px;
+    margin: 3px auto 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .75);
+    box-shadow: 0 0 8px currentColor;
+}
+.gem-light-beam {
+    position: absolute;
+    z-index: 0;
+    top: 4%;
+    width: 56%;
+    height: 75%;
+    border-radius: 50% 50% 14% 14%;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .56), currentColor 35%, transparent 92%);
+    filter: blur(8px);
+    opacity: 0;
+    transform: scaleY(.65);
+    pointer-events: none;
+}
+.gem-pedestal.is-placeholder { opacity: .68; }
+.gem-pedestal.is-placeholder .gem-svg { opacity: .5; filter: saturate(.72) brightness(.8) drop-shadow(0 5px 8px rgba(0, 0, 0, .55)); }
+.gem-pedestal.is-placeholder .gem-pedestal-base { opacity: .72; box-shadow: inset 0 2px 2px rgba(255, 255, 255, .18), 0 7px 13px rgba(0, 0, 0, .5); }
+.diamond-slot.revealed .gem-light-beam { animation: gemLightBeam .62s ease-out both; }
+.diamond-slot[data-slot="2"].revealed .gem-light-beam { animation-delay: 80ms; }
+.diamond-slot[data-slot="3"].revealed .gem-light-beam { animation-delay: 160ms; }
+.diamond-slot[data-slot="4"].revealed .gem-light-beam { animation-delay: 240ms; }
+.diamond-slot[data-slot="5"].revealed .gem-light-beam { animation-delay: 320ms; }
+@keyframes gemLightBeam { 0% { opacity: 0; transform: translateY(8px) scaleY(.42); } 35% { opacity: .95; } 100% { opacity: .12; transform: translateY(0) scaleY(1); } }
+.diamond-connectors .diamond-arc { fill: none; stroke: #8ef7ff; stroke-width: 2.3; stroke-linecap: round; stroke-dasharray: 2 6; filter: drop-shadow(0 0 5px #41d6ff); }
+.diamond-connectors .diamond-arc-bottom { stroke: #e6a7ff; opacity: .76; }
+.diamonds-row.has-match .diamond-connectors { opacity: .94; }
+
+/* The ladder makes the classic poker-hand vocabulary readable at a glance.
+   The detailed multiplier matrix remains below it for transparent RTP math. */
+.diamonds-tier-ladder {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+    max-width: 610px;
+    padding: 8px;
+    border: 1px solid rgba(146, 207, 255, .13);
+    border-radius: 12px;
+    background: linear-gradient(180deg, rgba(9, 24, 35, .86), rgba(3, 10, 17, .62));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 9px 24px rgba(0, 0, 0, .2);
+}
+.diamonds-tier-heading { grid-column: 1 / -1; display: flex; justify-content: space-between; padding: 0 4px 2px; color: rgba(211, 238, 255, .55); font-size: 8px; font-weight: 900; letter-spacing: .15em; }
+.diamonds-tier { position: relative; min-width: 0; min-height: 48px; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 7px 6px 6px 12px; overflow: hidden; border: 1px solid rgba(255, 255, 255, .08); border-radius: 8px; background: rgba(255, 255, 255, .025); transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease, background .2s ease; }
+.diamonds-tier strong { color: rgba(241, 249, 255, .82); font-size: 10px; line-height: 1.1; white-space: nowrap; }
+.diamonds-tier > span:not(.tier-spark) { color: rgba(188, 210, 226, .58); font-size: 8px; white-space: nowrap; }
+.tier-spark { position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: currentColor; box-shadow: 0 0 12px currentColor; }
+.tier-prism { color: #76f7ff; } .tier-violet { color: #d18bff; } .tier-gold { color: #ffd66b; } .tier-emerald { color: #4ef0ad; } .tier-sapphire { color: #6aafff; } .tier-ruby { color: #ff6d93; }
+.diamonds-tier.active-tier { border-color: currentColor; background: linear-gradient(135deg, color-mix(in srgb, currentColor 22%, transparent), rgba(255, 255, 255, .03)); box-shadow: 0 0 20px color-mix(in srgb, currentColor 30%, transparent), inset 0 0 16px color-mix(in srgb, currentColor 12%, transparent); transform: translateY(-2px); }
+.diamonds-tier.active-tier strong { color: #fff; text-shadow: 0 0 10px currentColor; }
+@media (max-width: 768px) {
+    .diamonds-tier-ladder { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .gem-pedestal { min-height: 94px; }
+    .gem-pedestal .gem-svg { min-height: 62px; }
+    .diamonds-tier strong { font-size: 9px; }
+}
+@media (prefers-reduced-motion: reduce) { .diamond-slot.revealed .gem-light-beam { animation: none; opacity: .16; } }
+.gampo-reduce-motion .diamond-slot.revealed .gem-light-beam { animation: none; opacity: .16; }
