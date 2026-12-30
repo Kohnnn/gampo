@@ -379,6 +379,7 @@ export default function BaccaratGame() {
                             <circle cx="410" cy="68" r="4" fill="#ffe680" fillOpacity=".66" />
                         </svg>
                     </div>
+                    <div className="bac-vip-deck">
                     <div className="bac-table" ref={tableRef}>
                         <div className={`bac-side ${winner === 'player' ? 'winner' : ''} ${playerScore >= 8 ? 'natural' : ''}`}>
                             <h3>Player</h3>
@@ -387,8 +388,8 @@ export default function BaccaratGame() {
                             <div className="bac-chip-stack" aria-hidden="true"><span /><span /><span /></div>
                             <div className="bac-cards">
                                 {(hand?.player || [{}, {}]).map((c, i) => c.rank ? (
-                                    <CardFace key={i} rank={c.rank} suit={c.suit} dealing size="md" />
-                                ) : <CardBack key={i} size="md" />)}
+                                    <CardFace key={i} rank={c.rank} suit={c.suit} dealing size="lg" />
+                                ) : <CardBack key={i} size="lg" />)}
                             </div>
                         </div>
                         <div className={`bac-side ${winner === 'banker' ? 'winner' : ''} ${bankerScore >= 8 ? 'natural' : ''}`}>
@@ -398,28 +399,13 @@ export default function BaccaratGame() {
                             <div className="bac-chip-stack" aria-hidden="true"><span /><span /><span /></div>
                             <div className="bac-cards">
                                 {(hand?.banker || [{}, {}]).map((c, i) => c.rank ? (
-                                    <CardFace key={i} rank={c.rank} suit={c.suit} dealing size="md" />
-                                ) : <CardBack key={i} size="md" />)}
+                                    <CardFace key={i} rank={c.rank} suit={c.suit} dealing size="lg" />
+                                ) : <CardBack key={i} size="lg" />)}
                             </div>
                         </div>
                     </div>
 
-                    <div className="bac-bets" data-mobile-critical-surface>
-                        {[
-                            { key: 'banker', label: 'Banker 1.95×', cls: 'banker' },
-                            { key: 'player', label: 'Player 2×', cls: 'player' },
-                            { key: 'tie', label: 'Tie 9×', cls: 'tie' },
-                            { key: 'pair_p', label: 'Player Pair 12×', cls: 'player' },
-                            { key: 'pair_b', label: 'Banker Pair 12×', cls: 'banker' },
-                            { key: 'big', label: 'Big 1.54×', cls: 'tie' },
-                            { key: 'small', label: 'Small 2.5×', cls: 'tie' },
-                        ].map(b => (
-                            <button key={b.key} type="button" className={`bac-bet-cell ${b.cls} ${bets[b.key] ? 'has-bet' : ''}`} aria-pressed={Boolean(bets[b.key])} disabled={!canAddBaccaratChip} onClick={() => addBet(b.key)}>
-                                <span className="bac-medallion-label">{b.label}</span>{bets[b.key] ? <em className="bac-medallion-stake">{formatCredits(bets[b.key])}</em> : null}
-                            </button>
-                        ))}
-                    </div>
-
+                    <div className="bac-scoreboard-stack">
                     <div className="bac-bead-plate" aria-label="Baccarat bead plate">
                         <div className="bac-scoreboard-heading"><span>Bead Plate</span><small>Recent coups</small></div>
                         <div className="bac-bead-grid">
@@ -464,6 +450,24 @@ export default function BaccaratGame() {
                                 ))}
                             </div>
                         </div>
+                    </div>
+                    </div>
+                    </div>
+
+                    <div className="bac-bets" data-mobile-critical-surface>
+                        {[
+                            { key: 'banker', label: 'Banker 1.95×', cls: 'banker' },
+                            { key: 'player', label: 'Player 2×', cls: 'player' },
+                            { key: 'tie', label: 'Tie 9×', cls: 'tie' },
+                            { key: 'pair_p', label: 'Player Pair 12×', cls: 'player' },
+                            { key: 'pair_b', label: 'Banker Pair 12×', cls: 'banker' },
+                            { key: 'big', label: 'Big 1.54×', cls: 'tie' },
+                            { key: 'small', label: 'Small 2.5×', cls: 'tie' },
+                        ].map(b => (
+                            <button key={b.key} type="button" className={`bac-bet-cell ${b.cls} ${bets[b.key] ? 'has-bet' : ''}`} aria-pressed={Boolean(bets[b.key])} disabled={!canAddBaccaratChip} onClick={() => addBet(b.key)}>
+                                <span className="bac-medallion-label">{b.label}</span>{bets[b.key] ? <em className="bac-medallion-stake">{formatCredits(bets[b.key])}</em> : null}
+                            </button>
+                        ))}
                     </div>
 
                     {lastWon && burstKey > 0 && <Particles key={burstKey} count={14} color="#f6c85f" />}
