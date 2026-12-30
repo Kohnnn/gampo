@@ -679,6 +679,78 @@
 }
 .bp-chip-option-image { width: 22px; height: 22px; object-fit: contain; filter: drop-shadow(0 2px 3px rgba(0,0,0,.4)); }
 
+/* Royal card-room finish. The stage stays readable while the obsidian rail,
+   emerald cloth, and crimson Banker lane provide clear table hierarchy. */
+.bac-stage {
+    background:
+        radial-gradient(ellipse at 50% -16%, rgba(255, 224, 132, .16), transparent 40%),
+        radial-gradient(circle at 12% 70%, rgba(25, 150, 96, .18), transparent 30%),
+        radial-gradient(circle at 88% 70%, rgba(180, 35, 54, .16), transparent 30%),
+        repeating-linear-gradient(104deg, rgba(255,255,255,.014) 0 1px, transparent 1px 8px),
+        linear-gradient(180deg, #102d2a 0%, #071d20 52%, #030b12 100%);
+    border-color: rgba(255, 230, 128, .42);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.1), inset 0 -40px 80px rgba(0,0,0,.34), 0 22px 46px rgba(0,0,0,.4);
+}
+.bac-stage::before { box-shadow: inset 0 0 40px rgba(0,0,0,.3), 0 0 26px rgba(255, 230, 128, .08); }
+.bac-vip-deck { position: relative; z-index: 1; }
+.bac-side.player,
+.bac-side:first-child {
+    background: radial-gradient(circle at 50% 0%, rgba(74, 178, 126, .2), transparent 54%), linear-gradient(160deg, #126247 0%, #0a422f 56%, #06281f 100%);
+}
+.bac-side.banker,
+.bac-side:nth-child(2) {
+    background: radial-gradient(circle at 50% 0%, rgba(255, 112, 114, .16), transparent 54%), linear-gradient(160deg, #6e2833 0%, #421823 56%, #241018 100%);
+}
+.bac-side.winner {
+    animation: bacWinnerLift 1.35s ease-in-out infinite;
+}
+@keyframes bacWinnerLift {
+    0%, 100% { transform: translateY(0); filter: brightness(1); }
+    50% { transform: translateY(-3px); filter: brightness(1.14); }
+}
+.bac-winning-banner {
+    width: min(820px, 100%);
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border: 1px solid rgba(255, 230, 128, .55);
+    border-radius: 12px;
+    background: linear-gradient(105deg, rgba(255, 230, 128, .16), rgba(6, 29, 29, .86) 38%, rgba(6, 29, 29, .86));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 0 22px rgba(255, 209, 90, .2);
+    animation: bacBannerReveal .55s cubic-bezier(.18,.9,.2,1) both;
+}
+.bac-winning-banner.player { border-color: rgba(95, 190, 255, .62); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 0 22px rgba(53, 154, 255, .23); }
+.bac-winning-banner.banker { border-color: rgba(255, 113, 120, .66); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 0 22px rgba(255, 75, 92, .24); }
+.bac-winning-banner-kicker { color: #ffe9a1; font-size: 9px; font-weight: 950; letter-spacing: .12em; text-transform: uppercase; }
+.bac-winning-banner strong { color: #fff6d1; font-size: 15px; letter-spacing: .03em; text-transform: uppercase; text-shadow: 0 0 12px rgba(255, 230, 128, .3); }
+.bac-winning-banner-score { color: #ffe680; font-size: 13px; font-weight: 950; font-variant-numeric: tabular-nums; }
+@keyframes bacBannerReveal {
+    from { opacity: 0; transform: translateY(-8px) scale(.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.bac-cards .gampo-card.bac-card-reveal {
+    transform-style: preserve-3d;
+    backface-visibility: visible;
+    animation: bacSqueezeFlip .66s cubic-bezier(.18,.88,.2,1) both !important;
+}
+.bac-cards .gampo-card.bac-card-reveal:nth-child(2) { animation-delay: 90ms !important; }
+.bac-cards .gampo-card.bac-card-reveal:nth-child(3) { animation-delay: 180ms !important; }
+.bac-bead-tile,
+.bac-road-cell { filter: drop-shadow(0 0 5px currentColor); }
+.bac-bead-tile.latest,
+.bac-road-cell.latest { box-shadow: 0 0 0 2px rgba(255, 239, 168, .72), 0 0 16px currentColor; }
+@media (max-width: 640px) {
+    .bac-winning-banner { grid-template-columns: 1fr auto; }
+    .bac-winning-banner-kicker { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .bac-side.winner,
+    .bac-winning-banner,
+    .bac-cards .gampo-card.bac-card-reveal { animation: none !important; }
+}
+
 /* Final plaque finish keeps the betting rail dark, emerald, and metallic. */
 .bac-bet-cell {
     min-height: 54px;
@@ -692,3 +764,27 @@
 .bac-bet-cell.player { background: linear-gradient(145deg, #123b39, #071816); border-color: #c99755; }
 .bac-bet-cell.tie { background: linear-gradient(145deg, #253526, #0a160f); border-color: #c99755; }
 .bac-cards .gampo-card.bac-card-reveal { animation: none !important; }
+
+/* Keep the reveal active after the legacy plaque overrides above. */
+.bac-cards .gampo-card.bac-card-reveal {
+    transform-style: preserve-3d;
+    backface-visibility: visible;
+    animation: bacSqueezeFlip .66s cubic-bezier(.18,.88,.2,1) both !important;
+}
+.bac-cards .gampo-card.bac-card-reveal:nth-child(2) { animation-delay: 90ms !important; }
+.bac-cards .gampo-card.bac-card-reveal:nth-child(3) { animation-delay: 180ms !important; }
+.bac-winning-banner {
+    position: relative;
+    z-index: 2;
+    border-color: rgba(255, 230, 128, .55);
+    background: linear-gradient(105deg, rgba(255, 230, 128, .16), rgba(6, 29, 29, .86) 38%, rgba(6, 29, 29, .86));
+    animation: bacBannerReveal .55s cubic-bezier(.18,.9,.2,1) both;
+}
+.bac-winning-banner.player { border-color: rgba(95, 190, 255, .62); }
+.bac-winning-banner.banker { border-color: rgba(255, 113, 120, .66); }
+.bac-side.winner { animation: bacWinnerLift 1.35s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+    .bac-side.winner,
+    .bac-winning-banner,
+    .bac-cards .gampo-card.bac-card-reveal { animation: none !important; }
+}

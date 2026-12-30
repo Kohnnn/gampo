@@ -401,6 +401,52 @@
 }
 .war-stage .war-tie-odds strong { color: #fff5c8; }
 .war-stage .war-tie-odds b { color: #ffbd73; padding: 0 4px; }
+.war-stage .war-tie-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 7px;
+}
+.war-stage .war-tie-actions button {
+    min-width: 132px;
+    min-height: 38px;
+    border: 1px solid rgba(255, 236, 169, .82);
+    border-radius: 999px;
+    padding: 8px 14px;
+    color: #fff8da;
+    font-size: 12px;
+    font-weight: 950;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: transform .16s ease, filter .16s ease, box-shadow .16s ease;
+}
+.war-stage .war-tie-actions button small {
+    display: inline-block;
+    margin-left: 4px;
+    font-size: 9px;
+    letter-spacing: .08em;
+    opacity: .86;
+}
+.war-stage .war-tie-actions button:hover:not(:disabled),
+.war-stage .war-tie-actions button:focus-visible {
+    transform: translateY(-2px);
+    filter: brightness(1.18);
+}
+.war-stage .war-tie-actions button:focus-visible {
+    outline: 2px solid #fff5bf;
+    outline-offset: 2px;
+}
+.war-stage .war-tie-actions button:disabled { cursor: not-allowed; opacity: .58; }
+.war-stage .war-go-btn {
+    background: linear-gradient(135deg, #279b6a, #0a4e37);
+    box-shadow: 0 0 16px rgba(77, 225, 153, .35), inset 0 1px 0 rgba(255,255,255,.24);
+}
+.war-stage .war-surrender-btn {
+    background: linear-gradient(135deg, #a72245, #4f1027);
+    box-shadow: 0 0 16px rgba(246, 84, 119, .34), inset 0 1px 0 rgba(255,255,255,.22);
+}
 .war-stage .war-burn-zone {
     width: min(680px, 100%);
     display: grid;
@@ -472,6 +518,7 @@
     .war-stage .war-card-slot .gampo-card-pip { font-size: clamp(30px, 10vw, 44px); }
     .war-stage .war-card-slot .gampo-card-corner { font-size: clamp(11px, 3vw, 15px); }
     .war-stage .war-tie-banner { padding: 7px 10px; }
+    .war-stage .war-tie-actions button { min-width: 118px; min-height: 36px; padding-inline: 10px; font-size: 11px; }
     .war-stage .war-burn-lane { gap: 6px; }
     .war-stage .war-burn-cards { gap: 3px; }
 }

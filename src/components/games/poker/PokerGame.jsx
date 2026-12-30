@@ -377,15 +377,10 @@ export default function PokerGame() {
         }
         thinkStartRef.current = performance.now()
         setThinkProgress(0)
-        // Per-turn think variance so bots feel human: snap when facing no bet or
-        // when very aggressive, tank longer in bigger spots. Kept well under the
-        // 5s escape-hatch fold below.
-        const facing = Math.max(0, (state.currentBet || 0) - (p.putIn || 0))
-        const aggro = p.persona?.aggression ?? 0.5
-        const snap = facing === 0 && Math.random() < 0.4
-        const thinkMs = snap
-            ? 420 + Math.random() * 260
-            : Math.round((facing > 0 ? 900 : 650) + Math.random() * 1300 + (1 - aggro) * 500)
+        // Keep the table lively while preserving a brief readable thinking beat.
+        // Bots always resolve inside the 320–500ms pacing window so the hero sees
+        // the action dock immediately after sitting down.
+        const thinkMs = Math.round(320 + Math.random() * 60 + Math.random() * 60 + Math.random() * 60)
         const tick = () => {
             const elapsed = performance.now() - thinkStartRef.current
             const ratio = Math.min(1, elapsed / thinkMs)
@@ -488,6 +483,15 @@ export default function PokerGame() {
     useEffect(() => {
         if (!isHumanTurn && raiseOpen) setRaiseOpen(false)
     }, [isHumanTurn, raiseOpen])
+
+    // Keep the sizing controls ready the moment the hero gets the action. The
+    // dock remains stable through bot turns, then upgrades to the live controls
+    // without requiring an extra reveal click.
+    useEffect(() => {
+        const canRaise = acts.some(a => a.type === 'raise')
+        if (isHumanTurn && canRaise) setRaiseOpen(true)
+        else if (!canRaise && raiseOpen) setRaiseOpen(false)
+    }, [isHumanTurn, acts, raiseOpen])
 
     useEffect(() => {
         if (!hasLiveTableStack) return undefined
@@ -1233,9 +1237,9 @@ export default function PokerGame() {
                                     </>
                                 ) : (
                                     <>
-                                        <div className={`pk-action-status ${isHumanTurn ? 'is-live' : ''}`}>
-                                            <span>{isHumanTurn ? 'Decision ready' : 'Waiting'}</span>
-                                            <strong>{isHumanTurn ? 'Choose fold, call/check, or size a raise.' : tableStateLabel}</strong>
+                                        <div className={`pk-action-status ${isHumanTurn ? 'is-live' : 'is-bot-turn'}`}>
+                                            <span>{isHumanTurn ? 'Decision ready' : 'Live table status'}</span>
+                                            <strong>{isHumanTurn ? 'Choose fold, call/check, or size a raise.' : (state.toAct >= 0 ? `${state.players[state.toAct]?.name || 'Opponent'} acting...` : tableStateLabel)}</strong>
                                         </div>
                                         {isHumanTurn && acts.map(a => {
                                             if (a.type === 'fold') return <button key={a.type} className="pk-act fold" disabled={!isHumanTurn} onClick={() => handleAction({ type: 'fold' })} data-poker-action="fold" data-ux-primary-action>Fold</button>
@@ -1272,6 +1276,15 @@ export default function PokerGame() {
                                             }
                                             return null
                                         })}
+                                        {!isHumanTurn && (
+                                            <div className="pk-action-preview" aria-label="Actions available while opponent acts">
+                                                <button type="button" className="pk-act fold" disabled>Fold</button>
+                                                <button type="button" className="pk-act check" disabled>
+                                                    {acts.find(a => a.type === 'call') ? `Call ${formatCredits(acts.find(a => a.type === 'call').amount)}` : 'Check'}
+                                                </button>
+                                                <button type="button" className="pk-act raise" disabled>Raise</button>
+                                            </div>
+                                        )}
                                     </>
                                 )}
                             </div>

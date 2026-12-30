@@ -216,6 +216,9 @@
     pointer-events: none;
 }
 
+.sicbo-root .sb-dice .sicbo-die:nth-child(2) { animation-delay: -.18s; }
+.sicbo-root .sb-dice .sicbo-die:nth-child(3) { animation-delay: -.34s; }
+
 .sicbo-root .sb-die.triple-win {
     background: linear-gradient(160deg, #fff4ba, #e4bd62);
     box-shadow:
@@ -747,6 +750,25 @@
     text-shadow: none;
     box-shadow: 0 1px 5px rgba(0, 0, 0, .5), 0 0 8px rgba(255, 211, 106, .44);
     vertical-align: middle;
+    transform: translateZ(0);
+    animation: sbChipSettle .38s cubic-bezier(.18,.89,.32,1.28) both;
+}
+
+.sicbo-root .sb-chip-token.is-winning {
+    animation: sbChipWin 1s ease-in-out infinite;
+    border-color: #fff8cf;
+    box-shadow: 0 0 0 2px rgba(255, 237, 154, .32), 0 0 16px rgba(255, 212, 91, .9);
+}
+
+@keyframes sbChipSettle {
+    0% { opacity: 0; transform: translateY(-10px) scale(.68) rotate(-10deg); }
+    68% { opacity: 1; transform: translateY(2px) scale(1.08) rotate(3deg); }
+    100% { opacity: 1; transform: translateY(0) scale(1) rotate(0); }
+}
+
+@keyframes sbChipWin {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-2px) scale(1.08); }
 }
 
 .sicbo-root .sb-chip-image {

@@ -253,7 +253,7 @@ export default function SicBoGame() {
         if (!cellOn(key)) return null
         const amount = Number(bets[key]) || 0
         const denomination = chipDenomination(amount)
-        return <span className="sb-chip-token" aria-label={`${formatCredits(amount)} credits placed`}>
+        return <span className={`sb-chip-token ${isWinningZone(key) ? 'is-winning' : ''}`} aria-label={`${formatCredits(amount)} credits placed`}>
             <img className="sb-chip-image" src={`/assets/games/chips/chip-${denomination}.webp`} alt="" draggable="false" />
             <span>{formatCredits(amount)}</span>
         </span>
