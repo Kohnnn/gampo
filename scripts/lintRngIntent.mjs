@@ -53,67 +53,7 @@ export const ANNOTATION_TAG = 'gampo:allow-math-random'
 // Reviewed allowlist. Every file here is exempted from the ESLint
 // `no-restricted-properties` error and therefore MUST satisfy the per-call-site rules
 // above. `calls` is the count lock. Do not edit a count without re-reviewing the file.
-export const rngIntentAllowlist = [
-    {
-        file: 'src/components/games/slots/slotFactory.js',
-        calls: 1,
-        review: 'Idle-grid visual pre-fill only; reel payouts run through nextRoll + the paytable.',
-    },
-    {
-        file: 'src/components/games/plinko/engine/PlinkoEngine.js',
-        calls: 4,
-        review: 'Ball DOM ids + spawn-x jitter; the payout bin comes from the precomputed outcomes table.',
-    },
-    {
-        file: 'src/components/games/plinko/engine/Ball.js',
-        calls: 1,
-        review: 'Ball DOM id only; settlement is keyed off the per-ball map, not this id.',
-    },
-    {
-        file: 'src/components/games/plinko/engine/constants.js',
-        calls: 1,
-        review: 'Generic visual range helper used for physics jitter.',
-    },
-    {
-        file: 'src/components/games/plinko/PlinkoGame.jsx',
-        calls: 1,
-        review: 'Drop-cadence jitter only; settlement is keyed by per-ball id.',
-    },
-    {
-        file: 'src/components/games/dino/engine/DinoEngine.js',
-        calls: 5,
-        review: 'Demo spawn cadence and obstacle spacing/kind; the dino stake outcome is driven by nextRoll.',
-    },
-    {
-        file: 'src/components/games/crash/CrashGame.jsx',
-        calls: 12,
-        review: 'Atmospheric sim-crowd roster, personas, and fake bet sizes. The real bust point comes from nextRoll.',
-    },
-    {
-        file: 'src/components/games/roulette/RouletteGame.jsx',
-        calls: 8,
-        review: 'Atmospheric sim-bettor rows plus local chip-row ids. The landed number comes from nextRoll.',
-    },
-    {
-        file: 'src/components/games/chickencross/ChickenCrossGame.jsx',
-        calls: 1,
-        review: 'Cosmetic car-flyby cadence only; lane outcome comes from nextRoll.',
-    },
-    {
-        file: 'src/utils/fairRng.js',
-        calls: 1,
-        review: 'Web Crypto absence fallback for seed bytes in non-browser test envs. Real gameplay takes crypto.getRandomValues.',
-    },
-    {
-        // Live user WIP during Phase 04 — this phase is not permitted to edit poker source,
-        // so the file is reviewed but not yet annotated. The count lock still applies, so a
-        // new Math.random here fails the gate.
-        file: 'src/components/games/poker/PokerGame.jsx',
-        calls: 12,
-        legacyUnannotated: true,
-        review: 'Persona chat cadence and bubble rate. Carried as legacy-unannotated: poker is live WIP in Phase 04; annotate when poker work lands.',
-    },
-]
+export const rngIntentAllowlist = []
 
 function toPosix(value) {
     return value.split(sep).join('/').replace(/\\/g, '/')

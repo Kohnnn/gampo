@@ -1,0 +1,113 @@
+export const GAME_SLUGS = [
+  'blackjack', 'baccarat', 'poker', 'war', 'videopoker', 'hilo', 'sicbo', 'tarot',
+  'roulette', 'wheel', 'color', 'slide', 'slots', 'tomeoflife', 'crash', 'limbo',
+  'dice', 'pump', 'drill', 'dino', 'mines', 'tower', 'keno', 'diamonds', 'snakes',
+  'chickencross', 'moles', 'lottery', 'plinko', 'cases', 'packs', 'coinflip', 'flip',
+  'rps', 'darts', 'guess',
+] as const
+
+export type GameSlug = (typeof GAME_SLUGS)[number]
+export type GameSlugs = GameSlug
+export const GameSlugs = GAME_SLUGS
+
+export const ENGINE_FAMILIES = ['table', 'wheel', 'slot', 'curve', 'grid', 'showcase'] as const
+export type EngineFamily = (typeof ENGINE_FAMILIES)[number]
+export type EngineFamilies = EngineFamily
+export const EngineFamilies = ENGINE_FAMILIES
+
+export type GameCategory = 'originals' | 'slots' | 'tables' | 'arcade'
+export type VipRank = 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond' | 'obsidian'
+
+export interface BetResult {
+  id: string
+  game: GameSlug
+  stake: number
+  payout: number
+  net: number
+  multiplier: number
+  won: boolean
+  nonce?: number
+  roll?: number
+  fairness?: FairnessReceipt
+  createdAt: number
+  meta?: Record<string, unknown>
+}
+
+export type LedgerEntryKind = 'stake' | 'return' | 'practice-credit' | 'reset' | 'adjustment'
+
+export interface LedgerEntry {
+  id: string
+  kind: LedgerEntryKind
+  amount: number
+  balanceAfter: number
+  game?: GameSlug
+  createdAt: number
+  label?: string
+  meta?: Record<string, unknown>
+}
+
+export interface FairnessReceipt {
+  serverSeedHash: string
+  clientSeed: string
+  nonce: number
+  roll: number
+  game?: GameSlug | string
+  digest?: string
+  verifiedAt?: number
+}
+
+export interface MissionDef {
+  id: string
+  title: string
+  description: string
+  target: number
+  progress?: number
+  rewardCredits?: number
+  rewardXp?: number
+  completed?: boolean
+  game?: GameSlug
+}
+
+export interface AchievementDef {
+  id: string
+  title: string
+  description: string
+  unlocked?: boolean
+  unlockedAt?: number
+  icon?: string
+}
+
+export interface ToastItem {
+  id: string
+  title?: string
+  message: string
+  tone?: 'info' | 'success' | 'warning' | 'error'
+  durationMs?: number
+  createdAt?: number
+}
+
+export interface CaseDrop {
+  id: string
+  caseId: string
+  rarity?: string
+  label?: string
+  value?: number
+  opened?: boolean
+  createdAt: number
+  meta?: Record<string, unknown>
+}
+
+export interface GameCatalogEntry {
+  slug: GameSlug
+  title: string
+  subtitle: string
+  category: GameCategory
+  engine: EngineFamily
+  route: string
+  aliases: string[]
+  accent: string
+  rtpPct: number
+  houseEdgePct: number
+  cover: string
+  probabilitySummary: string
+}

@@ -56,13 +56,13 @@ check('baseline typecheck:core passes', baseline.exit === 0, baseline.out.slice(
 // --- 2. The checker is REAL: a planted type error in a covered file fails. --
 // Without this, an empty/misconfigured include list would look identical to a
 // clean pass.
-const covered = join(ROOT, 'src/components/games/crash/crashMath.js')
+const covered = join(ROOT, 'src/core/format.ts')
 const originalCovered = readFileSync(covered, 'utf8')
 try {
-    writeFileSync(covered, `${originalCovered}\n/** @type {number} */\nexport const __sentinel = 'definitely-not-a-number'\n`)
+    writeFileSync(covered, `${originalCovered}\nexport const __sentinel: number = 'definitely-not-a-number'\n`)
     const planted = runChecker()
     check('planted type error in a COVERED file fails the lane', planted.exit !== 0)
-    check('failure names the covered file', planted.out.includes('crashMath'), planted.out.slice(0, 300))
+    check('failure names the covered file', planted.out.includes('format.ts'), planted.out.slice(0, 300))
 } finally {
     writeFileSync(covered, originalCovered)
 }
