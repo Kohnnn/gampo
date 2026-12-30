@@ -18,7 +18,6 @@ import confetti from 'canvas-confetti'
 const CHIP_VALUES = [1, 5, 25, 100, 500]
 const BOARD_NUMBERS = Array.from({ length: 36 }, (_, index) => index + 1)
 const SIM_NAMES = ['Kira', 'Reno', 'Mika', 'Jules', 'Vex', 'Nia', 'Sable', 'Ozzy', 'Tess', 'Rune', 'Bex', 'Cy', 'Dax', 'Fenn', 'Gio', 'Hux', 'Indi', 'Jax', 'Kol', 'Lux', 'Moss', 'Nox', 'Oda', 'Pia', 'Roux', 'Sol']
-const BETTING_OPEN_MS = 6000
 const CHIP_ASSET_VALUES = [1, 5, 25, 100, 500]
 const POCKET_ANGLE = 360 / WHEEL_ORDER.length
 const POCKET_INNER_RADIUS = 21
@@ -211,7 +210,10 @@ export default function RouletteGame() {
     const [wheelRotation, setWheelRotation] = useState(0)
     const [ballRotation, setBallRotation] = useState(0)
     const [ballRadius, setBallRadius] = useState('46%')
+    const [sparkBurst, setSparkBurst] = useState(false)
     const [bettingMs, setBettingMs] = useState(0)
+    // Retained as a cancellation slot for callers that may still hold a frame
+    // from an older round. Manual spins no longer schedule a betting loop.
     const bettingTickRef = useRef(null)
     const roulettePhysicsRef = useRef({ lastTick: -1, active: false })
     const inFlightRef = useRef(false)
@@ -313,7 +315,7 @@ export default function RouletteGame() {
     }
 
     const performPlay = ({ mode } = {}) => new Promise(resolve => {
-        // A spin (or 6s betting countdown) already in flight owns the scheduled settle.
+        // A spin already in flight owns the scheduled settle.
         if (roundLocked || inFlightRef.current) {
             resolve(rejectedResult('active-obligation'))
             return
@@ -354,10 +356,9 @@ export default function RouletteGame() {
         sfx.play('click', { volume: 0.35 })
         setToast(null)
 
-        // Pre-roll: simulated bettors are populated immediately so the
-        // table feels live during the betting countdown. The actual wheel
-        // result is rolled now (RNG is fair) but the spin animation only
-        // begins after the 6s betting countdown elapses.
+        // Pre-roll the fair result and populate the simulated rail before the
+        // wheel launches. Manual SPIN starts immediately so the interaction
+        // responds in the same frame as the click.
         const { roll: r } = nextRoll('roulette')
         const number = Math.floor(r * 37)
         setSimPlayers(makeSimPlayers(number))
@@ -433,6 +434,7 @@ export default function RouletteGame() {
         // Begin spin animation.
         const beginSpin = () => {
             setResult(null)
+            setSparkBurst(false)
             setSpinning(true)
             setSpinPhase('launch')
             sfx.play('spin', { volume: 0.52 })
@@ -465,7 +467,10 @@ export default function RouletteGame() {
                 const elapsed = Math.max(0, now - frameStart)
                 const progress = Math.min(1, elapsed / spinMs)
                 const eased = 1 - Math.pow(1 - progress, 3)
-                const wheelAngle = wheelStart + (wheelEnd - wheelStart) * eased
+                const wheelSettleNudge = progress > 0.84
+                    ? Math.sin((progress - 0.84) * Math.PI * 7) * (1 - progress) * 0.7
+                    : 0
+                const wheelAngle = wheelStart + (wheelEnd - wheelStart) * eased + wheelSettleNudge
                 const ballAngle = ballStart + (ballEnd - ballStart) * (1 - Math.pow(1 - progress, 2.35))
                 const radialProgress = Math.max(0, (progress - 0.42) / 0.58)
                 const bounce = progress > 0.9 ? Math.sin((progress - 0.9) * Math.PI * 12) * (1 - progress) * 2.8 : 0
@@ -487,10 +492,12 @@ export default function RouletteGame() {
             }, reducedMotion ? 20 : 160)
             schedule(() => {
                 setSpinPhase('drop')
+                setSparkBurst(true)
                 setBallRadius('34%')
                 sfx.play('tick', { volume: 0.58 })
-            }, reducedMotion ? 40 : 1500)
+            }, reducedMotion ? 40 : Math.max(180, spinMs - 520))
             schedule(() => {
+                setSparkBurst(false)
                 setWheelRotation(wheelEnd)
                 setBallRotation(ballEnd)
                 setBallRadius('34%')
@@ -498,26 +505,13 @@ export default function RouletteGame() {
             }, spinMs)
         }
 
-        // Trigger 6s betting open countdown if mode is manual; auto-loop
-        // skips the countdown to keep the loop tight.
-        if (mode === 'auto') {
-            beginSpin()
-        } else {
-            setBettingMs(BETTING_OPEN_MS)
-            setSpinPhase('betting')
-            const start = performance.now()
-            const beat = () => {
-                const remaining = Math.max(0, BETTING_OPEN_MS - (performance.now() - start))
-                setBettingMs(remaining)
-                if (remaining <= 0) {
-                    setBettingMs(0)
-                    beginSpin()
-                    return
-                }
-                bettingTickRef.current = requestFrame(beat)
-            }
-            bettingTickRef.current = requestFrame(beat)
-        }
+        // Launch immediately for both manual and auto spins. A previous
+        // six-second betting gate made the manual button appear frozen and
+        // delayed the wheel animation. The board is already locked by the
+        // in-flight ref, so no countdown is needed here.
+        setBettingMs(0)
+        bettingTickRef.current = null
+        beginSpin()
     })
 
     const meta = result === null ? null : { color: colorOf(result) }
@@ -675,6 +669,7 @@ export default function RouletteGame() {
                         <span className={`rou-pointer ${spinning ? 'is-active' : ''}`} aria-hidden="true" />
                         <div className={`rou-ball-track spin-phase-${spinPhase}`} style={{ transform: `rotate(${ballRotation}deg)`, transition: 'none' }}>
                             <img className={`rou-ball ${spinning ? 'spinning' : ''} ${result !== null ? 'is-settled' : ''} spin-phase-${spinPhase}`} src="/assets/games/roulette/roulette-ball.webp" alt="Roulette ball" draggable="false" />
+                            {sparkBurst && <span className="rou-pocket-spark" aria-hidden="true" />}
                         </div>
                         {result !== null && (
                             <div className={`rou-winning-badge ${meta?.color || ''}`} aria-label={`Winning pocket ${result}`}>
