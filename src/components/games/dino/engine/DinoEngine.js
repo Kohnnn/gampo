@@ -172,6 +172,36 @@ export default class DinoEngine {
         const w = this.world
         ctx.clearRect(0, 0, W, H)
 
+        // Synthwave horizon layers stay cosmetic. The betting wrapper owns all
+        // risk decisions, while this backdrop gives every run a readable sense
+        // of forward motion even before the atlas image has loaded.
+        const sky = ctx.createLinearGradient(0, 0, 0, H)
+        sky.addColorStop(0, '#160d36')
+        sky.addColorStop(0.48, '#5d214f')
+        sky.addColorStop(0.72, '#d45f49')
+        sky.addColorStop(1, '#100b20')
+        ctx.fillStyle = sky
+        ctx.fillRect(0, 0, W, H)
+        const sun = ctx.createRadialGradient(450, 70, 8, 450, 70, 64)
+        sun.addColorStop(0, 'rgba(255,238,175,.95)')
+        sun.addColorStop(.35, 'rgba(255,173,104,.58)')
+        sun.addColorStop(1, 'rgba(255,112,83,0)')
+        ctx.fillStyle = sun
+        ctx.beginPath(); ctx.arc(450, 70, 64, 0, Math.PI * 2); ctx.fill()
+        ctx.strokeStyle = 'rgba(255,206,132,.22)'
+        ctx.lineWidth = 1
+        for (let y = 82; y < 145; y += 9) {
+            const spread = (y - 82) * 2.7
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke()
+            ctx.beginPath(); ctx.moveTo(300, 82); ctx.lineTo(300 - spread, 145); ctx.stroke()
+            ctx.beginPath(); ctx.moveTo(300, 82); ctx.lineTo(300 + spread, 145); ctx.stroke()
+        }
+        // Two dune silhouettes create a slower parallax layer behind the run.
+        ctx.fillStyle = 'rgba(31,14,47,.82)'
+        ctx.beginPath(); ctx.moveTo(0, 141); ctx.quadraticCurveTo(110, 98, 230, 140); ctx.quadraticCurveTo(360, 104, 600, 139); ctx.lineTo(600, 180); ctx.lineTo(0, 180); ctx.fill()
+        ctx.fillStyle = 'rgba(9,12,26,.9)'
+        ctx.beginPath(); ctx.moveTo(0, 153); ctx.quadraticCurveTo(120, 118, 280, 153); ctx.quadraticCurveTo(420, 124, 600, 151); ctx.lineTo(600, 180); ctx.lineTo(0, 180); ctx.fill()
+
         // Sky / horizon line
         ctx.fillStyle = 'rgba(255,255,255,0.04)'
         ctx.fillRect(0, GROUND_Y + 22, W, 1)
@@ -209,8 +239,20 @@ export default class DinoEngine {
                 const frameName = BIRD_CYCLE[w.birdFrame]
                 const bf = FRAMES[frameName]
                 dy = o.flightY
+                ctx.save()
+                ctx.shadowColor = '#ff5e8a'
+                ctx.shadowBlur = 12
+                ctx.fillStyle = 'rgba(255,94,138,.28)'
+                ctx.fillRect(o.x + 8, dy + bf.h / o.scale * .48, bf.w / o.scale - 16, 2)
+                ctx.restore()
                 ctx.drawImage(this.atlas, bf.x, bf.y, bf.w, bf.h, o.x, dy, bf.w / o.scale, bf.h / o.scale)
             } else {
+                ctx.save()
+                ctx.shadowColor = '#6dffdd'
+                ctx.shadowBlur = 10
+                ctx.fillStyle = 'rgba(109,255,221,.18)'
+                ctx.fillRect(o.x + 4, dy + 4, Math.max(2, dw - 8), Math.max(2, dh - 8))
+                ctx.restore()
                 ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h, o.x, dy, dw, dh)
             }
         }

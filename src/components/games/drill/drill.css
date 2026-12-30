@@ -10,7 +10,22 @@
 .drill-stage .drill-status-badge.playing { color:#fff0af; border-color:rgba(255,211,106,.72); box-shadow:0 0 18px rgba(255,211,106,.24); }
 .drill-stage .drill-status-badge.cashed { color:#baffd6; border-color:rgba(61,243,195,.55); }
 .drill-stage .drill-status-badge.busted { color:#ffb4b7; border-color:rgba(255,95,100,.58); }
+.drill-stage .drill-telemetry-frame { position:relative; z-index:1; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; width:min(100%,560px); padding:8px 12px; border:1px solid rgba(61,243,195,.22); border-radius:12px; background:linear-gradient(90deg,rgba(4,16,21,.78),rgba(11,35,38,.64),rgba(4,16,21,.78)); box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 8px 18px rgba(0,0,0,.24); }
+.drill-stage .drill-telemetry-frame.is-live { border-color:rgba(255,211,106,.52); box-shadow:0 0 24px -12px rgba(255,211,106,.9),inset 0 1px 0 rgba(255,255,255,.08); }
+.drill-stage .drill-telemetry-label { color:#8ff8e1; font-size:8px; font-weight:950; letter-spacing:.13em; white-space:nowrap; }
+.drill-stage .drill-telemetry-readout { color:#fff0b6; font-size:10px; font-variant-numeric:tabular-nums; font-weight:950; letter-spacing:.08em; white-space:nowrap; }
+.drill-stage .drill-telemetry-ruler { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:3px; align-items:end; min-width:0; }
+.drill-stage .drill-telemetry-ruler span { position:relative; padding-top:7px; color:rgba(181,216,217,.46); font-size:8px; font-weight:850; text-align:center; white-space:nowrap; }
+.drill-stage .drill-telemetry-ruler span::before { content:''; position:absolute; top:0; left:50%; width:1px; height:5px; background:rgba(173,236,222,.36); }
+.drill-stage .drill-telemetry-ruler span.active { color:#d1fff4; }
+.drill-stage .drill-telemetry-ruler span.active::before { background:#ffd36a; box-shadow:0 0 8px rgba(255,211,106,.75); }
 .drill-stage .drill-art { width:min(100%,560px); height:auto; opacity:.9; filter:drop-shadow(0 10px 16px rgba(0,0,0,.36)); }
+.drill-stage .drill-art.is-drilling .drill-metal { animation:drillHeadVibrate .16s linear infinite; transform-origin:210px 75px; }
+.drill-stage .drill-art.is-drilling .drill-sparks { animation:drillSparkBurst .65s ease-in-out infinite; transform-origin:210px 80px; }
+.drill-stage .drill-art.is-extracted .drill-metal { filter:drop-shadow(0 0 12px rgba(61,243,195,.95)); }
+.drill-stage .drill-art.is-collapsed { filter:drop-shadow(0 0 14px rgba(255,95,100,.65)); }
+.drill-stage .drill-art.is-collapsed .drill-sparks { opacity:.2; }
+.drill-stage .drill-depth-strata { animation:drillStrataPulse 3s ease-in-out infinite; transform-origin:center; }
 .drill-stage .drill-depth-gauge { width:min(100%,180px); height:auto; margin-top:-8px; overflow:visible; filter:drop-shadow(0 5px 10px rgba(0,0,0,.35)); }
 .drill-stage .drill-depth-gauge path { stroke-linecap:round; }
 .drill-stage .drill-gauge-track { stroke:rgba(255,255,255,.12); stroke-width:8; }
@@ -28,6 +43,11 @@
 .drill-stage .drill-layer.current .mult,.drill-stage .drill-layer.cleared .mult { color:#fff0b6; }
 .drill-stage .drill-actions { position:relative; z-index:1; display:flex; width:min(100%,320px); gap:8px; }
 .drill-stage .drill-actions .stage-action-btn { flex:1; min-height:46px; max-width:none; border-color:rgba(255,236,176,.42); box-shadow:0 8px 20px rgba(255,174,55,.22),inset 0 1px 0 rgba(255,255,255,.2); }
+.drill-stage .drill-actions .stage-action-btn.secondary { border-color:rgba(61,243,195,.38); color:#c8fff0; background:linear-gradient(180deg,rgba(23,92,83,.9),rgba(7,42,41,.95)); box-shadow:0 8px 20px rgba(23,212,170,.16),inset 0 1px 0 rgba(255,255,255,.15); }
+.drill-stage .drill-actions .stage-action-btn.secondary:disabled { opacity:.38; box-shadow:none; }
 .drill-stage .drill-art + .drill-shaft { margin-top:-4px; }
-@media (max-width:768px) { .drill-stage { gap:9px; padding:14px 8px 18px; } .drill-stage .drill-art { width:min(100%,420px); } .drill-stage .drill-layer { min-height:38px; padding-inline:10px; font-size:10px; } .drill-stage .drill-stage-head strong { font-size:12px; } }
-@media (prefers-reduced-motion:reduce) { .drill-stage .drill-layer { transition:none; } .drill-stage .drill-gauge-needle { transition:none; } }
+@keyframes drillHeadVibrate { 0%,100% { transform:translate(0,0) rotate(0deg); } 25% { transform:translate(1px,-1px) rotate(.7deg); } 50% { transform:translate(-1px,1px) rotate(-.7deg); } 75% { transform:translate(1px,1px) rotate(.4deg); } }
+@keyframes drillSparkBurst { 0%,100% { opacity:.2; transform:scale(.75); } 42%,68% { opacity:1; transform:scale(1.08); } }
+@keyframes drillStrataPulse { 0%,100% { opacity:.34; } 50% { opacity:.72; } }
+@media (max-width:768px) { .drill-stage { gap:9px; padding:14px 8px 18px; } .drill-stage .drill-art { width:min(100%,420px); } .drill-stage .drill-layer { min-height:38px; padding-inline:10px; font-size:10px; } .drill-stage .drill-stage-head strong { font-size:12px; } .drill-stage .drill-telemetry-frame { grid-template-columns:1fr auto; } .drill-stage .drill-telemetry-ruler { grid-column:1 / -1; grid-row:2; } }
+@media (prefers-reduced-motion:reduce) { .drill-stage .drill-layer { transition:none; } .drill-stage .drill-gauge-needle { transition:none; } .drill-stage .drill-art.is-drilling .drill-metal,.drill-stage .drill-art.is-drilling .drill-sparks,.drill-stage .drill-depth-strata { animation:none; } }

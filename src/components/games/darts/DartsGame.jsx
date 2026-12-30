@@ -93,7 +93,7 @@ function DartBoard({ target, hit, pointer, difficulty, impactKey }) {
             : { trebleInner: 96, trebleOuter: 108, doubleInner: 141, doubleOuter: 153 }
 
     return (
-        <div className="darts-board-shell" data-difficulty={difficulty}>
+        <div className={`darts-board-shell ${hit ? 'has-impact' : ''}`} data-difficulty={difficulty}>
             <svg
                 className="darts-board-svg"
                 viewBox="0 0 360 360"
@@ -174,6 +174,13 @@ function DartBoard({ target, hit, pointer, difficulty, impactKey }) {
             <div className="darts-board-readout" aria-live="polite">
                 <span>{hit ? (hit.kind === 'bull' ? 'BULLSEYE' : hit.kind === 'sector' ? `SECTOR ${DARTBOARD_SECTORS[hit.hitSector]}` : hit.kind === 'neighbor' ? 'NEIGHBOR' : 'MISS') : 'READY'}</span>
                 <strong>{hit?.kind === 'bull' ? '12×' : hit?.kind === 'sector' ? '1.60×' : '—'}</strong>
+            </div>
+            <div className="darts-zone-legend" aria-label="Dartboard practice zones">
+                <span><i className="zone-miss" />MISS</span>
+                <span><i className="zone-bronze" />BRONZE <b>1.60×</b></span>
+                <span><i className="zone-silver" />SILVER</span>
+                <span><i className="zone-emerald" />EMERALD</span>
+                <span><i className="zone-gold" />GOLD BULL <b>12×</b></span>
             </div>
         </div>
     )
