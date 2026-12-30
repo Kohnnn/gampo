@@ -118,6 +118,25 @@ export function getCaseReelStartOffset(tilePx = CASE_TILE_PX, gapPx = CASE_TILE_
     return -((tilePx + gapPx) * 4)
 }
 
+/**
+ * Frame-driven reel easing. The exponential term gives the reel a fast launch
+ * and a long mechanical tail, while the cubic term keeps the final approach
+ * crisp enough to read the pointer lock. Keeping this pure makes the physics
+ * easy to reuse for both the live reel and the reduced-motion path.
+ */
+export function reelPhysicsEase(progress = 0) {
+    const t = Math.min(1, Math.max(0, Number(progress) || 0))
+    const exponential = (1 - Math.exp(-7 * t)) / (1 - Math.exp(-7))
+    const cubic = 1 - Math.pow(1 - t, 3)
+    return exponential * 0.72 + cubic * 0.28
+}
+
+/** Return the tile whose centre is under the laser needle for an offset. */
+export function caseReelCenterIndex(offset = 0, tilePx = CASE_TILE_PX, gapPx = CASE_TILE_GAP_PX) {
+    const stride = Math.max(1, tilePx + gapPx)
+    return Math.round(((-Number(offset) || 0) - tilePx / 2) / stride)
+}
+
 export function casePhaseLabel(phase, rows = 1) {
     const rowText = rows > 1 ? `${rows} rows` : 'case'
     if (phase === 'arming') return 'Preparing drop...'

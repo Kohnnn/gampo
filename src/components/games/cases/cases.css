@@ -44,12 +44,14 @@
 .cases-stage .cases-selected-case { order: 1; }
 .cases-stage .cases-reel-area { order: 2; }
 .cases-stage .cases-stack-row { order: 3; }
-.cases-stage .cases-room-summary { order: 4; }
-.cases-stage .cases-opening-timeline { order: 5; }
-.cases-stage .cases-browser-toggle { order: 6; }
-.cases-stage .cases-category-row { order: 7; }
-.cases-stage .cases-market-reel { order: 8; }
-.cases-stage .cases-case-grid { order: 9; }
+.cases-stage .cases-this-case-stats { order: 4; }
+.cases-stage .cases-drop-odds { order: 5; }
+.cases-stage .cases-room-summary { order: 6; }
+.cases-stage .cases-opening-timeline { order: 7; }
+.cases-stage .cases-browser-toggle { order: 8; }
+.cases-stage .cases-category-row { order: 9; }
+.cases-stage .cases-market-reel { order: 10; }
+.cases-stage .cases-case-grid { order: 11; }
 
 /* Featured drops are a compact, data-backed showcase for the selected case.
    Each card keeps its own rarity accent and value pill so the rail never reads
@@ -1047,6 +1049,15 @@
     font-size: 10px;
     font-style: normal;
     font-weight: 950;
+    font-variant-numeric: tabular-nums;
+}
+.cases-market-price {
+    color: #8ee8ff;
+    font-size: 8px;
+    font-style: normal;
+    font-weight: 900;
+    letter-spacing: 0.03em;
+    line-height: 1;
     font-variant-numeric: tabular-nums;
 }
 .cases-carousel-pointer {
@@ -2997,6 +3008,19 @@
         rgba(5, 12, 20, 0.38);
 }
 
+.cases-primary-action-bar {
+    border-color: rgba(255, 209, 102, 0.3);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24), 0 0 22px -16px rgba(255, 209, 102, 0.9);
+}
+
+@media (min-width: 1181px) {
+    .cases-primary-action-bar {
+        position: sticky;
+        top: 8px;
+        z-index: 5;
+    }
+}
+
 .cases-control-card header {
     display: flex;
     align-items: center;
@@ -3413,6 +3437,198 @@
     inset: 0;
     opacity: 0;
     cursor: pointer;
+}
+
+.cases-trade-up-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    background: rgba(1, 5, 10, 0.78);
+    backdrop-filter: blur(8px);
+}
+
+.cases-trade-up-modal {
+    width: min(920px, 100%);
+    max-height: min(780px, 92vh);
+    overflow: auto;
+    padding: 18px;
+    border: 1px solid rgba(255, 209, 102, 0.34);
+    border-radius: 18px;
+    background:
+        radial-gradient(circle at 10% 0, rgba(255, 209, 102, 0.16), transparent 40%),
+        linear-gradient(180deg, #131d2e, #07101b);
+    box-shadow: 0 28px 90px rgba(0, 0, 0, 0.68), 0 0 32px rgba(255, 209, 102, 0.12);
+}
+
+.cases-trade-up-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 18px;
+    align-items: flex-start;
+}
+
+.cases-trade-up-head span {
+    color: #ffd166;
+    font-size: 10px;
+    font-weight: 950;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+.cases-trade-up-head h2 {
+    margin: 4px 0;
+    color: #fff;
+    font-size: clamp(20px, 3vw, 28px);
+}
+
+.cases-trade-up-head p {
+    margin: 0;
+    color: var(--text-secondary, #b1bad3);
+    font-size: 12px;
+}
+
+.cases-trade-up-close {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(0, 0, 0, 0.28);
+    color: #fff;
+    font-size: 24px;
+    cursor: pointer;
+}
+
+.cases-trade-up-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 16px 0 12px;
+}
+
+.cases-trade-up-summary span {
+    display: grid;
+    gap: 3px;
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(0, 0, 0, 0.24);
+}
+
+.cases-trade-up-summary small {
+    color: var(--text-secondary, #b1bad3);
+    font-size: 9px;
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.cases-trade-up-summary strong {
+    color: #fff;
+    font-size: 14px;
+}
+
+.cases-trade-up-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+    gap: 8px;
+    max-height: 430px;
+    overflow: auto;
+    padding: 2px;
+}
+
+.cases-trade-up-skin {
+    min-width: 0;
+    padding: 8px;
+    border-radius: 11px;
+    border: 1px solid color-mix(in srgb, var(--rarity, #ffd166), transparent 55%);
+    background: rgba(0, 0, 0, 0.26);
+    color: #fff;
+    text-align: left;
+    cursor: pointer;
+}
+
+.cases-trade-up-skin:hover:not(:disabled),
+.cases-trade-up-skin.selected {
+    border-color: #ffe680;
+    background: rgba(255, 209, 102, 0.13);
+    box-shadow: 0 0 18px -8px #ffd166;
+}
+
+.cases-trade-up-skin:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+}
+
+.cases-trade-up-skin .cases-art {
+    width: 100%;
+    height: 68px;
+}
+
+.cases-trade-up-skin strong,
+.cases-trade-up-skin span,
+.cases-trade-up-skin em {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cases-trade-up-skin strong {
+    margin-top: 4px;
+    font-size: 10px;
+}
+
+.cases-trade-up-skin span,
+.cases-trade-up-skin em {
+    margin-top: 3px;
+    color: var(--text-secondary, #b1bad3);
+    font-size: 9px;
+    font-style: normal;
+}
+
+.cases-trade-up-skin em {
+    color: #ffe680;
+    font-weight: 900;
+}
+
+.cases-trade-up-error {
+    color: #ff9f8a;
+    font-size: 11px;
+}
+
+.cases-trade-up-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.cases-trade-up-actions button {
+    min-height: 40px;
+    padding: 0 15px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(0, 0, 0, 0.3);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 950;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+
+.cases-trade-up-actions button.primary {
+    border-color: rgba(255, 209, 102, 0.6);
+    background: linear-gradient(135deg, #ffd166, #ff9f43);
+    color: #1a1205;
+}
+
+.cases-trade-up-actions button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
 }
 
 .cases-inventory-kpis {
@@ -4418,6 +4634,61 @@
 /* Both states use the same artwork box; failure only changes its contents. */
 .cases-art {
     display: block;
+    object-fit: contain;
+    filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.38));
+}
+
+.cases-wear-spectrum {
+    display: grid;
+    grid-template-columns: minmax(84px, 1fr) auto;
+    grid-template-rows: auto auto;
+    gap: 2px 5px;
+    min-width: 0;
+    align-items: center;
+}
+
+.cases-wear-spectrum-track {
+    position: relative;
+    grid-column: 1 / -1;
+    display: block;
+    height: 5px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #62d68a 0%, #b6d86e 22%, #ffd166 48%, #ff9f43 70%, #ff6b6b 100%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.cases-wear-spectrum-track i {
+    position: absolute;
+    top: 50%;
+    left: var(--wear-position, 0%);
+    width: 8px;
+    height: 8px;
+    border: 1px solid #fff;
+    border-radius: 50%;
+    background: #0b1220;
+    box-shadow: 0 0 8px rgba(255, 255, 255, 0.9);
+    transform: translate(-50%, -50%);
+}
+
+.cases-wear-spectrum b,
+.cases-wear-spectrum small {
+    min-width: 0;
+    color: var(--text-secondary, #b1bad3);
+    font-size: 8px;
+    font-style: normal;
+    font-weight: 900;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.cases-wear-spectrum b {
+    color: #fff;
+    font-variant-numeric: tabular-nums;
+}
+
+.cases-wear-spectrum small:last-child {
+    justify-self: end;
 }
 
 .cases-art.cases-art-fallback {

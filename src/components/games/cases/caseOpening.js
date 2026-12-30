@@ -12,6 +12,22 @@ export const CASE_CAROUSEL_VISIBLE = 32
 export const STATTRAK_CHANCE = 0.1
 export const SOUVENIR_CHANCE = 0.06
 
+export const TRADE_UP_RARITIES = [
+    'Consumer Grade',
+    'Industrial Grade',
+    'Mil-Spec Grade',
+    'Restricted',
+    'Classified',
+    'Covert',
+    'Extraordinary',
+    'Contraband',
+]
+
+export function nextTradeUpRarity(rarity) {
+    const index = TRADE_UP_RARITIES.indexOf(String(rarity || '').trim())
+    return index >= 0 && index < TRADE_UP_RARITIES.length - 1 ? TRADE_UP_RARITIES[index + 1] : null
+}
+
 export const STANDARD_WEARS = [
     { wear: 'Factory New',    short: 'FN', minFloat: 0.00, maxFloat: 0.07, weight: 12, mult: 1.10 },
     { wear: 'Minimal Wear',   short: 'MW', minFloat: 0.07, maxFloat: 0.15, weight: 22, mult: 1.04 },
@@ -87,6 +103,43 @@ export function buildCaseOutcome(base = {}, {
         openPriceGc: unitPrice,
         profitGc: roundSignedGc(valueGc - unitPrice, 0),
         variantKey,
+    }
+}
+
+/**
+ * Resolve a deterministic 10-skin trade-up. The selected inputs are consumed
+ * by the caller's ledger, while this function only chooses and decorates the
+ * next-tier output through the same fair RNG and wear model as case drops.
+ */
+export function buildTradeUpOutcome(inputs = [], catalogItems = []) {
+    if (!Array.isArray(inputs) || inputs.length !== 10) return null
+    const inputRarity = String(inputs[0]?.rarity || '').trim()
+    if (!inputRarity || inputs.some(item => String(item?.rarity || '').trim() !== inputRarity)) return null
+    const outputRarity = nextTradeUpRarity(inputRarity)
+    if (!outputRarity) return null
+    const candidates = (Array.isArray(catalogItems) ? catalogItems : [])
+        .filter(item => String(item?.rarity?.name || item?.rarity || '').trim() === outputRarity)
+        .map(item => ({
+            ...item,
+            rarity: outputRarity,
+            color: item.color || item.rarity?.color || '#ffd166',
+            valueGc: Number(item.valueGc || item.multiplier || item.rarity?.multiplier || 1) || 1,
+        }))
+    if (candidates.length === 0) return null
+    const candidate = candidates[Math.min(candidates.length - 1, Math.floor(nextRoll('cases-trade-up').roll * candidates.length))]
+    const wear = pickWear(nextRoll('cases-trade-up-wear').roll)
+    const float = rollFloatForWear(wear, nextRoll('cases-trade-up-float').roll)
+    return {
+        ...buildCaseOutcome(candidate, {
+            unitPrice: 0,
+            wear,
+            float,
+            statTrak: false,
+            souvenir: false,
+        }),
+        tradeUp: true,
+        tradeUpFrom: inputRarity,
+        tradeUpTo: outputRarity,
     }
 }
 

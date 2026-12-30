@@ -63,9 +63,11 @@ import {
     finalPrizeOffset,
     getCaseReelMetrics,
     getCaseReelStartOffset,
+    caseReelCenterIndex,
     hasReachedCasePhase,
     pickCelebrationDrop,
     pickHighestRarityRole,
+    reelPhysicsEase,
     shouldPlayRarityStinger,
 } from './casesAnimation'
 import { createCaseOpeningRound } from './caseOpening'
@@ -75,6 +77,8 @@ import { useCasesManifest } from './useCasesManifest'
 import { CaseCatalogBrowser, CaseCategorySummary, CaseDropOdds } from './CaseCatalogView'
 import CaseFairnessPanel from './CaseFairnessPanel'
 import CaseInventoryView from './CaseInventoryView'
+import CaseTradeUpPanel from './CaseTradeUpPanel'
+import WearSpectrum from './WearSpectrum'
 import { filterCasesForBrowser, getCaseReelPreview } from './caseCatalogViewModel'
 import {
     filterHistoryDrops,
@@ -196,6 +200,9 @@ export function CaseReelTile({
             {item.valueGc != null && (
                 <em className="cases-carousel-value">{formatCredits(item.valueGc)}</em>
             )}
+            {item.marketPriceUsd != null && item.marketPriceUsd > 0 && (
+                <em className="cases-market-price">Market ${Number(item.marketPriceUsd).toFixed(2)}</em>
+            )}
             <span className="cases-rarity-beam" aria-hidden="true" />
         </div>
     )
@@ -277,7 +284,7 @@ export function CaseMultiOpenGrid({
                                 className={`cases-carousel-track cases-mini-reel-track${rowSettled && !result ? ' is-settling' : ''}`}
                                 style={{
                                     transform: `translate(${trackOffsets[rowIndex] || 0}px, -50%)`,
-                                    transition: result ? 'none' : undefined,
+                                    transition: result || casePhase !== 'idle' ? 'none' : undefined,
                                 }}
                             >
                                 {track.map((item, tileIndex) => {
@@ -414,7 +421,7 @@ function CaseRightPanel({
         .slice(0, 8)
     return (
         <aside className="cases-right-panel" data-case-panel="commands" data-ux-surface="controls" aria-label="Cases controls and stats">
-            <section className="cases-control-card cases-control-primary">
+            <section className="cases-control-card cases-control-primary cases-primary-action-bar" data-case-action-bar="primary">
                 <header className="cases-right-selected">
                     {activeCase && <CaseArt src={activeCase.image} alt="" kind={activeCase.type || activeCase.category || activeCase.name} category={activeCase.category} />}
                     <div>
@@ -485,6 +492,7 @@ function CaseRightPanel({
                     className={`cases-right-cta ${isHolding ? 'is-auto-arming' : ''}`}
                     data-game-action={results.length > 0 ? 'case-open-again' : 'case-open'}
                     data-ux-primary-action
+                    aria-label={`${results.length > 0 ? 'OPEN AGAIN' : 'OPEN CASE'} for ${formatCredits(totalStake)}`}
                     onClick={() => performPlay({ betAmount: casePrice })}
                     onMouseDown={handleOpenMouseDown}
                     onMouseUp={handleOpenMouseUp}
@@ -493,7 +501,7 @@ function CaseRightPanel({
                     onTouchEnd={handleOpenMouseUp}
                     disabled={running || !casesReady || balance < totalStake}
                 >
-                    {results.length > 0 ? `Open again (${formatCredits(totalStake)})` : `Open ×${rows} (${formatCredits(totalStake)})`}
+                    {results.length > 0 ? `OPEN AGAIN (${formatCredits(totalStake)})` : `OPEN CASE ×${rows} (${formatCredits(totalStake)})`}
                 </button>
                 <div className="cases-side-actions">
                     <button type="button" data-case-action={autoOpen ? 'auto-stop' : 'auto-start'} onClick={autoOpen ? stopCaseAuto : startCaseAuto} disabled={!casesReady || (running && !autoOpen)}>
@@ -662,7 +670,12 @@ export default function CasesGame() {
     const [inventoryFavoritesOnly, setInventoryFavoritesOnly] = useState(false)
     const [inventoryShowArchived, setInventoryShowArchived] = useState(false)
     const [inventoryPage, setInventoryPage] = useState(1)
+    const [tradeUpOpen, setTradeUpOpen] = useState(false)
+    const [priceOverrides, setPriceOverrides] = useState({})
     const [fairnessKey, setFairnessKey] = useState(0)
+    const reelPhysicsRef = useRef({ frame: null, token: 0 })
+    // Compatibility pool for older teardown probes. Live ticks are frame-driven,
+    // while any legacy timer handles still drain during cleanup.
     const tickRef = useRef({ ids: [], landId: null })
     const tickFlashRef = useRef(null)
     const revealTimersRef = useRef([])
@@ -731,12 +744,40 @@ export default function CasesGame() {
         }
     }, [allCases, caseId, searchParams, running])
 
+    // Price hydration is deliberately non-blocking. Manifest/EV prices remain
+    // the instant local source of truth while an optional proxy annotates any
+    // matching catalog item with a market quote when one is available.
+    useEffect(() => {
+        if (!allCases?.length) return undefined
+        let cancelled = false
+        Promise.resolve().then(() => fetch('/api/cases/prices'))
+            .then(response => response?.ok ? response.json() : null)
+            .then(payload => {
+                if (cancelled) return
+                const items = payload?.items && typeof payload.items === 'object' ? payload.items : {}
+                setPriceOverrides(items)
+            })
+            .catch(() => {})
+        return () => { cancelled = true }
+    }, [allCases])
+
+    const pricedCases = useMemo(() => {
+        const quotes = priceOverrides && typeof priceOverrides === 'object' ? priceOverrides : {}
+        return (allCases || []).map(caseData => ({
+            ...caseData,
+            items: (caseData.items || []).map(item => {
+                const quote = quotes[item.id] || quotes[item.skinId] || quotes[item.name]
+                return quote ? { ...item, marketPriceUsd: Number(quote.marketPriceUsd ?? quote.price ?? quote.value) || 0 } : item
+            }),
+        }))
+    }, [allCases, priceOverrides])
+
     const categoryCases = useMemo(
-        () => filterCasesForBrowser(allCases || [], category, caseGridSearch),
-        [allCases, category, caseGridSearch],
+        () => filterCasesForBrowser(pricedCases || [], category, caseGridSearch),
+        [pricedCases, category, caseGridSearch],
     )
 
-    const activeCase = useMemo(() => (allCases || []).find(c => c.id === caseId) || categoryCases[0], [allCases, caseId, categoryCases])
+    const activeCase = useMemo(() => (pricedCases || []).find(c => c.id === caseId) || categoryCases[0], [pricedCases, caseId, categoryCases])
     const casesReady = manifestStatus === 'ready' && Boolean(activeCase) && preloader.ready
     useEffect(() => {
         const priorFocus = manifestFocusRef.current
@@ -783,15 +824,24 @@ export default function CasesGame() {
         return () => { observer?.disconnect(); window.removeEventListener?.('resize', align) }
     }, [tracks, casePhase, view])
 
+    const cancelReelPhysics = useCallback(() => {
+        reelPhysicsRef.current.token += 1
+        if (reelPhysicsRef.current.frame !== null) {
+            window.cancelAnimationFrame?.(reelPhysicsRef.current.frame)
+            reelPhysicsRef.current.frame = null
+        }
+    }, [])
+
     const clearRevealTimers = useCallback(() => {
         revealTimersRef.current.forEach(id => window.clearTimeout(id))
         revealTimersRef.current = []
         tickRef.current.ids.forEach(id => window.clearTimeout(id))
         if (tickRef.current.landId) window.clearTimeout(tickRef.current.landId)
         tickRef.current = { ids: [], landId: null }
+        cancelReelPhysics()
         if (tickFlashRef.current) window.clearTimeout(tickFlashRef.current)
         tickFlashRef.current = null
-    }, [])
+    }, [cancelReelPhysics])
 
     const queueRevealTimer = useCallback((fn, ms) => {
         const id = window.setTimeout(fn, ms)
@@ -841,33 +891,67 @@ export default function CasesGame() {
     // area is empty (display:none) until tracks mount, so we key on tracks.
     useScrollActionIntoView(reelAreaRef, tracks.length > 0, [tracks.length])
 
-    const scheduleTickSfx = useCallback((durationMs = CASE_REVEAL_MS) => {
-        tickRef.current.ids.forEach(id => window.clearTimeout(id))
-        const ids = []
-        const TICKS = 14
-        for (let i = 0; i < TICKS; i += 1) {
-            const t = i / (TICKS - 1)
-            const at = Math.round(cubicOut(t) * durationMs)
-            const vol = Math.max(0.18, 0.6 * (1 - t * 0.65))
-            const id = window.setTimeout(() => {
-                sfx.play('tick', { volume: vol })
-                setTickFlash(true)
-                if (tickFlashRef.current) window.clearTimeout(tickFlashRef.current)
-                tickFlashRef.current = window.setTimeout(() => setTickFlash(false), 110)
-                // C7: haptic tick only on the later (decelerating) ticks so the
-                // motor isn't machine-gunned during the fast early scroll. The
-                // helper also throttles + honours reduce-motion.
-                if (t > 0.55) haptic('tick', { enabled: hapticsEnabled })
-            }, at)
-            ids.push(id)
+    const animateReelPhysics = useCallback(({
+        fromOffsets,
+        toOffsets,
+        durationMs,
+        tilePx,
+        gapPx,
+        phase = 'spin',
+        onComplete,
+    }) => {
+        cancelReelPhysics()
+        const token = reelPhysicsRef.current.token
+        const start = typeof performance !== 'undefined' && typeof performance.now === 'function'
+            ? performance.now()
+            : Date.now()
+        const previousCenters = fromOffsets.map(offset => caseReelCenterIndex(offset, tilePx, gapPx))
+        const requestFrame = callback => {
+            if (typeof window.requestAnimationFrame === 'function') return window.requestAnimationFrame(callback)
+            return window.setTimeout(() => callback(Date.now()), 16)
         }
-        tickRef.current.ids = ids
-        if (tickRef.current.landId) window.clearTimeout(tickRef.current.landId)
-        tickRef.current.landId = window.setTimeout(() => {
-            sfx.play('land', { volume: 0.85 })
-            haptic('land', { enabled: hapticsEnabled })
-        }, Math.max(60, durationMs - 40))
-    }, [sfx, hapticsEnabled])
+        const tick = (progress) => {
+            if (!sfxEnabled) return
+            playSound('tick')
+            setTickFlash(true)
+            if (tickFlashRef.current) window.clearTimeout(tickFlashRef.current)
+            tickFlashRef.current = window.setTimeout(() => setTickFlash(false), 90)
+            if (progress > 0.55) haptic('tick', { enabled: hapticsEnabled })
+        }
+        const step = now => {
+            if (reelPhysicsRef.current.token !== token) return
+            const elapsed = Math.max(0, (Number(now) || Date.now()) - start)
+            const progress = Math.min(1, elapsed / Math.max(1, durationMs))
+            const eased = phase === 'settle' ? cubicOut(progress) : reelPhysicsEase(progress)
+            const offsets = fromOffsets.map((from, index) => {
+                const to = toOffsets[index] ?? from
+                return from + (to - from) * eased
+            })
+            offsets.forEach((offset, rowIndex) => {
+                const current = caseReelCenterIndex(offset, tilePx, gapPx)
+                const previous = previousCenters[rowIndex]
+                if (current > previous) {
+                    for (let crossed = previous + 1; crossed <= current; crossed += 1) tick(progress)
+                    previousCenters[rowIndex] = current
+                } else if (current < previous) {
+                    previousCenters[rowIndex] = current
+                }
+            })
+            setTrackOffsets(offsets)
+            if (progress >= 1) {
+                reelPhysicsRef.current.frame = null
+                setTrackOffsets([...toOffsets])
+                if (phase === 'settle') {
+                    sfx.play('land', { volume: 0.85 })
+                    haptic('land', { enabled: hapticsEnabled })
+                }
+                onComplete?.()
+                return
+            }
+            reelPhysicsRef.current.frame = requestFrame(step)
+        }
+        reelPhysicsRef.current.frame = requestFrame(step)
+    }, [cancelReelPhysics, hapticsEnabled, playSound, sfx, sfxEnabled])
 
     const finishPendingRound = useCallback(({ skipped = false } = {}) => {
         const pending = pendingRoundRef.current
@@ -1091,18 +1175,27 @@ export default function CasesGame() {
             if (!pendingRoundRef.current || pendingRoundRef.current.settled) return
             setCasePhase('spin')
             setTracks(newTracks)
-            setTrackOffsets(newTracks.map(() => getCaseReelStartOffset(tilePx, gapPx)))
+            const startOffsets = newTracks.map(() => getCaseReelStartOffset(tilePx, gapPx))
+            setTrackOffsets(startOffsets)
             sfx.play('multispin', { volume: rows >= 3 ? 0.62 : 0.36 })
             queueRevealTimer(() => {
                 if (!pendingRoundRef.current || pendingRoundRef.current.settled) return
                 // C2: aim PAST the resting offset (further negative) so the reel
                 // carries momentum. Reduced-motion lands flat on the final offset.
                 setSettling(false)
-                setTrackOffsets(reducedMotion
-                    ? finalOffsets
-                    : finalOffsets.map(o => o - CASE_REEL_OVERSHOOT_PX))
+                const overshootOffsets = finalOffsets.map(o => o - CASE_REEL_OVERSHOOT_PX)
+                if (reducedMotion) {
+                    setTrackOffsets(finalOffsets)
+                } else {
+                    animateReelPhysics({
+                        fromOffsets: startOffsets,
+                        toOffsets: overshootOffsets,
+                        durationMs: Math.max(120, revealMs - sweepLeadMs - 32),
+                        tilePx,
+                        gapPx,
+                    })
+                }
             }, 32)
-            scheduleTickSfx(revealMs)
         }, lidMs)
 
         queueRevealTimer(() => {
@@ -1125,24 +1218,26 @@ export default function CasesGame() {
             // C2: ease back from the overshoot to the exact resting offset.
             if (!reducedMotion) {
                 setSettling(true)
+                const overshootOffsets = finalOffsets.map(o => o - CASE_REEL_OVERSHOOT_PX)
+                animateReelPhysics({
+                    fromOffsets: overshootOffsets,
+                    toOffsets: finalOffsets,
+                    durationMs: 360,
+                    tilePx,
+                    gapPx,
+                    phase: 'settle',
+                    onComplete: () => setSettling(false),
+                })
                 // C5: in a ×10 bulk open, settle the rows in a staggered wave so
                 // the grid resolves like a cascade. Other layouts settle at once.
                 if (rows === 10) {
-                    finalOffsets.forEach((offset, ri) => {
+                    finalOffsets.forEach((_, ri) => {
                         queueRevealTimer(() => {
                             if (!pendingRoundRef.current || pendingRoundRef.current.settled) return
-                            const liveOffset = geometryRoundRef.current?.offsets?.[ri] ?? offset
                             if (!settledRowsRef.current.includes(ri)) settledRowsRef.current = [...settledRowsRef.current, ri]
-                            setTrackOffsets(prev => {
-                                const next = Array.isArray(prev) ? [...prev] : []
-                                next[ri] = liveOffset
-                                return next
-                            })
                             setSettledRows(prev => (prev.includes(ri) ? prev : [...prev, ri]))
                         }, ri * CASE_MULTI_SETTLE_STAGGER_MS)
                     })
-                } else {
-                    setTrackOffsets(geometryRoundRef.current?.offsets ? [...geometryRoundRef.current.offsets] : finalOffsets)
                 }
             } else {
                 const liveOffsets = geometryRoundRef.current?.offsets ? [...geometryRoundRef.current.offsets] : finalOffsets
@@ -1252,12 +1347,24 @@ export default function CasesGame() {
         [collection.drops, inventoryFilters],
     )
     const inventoryPageData = useMemo(() => getInventoryPage(inventoryDrops, inventoryPage), [inventoryDrops, inventoryPage])
+    const tradeUpCatalogItems = useMemo(
+        () => Object.values(csCatalog.catalog?.skins || {}),
+        [csCatalog.catalog],
+    )
+
+    const completeTradeUp = useCallback((outcome) => {
+        recordProgressCaseDrop(outcome)
+        setTradeUpOpen(false)
+        playSound('win')
+        sfx.play('reveal', { volume: 0.82 })
+        showToast('win', 'Trade-up crafted', `${outcome.name} · ${outcome.wearShort} · float ${Number(outcome.float).toFixed(3)}`)
+    }, [playSound, recordProgressCaseDrop, sfx, showToast])
 
     useEffect(() => {
         setInventoryPage(1)
     }, [inventoryFavoritesOnly, inventoryFilter, inventoryRarity, inventoryShowArchived, inventorySort, inventoryWear])
 
-    const categoryStats = useMemo(() => caseCategoryStats(allCases || []), [allCases])
+    const categoryStats = useMemo(() => caseCategoryStats(pricedCases || []), [pricedCases])
     const activeCategoryMeta = CASE_CATEGORIES.find(c => c.value === category) || CASE_CATEGORIES[0]
     const activeCategoryStats = categoryStats[category] || { count: 0, minPriceGc: 0, maxPriceGc: 0, avgPriceGc: 0, band: 'Budget' }
     const reelPreviewRows = useMemo(() => getCaseReelPreview(activeCase), [activeCase])
@@ -1448,7 +1555,7 @@ export default function CasesGame() {
                     activeCase={activeCase}
                     casesReady={casesReady}
                     openButtonRef={openButtonRef}
-                    allCases={allCases || []}
+                    allCases={pricedCases || []}
                     autoOpen={autoOpen}
                     autoPanelOpen={autoPanelOpen}
                     autoPreset={autoPreset}
@@ -1528,6 +1635,9 @@ export default function CasesGame() {
                                                 <div>
                                                     <span>{item.isRare ? 'Rare special' : (item.rarity || 'Drop')}</span>
                                                     <strong title={item.name}>{item.name}</strong>
+                                                    {item.marketPriceUsd != null && item.marketPriceUsd > 0 && (
+                                                        <small className="cases-market-price">Market ${Number(item.marketPriceUsd).toFixed(2)}</small>
+                                                    )}
                                                 </div>
                                                 <b>{formatCredits(item.valueGc || item.multiplier || 0)}</b>
                                             </article>
@@ -1640,7 +1750,7 @@ export default function CasesGame() {
                                                 className={`cases-carousel-track${settling ? ' is-settling' : ''}`}
                                                 style={{
                                                     transform: `translate(${trackOffsets[ti] || 0}px, -50%)`,
-                                                    transition: results.length ? 'none' : undefined,
+                                                    transition: results.length || running ? 'none' : undefined,
                                                 }}
                                             >
                                                 {track.map((item, idx) => {
@@ -1705,7 +1815,7 @@ export default function CasesGame() {
                                                 </div>
                                                 <small>{r.name}</small>
                                                 <span className="cases-result-meta">
-                                                    <em>{r.wearShort} · {r.float?.toFixed(3) ?? '—'}</em>
+                                                    <WearSpectrum float={r.float} wearShort={r.wearShort} />
                                                     <strong>{formatCredits(r.valueGc || 0)}</strong>
                                                 </span>
                                                 <span className={`cases-result-profit ${(r.profitGc || 0) >= 0 ? 'pos' : 'neg'}`}>
@@ -1833,6 +1943,7 @@ export default function CasesGame() {
                             onPage={setInventoryPage}
                             onExport={exportCaseInventory}
                             onImport={importCaseInventory}
+                            onOpenTradeUp={() => setTradeUpOpen(true)}
                         />
                     )}
 
@@ -1842,6 +1953,15 @@ export default function CasesGame() {
             </CoreStageFrame>
             <BigWinOverlay trigger={bigWin.trigger} profit={bigWin.profit} multiplier={bigWin.multiplier} threshold={getBigWinThreshold('cases')} />
             <EducationPanel definition={casesDefinition} betAmount={totalStake} winProbability={educationMetrics?.winChance} expectedGrossMultiplier={educationMetrics?.rtp} effectiveRtp={educationMetrics?.rtp} rtpLabel="Final payout RTP" rtpNote={educationMetrics ? `Base item EV ${formatCredits(educationMetrics.baseEv)} per drop, before modifiers. Final gross EV ${formatCredits(educationMetrics.grossEv)} and net EV ${formatCredits(educationMetrics.netEv)} for ${rows} row(s) at ${formatCredits(totalStake)}. Includes weighted wear, 10% StatTrak and 6% souvenir conditional on no StatTrak, with each payout rounded to 0.01 GC. Float does not change value; simulator modifiers apply to every item. Win means strictly above price (single drop only). ${activeCase.priceSource === 'fallback-ev' ? 'Fallback/manifest EV-based price, floored at 1 GC; not a target 92% RTP or live market quote.' : 'Uses the displayed opening price and normalized item values.'}` : 'Final payout expectation unavailable until a case loads.'} balance={balance} recentProfit={recentProfit} />
+            {tradeUpOpen && (
+                <CaseTradeUpPanel
+                    drops={collection.drops}
+                    catalogItems={tradeUpCatalogItems}
+                    collection={collection}
+                    onClose={() => setTradeUpOpen(false)}
+                    onComplete={completeTradeUp}
+                />
+            )}
             {dockPortal && view === 'open' && createPortal(
                 <div className="cases-mobile-dock" data-cases-mobile-dock data-ux-surface="dock">
                     <button
@@ -1876,6 +1996,7 @@ export default function CasesGame() {
                             data-cases-mobile-open
                             data-cases-mobile-action={results.length > 0 ? 'case-open-again' : 'case-open'}
                             data-mobile-hit-target="primary"
+                            aria-label={`${results.length > 0 ? 'OPEN AGAIN' : 'OPEN CASE'} for ${formatCredits(totalStake)}`}
                             onClick={() => performPlay({ betAmount: casePrice })}
                             onMouseDown={handleOpenMouseDown}
                             onMouseUp={handleOpenMouseUp}
@@ -1884,7 +2005,7 @@ export default function CasesGame() {
                             onTouchEnd={handleOpenMouseUp}
                             disabled={!casesReady || balance < totalStake}
                         >
-                            {results.length > 0 ? `Open again ×${rows}` : `Open ×${rows}`}
+                            {results.length > 0 ? `OPEN AGAIN ×${rows}` : `OPEN CASE ×${rows}`}
                         </button>
                     )}
                 </div>,

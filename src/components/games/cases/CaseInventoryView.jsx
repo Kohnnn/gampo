@@ -1,5 +1,6 @@
 import { formatCredits } from '../../../utils/simulationMath'
 import CaseArt from './CaseArt'
+import WearSpectrum from './WearSpectrum'
 import { formatRelative, RARE_TIERS } from './caseCollectionViewModel'
 
 /** @typedef {import('./caseCollectionViewModel').InventoryFilters} InventoryFilters */
@@ -24,12 +25,12 @@ function FavoriteIcon({ active }) {
  *   onRarity: (value: string) => void, onWear: (value: string) => void,
  *   onToggleFavorites: () => void, onToggleArchive: () => void,
  *   onPage: import('react').Dispatch<import('react').SetStateAction<number>>,
- *   onExport: () => void, onImport: (file?: File) => void
+ *   onExport: () => void, onImport: (file?: File) => void, onOpenTradeUp: () => void
  * }} props
  */
 export default function CaseInventoryView({
     collection, filters, filterRows, page, lockedSkins, lockedCount,
-    onSearch, onSort, onRarity, onWear, onToggleFavorites, onToggleArchive, onPage, onExport, onImport,
+    onSearch, onSort, onRarity, onWear, onToggleFavorites, onToggleArchive, onPage, onExport, onImport, onOpenTradeUp,
 }) {
     const { search, sort, rarity, wear, favoritesOnly, showArchived } = filters
     const { inventoryRarityRows, inventoryWearRows } = filterRows
@@ -44,6 +45,7 @@ export default function CaseInventoryView({
                     </small>
                 </div>
                 <div className="cases-inventory-actions">
+                    <button type="button" data-inventory-action="trade-up" onClick={onOpenTradeUp}>Trade-up contract</button>
                     <button type="button" data-inventory-action="export" onClick={onExport}>Export</button>
                     <label data-inventory-action="import">
                         Import
@@ -137,6 +139,7 @@ export default function CaseInventoryView({
                                     <b>{drop.rarity}</b>
                                     <em>{drop.wearShort} · {drop.float?.toFixed(3) ?? '—'}</em>
                                 </span>
+                                <WearSpectrum float={drop.float} wearShort={drop.wearShort} />
                                 <span className="cases-inventory-source">{drop.caseName || 'Case'} · {formatRelative(drop.ts)}</span>
                                 <button
                                     type="button"
