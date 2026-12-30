@@ -18,10 +18,26 @@
 .dino-stage .dino-bezel-art { position:absolute; inset:0; z-index:2; width:100%; height:100%; pointer-events:none; opacity:.85; }
 .dino-stage .dino-canvas { position:relative; z-index:1; display:block; width:100%; height:100%; image-rendering:pixelated; background:transparent; }
 .dino-stage .dino-scanline { position:absolute; inset:0; z-index:3; pointer-events:none; opacity:.18; background:repeating-linear-gradient(180deg,transparent 0 4px,rgba(255,255,255,.035) 4px 5px); mix-blend-mode:screen; }
-.dino-stage .dino-action-row { display:flex; justify-content:center; padding-top:2px; }
+.dino-stage .dino-ladder { position:relative; z-index:1; display:grid; gap:7px; width:min(100%,560px); padding:9px 10px; border:1px solid rgba(255,211,106,.22); border-radius:12px; background:linear-gradient(90deg,rgba(6,21,29,.78),rgba(35,20,39,.72)); box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 0 20px rgba(255,211,106,.08); }
+.dino-stage .dino-ladder-label { color:#ffd978; font-size:9px; font-weight:950; letter-spacing:.16em; }
+.dino-stage .dino-ladder-steps { display:flex; flex-wrap:wrap; gap:6px; }
+.dino-stage .dino-milestone { display:inline-flex; align-items:center; gap:5px; padding:5px 8px; border:1px solid rgba(255,255,255,.12); border-radius:999px; color:#8fa8ae; background:rgba(0,0,0,.24); font-size:10px; font-weight:950; letter-spacing:.04em; transition:color .2s,border-color .2s,box-shadow .2s,transform .2s; }
+.dino-stage .dino-milestone i { color:#64777f; font-style:normal; font-size:8px; }
+.dino-stage .dino-milestone.reached { color:#eaffc2; border-color:rgba(99,244,197,.7); box-shadow:0 0 14px rgba(99,244,197,.2),inset 0 0 12px rgba(99,244,197,.08); }
+.dino-stage .dino-milestone.reached i { color:#63f4c5; }
+.dino-stage .dino-milestone.next { color:#ffe8a8; border-color:rgba(255,211,106,.62); animation:dinoMilestonePulse 1.35s ease-in-out infinite; }
+.dino-stage .dino-milestone.next i { color:#ffd36a; }
+.dino-stage .dino-action-row { display:flex; justify-content:center; gap:8px; width:min(100%,560px); padding-top:2px; }
 .dino-stage .dino-jump { appearance:none; min-width:min(240px,100%); min-height:46px; border:1px solid rgba(214,255,198,.58); border-radius:12px; cursor:pointer; color:#061407; background:linear-gradient(180deg,#d0ffb4,#75dc63 56%,#54b747); box-shadow:0 3px 0 #347c31,0 10px 24px rgba(100,220,92,.28),inset 0 1px 0 rgba(255,255,255,.75); font-family:inherit; font-size:12px; font-weight:950; line-height:1.1; letter-spacing:.11em; text-transform:uppercase; transition:transform .12s,box-shadow .12s,filter .15s; }
+.dino-stage .dino-cashout { appearance:none; min-width:150px; min-height:46px; border:1px solid rgba(255,211,106,.75); border-radius:12px; cursor:pointer; color:#2c1800; background:linear-gradient(180deg,#fff3b1,#ffd36a 58%,#dca342); box-shadow:0 3px 0 #8d5e1c,0 10px 24px rgba(255,190,66,.25),inset 0 1px 0 rgba(255,255,255,.84); font-family:inherit; font-size:11px; font-weight:950; letter-spacing:.08em; text-transform:uppercase; transition:transform .12s,filter .15s,box-shadow .12s; }
+.dino-stage .dino-cashout strong { display:block; font-size:14px; letter-spacing:0; }
+.dino-stage .dino-cashout:hover:not(:disabled) { transform:translateY(-2px); filter:brightness(1.06); box-shadow:0 4px 0 #8d5e1c,0 14px 28px rgba(255,190,66,.34),inset 0 1px 0 rgba(255,255,255,.9); }
+.dino-stage .dino-cashout:active:not(:disabled) { transform:translateY(2px); }
+.dino-stage .dino-cashout:disabled { cursor:not-allowed; filter:grayscale(.65) brightness(.62); box-shadow:0 3px 0 #43351f; }
 .dino-stage .dino-jump:hover:not(:disabled) { transform:translateY(-2px); filter:brightness(1.06); }
 .dino-stage .dino-jump:active:not(:disabled) { transform:translateY(2px); }
 .dino-stage .dino-jump:disabled { cursor:not-allowed; color:#9ca9a0; filter:grayscale(.7) brightness(.64); box-shadow:0 3px 0 #29352d; }
+@keyframes dinoMilestonePulse { 0%,100% { box-shadow:0 0 0 rgba(255,211,106,0); transform:translateY(0); } 50% { box-shadow:0 0 16px rgba(255,211,106,.28); transform:translateY(-1px); } }
 @media (max-width:768px) { .dino-stage { gap:9px; padding:14px 8px; } .dino-stage .dino-scene { aspect-ratio:4/2; border-radius:12px; } .dino-stage .dino-stage-head strong { font-size:12px; } .dino-stage .dino-jump { min-height:44px; padding:10px 18px; } .dino-stage .dino-telemetry { gap:4px; } .dino-stage .dino-telemetry span { padding:4px 7px; font-size:8px; } }
-@media (prefers-reduced-motion:reduce) { .dino-stage .dino-jump { transition:none; } }
+@media (max-width:560px) { .dino-stage .dino-action-row { flex-direction:column; } .dino-stage .dino-jump,.dino-stage .dino-cashout { width:100%; } .dino-stage .dino-ladder-steps { gap:4px; } .dino-stage .dino-milestone { padding:4px 6px; font-size:9px; } }
+@media (prefers-reduced-motion:reduce) { .dino-stage .dino-jump,.dino-stage .dino-cashout { transition:none; } .dino-stage .dino-milestone.next { animation:none; } }

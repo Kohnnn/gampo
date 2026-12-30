@@ -55,6 +55,7 @@ import { useGameBgm } from '../../../audio/useBgm'
 const TARGET_RTP = 0.96
 const DRILL_BUST_CHANCES = [0.06, 0.10, 0.14, 0.18, 0.22, 0.26, 0.32, 0.38]
 const DRILL_NAMES = ['Topsoil', 'Clay', 'Sandstone', 'Granite', 'Iron Vein', 'Crystal Layer', 'Magma Pocket', 'Bedrock Core']
+const DRILL_TELEMETRY_TICKS = ['SURFACE', '−12m', '−24m', '−36m', '−48m', 'CORE']
 const LAYERS = (() => {
     let survival = 1
     return DRILL_BUST_CHANCES.map((bustChance, index) => {
@@ -237,7 +238,14 @@ export default function DrillGame() {
                         <span className={`drill-status-badge ${phase}`}>{inRound ? 'DRILLING' : phase === 'idle' ? 'STANDBY' : phase.toUpperCase()}</span>
                     </div>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
-                    <svg className="drill-art" viewBox="0 0 420 132" aria-hidden="true">
+                    <div className={`drill-telemetry-frame ${inRound ? 'is-live' : ''}`}>
+                        <span className="drill-telemetry-label">SHAFT TELEMETRY</span>
+                        <div className="drill-telemetry-ruler" aria-hidden="true">
+                            {DRILL_TELEMETRY_TICKS.map((tick, idx) => <span key={tick} className={idx <= Math.round((depth / LAYERS.length) * (DRILL_TELEMETRY_TICKS.length - 1)) ? 'active' : ''}>{tick}</span>)}
+                        </div>
+                        <span className="drill-telemetry-readout">{String(depth * 6).padStart(2, '0')}m / {String(LAYERS.length * 6).padStart(2, '0')}m</span>
+                    </div>
+                    <svg className={`drill-art ${inRound ? 'is-drilling' : ''} ${phase === 'cashed' ? 'is-extracted' : ''} ${phase === 'busted' ? 'is-collapsed' : ''}`} viewBox="0 0 420 132" aria-hidden="true">
                         <defs>
                             <linearGradient id="drill-metal" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#f5ffff"/><stop offset=".28" stopColor="#71a4a8"/><stop offset=".62" stopColor="#1a333b"/><stop offset="1" stopColor="#061015"/></linearGradient>
                             <linearGradient id="drill-ore" x1="0" x2="1"><stop stopColor="#3df3c3" stopOpacity="0"/><stop offset=".5" stopColor="#3df3c3"/><stop offset="1" stopColor="#ffd36a" stopOpacity="0"/></linearGradient>
@@ -245,10 +253,17 @@ export default function DrillGame() {
                         </defs>
                         <path d="M0 102 Q82 62 156 88 T300 70 T420 92" fill="none" stroke="url(#drill-ore)" strokeWidth="4" filter="url(#drill-glow)"/>
                         <path d="M10 118 Q82 76 156 102 T300 84 T412 106" fill="none" stroke="#ffd36a" strokeOpacity=".24" strokeWidth="2"/>
-                        <path d="M210 12 246 75 210 116 174 75Z" fill="url(#drill-metal)" stroke="#d7ffff" strokeWidth="2"/>
+                        <path className="drill-metal" d="M210 12 246 75 210 116 174 75Z" fill="url(#drill-metal)" stroke="#d7ffff" strokeWidth="2"/>
                         <path d="M210 12 210 116M174 75 246 75M185 51 235 99M235 51 185 99" fill="none" stroke="#78d9d0" strokeOpacity=".65" strokeWidth="2"/>
                         <circle cx="210" cy="75" r="10" fill="#ffd36a" filter="url(#drill-glow)"/>
                         <path d="M18 20h92" stroke="#93fff0" strokeOpacity=".3" strokeWidth="2"/><path d="M310 24h92" stroke="#ffd36a" strokeOpacity=".25" strokeWidth="2"/>
+                        <g className="drill-sparks">
+                            <path d="M174 80l-18 10M181 87l-14 17M246 80l18 10M239 87l14 17" stroke="#ffd36a" strokeWidth="3" strokeLinecap="round" />
+                            <circle cx="165" cy="72" r="2" fill="#fff1a8"/><circle cx="255" cy="72" r="2" fill="#fff1a8"/>
+                        </g>
+                        <g className="drill-depth-strata" opacity=".42">
+                            <path d="M18 34h118M284 34h118M18 52h108M294 52h108M18 70h96M306 70h96" stroke="#73ebd2" strokeWidth="2" strokeDasharray="6 8"/>
+                        </g>
                     </svg>
                     <svg className="drill-depth-gauge" viewBox="0 0 132 76" role="img" aria-label={`Depth meter ${depth} of ${LAYERS.length}`}>
                         <defs><linearGradient id="drill-gauge-gradient" x1="0" x2="1"><stop stopColor="#3df3c3" /><stop offset="1" stopColor="#ffd36a" /></linearGradient></defs>
@@ -280,6 +295,9 @@ export default function DrillGame() {
                     <div className="drill-actions">
                         <StageActionButton disabled={!inRound} onClick={drillStep}>
                             {inRound && nextLayer ? `Drill (${(nextLayer.bustChance * 100).toFixed(0)}%)` : 'Drill'}
+                        </StageActionButton>
+                        <StageActionButton variant="secondary" disabled={!inRound || depth === 0} onClick={() => cashOut()}>
+                            Cash Out {depth > 0 ? `${currentMult.toFixed(2)}×` : ''}
                         </StageActionButton>
                     </div>
                     <div>

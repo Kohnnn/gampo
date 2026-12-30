@@ -48,6 +48,10 @@ function CheckIcon() {
     return <svg className="snakes-rung-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="m7 17 6 6L26 9" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
 }
 
+function PlayerToken() {
+    return <svg className="snakes-player-token" viewBox="0 0 28 34" aria-hidden="true"><path d="M14 2 25 13 20 29H8L3 13Z" fill="#f7d36b" stroke="#fff4c1" strokeWidth="1.5"/><path d="M14 7v15M8 14h12" stroke="#6b4a1c" strokeWidth="2" strokeLinecap="round"/><circle cx="14" cy="29" r="2" fill="#fff4c1"/></svg>
+}
+
 function DieIcon({ face = 5 }) {
     const pipMap = {
         2: [[10, 10], [22, 22]],
@@ -280,19 +284,23 @@ export default function SnakesGame() {
                                         aria-label={`Rung ${ROWS - realRow}, column ${c + 1}`}
                                     >
                                         {isSnake ? <SnakeIcon /> : isCleared ? <CheckIcon /> : isCurrent ? '?' : ''}
+                                        {isCurrent && c === 1 && <PlayerToken />}
+                                        {!isCurrent && !isCleared && !isSnake ? <span className="snakes-cell-mult">{multiplierFor(ROWS - realRow, snakesPerRow).toFixed(2)}×</span> : null}
                                         {isBust ? ' !' : ''}
                                     </button>
                                 )
                             })
                         ))}
                     </div>
-                    <div className="snakes-dice" aria-hidden="true"><span><DieIcon face={5} /></span><span><DieIcon face={3} /></span><span><DieIcon face={6} /></span></div>
+                    <div className={`snakes-dice ${inRound ? 'is-rolling' : ''}`} aria-label="Animated two-dice practice roll tray"><span key={`d1-${rung}`}><DieIcon face={rung % 2 ? 3 : 5} /></span><span key={`d2-${rung}`}><DieIcon face={rung % 3 ? 6 : 2} /></span></div>
                     <div className="snakes-meta">
+                        <div className="snakes-ladder-caption"><span>LIVE LADDER</span><strong>RUNG {Math.min(rung + 1, ROWS)} / {ROWS}</strong></div>
                         <MultiplierBadge label="Current" value={currentMult} state={inRound ? 'active' : phase === 'cashed' ? 'win' : phase === 'busted' ? 'bust' : 'idle'} size="md" />
                         {inRound && rung < ROWS && (
                             <MultiplierBadge label="Next" value={nextMult} size="sm" />
                         )}
                     </div>
+                    <button type="button" className="snakes-cashout" disabled={!inRound || rung === 0} onClick={() => cashOut()}><span>Cash Out</span><strong>{currentMult.toFixed(2)}×</strong><em>{inRound ? 'LOCK IN PRACTICE RETURN' : 'CLIMB TO UNLOCK'}</em></button>
                     <ActionLockOverlay active={phase === 'busted'} label="Snake bite" />
                     <ResultToast result={toast} onDismiss={() => setToast(null)} />
                 </div>

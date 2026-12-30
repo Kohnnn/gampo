@@ -47,6 +47,10 @@ function HazardIcon() {
     return <svg className="cc-hazard-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 10 18H2L12 3Z" fill="currentColor" fillOpacity=".2" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /><path d="M12 9v6M12 18v.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
 }
 
+function ManholeIcon() {
+    return <svg className="cc-manhole-icon" viewBox="0 0 28 20" aria-hidden="true" focusable="false"><ellipse cx="14" cy="10" rx="11" ry="7" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M7 10h14M9 6.8h10M9 13.2h10" stroke="currentColor" strokeWidth="1" strokeLinecap="round" opacity=".78" /></svg>
+}
+
 function ChickenSprite({ splatted = false }) {
     if (splatted) return <SplatIcon />
     return <svg className="cc-chicken-svg" viewBox="0 0 64 64" role="img" aria-label="Chicken">
@@ -225,6 +229,8 @@ export default function ChickenCrossGame() {
                             <path d="M18 120 C160 40 300 142 452 70 S720 48 902 96" />
                             {Array.from({ length: LANES + 1 }, (_, i) => <circle key={i} cx={18 + (i * 884) / LANES} cy={120 - Math.sin((i / LANES) * Math.PI * 2) * 30} r="4" />)}
                         </svg>
+                        <span className="cc-traffic cc-traffic-a" aria-hidden="true" />
+                        <span className="cc-traffic cc-traffic-b" aria-hidden="true" />
                         {Array.from({ length: LANES + 1 }, (_, i) => {
                             const isFadeFrom = laneFx.key > 0 && i === laneFx.from
                             const isFadeTo = laneFx.key > 0 && i === laneFx.to
@@ -232,12 +238,18 @@ export default function ChickenCrossGame() {
                                 <div
                                     key={`${i}-${isFadeFrom || isFadeTo ? laneFx.key : 0}`}
                                     className={`cc-lane ${i === lane ? 'current' : ''} ${i < lane ? 'crossed' : ''} ${splat && i === lane ? 'splat' : ''} ${isFadeFrom ? 'fade-out' : ''} ${isFadeTo ? 'fade-in' : ''}`}
+                                    onClick={() => i === lane && phase === 'crossing' && cross()}
+                                    role={i === lane && phase === 'crossing' ? 'button' : undefined}
+                                    tabIndex={i === lane && phase === 'crossing' ? 0 : undefined}
+                                    onKeyDown={(event) => { if (i === lane && phase === 'crossing' && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); cross() } }}
+                                    aria-label={i === lane && phase === 'crossing' ? `Cross lane ${i + 1} for ${Math.pow(config.growth, i + 1).toFixed(2)} times` : undefined}
                                 >
                                     {i === 0 && phase === 'idle' && <span className="cc-chicken idle"><ChickenSprite /></span>}
                                     {i === lane && (phase === 'crossing' || phase === 'splat') && (
                                         <span className={`cc-chicken ${splat ? 'splatted' : 'hopping'}`}><ChickenSprite splatted={splat} /></span>
                                     )}
                                     {i > 0 && i % 3 === 0 && <span className="cc-hazard"><HazardIcon /></span>}
+                                    {i > 0 && <span className="cc-manhole"><ManholeIcon /></span>}
                                     <span className="cc-mult">{Math.pow(config.growth, i).toFixed(2)}×</span>
                                 </div>
                             )
@@ -246,6 +258,7 @@ export default function ChickenCrossGame() {
                     </div>
                     <div className="cc-action-btns">
                         <StageActionButton disabled={phase !== 'crossing' || splat} onClick={cross}>Cross next</StageActionButton>
+                        <button className="cc-cashout-pill" disabled={phase !== 'crossing' || splat || lane === 0} onClick={cashout}>Cash Out <strong>{multiplier.toFixed(2)}×</strong></button>
                     </div>
                     <p className="bp-bal-line" style={{ color: 'var(--text-secondary)' }}>Lane <strong>{lane}/{LANES}</strong></p>
                     <MultiplierBadge label="Current" value={multiplier} state={phase === 'crossing' ? 'active' : 'idle'} size="sm" />

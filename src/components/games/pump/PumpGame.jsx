@@ -210,7 +210,7 @@ export default function PumpGame() {
             }
         >
             <CoreStageFrame minHeight={520} maxWidth={840} loading={!preloader.ready} className="pump-stage-frame">
-                <div className="pump-stage">
+                <div className={`pump-stage phase-${phase}`}>
                     <div className="pump-stage-head" aria-live="polite">
                         <div>
                             <span className="pump-kicker">PRESSURE LAB</span>
@@ -231,7 +231,7 @@ export default function PumpGame() {
                         <circle cx="90" cy="84" r="5" fill="#ffd166" />
                         <text x="90" y="73" textAnchor="middle">{Math.round((pumps / MAX_PUMPS) * 100)} PSI</text>
                     </svg>
-                    <div data-mobile-critical-surface className={`pump-balloon ${busted ? 'busted' : ''}`} style={{ width: `${balloonSize}px`, height: `${balloonSize}px` }}>
+                    <div data-mobile-critical-surface className={`pump-balloon tension-${Math.min(5, pumps)} ${busted ? 'busted' : ''}`} style={{ width: `${balloonSize}px`, height: `${balloonSize}px` }}>
                         <svg className="pump-balloon-svg" viewBox="0 0 180 220" aria-hidden="true"><defs><radialGradient id="pump-balloon"><stop stopColor="#fff3ff"/><stop offset=".26" stopColor="#ff9edc"/><stop offset=".7" stopColor="#bf3b8a"/><stop offset="1" stopColor="#4a123b"/></radialGradient></defs><path d="M90 14C38 14 18 58 32 108c9 32 29 52 58 64 29-12 49-32 58-64C162 58 142 14 90 14Z" fill="url(#pump-balloon)" stroke="#ffd2ef" strokeWidth="3"/><path d="M78 174h24l-7 27H85Z" fill="#ffcf5a"/><path d="M67 203h46" stroke="#ffe7a8" strokeWidth="6" strokeLinecap="round"/><ellipse cx="64" cy="53" rx="15" ry="23" fill="#fff" opacity=".42"/></svg>
                         {pumps === 0 ? '0' : `${pumps}`}
                     </div>
@@ -244,6 +244,11 @@ export default function PumpGame() {
                     <div className="pump-actions">
                         <StageActionButton disabled={!inRound || busted} onClick={pumpOnce}>Pump</StageActionButton>
                     </div>
+                    <button className="pump-cashout-bar" disabled={!inRound || busted || pumps === 0} onClick={cashOut}>
+                        <span className="pump-valve" aria-hidden="true"><i /></span>
+                        <span><b>Cash Out</b><small>{inRound && pumps > 0 ? `Release at ${currentMult.toFixed(2)}×` : 'Bank your virtual credits'}</small></span>
+                        <strong>{inRound && pumps > 0 ? `${currentMult.toFixed(2)}×` : '—'}</strong>
+                    </button>
                     <div>
                         <MultiplierBadge label={inRound ? 'Current' : 'Ready'} value={inRound ? currentMult : 1} state={inRound ? 'active' : phase === 'cashed' ? 'win' : phase === 'busted' ? 'bust' : 'idle'} size="md" />
                         {inRound && pumps < MAX_PUMPS && (

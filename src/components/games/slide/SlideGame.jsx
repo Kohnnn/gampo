@@ -36,6 +36,7 @@ import { useGameBgm } from '../../../audio/useBgm'
 
 const TRAVEL_MS = 720
 const HOUSE_EDGE = 0.04
+const SLIDE_LADDER = [1.05, 1.25, 1.55, 1.95, 2.55, 3.4, 4.6, 6.2]
 
 export default function SlideGame() {
     useGameBgm('slide', 'idle')
@@ -203,18 +204,31 @@ export default function SlideGame() {
                         </defs>
                         <path d="M38 82 Q380 18 722 82 Q380 146 38 82Z" fill="url(#slide-metal)" stroke="#b3e5dc" strokeOpacity=".34" strokeWidth="2"/>
                         <path d="M55 82 Q380 39 705 82 Q380 125 55 82Z" fill="#08151c" stroke="#3ee9bb" strokeOpacity=".55" strokeWidth="2"/>
-                        {[0,1,2,3,4,5,6,7,8].map(i => <rect key={i} x={90 + i * 72} y={68 - Math.abs(4-i)*1.2} width="48" height="28" rx="8" fill="url(#slide-crystal)" opacity={i === 4 ? 1 : .64} filter="url(#slide-glow)"/>)}
+                        {[0,1,2,3,4,5,6,7,8].map(i => <rect key={i} className="slide-ribbon-tile" x={90 + i * 72} y={68 - Math.abs(4-i)*1.2} width="48" height="28" rx="8" fill="url(#slide-crystal)" opacity={i === 4 ? 1 : .64} filter="url(#slide-glow)"/>)}
                         <path d="M380 38 L380 126" stroke="#ffd86a" strokeWidth="3" filter="url(#slide-glow)"/><path d="M380 38 L369 57 L391 57Z" fill="#ffe9a1"/>
                     </svg>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div className="slide-track" data-mobile-critical-surface>
                         <div className="slide-target" style={{ left: `${left}%`, width: `${right - left}%` }} />
+                        <div className="slide-target-band" style={{ left: `${left}%`, width: `${right - left}%` }} aria-hidden="true"><span>TARGET WINDOW · {payout.toFixed(2)}×</span></div>
+                        <div className="slide-pointer" aria-hidden="true"><span /></div>
                         <div className={`slide-marker ${lastWon === true ? 'win' : lastWon === false ? 'lose' : ''}`} style={{ left: `${marker}%` }} />
                     </div>
                     <div className="slide-rule">
                         <span>0</span><span>25</span><span>50</span><span>75</span><span>100</span>
                     </div>
                     <MultiplierBadge label="Payout" value={payout} state={running ? 'active' : lastWon === true ? 'win' : lastWon === false ? 'bust' : 'idle'} size="sm" />
+                    <div className="slide-ladder" aria-label="Practice multiplier ladder">
+                        {SLIDE_LADDER.map((value) => <span key={value} className={Math.abs(value - payout) < 0.2 ? 'active' : ''}>{value.toFixed(2)}×</span>)}
+                    </div>
+                    <div className="slide-roll-pills" aria-live="polite" aria-label="Recent slide rolls">
+                        {(session.stats.lastResults || []).slice(0, 6).map((item, index) => {
+                            const value = Number(item.multiplier)
+                            const won = Number(item.profit) > 0
+                            return <span key={`${item.ts || 'roll'}-${index}`} className={won ? 'win' : 'loss'}>{Number.isFinite(value) && value > 0 ? `${value.toFixed(2)}×` : won ? 'HIT' : 'MISS'}</span>
+                        })}
+                        {!session.stats.lastResults?.length && <span className="empty">Recent rolls appear here</span>}
+                    </div>
                     <ActionLockOverlay active={running} label="Sliding..." />
                     <ResultToast result={toast} onDismiss={() => setToast(null)} />
                 </div>

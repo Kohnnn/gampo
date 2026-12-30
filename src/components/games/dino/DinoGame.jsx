@@ -35,6 +35,7 @@ const PRESETS = {
     hard:    { safe: 0.58, growth: lockGrowth(0.58), label: 'Hard',    speed: 340 },
     extreme: { safe: 0.42, growth: lockGrowth(0.42), label: 'Extreme', speed: 400 },
 }
+const MILESTONES = [1.38, 1.92, 2.68, 3.74, 5.22]
 
 export default function DinoGame() {
     useGameBgm('dino', 'idle')
@@ -222,8 +223,19 @@ export default function DinoGame() {
                     <canvas ref={canvasRef} className="dino-canvas" data-mobile-critical-surface aria-label="Dino runner" />
                     <div className="dino-scanline" aria-hidden="true" />
                 </div>
+                <div className="dino-ladder" aria-label="Cash out multiplier ladder">
+                    <span className="dino-ladder-label">CASH OUT LADDER</span>
+                    <div className="dino-ladder-steps">
+                        {MILESTONES.map((milestone, index) => {
+                            const reached = multiplier >= milestone
+                            const next = !reached && (index === 0 || multiplier >= MILESTONES[index - 1])
+                            return <span key={milestone} className={`dino-milestone ${reached ? 'reached' : ''} ${next ? 'next' : ''}`}><i aria-hidden="true">{reached ? '✓' : '◆'}</i>{milestone.toFixed(2)}×</span>
+                        })}
+                    </div>
+                </div>
                 <div className="dino-action-row">
                     <button className="dino-jump" disabled={!inRound} onClick={jump}>Jump · safe {(config.safe * 100).toFixed(0)}%</button>
+                    <button className="dino-cashout" disabled={!inRound || steps === 0} onClick={cashOut}>Cash Out <strong>{multiplier.toFixed(2)}×</strong></button>
                 </div>
                 {phase === 'cashed' && burstKey > 0 && <Particles key={burstKey} count={16} color="#9bf08a" />}
             </div>
