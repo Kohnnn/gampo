@@ -1,115 +1,188 @@
-import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from 'react'
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Suspense, lazy, type ComponentType } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import { CasinoShell } from './ui/CasinoShell'
 
-type LazyPage = LazyExoticComponent<ComponentType>
-type RouteDefinition = { path: string; label: string; page: LazyPage }
-
-function PageStub({ label }: { label: string }) {
-  const location = useLocation()
-  return (
-    <main className="mx-auto flex min-h-screen max-w-6xl flex-col px-6 py-10">
-      <div className="mb-8 flex items-center justify-between gap-4 border-b border-white/10 pb-5">
-        <Link className="text-sm font-semibold tracking-[0.24em] text-gold-400 uppercase" to="/">
-          GamPo V2
-        </Link>
-        <span className="tabular-nums rounded-full border border-gold-500/30 bg-obsidian-900 px-3 py-1 text-xs text-gray-300">
-          1,000 GC practice credits
-        </span>
-      </div>
-      <section className="rounded-3xl border border-white/10 bg-obsidian-900/80 p-8 shadow-2xl shadow-black/20">
-        <p className="mb-2 text-xs font-semibold tracking-[0.24em] text-emerald-500 uppercase">Wave 0 runtime</p>
-        <h1 className="text-3xl font-semibold text-white">{label}</h1>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-gray-400">
-          This typed route is ready for the next gameplay wave. It keeps the probability model visible while the interactive engine is loading.
-        </p>
-        <p className="mt-6 font-mono text-xs text-gray-500">{location.pathname}</p>
-      </section>
-    </main>
-  )
+function lazyNamed<T extends Record<string, unknown>, K extends keyof T>(
+  loader: () => Promise<T>,
+  key: K,
+) {
+  return lazy(async () => ({ default: (await loader())[key] as ComponentType }))
 }
 
-function createLazyPage(label: string): LazyPage {
-  return lazy(async () => ({ default: () => <PageStub label={label} /> }))
-}
+// Pages
+const LobbyPage = lazy(() => import('./pages/LobbyPage'))
+const OriginalsPage = lazy(() => import('./pages/OriginalsPage'))
+const SlotsLobbyPage = lazy(() => import('./pages/SlotsLobbyPage'))
+const LiveTablesPage = lazy(() => import('./pages/LiveTablesPage'))
+const MissionsPage = lazy(() => import('./pages/MissionsPage'))
+const VipPage = lazy(() => import('./pages/VipPage'))
+const LearnPage = lazy(() => import('./pages/LearnPage'))
+const SandboxPage = lazy(() => import('./pages/SandboxPage'))
+const InsightsPage = lazy(() => import('./pages/InsightsPage'))
+const CollectionsPage = lazy(() => import('./pages/CollectionsPage'))
+const SportsbookPage = lazy(() => import('./pages/SportsbookPage'))
+const VerifyPage = lazy(() => import('./pages/VerifyPage'))
+const RacePage = lazy(() => import('./pages/RacePage'))
+const PromotionsPage = lazy(() => import('./pages/PromotionsPage'))
+const ActivityPage = lazy(() => import('./pages/ActivityPage'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 
-const pages = new Map<string, LazyPage>()
-const pageFor = (label: string) => {
-  const existing = pages.get(label)
-  if (existing) return existing
-  const page = createLazyPage(label)
-  pages.set(label, page)
-  return page
-}
+// 8 Table & Card Games (PixiTableEngine)
+const loadTables = () => import('./games/tables')
+const BlackjackGame = lazyNamed(loadTables, 'BlackjackGame')
+const BaccaratGame = lazyNamed(loadTables, 'BaccaratGame')
+const PokerGame = lazyNamed(loadTables, 'PokerGame')
+const CasinoWarGame = lazyNamed(loadTables, 'CasinoWarGame')
+const VideoPokerGame = lazyNamed(loadTables, 'VideoPokerGame')
+const HiloGame = lazyNamed(loadTables, 'HiloGame')
+const SicBoGame = lazyNamed(loadTables, 'SicBoGame')
+const TarotGame = lazyNamed(loadTables, 'TarotGame')
 
-const gameRoutes = [
-  ['blackjack', 'Blackjack'], ['baccarat', 'Baccarat'], ['poker', 'Poker'], ['war', 'War'],
-  ['videopoker', 'Video Poker'], ['hilo', 'Hi-Lo'], ['sicbo', 'Sic Bo'], ['tarot', 'Tarot'],
-  ['roulette', 'Roulette'], ['wheel', 'Wheel'], ['color', 'Color'], ['slide', 'Slide'],
-  ['slots', 'Slots'], ['tomeoflife', 'Tome of Life'], ['crash', 'Crash'], ['limbo', 'Limbo'],
-  ['dice', 'Dice'], ['pump', 'Pump'], ['drill', 'Drill'], ['dino', 'Dino'], ['mines', 'Mines'],
-  ['tower', 'Tower'], ['keno', 'Keno'], ['diamonds', 'Diamonds'], ['snakes', 'Snakes'],
-  ['chickencross', 'Chicken Cross'], ['moles', 'Moles'], ['lottery', 'Lottery'], ['plinko', 'Plinko'],
-  ['cases', 'Cases'], ['packs', 'Packs'], ['coinflip', 'Coin Flip'], ['flip', 'Flip'],
-  ['rps', 'Rock Paper Scissors'], ['darts', 'Darts'], ['guess', 'Guess'],
-] as const
+// 4 Wheel & Ribbon Games (PixiWheelEngine)
+const loadWheels = () => import('./games/wheels')
+const RouletteGame = lazyNamed(loadWheels, 'RouletteGame')
+const WheelGame = lazyNamed(loadWheels, 'WheelGame')
+const ColorPickGame = lazyNamed(loadWheels, 'ColorPickGame')
+const SlideGame = lazyNamed(loadWheels, 'SlideGame')
 
-const aliases: Array<[string, string]> = [
-  ['hilocards', 'hilo'], ['colorpick', 'color'], ['casinowar', 'war'], ['tome-of-life', 'tomeoflife'],
-  ['video-poker', 'videopoker'], ['coin-flip', 'coinflip'], ['rock-paper-scissors', 'rps'],
-]
+// 2 Slot Studios (PixiSlotEngine)
+const loadSlots = () => import('./games/slots')
+const SlotsGame = lazyNamed(loadSlots, 'SlotsGame')
+const TomeOfLifeGame = lazyNamed(loadSlots, 'TomeOfLifeGame')
 
-const utilityRoutes: Array<[string, string]> = [
-  ['sports', 'Sports learning hub'], ['sportsbook', 'Sportsbook sandbox'], ['strategy-sandbox', 'Strategy sandbox'],
-  ['sports/*', 'Sports learning hub'], ['sportsbook/*', 'Sportsbook sandbox'],
-  ['pnl-stats', 'P&L study'], ['slot-factory', 'Slot factory'], ['risk-academy', 'Risk academy'],
-  ['vip-lab', 'VIP lab'], ['observatory', 'Observatory'], ['missions', 'Missions'], ['vip', 'VIP progress'],
-  ['learn', 'Learn'], ['activity', 'Activity'], ['verify', 'Verify fairness'], ['race', 'Race board'],
-  ['promotions', 'Practice promotions'], ['collections', 'Collections'], ['settings', 'Settings'],
-  ['originals', 'Originals lobby'], ['slots-lobby', 'Slots lobby'], ['live', 'Live studio'],
-  ['sandbox', 'Strategy sandbox'], ['insights', 'P&L study'],
-]
+// 6 Curve & Runner Games (PixiCurveEngine)
+const loadCurves = () => import('./games/curves')
+const CrashGame = lazyNamed(loadCurves, 'CrashGame')
+const LimboGame = lazyNamed(loadCurves, 'LimboGame')
+const DiceGame = lazyNamed(loadCurves, 'DiceGame')
+const PumpGame = lazyNamed(loadCurves, 'PumpGame')
+const DrillGame = lazyNamed(loadCurves, 'DrillGame')
+const DinoGame = lazyNamed(loadCurves, 'DinoGame')
 
-const slotTemplateRoutes: Array<[string, string]> = [
-  ['vault-rush', 'Vault Rush'], ['river-catcher', 'River Catcher'], ['dust-rail', 'Dust Rail Bounty'],
-  ['storm-banner', 'Storm Banner'], ['bassline-bonus', 'Bassline Bonus'], ['scarab-spin', 'Scarab Spin'],
-  ['bars', 'Bars'], ['blue-samurai', 'Blue Samurai'], ['wanted-revelation', 'Wanted Revelation'],
-  ['gates-ascent', 'Gates of Ascent'], ['bass-bayou', 'Bass Bayou Collect'], ['mummy-cascade', 'Mummy Cascade'],
-  ['phoenix-megaways', 'Phoenix Megaways'], ['mansion-megaways', 'Mansion Megaways'],
-  ['ghostblade-strike', 'Ghostblade Strike'], ['iron-fist', 'Iron Fist Demolition'],
-  ['coop-cluck', 'Coop Cluck Cluster'], ['miko-spirit', 'Miko Spirit Lanterns'],
-  ['forge-anvil', 'Forge of the Anvil'], ['gummy-drops', 'Gummy Drops'],
-]
+// 8 Grid & Ascent Games (PixiGridEngine)
+const loadGrids = () => import('./games/grids')
+const MinesGame = lazyNamed(loadGrids, 'MinesGame')
+const TowerGame = lazyNamed(loadGrids, 'TowerGame')
+const KenoGame = lazyNamed(loadGrids, 'KenoGame')
+const DiamondsGame = lazyNamed(loadGrids, 'DiamondsGame')
+const SnakesGame = lazyNamed(loadGrids, 'SnakesGame')
+const ChickenCrossGame = lazyNamed(loadGrids, 'ChickenCrossGame')
+const MolesGame = lazyNamed(loadGrids, 'MolesGame')
+const LotteryGame = lazyNamed(loadGrids, 'LotteryGame')
 
-const slotAliases: Array<[string, string]> = [
-  ['scarab', 'scarab-spin'], ['bass-bayou-collect', 'bass-bayou'], ['bass-bayou-collection', 'bass-bayou'],
-  ['ghostblade', 'ghostblade-strike'], ['miko-spirit-lanterns', 'miko-spirit'],
-  ['miko-spirit-laterns', 'miko-spirit'], ['forge-of-the-anvil', 'forge-anvil'],
-]
+// 8 Showcase & Physics Games (PixiShowcasePhysicsEngine)
+const loadShowcase = () => import('./games/showcase')
+const PlinkoGame = lazyNamed(loadShowcase, 'PlinkoGame')
+const CasesGame = lazyNamed(loadShowcase, 'CasesGame')
+const PacksGame = lazyNamed(loadShowcase, 'PacksGame')
+const CoinFlipGame = lazyNamed(loadShowcase, 'CoinFlipGame')
+const FlipGame = lazyNamed(loadShowcase, 'FlipGame')
+const RpsGame = lazyNamed(loadShowcase, 'RpsGame')
+const DartsGame = lazyNamed(loadShowcase, 'DartsGame')
+const GuessGame = lazyNamed(loadShowcase, 'GuessGame')
 
-const routeDefinitions: RouteDefinition[] = [
-  { path: '/', label: 'Lobby', page: pageFor('Lobby') },
-  ...gameRoutes.map(([slug, label]) => ({ path: `/${slug}`, label, page: pageFor(label) })),
-  ...aliases.map(([alias, slug]) => ({
-    path: `/${alias}`,
-    label: gameRoutes.find(([candidate]) => candidate === slug)?.[1] ?? slug,
-    page: pageFor(gameRoutes.find(([candidate]) => candidate === slug)?.[1] ?? slug),
-  })),
-  ...utilityRoutes.map(([slug, label]) => ({ path: `/${slug}`, label, page: pageFor(label) })),
-  ...slotTemplateRoutes.map(([slug, label]) => ({ path: `/${slug}`, label, page: pageFor(label) })),
-  ...slotAliases.map(([alias, target]) => ({
-    path: `/${alias}`,
-    label: slotTemplateRoutes.find(([slug]) => slug === target)?.[1] ?? target,
-    page: pageFor(slotTemplateRoutes.find(([slug]) => slug === target)?.[1] ?? target),
-  })),
+const slotTemplatePaths = [
+  'vault-rush', 'river-catcher', 'dust-rail', 'storm-banner', 'bassline-bonus',
+  'scarab-spin', 'scarab', 'bars', 'blue-samurai', 'wanted-revelation', 'gates-ascent',
+  'bass-bayou', 'bass-bayou-collect', 'bass-bayou-collection', 'mummy-cascade',
+  'phoenix-megaways', 'mansion-megaways', 'ghostblade-strike', 'ghostblade',
+  'iron-fist', 'coop-cluck', 'miko-spirit', 'miko-spirit-lanterns', 'miko-spirit-laterns',
+  'forge-anvil', 'forge-of-the-anvil', 'gummy-drops', 'slot-factory',
 ]
 
 export default function App() {
   return (
-    <Suspense fallback={<div className="grid min-h-screen place-items-center bg-obsidian-950 text-sm text-gray-400">Loading runtime…</div>}>
-      <Routes>
-        {routeDefinitions.map(({ path, page: Page }) => <Route key={path} path={path} element={<Page />} />)}
-        <Route path="*" element={<Navigate replace to="/" />} />
-      </Routes>
-    </Suspense>
+    <CasinoShell>
+      <Suspense fallback={<div className="grid min-h-[60vh] place-items-center text-sm text-slate-400">Loading stage…</div>}>
+        <Routes>
+          <Route path="/" element={<LobbyPage />} />
+          <Route path="/originals" element={<OriginalsPage />} />
+          <Route path="/slots-lobby" element={<SlotsLobbyPage />} />
+          <Route path="/live" element={<LiveTablesPage />} />
+
+          {/* 8 Table & Card Games */}
+          <Route path="/blackjack" element={<BlackjackGame />} />
+          <Route path="/baccarat" element={<BaccaratGame />} />
+          <Route path="/poker" element={<PokerGame />} />
+          <Route path="/war" element={<CasinoWarGame />} />
+          <Route path="/casinowar" element={<CasinoWarGame />} />
+          <Route path="/videopoker" element={<VideoPokerGame />} />
+          <Route path="/video-poker" element={<VideoPokerGame />} />
+          <Route path="/hilo" element={<HiloGame />} />
+          <Route path="/hilocards" element={<HiloGame />} />
+          <Route path="/sicbo" element={<SicBoGame />} />
+          <Route path="/tarot" element={<TarotGame />} />
+
+          {/* 4 Wheel & Ribbon Games */}
+          <Route path="/roulette" element={<RouletteGame />} />
+          <Route path="/wheel" element={<WheelGame />} />
+          <Route path="/color" element={<ColorPickGame />} />
+          <Route path="/colorpick" element={<ColorPickGame />} />
+          <Route path="/slide" element={<SlideGame />} />
+
+          {/* 2 Slot Studios + Template Routes */}
+          <Route path="/slots" element={<SlotsGame />} />
+          <Route path="/tomeoflife" element={<TomeOfLifeGame />} />
+          <Route path="/tome-of-life" element={<TomeOfLifeGame />} />
+          {slotTemplatePaths.map((slug) => (
+            <Route key={slug} path={`/${slug}`} element={<SlotsGame />} />
+          ))}
+
+          {/* 6 Curve & Runner Games */}
+          <Route path="/crash" element={<CrashGame />} />
+          <Route path="/limbo" element={<LimboGame />} />
+          <Route path="/dice" element={<DiceGame />} />
+          <Route path="/pump" element={<PumpGame />} />
+          <Route path="/drill" element={<DrillGame />} />
+          <Route path="/dino" element={<DinoGame />} />
+
+          {/* 8 Grid & Ascent Games */}
+          <Route path="/mines" element={<MinesGame />} />
+          <Route path="/tower" element={<TowerGame />} />
+          <Route path="/keno" element={<KenoGame />} />
+          <Route path="/diamonds" element={<DiamondsGame />} />
+          <Route path="/snakes" element={<SnakesGame />} />
+          <Route path="/chickencross" element={<ChickenCrossGame />} />
+          <Route path="/moles" element={<MolesGame />} />
+          <Route path="/lottery" element={<LotteryGame />} />
+
+          {/* 8 Showcase & Physics Games */}
+          <Route path="/plinko" element={<PlinkoGame />} />
+          <Route path="/cases" element={<CasesGame />} />
+          <Route path="/packs" element={<PacksGame />} />
+          <Route path="/coinflip" element={<CoinFlipGame />} />
+          <Route path="/coin-flip" element={<CoinFlipGame />} />
+          <Route path="/flip" element={<FlipGame />} />
+          <Route path="/rps" element={<RpsGame />} />
+          <Route path="/rock-paper-scissors" element={<RpsGame />} />
+          <Route path="/darts" element={<DartsGame />} />
+          <Route path="/guess" element={<GuessGame />} />
+
+          {/* 12 Meta / Analytics / Utility Pages */}
+          <Route path="/missions" element={<MissionsPage />} />
+          <Route path="/vip" element={<VipPage />} />
+          <Route path="/vip-lab" element={<VipPage />} />
+          <Route path="/learn" element={<LearnPage />} />
+          <Route path="/risk-academy" element={<LearnPage />} />
+          <Route path="/sandbox" element={<SandboxPage />} />
+          <Route path="/strategy-sandbox" element={<SandboxPage />} />
+          <Route path="/insights" element={<InsightsPage />} />
+          <Route path="/observatory" element={<InsightsPage />} />
+          <Route path="/pnl-stats" element={<InsightsPage />} />
+          <Route path="/collections" element={<CollectionsPage />} />
+          <Route path="/sports" element={<SportsbookPage />} />
+          <Route path="/sports/*" element={<SportsbookPage />} />
+          <Route path="/sportsbook" element={<SportsbookPage />} />
+          <Route path="/sportsbook/*" element={<SportsbookPage />} />
+          <Route path="/verify" element={<VerifyPage />} />
+          <Route path="/race" element={<RacePage />} />
+          <Route path="/promotions" element={<PromotionsPage />} />
+          <Route path="/activity" element={<ActivityPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+
+          <Route path="*" element={<Navigate replace to="/" />} />
+        </Routes>
+      </Suspense>
+    </CasinoShell>
   )
 }
