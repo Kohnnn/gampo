@@ -1,0 +1,8 @@
+export { MinesGame } from './MinesGame'
+export { TowerGame } from './TowerGame'
+export { KenoGame } from './KenoGame'
+export { DiamondsGame } from './DiamondsGame'
+export { SnakesGame } from './SnakesGame'
+export { ChickenCrossGame } from './ChickenCrossGame'
+export { MolesGame } from './MolesGame'
+export { LotteryGame } from './LotteryGame'
