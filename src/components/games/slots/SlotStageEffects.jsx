@@ -37,6 +37,14 @@ export function SlotWinTierCelebration({ multiplier = 0, amount = 0, trigger = 0
             }}
         >
             {!reduceMotion && <span className="slot-win-burst" aria-hidden="true">{Array.from({ length: 8 }).map((_, index) => <i key={index} style={{ '--burst-i': index }} />)}</span>}
+            {!reduceMotion && (
+                <span className="slot-win-multiplier-float" aria-hidden="true" data-win-multiplier={multiplier}>
+                    {Array.from({ length: 5 }).map((_, index) => (
+                        <i key={index} style={{ '--float-i': index }} />
+                    ))}
+                    <b>×{multiplier.toFixed(2)}</b>
+                </span>
+            )}
             <span className="slot-win-tier-celebration-kicker">{tier.label}</span>
             <strong>{formatCredits(amount)}</strong>
             <small>{multiplier.toFixed(2)}×</small>

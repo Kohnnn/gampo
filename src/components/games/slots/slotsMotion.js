@@ -19,6 +19,8 @@ export const SLOT_REEL_ANTICIPATION_MULTIPLIER = 1.65
 export const SLOT_REEL_SLAM_DURATION_MS = Object.freeze({ normal: 440, turbo: 250 })
 export const SLOT_REEL_LANDING_FLASH_MS = Object.freeze({ normal: 360, turbo: 220 })
 export const SLOT_REEL_STREAK_DURATION_MS = Object.freeze({ normal: 180, turbo: 120 })
+export const SLOT_REEL_VELOCITY_BLUR_PX = Object.freeze({ normal: 2.8, turbo: 4.6 })
+export const SLOT_REEL_STOP_THUD_MS = Object.freeze({ normal: 150, turbo: 105 })
 export const SLOT_DUEL_SLASH_STEP_MS = 112
 // Five columns is the baseline cadence.  Wide cluster/megaways boards need
 // more stop callbacks, but they should not make the final reel land later than
@@ -202,6 +204,60 @@ export function buildSpinStreakProfile({ mode = 'normal', reduceMotion = false, 
             '--slot-streak-duration': `${durationMs}ms`,
             '--slot-streak-blur': `${blurPx}px`,
             '--slot-streak-opacity': opacity,
+        },
+    }
+}
+
+/**
+ * Return the complete presentation contract for one reel column.  The game
+ * engine still owns the stop schedule.  This helper only exposes deterministic
+ * CSS variables so each column can carry its own velocity, slam and settle
+ * cadence without adding timers to the renderer.
+ */
+export function buildReelColumnMotion({
+    col = 0,
+    mode = 'normal',
+    reduceMotion = false,
+    spinning = false,
+    landing = false,
+    anticipating = false,
+    symbol = null,
+} = {}) {
+    const index = Math.max(0, Math.floor(toFiniteNumber(col, 0)))
+    const normalizedMode = normalizeSpinMode(mode)
+    const speedKey = normalizedMode === 'turbo' ? 'turbo' : 'normal'
+    const streak = buildSpinStreakProfile({
+        mode: normalizedMode,
+        reduceMotion,
+        intensity: anticipating ? 1.28 : 1,
+    })
+    const landingBeat = buildReelLandingMotion({
+        col: index,
+        mode: normalizedMode,
+        reduceMotion,
+        symbol,
+        critical: anticipating,
+    })
+    const reduced = Boolean(reduceMotion || normalizedMode === 'instant')
+    const anticipationPitch = anticipating && !reduced ? 1.12 + Math.min(index, 5) * 0.025 : 1
+    const travelDelayMs = reduced ? 0 : index * (speedKey === 'turbo' ? 24 : 38)
+    return {
+        col: index,
+        spinning: Boolean(spinning),
+        landing: Boolean(landing),
+        anticipating: Boolean(anticipating),
+        velocity: reduced ? 0 : streak.velocity,
+        cssVars: {
+            ...streak.cssVars,
+            '--slot-reel-col': index,
+            '--slot-reel-travel-delay': `${travelDelayMs}ms`,
+            '--slot-reel-stop-delay': `${landingBeat.delayMs}ms`,
+            '--slot-reel-slam-duration': `${landingBeat.slamMs}ms`,
+            '--slot-reel-thud-duration': `${reduced ? 0 : SLOT_REEL_STOP_THUD_MS[speedKey]}ms`,
+            '--slot-reel-overshoot': `${landingBeat.overshootPx}px`,
+            '--slot-reel-settle-duration': `${landingBeat.settleMs}ms`,
+            '--slot-reel-streak-blur': `${reduced ? 0 : SLOT_REEL_VELOCITY_BLUR_PX[speedKey]}px`,
+            '--slot-reel-anticipation-pitch': anticipationPitch,
         },
     }
 }

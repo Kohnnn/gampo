@@ -1,14 +1,14 @@
 import WinPathOverlay from '../primitives/WinPathOverlay'
 import { getColumnRows } from './slotFactory'
 import SlotSymbol from './SlotSymbol'
-import { buildPaylineLaserPaths } from './slotsMotion'
+import { buildPaylineLaserPaths, buildReelColumnMotion } from './slotsMotion'
 
 /** @typedef {import('./slotReelPresentation').SlotCellPosition} SlotCellPosition */
 /** @typedef {import('./slotReelPresentation').SlotReelSymbol} SlotReelSymbol */
 /** @typedef {{ index: number, value: number }} IndexedMultiplier */
 /** @typedef {{ wins?: import('react').ComponentProps<typeof WinPathOverlay>['wins'], cascadeSteps?: number, moneyValues?: IndexedMultiplier[], orbValues?: IndexedMultiplier[] }} ReelResult */
 
-function ReelSymbolStrip({ config, item, index, spinning = false }) {
+function ReelSymbolStrip({ config, item, index, spinning = false, motion = null }) {
     // A settled cell owns one visible symbol.  During a spin we add a short
     // recyclable strip so the reel can scroll inside its own clipped window.
     // Keeping the idle path to one node avoids four stacked images being laid
@@ -27,6 +27,7 @@ function ReelSymbolStrip({ config, item, index, spinning = false }) {
                     </span>
                 ))}
             </span>
+            {spinning && <span className="slot-reel-velocity-streak" aria-hidden="true" data-slot-velocity={motion?.velocity || 0} />}
         </span>
     )
 }
@@ -51,7 +52,7 @@ export function renderSlotReels({
     config, cabinetAtmosphere = config?.cabinetAtmosphere, stageFullscreen, reelFrameRef, running, stoppedCols, anticipating, anticipationScatters,
     lockedCols, toggleColLock, wildColumns, displayGrid, cellPositions, lastResult, winningCells,
     cascadePopCells, stickyWilds, cascadeStepIndex, cascadeTraceCells, retriggerFlyers, retriggerPop,
-    showPaylines, paylinesInfo, duelReels = [], nearMiss = null,
+    showPaylines, paylinesInfo, duelReels = [], nearMiss = null, spinMode = 'normal', reduceMotion = false,
 }) {
     const laserWins = Array.isArray(lastResult?.winBreakdown) && lastResult.winBreakdown.length > 0
         ? lastResult.winBreakdown
@@ -151,15 +152,26 @@ export function renderSlotReels({
                                         const dropping = cascadeStepIndex >= 0 && !popping
                                         const moneyValue = lastResult?.moneyValues?.find(m => m.index === index)?.value
                                         const orbValue = lastResult?.orbValues?.find(o => o.index === index)?.value
+                                        const motion = buildReelColumnMotion({
+                                            col,
+                                            mode: spinMode,
+                                            reduceMotion,
+                                            spinning,
+                                            landing,
+                                            anticipating: Boolean(anticipating && col >= config.layout.cols - 2),
+                                            symbol: item,
+                                        })
                                         return (
                                             <span
                                                 key={`mw-${index}`}
                                                 data-slot-cell-index={index}
+                                                data-reel-column={col}
+                                                data-reel-state={spinning ? 'spinning' : landing ? 'landing' : 'settled'}
                                     className={`slot-cell type-${item?.type || 'pay'} symbol-${item?.id || 'na'} ${spinning ? 'spinning' : ''} ${landing ? 'reel-landing' : ''} ${featureLanding ? 'feature-landing' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${holdLockedByIndex.has(index) ? 'hold-locked' : ''} ${anticipating && col >= config.layout.cols - 2 ? 'anticipation-reel' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''}`}
                                                 data-anticipation={anticipating && running && col >= config.layout.cols - 2 && spinning ? 'true' : undefined}
-                                                style={{ animationDelay: `${col * 45}ms` }}
+                                                style={{ ...motion.cssVars, animationDelay: `${col * 45}ms` }}
                                             >
-                                                <ReelSymbolStrip config={config} item={item} index={index} spinning={spinning} />
+                                                <ReelSymbolStrip config={config} item={item} index={index} spinning={spinning} motion={motion} />
                                                 <em data-slot-symbol-label={item?.id}>{item?.label}</em>
                                                 {moneyValue ? <i className="money-chip" aria-label={`Raw prize multiplier ${moneyValue}`}>{moneyValue.toFixed(2)}× raw</i> : null}
                                                 {orbValue ? <i className="orb-chip" aria-hidden>×{orbValue}</i> : null}
@@ -194,15 +206,26 @@ export function renderSlotReels({
                             const moneyValue = lastResult?.moneyValues?.find(m => m.index === index)?.value
                             const orbValue = lastResult?.orbValues?.find(o => o.index === index)?.value
                             const isSticky = stickyWilds.includes(index)
+                            const motion = buildReelColumnMotion({
+                                col,
+                                mode: spinMode,
+                                reduceMotion,
+                                spinning,
+                                landing,
+                                anticipating: Boolean(anticipating && col >= config.layout.cols - 2),
+                                symbol: item,
+                            })
                             return (
                                 <div
                                     key={index}
                                     data-slot-cell-index={index}
+                                    data-reel-column={col}
+                                    data-reel-state={spinning ? 'spinning' : landing ? 'landing' : 'settled'}
                                     className={`slot-cell type-${item.type || 'pay'} symbol-${item.id} ${spinning ? 'spinning' : ''} ${landing ? 'reel-landing' : ''} ${featureLanding ? 'feature-landing' : ''} ${winning ? 'winning' : ''} ${popping ? 'cascade-pop' : ''} ${dropping ? 'cascade-drop' : ''} ${orbValue ? 'orb-active' : ''} ${holdLockedByIndex.has(index) ? 'hold-locked' : ''} ${inAnticipationCol ? 'anticipating' : ''} ${anticipating && col >= config.layout.cols - 2 ? 'anticipation-reel' : ''} ${isSticky ? 'sticky' : ''} ${!spinning && wildColumns.has(col) ? 'wild-column' : ''} ${duelColumns.has(col) ? 'duel-cell' : ''} ${lockedCols.has(col) ? 'is-locked-cell' : ''}`}
                                     data-anticipation={anticipating && running && col >= config.layout.cols - 2 && spinning ? 'true' : undefined}
-                                    style={{ animationDelay: `${col * 45}ms` }}
+                                    style={{ ...motion.cssVars, animationDelay: `${col * 45}ms` }}
                                 >
-                                    <ReelSymbolStrip config={config} item={item} index={index} spinning={spinning} />
+                                    <ReelSymbolStrip config={config} item={item} index={index} spinning={spinning} motion={motion} />
                                     <em data-slot-symbol-label={item.id}>{item.label}</em>
                                     {moneyValue ? <i className="money-chip" aria-label={`Raw prize multiplier ${moneyValue}`}>{moneyValue.toFixed(2)}× raw</i> : null}
                                     {orbValue ? <i className="orb-chip" aria-hidden>×{orbValue}</i> : null}
