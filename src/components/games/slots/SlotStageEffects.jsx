@@ -1,3 +1,5 @@
+import { useEffect } from 'react'
+import confetti from 'canvas-confetti'
 import { winCelebrationTier } from './slotWinPresentation'
 import { formatCredits } from '../../../utils/simulationMath'
 
@@ -6,6 +8,40 @@ import { formatCredits } from '../../../utils/simulationMath'
 /** @typedef {{ id: string, label: string }} MysteryReveal */
 /** @typedef {ReturnType<typeof import('./slotBonusCinematics').getBonusCinematic> & TriggeredEffect} BonusCinematic */
 /** @typedef {{ totalWin: number, played: number, totalAwarded: number, retriggers: number, baseBet: number } & TriggeredEffect} BonusEndBanner */
+
+/**
+ * Fire a crisp, canvas-backed particle burst for a slot celebration. The
+ * trigger is deliberately supplied by the existing event counters so a
+ * rerender does not replay a celebration. `canvas-confetti` handles its own
+ * canvas lifecycle and honours reduced-motion at the call site as well as in
+ * its internal accessibility guard.
+ *
+ * @param {{ trigger?: number, reduceMotion?: boolean, intensity?: 'win'|'bonus' }} props
+ */
+function SlotConfettiBurst({ trigger = 0, reduceMotion = false, intensity = 'win' }) {
+    useEffect(() => {
+        if (!trigger || reduceMotion || typeof window === 'undefined') return undefined
+
+        const isBonus = intensity === 'bonus'
+        confetti({
+            particleCount: isBonus ? 92 : 64,
+            spread: isBonus ? 74 : 58,
+            startVelocity: isBonus ? 34 : 28,
+            gravity: 0.9,
+            decay: 0.92,
+            ticks: 180,
+            scalar: 0.86,
+            origin: { x: 0.5, y: 0.46 },
+            colors: isBonus
+                ? ['#ffd166', '#f6bd60', '#fff3b0', '#6ee7b7', '#93c5fd']
+                : ['#ffd166', '#f6bd60', '#fff3b0', '#f59e0b', '#fef3c7'],
+            disableForReducedMotion: true,
+        })
+        return undefined
+    }, [intensity, reduceMotion, trigger])
+
+    return null
+}
 
 /**
  * @param {{
@@ -57,34 +93,39 @@ export function renderSlotStageEffects({ running, reduceMotion, templateId, bonu
     return (
         <>
             {!running && winTierMultiplier >= 15 && (
-                <SlotWinTierCelebration
-                    multiplier={winTierMultiplier}
-                    amount={winAmount}
-                    trigger={winTrigger}
-                    reduceMotion={reduceMotion}
-                    onSkip={onSkipWin}
-                />
+                <>
+                    <SlotConfettiBurst trigger={winTrigger} reduceMotion={reduceMotion} />
+                    <SlotWinTierCelebration
+                        multiplier={winTierMultiplier}
+                        amount={winAmount}
+                        trigger={winTrigger}
+                        reduceMotion={reduceMotion}
+                        onSkip={onSkipWin}
+                    />
+                </>
             )}
             {bonusCine && !running && (
-                <div
-                    className={`slot-bonus-cine cine-${bonusCine.family}`}
-                    key={`cine-${bonusCine.trigger}`}
-                    data-slot-effect="bonus-cinematic"
-                    style={bonusCine.accent ? { '--slot-accent': bonusCine.accent } : undefined}
-                    aria-hidden="true"
-                >
-                    <div className="slot-bonus-cine-veil" />
-                    <div className="slot-bonus-cine-gate slot-bonus-cine-gate-left" />
-                    <div className="slot-bonus-cine-gate slot-bonus-cine-gate-right" />
-                    <div className="slot-bonus-cine-sweep" />
-                    <div className="slot-bonus-cine-core">
-                        <span className="slot-bonus-cine-glyph">{bonusCine.glyph}</span>
-                        <span className="slot-bonus-cine-eyebrow">{bonusCine.eyebrow}</span>
-                        <strong className="slot-bonus-cine-title">{bonusCine.title}</strong>
-                        <em className="slot-bonus-cine-caption">{bonusCine.caption}</em>
-                        <i className="slot-bonus-cine-spins">{bonusCine.spinsLabel}</i>
+                <>
+                    <SlotConfettiBurst trigger={bonusCine.trigger} reduceMotion={reduceMotion} intensity="bonus" />
+                    <div
+                        className={`slot-bonus-cine cine-${bonusCine.family}`}
+                        key={`cine-${bonusCine.trigger}`}
+                        data-slot-effect="bonus-cinematic"
+                        style={bonusCine.accent ? { '--slot-accent': bonusCine.accent } : undefined}
+                        aria-hidden="true"
+                    >
+                        <div className="slot-bonus-cine-veil" />
+                        <div className="slot-bonus-cine-gate slot-bonus-cine-gate-left" />
+                        <div className="slot-bonus-cine-gate slot-bonus-cine-gate-right" />
+                        <div className="slot-bonus-cine-core">
+                            <span className="slot-bonus-cine-glyph">{bonusCine.glyph}</span>
+                            <span className="slot-bonus-cine-eyebrow">{bonusCine.eyebrow}</span>
+                            <strong className="slot-bonus-cine-title">{bonusCine.title}</strong>
+                            <em className="slot-bonus-cine-caption">{bonusCine.caption}</em>
+                            <i className="slot-bonus-cine-spins">{bonusCine.spinsLabel}</i>
+                        </div>
                     </div>
-                </div>
+                </>
             )}
 
             {eventFlash && !running && (
@@ -106,19 +147,7 @@ export function renderSlotStageEffects({ running, reduceMotion, templateId, bonu
             )}
 
             {coinShower && !running && (
-                <div className="slot-coin-shower" key={`coins-${coinShower.trigger}`} data-slot-effect="coin-shower" aria-hidden="true">
-                    {Array.from({ length: 18 }).map((_, i) => (
-                        <i
-                            key={i}
-                            className="slot-coin"
-                            style={{
-                                '--coin-x': `${(i * 53) % 100}%`,
-                                '--coin-delay': `${(i % 6) * 80}ms`,
-                                '--coin-dur': `${900 + (i % 5) * 130}ms`,
-                            }}
-                        />
-                    ))}
-                </div>
+                <SlotConfettiBurst trigger={coinShower.trigger} reduceMotion={reduceMotion} />
             )}
 
             {nearMiss && !running && (
@@ -152,13 +181,7 @@ export function renderSlotBonusEnd({ bonusEndBanner, reduceMotion }) {
             key={bonusEndBanner.trigger}
             role="status"
         >
-            {!reduceMotion && bigWin && (
-                <span className="slot-bonus-end-coins" aria-hidden>
-                    {Array.from({ length: 14 }).map((_, i) => (
-                        <i key={i} style={{ '--i': i, left: `${(i * 7 + 4) % 96}%`, animationDelay: `${(i % 7) * 90}ms` }} />
-                    ))}
-                </span>
-            )}
+            {bigWin && <SlotConfettiBurst trigger={bonusEndBanner.trigger} reduceMotion={reduceMotion} intensity="bonus" />}
             <span className="slot-bonus-end-kicker">{bigWin ? 'Huge bonus!' : 'Bonus complete'}</span>
             <strong>{formatCredits(totalWin)}</strong>
             <em>{bonusEndBanner.played} of {bonusEndBanner.totalAwarded} spins{bonusEndBanner.retriggers > 0 ? ` · ${bonusEndBanner.retriggers}× retrigger` : ''} · Already credited across spins</em>
