@@ -217,19 +217,18 @@ export default function KenoGame() {
                             <span className="keno-space-hint"><kbd>Space</kbd> Draw</span>
                         </div>
                     </div>
-                    <section className="keno-payout-ladder" aria-label={`Live payout ladder, ${selected.length} picks, ${riskMode} risk`}>
-                        <div className="keno-payout-ladder-head">
-                            <span>LIVE PAYOUT LADDER</span>
+                    <section className="keno-payout-ribbon" aria-label={`Live payout ribbon, ${selected.length} picks, ${riskMode} risk`}>
+                        <div className="keno-payout-ribbon-head">
+                            <span>LIVE PAYOUT RIBBON</span>
                             <strong><span className={`keno-risk-dot ${riskMode.toLowerCase()}`} /> {riskMode} RISK · {selected.length} PICKS</strong>
                         </div>
-                        <div className="keno-payout-ladder-rows">
+                        <div className="keno-payout-ribbon-chips">
                             {(liveDist?.outcomes || []).map(row => {
                                 const current = row.hits === liveHits
-                                return <div key={row.hits} className={`keno-payout-rung ${current ? 'current' : ''} ${row.multiplier > 0 ? 'paying' : 'empty'}`}>
-                                    <span className="keno-rung-hits">{row.hits} <small>HIT{row.hits === 1 ? '' : 'S'}</small></span>
-                                    <span className="keno-rung-track"><i style={{ '--rung-fill': `${Math.min(100, row.multiplier > 0 ? 26 + Math.log10(row.multiplier + 1) * 32 : 6)}%` }} /></span>
+                                return <div key={row.hits} className={`keno-payout-chip ${current ? 'current' : ''} ${row.multiplier > 0 ? 'paying' : 'empty'}`}>
+                                    <span className="keno-chip-hits">{row.hits} <small>HIT{row.hits === 1 ? '' : 'S'}</small></span>
                                     <strong>{row.multiplier > 0 ? `${row.multiplier}×` : '—'}</strong>
-                                    <em>{row.multiplier > 0 ? formatCredits(round2(stake * row.multiplier)) : 'No return'}</em>
+                                    <em>{row.multiplier > 0 ? formatCredits(row.returnAmount) : 'No return'}</em>
                                 </div>
                             })}
                         </div>

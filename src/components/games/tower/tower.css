@@ -343,3 +343,103 @@
 .gampo-reduce-motion .tower-hazard-burst::before,
 .gampo-reduce-motion .tower-hazard-burst::after,
 .gampo-reduce-motion .tower-hazard-burst span { animation: none; opacity: .6; }
+
+/* Architectural chamber pass. Locked floors stay legible as dark rooms, safe
+   floors read as lit chambers, and the active floor carries a beacon that
+   anchors the ascent track. */
+.tower-stack {
+    isolation: isolate;
+}
+
+.tower-stack::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    top: -10px;
+    bottom: -10px;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-50%);
+    background: linear-gradient(180deg, rgba(255, 207, 90, .08), rgba(65, 214, 255, .64) 48%, rgba(0, 231, 1, .18));
+    box-shadow: 0 0 12px rgba(65, 214, 255, .55);
+    pointer-events: none;
+}
+
+.tower-tile {
+    grid-template-columns: 1fr auto 1fr;
+}
+
+.tower-tile.locked {
+    background:
+        linear-gradient(145deg, rgba(255, 255, 255, .08), transparent 18%),
+        linear-gradient(160deg, rgba(30, 46, 58, .96), rgba(5, 13, 21, .99));
+    border-color: rgba(129, 162, 181, .22);
+    color: rgba(183, 207, 221, .68);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), inset 0 -10px 18px rgba(0, 0, 0, .38), 0 7px 13px rgba(0, 0, 0, .42);
+}
+
+.tower-tile-state {
+    grid-column: 2;
+    justify-self: center;
+    color: rgba(183, 207, 221, .52);
+    font-size: 8px;
+    font-weight: 950;
+    letter-spacing: .14em;
+    line-height: 1;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .8);
+}
+
+.tower-tile-beacon {
+    position: absolute;
+    left: 9px;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    transform: translateY(-50%);
+    border-radius: 50%;
+    background: #607888;
+    box-shadow: 0 0 0 2px rgba(96, 120, 136, .12);
+}
+
+.tower-tile.locked .tower-tile-state { color: rgba(157, 180, 194, .5); }
+.tower-tile.lit .tower-tile-state { color: #a5ffe2; }
+.tower-tile.lit .tower-tile-beacon { background: #00e701; box-shadow: 0 0 0 2px rgba(0, 231, 1, .18), 0 0 10px rgba(0, 231, 1, .75); }
+
+.tower-tile.current {
+    cursor: pointer;
+}
+
+.tower-tile.current .tower-tile-state {
+    color: #ffe49a;
+    text-shadow: 0 0 8px rgba(255, 207, 90, .72);
+}
+
+.tower-tile.current .tower-tile-beacon {
+    background: #ffcf5a;
+    box-shadow: 0 0 0 3px rgba(255, 207, 90, .2), 0 0 16px rgba(255, 207, 90, .95);
+    animation: towerBeaconPulse 1.1s ease-in-out infinite;
+}
+
+.tower-tile.summit {
+    border-color: rgba(255, 207, 90, .74);
+    background:
+        linear-gradient(145deg, rgba(255, 242, 173, .2), transparent 20%),
+        linear-gradient(160deg, rgba(104, 73, 20, .9), rgba(28, 23, 14, .98));
+    box-shadow: inset 0 1px 0 rgba(255, 246, 192, .4), inset 0 -10px 18px rgba(36, 19, 0, .38), 0 0 22px rgba(255, 207, 90, .28), 0 8px 15px rgba(0, 0, 0, .46);
+}
+
+.tower-tile.summit .tower-tile-floor,
+.tower-tile.summit .tower-tile-mult,
+.tower-tile.summit .tower-tile-state { color: #ffe8a5; }
+
+.tower-tile.summit .tower-tile-floor::before { color: rgba(255, 207, 90, .9); }
+.tower-tile.summit .tower-tile-beacon { background: #ffcf5a; box-shadow: 0 0 0 2px rgba(255, 207, 90, .24), 0 0 12px rgba(255, 207, 90, .9); }
+.tower-tile.summit.current .tower-tile-beacon { animation: towerBeaconPulse 1.1s ease-in-out infinite; }
+
+@keyframes towerBeaconPulse {
+    0%, 100% { transform: translateY(-50%) scale(.78); opacity: .7; }
+    50% { transform: translateY(-50%) scale(1.2); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) { .tower-tile.current .tower-tile-beacon { animation: none; } }
+.gampo-reduce-motion .tower-tile.current .tower-tile-beacon { animation: none; }
