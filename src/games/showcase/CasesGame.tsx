@@ -48,7 +48,7 @@ export function CasesGame() {
 
   useEffect(() => {
     let cancelled = false
-    fetch('/data/cs-cases.json').then((response) => response.ok ? response.json() as Promise<ManifestCase[]> : []).then((items) => { if (!cancelled && Array.isArray(items) && items.length) { setManifest(items); setSelectedCase(items[0].id) } }).catch(() => undefined)
+    fetch('/data/cs-cases.json').then((response) => response.ok ? response.json() as Promise<ManifestCase[]> : []).then((items) => { if (!cancelled && Array.isArray(items) && items.length) { setManifest(items); const preferred = items.find((c) => (c.items?.length ?? 0) >= 10) ?? items[0]; setSelectedCase(preferred.id) } }).catch(() => undefined)
     return () => { cancelled = true }
   }, [])
   const activeCase = manifest.find((item) => item.id === selectedCase) ?? manifest[0]

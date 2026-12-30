@@ -232,6 +232,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     const init = async () => {
       await app.init({ antialias: true, background: 0x030712, preference: 'webgl', resolution: Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1)), autoDensity: true })
       if (cancelled || !host) { app.destroy(true, { children: true }); return }
+      app.stage.addChild(stage)
       host.appendChild(app.canvas)
       app.canvas.setAttribute('aria-label', ariaLabel)
       layout()

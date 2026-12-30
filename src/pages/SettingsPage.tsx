@@ -6,7 +6,8 @@ import { formatCredits } from '../core/format'
 import { STARTING_BALANCE, useWalletStore } from '../core/walletStore'
 const panel='rounded-2xl border border-white/10 bg-slate-950/70 p-5'
 export default function SettingsPage(){
- const prefs=useWalletStore(s=>({soundMuted:s.soundMuted,bgmMuted:s.bgmMuted,volume:s.volume,reducedMotion:s.reducedMotion,balance:s.balance})), setAudioPrefs=useWalletStore(s=>s.setAudioPrefs), resetBalance=useWalletStore(s=>s.resetBalance)
+ const soundMuted=useWalletStore(s=>s.soundMuted), bgmMuted=useWalletStore(s=>s.bgmMuted), volume=useWalletStore(s=>s.volume), reducedMotion=useWalletStore(s=>s.reducedMotion), balance=useWalletStore(s=>s.balance), setAudioPrefs=useWalletStore(s=>s.setAudioPrefs), resetBalance=useWalletStore(s=>s.resetBalance)
+ const prefs={soundMuted,bgmMuted,volume,reducedMotion,balance}
  const [seed,setSeed]=useState(()=>getFairnessState().clientSeed), [clientSeed,setClientSeed]=useState(''), [resetOpen,setResetOpen]=useState(false)
  const updateVolume=(value:number)=>{setAudioPrefs({volume:value});audioEngine.setVolume(value)}
  const rotate=()=>{const next=rotateSeeds(clientSeed);setSeed(next.clientSeed);setClientSeed('')}
