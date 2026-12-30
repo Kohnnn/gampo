@@ -267,12 +267,24 @@ export default function DiceGame() {
             <CoreStageFrame maxWidth={920} loading={!preloader.ready} className="dice-stage-frame gs-primary-stage">
                 <div className={`dice-stage ${lastWon === true ? 'win-flash' : lastWon === false ? 'loss-flash' : ''}`}>
                     <div className="dice-outcome-wrap">
-                        <div className={`dice-roll-status ${running ? 'rolling' : lastWon === true ? 'win' : lastWon === false ? 'loss' : ''}`} aria-live="polite">
-                            <span className="dice-roll-status-dot" />
-                            {running ? 'ROLLING' : lastWon === true ? 'WIN ZONE' : lastWon === false ? 'MISS' : 'READY'}
-                        </div>
-                        <div className={`dice-big ${lastWon === true ? 'win' : lastWon === false ? 'loss' : 'idle'}`}>
-                            {lastWon === null ? '--.--' : lastRoll.toFixed(2)}
+                        <div className="dice-odometer-hero">
+                            <div className={`dice-roll-status ${running ? 'rolling' : lastWon === true ? 'win' : lastWon === false ? 'loss' : ''}`} aria-live="polite">
+                                <span className="dice-roll-status-dot" />
+                                {running ? 'ROLLING' : lastWon === true ? 'WIN ZONE' : lastWon === false ? 'MISS' : 'READY'}
+                            </div>
+                            <div className="dice-odometer-caption">ROLL ODOMETER <span>LIVE TARGET</span></div>
+                            <div className={`dice-odometer-display ${lastWon === true ? 'win' : lastWon === false ? 'loss' : ''}`}>
+                                <span className="dice-odometer-bracket" aria-hidden="true">[</span>
+                                <div className={`dice-big ${lastWon === true ? 'win' : lastWon === false ? 'loss' : 'idle'}`}>
+                                    {lastWon === null ? '50.00' : lastRoll.toFixed(2)}
+                                </div>
+                                <span className="dice-odometer-bracket" aria-hidden="true">]</span>
+                            </div>
+                            <div className="dice-target-pill" aria-label={`${rollMode === 'under' ? 'Roll under' : 'Roll over'} ${targetValue.toFixed(2)}, ${payout.toFixed(2)} times multiplier`}>
+                                <span>{rollMode === 'under' ? 'ROLL UNDER' : 'ROLL OVER'} {targetValue.toFixed(2)}</span>
+                                <span className="dice-target-separator" aria-hidden="true">·</span>
+                                <strong>{payout.toFixed(2)}×</strong>
+                            </div>
                         </div>
                         {lastWon && burstKey > 0 && <Particles key={burstKey} count={20} color="#00e701" />}
                     </div>

@@ -191,6 +191,7 @@ export default function LimboGame() {
     })
 
     const gaugePct = last ? Math.min(100, ((last - 1) / Math.max(0.01, target - 1)) * 90) : 0
+    const orbitPct = last ? Math.min(100, ((last - 1) / Math.max(0.01, target - 1)) * 100) : 0
     const recentProfit = session.history.slice(0, 12).reduce((sum, item) => sum + (item.profit || 0), 0)
 
     return (
@@ -267,12 +268,35 @@ export default function LimboGame() {
                             <path className="limbo-telemetry-progress" d="M34 228 C72 64 250 18 392 72" pathLength="1" style={{ '--limbo-progress': `${Math.max(0, Math.min(1, gaugePct / 100))}` }} />
                             <circle cx="392" cy="72" r="5" />
                         </svg>
-                        <div className="limbo-gauge" data-mobile-critical-surface>
-                            <div className="limbo-gauge-fill" style={{ height: `${gaugePct}%`, background: lastWon === false ? 'linear-gradient(0deg, #ed4245, #ffcf5a)' : 'linear-gradient(0deg, #00e701, #41d6ff)' }} />
-                            <div className="limbo-gauge-target" />
-                        </div>
                         <div className={`limbo-ring ${lastWon === true ? 'won' : lastWon === false ? 'lost' : ''}`}>
-                            <span><NumberRoll className="limbo-odometer" value={last === null ? 1 : Number(last.toFixed(2))} format={v => `${v.toFixed(2)}×`} /></span>
+                            <div className="limbo-nebula" aria-hidden="true" />
+                            <svg className="limbo-orbital-gauge" viewBox="0 0 320 320" role="img" aria-label="Limbo multiplier orbital gauge">
+                                <defs>
+                                    <linearGradient id="limboOrbitGradient" x1="0" x2="1" y1="1" y2="0">
+                                        <stop offset="0" stopColor="#41d6ff" />
+                                        <stop offset=".58" stopColor="#00e701" />
+                                        <stop offset="1" stopColor="#d7ff8a" />
+                                    </linearGradient>
+                                    <filter id="limboOrbitGlow" x="-60%" y="-60%" width="220%" height="220%">
+                                        <feGaussianBlur stdDeviation="4" result="blur" />
+                                        <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+                                    </filter>
+                                </defs>
+                                <circle className="limbo-orbit-track" cx="160" cy="160" r="132" pathLength="100" />
+                                <circle className="limbo-orbit-progress" cx="160" cy="160" r="132" pathLength="100" style={{ strokeDasharray: `${orbitPct} 100` }} />
+                                <circle className="limbo-orbit-inner" cx="160" cy="160" r="108" />
+                                <line className="limbo-target-tick" x1="160" y1="14" x2="160" y2="34" />
+                                <circle className="limbo-orbit-node" cx="160" cy="28" r="5" filter="url(#limboOrbitGlow)" />
+                            </svg>
+                            <div className="limbo-gauge-core" data-mobile-critical-surface>
+                                <span className="limbo-value"><NumberRoll className="limbo-odometer" value={last === null ? 1 : Number(last.toFixed(2))} format={v => `${v.toFixed(2)}×`} /></span>
+                                <span className="limbo-value-caption">Live multiplier</span>
+                            </div>
+                            <div className="limbo-telemetry-pills" aria-label="Round telemetry">
+                                <span><small>Target</small><strong>{target.toFixed(2)}×</strong></span>
+                                <span><small>Hit chance</small><strong>{(chance * 100).toFixed(2)}%</strong></span>
+                                <span><small>Payout</small><strong>{target.toFixed(2)}×</strong></span>
+                            </div>
                         </div>
                         {lastWon && burstKey > 0 && <Particles key={burstKey} count={18} color="#41d6ff" />}
                     </div>
