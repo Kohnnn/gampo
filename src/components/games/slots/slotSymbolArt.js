@@ -23,6 +23,65 @@ const THEME_ALIASES = Object.freeze({
   mummy: "mummy-cascade",
   forge: "forge-anvil"
 });
+
+// Every production slot symbol is backed by one of the transparent WebP
+// slices shipped in public/assets/games/slots. Keep this resolver tolerant of
+// older callers that still pass a .png stem, while never returning a path that
+// points at the retired inline-art files.
+const THEME_ASSET_INDEX = Object.freeze({
+  "vault-rush": ["vault", "vault-rush"],
+  "river-catcher": ["catcher", "river-catcher"],
+  "dust-rail": ["western", "dust-rail"],
+  "storm-banner": ["mythic", "storm-banner"],
+  "bassline-bonus": ["rock", "bassline-bonus"],
+  "scarab-spin": ["mythic", "scarab-spin"],
+  bars: ["classic", "bars"],
+  "blue-samurai": ["cyber", "blue-samurai"],
+  "wanted-revelation": ["wanted", "wanted-revelation"],
+  "gates-ascent": ["olympus", "gates-ascent"],
+  "bass-bayou": ["bayou", "bass-bayou"],
+  "mummy-cascade": ["mummy", "mummy-cascade"],
+  "phoenix-megaways": ["phoenix", "phoenix-megaways"],
+  "mansion-megaways": ["mansion", "mansion-megaways"],
+  "ghostblade-strike": ["ronin", "ghostblade-strike"],
+  "iron-fist": ["iron", "iron-fist"],
+  "coop-cluck": ["coop", "coop-cluck"],
+  "miko-spirit": ["spirit", "miko-spirit"],
+  "forge-anvil": ["forge", "forge-anvil"],
+  "gummy-drops": ["gummy", "gummy-drops"],
+});
+
+const RANK_KEYS = Object.freeze({
+  a: "A", k: "K", q: "Q", j: "J", "10": "10",
+});
+
+function rankAssetKey(symbol) {
+  const id = String(symbol?.id || "").toLowerCase();
+  const label = String(symbol?.label || "").trim().toLowerCase();
+  const idKey = id.startsWith("rank-") ? id.slice(5) : id;
+  return RANK_KEYS[idKey] || RANK_KEYS[label] || null;
+}
+
+/** Resolve a symbol to a verified transparent WebP asset URL. */
+function resolveSlotSymbolAsset(symbol, templateId = "") {
+  const raw = typeof symbol?.asset === "string" ? symbol.asset : "";
+  const normalized = raw.replace(/\.png$/i, ".webp");
+  if (normalized.startsWith("/assets/games/slots/") && normalized.endsWith(".webp")) return normalized;
+
+  const canonicalTemplate = THEME_ALIASES[templateId] || templateId;
+  const entry = THEME_ASSET_INDEX[canonicalTemplate];
+  if (!entry) return undefined;
+  const [dir, base] = entry;
+  const root = `/assets/games/slots/${dir}`;
+  const rank = rankAssetKey(symbol);
+  if (rank) return `${root}/slot-rank-${base}-${rank}.webp`;
+  const type = String(symbol?.type || "").toLowerCase();
+  const label = String(symbol?.label || "").toLowerCase();
+  if (type === "scatter" || label === "bonus" || label === "scat") return `${root}/${base}-bonus.webp`;
+  if (type === "wild") return `${root}/${base}-hero.webp`;
+  const tier = Number(symbol?.payout || 0) >= 6 ? "hero" : Number(symbol?.payout || 0) >= 2 ? "mid1" : "mid2";
+  return `${root}/${base}-${tier}.webp`;
+}
 // Rank faces and feature badges need their own identities so a busy reel can
 // be read in one glance. These are presentation-only palettes. They never
 // touch the symbol definition or the resolver's weights and payouts.
@@ -296,8 +355,20 @@ function SymbolBody({ templateId, symbol, palette }) {
   const art = templateId === "phoenix-megaways" ? PhoenixArt({ symbol, palette }) : templateId === "gummy-drops" ? GummyArt({ symbol, palette }) : templateId === "vault-rush" ? VaultArt({ symbol, palette }) : templateId === "wanted-revelation" ? WantedArt({ symbol, palette }) : ThemeCrest({ templateId, symbol, palette });
   return art || GenericEmblem({ symbol, palette });
 }
-function SlotSymbolArt({ symbol, templateId = "default" }) {
+function SlotSymbolArt({ symbol, templateId = "default", forceFallback = false }) {
   const key = safeKey(`${templateId}-${symbol?.id || symbol?.label || "symbol"}`);
+  const asset = forceFallback ? undefined : resolveSlotSymbolAsset(symbol, templateId);
+  if (asset) {
+    const label = symbol?.label || symbol?.id || "slot symbol";
+    return /* @__PURE__ */ jsx("img", {
+      className: "slot-symbol-art slot-symbol-art-image",
+      src: asset,
+      alt: label,
+      loading: "eager",
+      decoding: "async",
+      draggable: "false",
+    });
+  }
   const palette = { ...getSlotSymbolPalette(templateId, symbol), jewelId: `slot-jewel-${key}` };
   const label = symbol?.label || symbol?.id || "slot symbol";
   return /* @__PURE__ */ jsxs("svg", { className: "slot-symbol-art", viewBox: "0 0 100 100", role: "img", "aria-label": label, focusable: "false", preserveAspectRatio: "xMidYMid meet", children: [
@@ -333,5 +404,8 @@ function getSlotSymbolArtKey(symbol, templateId) {
 export {
   SlotSymbolArt,
   getSlotSymbolArtKey,
-  getSlotSymbolPalette
+  getSlotSymbolPalette,
+  resolveSlotSymbolAsset,
+  // Stable alias for presentation components and preloaders.
+  resolveSlotSymbolAsset as getSlotSymbolAsset,
 };

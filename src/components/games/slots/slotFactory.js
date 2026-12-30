@@ -88,14 +88,14 @@ export const SLOT_TEMPLATES = [
             darkWinOverlay: true,
         },
         symbols: [
-            symbol('vault', 'VAULT', `${classic}/slot-classic-bar.png`, 5, 8),
-            symbol('diamond', 'GEM', `${cyber}/slot-cyber-core.png`, 7, 5),
-            symbol('watch', 'TIME', `${mythic}/slot-mythic-orb.png`, 11, 2.4),
-            symbol('cash', 'CASH', `${classic}/slot-classic-coin.png`, 15, 1.4),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.8),
-            symbol('rank-k', 'K', `${cyber}/slot-cyber-node.png`, 20, 0.55),
-            symbol('coin', 'COIN', `${classic}/slot-classic-coin.png`, 10, 0.25, { type: 'coin' }),
-            symbol('bonus', 'BONUS', `${mythic}/slot-mythic-rune.png`, 4, 0, { type: 'scatter' }),
+            symbol('vault', 'VAULT', `${classic}/slot-classic-bar.webp`, 5, 8),
+            symbol('diamond', 'GEM', `${cyber}/slot-cyber-core.webp`, 7, 5),
+            symbol('watch', 'TIME', `${mythic}/slot-mythic-orb.webp`, 11, 2.4),
+            symbol('cash', 'CASH', `${classic}/slot-classic-coin.webp`, 15, 1.4),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.8),
+            symbol('rank-k', 'K', `${cyber}/slot-cyber-node.webp`, 20, 0.55),
+            symbol('coin', 'COIN', `${classic}/slot-classic-coin.webp`, 10, 0.25, { type: 'coin' }),
+            symbol('bonus', 'BONUS', `${mythic}/slot-mythic-rune.webp`, 4, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -126,14 +126,14 @@ export const SLOT_TEMPLATES = [
             wildMultiplier: { multiplier: 2 },
         },
         symbols: [
-            symbol('catcher', 'HOOK', `${mythic}/slot-mythic-sword.png`, 5, 9),
-            symbol('pearl', 'PEARL', `${mythic}/slot-mythic-orb.png`, 8, 4.5),
-            symbol('bait', 'BAIT', `${classic}/slot-classic-cherry.png`, 12, 2.1),
-            symbol('rod', 'ROD', `${cyber}/slot-cyber-wave.png`, 15, 1.1),
-            symbol('ten', '10', `${classic}/slot-classic-bell.png`, 20, 0.55),
-            symbol('q', 'Q', `${cyber}/slot-cyber-data.png`, 19, 0.45),
-            symbol('wild', 'WILD', `${classic}/slot-classic-7.png`, 5, 0, { type: 'wild' }),
-            symbol('shell', 'BONUS', `${mythic}/slot-mythic-rune.png`, 4, 0, { type: 'scatter' }),
+            symbol('catcher', 'HOOK', `${mythic}/slot-mythic-sword.webp`, 5, 9),
+            symbol('pearl', 'PEARL', `${mythic}/slot-mythic-orb.webp`, 8, 4.5),
+            symbol('bait', 'BAIT', `${classic}/slot-classic-cherry.webp`, 12, 2.1),
+            symbol('rod', 'ROD', `${cyber}/slot-cyber-wave.webp`, 15, 1.1),
+            symbol('ten', '10', `${classic}/slot-classic-bell.webp`, 20, 0.55),
+            symbol('q', 'Q', `${cyber}/slot-cyber-data.webp`, 19, 0.45),
+            symbol('wild', 'WILD', `${classic}/slot-classic-7.webp`, 5, 0, { type: 'wild' }),
+            symbol('shell', 'BONUS', `${mythic}/slot-mythic-rune.webp`, 4, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -164,14 +164,14 @@ export const SLOT_TEMPLATES = [
             wildMultiplier: { multiplier: 2 },
         },
         symbols: [
-            symbol('revolver', 'GUN', `${cyber}/slot-cyber-core.png`, 6, 7.5),
-            symbol('skull', 'SKULL', `${mythic}/slot-mythic-shield.png`, 8, 4),
-            symbol('train', 'RAIL', `${classic}/slot-classic-bar.png`, 12, 2),
-            symbol('gold', 'GOLD', `${classic}/slot-classic-coin.png`, 14, 1.2),
-            symbol('ace', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('jack', 'J', `${cyber}/slot-cyber-chip.png`, 20, 0.45),
-            symbol('wild', 'WILD', `${mythic}/slot-mythic-sword.png`, 5, 0, { type: 'wild' }),
-            symbol('badge', 'BONUS', `${mythic}/slot-mythic-rune.png`, 4, 0, { type: 'scatter' }),
+            symbol('revolver', 'GUN', `${cyber}/slot-cyber-core.webp`, 6, 7.5),
+            symbol('skull', 'SKULL', `${mythic}/slot-mythic-shield.webp`, 8, 4),
+            symbol('train', 'RAIL', `${classic}/slot-classic-bar.webp`, 12, 2),
+            symbol('gold', 'GOLD', `${classic}/slot-classic-coin.webp`, 14, 1.2),
+            symbol('ace', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('jack', 'J', `${cyber}/slot-cyber-chip.webp`, 20, 0.45),
+            symbol('wild', 'WILD', `${mythic}/slot-mythic-sword.webp`, 5, 0, { type: 'wild' }),
+            symbol('badge', 'BONUS', `${mythic}/slot-mythic-rune.webp`, 4, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -195,14 +195,14 @@ export const SLOT_TEMPLATES = [
             wildMultiplier: { multiplier: 3 },
         },
         symbols: [
-            symbol('valkyrie', 'HERO', `${mythic}/slot-mythic-shield.png`, 5, 8),
-            symbol('hammer', 'HAMR', `${mythic}/slot-mythic-sword.png`, 8, 4),
-            symbol('wing', 'WING', `${cyber}/slot-cyber-wave.png`, 10, 2.4),
-            symbol('ice', 'ICE', `${cyber}/slot-cyber-core.png`, 15, 1.2),
-            symbol('ten', '10', `${classic}/slot-classic-bell.png`, 18, 0.65),
-            symbol('king', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
-            symbol('wild', 'WILD', `${classic}/slot-classic-7.png`, 5, 0, { type: 'wild' }),
-            symbol('rune', 'SCAT', `${mythic}/slot-mythic-rune.png`, 4, 0, { type: 'scatter' }),
+            symbol('valkyrie', 'HERO', `${mythic}/slot-mythic-shield.webp`, 5, 8),
+            symbol('hammer', 'HAMR', `${mythic}/slot-mythic-sword.webp`, 8, 4),
+            symbol('wing', 'WING', `${cyber}/slot-cyber-wave.webp`, 10, 2.4),
+            symbol('ice', 'ICE', `${cyber}/slot-cyber-core.webp`, 15, 1.2),
+            symbol('ten', '10', `${classic}/slot-classic-bell.webp`, 18, 0.65),
+            symbol('king', 'K', `${classic}/slot-classic-bar.webp`, 20, 0.5),
+            symbol('wild', 'WILD', `${classic}/slot-classic-7.webp`, 5, 0, { type: 'wild' }),
+            symbol('rune', 'SCAT', `${mythic}/slot-mythic-rune.webp`, 4, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -237,15 +237,15 @@ export const SLOT_TEMPLATES = [
             maxWinMultiplier: 250,
         },
         symbols: [
-            symbol('guitar', 'GTR', `${cyber}/slot-cyber-wave.png`, 5, 7),
-            symbol('amp', 'AMP', `${cyber}/slot-cyber-chip.png`, 8, 3.8),
-            symbol('record', 'DISC', `${classic}/slot-classic-bar.png`, 12, 1.8),
-            symbol('light', 'LITE', `${classic}/slot-classic-bell.png`, 15, 1),
-            symbol('ace', 'A', `${classic}/slot-classic-7.png`, 18, 0.65),
-            symbol('queen', 'Q', `${mythic}/slot-mythic-orb.png`, 20, 0.45),
-            symbol('orb', 'ORB', `${mythic}/slot-mythic-rune.png`, 3, 0, { type: 'orb' }),
-            symbol('wild', 'WILD', `${classic}/slot-classic-coin.png`, 5, 0, { type: 'wild' }),
-            symbol('ticket', 'BONUS', `${mythic}/slot-mythic-rune.png`, 2, 0, { type: 'scatter' }),
+            symbol('guitar', 'GTR', `${cyber}/slot-cyber-wave.webp`, 5, 7),
+            symbol('amp', 'AMP', `${cyber}/slot-cyber-chip.webp`, 8, 3.8),
+            symbol('record', 'DISC', `${classic}/slot-classic-bar.webp`, 12, 1.8),
+            symbol('light', 'LITE', `${classic}/slot-classic-bell.webp`, 15, 1),
+            symbol('ace', 'A', `${classic}/slot-classic-7.webp`, 18, 0.65),
+            symbol('queen', 'Q', `${mythic}/slot-mythic-orb.webp`, 20, 0.45),
+            symbol('orb', 'ORB', `${mythic}/slot-mythic-rune.webp`, 3, 0, { type: 'orb' }),
+            symbol('wild', 'WILD', `${classic}/slot-classic-coin.webp`, 5, 0, { type: 'wild' }),
+            symbol('ticket', 'BONUS', `${mythic}/slot-mythic-rune.webp`, 2, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -266,13 +266,13 @@ export const SLOT_TEMPLATES = [
             totalWinBanner: true,
         },
         symbols: [
-            symbol('pharaoh', 'PHA', `${mythic}/slot-mythic-shield.png`, 5, 8),
-            symbol('eye', 'EYE', `${mythic}/slot-mythic-orb.png`, 8, 4.4),
-            symbol('ankh', 'ANK', `${mythic}/slot-mythic-rune.png`, 12, 2.2),
-            symbol('cat', 'CAT', `${mythic}/slot-mythic-sword.png`, 14, 1.4),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 22, 0.45),
-            symbol('scarab', 'SCAR', `${mythic}/slot-mythic-rune.png`, 6, 0, { type: 'wild' }),
+            symbol('pharaoh', 'PHA', `${mythic}/slot-mythic-shield.webp`, 5, 8),
+            symbol('eye', 'EYE', `${mythic}/slot-mythic-orb.webp`, 8, 4.4),
+            symbol('ankh', 'ANK', `${mythic}/slot-mythic-rune.webp`, 12, 2.2),
+            symbol('cat', 'CAT', `${mythic}/slot-mythic-sword.webp`, 14, 1.4),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('rank-k', 'K', `${classic}/slot-classic-bar.webp`, 22, 0.45),
+            symbol('scarab', 'SCAR', `${mythic}/slot-mythic-rune.webp`, 6, 0, { type: 'wild' }),
         ],
     },
     {
@@ -291,13 +291,13 @@ export const SLOT_TEMPLATES = [
             classicThreeReel: { jackpotSymbolId: 'seven', jackpotMultiplier: 30 },
         },
         symbols: [
-            symbol('seven', '7', `${classic}/slot-classic-7.png`, 4, 12),
-            symbol('bar3', 'BBB', `${classic}/slot-classic-bar.png`, 6, 6, { barCount: 3 }),
-            symbol('bar2', 'BB', `${classic}/slot-classic-bar.png`, 8, 3.2, { barCount: 2 }),
-            symbol('bar1', 'B', `${classic}/slot-classic-bar.png`, 12, 1.6, { barCount: 1 }),
-            symbol('bell', 'BELL', `${classic}/slot-classic-bell.png`, 14, 1.1, { tokenLabel: 'BELL' }),
-            symbol('cherry', 'CHRY', `${classic}/slot-classic-cherry.png`, 18, 0.7, { tokenLabel: 'CHRY' }),
-            symbol('coin', 'COIN', `${classic}/slot-classic-coin.png`, 22, 0.4, { tokenLabel: 'COIN' }),
+            symbol('seven', '7', `${classic}/slot-classic-7.webp`, 4, 12),
+            symbol('bar3', 'BBB', `${classic}/slot-classic-bar.webp`, 6, 6, { barCount: 3 }),
+            symbol('bar2', 'BB', `${classic}/slot-classic-bar.webp`, 8, 3.2, { barCount: 2 }),
+            symbol('bar1', 'B', `${classic}/slot-classic-bar.webp`, 12, 1.6, { barCount: 1 }),
+            symbol('bell', 'BELL', `${classic}/slot-classic-bell.webp`, 14, 1.1, { tokenLabel: 'BELL' }),
+            symbol('cherry', 'CHRY', `${classic}/slot-classic-cherry.webp`, 18, 0.7, { tokenLabel: 'CHRY' }),
+            symbol('coin', 'COIN', `${classic}/slot-classic-coin.webp`, 22, 0.4, { tokenLabel: 'COIN' }),
         ],
     },
     {
@@ -320,13 +320,13 @@ export const SLOT_TEMPLATES = [
             randomFeature: { chance: 0.03, mode: 'wilds', minWilds: 2, maxWilds: 4 },
         },
         symbols: [
-            symbol('shogun', 'SHGN', `${mythic}/slot-mythic-shield.png`, 5, 7.5),
-            symbol('katana', 'KAT', `${mythic}/slot-mythic-sword.png`, 8, 4.2),
-            symbol('blossom', 'BLSM', `${cyber}/slot-cyber-core.png`, 12, 2),
-            symbol('dragon', 'DRGN', `${cyber}/slot-cyber-wave.png`, 14, 1.4),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('rank-k', 'K', `${cyber}/slot-cyber-node.png`, 20, 0.5),
-            symbol('samurai', 'SAMU', `${cyber}/slot-cyber-chip.png`, 7, 0, { type: 'wild' }),
+            symbol('shogun', 'SHGN', `${mythic}/slot-mythic-shield.webp`, 5, 7.5),
+            symbol('katana', 'KAT', `${mythic}/slot-mythic-sword.webp`, 8, 4.2),
+            symbol('blossom', 'BLSM', `${cyber}/slot-cyber-core.webp`, 12, 2),
+            symbol('dragon', 'DRGN', `${cyber}/slot-cyber-wave.webp`, 14, 1.4),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('rank-k', 'K', `${cyber}/slot-cyber-node.webp`, 20, 0.5),
+            symbol('samurai', 'SAMU', `${cyber}/slot-cyber-chip.webp`, 7, 0, { type: 'wild' }),
         ],
     },
 
@@ -364,14 +364,14 @@ export const SLOT_TEMPLATES = [
             darkWinOverlay: true,
         },
         symbols: [
-            symbol('badge', 'BADGE', `${wanted}/wanted-revelation-hero.png`, 5, 9),
-            symbol('watch', 'WATCH', `${wanted}/wanted-revelation-mid1.png`, 8, 4.4),
-            symbol('rope', 'ROPE', `${wanted}/wanted-revelation-mid2.png`, 12, 2.2),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
-            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
-            symbol('wanted', 'WNTD', `${wanted}/wanted-revelation-bonus.png`, 8, 0, { type: 'mystery' }),
-            symbol('star', 'STAR', `${wanted}/wanted-revelation-bonus.png`, 4, 0, { type: 'scatter' }),
+            symbol('badge', 'BADGE', `${wanted}/wanted-revelation-hero.webp`, 5, 9),
+            symbol('watch', 'WATCH', `${wanted}/wanted-revelation-mid1.webp`, 8, 4.4),
+            symbol('rope', 'ROPE', `${wanted}/wanted-revelation-mid2.webp`, 12, 2.2),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('rank-k', 'K', `${classic}/slot-classic-bar.webp`, 20, 0.5),
+            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.webp`, 22, 0.4),
+            symbol('wanted', 'WNTD', `${wanted}/wanted-revelation-bonus.webp`, 8, 0, { type: 'mystery' }),
+            symbol('star', 'STAR', `${wanted}/wanted-revelation-bonus.webp`, 4, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -401,14 +401,14 @@ export const SLOT_TEMPLATES = [
             },
         },
         symbols: [
-            symbol('bolt', 'BOLT', `${olympus}/gates-ascent-hero.png`, 5, 8),
-            symbol('crown', 'CRWN', `${olympus}/gates-ascent-mid1.png`, 8, 4.4),
-            symbol('sandal', 'SAND', `${olympus}/gates-ascent-mid2.png`, 12, 2),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
-            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
-            symbol('rank-j', 'J', `${classic}/slot-classic-cherry.png`, 22, 0.32),
-            symbol('gate', 'GATE', `${olympus}/gates-ascent-bonus.png`, 4, 0, { type: 'scatter' }),
+            symbol('bolt', 'BOLT', `${olympus}/gates-ascent-hero.webp`, 5, 8),
+            symbol('crown', 'CRWN', `${olympus}/gates-ascent-mid1.webp`, 8, 4.4),
+            symbol('sandal', 'SAND', `${olympus}/gates-ascent-mid2.webp`, 12, 2),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('rank-k', 'K', `${classic}/slot-classic-bar.webp`, 20, 0.5),
+            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.webp`, 22, 0.4),
+            symbol('rank-j', 'J', `${classic}/slot-classic-cherry.webp`, 22, 0.32),
+            symbol('gate', 'GATE', `${olympus}/gates-ascent-bonus.webp`, 4, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -436,14 +436,14 @@ export const SLOT_TEMPLATES = [
             },
         },
         symbols: [
-            symbol('bass', 'BASS', `${bayou}/bass-bayou-hero.png`, 5, 7.5),
-            symbol('rod', 'ROD', `${bayou}/bass-bayou-mid1.png`, 8, 4),
-            symbol('tackle', 'TKL', `${bayou}/bass-bayou-mid2.png`, 12, 2),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
-            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
-            symbol('money', 'PRIZE', `${bayou}/bass-bayou-bonus.png`, 6, 0, { type: 'money', valueRange: [1, 8] }),
-            symbol('tag', 'BONUS', `${bayou}/bass-bayou-bonus.png`, 4, 0, { type: 'scatter' }),
+            symbol('bass', 'BASS', `${bayou}/bass-bayou-hero.webp`, 5, 7.5),
+            symbol('rod', 'ROD', `${bayou}/bass-bayou-mid1.webp`, 8, 4),
+            symbol('tackle', 'TKL', `${bayou}/bass-bayou-mid2.webp`, 12, 2),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('rank-k', 'K', `${classic}/slot-classic-bar.webp`, 20, 0.5),
+            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.webp`, 22, 0.4),
+            symbol('money', 'PRIZE', `${bayou}/bass-bayou-bonus.webp`, 6, 0, { type: 'money', valueRange: [1, 8] }),
+            symbol('tag', 'BONUS', `${bayou}/bass-bayou-bonus.webp`, 4, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -477,13 +477,13 @@ export const SLOT_TEMPLATES = [
             },
         },
         symbols: [
-            symbol('mask', 'MASK', `${mummy}/mummy-cascade-hero.png`, 5, 7.5),
-            symbol('ankh', 'ANKH', `${mummy}/mummy-cascade-mid1.png`, 8, 4),
-            symbol('sun', 'SUN', `${mummy}/mummy-cascade-mid2.png`, 12, 2.2),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
-            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
-            symbol('flame', 'FLAME', `${mummy}/mummy-cascade-bonus.png`, 1.5, 0, { type: 'scatter' }),
+            symbol('mask', 'MASK', `${mummy}/mummy-cascade-hero.webp`, 5, 7.5),
+            symbol('ankh', 'ANKH', `${mummy}/mummy-cascade-mid1.webp`, 8, 4),
+            symbol('sun', 'SUN', `${mummy}/mummy-cascade-mid2.webp`, 12, 2.2),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('rank-k', 'K', `${classic}/slot-classic-bar.webp`, 20, 0.5),
+            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.webp`, 22, 0.4),
+            symbol('flame', 'FLAME', `${mummy}/mummy-cascade-bonus.webp`, 1.5, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -505,14 +505,14 @@ export const SLOT_TEMPLATES = [
             persistentMultiplier: 1,
         },
         symbols: [
-            symbol('phoenix', 'PHX', `${phoenix}/phoenix-megaways-hero.png`, 5, 9),
-            symbol('feather', 'FEA', `${phoenix}/phoenix-megaways-mid1.png`, 8, 4.5),
-            symbol('sun', 'SUN', `${phoenix}/phoenix-megaways-mid2.png`, 12, 2.4),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
-            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
-            symbol('rank-j', 'J', `${classic}/slot-classic-cherry.png`, 22, 0.32),
-            symbol('egg', 'EGG', `${phoenix}/phoenix-megaways-bonus.png`, 4, 0, { type: 'scatter' }),
+            symbol('phoenix', 'PHX', `${phoenix}/phoenix-megaways-hero.webp`, 5, 9),
+            symbol('feather', 'FEA', `${phoenix}/phoenix-megaways-mid1.webp`, 8, 4.5),
+            symbol('sun', 'SUN', `${phoenix}/phoenix-megaways-mid2.webp`, 12, 2.4),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('rank-k', 'K', `${classic}/slot-classic-bar.webp`, 20, 0.5),
+            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.webp`, 22, 0.4),
+            symbol('rank-j', 'J', `${classic}/slot-classic-cherry.webp`, 22, 0.32),
+            symbol('egg', 'EGG', `${phoenix}/phoenix-megaways-bonus.webp`, 4, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -542,14 +542,14 @@ export const SLOT_TEMPLATES = [
             },
         },
         symbols: [
-            symbol('dog', 'DOG', `${mansion}/mansion-megaways-hero.png`, 5, 9),
-            symbol('key', 'KEY', `${mansion}/mansion-megaways-mid1.png`, 8, 4.5),
-            symbol('letter', 'LET', `${mansion}/mansion-megaways-mid2.png`, 12, 2.4),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
-            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
-            symbol('rank-j', 'J', `${classic}/slot-classic-cherry.png`, 22, 0.32),
-            symbol('candle', 'CNDL', `${mansion}/mansion-megaways-bonus.png`, 4, 0, { type: 'scatter' }),
+            symbol('dog', 'DOG', `${mansion}/mansion-megaways-hero.webp`, 5, 9),
+            symbol('key', 'KEY', `${mansion}/mansion-megaways-mid1.webp`, 8, 4.5),
+            symbol('letter', 'LET', `${mansion}/mansion-megaways-mid2.webp`, 12, 2.4),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('rank-k', 'K', `${classic}/slot-classic-bar.webp`, 20, 0.5),
+            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.webp`, 22, 0.4),
+            symbol('rank-j', 'J', `${classic}/slot-classic-cherry.webp`, 22, 0.32),
+            symbol('candle', 'CNDL', `${mansion}/mansion-megaways-bonus.webp`, 4, 0, { type: 'scatter' }),
         ],
     },
 
@@ -585,14 +585,14 @@ export const SLOT_TEMPLATES = [
             },
         },
         symbols: [
-            symbol('mask', 'MASK', `${ronin}/ghostblade-strike-hero.png`, 5, 8.5),
-            symbol('katana', 'KATA', `${ronin}/ghostblade-strike-mid1.png`, 8, 4.4),
-            symbol('blossom', 'BLSM', `${ronin}/ghostblade-strike-mid2.png`, 12, 2.2),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
-            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
-            symbol('ghost', 'GHST', `${ronin}/ghostblade-strike-bonus.png`, 6, 0, { type: 'wild' }),
-            symbol('amulet', 'BONUS', `${ronin}/ghostblade-strike-bonus.png`, 4, 0, { type: 'scatter' }),
+            symbol('mask', 'MASK', `${ronin}/ghostblade-strike-hero.webp`, 5, 8.5),
+            symbol('katana', 'KATA', `${ronin}/ghostblade-strike-mid1.webp`, 8, 4.4),
+            symbol('blossom', 'BLSM', `${ronin}/ghostblade-strike-mid2.webp`, 12, 2.2),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('rank-k', 'K', `${classic}/slot-classic-bar.webp`, 20, 0.5),
+            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.webp`, 22, 0.4),
+            symbol('ghost', 'GHST', `${ronin}/ghostblade-strike-bonus.webp`, 6, 0, { type: 'wild' }),
+            symbol('amulet', 'BONUS', `${ronin}/ghostblade-strike-bonus.webp`, 4, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -622,13 +622,13 @@ export const SLOT_TEMPLATES = [
             },
         },
         symbols: [
-            symbol('fist', 'FIST', `${iron}/iron-fist-hero.png`, 5, 9),
-            symbol('belt', 'BELT', `${iron}/iron-fist-mid1.png`, 8, 4.4),
-            symbol('bell', 'BELL', `${iron}/iron-fist-mid2.png`, 12, 2.2),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
-            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
-            symbol('gong', 'GONG', `${iron}/iron-fist-bonus.png`, 4, 0, { type: 'scatter' }),
+            symbol('fist', 'FIST', `${iron}/iron-fist-hero.webp`, 5, 9),
+            symbol('belt', 'BELT', `${iron}/iron-fist-mid1.webp`, 8, 4.4),
+            symbol('bell', 'BELL', `${iron}/iron-fist-mid2.webp`, 12, 2.2),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('rank-k', 'K', `${classic}/slot-classic-bar.webp`, 20, 0.5),
+            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.webp`, 22, 0.4),
+            symbol('gong', 'GONG', `${iron}/iron-fist-bonus.webp`, 4, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -662,14 +662,14 @@ export const SLOT_TEMPLATES = [
             },
         },
         symbols: [
-            symbol('hen', 'HEN', `${coop}/coop-cluck-hero.png`, 5, 7),
-            symbol('egg-pay', 'EGG+', `${coop}/coop-cluck-mid1.png`, 8, 3.6, { tokenLabel: 'EGG+' }),
-            symbol('barn', 'BARN', `${coop}/coop-cluck-mid2.png`, 12, 2, { tokenLabel: 'BARN' }),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
-            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
-            symbol('egg', 'COIN', `${coop}/coop-cluck-mid1.png`, 0.2, 0.15, { type: 'coin', tokenLabel: 'COIN' }),
-            symbol('basket', 'BONUS', `${coop}/coop-cluck-bonus.png`, 2, 0, { type: 'scatter' }),
+            symbol('hen', 'HEN', `${coop}/coop-cluck-hero.webp`, 5, 7),
+            symbol('egg-pay', 'EGG+', `${coop}/coop-cluck-mid1.webp`, 8, 3.6, { tokenLabel: 'EGG+' }),
+            symbol('barn', 'BARN', `${coop}/coop-cluck-mid2.webp`, 12, 2, { tokenLabel: 'BARN' }),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('rank-k', 'K', `${classic}/slot-classic-bar.webp`, 20, 0.5),
+            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.webp`, 22, 0.4),
+            symbol('egg', 'COIN', `${coop}/coop-cluck-mid1.webp`, 0.2, 0.15, { type: 'coin', tokenLabel: 'COIN' }),
+            symbol('basket', 'BONUS', `${coop}/coop-cluck-bonus.webp`, 2, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -700,14 +700,14 @@ export const SLOT_TEMPLATES = [
             },
         },
         symbols: [
-            symbol('miko', 'MIKO', `${spirit}/miko-spirit-hero.png`, 5, 8),
-            symbol('lantern-pay', 'LANT', `${spirit}/miko-spirit-mid1.png`, 8, 4.4),
-            symbol('fox', 'FOX', `${spirit}/miko-spirit-mid2.png`, 12, 2.2),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
-            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
-            symbol('lantern', 'WILD', `${spirit}/miko-spirit-mid1.png`, 6, 0, { type: 'wild' }),
-            symbol('torii', 'BONUS', `${spirit}/miko-spirit-bonus.png`, 4, 0, { type: 'scatter' }),
+            symbol('miko', 'MIKO', `${spirit}/miko-spirit-hero.webp`, 5, 8),
+            symbol('lantern-pay', 'LANT', `${spirit}/miko-spirit-mid1.webp`, 8, 4.4),
+            symbol('fox', 'FOX', `${spirit}/miko-spirit-mid2.webp`, 12, 2.2),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('rank-k', 'K', `${classic}/slot-classic-bar.webp`, 20, 0.5),
+            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.webp`, 22, 0.4),
+            symbol('lantern', 'WILD', `${spirit}/miko-spirit-mid1.webp`, 6, 0, { type: 'wild' }),
+            symbol('torii', 'BONUS', `${spirit}/miko-spirit-bonus.webp`, 4, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -746,13 +746,13 @@ export const SLOT_TEMPLATES = [
             },
         },
         symbols: [
-            symbol('molten-coin', 'COIN', `${forge}/forge-anvil-hero.png`, 5, 7),
-            symbol('hammer', 'HMR', `${forge}/forge-anvil-mid1.png`, 8, 4),
-            symbol('anvil', 'ANV', `${forge}/forge-anvil-mid2.png`, 12, 2.2),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
-            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
-            symbol('gem', 'BONUS', `${forge}/forge-anvil-bonus.png`, 4, 0, { type: 'scatter' }),
+            symbol('molten-coin', 'COIN', `${forge}/forge-anvil-hero.webp`, 5, 7),
+            symbol('hammer', 'HMR', `${forge}/forge-anvil-mid1.webp`, 8, 4),
+            symbol('anvil', 'ANV', `${forge}/forge-anvil-mid2.webp`, 12, 2.2),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('rank-k', 'K', `${classic}/slot-classic-bar.webp`, 20, 0.5),
+            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.webp`, 22, 0.4),
+            symbol('gem', 'BONUS', `${forge}/forge-anvil-bonus.webp`, 4, 0, { type: 'scatter' }),
         ],
     },
     {
@@ -811,15 +811,15 @@ export const SLOT_TEMPLATES = [
             },
         },
         symbols: [
-            symbol('bear', 'BEAR', `${gummy}/gummy-drops-hero.png`, 5, 7),
-            symbol('heart', 'HRT', `${gummy}/gummy-drops-mid1.png`, 8, 3.8),
-            symbol('ring', 'RING', `${gummy}/gummy-drops-mid2.png`, 12, 2),
-            symbol('rank-a', 'A', `${classic}/slot-classic-7.png`, 18, 0.7),
-            symbol('rank-k', 'K', `${classic}/slot-classic-bar.png`, 20, 0.5),
-            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.png`, 22, 0.4),
-            symbol('rank-j', 'J', `${classic}/slot-classic-cherry.png`, 22, 0.32),
-            symbol('orb', 'ORB', `${mythic}/slot-mythic-orb.png`, 0.12, 0, { type: 'orb' }),
-            symbol('lollipop', 'BONUS', `${gummy}/gummy-drops-bonus.png`, 2.5, 0, { type: 'scatter' }),
+            symbol('bear', 'BEAR', `${gummy}/gummy-drops-hero.webp`, 5, 7),
+            symbol('heart', 'HRT', `${gummy}/gummy-drops-mid1.webp`, 8, 3.8),
+            symbol('ring', 'RING', `${gummy}/gummy-drops-mid2.webp`, 12, 2),
+            symbol('rank-a', 'A', `${classic}/slot-classic-7.webp`, 18, 0.7),
+            symbol('rank-k', 'K', `${classic}/slot-classic-bar.webp`, 20, 0.5),
+            symbol('rank-q', 'Q', `${classic}/slot-classic-bell.webp`, 22, 0.4),
+            symbol('rank-j', 'J', `${classic}/slot-classic-cherry.webp`, 22, 0.32),
+            symbol('orb', 'ORB', `${mythic}/slot-mythic-orb.webp`, 0.12, 0, { type: 'orb' }),
+            symbol('lollipop', 'BONUS', `${gummy}/gummy-drops-bonus.webp`, 2.5, 0, { type: 'scatter' }),
         ],
     },
 ]
@@ -882,7 +882,7 @@ for (const template of SLOT_TEMPLATES) {
             expandsColumn: true,
         }
         if (!template.symbols.some(item => item.id === 'vs')) {
-            template.symbols.push(symbol('vs', 'VS', `${cyber}/slot-cyber-chip.png`, 0.05, 0, { type: 'duel' }))
+            template.symbols.push(symbol('vs', 'VS', `${cyber}/slot-cyber-chip.webp`, 0.05, 0, { type: 'duel' }))
         }
     }
     if (PERSISTENT_CASCADE_IDS.has(template.id) && !template.features.persistentMultiplier) {
@@ -953,7 +953,7 @@ const RANK_ID_TO_KEY = {
 
 // Map template id -> { dir, base }. The dir matches the per-skin folder
 // under `public/assets/games/slots/<dir>/`. The base is the file stem
-// (e.g. `slot-rank-vault-rush` -> per-rank slices end in -10.png, -J.png).
+// (e.g. `slot-rank-vault-rush` -> per-rank slices end in -10.webp, -J.webp).
 const RANK_ART_INDEX = {
     'vault-rush':         { dir: 'vault',   base: 'slot-rank-vault-rush' },
     'river-catcher':      { dir: 'catcher', base: 'slot-rank-river-catcher' },
@@ -1005,17 +1005,17 @@ export function applyRankArt(config) {
     if (!idx) return config
     const root = `/assets/games/slots/${idx.dir}`
     // Wave 40: also rewrite high-paying theme symbols. Templates ship a
-    // 4-asset set under `<dir>/<config.id>-{hero,mid1,mid2,bonus}.png`.
+    // 4-asset set under `<dir>/<config.id>-{hero,mid1,mid2,bonus}.webp`.
     // Any symbol still pointing at `slot-classic-*` art for hero / mid /
     // bonus gets swapped to the themed equivalent based on payout band.
     const themeAssetMap = {}
     if (THEME_SYMBOL_ART_TEMPLATES.has(config.id)) {
         const themeBase = `${root}/${config.id}`
         const heroAssets = {
-            hero: `${themeBase}-hero.png`,
-            mid1: `${themeBase}-mid1.png`,
-            mid2: `${themeBase}-mid2.png`,
-            bonus: `${themeBase}-bonus.png`,
+            hero: `${themeBase}-hero.webp`,
+            mid1: `${themeBase}-mid1.webp`,
+            mid2: `${themeBase}-mid2.webp`,
+            bonus: `${themeBase}-bonus.webp`,
         }
         // Sort theme-eligible symbols by payout descending so the highest pays
         // get the hero asset, the next two get mid1/mid2, scatter/wild get bonus.
@@ -1052,12 +1052,34 @@ export function applyRankArt(config) {
         }
     }
     const symbols = config.symbols.map(sym => {
+        // Classic bars are deliberately differentiated by their visible
+        // barCount token, so all three tiers share one verified bar slice.
+        // Keep the coin on its own classic coin slice for the QA distinction
+        // contract while still using the real transparent WebP assets.
+        if (config.id === 'bars') {
+            if (sym.id === 'bar1' || sym.id === 'bar2' || sym.id === 'bar3') {
+                return { ...sym, asset: `${root}/slot-classic-bar.webp` }
+            }
+            if (sym.id === 'coin') return { ...sym, asset: `${root}/slot-classic-coin.webp` }
+            if (sym.id === 'seven') return { ...sym, asset: `${root}/slot-classic-7.webp` }
+            if (sym.id === 'bell') return { ...sym, asset: `${root}/slot-classic-bell.webp` }
+            if (sym.id === 'cherry') return { ...sym, asset: `${root}/slot-classic-cherry.webp` }
+        }
         const rankKey = RANK_ID_TO_KEY[sym.id] || RANK_LABEL_TO_KEY[sym.label]
-        if (rankKey) return { ...sym, asset: `${root}/${idx.base}-${rankKey}.png` }
+        if (rankKey) return { ...sym, asset: `${root}/${idx.base}-${rankKey}.webp` }
         if (themeAssetMap[sym.id]) return { ...sym, asset: themeAssetMap[sym.id] }
         return sym
     })
     return { ...config, symbols }
+}
+
+// Keep the exported template contract itself fully raster-backed. Callers
+// that inspect SLOT_TEMPLATES directly should receive the same skin-specific
+// rank and feature slices as getSlotTemplate(), without relying on a later
+// presentation-only transformation.
+for (const template of SLOT_TEMPLATES) {
+    const normalized = applyRankArt(template)
+    template.symbols.splice(0, template.symbols.length, ...normalized.symbols)
 }
 
 // ---- layout helpers (megaways supports per-column row counts) ----

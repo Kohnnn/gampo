@@ -1753,6 +1753,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                 ref={stageRef}
                 data-slot-spinning={running ? 'true' : undefined}
                 data-slot-cabinet="luxury"
+                data-slot-art="webp"
                 data-slot-theme={config.skin}
                 data-slot-layout={`${config.layout.cols}x${config.layout.rows}`}
                 style={{
@@ -1831,6 +1832,7 @@ export default function SlotsGame({ initialTemplateId } = {}) {
                     lockedCols, toggleColLock, wildColumns, displayGrid, cellPositions, lastResult, winningCells,
                     cascadePopCells, stickyWilds, cascadeStepIndex, cascadeTraceCells, retriggerFlyers, retriggerPop,
                     showPaylines, paylinesInfo, duelReels: lastResult?.duelReels, nearMiss,
+                    spinMode, reduceMotion,
                 })}
 
                 {/* a11y: polite live region announcing each spin's outcome

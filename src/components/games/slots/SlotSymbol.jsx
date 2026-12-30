@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import { SlotSymbolArt } from './slotSymbolArt'
 
-// Compatibility aliases for older presentation consumers. SlotSymbol itself
-// never loads these paths. Visible art comes from procedural inline SVG.
+// Compatibility aliases for older presentation consumers. The factory now
+// supplies verified transparent WebP paths on every symbol definition. These
+// aliases keep legacy callers useful while the component always prefers a
+// raster asset when one is available.
 const THEME_SYMBOL_ART = Object.freeze({
     'vault-rush': {
         vault: '/assets/games/slots/vault/vault-rush-hero.webp',
@@ -33,9 +36,31 @@ export function getSlotSymbolAsset(symbol, templateId) {
     return THEME_SYMBOL_ART[templateId]?.[symbol?.id] || symbol?.asset
 }
 
+function normalizeSymbolId(symbol) {
+    return String(symbol?.id || symbol?.label || 'symbol')
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, '-')
+}
+
+function getSymbolType(symbol) {
+    return String(symbol?.type || (String(symbol?.label || '').toUpperCase() === 'BONUS' ? 'scatter' : 'pay')).toLowerCase()
+}
+
+function isSlotWebpAsset(asset) {
+    return typeof asset === 'string'
+        && /^\/assets\/games\/slots\/.+\.webp(?:\?.*)?$/i.test(asset)
+}
+
+function badgeLabel(symbol, type) {
+    if (type === 'wild') return 'WILD'
+    if (type === 'scatter') return String(symbol?.label || '').toUpperCase() === 'SCAT' ? 'SCATTER' : 'BONUS'
+    return ''
+}
+
 export default function SlotSymbol({ symbol, templateId }) {
-    const symbolType = String(symbol?.type || (String(symbol?.label || '').toUpperCase() === 'BONUS' ? 'scatter' : 'pay')).toLowerCase()
-    const symbolId = String(symbol?.id || symbol?.label || 'symbol').toLowerCase().replace(/[^a-z0-9_-]/g, '-')
+    const symbolType = getSymbolType(symbol)
+    const symbolId = normalizeSymbolId(symbol)
+    const [assetFailed, setAssetFailed] = useState(false)
     if (symbol?.barCount) {
         return (
             <span className={`slot-bar-token slot-bar-token--${symbol.barCount}`} data-slot-symbol-type="bar" data-slot-symbol-id={symbolId} role="img" aria-label={`${symbol.barCount} BAR${symbol.barCount === 1 ? '' : 'S'}`}>
@@ -43,14 +68,30 @@ export default function SlotSymbol({ symbol, templateId }) {
             </span>
         )
     }
+    const asset = assetFailed ? '' : getSlotSymbolAsset(symbol, templateId)
+    const badge = badgeLabel(symbol, symbolType)
     return (
         <span
-            className={`slot-symbol-vector slot-symbol-vector--${symbolType} slot-symbol-vector--${symbolId}`}
+            className={`slot-symbol-vector slot-symbol-vector--${symbolType} slot-symbol-vector--${symbolId} ${isSlotWebpAsset(asset) ? 'has-slot-webp' : 'has-slot-fallback'}`}
             data-slot-symbol={symbol?.id || symbol?.label}
             data-slot-symbol-id={symbolId}
             data-slot-symbol-type={symbolType}
+            data-slot-symbol-asset={isSlotWebpAsset(asset) ? asset : undefined}
         >
-            <SlotSymbolArt symbol={symbol} templateId={templateId} />
+            {isSlotWebpAsset(asset) ? (
+                <img
+                    className="slot-symbol-image"
+                    src={asset}
+                    alt={symbol?.label || symbol?.id || 'slot symbol'}
+                    loading="eager"
+                    decoding="async"
+                    draggable="false"
+                    onError={() => setAssetFailed(true)}
+                />
+            ) : (
+                <SlotSymbolArt symbol={symbol} templateId={templateId} forceFallback={assetFailed} />
+            )}
+            {badge && <span className={`slot-symbol-badge slot-symbol-badge--${symbolType}`} aria-hidden="true">{badge}</span>}
             {symbol?.tokenLabel && <span className="slot-symbol-token">{symbol.tokenLabel}</span>}
             <span className="slot-symbol-a11y-fallback" aria-hidden="true"><strong>{symbol?.label}</strong></span>
         </span>
