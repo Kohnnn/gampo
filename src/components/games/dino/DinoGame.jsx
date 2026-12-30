@@ -164,7 +164,7 @@ export default function DinoGame() {
             definition={definition}
             balance={balance}
             accent="#9bf08a"
-            backdrop="/assets/games/backdrops/backdrop-felt-green.png"
+            backdrop="/assets/games/backdrops/backdrop-felt-green.webp"
             panel={
                 <BetPanel
                     balance={balance}
@@ -220,7 +220,7 @@ export default function DinoGame() {
                         <path d="M30 160h540M30 40h540" stroke="#5eeed2" strokeOpacity=".2"/>
                         <path d="M34 176V144M566 176V144" stroke="#ffd36a" strokeOpacity=".5" strokeWidth="4"/>
                     </svg>
-                    <canvas ref={canvasRef} className="dino-canvas" data-mobile-critical-surface aria-label="Dino runner" />
+                    <canvas ref={canvasRef} className="dino-canvas" data-mobile-critical-surface data-dino-asset="/assets/games/dino/dino-cyber.webp" aria-label="Cyber T-Rex runner" />
                     <div className="dino-scanline" aria-hidden="true" />
                 </div>
                 <div className="dino-ladder" aria-label="Cash out multiplier ladder">

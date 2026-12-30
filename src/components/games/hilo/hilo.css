@@ -275,18 +275,6 @@
     from { opacity: .1; transform: rotateY(82deg) translateY(12px) scale(.84); }
     to { opacity: 1; transform: rotateY(0) translateY(0) scale(1); }
 }
-.hilo-anchor-caption {
-    position: absolute;
-    bottom: 3px;
-    display: grid;
-    justify-items: center;
-    gap: 2px;
-    color: #aabeb2;
-    font-size: 10px;
-    letter-spacing: .13em;
-    text-transform: uppercase;
-}
-.hilo-anchor-caption strong { color: #f4d17b; font-size: 14px; letter-spacing: .08em; }
 .hilo-ladder-bar {
     display: flex;
     align-items: center;
@@ -381,3 +369,30 @@
     .hilo-decision-button strong { font-size: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .hilo-anchor-card { animation: none; } }
+
+/* Keep the active card on a clean patch of casino felt. Older stage labels and
+   deck-watermark layers must stay outside this patch so no letters can peek
+   through the lower-right card edge during a deal. */
+.hilo-tableau::before,
+.hilo-tableau::after { content: none !important; }
+.hilo-felt-cleanup {
+    position: absolute;
+    z-index: 1;
+    width: min(100%, 520px);
+    height: min(100%, 260px);
+    border-radius: 26px;
+    background:
+        radial-gradient(ellipse at 50% 42%, rgba(30, 130, 83, .24), transparent 70%),
+        linear-gradient(160deg, rgba(5, 39, 29, .98), rgba(4, 23, 21, .98));
+    box-shadow: inset 0 1px 0 rgba(255, 241, 190, .06), 0 14px 28px rgba(0,0,0,.18);
+    pointer-events: none;
+}
+.hilo-tableau .hilo-deck-stack { z-index: 2; }
+.hilo-tableau .hilo-cards {
+    z-index: 3;
+    isolation: isolate;
+}
+.hilo-tableau .hilo-cards > * { position: relative; z-index: 1; }
+@media (max-width: 768px) {
+    .hilo-felt-cleanup { width: min(100%, 420px); height: min(100%, 210px); border-radius: 20px; }
+}

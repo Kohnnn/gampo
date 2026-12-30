@@ -351,6 +351,7 @@ export default function HiloGame() {
                     <RecentResultsStrip results={session.stats.lastResults} />
                     <p className="hilo-shortcut-hint" aria-hidden="true">Space · Draw card</p>
                     <div className="hilo-tableau">
+                        <span className="hilo-felt-cleanup" aria-hidden="true" />
                         <HiloDeckStack />
                         <div className="hilo-cards" data-mobile-critical-surface>
                             <LuxuryAnchorCard card={currentCard} className={flipping ? 'dealing' : ''} />
@@ -359,10 +360,6 @@ export default function HiloGame() {
                             ) : (
                                 <CardBack size="lg" dealing={flipping} className="hilo-lux-card-back" />
                             )}
-                        </div>
-                        <div className="hilo-anchor-caption">
-                            <span>Anchor card</span>
-                            <strong>{renderRank(currentCard.rank)} {({ S: '♠', H: '♥', D: '♦', C: '♣' })[currentCard.suit]}</strong>
                         </div>
                     </div>
                     <div className="hilo-ladder-bar" aria-live="polite">

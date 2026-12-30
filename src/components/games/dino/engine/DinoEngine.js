@@ -14,6 +14,8 @@
 
 import { FRAMES, RUN_CYCLE, IDLE_CYCLE, BIRD_CYCLE, CACTI, loadAtlas } from './atlas'
 
+const CYBER_DINO_SRC = '/assets/games/dino/dino-cyber.webp'
+
 const W = 600
 const H = 200
 const GROUND_Y = 160
@@ -31,6 +33,8 @@ export default class DinoEngine {
         this.ctx = canvas.getContext('2d')
         this.opts = opts
         this.atlas = loadAtlas()
+        this.cyberDino = new Image()
+        this.cyberDino.src = CYBER_DINO_SRC
         this.raf = 0
         this.last = 0
         this.demoMode = true
@@ -72,6 +76,7 @@ export default class DinoEngine {
         this.world.phase = 'running'
         this.world.speed = speed
         this.world.scrollSpeed = speed
+        this.world.skyScroll = 0
         // Pre-spawn a couple of obstacles ahead.
         spawnObstacle(this.world, W + 200)
     }
@@ -94,6 +99,7 @@ export default class DinoEngine {
         if (w.phase !== 'running') return
         w.phase = 'dead'
         w.vy = 0
+        spawnCrashBurst(w)
     }
 
     update(dt) {
@@ -116,6 +122,7 @@ export default class DinoEngine {
         if (this.demoMode) {
             // Idle demo: scroll ground, bob the dino slightly, spawn occasional cactus.
             w.scroll = (w.scroll + dt * 220) % FRAMES.ground.w
+            w.skyScroll = (w.skyScroll + dt * 38) % 600
             w.demoSpawnTimer += dt
             // gampo:allow-math-random-sim — idle attract-loop spawn cadence, no stake in play.
             if (w.demoSpawnTimer > 2.5 + Math.random() * 1.5) {
@@ -124,6 +131,7 @@ export default class DinoEngine {
             }
             for (const o of w.obstacles) o.x -= 220 * dt
             w.obstacles = w.obstacles.filter(o => o.x > -100)
+            updateParticles(w, dt)
             return
         }
 
@@ -131,17 +139,26 @@ export default class DinoEngine {
             // Decelerate scroll for a smooth halt.
             w.scrollSpeed = Math.max(0, w.scrollSpeed - 600 * dt)
             w.scroll = (w.scroll + dt * w.scrollSpeed) % FRAMES.ground.w
+            w.skyScroll = (w.skyScroll + dt * w.scrollSpeed * 0.12) % 600
             // Apply gravity to make the dino fall if it was airborne.
             w.vy += GRAVITY * dt
             w.y = Math.min(GROUND_Y, w.y + w.vy * dt)
+            updateParticles(w, dt)
             return
         }
 
         // running
         w.scroll = (w.scroll + dt * w.scrollSpeed) % FRAMES.ground.w
+        w.skyScroll = (w.skyScroll + dt * w.scrollSpeed * 0.16) % 600
         w.vy += GRAVITY * dt
         w.y = Math.min(GROUND_Y, w.y + w.vy * dt)
         if (w.y >= GROUND_Y) { w.y = GROUND_Y; w.vy = 0 }
+
+        // Fine sparks are cosmetic and follow the dino's forward stride.
+        if (w.phase === 'running' && Math.sin(w.skyScroll * .21) > .62) {
+            const sparkPhase = w.skyScroll * .13
+            w.particles.push({ kind: 'trail', x: PLAYER_X + 8, y: GROUND_Y - 8 - (Math.sin(sparkPhase) + 1) * 6, vx: -110 - (Math.cos(sparkPhase) + 1) * 40, vy: -8 - (Math.sin(sparkPhase * .7) + 1) * 12, life: .32, maxLife: .32, size: 1 + (Math.sin(sparkPhase * 1.3) + 1) })
+        }
 
         // Move obstacles, detect cleared (passed PLAYER_X without collision)
         for (const o of w.obstacles) {
@@ -152,6 +169,8 @@ export default class DinoEngine {
             }
         }
         w.obstacles = w.obstacles.filter(o => o.x > -160)
+
+        updateParticles(w, dt)
 
         // Auto-spawn the next obstacle ahead. Spacing depends on speed.
         w.spawnTimer += dt
@@ -182,6 +201,7 @@ export default class DinoEngine {
         sky.addColorStop(1, '#100b20')
         ctx.fillStyle = sky
         ctx.fillRect(0, 0, W, H)
+        drawParallaxSky(ctx, w)
         const sun = ctx.createRadialGradient(450, 70, 8, 450, 70, 64)
         sun.addColorStop(0, 'rgba(255,238,175,.95)')
         sun.addColorStop(.35, 'rgba(255,173,104,.58)')
@@ -231,6 +251,10 @@ export default class DinoEngine {
 
         // Obstacles
         for (const o of w.obstacles) {
+            if (o.kind === 'laser' || o.kind === 'meteor') {
+                drawEnergyObstacle(ctx, o, w)
+                continue
+            }
             const f = getFrame(o.kind)
             const dw = f.w / o.scale
             const dh = f.h / o.scale
@@ -257,27 +281,30 @@ export default class DinoEngine {
             }
         }
 
-        // Player frame selection
+        // Player frame selection. The studio cyber-T-Rex is used for all live
+        // gameplay frames, while the atlas remains the graceful loading fallback.
         let frameName
         if (this.demoMode) frameName = IDLE_CYCLE[w.frame]
         else if (w.phase === 'dead') frameName = 'dino-dead'
         else if (w.y < GROUND_Y) frameName = 'dino-start'
         else frameName = RUN_CYCLE[w.frame]
         const pf = FRAMES[frameName]
-        const ph = pf.h / 1.6
-        const pw = pf.w / 1.6
+        const cyberReady = this.cyberDino.complete && this.cyberDino.naturalWidth > 0
+        const ph = cyberReady ? 78 : pf.h / 1.6
+        const pw = cyberReady ? 146 : pf.w / 1.6
         const drawY = w.y - ph + 24
 
         // Motion-blur trail when airborne (Phase F game-feel).
         if (!this.demoMode && w.phase === 'running' && w.y < GROUND_Y - 4) {
             ctx.globalAlpha = 0.32
-            ctx.drawImage(this.atlas, pf.x, pf.y, pf.w, pf.h, PLAYER_X - 8, drawY + 4, pw, ph)
+            drawPlayer(ctx, this, cyberReady, pf, PLAYER_X - 8, drawY + 4, pw, ph, w)
             ctx.globalAlpha = 0.18
-            ctx.drawImage(this.atlas, pf.x, pf.y, pf.w, pf.h, PLAYER_X - 16, drawY + 8, pw, ph)
+            drawPlayer(ctx, this, cyberReady, pf, PLAYER_X - 16, drawY + 8, pw, ph, w)
             ctx.globalAlpha = 1
         }
 
-        ctx.drawImage(this.atlas, pf.x, pf.y, pf.w, pf.h, PLAYER_X, drawY, pw, ph)
+        drawPlayer(ctx, this, cyberReady, pf, PLAYER_X, drawY, pw, ph, w)
+        drawParticles(ctx, w)
     }
 }
 
@@ -292,14 +319,21 @@ function createWorld() {
         obstacles: [],
         spawnTimer: 0,
         demoSpawnTimer: 1.5,
+        skyScroll: 0,
+        particles: [],
     }
 }
 
 function spawnObstacle(w, x) {
     // Obstacle shape/height is cosmetic: the dino run's stake outcome is decided by
     // nextRoll in DinoGame.jsx, not by which sprite happens to spawn.
-    // gampo:allow-math-random-visual — obstacle kind mix (80% cactus / 20% bird), cosmetic only.
-    const useBird = w.phase === 'running' && Math.random() < 0.2
+    // gampo:allow-math-random-visual — obstacle kind mix (58% cactus / 16% bird / 26% energy), cosmetic only.
+    const roll = Math.random()
+    const useBird = w.phase === 'running' && roll < 0.16
+    if (w.phase === 'running' && roll >= 0.16 && roll < 0.42) {
+        w.obstacles.push({ kind: roll < 0.29 ? 'laser' : 'meteor', x, scale: 1, flightY: GROUND_Y - 54 - ((x * .17) % 28), cleared: false, phase: (x * .013) % (Math.PI * 2) })
+        return
+    }
     if (useBird) {
         // gampo:allow-math-random-visual — bird flight height jitter, purely a sprite offset.
         const flightY = GROUND_Y - 30 - Math.random() * 30
@@ -313,4 +347,89 @@ function spawnObstacle(w, x) {
 
 function getFrame(kind) {
     return FRAMES[kind] || FRAMES['cactus-small-1']
+}
+
+function drawParallaxSky(ctx, w) {
+    const offset = w.skyScroll || 0
+    ctx.save()
+    ctx.globalAlpha = .48
+    ctx.strokeStyle = 'rgba(127,255,235,.24)'
+    ctx.lineWidth = 1
+    for (let i = -1; i < 8; i += 1) {
+        const x = ((i * 112 - offset * .36) % 760 + 760) % 760 - 80
+        ctx.beginPath(); ctx.moveTo(x, 18); ctx.lineTo(x - 38, 108); ctx.stroke()
+    }
+    ctx.globalAlpha = .7
+    for (let i = 0; i < 18; i += 1) {
+        const x = ((i * 79 - offset * .18) % 680 + 680) % 680
+        const y = 18 + ((i * 23) % 64)
+        ctx.fillStyle = i % 3 === 0 ? '#ffd878' : '#86fff0'
+        ctx.fillRect(x, y, i % 4 === 0 ? 2 : 1, 1)
+    }
+    ctx.restore()
+}
+
+function drawEnergyObstacle(ctx, o, w) {
+    const pulse = .78 + Math.sin((w.skyScroll || 0) * .08 + (o.phase || 0)) * .18
+    ctx.save()
+    if (o.kind === 'laser') {
+        const y = o.flightY || GROUND_Y - 48
+        ctx.shadowColor = '#ff4fce'; ctx.shadowBlur = 18
+        ctx.strokeStyle = `rgba(255,88,215,${pulse})`; ctx.lineWidth = 5
+        ctx.beginPath(); ctx.moveTo(o.x, y); ctx.lineTo(o.x + 40, y - 9); ctx.stroke()
+        ctx.strokeStyle = 'rgba(255,240,255,.92)'; ctx.lineWidth = 1.5
+        ctx.beginPath(); ctx.moveTo(o.x + 2, y); ctx.lineTo(o.x + 39, y - 9); ctx.stroke()
+        ctx.fillStyle = '#ffb7ee'; ctx.beginPath(); ctx.arc(o.x + 4, y, 4, 0, Math.PI * 2); ctx.fill()
+    } else {
+        const y = o.flightY || GROUND_Y - 70
+        const r = 13 + Math.sin((w.skyScroll || 0) * .05 + (o.phase || 0)) * 2
+        ctx.shadowColor = '#ff9f45'; ctx.shadowBlur = 22
+        const g = ctx.createRadialGradient(o.x + r, y + r, 2, o.x + r, y + r, r)
+        g.addColorStop(0, '#fff3b0'); g.addColorStop(.35, '#ffb84c'); g.addColorStop(1, 'rgba(255,76,66,0)')
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(o.x + r, y + r, r, 0, Math.PI * 2); ctx.fill()
+        ctx.strokeStyle = 'rgba(255,229,156,.8)'; ctx.lineWidth = 2
+        ctx.beginPath(); ctx.arc(o.x + r, y + r, r * .56, 0, Math.PI * 2); ctx.stroke()
+    }
+    ctx.restore()
+}
+
+function drawPlayer(ctx, engine, cyberReady, frame, x, y, pw, ph, w) {
+    const tilt = w.phase === 'dead' ? .32 : Math.max(-.18, Math.min(.18, -w.vy / 3000))
+    const stride = w.phase === 'running' && w.y >= GROUND_Y - 1 ? Math.sin(w.frameTimer * 70) * .025 : 0
+    ctx.save()
+    ctx.translate(x + pw * .5, y + ph)
+    ctx.rotate(tilt + stride)
+    ctx.translate(-pw * .5, -ph)
+    if (cyberReady) {
+        ctx.drawImage(engine.cyberDino, 0, 0, engine.cyberDino.naturalWidth, engine.cyberDino.naturalHeight, 0, 0, pw, ph)
+    } else {
+        ctx.drawImage(engine.atlas, frame.x, frame.y, frame.w, frame.h, 0, 0, pw, ph)
+    }
+    ctx.restore()
+}
+
+function updateParticles(w, dt) {
+    for (const p of w.particles) {
+        p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 110 * dt
+    }
+    w.particles = w.particles.filter(p => p.life > 0)
+}
+
+function drawParticles(ctx, w) {
+    for (const p of w.particles) {
+        const alpha = Math.max(0, p.life / p.maxLife)
+        ctx.save(); ctx.globalAlpha = alpha
+        ctx.fillStyle = p.kind === 'crash' ? '#ffb86a' : '#7dffe5'
+        ctx.shadowColor = p.kind === 'crash' ? '#ff584f' : '#60ffe5'; ctx.shadowBlur = 8
+        ctx.fillRect(p.x, p.y, p.size, p.size)
+        ctx.restore()
+    }
+}
+
+function spawnCrashBurst(w) {
+    for (let i = 0; i < 28; i += 1) {
+        const angle = (i / 28) * Math.PI * 2
+        const speed = 45 + (i % 7) * 22
+        w.particles.push({ kind: 'crash', x: PLAYER_X + 46, y: w.y - 40, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 20, life: .7 + (i % 5) * .12, maxLife: 1.3, size: 1 + (i % 3) })
+    }
 }
