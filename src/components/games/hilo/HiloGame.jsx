@@ -80,18 +80,7 @@ export function hiloDeckDecisions(rank, effectiveRtp = HILO_RTP) {
 
 function LuxuryAnchorCard({ card, className = '' }) {
     const rank = renderRank(card.rank)
-    const suit = { S: '♠', H: '♥', D: '♦', C: '♣' }[card.suit] || card.suit
-    const red = card.suit === 'H' || card.suit === 'D'
-    return (
-        <span className={`hilo-anchor-card ${red ? 'red' : ''} ${className}`} role="img" aria-label={`${rank} of ${suit}`}>
-            <span className="hilo-anchor-inner" aria-hidden="true">
-                <span className="hilo-anchor-corner top"><b>{rank}</b><i>{suit}</i></span>
-                <span className="hilo-anchor-center-suit">{suit}</span>
-                <span className="hilo-anchor-corner bottom"><b>{rank}</b><i>{suit}</i></span>
-                <span className="hilo-anchor-sheen" />
-            </span>
-        </span>
-    )
+    return <CardFace rank={rank} suit={card.suit} size="lg" dealing className={`hilo-anchor-card ${className}`} />
 }
 
 function HiloDeckStack() {
@@ -354,7 +343,7 @@ export default function HiloGame() {
                         <span className="hilo-felt-cleanup" aria-hidden="true" />
                         <HiloDeckStack />
                         <div className="hilo-cards" data-mobile-critical-surface>
-                            <LuxuryAnchorCard card={currentCard} className={flipping ? 'dealing' : ''} />
+                            <LuxuryAnchorCard key={`${currentCard.rank}-${currentCard.suit}`} card={currentCard} className={flipping ? 'dealing' : ''} />
                             {revealedFace && nextCard ? (
                                 <CardFace rank={renderRank(nextCard.rank)} suit={nextCard.suit} size="lg" dealing className={lastWon === true ? 'won' : lastWon === false ? 'lost' : ''} />
                             ) : (
@@ -396,7 +385,7 @@ export default function HiloGame() {
                         {cardTrail.length === 0 && <span className="hilo-history-empty">Choose a side to start the ladder</span>}
                         {cardTrail.map((item, index) => (
                             <span className="hilo-trail-card" key={`${item.card.rank}-${item.card.suit}-${index}`}>
-                                <span>{renderRank(item.card.rank)}{({ S: '♠', H: '♥', D: '♦', C: '♣' })[item.card.suit]}</span>
+                                <CardFace rank={renderRank(item.card.rank)} suit={item.card.suit} size="sm" />
                                 <strong>{item.multiplier.toFixed(2)}x</strong>
                             </span>
                         ))}

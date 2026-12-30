@@ -26,6 +26,7 @@ import EducationPanel from '../../EducationPanel'
 import './videopoker.css'
 import { useGameBgm } from '../../../audio/useBgm'
 import { VideoPokerPaytableRail } from './VideoPokerArt'
+import confetti from 'canvas-confetti'
 
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
 const SUITS = ['S', 'H', 'D', 'C']
@@ -224,6 +225,9 @@ export default function VideoPokerGame() {
         setLastMultiplier(outcome.multiplier)
         setBurstKey(k => k + 1)
         setDealKey(k => k + 1)
+        if (typeof document !== 'undefined' && typeof document.createElement === 'function' && profit > 0 && outcome.multiplier >= 3) {
+            confetti({ particleCount: 46, spread: 64, startVelocity: 29, scalar: 0.78, colors: ['#f6c85f', '#fff1b8', '#d7a943'], disableForReducedMotion: true })
+        }
         if (outcome.multiplier >= 9) {
             playSound('bigwin')
             setBigWin({ trigger: Date.now(), profit, multiplier: outcome.multiplier })

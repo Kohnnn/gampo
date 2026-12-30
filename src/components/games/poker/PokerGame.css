@@ -2083,3 +2083,5 @@
 @media (prefers-reduced-motion: reduce) {
     .pk-seat.is-winner { animation: none; }
 }
+/* CardFace owns card entry motion through framer-motion. */
+.poker-page .gampo-card.pk-card { animation: none !important; }

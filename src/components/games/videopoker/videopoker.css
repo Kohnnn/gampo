@@ -428,3 +428,4 @@
     .vp-stage .vp-card-slot .gampo-card-pip { font-size: 22px; }
     .vp-stage .vp-led { font-size: 6px; }
 }
+.vp-stage .vp-card-slot.revealing .gampo-card { animation: none !important; }

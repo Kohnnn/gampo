@@ -53,6 +53,7 @@ import {
 import './blackjack.css'
 import { useGameBgm } from '../../../audio/useBgm'
 import { recordBlackjackAuthorityFinal } from '../../../authority/blackjackLedger'
+import confetti from 'canvas-confetti'
 import {
     BLACKJACK_ACTIVE_ROUND_KEY,
     BLACKJACK_HISTORY_KEY,
@@ -135,6 +136,7 @@ export default function BlackjackGame() {
     const [studyRunning, setStudyRunning] = useState(false)
     const [studyResults, setStudyResults] = useState(null)
     const [lastBet, setLastBet] = useState(() => initialSavedRound?.originalBet || null)
+    const [selectedChip, setSelectedChip] = useState(5)
     const [toast, setToast] = useState(null)
     const [outcomeSummary, setOutcomeSummary] = useState(null)
     const [blockedIncident, setBlockedIncident] = useState(() => (
@@ -410,6 +412,9 @@ export default function BlackjackGame() {
         }
         setHands(settlement.hands)
         setOutcomeSummary(settlement)
+        if (typeof document !== 'undefined' && typeof document.createElement === 'function' && settlement.profit > 0 && settlement.hands.some(hand => hand.result?.label === 'Blackjack')) {
+            confetti({ particleCount: 48, spread: 64, startVelocity: 30, scalar: 0.8, colors: ['#f6c85f', '#fff1b8', '#d7a943'], disableForReducedMotion: true })
+        }
         session.record({
             id: currentRoundId || crypto.randomUUID(),
             label: labels || 'Blackjack',
@@ -1165,6 +1170,7 @@ export default function BlackjackGame() {
                 <BetPanel
                     balance={balance}
                     initialBet={5}
+                    fixedBetAmount={selectedChip}
                     runningRound={false}
                     actionLabel="Deal Hand"
                     onPlay={performPlay}
@@ -1175,6 +1181,15 @@ export default function BlackjackGame() {
                     onPlayPhaseAction={stand}
                     playButtonProps={phase === 'resolving' || phase === 'blocked' ? { disabled: true } : undefined}
                 >
+                    <div className="bp-section">
+                        <label className="bp-label">Chip</label>
+                        <div className="bp-row bj-chip-choice-row">
+                            {[1, 5, 25, 100, 500].flatMap(value => [
+                                <img key={`${value}-chip`} className="bp-chip-option-image" src={chipImageFor(value)} alt="" aria-hidden="true" />,
+                                <button key={value} type="button" className={`bp-bet-btn bp-chip-choice ${selectedChip === value ? 'active' : ''}`} disabled={inRound} onClick={() => setSelectedChip(value)} aria-label={`Select ${value} chip`}>{value}</button>,
+                            ])}
+                        </div>
+                    </div>
                     <div className="bp-section">
                         <label className="bp-label">Decks</label>
                         <div className="bp-row">

@@ -396,3 +396,4 @@
 @media (max-width: 768px) {
     .hilo-felt-cleanup { width: min(100%, 420px); height: min(100%, 210px); border-radius: 20px; }
 }
+.hilo-anchor-card.gampo-card { animation: none !important; }

@@ -19,6 +19,8 @@ import HandHistoryTab, { recordHand } from './HandHistoryTab'
 import { useScrollActionIntoView } from '../../../hooks/useScrollActionIntoView'
 import { useCancellableFrames, useCancellableTimeouts } from '../../../utils/scheduling'
 import { recordGameAuthorityFinal } from '../../../authority/gameLedger'
+import CardFace, { CardBack } from '../../ui/CardFace'
+import confetti from 'canvas-confetti'
 import './PokerGame.css'
 
 const BUY_INS = [100, 250, 500, 1000, 5000, 25000, 100000, 500000]
@@ -161,32 +163,10 @@ function botLine(persona, decision, state) {
     return ['check it', 'pot control', 'free card?'][Math.floor(Math.random() * 3)]
 }
 
-function PokerCard({ card, hidden }) {
+function PokerCard({ card, hidden, dealing = true }) {
     if (!card) return <div className="pk-card empty">--</div>
-    if (hidden) return <div className="pk-card hidden"><div className="pk-card-back"><img src={POKER_ASSETS.cardBack} alt="Face-down card" /></div></div>
-    const r = card[0]; const s = card[1]
-    const glyph = suitGlyph(s)
-    return (
-        <div className={`pk-card ${suitClass(s)}`}>
-            <svg className="pk-card-svg" viewBox="0 0 100 140" aria-hidden="true">
-                <rect x="1" y="1" width="98" height="138" rx="9" fill="none" stroke="currentColor" strokeOpacity=".16" />
-                <text x="10" y="22" fontSize="17" fontWeight="800" fill="currentColor">{rankPretty(r)}</text>
-                <text x="10" y="39" fontSize="14" fill="currentColor">{glyph}</text>
-                <text x="50" y="82" textAnchor="middle" fontSize="34" fill="currentColor">{glyph}</text>
-                <text x="90" y="125" textAnchor="end" fontSize="17" fontWeight="800" fill="currentColor">{rankPretty(r)}</text>
-                <text x="90" y="139" textAnchor="end" fontSize="14" fill="currentColor">{glyph}</text>
-            </svg>
-            <span className="pk-corner pk-corner-tl">
-                <span className="pk-rank">{rankPretty(r)}</span>
-                <span className="pk-suit">{glyph}</span>
-            </span>
-            <span className="pk-pip" aria-hidden="true">{glyph}</span>
-            <span className="pk-corner pk-corner-br">
-                <span className="pk-rank">{rankPretty(r)}</span>
-                <span className="pk-suit">{glyph}</span>
-            </span>
-        </div>
-    )
+    if (hidden) return <CardBack size="md" dealing={dealing} className="pk-card hidden" />
+    return <CardFace rank={rankPretty(card[0])} suit={card[1]} size="md" dealing={dealing} className={`pk-card ${suitClass(card[1])}`} />
 }
 
 function PokerChipStack({ value, tone = 'gold', compact = false }) {
@@ -568,6 +548,9 @@ export default function PokerGame() {
         if (lastRecordedShowdown.current === sigKey) return
         lastRecordedShowdown.current = sigKey
         const heroWin = state.winners.find(w => w.id === human.id)
+        if (typeof document !== 'undefined' && typeof document.createElement === 'function' && heroWin) {
+            confetti({ particleCount: 52, spread: 68, startVelocity: 31, scalar: 0.78, colors: ['#f6c85f', '#fff1b8', '#d7a943'], disableForReducedMotion: true })
+        }
         pokerSfx.play('reveal')
         pokerSfx.play(heroWin ? 'win' : 'lose')
         const startStack = heroStartStackRef.current || 0
@@ -895,7 +878,9 @@ export default function PokerGame() {
                         <div className="poker-preview-mark">GAMPO <span>6-MAX</span></div>
                         <div className="poker-preview-pot"><span>Practice table</span><strong>Pot · 0 GC</strong></div>
                         <div className="poker-preview-board" aria-label="Community board preview">
-                            {['A♠', 'K♥', 'Q♦', '—', '—'].map((card, index) => <span key={`${card}-${index}`} className={card === '—' ? 'is-empty' : ''}>{card}</span>)}
+                            {[['A', 'S'], ['K', 'H'], ['Q', 'D'], null, null].map((card, index) => card
+                                ? <CardFace key={`${card[0]}-${card[1]}-${index}`} rank={card[0]} suit={card[1]} size="sm" />
+                                : <span key={`empty-${index}`} className="is-empty">—</span>)}
                         </div>
                         <div className="poker-preview-seats">
                             {['YOU', 'LUNA', 'BYTE', 'ACE', 'MINT', 'NOVA'].map((name, index) => (

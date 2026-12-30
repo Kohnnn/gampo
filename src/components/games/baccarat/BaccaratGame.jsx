@@ -30,6 +30,7 @@ import CardFace, { CardBack } from '../../ui/CardFace'
 import EducationPanel from '../../EducationPanel'
 import './baccarat.css'
 import { useGameBgm } from '../../../audio/useBgm'
+import confetti from 'canvas-confetti'
 
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
 const SUITS = ['S', 'H', 'D', 'C']
@@ -255,6 +256,10 @@ export default function BaccaratGame() {
         setOutcomes(prev => [...prev, outcome])
         setLastWon(profit > 0)
         setBurstKey(k => k + 1)
+        const naturalWin = (outcome === 'P' && playerScore >= 8) || (outcome === 'B' && bankerScore >= 8)
+        if (typeof document !== 'undefined' && typeof document.createElement === 'function' && naturalWin && profit > 0) {
+            confetti({ particleCount: 42, spread: 62, startVelocity: 28, scalar: 0.78, colors: ['#f6c85f', '#fff1b8', '#d7a943'], disableForReducedMotion: true })
+        }
         if (effectiveMult >= 5) {
             playSound('bigwin')
             setBigWin({ trigger: Date.now(), profit, multiplier: effectiveMult })
@@ -318,9 +323,10 @@ export default function BaccaratGame() {
                     <div className="bp-section">
                         <label className="bp-label">Chip</label>
                         <div className="bp-row">
-                            {[1, 5, 25, 100, 500].map(v => (
-                                <button key={v} type="button" className={`bp-bet-btn ${chip === v ? 'active' : ''}`} disabled={running} onClick={() => setChip(v)}>{v}</button>
-                            ))}
+                            {[1, 5, 25, 100, 500].flatMap(v => [
+                                <img key={`${v}-chip`} className="bp-chip-option-image" src={baccaratChipImage(v)} alt="" aria-hidden="true" />,
+                                <button key={v} type="button" className={`bp-bet-btn bp-chip-choice ${chip === v ? 'active' : ''}`} disabled={running} onClick={() => setChip(v)} aria-label={`Select ${v} chip`}>{v}</button>,
+                            ])}
                         </div>
                     </div>
                     <div className="bp-row">
@@ -395,11 +401,6 @@ export default function BaccaratGame() {
                             <h3>Player</h3>
                             <div className={`bac-score ${winner === 'player' ? 'winner-total' : ''}`}>{playerScore ?? '--'}</div>
                             {playerScore !== null && <span className={`bac-total-callout ${playerScore >= 8 ? 'bac-natural-badge' : ''}`}>{playerScore >= 8 ? `Natural ${playerScore}` : winner === 'player' ? 'Winning hand' : 'Player total'}</span>}
-                            <div className="bac-chip-stack" aria-hidden="true">
-                                <img src={baccaratChipImage(bets.player || chip)} alt="" />
-                                <img src={baccaratChipImage(Math.max(5, Math.round((bets.player || chip) / 4)))} alt="" />
-                                <img src={baccaratChipImage(Math.max(1, Math.round((bets.player || chip) / 20)))} alt="" />
-                            </div>
                             <div className="bac-cards">
                                 {(hand?.player || [{}, {}]).map((c, i) => c.rank ? (
                                     <CardFace key={i} rank={c.rank} suit={c.suit} dealing className="bac-card-reveal" size="lg" />
@@ -410,11 +411,6 @@ export default function BaccaratGame() {
                             <h3>Banker</h3>
                             <div className={`bac-score ${winner === 'banker' ? 'winner-total' : ''}`}>{bankerScore ?? '--'}</div>
                             {bankerScore !== null && <span className={`bac-total-callout ${bankerScore >= 8 ? 'bac-natural-badge' : ''}`}>{bankerScore >= 8 ? `Natural ${bankerScore}` : winner === 'banker' ? 'Winning hand' : 'Banker total'}</span>}
-                            <div className="bac-chip-stack" aria-hidden="true">
-                                <img src={baccaratChipImage(bets.banker || chip)} alt="" />
-                                <img src={baccaratChipImage(Math.max(5, Math.round((bets.banker || chip) / 4)))} alt="" />
-                                <img src={baccaratChipImage(Math.max(1, Math.round((bets.banker || chip) / 20)))} alt="" />
-                            </div>
                             <div className="bac-cards">
                                 {(hand?.banker || [{}, {}]).map((c, i) => c.rank ? (
                                     <CardFace key={i} rank={c.rank} suit={c.suit} dealing className="bac-card-reveal" size="lg" />

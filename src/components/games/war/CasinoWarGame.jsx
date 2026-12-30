@@ -78,6 +78,7 @@ export default function CasinoWarGame() {
     const [burstKey, setBurstKey] = useState(0)
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [pendingBet, setPendingBet] = useState(0)
+    const [selectedChip, setSelectedChip] = useState(5)
     const [lastBet, setLastBet] = useState(null)
     const [toast, setToast] = useState(null)
     const [warBurns, setWarBurns] = useState({ player: [], dealer: [] })
@@ -207,6 +208,7 @@ export default function CasinoWarGame() {
                 <BetPanel
                     balance={balance}
                     initialBet={5}
+                    fixedBetAmount={selectedChip}
                     runningRound={slamming}
                     actionLabel="Draw Cards"
                     onPlay={performPlay}
@@ -226,6 +228,15 @@ export default function CasinoWarGame() {
                         </button>
                     ) : null}
                 >
+                    <div className="bp-section">
+                        <label className="bp-label">Chip</label>
+                        <div className="bp-row war-chip-choice-row">
+                            {[1, 5, 25, 100, 500].flatMap(value => [
+                                <img key={`${value}-chip`} className="bp-chip-option-image" src={warChipImage(value)} alt="" aria-hidden="true" />,
+                                <button key={value} type="button" className={`bp-bet-btn bp-chip-choice ${selectedChip === value ? 'active' : ''}`} disabled={slamming || phase === 'tied'} onClick={() => setSelectedChip(value)} aria-label={`Select ${value} chip`}>{value}</button>,
+                            ])}
+                        </div>
+                    </div>
                     <div className="bp-bal-line"><span>Win</span><strong>2×</strong></div>
                     <div className="bp-bal-line"><span>Tie-win</span><strong>+1×</strong></div>
                 </BetPanel>

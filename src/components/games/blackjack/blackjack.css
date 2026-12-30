@@ -765,3 +765,6 @@
         transform: translateY(-50%) scale(.68);
     }
 }
+.bp-chip-choice { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.bp-chip-option-image { width: 22px; height: 22px; object-fit: contain; filter: drop-shadow(0 2px 3px rgba(0,0,0,.4)); }
+.bj-hand .gampo-card.bj-card-flight { animation: none !important; }
