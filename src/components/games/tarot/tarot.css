@@ -451,3 +451,11 @@
 .tarot-stage.gampo-reduce-motion .tarot-card-art,
 .tarot-stage.gampo-reduce-motion .tarot-card-art::after,
 .tarot-stage.gampo-reduce-motion .tarot-slot.synergy::before { animation: none; transition: none; }
+
+/* Finish pass: foil plane catches light as each arcana card turns. */
+.tarot-stage .tarot-card-art { perspective: 900px; transform-style: preserve-3d; }
+.tarot-stage .tarot-card-art::before { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: .24; background: repeating-linear-gradient(118deg, transparent 0 11px, rgba(120,226,255,.14) 12px, transparent 14px 26px); mix-blend-mode: screen; transform: translateZ(12px); animation: tarot-foil-shift 3.1s ease-in-out infinite; }
+.tarot-stage .tarot-card-art:not(.tarot-card-face-down) { box-shadow: inset 0 1px 0 rgba(255,255,255,.24), inset 0 -18px 24px rgba(0,0,0,.25), 0 18px 34px rgba(0,0,0,.5), 0 0 28px color-mix(in srgb, var(--rarity,#b478ff) 30%, transparent); }
+.tarot-stage .tarot-card-art.matched::before, .tarot-stage .tarot-card-art.synergy::before { opacity: .62; animation-duration: 1.5s; }
+@keyframes tarot-foil-shift { 0%,100% { background-position: 0 0; opacity: .18; } 50% { background-position: 42px -18px; opacity: .58; } }
+@media (prefers-reduced-motion: reduce) { .tarot-stage .tarot-card-art::before { animation: none; opacity: .2; } }

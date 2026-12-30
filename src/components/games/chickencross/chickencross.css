@@ -383,3 +383,14 @@
     .cc-chicken.idle .cc-chicken-raster, .cc-chicken.hopping, .cc-chicken.hopping .cc-chicken-raster, .cc-chicken.splatted .cc-chicken-raster, .cc-win-burst { animation: none; }
 }
 .gampo-reduce-motion .cc-chicken.idle .cc-chicken-raster, .gampo-reduce-motion .cc-chicken.hopping, .gampo-reduce-motion .cc-chicken.hopping .cc-chicken-raster, .gampo-reduce-motion .cc-chicken.splatted .cc-chicken-raster, .gampo-reduce-motion .cc-win-burst { animation: none; }
+
+/* Horizon bloom and hop trails make each crossing read at a glance. */
+.cc-stage { isolation: isolate; }
+.cc-road::before { opacity: .82; filter: blur(.2px); }
+.cc-lane.current::after { content: ''; position: absolute; inset: 4px 8%; border-radius: 14px; border: 1px solid rgba(255,220,135,.48); box-shadow: 0 0 22px rgba(255,207,90,.22), inset 0 0 16px rgba(255,207,90,.08); pointer-events: none; animation: ccLaneGuide 1.4s ease-in-out infinite; }
+.cc-chicken.hopping::after { content: ''; position: absolute; left: 50%; bottom: -9px; width: 48px; height: 12px; border-radius: 50%; background: radial-gradient(ellipse, rgba(255,228,145,.64), transparent 72%); filter: blur(2px); transform: translateX(-50%) scale(.6); animation: ccHopDust .42s ease-out both; pointer-events: none; }
+.cc-cashout-pill { animation: ccCashoutPulse 1.2s ease-in-out infinite; }
+@keyframes ccLaneGuide { 0%,100% { opacity: .45; transform: scaleX(.96); } 50% { opacity: 1; transform: scaleX(1); } }
+@keyframes ccHopDust { 0% { opacity: 0; transform: translateX(-50%) scale(.25); } 25% { opacity: .85; } 100% { opacity: 0; transform: translateX(-50%) scale(1.6); } }
+@keyframes ccCashoutPulse { 0%,100% { filter: brightness(1); box-shadow: 0 0 18px rgba(255,207,90,.22); } 50% { filter: brightness(1.1); box-shadow: 0 0 30px rgba(255,207,90,.5); } }
+@media (prefers-reduced-motion: reduce) { .cc-lane.current::after, .cc-chicken.hopping::after, .cc-cashout-pill { animation: none; } }

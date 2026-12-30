@@ -764,3 +764,67 @@
 }
 
 @keyframes tomeGrimoireAura { 0%,100% { opacity: .42; transform: scale(.96); } 50% { opacity: .9; transform: scale(1.04); } }
+
+/* G6 illuminated foil pass. Revealed pages carry a metallic edge sweep and
+   the manuscript header gets the same brushed-gold cabinet depth as the reel
+   family while preserving the existing SVG artwork. */
+.tome-game .tome-manuscript-header {
+    border-color: rgba(255,223,135,.5);
+    background:
+        repeating-linear-gradient(104deg, rgba(255,255,255,.028) 0 1px, transparent 1px 8px),
+        linear-gradient(105deg, rgba(255,236,163,.1), transparent 28%),
+        linear-gradient(90deg, rgba(31,17,12,.96), rgba(8,7,11,.88));
+    box-shadow: inset 0 1px 0 rgba(255,244,186,.25), inset 0 -3px 0 rgba(0,0,0,.5), 0 14px 30px rgba(0,0,0,.42), 0 0 28px rgba(243,201,108,.12);
+}
+.tome-game .tome-pages-stage {
+    isolation: isolate;
+    box-shadow: inset 0 1px 0 rgba(255,244,186,.14), inset 0 -18px 30px rgba(0,0,0,.4), 0 14px 28px rgba(0,0,0,.32), 0 0 24px rgba(243,201,108,.1);
+}
+.tome-game .tome-pages-stage::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 50% 6%, rgba(255,241,167,.2), transparent 56%);
+    filter: blur(5px);
+}
+.tome-game .tome-page {
+    overflow: hidden;
+    box-shadow: inset 0 0 0 3px rgba(36,17,11,.85), inset 0 0 0 5px rgba(223,173,70,.2), inset 0 1px 0 rgba(255,246,198,.22), 0 15px 24px rgba(0,0,0,.38), 0 0 0 1px rgba(255,220,125,.12);
+}
+.tome-game .tome-page::after {
+    opacity: .86;
+}
+.tome-game .tome-page.revealed::after {
+    width: 110%;
+    height: 180%;
+    top: -40%;
+    left: -120%;
+    background: linear-gradient(112deg, transparent 35%, rgba(255,255,255,.3) 48%, transparent 60%);
+    clip-path: none;
+    animation: tomeFoilSweep 1.1s ease-out both;
+}
+.tome-game .tome-page.active {
+    box-shadow: inset 0 0 0 3px rgba(43,21,11,.85), inset 0 0 0 5px rgba(255,214,99,.32), 0 0 0 1px rgba(255,223,135,.64), 0 0 34px rgba(255,199,72,.42), 0 18px 28px rgba(0,0,0,.44);
+}
+.tome-game .tome-result dd {
+    text-shadow: 0 0 12px rgba(255,220,125,.45);
+    animation: tomeResultCount .8s cubic-bezier(.2,.9,.25,1.1) both;
+}
+@keyframes tomeFoilSweep {
+    0% { transform: translateX(0) rotate(12deg); opacity: 0; }
+    22% { opacity: .8; }
+    100% { transform: translateX(220%) rotate(12deg); opacity: 0; }
+}
+@keyframes tomeResultCount {
+    0% { transform: translateY(5px) scale(.9); opacity: .2; }
+    65% { transform: translateY(-1px) scale(1.08); opacity: 1; }
+    100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .tome-game .tome-page.revealed::after,
+    .tome-game .tome-result dd { animation: none; }
+}
+.gampo-reduce-motion .tome-game .tome-page.revealed::after,
+.gampo-reduce-motion .tome-game .tome-result dd { animation: none; }
