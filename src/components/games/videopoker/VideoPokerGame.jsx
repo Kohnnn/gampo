@@ -43,6 +43,7 @@ function buildShuffledDeck() {
 }
 
 function evaluateHand(cards) {
+    if (!Array.isArray(cards) || cards.length !== 5 || cards.some(card => !card)) return { label: 'No Pay', multiplier: 0 }
     const values = cards.map(c => rankValue(c.rank)).sort((a, b) => a - b)
     const counts = values.reduce((m, v) => ({ ...m, [v]: (m[v] || 0) + 1 }), {})
     const groups = Object.values(counts).sort((a, b) => b - a)
@@ -60,6 +61,47 @@ function evaluateHand(cards) {
     const pairValue = Number(Object.entries(counts).find(([, c]) => c === 2)?.[0] || 0)
     if (pairValue >= 11 || pairValue === 14) return { label: 'Jacks or Better', multiplier: 1 }
     return { label: 'No Pay', multiplier: 0 }
+}
+
+function holdHintIndices(cards) {
+    if (!Array.isArray(cards) || cards.length !== 5 || cards.some(card => !card)) return []
+    const valueGroups = cards.reduce((groups, card, index) => {
+        const value = rankValue(card.rank)
+        groups[value] = groups[value] || []
+        groups[value].push(index)
+        return groups
+    }, {})
+    const made = evaluateHand(cards)
+    if (made.multiplier > 0) return cards.map((_, index) => index)
+    const pair = Object.values(valueGroups).find(indexes => indexes.length >= 2)
+    if (pair) return pair
+    const suitGroups = cards.reduce((groups, card, index) => {
+        groups[card.suit] = groups[card.suit] || []
+        groups[card.suit].push(index)
+        return groups
+    }, {})
+    const fourFlush = Object.values(suitGroups).find(indexes => indexes.length >= 4)
+    if (fourFlush) return fourFlush
+    const straightWindows = [
+        [14, 2, 3, 4, 5],
+        [2, 3, 4, 5, 6],
+        [3, 4, 5, 6, 7],
+        [4, 5, 6, 7, 8],
+        [5, 6, 7, 8, 9],
+        [6, 7, 8, 9, 10],
+        [7, 8, 9, 10, 11],
+        [8, 9, 10, 11, 12],
+        [9, 10, 11, 12, 13],
+        [10, 11, 12, 13, 14],
+    ]
+    const straightDraw = straightWindows
+        .map(window => cards.reduce((indexes, card, index) => window.includes(rankValue(card.rank)) ? [...indexes, index] : indexes, []))
+        .sort((a, b) => b.length - a.length)[0]
+    if (straightDraw?.length >= 4) return straightDraw
+    return cards.reduce((indexes, card, index) => {
+        if (['J', 'Q', 'K', 'A'].includes(card.rank)) indexes.push(index)
+        return indexes
+    }, [])
 }
 
 const PAYTABLE = [
@@ -119,10 +161,14 @@ export default function VideoPokerGame() {
     const [toast, setToast] = useState(null)
     const [lastMultiplier, setLastMultiplier] = useState(0)
     const [holdPulseIndex, setHoldPulseIndex] = useState(null)
+    const [revealIndices, setRevealIndices] = useState([])
+    const [showHoldGuide, setShowHoldGuide] = useState(false)
     const holdPulseTimer = useRef(null)
+    const revealTimer = useRef(null)
 
     useEffect(() => () => {
         if (holdPulseTimer.current) window.clearTimeout(holdPulseTimer.current)
+        if (revealTimer.current) window.clearTimeout(revealTimer.current)
     }, [])
 
     const toggleHold = useCallback((index) => {
@@ -148,6 +194,7 @@ export default function VideoPokerGame() {
         ], { autoFinish: false })
         setCards(buildShuffledDeck().slice(0, 5))
         setHeld([])
+        setRevealIndices([])
         setHoldPulseIndex(null)
         setActiveBet(betAmount)
         setPhase('draw')
@@ -163,6 +210,10 @@ export default function VideoPokerGame() {
         let idx = 0
         const finalCards = cards.map((c, i) => held.includes(i) ? c : remainder[idx++])
         const outcome = evaluateHand(finalCards)
+        const discarded = cards.map((_, index) => index).filter(index => !held.includes(index))
+        setRevealIndices(discarded)
+        if (revealTimer.current) window.clearTimeout(revealTimer.current)
+        revealTimer.current = window.setTimeout(() => setRevealIndices([]), 620)
         const returnAmount = round2(activeBet * outcome.multiplier)
         const profit = round2(returnAmount - activeBet)
         if (returnAmount > 0) addWinnings(returnAmount, 'Video Poker return')
@@ -197,6 +248,9 @@ export default function VideoPokerGame() {
     }
 
     const recentProfit = session.history.slice(0, 12).reduce((s, i) => s + (i.profit || 0), 0)
+    const liveHand = cards.length === 5 ? evaluateHand(cards) : { label: 'No Pay', multiplier: 0 }
+    const activeTier = outcomeKey || (phase === 'draw' ? liveHand.label : null)
+    const hintIndices = showHoldGuide ? holdHintIndices(cards) : []
 
     return (
         <GameShell
@@ -236,7 +290,7 @@ export default function VideoPokerGame() {
                         <strong>9/6 JACKS OR BETTER</strong>
                         <span className="vp-cabinet-status">{phase === 'draw' ? 'SELECT YOUR HOLDS' : outcomeKey || 'READY FOR DEAL'}</span>
                     </div>
-                    <VideoPokerPaytableRail active={outcomeKey} />
+                    <VideoPokerPaytableRail active={activeTier} activeMultiplier={activeTier === liveHand.label ? liveHand.multiplier : lastMultiplier} />
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     {phase === 'idle' && cards.length === 0 && (
                         <div className="vp-empty-overlay">Click Deal to start</div>
@@ -245,7 +299,7 @@ export default function VideoPokerGame() {
                         {(cards.length ? cards : Array.from({ length: 5 }, () => null)).map((card, i) => (
                             <button
                                 key={`${dealKey}-${i}`}
-                                className={`vp-card-slot ${held.includes(i) ? 'held' : ''} ${holdPulseIndex === i ? 'hold-pulse' : ''}`}
+                                className={`vp-card-slot ${held.includes(i) ? 'held' : ''} ${holdPulseIndex === i ? 'hold-pulse' : ''} ${revealIndices.includes(i) ? 'revealing' : ''} ${hintIndices.includes(i) ? 'hinted' : ''}`}
                                 disabled={!card || phase !== 'draw'}
                                 style={{ animationDelay: `${i * 90}ms` }}
                                 onClick={() => toggleHold(i)}
@@ -258,9 +312,17 @@ export default function VideoPokerGame() {
                                         <PokerSuitArt rank={card.rank} suit={card.suit} />
                                     </>
                                     : <CardBack size="lg" />}
-                                {held.includes(i) && <span className="vp-hold">HELD</span>}
+                                {held.includes(i) && <span className="vp-hold">HOLD</span>}
+                                {showHoldGuide && hintIndices.includes(i) && !held.includes(i) && phase === 'draw' && <span className="vp-hint-mark">GUIDE</span>}
                             </button>
                         ))}
+                    </div>
+                    <div className="vp-stage-tools" aria-label="Video Poker table tools">
+                        <button type="button" className={`vp-guide-toggle ${showHoldGuide ? 'active' : ''}`} onClick={() => setShowHoldGuide(value => !value)} aria-pressed={showHoldGuide}>
+                            <span className="vp-guide-light" aria-hidden="true" />
+                            {showHoldGuide ? 'Hide optimal hold hint' : 'Show optimal hold hint'}
+                        </button>
+                        <span className="vp-live-hand">{phase === 'draw' && liveHand.label !== 'No Pay' ? `${liveHand.label} • ${liveHand.multiplier}×` : phase === 'draw' ? 'Choose your holds' : 'Practice credits only'}</span>
                     </div>
                     <details className="vp-paytable-shell" open>
                         <summary>Paytable <span className="vp-paytable-summary-led">{outcomeKey || '9/6'}</span></summary>

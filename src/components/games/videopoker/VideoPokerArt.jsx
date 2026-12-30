@@ -31,13 +31,30 @@ export function PokerSuitArt({ suit = 'S', rank = '' }) {
     )
 }
 
-export function VideoPokerPaytableRail({ active }) {
+export function VideoPokerPaytableRail({ active, activeMultiplier = 0 }) {
     const tiers = ['Royal Flush', 'Straight Flush', 'Four Kind', 'Full House', 'Flush', 'Straight', 'Three Kind', 'Two Pair', 'Jacks or Better']
     return (
-        <div className="vp-led-rail" aria-label="Video Poker hand tiers">
+        <div className="vp-led-rail" aria-label="Live Video Poker paytable">
             {tiers.map(tier => {
                 const activeTier = active === tier
-                return <span key={tier} className={'vp-led ' + (activeTier ? 'active' : '')}>{tier}</span>
+                const row = {
+                    'Royal Flush': 250,
+                    'Straight Flush': 50,
+                    'Four Kind': 25,
+                    'Full House': 9,
+                    Flush: 6,
+                    Straight: 4,
+                    'Three Kind': 3,
+                    'Two Pair': 2,
+                    'Jacks or Better': 1,
+                }[tier]
+                return (
+                    <span key={tier} className={'vp-led ' + (activeTier ? 'active' : '')} aria-current={activeTier ? 'true' : undefined}>
+                        <small>{tier}</small>
+                        <strong>{row}×</strong>
+                        {activeTier && <em>{activeMultiplier || row}× live</em>}
+                    </span>
+                )
             })}
         </div>
     )
