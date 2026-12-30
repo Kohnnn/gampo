@@ -2213,3 +2213,158 @@
         transition: none;
     }
 }
+
+/* Round-9 lobby card and hero polish. Keep the art in a dedicated visual bay
+   and put the identity, edge, and play affordance on the artwork itself. */
+.casino-hero-copy {
+    padding-right: clamp(280px, 29vw, 390px);
+}
+
+.casino-hero-visual {
+    right: clamp(14px, 3vw, 46px);
+    top: 50%;
+    width: clamp(210px, 23vw, 330px);
+    opacity: 0.56;
+    transform: translateY(-50%) rotate(8deg);
+    -webkit-mask-image: radial-gradient(ellipse at center, #000 30%, rgba(0, 0, 0, 0.74) 58%, transparent 94%);
+    mask-image: radial-gradient(ellipse at center, #000 30%, rgba(0, 0, 0, 0.74) 58%, transparent 94%);
+}
+
+.casino-game-titlemark {
+    gap: 5px;
+    inset-inline: 10px;
+    bottom: 10px;
+    padding: 12px 11px 10px;
+    background: linear-gradient(180deg, rgba(3, 8, 12, 0.28), rgba(3, 8, 12, 0.93));
+    border-color: rgba(255, 244, 205, 0.18);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.casino-game-titlemark span,
+.casino-game-titlemark strong {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.casino-game-overlay-meta,
+.category-card-overlay > div {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+}
+
+.casino-game-overlay-meta b,
+.category-card-overlay b {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 4px 7px;
+    border: 1px solid rgba(92, 231, 139, 0.34);
+    border-radius: 999px;
+    background: rgba(10, 70, 45, 0.42);
+    color: #c7ffd0;
+    font-size: 9px;
+    font-weight: 900;
+    letter-spacing: 0.03em;
+    font-variant-numeric: tabular-nums;
+}
+
+.casino-game-overlay-meta em,
+.category-card-overlay em {
+    flex: 0 0 auto;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #ffe7a4, #dba544);
+    color: #1b1103;
+    font-size: 9px;
+    font-style: normal;
+    font-weight: 950;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    box-shadow: 0 4px 12px rgba(219, 165, 68, 0.24);
+}
+
+.category-art {
+    isolation: isolate;
+}
+
+.category-card-overlay {
+    position: absolute;
+    inset: auto 8px 8px;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 10px 8px 8px;
+    border: 1px solid rgba(255, 244, 205, 0.16);
+    border-radius: 12px;
+    background: linear-gradient(180deg, rgba(3, 8, 12, 0.3), rgba(3, 8, 12, 0.92));
+    text-align: center;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.category-card-overlay > span,
+.category-card-overlay > strong {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.category-card-overlay > span {
+    color: color-mix(in srgb, var(--accent), white 22%);
+    font-size: 9px;
+    font-weight: 950;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.category-card-overlay > strong {
+    color: var(--text-primary);
+    font-size: 16px;
+    font-weight: 950;
+    line-height: 1;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.8);
+}
+
+.category-card h3.sr-only,
+.category-card small.sr-only,
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.casino-game-card:hover .casino-game-titlemark,
+.casino-game-card:focus-visible .casino-game-titlemark,
+.category-card:hover .category-card-overlay,
+.category-card:focus-visible .category-card-overlay {
+    border-color: color-mix(in srgb, var(--accent), white 32%);
+    box-shadow: 0 10px 28px color-mix(in srgb, var(--accent), transparent 78%), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+@media (max-width: 780px) {
+    .casino-hero-copy {
+        padding-right: 18px;
+    }
+
+    .casino-hero-visual {
+        width: 170px;
+        right: -46px;
+        top: -20px;
+        opacity: 0.38;
+        transform: rotate(8deg);
+    }
+}

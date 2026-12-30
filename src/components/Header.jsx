@@ -151,7 +151,16 @@ function Header() {
     }
 
     return (
-        <header className={`header ${isPlaySurface ? 'header-play-surface' : ''}`} data-ux-surface="shell">
+        <header
+            className={`header ${isPlaySurface ? 'header-play-surface' : ''}`}
+            data-ux-surface="shell"
+            data-shell="obsidian"
+            style={{
+                background: 'linear-gradient(180deg, rgba(13, 24, 34, 0.98), rgba(10, 19, 28, 0.96))',
+                borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+                boxShadow: '0 10px 28px rgba(0, 0, 0, 0.18)',
+            }}
+        >
             <div className="header-left">
                 <button
                     type="button"
@@ -239,6 +248,8 @@ function Header() {
                         onClick={() => setShowCredits(prev => !prev)}
                         aria-expanded={showCredits}
                         aria-label={`Practice credits balance ${formattedBalance}. Click to top up or review activity.`}
+                        title={`Practice credits balance GC ${formattedBalance}`}
+                        data-balance={formattedBalance}
                     >
                         <CreditIcon size={18} />
                         <span className="credit-balance-amount">{formattedBalance}</span>
