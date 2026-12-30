@@ -17,6 +17,7 @@ import EducationPanel from '../../EducationPanel'
 import './SicBoDie.css'
 import './sicbo.css'
 import { useGameBgm } from '../../../audio/useBgm'
+import confetti from 'canvas-confetti'
 
 export const canAddSicBoBet = (running, totalStake, chip, balance) => !running
     && Number.isFinite(balance) && balance >= 0
@@ -214,6 +215,15 @@ export default function SicBoGame() {
                     playSound(profit > 0 ? 'win' : 'loss')
                     if (profit > 0) sfx.play('win'); else sfx.play('lose')
                 }
+                if (typeof document !== 'undefined' && profit > 0 && (effectiveMult >= 8 || next.every(value => value === next[0]))) {
+                    confetti({
+                        particleCount: effectiveMult >= 30 ? 150 : 95,
+                        spread: 78,
+                        startVelocity: 34,
+                        origin: { y: 0.58 },
+                        colors: ['#ffdb73', '#ff8f3d', '#fff4ba', '#55e6a5'],
+                    })
+                }
                 setToast({
                     kind: profit > 0 ? 'win' : profit === 0 ? 'push' : 'lose',
                     multiplier: effectiveMult > 0 ? effectiveMult : null,
@@ -281,7 +291,16 @@ export default function SicBoGame() {
                         <label className="bp-label">Chip</label>
                         <div className="bp-row">
                             {[1, 5, 25, 100, 500].map(v => (
-                                <button key={v} type="button" className={`bp-bet-btn ${chip === v ? 'active' : ''}`} disabled={running} onClick={() => setChip(v)}>{v}</button>
+                                <button
+                                    key={v}
+                                    type="button"
+                                    className={`bp-bet-btn sb-chip-select ${chip === v ? 'active' : ''}`}
+                                    aria-label={`Select ${v} credit chip`}
+                                    disabled={running}
+                                    onClick={() => setChip(v)}
+                                >
+                                    <img src={`/assets/games/chips/chip-${v}.webp`} alt={`${v} credit chip`} draggable="false" />
+                                </button>
                             ))}
                         </div>
                     </div>
