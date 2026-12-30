@@ -370,6 +370,13 @@ export default function BaccaratGame() {
                             <strong>{selectedBets.length ? `${formatCredits(totalStake)} / ${selectedBets.length} bet${selectedBets.length === 1 ? '' : 's'}` : 'No chips'}</strong>
                         </div>
                     </div>
+                    {winner && !running && (
+                        <div className={`bac-winning-banner ${winner}`} role="status" aria-live="polite">
+                            <span className="bac-winning-banner-kicker">Winning hand</span>
+                            <strong>{winner === 'tie' ? 'Tie hand' : `${winner === 'player' ? 'Player' : 'Banker'} takes the coup`}</strong>
+                            <span className="bac-winning-banner-score">{playerScore} — {bankerScore}</span>
+                        </div>
+                    )}
                     <div className="bac-ticket-strip">
                         {selectedBets.length === 0 ? (
                             <span>Tap Banker, Player, Tie, pairs, Big, or Small before dealing.</span>

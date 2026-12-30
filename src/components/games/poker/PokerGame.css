@@ -1441,6 +1441,81 @@
     background: rgba(240, 192, 64, 0.08);
 }
 
+/* The action dock stays present while a bot resolves its turn. A dimmed preview
+   keeps the layout stable, while the live state gets a warm gold edge and clear
+   focus for the hero's decision. */
+.pk-actions.is-waiting:not(.is-showdown) {
+    min-height: 154px;
+    border-color: rgba(143, 255, 195, 0.2);
+    background: linear-gradient(145deg, rgba(8, 26, 24, .96), rgba(4, 12, 18, .94));
+}
+.pk-action-status.is-bot-turn {
+    color: #b9d7c6;
+    padding: 7px 10px;
+    border: 1px solid rgba(143, 255, 195, 0.16);
+    border-radius: 8px;
+    background: rgba(8, 35, 28, 0.6);
+}
+.pk-action-status.is-bot-turn strong {
+    color: #f4d980;
+    letter-spacing: .01em;
+}
+.pk-action-preview {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+.pk-action-preview .pk-act {
+    flex: 1 1 120px;
+    max-width: 180px;
+    opacity: .45;
+    filter: saturate(.65);
+}
+.pk-action-preview .pk-act:disabled {
+    border-color: rgba(255,255,255,.14);
+    color: rgba(225,242,231,.7);
+}
+.pk-actions.is-live {
+    border-color: rgba(245, 218, 139, .42);
+    box-shadow: 0 0 0 1px rgba(245,218,139,.08), 0 14px 30px rgba(0,0,0,.28), 0 0 28px rgba(240,192,64,.08);
+}
+
+/* Brushed-gold rail and velvet lighting reinforce the six-max table stage. */
+.poker-table-felt::after {
+    border-color: rgba(245, 218, 139, .2);
+    box-shadow: inset 0 0 0 2px rgba(93, 56, 22, .2), 0 0 18px rgba(245, 218, 139, .08);
+}
+.poker-table-felt::before {
+    background-image:
+        radial-gradient(rgba(255,255,255,.12) .7px, transparent .7px),
+        repeating-linear-gradient(112deg, rgba(255,255,255,.025) 0 1px, transparent 1px 7px);
+    background-size: 11px 11px, 13px 13px;
+    opacity: .14;
+}
+
+/* Chip stacks arc toward the central pot instead of popping in place. */
+.pk-chip-motion {
+    z-index: 5;
+    left: 50%;
+    top: 50%;
+    --chip-dx: 0px;
+    --chip-dy: -110px;
+    animation: chipStackToPot .72s cubic-bezier(.2,.8,.25,1) forwards;
+}
+.pk-chip-motion.seat-0 { left: 50%; top: 82%; --chip-dx: 0px; --chip-dy: -180px; }
+.pk-chip-motion.seat-1 { left: 16%; top: 66%; --chip-dx: 240px; --chip-dy: -125px; }
+.pk-chip-motion.seat-2 { left: 17%; top: 20%; --chip-dx: 235px; --chip-dy: 125px; }
+.pk-chip-motion.seat-3 { left: 50%; top: 10%; --chip-dx: 0px; --chip-dy: 185px; }
+.pk-chip-motion.seat-4 { left: 83%; top: 20%; --chip-dx: -235px; --chip-dy: 125px; }
+.pk-chip-motion.seat-5 { left: 84%; top: 66%; --chip-dx: -240px; --chip-dy: -125px; }
+@keyframes chipStackToPot {
+    from { opacity: 0; transform: translate(-50%, -50%) scale(.78) rotate(-8deg); }
+    18% { opacity: 1; }
+    to { opacity: 0; transform: translate(calc(-50% + var(--chip-dx)), calc(-50% + var(--chip-dy))) scale(.92) rotate(3deg); }
+}
+
 @media (max-width: 480px) {
     .poker-page { padding: 12px 8px 20px; }
     .poker-titlebar { gap: 6px; min-height: 54px; padding: 8px 0 10px; }
