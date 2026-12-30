@@ -84,45 +84,22 @@ function LuxuryAnchorCard({ card, className = '' }) {
     const red = card.suit === 'H' || card.suit === 'D'
     return (
         <span className={`hilo-anchor-card ${red ? 'red' : ''} ${className}`} role="img" aria-label={`${rank} of ${suit}`}>
-            <svg viewBox="0 0 180 250" aria-hidden="true" focusable="false">
-                <defs>
-                    <linearGradient id="hiloCardSheen" x1="0" x2="1" y1="0" y2="1">
-                        <stop offset="0" stopColor="#fffdf6" />
-                        <stop offset=".52" stopColor="#f4efe2" />
-                        <stop offset="1" stopColor="#d8cfbc" />
-                    </linearGradient>
-                    <linearGradient id="hiloGoldEdge" x1="0" x2="1">
-                        <stop offset="0" stopColor="#8f6a2a" />
-                        <stop offset=".5" stopColor="#f5d37a" />
-                        <stop offset="1" stopColor="#8f6a2a" />
-                    </linearGradient>
-                </defs>
-                <rect x="4" y="4" width="172" height="242" rx="18" fill="url(#hiloCardSheen)" stroke="url(#hiloGoldEdge)" strokeWidth="4" />
-                <rect x="12" y="12" width="156" height="226" rx="13" fill="none" stroke="#a8894f" strokeOpacity=".35" />
-                <g className="hilo-anchor-corner" fill="currentColor" textAnchor="middle">
-                    <text x="29" y="39">{rank}</text><text x="29" y="59" className="suit">{suit}</text>
-                    <text x="151" y="215" transform="rotate(180 151 215)">{rank}</text><text x="151" y="195" transform="rotate(180 151 195)" className="suit">{suit}</text>
-                </g>
-                <text x="90" y="146" className="hilo-anchor-center-suit" textAnchor="middle" fill="currentColor">{suit}</text>
-                <path d="M24 24h74" stroke="#fff" strokeOpacity=".7" strokeWidth="2" strokeLinecap="round" />
-            </svg>
+            <span className="hilo-anchor-inner" aria-hidden="true">
+                <span className="hilo-anchor-corner top"><b>{rank}</b><i>{suit}</i></span>
+                <span className="hilo-anchor-center-suit">{suit}</span>
+                <span className="hilo-anchor-corner bottom"><b>{rank}</b><i>{suit}</i></span>
+                <span className="hilo-anchor-sheen" />
+            </span>
         </span>
     )
 }
 
 function HiloDeckStack() {
-    return (
-        <svg className="hilo-deck-stack" viewBox="0 0 260 190" aria-hidden="true" focusable="false">
-            <g className="hilo-deck-shadow">
-                <rect x="45" y="28" width="132" height="148" rx="14" transform="rotate(-9 111 102)" />
-                <rect x="60" y="22" width="132" height="148" rx="14" transform="rotate(-4 126 96)" />
-            </g>
-            <rect className="hilo-deck-card" x="73" y="20" width="132" height="148" rx="14" />
-            <rect className="hilo-deck-inset" x="84" y="31" width="110" height="126" rx="10" />
-            <path className="hilo-deck-mark" d="m139 61 8 16 18 2-13 12 4 18-17-9-17 9 4-18-13-12 18-2Z" />
-            <path className="hilo-deck-sheen" d="M91 42h78" />
-        </svg>
-    )
+    return <span className="hilo-deck-stack" aria-hidden="true">
+        <img src="/assets/games/cards/card-back-lux.webp" alt="" />
+        <img src="/assets/games/cards/card-back-lux.webp" alt="" />
+        <img src="/assets/games/cards/card-back-lux.webp" alt="" />
+    </span>
 }
 
 function pickSuit(rng) {
@@ -380,7 +357,7 @@ export default function HiloGame() {
                             {revealedFace && nextCard ? (
                                 <CardFace rank={renderRank(nextCard.rank)} suit={nextCard.suit} size="lg" dealing className={lastWon === true ? 'won' : lastWon === false ? 'lost' : ''} />
                             ) : (
-                                <CardBack size="lg" dealing={flipping} />
+                                <CardBack size="lg" dealing={flipping} className="hilo-lux-card-back" />
                             )}
                         </div>
                         <div className="hilo-anchor-caption">

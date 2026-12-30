@@ -1,4 +1,4 @@
-import { SUITS } from './tarotModel'
+import { SUITS, tarotCardImage } from './tarotModel'
 
 const MAJOR = {
     fool: ['spark', 'OPEN ROAD', '#9be7ff', 'wanderer'],
@@ -114,7 +114,7 @@ function TarotGlyph({ name, color }) {
 function Frame({ id, accent, major, children, label }) {
     return <svg className="tarot-art-svg" viewBox="0 0 260 370" role="img" aria-label={label} preserveAspectRatio="xMidYMid slice">
         <Defs id={id} accent={accent} major={major} />
-        <rect width="260" height="370" rx="15" fill={href(id, 'sky')} />
+        <rect width="260" height="370" rx="15" fill="#0a1020" fillOpacity=".18" />
         <rect x="8" y="8" width="244" height="354" rx="12" fill="none" stroke={href(id, 'gold')} strokeWidth="2.4" />
         <rect x="14" y="14" width="232" height="342" rx="10" fill="none" stroke="#d5a747" strokeOpacity="0.5" />
         <Filigree id={id} /><rect x="17" y="47" width="226" height="269" rx="8" fill={href(id, 'aura')} /><rect x="18" y="48" width="224" height="267" rx="8" fill={href(id, 'stars')} opacity="0.28" />
@@ -167,23 +167,21 @@ function Pips({ suit, color }) {
     </g>)}</g>
 }
 
-function Back({ id }) {
-    return <svg className="tarot-art-svg tarot-art-back" viewBox="0 0 260 370" role="img" aria-label="Gilded tarot card back">
-        <Defs id={id} accent="#d9a73f" major />
-        <rect width="260" height="370" rx="15" fill="#120d29" /><rect x="9" y="9" width="242" height="352" rx="12" fill="none" stroke={href(id, 'gold')} strokeWidth="3" /><rect x="18" y="18" width="224" height="334" rx="9" fill="none" stroke="#d9a73f" strokeOpacity=".55" />
-        <path d="M130 40l27 62 63 28-63 28-27 63-27-63-63-28 63-28z" fill="none" stroke="#ffe58b" strokeOpacity=".72" strokeWidth="1.6" /><circle cx="130" cy="185" r="47" fill="#3a2460" stroke={href(id, 'gold')} strokeWidth="2" /><circle cx="130" cy="185" r="33" fill="none" stroke="#ffe58b" strokeOpacity=".7" strokeDasharray="2 6" /><path d="M130 151l9 24 25 2-19 15 6 25-21-14-21 14 6-25-19-15 25-2z" fill="#ffe58b" fillOpacity=".85" /><path d="M39 185h40M181 185h40M130 71v40M130 259v40" stroke="#ffe58b" strokeOpacity=".64" />
-    </svg>
+function Back() {
+    return <img className="tarot-art-image tarot-art-back" src="/assets/games/cards/card-back-lux.webp" alt="" aria-hidden="true" />
 }
 
 export default function TarotCardArt({ card, hidden, position, matched, synergy, multiplier }) {
     const safe = String(card?.id || 'back') + '-' + String(position || 'card')
     const id = 'tarot-' + safe.toLowerCase().replace(/[^a-z0-9-]/g, '-')
-    if (hidden || !card) return <div className="tarot-card-art tarot-card"><Back id={id} /><span className="tarot-card-position">{position}</span><span className="tarot-hidden-label">Pull</span></div>
+    if (hidden || !card) return <div className="tarot-card-art tarot-card tarot-card-face-down"><Back /><span className="tarot-card-position">{position}</span><span className="tarot-hidden-label">Pull</span></div>
     const suit = SUITS[card.suit] || SUITS.major
     const major = Boolean(card.isMajor)
     const info = MAJOR[majorKey(card.name)] || MAJOR.world
     const accent = major ? info[2] : suit.color
-    return <div className={'tarot-card-art tarot-card ' + (matched ? 'matched ' : '') + (synergy ? 'synergy ' : '') + (major ? 'major' : '')} style={{ '--rarity': accent }}>
+    const reversed = Boolean(card.reversed ?? (Number(card.sourceId) % 7 === 0))
+    return <div className={'tarot-card-art tarot-card ' + (matched ? 'matched ' : '') + (synergy ? 'synergy ' : '') + (major ? 'major ' : '') + (reversed ? 'reversed' : '')} style={{ '--rarity': accent }}>
+        <img className="tarot-art-image tarot-art-front" src={tarotCardImage(card)} alt={`${card.name}${reversed ? ', reversed' : ''}`} loading="eager" decoding="async" />
         <Frame id={id} accent={accent} major={major} label={position + ': ' + card.name}>
             {major ? <Scene id={id} motif={info[3]} accent={accent} title={info[1]} /> : <g className="tarot-minor-scene"><circle cx="130" cy="178" r="70" fill="none" stroke={accent} strokeOpacity=".25" strokeDasharray="3 5" /><Pips suit={card} color={accent} /><text x="130" y="299" textAnchor="middle" fill={accent} fontSize="10" fontWeight="900" letterSpacing="2">{suit.name.toUpperCase()}</text></g>}
             <text x="130" y="33" textAnchor="middle" fill="#fff" fontSize="9" fontWeight="900" letterSpacing="1.5">{String(position).toUpperCase()}</text><text x="30" y="34" fill="#ffeaa0" fontSize="11" fontWeight="900">{card.displayRank || card.rank}</text><TarotGlyph name={major ? info[0] : SUIT_GLYPH[card.suit]} color={accent} /><text x="130" y="348" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="900" letterSpacing=".7">{card.name.toUpperCase()}</text><text x="130" y="362" textAnchor="middle" fill={accent} fontSize="11" fontWeight="900">x{Number(multiplier || 0).toFixed(2)}</text>

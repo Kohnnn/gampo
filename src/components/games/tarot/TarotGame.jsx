@@ -158,7 +158,7 @@ export default function TarotGame() {
             definition={definition}
             balance={balance}
             accent="#b478ff"
-            backdrop="/assets/games/backdrops/backdrop-stars.png"
+            backdrop="/assets/games/backdrops/backdrop-stars.webp"
             variant="stake"
             panel={
                 <BetPanel
