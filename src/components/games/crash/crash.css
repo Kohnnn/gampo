@@ -35,9 +35,11 @@
     min-height: 480px;
     border-radius: 14px;
     background:
+        url('/assets/games/backdrops/backdrop-stars.webp') center / cover no-repeat,
         radial-gradient(circle at 70% 100%, rgba(255, 122, 182, 0.22), transparent 65%),
         radial-gradient(circle at 30% 0%, rgba(20, 117, 225, 0.22), transparent 65%),
         linear-gradient(180deg, rgba(15, 33, 46, 0.92), rgba(20, 39, 51, 0.92));
+    background-blend-mode: screen, normal, normal, normal;
     border: 1px solid rgba(255, 255, 255, 0.06);
     display: grid;
     place-items: stretch;
@@ -223,6 +225,9 @@
     z-index: 10;
     filter: drop-shadow(0 0 10px rgba(91, 227, 143, 0.82)) drop-shadow(0 0 18px rgba(54, 230, 208, 0.38));
     will-change: transform;
+    height: 96px;
+    background: url('/assets/games/crash/crash-rocket.webp') center / contain no-repeat;
+    transform-origin: 50% 50%;
 }
 
 .crash-exhaust {
@@ -235,6 +240,9 @@
     filter: hue-rotate(340deg) saturate(2);
     image-rendering: pixelated;
     will-change: transform;
+    height: 140px;
+    background: url('/assets/games/crash/crash-trail.webp') center / contain no-repeat;
+    opacity: .88;
 }
 
 .crash-explosion {
@@ -246,7 +254,12 @@
     transform: translate(-50%, -50%);
     mix-blend-mode: screen;
     image-rendering: pixelated;
+    height: 220px;
+    background: radial-gradient(circle, rgba(255, 243, 192, .92) 0 4%, rgba(255, 75, 90, .7) 15%, transparent 58%);
+    box-shadow: 0 0 32px rgba(255, 62, 91, .8), 0 0 70px rgba(255, 126, 74, .38);
+    animation: crashBustShockwave .65s cubic-bezier(.15,.8,.2,1) both;
 }
+@keyframes crashBustShockwave { from { opacity: 1; transform: translate(-50%, -50%) scale(.24); } to { opacity: 0; transform: translate(-50%, -50%) scale(1.28); } }
 
 .crash-mult {
     position: relative;

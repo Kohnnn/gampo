@@ -38,16 +38,15 @@ import { useGameBgm } from '../../../audio/useBgm'
 
 const REVEAL_MS = 600
 
-// Gems sorted by descending rarity. The visual catalogue includes Ruby as a
-// seventh cut, while the simulator's six weighted outcomes remain unchanged
-// so the calibrated RTP math stays transparent and stable.
+// Gems sorted by descending rarity. Each outcome is rendered with the matching
+// Nano Banana studio WebP so the simulator and visual catalogue stay aligned.
 export const GEMS = [
     { sym: 'diamond', label: 'Diamond', weight: 1 },
     { sym: 'sapphire', label: 'Sapphire', weight: 2 },
     { sym: 'topaz', label: 'Topaz', weight: 3 },
     { sym: 'emerald', label: 'Emerald', weight: 4 },
     { sym: 'amethyst', label: 'Amethyst', weight: 6 },
-    { sym: 'citrine', label: 'Citrine', weight: 8 },
+    { sym: 'ruby', label: 'Ruby', weight: 8 },
 ]
 
 const COMBO_TIERS = [
@@ -63,10 +62,9 @@ const GEM_CATALOG = [
     { index: 0, label: 'Diamond' },
     { index: 1, label: 'Sapphire' },
     { index: 3, label: 'Emerald' },
-    { index: 6, label: 'Ruby' },
+    { index: 5, label: 'Ruby' },
     { index: 4, label: 'Amethyst' },
     { index: 2, label: 'Topaz' },
-    { index: 5, label: 'Citrine' },
 ]
 
 function comboTierForCounts(counts) {
@@ -85,7 +83,7 @@ function comboTierForCounts(counts) {
 // a near-certain 2-match paid 1.1x.
 export function rawPayoutFor(matchCount, gemIndex) {
     if (matchCount < 2) return 0
-    const gemBonus = (5 - gemIndex) * 0.5 // Diamond +2.5, Citrine +0
+    const gemBonus = (5 - gemIndex) * 0.5 // Diamond +2.5, Ruby +0
     if (matchCount === 5) return 80 + gemBonus * 4
     if (matchCount === 4) return 12 + gemBonus * 2
     if (matchCount === 3) return 2.2 + gemBonus * 0.4
@@ -147,32 +145,16 @@ function pickGem() {
     return GEMS.length - 1
 }
 
-function GemSvg({ index, label, slot, compact = false }) {
-    const shapes = [
-        <path d="M50 7 68 18 89 45 72 88 50 96 28 88 11 45 32 18Z" />,
-        <path d="M50 5 72 22 86 50 68 78 32 78 14 50 28 22Z" />,
-        <path d="M50 7 82 31 72 79 50 93 28 79 18 31Z" />,
-        <path d="M50 6 91 42 76 91 24 91 9 42Z" />,
-        <path d="M28 12 72 12 91 50 72 88 28 88 9 50Z" />,
-        <path d="M50 6 C67 19 80 34 78 55 76 76 61 91 50 95 39 91 24 76 22 55 20 34 33 19 50 6Z" />,
-        <path d="M50 6 82 24 91 56 66 92 34 92 9 56 18 24Z" />,
-    ]
-    const safeIndex = Number.isInteger(index) && index >= 0 && index < shapes.length ? index : 0
-    const gradientId = `gem-metal-${safeIndex}-${slot}`
-    return <svg className={`gem-svg gem-cut-${safeIndex}${compact ? ' gem-legend-svg' : ''}`} style={compact ? { width: '1.35em', height: '1.35em', verticalAlign: 'middle', marginRight: '0.35em' } : undefined} viewBox="0 0 100 100" role="img" aria-label={label} focusable="false">
-        <defs><linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffffff" stopOpacity=".95" /><stop offset=".26" stopColor="currentColor" stopOpacity=".92" /><stop offset=".7" stopColor="currentColor" stopOpacity=".58" /><stop offset="1" stopColor="#09131c" stopOpacity=".72" /></linearGradient></defs>
-        <g className="gem-body" fill={`url(#${gradientId})`}>{shapes[safeIndex]}</g>
-        <path className="gem-facet gem-facet-a" d="M50 8 50 92 24 78 15 45Z" />
-        <path className="gem-facet gem-facet-b" d="M50 8 85 43 72 78 50 92Z" />
-        <path className="gem-glint" d="M31 25 42 17 36 47 24 53Z" />
-        <circle className="gem-core" cx="50" cy="52" r="4" />
-    </svg>
+function GemSvg({ index, label, compact = false }) {
+    const safeIndex = Number.isInteger(index) && index >= 0 && index < GEMS.length ? index : 0
+    const asset = `/assets/games/diamonds/gem-${GEMS[safeIndex].sym}.webp`
+    return <img className={`gem-svg gem-cut-${safeIndex}${compact ? ' gem-legend-svg' : ''}`} style={compact ? { width: '1.35em', height: '1.35em', verticalAlign: 'middle', marginRight: '0.35em' } : undefined} src={asset} alt={label} draggable="false" />
 }
 
-function GemPedestal({ index, label, slot, placeholder = false }) {
+function GemPedestal({ index, label, placeholder = false }) {
     return <div className={`gem-pedestal${placeholder ? ' is-placeholder' : ''}`}>
         <span className="gem-light-beam" aria-hidden="true" />
-        <GemSvg index={index} slot={slot} label={label} />
+        <GemSvg index={index} label={label} />
         <span className="gem-pedestal-base" aria-hidden="true"><span /></span>
     </div>
 }
@@ -385,7 +367,7 @@ export default function DiamondsGame() {
                 <div className="diamonds-stage">
                     <div className="diamonds-stage-kicker" aria-hidden="true"><span className="diamonds-stage-dot" />FACETED DRAW <span className="diamonds-stage-dot" /></div>
                     <div className="diamonds-spectrum" aria-label="Faceted gem catalogue">
-                        {GEM_CATALOG.map((gem, i) => <span key={gem.label} className="diamonds-spectrum-gem"><GemSvg index={gem.index} slot={`spectrum-${i}`} label={gem.label} compact /><span>{gem.label}</span></span>)}
+                        {GEM_CATALOG.map(gem => <span key={gem.label} className="diamonds-spectrum-gem"><GemSvg index={gem.index} label={gem.label} compact /><span>{gem.label}</span></span>)}
                     </div>
                     <RecentResultsStrip results={session.stats.lastResults} mode="multiplier" />
                     <div className={`diamonds-row ${Number.isInteger(matchedIndex) ? 'has-match' : ''}`} data-mobile-critical-surface>
@@ -398,8 +380,8 @@ export default function DiamondsGame() {
                             return (
                                 <div key={i} data-slot={i + 1} data-gem-index={g === null ? undefined : g} className={`diamond-slot ${g !== null ? 'revealed' : ''} ${isMatch ? 'match' : ''}`}>
                                     {g === null
-                                        ? <GemPedestal index={[0, 1, 3, 6, 4][i]} slot={`pedestal-${i}`} label="Faceted gem pedestal" placeholder />
-                                        : <GemPedestal index={g} slot={i} label={GEMS[g].label} />}
+                                        ? <GemPedestal index={[0, 1, 3, 5, 4][i]} label="Faceted gem pedestal" placeholder />
+                                        : <GemPedestal index={g} label={GEMS[g].label} />}
                                 </div>
                             )
                         })}
@@ -419,7 +401,7 @@ export default function DiamondsGame() {
                         <caption>Combo Hand Tier Ladder · Best match pays · RTP-normalized gross return{funBoost !== 1 ? ' · Fun Mode applied' : ''}</caption>
                         <thead><tr><th scope="col">Gem</th>{[2, 3, 4, 5].map(count => <th key={count} scope="col">{count} match</th>)}</tr></thead>
                         <tbody>{GEMS.map((gem, gemIndex) => <tr key={gem.label} className={gemIndex === matchedIndex && matchedCount >= 2 ? 'active-tier' : ''}>
-                            <th scope="row"><GemSvg index={gemIndex} slot={`legend-${gemIndex}`} label={gem.label} compact />{gem.label}</th>
+                            <th scope="row"><GemSvg index={gemIndex} label={gem.label} compact />{gem.label}</th>
                             {[2, 3, 4, 5].map(count => <td key={count} data-gem-index={gemIndex} data-match-count={count} data-active-tier={gemIndex === matchedIndex && count === matchedCount ? 'true' : undefined}>{`${payoutFor(count, gemIndex, funBoost).toFixed(2)}×`}</td>)}
                         </tr>)}</tbody>
                     </table>

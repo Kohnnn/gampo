@@ -300,7 +300,7 @@ export default function DiceGame() {
                         <span className="dice-zone-label dice-zone-label-win" aria-hidden="true">WIN ZONE</span>
                         {!(running && lastWon === null) && (
                             <div className={`dice-marker ${lastWon === true ? 'won' : lastWon === false ? 'lost' : ''}`} style={{ left: `${lastRoll ?? 50}%` }}>
-                                <span className="dice-marker-cube"><svg className="dice-marker-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="8" cy="8" r="1.5" /><circle cx="16" cy="16" r="1.5" /><circle cx="16" cy="8" r="1.5" /><circle cx="8" cy="16" r="1.5" /></svg></span>
+                                <span className="dice-marker-cube"><img className="dice-marker-glyph" src="/assets/games/dice/dice-set.webp" alt="" aria-hidden="true" /></span>
                             </div>
                         )}
                     </div>

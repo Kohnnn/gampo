@@ -136,6 +136,17 @@
     transform: rotateY(0deg);
 }
 
+.mines-tile-art {
+    position: absolute;
+    inset: 8%;
+    width: 84%;
+    height: 84%;
+    object-fit: contain;
+    opacity: .34;
+    pointer-events: none;
+    filter: drop-shadow(0 3px 6px rgba(92, 206, 255, .28));
+}
+
 .mines-face-front {
     overflow: visible;
     transform: rotateY(180deg);
@@ -155,6 +166,9 @@
     box-shadow: 0 0 18px rgba(0, 231, 1, 0.38), inset 0 0 12px rgba(255, 255, 255, 0.08);
     pointer-events: none;
 }
+
+.mines-cell.revealed:not(.bomb) .mines-gem-art { animation: safeGemPop .48s cubic-bezier(.15, .85, .25, 1.15) both; }
+@keyframes safeGemPop { 0% { opacity: 0; transform: scale(.35) translateY(8px); filter: brightness(1.8) drop-shadow(0 0 2px #fff); } 55% { opacity: 1; transform: scale(1.08) translateY(-2px); } 100% { transform: scale(1) translateY(0); filter: brightness(1) drop-shadow(0 5px 8px rgba(119, 226, 255, .48)); } }
 
 .mines-cell.flipped .mines-face-back  { transform: rotateY(-180deg); }
 .mines-cell.flipped .mines-face-front { transform: rotateY(0deg); }
@@ -201,6 +215,16 @@
     pointer-events: none;
     filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
 }
+
+.mines-gem-art,
+.mines-bomb-art,
+.mines-blast-art {
+    position: relative;
+    z-index: 2;
+}
+.mines-gem-art { width: 72%; height: 72%; filter: drop-shadow(0 5px 8px rgba(119, 226, 255, .48)); }
+.mines-bomb-art { width: 68%; height: 68%; filter: drop-shadow(0 5px 8px rgba(255, 86, 80, .72)); }
+.mines-blast-art { width: 125%; height: 125%; max-width: none; filter: drop-shadow(0 0 10px rgba(255, 68, 76, .94)); animation: minesBlastBurst .62s cubic-bezier(.16, .8, .22, 1) both; }
 
 .mines-gem-svg,
 .mines-naval-svg {
@@ -315,6 +339,9 @@
     animation: minesShockwave 0.52s ease-out both;
 }
 
+.mines-stage.phase-busted .mines-grid { animation: minesBoardShake .46s cubic-bezier(.36, .07, .19, .97) both; }
+@keyframes minesBoardShake { 0%, 100% { transform: translate3d(0, 0, 0); } 18% { transform: translate3d(-5px, 2px, 0) rotate(-.35deg); } 36% { transform: translate3d(5px, -2px, 0) rotate(.35deg); } 54% { transform: translate3d(-4px, 1px, 0) rotate(-.2deg); } 72% { transform: translate3d(3px, -1px, 0); } }
+
 @keyframes minesShockwave {
     from { opacity: 0.9; transform: scale(0.72); }
     to { opacity: 0; transform: scale(1.18); }
@@ -330,14 +357,11 @@
     .mines-face { transition: none; }
     .mines-cell.hit .mines-face-front { animation: none; }
     .mines-cell.hit::after { animation: none; opacity: 0; }
-    .mines-gem-spark, .mines-next-preview { animation: none; }
+    .mines-gem-spark, .mines-next-preview, .mines-gem-art, .mines-blast-art { animation: none; }
 }
 .gampo-reduce-motion .mines-face { transition: none; }
 .gampo-reduce-motion .mines-cell.hit .mines-face-front { animation: none; }
-.gampo-reduce-motion .mines-blast-svg,
-.gampo-reduce-motion .mines-blast-core,
-.gampo-reduce-motion .mines-blast-ring,
-.gampo-reduce-motion .mines-blast-ray { animation: none; opacity: .8; }
+.gampo-reduce-motion .mines-blast-art { animation: none; opacity: .8; }
 .gampo-reduce-motion .mines-cell.hit::after { animation: none; opacity: 0; }
 .gampo-reduce-motion .mines-gem-spark, .gampo-reduce-motion .mines-next-preview { animation: none; }
 

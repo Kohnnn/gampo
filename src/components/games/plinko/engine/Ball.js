@@ -21,6 +21,7 @@ export class Ball {
         this.sinks = sinks;          // buckets: { x, y, width, height } (unpadded)
         this.onFinish = onFinish;
         this.onCollidePin = onCollidePin;
+        this.ballImage = ballImage;
         this.finished = false;
         // gampo:allow-math-random-visual — DOM id for the ball; payout routed by settle map keyed off this id.
         this.id = Math.random().toString(36).substr(2, 9);
@@ -39,6 +40,12 @@ export class Ball {
         const ux = unpad(this.x);
         const uy = unpad(this.y);
         const r = this.radius;
+
+        // The studio raster stays on the canvas so the ball keeps its crisp
+        // alpha edge while the procedural glow and trail remain responsive.
+        // Tests and non-browser hosts can omit Image entirely, in which case
+        // the procedural fallback below still renders the ball.
+        const image = this.ballImage;
 
         if (this.trail.length > 1 && this.ctx) {
             const drawArc = typeof this.ctx.arc === 'function'
@@ -73,7 +80,16 @@ export class Ball {
         }
 
         {
-            // Every ball is procedural for crisp rendering without asset fetches.
+            if (image && image.complete && image.naturalWidth > 0 && typeof this.ctx.drawImage === 'function') {
+                this.ctx.save?.();
+                this.ctx.shadowBlur = 12;
+                this.ctx.shadowColor = this.color || '#ff4d4f';
+                this.ctx.drawImage(image, ux - r, uy - r, r * 2, r * 2);
+                this.ctx.restore?.();
+                return;
+            }
+            // Fallback keeps the board visible while the transparent asset is
+            // loading and in canvas-only test environments.
             this.ctx.beginPath();
             this.ctx.arc(ux, uy, r, 0, Math.PI * 2);
             const gradient = typeof this.ctx.createRadialGradient === 'function'

@@ -620,7 +620,7 @@ export default function CrashGame() {
             definition={definition}
             balance={balance}
             accent="#ff7ab6"
-            backdrop="/assets/games/backdrops/backdrop-stars.png"
+            backdrop="/assets/games/backdrops/backdrop-stars.webp"
             variant="stake"
             panel={
                 <BetPanel

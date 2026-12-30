@@ -44,40 +44,18 @@ import { useGameBgm } from '../../../audio/useBgm'
 const GRID = 25
 const HOUSE_EDGE = 0.01
 
-function MinesGemIcon() {
-    return (
-        <svg className="mines-gem-svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
-            <path className="mines-gem-shadow" d="M50 8 84 25 92 56 50 94 8 56 16 25Z" />
-            <path className="mines-gem-face mines-gem-face-main" d="M50 8 84 25 70 37 50 30 30 37 16 25Z" />
-            <path className="mines-gem-face mines-gem-face-left" d="M16 25 30 37 50 30 50 82 8 56Z" />
-            <path className="mines-gem-face mines-gem-face-right" d="M84 25 70 37 50 30 50 82 92 56Z" />
-            <path className="mines-gem-face mines-gem-face-tip" d="m30 37 20-7 20 7-20 45Z" />
-            <path className="mines-gem-spark" d="m24 20 4 10 10 4-10 4-4 10-4-10-10-4 10-4Z" />
-        </svg>
-    )
+function MinesGemIcon({ variant = 0 }) {
+    const gems = ['blue', 'green', 'pink', 'purple']
+    const color = gems[Math.abs(variant) % gems.length]
+    return <img className="mines-art mines-gem-art" src={`/assets/games/mines/gem-${color}.webp`} alt="Safe gem" draggable="false" />
 }
 
 function NavalMineIcon() {
-    return (
-        <svg className="mines-naval-svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
-            <g className="mines-mine-spikes">
-                <path d="M50 3 55 20 68 8 66 26 84 18 73 33 96 35 78 44 97 55 77 57 89 76 69 66 68 91 54 75 46 97 40 75 22 88 29 67 7 74 24 57 3 51 24 43 9 27 31 33 27 10 43 25Z" />
-            </g>
-            <circle className="mines-mine-rim" cx="50" cy="50" r="28" />
-            <circle className="mines-mine-core" cx="50" cy="50" r="20" />
-            <path className="mines-mine-highlight" d="M38 38a17 17 0 0 1 22-5" />
-        </svg>
-    )
+    return <img className="mines-art mines-bomb-art" src="/assets/games/mines/bomb.webp" alt="Bomb" draggable="false" />
 }
 
 function MinesBlastIcon() {
-    return (
-        <svg className="mines-blast-svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
-            <circle className="mines-blast-core" cx="50" cy="50" r="13" />
-            <circle className="mines-blast-ring" cx="50" cy="50" r="25" />
-            <path className="mines-blast-ray" d="M50 4v20M50 76v20M4 50h20M76 50h20M17 17l14 14M69 69l14 14M83 17 69 31M31 69 17 83" />
-        </svg>
-    )
+    return <img className="mines-blast-art" src="/assets/games/mines/bomb-explosion.webp" alt="Bomb blast" draggable="false" />
 }
 
 // Multiplier after k safe picks given m bombs (no edge); we apply (1 - edge) at output.
@@ -297,7 +275,7 @@ export default function MinesGame() {
         const next = [...revealed, idx]
         setRevealed(next)
         playSound('flip')
-        sfx.play('reveal')
+        sfx.play('reveal', { volume: Math.min(1, 0.46 + next.length * 0.075) })
         // Sparkle burst on every safe diamond reveal (Phase F game-feel).
         setBurstKey(k => k + 1)
         // If the player has cleared every safe square, auto-cashout.
@@ -444,7 +422,7 @@ export default function MinesGame() {
                                     onClick={() => reveal(i)}
                                     aria-label={flipped ? (isBomb ? 'Bomb' : 'Diamond') : 'Hidden cell'}
                                 >
-                                    <span className="mines-face mines-face-back" aria-hidden="true" />
+                                    <span className="mines-face mines-face-back" aria-hidden="true"><img className="mines-tile-art" src="/assets/games/mines/mines-tile.webp" alt="" draggable="false" /></span>
                                     <span className="mines-face mines-face-front" aria-hidden="true">
                                         {isBomb ? (
                                             <>
@@ -452,7 +430,7 @@ export default function MinesGame() {
                                                 {isHit && <span className="mines-burst" aria-hidden="true"><MinesBlastIcon /></span>}
                                             </>
                                         ) : (
-                                            <MinesGemIcon />
+                                            <MinesGemIcon variant={i} />
                                         )}
                                     </span>
                                 </button>
