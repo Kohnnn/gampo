@@ -11,10 +11,10 @@ const PIP_LAYOUT = {
     6: ['tl', 'tr', 'ml', 'mr', 'bl', 'br'],
 }
 
-export default function SicBoDie({ value, revealed = true, className = '' }) {
+export default function SicBoDie({ value, revealed = true, rolling = false, className = '' }) {
     const pips = revealed && value && PIP_LAYOUT[value] ? PIP_LAYOUT[value] : null
     return (
-        <span className={`sicbo-die ${revealed ? 'revealed' : ''} ${className}`} aria-label={revealed ? `Die showing ${value}` : 'Die'}>
+        <span className={`sicbo-die ${revealed ? 'revealed' : ''} ${rolling ? 'is-rolling' : ''} ${className}`} aria-label={revealed ? `Die showing ${value}` : 'Die'}>
             {pips
                 ? pips.map(slot => <span key={slot} className={`sicbo-pip pip-${slot}`} />)
                 : <span className="sicbo-die-q">?</span>}
