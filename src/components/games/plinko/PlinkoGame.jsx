@@ -141,6 +141,7 @@ export default function PlinkoGame() {
     const [bigWin, setBigWin] = useState({ trigger: 0, profit: 0, multiplier: 0 })
     const [highlightBin, setHighlightBin] = useState(null)
     const [hitPopup, setHitPopup] = useState(null)
+    const [impactRipples, setImpactRipples] = useState([])
     const [payouts, setPayouts] = useState(null)
     const [binColors, setBinColors] = useState(null)
     const [engineReady, setEngineReady] = useState(false)
@@ -250,8 +251,11 @@ export default function PlinkoGame() {
                     if (!mountedRef.current) return
                     setHighlightBin(binIndex)
                     setHitPopup({ id: `${ballId}-${Date.now()}`, binIndex, multiplier: payout.multiplier })
+                    const impactId = `${ballId}-impact-${Date.now()}`
+                    setImpactRipples(prev => [...prev.slice(-3), { id: impactId, binIndex }])
                     schedule(() => setHighlightBin(null), 800)
                     schedule(() => setHitPopup(null), 1100)
+                    schedule(() => setImpactRipples(prev => prev.filter(ripple => ripple.id !== impactId)), 720)
                 },
                 onBalanceChange: () => { },
             })
@@ -586,7 +590,18 @@ export default function PlinkoGame() {
                                 <span className="plinko-nozzle-light" />
                                 <span className="plinko-nozzle-label">DROP ZONE</span>
                             </div>
+                            <span className="plinko-guidance-beam" aria-hidden="true" />
                             <canvas ref={canvasRef} className="plinko-canvas" />
+                            {impactRipples.map(ripple => (
+                                <span
+                                    key={ripple.id}
+                                    className="plinko-impact-ripple"
+                                    aria-hidden="true"
+                                    style={{ '--ripple-x': `${((ripple.binIndex + 0.5) / (payouts?.length || 1)) * 100}%` }}
+                                >
+                                    <span />
+                                </span>
+                            ))}
                             {hitPopup && payouts && (
                                 <span
                                     key={hitPopup.id}
@@ -601,7 +616,7 @@ export default function PlinkoGame() {
                                     {payouts.map((m, i) => (
                                         <div
                                             key={i}
-                                            className={`plinko-bin-chip ${i === highlightBin ? 'hit' : ''}`}
+                                            className={`plinko-bin-chip ${i === highlightBin ? 'hit' : ''} ${m >= 10 ? 'heat-jackpot' : m >= 2 ? 'heat-hot' : 'heat-cool'}`}
                                             style={{ background: binColors.background[i], boxShadow: `0 4px 0 ${binColors.shadow[i]}` }}
                                         >
                                             {m}{m < 100 ? '×' : ''}
@@ -613,9 +628,9 @@ export default function PlinkoGame() {
                     </div>
                     <div className="plinko-meta">
                         <MultiplierBadge label="Last" value={Number(lastMultiplier) || 0} state={(lastResult?.profit ?? 0) > 0 ? 'win' : 'idle'} size="sm" />
-                        <span>Rows <strong>{rows}</strong></span>
-                        <span>Risk <strong>{risk}</strong></span>
-                        <span>In flight <strong>{activeDrops}</strong></span>
+                        <span className="plinko-meta-item"><em>Rows</em><strong>{rows}</strong></span>
+                        <span className="plinko-meta-item"><em>Risk</em><strong>{risk}</strong></span>
+                        <span className="plinko-meta-item"><em>In flight</em><strong>{activeDrops}</strong></span>
                     </div>
                     <ResultToast result={toast} onDismiss={() => setToast(null)} />
                     <ActionLockOverlay active={!engineReady} label="Loading..." />
