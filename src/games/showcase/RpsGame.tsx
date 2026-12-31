@@ -1,50 +1,312 @@
 import { useMemo, useState } from 'react'
+import { motion } from 'framer-motion'
+import { Flame, ShieldCheck, Swords, Trophy } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
-import { PixiCaseReel } from '../../engines/showcase'
 import { nextInt } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
 
 type Choice = 'rock' | 'paper' | 'scissors'
-const choices: Choice[] = ['rock', 'paper', 'scissors']
-const beats: Record<Choice, Choice> = { rock: 'scissors', paper: 'rock', scissors: 'paper' }
-const icons: Record<Choice, string> = { rock: '🪨', paper: '📄', scissors: '✂️' }
-const game: GameSlug = 'rps'
+type Outcome = 'idle' | 'win' | 'tie' | 'lose'
+
+const CHOICES: readonly Choice[] = ['rock', 'paper', 'scissors']
+const BEATS: Record<Choice, Choice> = { rock: 'scissors', paper: 'rock', scissors: 'paper' }
+const CHOICE_META: Record<Choice, { label: string; beatsLabel: string; accent: string }> = {
+  rock: { label: 'Rock', beatsLabel: 'Crushes Scissors', accent: 'from-amber-400/30 to-amber-600/10 border-amber-300/50 text-amber-200' },
+  paper: { label: 'Paper', beatsLabel: 'Wraps Rock', accent: 'from-cyan-400/30 to-cyan-600/10 border-cyan-300/50 text-cyan-200' },
+  scissors: { label: 'Scissors', beatsLabel: 'Cuts Paper', accent: 'from-emerald-400/30 to-emerald-600/10 border-emerald-300/50 text-emerald-200' },
+}
+const GAME: GameSlug = 'rps'
+
+function SignGlyph({ choice, className = 'h-12 w-12' }: { choice: Choice; className?: string }) {
+  if (choice === 'rock') {
+    return (
+      <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <polygon
+          points="32,6 54,19 50,47 32,58 14,47 10,19"
+          stroke="currentColor"
+          strokeWidth="3"
+          fill="currentColor"
+          fillOpacity="0.16"
+        />
+        <polyline points="10,19 32,30 54,19" stroke="currentColor" strokeWidth="2.5" strokeOpacity="0.85" />
+        <line x1="32" y1="30" x2="32" y2="58" stroke="currentColor" strokeWidth="2.5" strokeOpacity="0.85" />
+        <polygon points="32,12 44,19 32,25 20,19" fill="currentColor" fillOpacity="0.35" />
+      </svg>
+    )
+  }
+  if (choice === 'paper') {
+    return (
+      <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <path
+          d="M16 10 H40 L50 20 V54 H16 Z"
+          stroke="currentColor"
+          strokeWidth="3"
+          strokeLinejoin="round"
+          fill="currentColor"
+          fillOpacity="0.16"
+        />
+        <path d="M40 10 V20 H50" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" />
+        <line x1="23" y1="29" x2="42" y2="29" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+        <line x1="23" y1="37" x2="42" y2="37" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+        <line x1="23" y1="45" x2="35" y2="45" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
+    )
+  }
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <circle cx="20" cy="46" r="8" stroke="currentColor" strokeWidth="3" fill="currentColor" fillOpacity="0.16" />
+      <circle cx="44" cy="46" r="8" stroke="currentColor" strokeWidth="3" fill="currentColor" fillOpacity="0.16" />
+      <line x1="25" y1="39" x2="47" y2="11" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" />
+      <line x1="39" y1="39" x2="17" y2="11" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" />
+      <circle cx="32" cy="30" r="3" fill="currentColor" />
+    </svg>
+  )
+}
+
+function ArenaMedallion({
+  choice,
+  side,
+  outcome,
+}: {
+  choice: Choice
+  side: 'player' | 'rival'
+  outcome: Outcome
+}) {
+  const isWinner = (side === 'player' && outcome === 'win') || (side === 'rival' && outcome === 'lose')
+  const ringStyle =
+    side === 'player'
+      ? isWinner
+        ? 'border-emerald-300 bg-emerald-400/20 text-emerald-200 shadow-[0_0_34px_rgba(16,185,129,0.55)]'
+        : 'border-emerald-400/40 bg-emerald-500/10 text-emerald-200 shadow-[0_0_22px_rgba(16,185,129,0.22)]'
+      : isWinner
+        ? 'border-rose-300 bg-rose-500/20 text-rose-200 shadow-[0_0_34px_rgba(244,63,94,0.55)]'
+        : 'border-gold-400/40 bg-gold-500/10 text-gold-200 shadow-[0_0_22px_rgba(245,196,81,0.22)]'
+
+  return (
+    <div className="flex flex-col items-center">
+      <div className={`relative flex h-28 w-28 items-center justify-center rounded-full border-2 ${ringStyle} sm:h-32 sm:w-32`}>
+        <div className="pointer-events-none absolute inset-2 rounded-full border border-white/15" />
+        <SignGlyph choice={choice} className="h-14 w-14 sm:h-16 sm:w-16" />
+      </div>
+      <span className="mt-3 text-[10px] font-bold uppercase tracking-[0.22em] text-slate-400">
+        {side === 'player' ? 'Your Sign' : 'House Rival'}
+      </span>
+      <span className="mt-0.5 text-base font-extrabold capitalize text-white">
+        {CHOICE_META[choice].label}
+      </span>
+    </div>
+  )
+}
 
 export function RpsGame() {
   const [choice, setChoice] = useState<Choice>('rock')
-  const [opponent, setOpponent] = useState<Choice>('rock')
+  const [opponent, setOpponent] = useState<Choice>('scissors')
   const [round, setRound] = useState(0)
   const [streak, setStreak] = useState(0)
+  const [outcome, setOutcome] = useState<Outcome>('idle')
+  const [lastPayout, setLastPayout] = useState(0)
   const [results, setResults] = useState<BetResult[]>([])
+
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
-  const multiplier = useMemo(() => Math.min(8, 1.8 + streak * 0.35), [streak])
+
+  const multiplier = useMemo(() => Math.min(8, Number((1.8 + streak * 0.35).toFixed(2))), [streak])
+
   const onPlay = (stake: number) => {
-    if (!placeStake(stake, game)) return
-    const enemy = choices[nextInt('rps:opponent', choices.length)]
+    if (!placeStake(stake, GAME)) return
+    const enemy = CHOICES[nextInt('rps:opponent', CHOICES.length)]
+    const nextRound = round + 1
     setOpponent(enemy)
-    setRound((value) => value + 1)
-    const won = beats[choice] === enemy
+    setRound(nextRound)
+
+    const won = BEATS[choice] === enemy
     const tied = choice === enemy
-    const payout = won ? stake * multiplier : tied ? stake * 0.25 : 0
-    if (payout > 0) creditReturn(payout, game, { choice, opponent: enemy, streak: won ? streak + 1 : streak })
+    const nextOutcome: Outcome = won ? 'win' : tied ? 'tie' : 'lose'
+    const payout = Math.round(((won ? stake * multiplier : tied ? stake * 0.25 : 0) + Number.EPSILON) * 100) / 100
+
+    if (payout > 0) {
+      creditReturn(payout, GAME, { choice, opponent: enemy, streak: won ? streak + 1 : streak })
+    }
+
     const nextStreak = won ? streak + 1 : 0
     setStreak(nextStreak)
+    setOutcome(nextOutcome)
+    setLastPayout(payout)
     playSound(won ? 'win' : tied ? 'click' : 'lose')
-    const result: BetResult = { id: `rps-${Date.now()}-${round}`, game, stake, payout, net: payout - stake, multiplier: payout ? payout / stake : 0, won, createdAt: Date.now(), meta: { choice, opponent: enemy, tied } }
+
+    const result: BetResult = {
+      id: `rps-${Date.now()}-${nextRound}`,
+      game: GAME,
+      stake,
+      payout,
+      net: payout - stake,
+      multiplier: payout ? payout / stake : 0,
+      won,
+      createdAt: Date.now(),
+      meta: { choice, opponent: enemy, tied },
+    }
     setResults((items) => [result, ...items].slice(0, 8))
   }
-  return <GameWorkspace game={game} onPlay={onPlay} results={results}>
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-emerald-300/20 bg-black/20 p-4 text-center">
-        <div className="mb-2 text-xs uppercase tracking-[.25em] text-slate-500">Round {round || 'ready'} · streak {streak}</div>
-        <div className="grid grid-cols-3 items-center gap-3"><div><div className="text-5xl">{icons[choice]}</div><p className="mt-2 text-sm font-semibold capitalize">You · {choice}</p></div><div className="relative flex h-20 items-center justify-center"><div className="absolute h-16 w-16 animate-pulse rounded-full bg-emerald-400/20 blur-xl" /><div className="relative text-2xl font-black text-emerald-300 drop-shadow-[0_0_14px_rgba(52,211,153,.8)]">VS</div></div><div><div className="text-5xl">{icons[opponent]}</div><p className="mt-2 text-sm font-semibold capitalize">Rival · {opponent}</p></div></div>
+
+  const outcomeBanner =
+    outcome === 'win'
+      ? `VICTORY · ${CHOICE_META[choice].beatsLabel.toUpperCase()} · +${lastPayout.toFixed(2)} CR`
+      : outcome === 'tie'
+        ? `MIRRORED SIGN · 0.25x REFUND (+${lastPayout.toFixed(2)} CR)`
+        : outcome === 'lose'
+          ? `RIVAL TAKES ROUND · ${CHOICE_META[opponent].beatsLabel.toUpperCase()}`
+          : 'SELECT YOUR SIGN & LAUNCH THE DUEL'
+
+  const bannerTone =
+    outcome === 'win'
+      ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+      : outcome === 'tie'
+        ? 'border-gold-400/45 bg-gold-500/15 text-gold-200'
+        : outcome === 'lose'
+          ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
+          : 'border-white/10 bg-white/5 text-slate-300'
+
+  return (
+    <GameWorkspace game={GAME} onPlay={onPlay} results={results}>
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-2 sm:p-4">
+        {/* Outcome Banner */}
+        <div className={`flex items-center justify-between rounded-2xl border px-4 py-3 ${bannerTone}`}>
+          <div className="flex items-center gap-2.5 text-xs font-extrabold tracking-[0.16em]">
+            {outcome === 'win' ? (
+              <Trophy className="h-4 w-4 text-emerald-300" />
+            ) : outcome === 'tie' ? (
+              <ShieldCheck className="h-4 w-4 text-gold-300" />
+            ) : (
+              <Swords className="h-4 w-4" />
+            )}
+            <span>{outcomeBanner}</span>
+          </div>
+          <span className="text-[11px] font-semibold uppercase tracking-widest opacity-80">
+            Round {round || 'Ready'}
+          </span>
+        </div>
+
+        {/* Animated VS Clash Stage */}
+        <div className="relative overflow-hidden rounded-3xl border border-emerald-300/20 bg-[radial-gradient(circle_at_50%_45%,rgba(16,185,129,0.14),rgba(7,12,22,0.94)_72%)] px-6 py-8 shadow-2xl">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-gradient-to-r from-transparent via-emerald-400/25 to-transparent"
+          />
+          <div className="relative z-10 grid grid-cols-3 items-center gap-4">
+            <motion.div
+              key={`player-${round}-${choice}`}
+              initial={round > 0 ? { x: -24, scale: 0.92 } : false}
+              animate={{ x: [round > 0 ? 14 : 0, 0], scale: 1 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 18 }}
+            >
+              <ArenaMedallion choice={choice} side="player" outcome={outcome} />
+            </motion.div>
+
+            <div className="relative flex flex-col items-center justify-center">
+              <motion.div
+                key={`vs-${round}`}
+                initial={{ scale: 0.7, opacity: 0.6 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 300, damping: 16 }}
+                className="relative flex h-20 w-20 items-center justify-center"
+              >
+                <div
+                  className={`absolute inset-0 rounded-full blur-2xl ${
+                    outcome === 'win'
+                      ? 'bg-emerald-400/45'
+                      : outcome === 'lose'
+                        ? 'bg-rose-500/40'
+                        : outcome === 'tie'
+                          ? 'bg-gold-400/40'
+                          : 'bg-emerald-400/20'
+                  }`}
+                />
+                <div className="relative flex h-16 w-16 items-center justify-center rounded-full border border-white/20 bg-obsidian-950/90 shadow-inner">
+                  <span className="text-xl font-black tracking-widest text-gold-300">VS</span>
+                </div>
+              </motion.div>
+              <span className="mt-2 rounded-full border border-white/10 bg-black/40 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-300">
+                1/3 Fair Draw
+              </span>
+            </div>
+
+            <motion.div
+              key={`rival-${round}-${opponent}`}
+              initial={round > 0 ? { x: 24, scale: 0.92 } : false}
+              animate={{ x: [round > 0 ? -14 : 0, 0], scale: 1 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 18 }}
+            >
+              <ArenaMedallion choice={opponent} side="rival" outcome={outcome} />
+            </motion.div>
+          </div>
+        </div>
+
+        {/* Sign Selector Medallions */}
+        <div className="grid grid-cols-3 gap-3">
+          {CHOICES.map((item) => {
+            const active = choice === item
+            const meta = CHOICE_META[item]
+            return (
+              <button
+                key={item}
+                type="button"
+                onClick={() => {
+                  setChoice(item)
+                  playSound('click')
+                }}
+                className={`group flex flex-col items-center rounded-2xl border p-4 text-center transition ${
+                  active
+                    ? `bg-gradient-to-b ${meta.accent} shadow-[0_0_24px_rgba(16,185,129,0.2)]`
+                    : 'border-white/10 bg-obsidian-950/60 text-slate-300 hover:border-white/25 hover:bg-white/5'
+                }`}
+              >
+                <div
+                  className={`flex h-12 w-12 items-center justify-center rounded-full border transition group-hover:scale-105 ${
+                    active ? 'border-current bg-black/30' : 'border-white/10 bg-black/30 text-slate-300'
+                  }`}
+                >
+                  <SignGlyph choice={item} className="h-7 w-7" />
+                </div>
+                <span className="mt-2.5 text-xs font-extrabold uppercase tracking-[0.18em] text-white">
+                  {meta.label}
+                </span>
+                <span className="mt-0.5 text-[10px] text-slate-400">{meta.beatsLabel}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Streak Multiplier Meter */}
+        <div className="rounded-2xl border border-white/10 bg-obsidian-950/70 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <div className="flex items-center gap-2">
+              <Flame className="h-4 w-4 text-gold-300" />
+              <span className="font-semibold text-slate-200">Streak Multiplier Meter</span>
+              <span className="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
+                {streak} Win Streak
+              </span>
+            </div>
+            <span className="text-lg font-black text-gold-300">
+              {multiplier.toFixed(2)}x <span className="text-xs font-normal text-slate-500">/ 8.00x max</span>
+            </span>
+          </div>
+          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-white/10">
+            <motion.div
+              className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-teal-300 to-gold-300"
+              initial={false}
+              animate={{ width: `${Math.min(100, (multiplier / 8) * 100)}%` }}
+              transition={{ type: 'spring', stiffness: 200, damping: 24 }}
+            />
+          </div>
+          <div className="mt-2 flex justify-between text-[10px] font-semibold text-slate-500">
+            <span>Base 1.80x</span>
+            <span>+0.35x / Win</span>
+            <span>Tie = 0.25x Refund</span>
+          </div>
+        </div>
       </div>
-      <div className="grid grid-cols-3 gap-2">{choices.map((item) => <button key={item} type="button" onClick={() => { setChoice(item); playSound('click') }} className={`rounded-2xl border p-4 text-center transition ${choice === item ? 'border-emerald-300 bg-emerald-400/15 text-white' : 'border-white/10 bg-black/20 text-slate-300'}`}><span className="text-3xl">{icons[item]}</span><span className="mt-2 block text-xs font-semibold uppercase tracking-wider">{item}</span></button>)}</div>
-      <div className="rounded-2xl border border-white/10 bg-black/20 p-4"><div className="flex items-center justify-between text-sm"><span className="text-slate-400">Current streak multiplier</span><span className="font-bold text-gold-300">{multiplier.toFixed(2)}x</span></div><div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-gold-300" style={{ width: `${Math.min(100, multiplier / 8 * 100)}%` }} /></div></div>
-      <PixiCaseReel items={choices.map((item) => ({ id: item, label: item.toUpperCase(), rarity: 'rare', color: item === choice ? 0x10b981 : 0x64748b }))} spinning={false} className="h-20 opacity-80" />
-    </div>
-  </GameWorkspace>
+    </GameWorkspace>
+  )
 }
