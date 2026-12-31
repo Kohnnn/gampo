@@ -1,12 +1,438 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { motion } from 'framer-motion'
+import { RefreshCw, Shield, Sparkles } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
-import { CardDeckView, PixiTableStage, type PlayingCardProps } from '../../engines/table'
+import { CardDeckView, PixiTableStage } from '../../engines/table'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
-type Card = Pick<PlayingCardProps,'rank'|'suit'> & { value:number }
-const suits=['clubs','diamonds','hearts','spades'] as const; const ranks=['2','3','4','5','6','7','8','9','10','J','Q','K','A']; const deck=():Card[]=>suits.flatMap(suit=>ranks.map((rank,value)=>({suit,rank,value:value+2})))
-const deal=()=>shuffle('videopoker:deal',deck()).slice(0,5)
-function score(cards:Card[]){const counts=cards.reduce<Record<number,number>>((a,c)=>({...a,[c.value]:(a[c.value]??0)+1}),{});const vals=Object.keys(counts).map(Number).sort((a,b)=>a-b);const groups=Object.values(counts).sort((a,b)=>b-a);const flush=cards.every(c=>c.suit===cards[0].suit);const straight=vals.length===5&&(vals[4]-vals[0]===4||vals.join(',')==='2,3,4,5,14');if(straight&&flush&&vals[0]===10)return ['Royal flush',250] as const;if(straight&&flush)return ['Straight flush',50] as const;if(groups[0]===4)return ['Four of a kind',25] as const;if(groups[0]===3&&groups[1]===2)return ['Full house',9] as const;if(flush)return ['Flush',6] as const;if(straight)return ['Straight',4] as const;if(groups[0]===3)return ['Three of a kind',3] as const;if(groups[0]===2&&groups[1]===2)return ['Two pair',2] as const;if(groups[0]===2&&Object.keys(counts).some(v=>Number(v)>=11&&counts[Number(v)]===2))return ['Jacks or better',1] as const;return ['No pair',0] as const}
+import type { BetResult } from '../../core/types'
 
-export function VideoPokerGame(){const [cards,setCards]=useState<Card[]>(()=>deal());const [held,setHeld]=useState([false,false,false,false,false]);const [drawn,setDrawn]=useState(false);const [stake,setStake]=useState(0);const [status,setStatus]=useState('Hold cards, then draw');const placeStake=useWalletStore(s=>s.placeStake),creditReturn=useWalletStore(s=>s.creditReturn);const play=(stake:number)=>{if(!placeStake(stake,'videopoker'))return;setStake(stake);setCards(deal());setHeld([false,false,false,false,false]);setDrawn(false);setStatus('Hold cards, then draw');playSound('deal')};const draw=()=>{if(drawn)return;const repl=shuffle('videopoker:draw',deck()).filter(c=>!cards.some(x=>x.rank===c.rank&&x.suit===c.suit));let i=0;const next=cards.map((c,j)=>held[j]?c:repl[i++]);setCards(next);setDrawn(true);const [label,mult]=score(next);setStatus(`${label} · ${mult}x return`);if(mult)creditReturn(stake*mult,'videopoker',{hand:label});playSound(mult?'win':'lose')};return <GameWorkspace game="videopoker" onPlay={play}><PixiTableStage><div className="relative z-10 flex min-h-[420px] flex-col items-center justify-center gap-6 p-6"><div className="grid grid-cols-5 gap-2 sm:gap-4">{cards.map((card,i)=><div key={`${card.rank}-${card.suit}`} className="text-center"><CardDeckView {...card} onClick={()=>!drawn&&setHeld(v=>v.map((x,j)=>j===i?!x:x))} className={held[i]?'ring-2 ring-gold-300 rounded-xl':''}/><p className={`mt-2 text-[10px] font-bold tracking-widest ${held[i]?'text-gold-300':'text-slate-500'}`}>{held[i]?'HOLD':'TAP'}</p></div>)}</div><button type="button" disabled={drawn} onClick={draw} className="rounded-xl bg-emerald-400 px-6 py-3 text-sm font-bold text-obsidian-950 disabled:opacity-40">Draw second hand</button><p className="text-sm text-slate-200">{status}</p><div className="grid grid-cols-3 gap-2 text-center text-[10px] text-slate-400">{[['Jacks or better','1x'],['Two pair','2x'],['Three of a kind','3x'],['Full house','9x'],['Four of a kind','25x'],['Royal flush','250x']].map(([name,mult])=><div key={name} className={`rounded-lg border px-2 py-2 transition ${status.startsWith(name) ? 'border-gold-300 bg-gold-300/15 text-gold-100' : 'border-white/10'}`}><span className="block">{name}</span><strong className="text-gold-300">{mult}</strong></div>)}</div></div></PixiTableStage></GameWorkspace>}
+export type VideoPokerSuit = 'clubs' | 'diamonds' | 'hearts' | 'spades'
+export type VideoPokerRank =
+  | '2'
+  | '3'
+  | '4'
+  | '5'
+  | '6'
+  | '7'
+  | '8'
+  | '9'
+  | '10'
+  | 'J'
+  | 'Q'
+  | 'K'
+  | 'A'
+
+export interface VideoPokerCard {
+  rank: VideoPokerRank
+  suit: VideoPokerSuit
+  value: number
+}
+
+export type VideoPokerTier =
+  | 'Royal Flush'
+  | 'Straight Flush'
+  | 'Four of a Kind'
+  | 'Full House'
+  | 'Flush'
+  | 'Straight'
+  | 'Three of a Kind'
+  | 'Two Pair'
+  | 'Jacks or Better'
+  | 'No Pair'
+
+export interface VideoPokerPaytableEntry {
+  readonly tier: Exclude<VideoPokerTier, 'No Pair'>
+  readonly multiplier: number
+}
+
+export interface VideoPokerEvaluation {
+  tier: VideoPokerTier
+  multiplier: number
+}
+
+export const VIDEO_POKER_PAYTABLE: readonly VideoPokerPaytableEntry[] = [
+  { tier: 'Royal Flush', multiplier: 250 },
+  { tier: 'Straight Flush', multiplier: 50 },
+  { tier: 'Four of a Kind', multiplier: 25 },
+  { tier: 'Full House', multiplier: 9 },
+  { tier: 'Flush', multiplier: 6 },
+  { tier: 'Straight', multiplier: 4 },
+  { tier: 'Three of a Kind', multiplier: 3 },
+  { tier: 'Two Pair', multiplier: 2 },
+  { tier: 'Jacks or Better', multiplier: 1 },
+] as const
+
+const SUITS: readonly VideoPokerSuit[] = ['clubs', 'diamonds', 'hearts', 'spades']
+const RANKS: readonly VideoPokerRank[] = [
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  '10',
+  'J',
+  'Q',
+  'K',
+  'A',
+]
+
+const RANK_VALUES: Record<VideoPokerRank, number> = {
+  '2': 2,
+  '3': 3,
+  '4': 4,
+  '5': 5,
+  '6': 6,
+  '7': 7,
+  '8': 8,
+  '9': 9,
+  '10': 10,
+  J: 11,
+  Q: 12,
+  K: 13,
+  A: 14,
+}
+
+const PREVIEW_HAND: VideoPokerCard[] = [
+  { rank: '10', suit: 'spades', value: 10 },
+  { rank: 'J', suit: 'spades', value: 11 },
+  { rank: 'Q', suit: 'spades', value: 12 },
+  { rank: 'K', suit: 'spades', value: 13 },
+  { rank: 'A', suit: 'spades', value: 14 },
+]
+
+function buildDeck(): VideoPokerCard[] {
+  return SUITS.flatMap((suit) =>
+    RANKS.map((rank) => ({
+      suit,
+      rank,
+      value: RANK_VALUES[rank],
+    })),
+  )
+}
+
+export function evaluateVideoPokerHand(
+  cards: ReadonlyArray<Pick<VideoPokerCard, 'rank' | 'suit'> & { value?: number }>,
+): VideoPokerEvaluation {
+  if (cards.length !== 5) {
+    return { tier: 'No Pair', multiplier: 0 }
+  }
+
+  const values = cards.map((card) => card.value ?? RANK_VALUES[card.rank])
+  const counts = new Map<number, number>()
+  for (const value of values) {
+    counts.set(value, (counts.get(value) ?? 0) + 1)
+  }
+
+  const uniqueVals = Array.from(counts.keys()).sort((a, b) => a - b)
+  const groups = Array.from(counts.values()).sort((a, b) => b - a)
+  const isFlush = cards.every((card) => card.suit === cards[0].suit)
+  const isWheelStraight =
+    uniqueVals.length === 5 &&
+    uniqueVals[0] === 2 &&
+    uniqueVals[1] === 3 &&
+    uniqueVals[2] === 4 &&
+    uniqueVals[3] === 5 &&
+    uniqueVals[4] === 14
+  const isRegularStraight = uniqueVals.length === 5 && uniqueVals[4] - uniqueVals[0] === 4
+  const isStraight = isRegularStraight || isWheelStraight
+
+  if (isStraight && isFlush && uniqueVals[0] === 10 && uniqueVals[4] === 14) {
+    return { tier: 'Royal Flush', multiplier: 250 }
+  }
+  if (isStraight && isFlush) {
+    return { tier: 'Straight Flush', multiplier: 50 }
+  }
+  if (groups[0] === 4) {
+    return { tier: 'Four of a Kind', multiplier: 25 }
+  }
+  if (groups[0] === 3 && groups[1] === 2) {
+    return { tier: 'Full House', multiplier: 9 }
+  }
+  if (isFlush) {
+    return { tier: 'Flush', multiplier: 6 }
+  }
+  if (isStraight) {
+    return { tier: 'Straight', multiplier: 4 }
+  }
+  if (groups[0] === 3) {
+    return { tier: 'Three of a Kind', multiplier: 3 }
+  }
+  if (groups[0] === 2 && groups[1] === 2) {
+    return { tier: 'Two Pair', multiplier: 2 }
+  }
+  if (groups[0] === 2) {
+    const hasHighPair = Array.from(counts.entries()).some(([val, count]) => count === 2 && val >= 11)
+    if (hasHighPair) {
+      return { tier: 'Jacks or Better', multiplier: 1 }
+    }
+  }
+
+  return { tier: 'No Pair', multiplier: 0 }
+}
+
+type VideoPokerPhase = 'idle' | 'holding' | 'settled'
+
+export function VideoPokerGame() {
+  const [phase, setPhase] = useState<VideoPokerPhase>('idle')
+  const [cards, setCards] = useState<VideoPokerCard[]>(PREVIEW_HAND)
+  const [shoe, setShoe] = useState<VideoPokerCard[]>([])
+  const [held, setHeld] = useState<boolean[]>([false, false, false, false, false])
+  const [stake, setStake] = useState(0)
+  const [roundId, setRoundId] = useState(0)
+  const [status, setStatus] = useState('Place a practice bet to deal five cards')
+  const [results, setResults] = useState<BetResult[]>([])
+
+  const placeStake = useWalletStore((s) => s.placeStake)
+  const creditReturn = useWalletStore((s) => s.creditReturn)
+
+  const currentEvaluation = useMemo(() => evaluateVideoPokerHand(cards), [cards])
+  const activeWinningTier = phase === 'settled' && currentEvaluation.multiplier > 0 ? currentEvaluation.tier : null
+  const previewHoldingTier = phase === 'holding' && currentEvaluation.multiplier > 0 ? currentEvaluation.tier : null
+
+  const dealNewHand = (amount: number) => {
+    if (phase === 'holding') return
+    if (!placeStake(amount, 'videopoker')) return
+
+    const shuffled = shuffle('videopoker:deal', buildDeck())
+    const dealt = shuffled.slice(0, 5)
+    const remaining = shuffled.slice(5)
+
+    setStake(amount)
+    setCards(dealt)
+    setShoe(remaining)
+    setHeld([false, false, false, false, false])
+    setPhase('holding')
+    setRoundId((current) => current + 1)
+    setStatus('Select any cards to HOLD, then click Draw')
+    playSound('deal')
+  }
+
+  const toggleHold = (index: number) => {
+    if (phase !== 'holding') return
+    setHeld((prev) => prev.map((value, idx) => (idx === index ? !value : value)))
+    playSound('click')
+  }
+
+  const drawCards = () => {
+    if (phase !== 'holding') return
+
+    let drawCursor = 0
+    const nextHand = cards.map((card, index) => {
+      if (held[index]) return card
+      const replacement = shoe[drawCursor]
+      drawCursor += 1
+      return replacement ?? card
+    })
+
+    const evaluation = evaluateVideoPokerHand(nextHand)
+    const payout = round2(stake * evaluation.multiplier)
+    if (payout > 0) {
+      creditReturn(payout, 'videopoker', {
+        hand: evaluation.tier,
+        multiplier: evaluation.multiplier,
+      })
+    }
+
+    setCards(nextHand)
+    setPhase('settled')
+    setStatus(
+      evaluation.multiplier > 0
+        ? `${evaluation.tier} · ${evaluation.multiplier}x (${formatCredits(payout)} return)`
+        : 'No qualifying pair · place a new bet to deal again',
+    )
+
+    const result: BetResult = {
+      id: `videopoker-${Date.now()}-${roundId}`,
+      game: 'videopoker',
+      stake,
+      payout,
+      net: round2(payout - stake),
+      multiplier: evaluation.multiplier,
+      won: payout > 0,
+      createdAt: Date.now(),
+      meta: { hand: evaluation.tier, heldCount: held.filter(Boolean).length },
+    }
+    setResults((current) => [result, ...current].slice(0, 8))
+    playSound(evaluation.multiplier >= 9 ? 'bigwin' : evaluation.multiplier > 0 ? 'win' : 'lose')
+  }
+
+  const heldCount = held.filter(Boolean).length
+
+  return (
+    <GameWorkspace
+      game="videopoker"
+      onPlay={dealNewHand}
+      activeRound={phase === 'holding'}
+      results={results}
+      betDockChildren={
+        <div className="space-y-2 text-xs">
+          <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/25 px-3 py-2">
+            <span className="text-slate-400">Phase</span>
+            <span
+              className={`font-bold uppercase tracking-wider ${
+                phase === 'holding'
+                  ? 'text-gold-400'
+                  : phase === 'settled'
+                    ? 'text-emerald-300'
+                    : 'text-slate-300'
+              }`}
+            >
+              {phase === 'holding' ? 'Hold & Draw' : phase === 'settled' ? 'Settled' : 'Ready'}
+            </span>
+          </div>
+          <p className="text-[11px] leading-relaxed text-slate-400">
+            Jacks or Better pays from a pair of Jacks (1x) up to a Royal Flush (250x). Unheld cards
+            are drawn from the remaining 47-card deck.
+          </p>
+        </div>
+      }
+    >
+      <PixiTableStage>
+        <div className="relative z-10 flex min-h-[460px] flex-col items-center justify-between gap-5 p-4 sm:p-6">
+          {/* Full 9-tier Jacks-or-Better Paytable */}
+          <div className="w-full max-w-3xl rounded-2xl border border-gold-400/30 bg-obsidian-950/75 p-3 backdrop-blur-md">
+            <div className="mb-2 flex items-center justify-between px-1">
+              <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-gold-400">
+                Jacks or Better Paytable
+              </span>
+              <span className="text-[10px] text-slate-400">
+                {phase === 'holding'
+                  ? `Active stake: ${formatCredits(stake)} · ${heldCount} held`
+                  : phase === 'settled'
+                    ? `Final: ${currentEvaluation.tier}`
+                    : '9 paying hands'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-3">
+              {VIDEO_POKER_PAYTABLE.map((row) => {
+                const isWinner = activeWinningTier === row.tier
+                const isCurrentHint = previewHoldingTier === row.tier
+                return (
+                  <div
+                    key={row.tier}
+                    className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] transition ${
+                      isWinner
+                        ? 'border-gold-400 bg-gold-400/25 text-amber-100 shadow-[0_0_18px_rgba(245,196,81,0.35)]'
+                        : isCurrentHint
+                          ? 'border-emerald-300/60 bg-emerald-400/15 text-emerald-100'
+                          : 'border-white/10 bg-black/25 text-slate-300'
+                    }`}
+                  >
+                    <span className="truncate font-semibold">{row.tier}</span>
+                    <strong
+                      className={`ml-2 shrink-0 font-black ${
+                        isWinner ? 'text-amber-200' : 'text-gold-400'
+                      }`}
+                    >
+                      {row.multiplier}x
+                    </strong>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* 5-Card Interactive Felt Stage */}
+          <div className="flex w-full max-w-3xl flex-col items-center gap-4">
+            {phase === 'idle' && (
+              <span className="rounded-full border border-gold-400/40 bg-gold-400/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-gold-400">
+                Showcase Hand · Place Practice Bet to Deal
+              </span>
+            )}
+
+            <div className="grid w-full grid-cols-5 justify-items-center gap-2 sm:gap-4">
+              {cards.map((card, index) => {
+                const isHeld = phase === 'holding' && held[index]
+                const isInteractive = phase === 'holding'
+                const isWinningCard = phase === 'settled' && currentEvaluation.multiplier > 0
+
+                return (
+                  <motion.div
+                    key={`${roundId}-${index}-${card.rank}-${card.suit}`}
+                    animate={{ y: isHeld ? -10 : 0 }}
+                    whileHover={isInteractive ? { y: isHeld ? -13 : -6 } : undefined}
+                    transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+                    className="relative flex flex-col items-center"
+                  >
+                    {/* Crisp Gold HOLD badge overlay */}
+                    <div className="mb-1.5 flex h-5 items-center justify-center">
+                      {isHeld ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-gold-400 to-amber-300 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.18em] text-obsidian-950 shadow-[0_0_16px_rgba(245,196,81,0.65)]">
+                          <Shield className="h-2.5 w-2.5" />
+                          HOLD
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+                          {isInteractive ? 'TAP' : phase === 'settled' ? 'FINAL' : 'READY'}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="relative">
+                      <CardDeckView
+                        rank={card.rank}
+                        suit={card.suit}
+                        winning={isWinningCard || isHeld}
+                        dealDelay={index * 0.04}
+                        onClick={isInteractive ? () => toggleHold(index) : undefined}
+                        className={`w-16 transition sm:w-24 md:w-28 ${
+                          isInteractive ? 'cursor-pointer' : 'cursor-default'
+                        } ${
+                          isHeld
+                            ? 'rounded-xl ring-2 ring-gold-400 shadow-[0_0_24px_rgba(245,196,81,0.5)]'
+                            : ''
+                        }`}
+                      />
+                      {isHeld && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-1 bottom-2 rounded-md border border-gold-400/90 bg-obsidian-950/95 py-0.5 text-center text-[10px] font-black uppercase tracking-[0.22em] text-gold-400 shadow-lg"
+                        >
+                          HOLD
+                        </span>
+                      )}
+                    </div>
+                  </motion.div>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Draw CTA & Round Outcome Banner */}
+          <div className="flex w-full max-w-2xl flex-col items-center gap-3">
+            <button
+              type="button"
+              disabled={phase !== 'holding'}
+              onClick={drawCards}
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-400 to-emerald-300 px-8 py-3 text-sm font-black uppercase tracking-[0.16em] text-obsidian-950 shadow-[0_0_24px_rgba(16,185,129,0.4)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Draw {phase === 'holding' ? `(${5 - heldCount} ${5 - heldCount === 1 ? 'card' : 'cards'})` : ''}
+            </button>
+
+            <div
+              className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold ${
+                phase === 'settled' && currentEvaluation.multiplier > 0
+                  ? 'border-gold-400/60 bg-gold-400/15 text-amber-100'
+                  : phase === 'settled'
+                    ? 'border-rose-400/40 bg-rose-500/15 text-rose-200'
+                    : phase === 'holding'
+                      ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                      : 'border-white/15 bg-black/35 text-slate-200'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-gold-400" />
+              <span>{status}</span>
+            </div>
+          </div>
+        </div>
+      </PixiTableStage>
+    </GameWorkspace>
+  )
+}
