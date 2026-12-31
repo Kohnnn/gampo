@@ -41,15 +41,13 @@ function drawCell(view: CellView, color: number, highlighted: boolean, width: nu
   view.panel.fill({ color: highlighted ? 0x29210d : panel, alpha: highlighted ? 0.96 : 0.94 })
   view.panel.stroke({ color: highlighted ? gold : 0x293448, width: highlighted ? 3 : 1, alpha: 0.9 })
   view.label.style.fill = color
-  view.label.position.set(width / 2, height / 2)
-  view.art.position.set(width / 2, height / 2)
 }
 
 function createCell(width: number, height: number): CellView {
   const panelGraphic = new Graphics()
   const art = new Sprite(Texture.WHITE)
   art.anchor.set(0.5)
-  art.alpha = 0.18
+  art.alpha = 0
   const label = new Text({ text: '', style: new TextStyle({
     fontFamily: 'Arial, sans-serif',
     fontSize: Math.min(32, Math.max(14, height * 0.34)),
@@ -134,6 +132,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     let cellWidth = 86
     let cellHeight = 70
     let initialized = false
+    let currentGrid: string[][] = spinSlot(template.id, stake).grid
     const assetLoads = new Map<string, Promise<Texture>>()
 
     const layout = () => {
@@ -195,6 +194,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       }
       initialized = true
       app.renderer.resize(width, height)
+      renderSymbols(currentGrid, false, Array.from({ length: template.reels }, () => true))
     }
 
     const handleResize = () => layout()
@@ -206,6 +206,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       void load.then((texture) => {
         if (cancelled) return
         cell.art.texture = texture
+        cell.art.alpha = 0.88
         const maxWidth = Math.max(12, cellWidth * 0.72)
         const maxHeight = Math.max(12, cellHeight * 0.72)
         const scale = Math.min(maxWidth / Math.max(1, texture.width), maxHeight / Math.max(1, texture.height))
@@ -223,6 +224,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           cell.label.text = symbol.label
           setArtwork(cell, symbol.asset)
           drawCell(cell, symbolColor(rowIndex + columnIndex), Boolean(highlight), cellWidth, cellHeight)
+          cell.art.position.set(cellWidth / 2, rowIndex * cellHeight + cellHeight / 2)
           cell.label.position.set(cellWidth / 2, rowIndex * cellHeight + cellHeight / 2)
         })
       })
@@ -236,8 +238,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       host.appendChild(app.canvas)
       app.canvas.setAttribute('aria-label', ariaLabel)
       layout()
-      const initial = spinSlot(template.id, stake).grid
-      renderSymbols(initial, false, Array.from({ length: template.reels }, () => true))
       const ticker = (tickerArg: { deltaTime: number }) => {
         if (!initialized) return
         const active = spinRef.current
@@ -272,6 +272,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             }
           }
         }
+        currentGrid = active.result.grid
         renderSymbols(active.result.grid, !allStopped, active.stopped)
         const counterProgress = Math.min(1, Math.max(0, (active.elapsed - duration) / 0.65))
         const easedCounter = 1 - Math.pow(1 - counterProgress, 3)
