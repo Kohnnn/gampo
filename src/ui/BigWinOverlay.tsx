@@ -11,6 +11,10 @@ import {
 import { formatCredits } from '../core/format'
 import { progressionStore } from '../core/progressionStore'
 import { walletStore } from '../core/walletStore'
+import { PixiLive2DMascot } from '../engines/slot/PixiLive2DMascot'
+import { STANDALONE_SLOT_IDS } from '../engines/slot/slotTemplates'
+
+const SLOT_MASCOT_SLUGS = new Set<string>([...STANDALONE_SLOT_IDS, 'tome-of-life'])
 
 export interface BigWinOverlayProps {
   amount: number
@@ -21,6 +25,7 @@ export interface BigWinOverlayProps {
   gameSlug?: string
   gameTitle?: string
   roundKey?: string
+  mascotUrl?: string
 }
 
 interface MilestoneRelicSummary {
@@ -184,6 +189,7 @@ export function BigWinOverlay({
   gameSlug,
   gameTitle,
   roundKey,
+  mascotUrl,
 }: BigWinOverlayProps) {
   const reducedMotionHook = useReducedMotion()
   const storeReducedMotion = walletStore((s) => s.reducedMotion)
@@ -208,11 +214,26 @@ export function BigWinOverlay({
   const [activeTier, setActiveTier] = useState<WinCelebrationTier>('nice')
   const [shockwaveKey, setShockwaveKey] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [mascotLoadFailed, setMascotLoadFailed] = useState(false)
   const [milestoneBanner, setMilestoneBanner] = useState<{
     bonusGc: number
     bonusVipXp: number
     relicTitle: string | null
   } | null>(null)
+
+  const resolvedMascotUrl = useMemo(() => {
+    if (mascotUrl && mascotUrl.trim().length > 0) {
+      return mascotUrl.includes('?') ? mascotUrl : `${mascotUrl}?v=293`
+    }
+    if (gameSlug && SLOT_MASCOT_SLUGS.has(gameSlug)) {
+      return `/assets/games/slots/mascots/${gameSlug}.webp?v=293`
+    }
+    return null
+  }, [gameSlug, mascotUrl])
+
+  useEffect(() => {
+    setMascotLoadFailed(false)
+  }, [resolvedMascotUrl])
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const onCloseRef = useRef(onClose)
@@ -590,7 +611,9 @@ export function BigWinOverlay({
       const relicTitle = milestoneBanner?.relicTitle ?? targetSpec.relicTitle
 
       playSound('caseOpen')
-      progressionStore.getState().openChestModal({
+      const chestPayload: Parameters<ReturnType<typeof progressionStore.getState>['openChestModal']>[0] & {
+        allowMultiplierSpin?: boolean
+      } = {
         id: chestId,
         title,
         subtitle,
@@ -599,7 +622,9 @@ export function BigWinOverlay({
         gcReward,
         vipXpReward,
         relicTitle,
-      })
+        allowMultiplierSpin: true,
+      }
+      progressionStore.getState().openChestModal(chestPayload)
       dismiss()
     },
     [
@@ -724,23 +749,81 @@ export function BigWinOverlay({
                 <X className="h-4 w-4" />
               </button>
 
-              {/* 3D Spinning Embossed Metallic Tier Medallion Crest */}
-              <div className="relative mb-3 flex items-center justify-center">
-                <div
-                  aria-hidden="true"
-                  className="absolute h-20 w-20 rounded-full blur-xl"
-                  style={{ background: `${activeSpec.accentHex}55` }}
-                />
-                <div
-                  className="gampo-medallion-spin relative grid h-16 w-16 place-items-center rounded-full border-2 shadow-2xl"
-                  style={{
-                    borderColor: '#fff9db',
-                    background: visual.medallionBg,
-                    boxShadow: `0 0 26px ${visual.glowColor}, inset 0 2px 6px rgba(255,255,255,0.65), inset 0 -4px 10px rgba(0,0,0,0.45)`,
-                  }}
-                >
-                  <div className="grid h-12 w-12 place-items-center rounded-full border border-white/45 bg-black/20">
-                    <TierIcon className="h-6 w-6 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]" />
+              {/* Spotlighted Victory Stage: Live2D Hero Victory Cameo (or GamPo Sovereign Crown Crest) + 3D Spinning Tier Medallion */}
+              <div className="relative mb-3 flex items-center justify-center gap-4">
+                {resolvedMascotUrl && !mascotLoadFailed ? (
+                  <div
+                    data-testid="bigwin-live2d-cameo"
+                    className="relative flex h-[96px] w-[86px] shrink-0 items-end justify-center overflow-hidden rounded-2xl border shadow-2xl"
+                    style={{
+                      borderColor: `${activeSpec.accentHex}88`,
+                      background: `radial-gradient(ellipse at 50% 25%, ${activeSpec.accentHex}44 0%, rgba(8, 12, 24, 0.88) 72%)`,
+                      boxShadow: `0 0 28px ${visual.glowColor}, inset 0 1px 0 rgba(255,255,255,0.28)`,
+                    }}
+                  >
+                    <PixiLive2DMascot
+                      src={resolvedMascotUrl}
+                      alt={`${gameTitle || gameSlug || 'Hero'} victory cameo`}
+                      mood="celebrate"
+                      accentHex={activeSpec.accentHex}
+                      secondaryHex={targetSpec.secondaryHex}
+                      compactCameo
+                      reducedMotion={reduced}
+                      onError={() => setMascotLoadFailed(true)}
+                      className="h-full w-full"
+                    />
+                  </div>
+                ) : (
+                  <div
+                    data-testid="bigwin-sovereign-crest"
+                    aria-hidden="true"
+                    className="relative grid h-[80px] w-[80px] shrink-0 place-items-center rounded-2xl border shadow-2xl"
+                    style={{
+                      borderColor: `${activeSpec.accentHex}88`,
+                      background: `radial-gradient(circle at 50% 35%, ${activeSpec.accentHex}48 0%, rgba(12, 16, 30, 0.92) 74%)`,
+                      boxShadow: `0 0 26px ${visual.glowColor}, inset 0 1px 0 rgba(255, 255, 255, 0.32)`,
+                    }}
+                  >
+                    <div
+                      className={reduced ? 'absolute inset-1.5 rounded-full border border-dashed' : 'gampo-sunbeam-spin absolute inset-1.5 rounded-full border border-dashed'}
+                      style={{ borderColor: `${activeSpec.accentHex}99` }}
+                    />
+                    <div
+                      className="relative grid h-12 w-12 place-items-center rounded-full border"
+                      style={{
+                        borderColor: '#fff3bf',
+                        background: `radial-gradient(circle at 30% 25%, #fff9db 0%, ${activeSpec.accentHex} 55%, #1e1b2e 100%)`,
+                        boxShadow: `0 0 18px ${visual.glowColor}`,
+                      }}
+                    >
+                      <Crown className="h-6 w-6 text-slate-950 drop-shadow-[0_1px_4px_rgba(255,255,255,0.65)]" />
+                    </div>
+                    <span
+                      className="absolute bottom-1 rounded-full bg-black/75 px-1.5 py-[1px] text-[7.5px] font-black uppercase tracking-[0.16em]"
+                      style={{ color: '#fff3bf' }}
+                    >
+                      SOVEREIGN
+                    </span>
+                  </div>
+                )}
+
+                <div className="relative flex items-center justify-center">
+                  <div
+                    aria-hidden="true"
+                    className="absolute h-20 w-20 rounded-full blur-xl"
+                    style={{ background: `${activeSpec.accentHex}55` }}
+                  />
+                  <div
+                    className="gampo-medallion-spin relative grid h-16 w-16 place-items-center rounded-full border-2 shadow-2xl"
+                    style={{
+                      borderColor: '#fff9db',
+                      background: visual.medallionBg,
+                      boxShadow: `0 0 26px ${visual.glowColor}, inset 0 2px 6px rgba(255,255,255,0.65), inset 0 -4px 10px rgba(0,0,0,0.45)`,
+                    }}
+                  >
+                    <div className="grid h-12 w-12 place-items-center rounded-full border border-white/45 bg-black/20">
+                      <TierIcon className="h-6 w-6 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]" />
+                    </div>
                   </div>
                 </div>
               </div>

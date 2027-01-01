@@ -858,5 +858,261 @@ describe('engines/slot/slotMath', () => {
     expect(evalRes.wins.length).toBeGreaterThan(0)
     expect(evalRes.cascades.length).toBeGreaterThanOrEqual(1)
     expect(evalRes.totalPayout).toBeGreaterThan(0)
+    expect(evalRes.uniqueEvent?.twistId).toBe('sarcophagus-rescue')
+    expect(evalRes.uniqueEvent?.headline).toBe('SARCOPHAGUS RESCUE!')
+  })
+
+  it('assigns 21 distinct uniqueTwist IDs, badges, and descriptions across all 21 templates', () => {
+    const allTemplates = Object.values(SLOT_TEMPLATES)
+    expect(allTemplates).toHaveLength(21)
+    const uniqueTwists = new Set(allTemplates.map((t) => t.uniqueTwist))
+    expect(uniqueTwists.size).toBe(21)
+    for (const tpl of allTemplates) {
+      expect(tpl.uniqueTwistBadge.length).toBeGreaterThan(3)
+      expect(tpl.uniqueTwistDesc.length).toBeGreaterThan(15)
+    }
+  })
+
+  it('fires iron-fist ko-combo-uppercut (5x-250x) on koComboRound >= 2 or duel hit', () => {
+    const tpl = SLOT_TEMPLATES['iron-fist']
+    const ace = tpl.symbols.find((s) => s.label === 'A')!
+    const ten = tpl.symbols.find((s) => s.label === '10')!
+    const grid: SlotGrid = Array.from({ length: tpl.reels }, (_, col) =>
+      Array.from({ length: tpl.rows }, (_, row) => (row === 1 && col < 4 ? ace.id : ten.id)),
+    )
+
+    const r1 = evaluateSlot('iron-fist', grid, 10, undefined, { koComboRound: 1 })
+    expect(r1.uniqueEvent).toBeUndefined()
+
+    const r2 = evaluateSlot('iron-fist', grid, 10, undefined, { koComboRound: 2 })
+    expect(r2.uniqueEvent).toBeDefined()
+    expect(r2.uniqueEvent?.twistId).toBe('ko-combo-uppercut')
+    expect(r2.uniqueEvent?.headline).toBe('KO UPPERCUT!')
+    expect(r2.uniqueEvent?.bonusMultiplier).toBeGreaterThanOrEqual(5)
+    expect(r2.uniqueEvent?.bonusMultiplier).toBeLessThanOrEqual(250)
+    expect(r2.totalPayout).toBeGreaterThan(r1.totalPayout)
+    expect(Number.isFinite(r2.totalPayout)).toBe(true)
+  })
+
+  it('clones top premium across twin diagonal columns on ghostblade-strike katana split', () => {
+    const tpl = SLOT_TEMPLATES['ghostblade-strike']
+    const wild = tpl.symbols.find((s) => s.kind === 'wild')!
+    const hero = tpl.symbols.find((s) => s.id.endsWith('-hero'))!
+    const ten = tpl.symbols.find((s) => s.label === '10')!
+    const grid: SlotGrid = Array.from({ length: tpl.reels }, (_, col) =>
+      Array.from({ length: tpl.rows }, (_, row) => (col === 2 && row === 1 ? wild.id : ten.id)),
+    )
+
+    const evalRes = evaluateSlot('ghostblade-strike', grid, 10)
+    expect(evalRes.uniqueEvent?.twistId).toBe('phantom-twin-clone')
+    expect(evalRes.uniqueEvent?.headline).toBe('PHANTOM CLONE!')
+    expect((evalRes.uniqueEvent?.affectedCells?.length ?? 0)).toBeGreaterThanOrEqual(2)
+    for (const [c, r] of evalRes.uniqueEvent!.affectedCells!) {
+      expect(evalRes.grid[c][r]).toBe(hero.id)
+    }
+  })
+
+  it('spawns synchronized Mystery Mahogany Doors on mansion-megaways with uniqueEvent', () => {
+    const tpl = SLOT_TEMPLATES['mansion-megaways']
+    const bonus = tpl.symbols.find((s) => s.kind === 'bonus')!
+    const hero = tpl.symbols.find((s) => s.id.endsWith('-hero'))!
+    const ten = tpl.symbols.find((s) => s.label === '10')!
+    const reelHeights = [3, 3, 3, 3, 3, 3]
+    const bonusGrid: SlotGrid = Array.from({ length: tpl.reels }, (_, col) =>
+      Array.from({ length: tpl.rows }, (_, row) => (col < 4 && row === 0 ? bonus.id : ten.id)),
+    )
+
+    const bonusEval = evaluateSlot('mansion-megaways', bonusGrid, 10, undefined, { reelHeights })
+    expect(bonusEval.uniqueEvent?.twistId).toBe('mansion-mystery-doors')
+    expect(bonusEval.uniqueEvent?.headline).toBe('MYSTERY DOORS!')
+    expect(bonusEval.mysteryRevealedSymbolId).toBe(hero.id)
+
+    // Spontaneous 3-6 Mystery Mahogany Doors on non-bonus free spin
+    let sawSpontaneous = false
+    for (let i = 0; i < 25; i += 1) {
+      const sp = spinSlot('mansion-megaways', 10, { freeSpin: true })
+      if (sp.uniqueEvent?.twistId === 'mansion-mystery-doors' && (sp.uniqueEvent.affectedCells?.length ?? 0) >= 3) {
+        sawSpontaneous = true
+        expect(sp.mysteryRevealedSymbolId).toBeDefined()
+        expect(Number.isFinite(sp.totalPayout)).toBe(true)
+        break
+      }
+    }
+    expect(sawSpontaneous).toBe(true)
+  })
+
+  it('detonates Colored Sugar Bombs (2x-100x) on gummy-drops winning cluster tumbles', () => {
+    const tpl = SLOT_TEMPLATES['gummy-drops']
+    const ace = tpl.symbols.find((s) => s.label === 'A')!
+    const ten = tpl.symbols.find((s) => s.label === '10')!
+    const grid: SlotGrid = Array.from({ length: tpl.reels }, (_, col) =>
+      Array.from({ length: tpl.rows }, (_, row) => (col < 3 && row < 3 ? ace.id : ten.id)),
+    )
+
+    const evalRes = evaluateSlot('gummy-drops', grid, 10, undefined, { freeSpin: true })
+    expect(evalRes.cascades.length).toBeGreaterThanOrEqual(1)
+    expect(evalRes.uniqueEvent?.twistId).toBe('sugar-bomb-detonator')
+    expect(evalRes.uniqueEvent?.headline).toBe('SUGAR BOMB!')
+    expect(evalRes.uniqueEvent?.bonusMultiplier).toBeGreaterThanOrEqual(2)
+    expect(evalRes.uniqueEvent?.bonusMultiplier).toBeLessThanOrEqual(100)
+    expect(evalRes.totalPayout).toBeGreaterThan(0)
+  })
+
+  it('upgrades low royals (10/J/Q) into Molten Gold premiums on forge-anvil during Free Spins or high charge', () => {
+    const tpl = SLOT_TEMPLATES['forge-anvil']
+    const ace = tpl.symbols.find((s) => s.label === 'A')!
+    const ten = tpl.symbols.find((s) => s.label === '10')!
+    const hero = tpl.symbols.find((s) => s.id.endsWith('-hero'))!
+    const grid: SlotGrid = Array.from({ length: tpl.reels }, (_, col) =>
+      Array.from({ length: tpl.rows }, (_, row) => (row < 3 ? ace.id : ten.id)),
+    )
+
+    const evalRes = evaluateSlot('forge-anvil', grid, 10, undefined, {
+      allowCascades: false,
+      freeSpin: true,
+    })
+    expect(evalRes.uniqueEvent?.twistId).toBe('molten-anvil-upgrade')
+    expect(evalRes.uniqueEvent?.headline).toBe('ANVIL FORGE!')
+    expect(evalRes.uniqueEvent?.affectedCells?.length).toBe(5)
+    for (let col = 0; col < tpl.reels; col += 1) {
+      expect(evalRes.grid[col][3]).toBe(hero.id)
+    }
+    expect(evalRes.totalPayout).toBeGreaterThan(0)
+  })
+
+  it('triggers Bayou Gator Hook rescue on bass-bayou when >= 2 Money Fish land without a Fisherman', () => {
+    const tpl = SLOT_TEMPLATES['bass-bayou']
+    const bonus = tpl.symbols.find((s) => s.kind === 'bonus')!
+    const wild = tpl.symbols.find((s) => s.kind === 'wild')!
+    const ten = tpl.symbols.find((s) => s.label === '10')!
+    const jack = tpl.symbols.find((s) => s.label === 'J')!
+
+    const grid: SlotGrid = [
+      [bonus.id, ten.id, jack.id],
+      [jack.id, ten.id, ten.id],
+      [ten.id, bonus.id, jack.id],
+      [jack.id, ten.id, ten.id],
+      [ten.id, jack.id, ten.id],
+    ]
+
+    let sawGatorHook = false
+    for (let i = 0; i < 30; i += 1) {
+      const res = evaluateSlot('bass-bayou', grid, 10, undefined, { freeSpin: true })
+      if (res.uniqueEvent?.twistId === 'bayou-gator-hook') {
+        sawGatorHook = true
+        expect(res.uniqueEvent.headline).toBe('GATOR HOOK RESCUE!')
+        expect(res.grid[4].includes(wild.id)).toBe(true)
+        expect(res.collectorTrail?.rescueTriggered).toBe(true)
+        expect(res.collectorTotal).toBeGreaterThan(0)
+        expect(res.totalPayout).toBeGreaterThan(0)
+        break
+      }
+    }
+    expect(sawGatorHook).toBe(true)
+  })
+
+  it('merges roaming lanterns multiplicatively on miko-spirit with lantern-merge-mult uniqueEvent', () => {
+    const res = spinSlot('miko-spirit', 10, {
+      freeSpin: true,
+      featureTier: 'super',
+    })
+    expect(res.uniqueEvent?.twistId).toBe('lantern-merge-mult')
+    expect(res.uniqueEvent?.headline).toBe('LANTERN MERGE!')
+    expect(res.uniqueEvent?.bonusMultiplier).toBeGreaterThanOrEqual(4)
+    expect(res.uniqueEvent?.bonusMultiplier).toBeLessThanOrEqual(50)
+    expect(Number.isFinite(res.totalPayout)).toBe(true)
+  })
+
+  it('locks exact chosen Thunder-Synced columns via lockedSyncCols on storm-banner', () => {
+    for (const pair of [[0, 1], [1, 2], [2, 3]] as Array<[number, number]>) {
+      const rolled = createSlotGrid('storm-banner', { freeSpin: true, lockedSyncCols: pair })
+      expect(rolled.syncedReels).toEqual(pair)
+      expect(rolled.symbols[pair[1]]).toEqual(rolled.symbols[pair[0]])
+
+      const evalRes = evaluateSlot('storm-banner', rolled.symbols, 10, rolled.fairness, {
+        freeSpin: true,
+        lockedSyncCols: pair,
+      })
+      expect(evalRes.syncedReels).toEqual(pair)
+      expect(evalRes.uniqueEvent?.twistId).toBe('storm-column-lock')
+      expect(evalRes.uniqueEvent?.headline).toBe('STORM COLUMN LOCK!')
+    }
+  })
+
+  it('honors selectedCarBonus options (engine-wilds, gold-car-mult, safe-sticky) on dust-rail', () => {
+    const tpl = SLOT_TEMPLATES['dust-rail']
+    const ace = tpl.symbols.find((s) => s.label === 'A')!
+    const wild = tpl.symbols.find((s) => s.kind === 'wild')!
+    const ten = tpl.symbols.find((s) => s.label === '10')!
+
+    const grid: SlotGrid = Array.from({ length: tpl.reels }, (_, col) =>
+      Array.from({ length: tpl.rows }, (_, row) => {
+        if (col === 1 && row === 2) return wild.id
+        return row === 1 ? ace.id : ten.id
+      }),
+    )
+
+    const base = evaluateSlot('dust-rail', grid, 10)
+    const engine = evaluateSlot('dust-rail', grid, 10, undefined, { selectedCarBonus: 'engine-wilds' })
+    const gold = evaluateSlot('dust-rail', grid, 10, undefined, { selectedCarBonus: 'gold-car-mult' })
+    const safe = evaluateSlot('dust-rail', grid, 10, undefined, { selectedCarBonus: 'safe-sticky' })
+
+    expect(engine.expandedWildReels.length).toBeGreaterThanOrEqual(2)
+    expect(engine.uniqueEvent?.twistId).toBe('heist-car-ladder')
+    expect(gold.nudgeReels?.[0].multiplier).toBe(base.nudgeReels![0].multiplier + 2)
+    expect(gold.uniqueEvent?.twistId).toBe('heist-car-ladder')
+    expect(safe.nudgeReels?.[0].multiplier).toBe(base.nudgeReels![0].multiplier + 3)
+    expect(safe.uniqueEvent?.twistId).toBe('heist-car-ladder')
+  })
+
+  it('honors chapterMode (radiant-bloom lower threshold & blood-moon 3x Arcane Multiplier) on tome-of-life', () => {
+    const tpl = SLOT_TEMPLATES['tome-of-life']
+    const ace = tpl.symbols.find((s) => s.label === 'A')!
+    const ten = tpl.symbols.find((s) => s.label === '10')!
+
+    // Only 2 reels have rank symbol A -> normally threshold is 3 for ranks, radiant-bloom lowers it to 2!
+    const twoReelAceGrid: SlotGrid = [
+      [ace.id, ten.id, ten.id],
+      [ten.id, ten.id, ten.id],
+      [ten.id, ace.id, ten.id],
+      [ten.id, ten.id, ten.id],
+      [ten.id, ten.id, ten.id],
+    ]
+    const defaultEval = evaluateSlot('tome-of-life', twoReelAceGrid, 10, undefined, {
+      freeSpin: true,
+      bookSpecialSymbolId: ace.id,
+    })
+    expect(defaultEval.bookExpandedReels).toEqual([])
+
+    const radiantEval = evaluateSlot('tome-of-life', twoReelAceGrid, 10, undefined, {
+      freeSpin: true,
+      bookSpecialSymbolId: ace.id,
+      chapterMode: 'radiant-bloom',
+    })
+    expect(radiantEval.bookExpandedReels).toEqual([0, 2])
+    expect(radiantEval.bookScatterPayout).toBeGreaterThan(0)
+    expect(radiantEval.uniqueEvent?.twistId).toBe('arcane-dual-chapter')
+
+    // Blood Moon applies 3x Arcane Multiplier on winning Free Spins
+    const winGrid: SlotGrid = [
+      [ten.id, ace.id, ten.id],
+      [ten.id, ace.id, ten.id],
+      [ten.id, ace.id, ten.id],
+      [ten.id, ace.id, ten.id],
+      [ten.id, ace.id, ten.id],
+    ]
+    const normalFree = evaluateSlot('tome-of-life', winGrid, 10, undefined, {
+      freeSpin: true,
+      bookSpecialSymbolId: ten.id,
+    })
+    const bloodMoon = evaluateSlot('tome-of-life', winGrid, 10, undefined, {
+      freeSpin: true,
+      bookSpecialSymbolId: ten.id,
+      chapterMode: 'blood-moon',
+    })
+    expect(bloodMoon.totalPayout).toBeCloseTo(normalFree.totalPayout * 3, 5)
+    expect(bloodMoon.effectiveMultiplier).toBe(normalFree.effectiveMultiplier * 3)
+    expect(bloodMoon.uniqueEvent?.twistId).toBe('arcane-dual-chapter')
+    expect(bloodMoon.uniqueEvent?.bonusMultiplier).toBe(3)
   })
 })

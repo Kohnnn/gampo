@@ -57,6 +57,7 @@ import {
   type HoldAndWinCoin,
   type HoldAndWinState,
   type RoamingWild,
+  type SlotUniqueEvent,
   type SpinSlotOptions,
 } from '../../engines/slot/slotMath'
 import type { FeatureBuyTier, SlotSignatureMechanic } from '../../engines/slot/slotTemplates'
@@ -78,6 +79,59 @@ type BonusBanner = {
 }
 
 type WantedBonusMode = 'train-robbery' | 'duel-at-dawn' | 'dead-mans-hand'
+type DustRailCarBonus = 'engine-wilds' | 'gold-car-mult' | 'safe-sticky'
+
+const DUST_RAIL_CAR_OPTIONS: ReadonlyArray<{
+  id: DustRailCarBonus
+  label: string
+  badge: string
+  summary: string
+}> = [
+  {
+    id: 'engine-wilds',
+    label: 'Engine Wilds',
+    badge: 'EXTRA xNUDGE WILD',
+    summary: 'Locomotive injects an extra Express Nudge Wild column on every Free Spin.',
+  },
+  {
+    id: 'gold-car-mult',
+    label: 'Gold Car 2×',
+    badge: '+2× MULT FLOOR',
+    summary: 'Locks a +2× multiplier floor onto every xNudge reel and winning Free Spin.',
+  },
+  {
+    id: 'safe-sticky',
+    label: 'Armored Safe Sticky',
+    badge: '+3× STICKY UPGRADE',
+    summary: 'Upgrades sticky Express Wild reels by +3× and holds expanded wilds locked.',
+  },
+]
+
+const STORM_SYNC_COL_OPTIONS: ReadonlyArray<{
+  cols: [number, number]
+  label: string
+  badge: string
+  summary: string
+}> = [
+  {
+    cols: [0, 1],
+    label: 'Reels 1–2',
+    badge: 'FRONT-LOAD LOCK',
+    summary: 'Guarantees Columns 1 & 2 stay Thunder-Synced for frequent left-to-right starts.',
+  },
+  {
+    cols: [1, 2],
+    label: 'Reels 2–3',
+    badge: 'CENTER-CORE LOCK',
+    summary: 'Guarantees Columns 2 & 3 stay Thunder-Synced to bridge 4- and 5-reel combos.',
+  },
+  {
+    cols: [2, 3],
+    label: 'Reels 3–4',
+    badge: 'POWER FINISH LOCK',
+    summary: 'Guarantees Columns 3 & 4 stay Thunder-Synced for explosive 5-reel finishes.',
+  },
+]
 
 const WANTED_BONUS_MODES: ReadonlyArray<{
   id: WantedBonusMode
@@ -168,6 +222,8 @@ type PendingSpin = {
   roamingWilds: RoamingWild[]
   huntBonusId?: string
   wantedMode?: WantedBonusMode
+  selectedCarBonus?: DustRailCarBonus
+  lockedSyncCols?: [number, number]
   bestSpinEval?: SlotEvaluation | null
 }
 
@@ -397,6 +453,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const uniqueEventTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const sequenceRef = useRef(0)
 
@@ -425,6 +482,9 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const [lastWin, setLastWin] = useState(0)
   const [winPulseKey, setWinPulseKey] = useState(0)
   const [winStreak, setWinStreak] = useState(0)
+  const [koComboRound, setKoComboRound] = useState(1)
+  const koComboRoundRef = useRef(1)
+  const [activeUniqueEvent, setActiveUniqueEvent] = useState<SlotUniqueEvent | null>(null)
   const drySpinStreakRef = useRef(0)
   const oddsMode = oddsModeStore((s) => s.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
@@ -572,6 +632,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     stopAutoSpin()
     if (timerRef.current) clearTimeout(timerRef.current)
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current)
+    if (uniqueEventTimerRef.current) clearTimeout(uniqueEventTimerRef.current)
     if (dmhTimerRef.current) clearTimeout(dmhTimerRef.current)
     if (vaultPickTimerRef.current) clearTimeout(vaultPickTimerRef.current)
     if (vegasRafRef.current !== null) cancelAnimationFrame(vegasRafRef.current)
@@ -579,6 +640,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     pendingRef.current = null
     replayModeRef.current = false
     setActiveReplay(null)
+    setActiveUniqueEvent(null)
     setDeadMansHand(null)
     setVaultDoorPick(null)
     setVegasWheel(null)
@@ -594,6 +656,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     setLastEvaluation(null)
     setLastWin(0)
     setWinStreak(0)
+    koComboRoundRef.current = 1
+    setKoComboRound(1)
     drySpinStreakRef.current = 0
     setBigWin(null)
     clearBanner()
@@ -613,6 +677,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     if (timerRef.current) clearTimeout(timerRef.current)
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current)
     if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current)
+    if (uniqueEventTimerRef.current) clearTimeout(uniqueEventTimerRef.current)
     if (autoTimerRef.current) clearTimeout(autoTimerRef.current)
     if (dmhTimerRef.current) clearTimeout(dmhTimerRef.current)
     if (vaultPickTimerRef.current) clearTimeout(vaultPickTimerRef.current)
@@ -670,8 +735,11 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       previousGlobalOrbMult: pending.globalOrbMult > 0 ? pending.globalOrbMult : undefined,
       previousTrailStep: pending.trailStep > 0 ? pending.trailStep : undefined,
       previousRoamingWilds: pending.roamingWilds.length > 0 ? pending.roamingWilds : undefined,
+      koComboRound: templateId === 'iron-fist' ? koComboRoundRef.current : undefined,
+      selectedCarBonus: pending.selectedCarBonus,
+      lockedSyncCols: pending.lockedSyncCols,
     })
-  }, [])
+  }, [templateId])
 
   const startPaidSpinRef = useRef<(betStake: number, options?: { tier?: FeatureBuyTier }) => boolean>(() => false)
 
@@ -1099,6 +1167,69 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     startReplayPlayback(consumed)
   }, [busy, deadMansHand, freeSpins, pendingReplay, preBonusOffer, startReplayPlayback, template.id, vaultDoorPick, vegasWheel])
 
+  // Dust Rail: Launch Heist Train Car Selector bonus choice
+  const launchDustRailCarBonus = useCallback((offer: PreBonusOffer, car: DustRailCarBonus) => {
+    const carSpec = DUST_RAIL_CAR_OPTIONS.find((c) => c.id === car)
+    const startMult = car === 'gold-car-mult' ? Math.max(2, offer.startMultiplier) : offer.startMultiplier
+    const nextPending: PendingSpin = {
+      ...offer.pending,
+      selectedCarBonus: car,
+      freeRemaining: offer.freeSpins,
+      freeTotal: offer.freeSpins,
+      globalMultiplier: startMult,
+      stickyWildReels:
+        car === 'safe-sticky'
+          ? (offer.pending.stickyWildReels.length > 0 ? offer.pending.stickyWildReels : [2])
+          : offer.pending.stickyWildReels,
+      peakMultiplier: Math.max(offer.pending.peakMultiplier, startMult),
+    }
+    setPreBonusOffer(null)
+    pendingRef.current = nextPending
+    setFreeSpins(offer.freeSpins)
+    setFreeSpinsTotal(offer.freeSpins)
+    setGlobalMult(startMult)
+    playSound('slotBonusIntro')
+    showBanner(
+      {
+        kind: 'intro',
+        badge: `DUST RAIL · ${carSpec?.badge ?? 'HEIST CAR'}`,
+        title: `${carSpec?.label ?? 'Express Car'} · ${offer.freeSpins} Free Spins`,
+        subtitle: carSpec?.summary ?? 'Heist Train Car modifier active across Free Spins!',
+      },
+      3200,
+    )
+    queue(startFreeSpin)
+  }, [queue, showBanner, startFreeSpin])
+
+  // Storm Banner: Launch Thunder Sync Column Lock bonus choice
+  const launchStormColumnLock = useCallback((offer: PreBonusOffer, cols: [number, number]) => {
+    const colLabel = `Reels ${cols[0] + 1}–${cols[1] + 1}`
+    const nextPending: PendingSpin = {
+      ...offer.pending,
+      lockedSyncCols: cols,
+      freeRemaining: offer.freeSpins,
+      freeTotal: offer.freeSpins,
+      globalMultiplier: offer.startMultiplier,
+      peakMultiplier: Math.max(offer.pending.peakMultiplier, offer.startMultiplier),
+    }
+    setPreBonusOffer(null)
+    pendingRef.current = nextPending
+    setFreeSpins(offer.freeSpins)
+    setFreeSpinsTotal(offer.freeSpins)
+    setGlobalMult(offer.startMultiplier)
+    playSound('slotBonusIntro')
+    showBanner(
+      {
+        kind: 'intro',
+        badge: 'STORM COLUMN LOCK',
+        title: `${colLabel} Thunder-Synced · ${offer.freeSpins} Free Spins`,
+        subtitle: `${colLabel} stay locked in unison for every Free Spin!`,
+      },
+      3200,
+    )
+    queue(startFreeSpin)
+  }, [queue, showBanner, startFreeSpin])
+
   // Launch Free Spins from a Pre-Bonus Offer (optionally boosted by Mystery Chest)
   const launchPreBonusOffer = useCallback((
     offer: PreBonusOffer,
@@ -1486,6 +1617,28 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       setWinStreak(0)
     }
 
+    // Iron Fist KO Combo Round tracker (R1 -> R2 -> R3 on consecutive wins, resets on loss)
+    if (templateId === 'iron-fist') {
+      if (payout > 0) {
+        const nextKo = Math.min(3, koComboRoundRef.current + 1)
+        koComboRoundRef.current = nextKo
+        setKoComboRound(nextKo)
+      } else if (!triggeredBonus) {
+        koComboRoundRef.current = 1
+        setKoComboRound(1)
+      }
+    }
+
+    // Surface non-blocking Unique Twist event badge whenever a unique twist triggers
+    if (evaluation.uniqueEvent) {
+      if (uniqueEventTimerRef.current) clearTimeout(uniqueEventTimerRef.current)
+      setActiveUniqueEvent(evaluation.uniqueEvent)
+      uniqueEventTimerRef.current = setTimeout(() => {
+        setActiveUniqueEvent(null)
+        uniqueEventTimerRef.current = null
+      }, 3600)
+    }
+
     // Flagship Stage 3: Bars Interactive 3D Neon Vegas Bonus Wheel when triggered
     if (
       !freeSpin &&
@@ -1801,11 +1954,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         guaranteedScatters: options?.wantedMode ? (options.wantedMode === 'dead-mans-hand' ? 4 : 3) : (tier?.guaranteedScatters ?? 0),
         persistentMultiplier: startMult,
         drySpinStreak: drySpinStreakRef.current,
+        koComboRound: templateId === 'iron-fist' ? koComboRoundRef.current : undefined,
       }
       cabinetRef.current?.spin(speedRef.current, spinOptions)
     })
     return true
-  }, [activeReplay, ante, busy, clearBanner, deadMansHand, placeStake, preBonusOffer, pushToast, queue, template.featureBuyTiers, vaultDoorPick, vegasWheel, workspaceGame])
+  }, [activeReplay, ante, busy, clearBanner, deadMansHand, placeStake, preBonusOffer, pushToast, queue, template.featureBuyTiers, templateId, vaultDoorPick, vegasWheel, workspaceGame])
 
   useEffect(() => {
     startPaidSpinRef.current = startPaidSpin
@@ -1840,6 +1994,10 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     if (preBonusOffer) {
       if (template.id === 'wanted-revelation') {
         launchWantedBonusMode(preBonusOffer, 'duel-at-dawn')
+      } else if (template.id === 'dust-rail') {
+        launchDustRailCarBonus(preBonusOffer, 'engine-wilds')
+      } else if (template.id === 'storm-banner') {
+        launchStormColumnLock(preBonusOffer, [0, 1])
       } else {
         launchPreBonusOffer(preBonusOffer)
       }
@@ -1860,7 +2018,9 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     closeVegasBonusWheel,
     deadMansHand,
     handlePickVaultDoor,
+    launchDustRailCarBonus,
     launchPreBonusOffer,
+    launchStormColumnLock,
     launchWantedBonusMode,
     preBonusOffer,
     spinVegasBonusWheel,
@@ -1940,6 +2100,10 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       } else if (preBonusOffer) {
         if (template.id === 'wanted-revelation') {
           launchWantedBonusMode(preBonusOffer, 'duel-at-dawn')
+        } else if (template.id === 'dust-rail') {
+          launchDustRailCarBonus(preBonusOffer, 'engine-wilds')
+        } else if (template.id === 'storm-banner') {
+          launchStormColumnLock(preBonusOffer, [0, 1])
         } else {
           launchPreBonusOffer(preBonusOffer)
         }
@@ -1963,7 +2127,9 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     closeVegasBonusWheel,
     deadMansHand,
     handlePickVaultDoor,
+    launchDustRailCarBonus,
     launchPreBonusOffer,
+    launchStormColumnLock,
     launchWantedBonusMode,
     preBonusOffer,
     spinVegasBonusWheel,
@@ -2107,6 +2273,17 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
             >
               {template.mechanicBadge}
             </span>
+            <span
+              title={template.uniqueTwistDesc}
+              className="rounded-md border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider"
+              style={{
+                borderColor: `${template.atmosphere.accentHex}55`,
+                background: `${template.atmosphere.accentHex}16`,
+                color: template.atmosphere.accentHex,
+              }}
+            >
+              ✦ {template.uniqueTwistBadge}
+            </span>
             <span className="hidden rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] md:inline">
               {template.mechanicFamily === 'megaways' ? `${template.reels}×(2–6)+Top` : `${template.reels}×${template.rows}`} · {template.volatility}
             </span>
@@ -2145,6 +2322,15 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {templateId === 'iron-fist' && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full border border-orange-400/60 bg-orange-500/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-orange-200 tabular-nums"
+                title={template.uniqueTwistDesc}
+              >
+                🥊 KO R{koComboRound}/3
+              </span>
+            )}
+
             {winStreak >= 2 && (
               <span
                 className="inline-flex items-center gap-1 rounded-full border border-orange-400/65 bg-gradient-to-r from-orange-500/25 via-amber-500/20 to-rose-500/25 px-2.5 py-1 text-[11px] font-black text-amber-200 shadow-[0_0_16px_rgba(251,146,60,0.35)] tabular-nums"
@@ -2672,6 +2858,100 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                         ))}
                       </div>
                     </>
+                  ) : template.id === 'dust-rail' ? (
+                    <>
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-[10px] font-black uppercase tracking-[0.22em] text-amber-300">
+                            Dust Rail · Heist Train Car Selector
+                          </p>
+                          <h3 className="mt-0.5 text-lg font-black text-white">
+                            Choose Your Express Heist Car ({preBonusOffer.freeSpins} Free Spins)
+                          </h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => bankOfferToBonusHunt(preBonusOffer)}
+                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                            collectMode
+                              ? 'border-amber-300 bg-amber-400 text-slate-950'
+                              : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                          }`}
+                        >
+                          <BookmarkCheck className="h-3.5 w-3.5" />
+                          Save Hunt
+                        </button>
+                      </div>
+                      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                        {DUST_RAIL_CAR_OPTIONS.map((car) => (
+                          <button
+                            key={car.id}
+                            type="button"
+                            onClick={() => launchDustRailCarBonus(preBonusOffer, car.id)}
+                            className="flex flex-col justify-between rounded-xl border border-amber-400/45 bg-gradient-to-b from-amber-500/18 to-black/50 p-3 text-left transition hover:scale-[1.02] hover:border-amber-300 hover:bg-amber-500/25"
+                          >
+                            <div>
+                              <span className="inline-block rounded bg-amber-400/25 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-200">
+                                {car.badge}
+                              </span>
+                              <p className="mt-1.5 text-xs font-black text-white">{car.label}</p>
+                              <p className="mt-1 text-[10.5px] leading-4 text-slate-300">{car.summary}</p>
+                            </div>
+                            <span className="mt-2 inline-flex items-center gap-1 text-[10px] font-black uppercase text-emerald-300">
+                              <Play className="h-3 w-3 fill-current" />
+                              Board Car
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : template.id === 'storm-banner' ? (
+                    <>
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-[10px] font-black uppercase tracking-[0.22em] text-sky-300">
+                            Storm Banner · Thunder Sync Column Lock
+                          </p>
+                          <h3 className="mt-0.5 text-lg font-black text-white">
+                            Lock Your Synced Lightning Reels ({preBonusOffer.freeSpins} Free Spins)
+                          </h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => bankOfferToBonusHunt(preBonusOffer)}
+                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                            collectMode
+                              ? 'border-amber-300 bg-amber-400 text-slate-950'
+                              : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                          }`}
+                        >
+                          <BookmarkCheck className="h-3.5 w-3.5" />
+                          Save Hunt
+                        </button>
+                      </div>
+                      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                        {STORM_SYNC_COL_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.label}
+                            type="button"
+                            onClick={() => launchStormColumnLock(preBonusOffer, opt.cols)}
+                            className="flex flex-col justify-between rounded-xl border border-sky-400/45 bg-gradient-to-b from-sky-500/18 to-black/50 p-3 text-left transition hover:scale-[1.02] hover:border-sky-300 hover:bg-sky-500/25"
+                          >
+                            <div>
+                              <span className="inline-block rounded bg-sky-400/25 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-sky-200">
+                                {opt.badge}
+                              </span>
+                              <p className="mt-1.5 text-xs font-black text-white">{opt.label}</p>
+                              <p className="mt-1 text-[10.5px] leading-4 text-slate-300">{opt.summary}</p>
+                            </div>
+                            <span className="mt-2 inline-flex items-center gap-1 text-[10px] font-black uppercase text-emerald-300">
+                              <Play className="h-3 w-3 fill-current" />
+                              Lock Reels
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
                   ) : (
                     <>
                       <div className="flex items-start justify-between gap-3">
@@ -2751,6 +3031,44 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                       </div>
                     </>
                   )}
+                </div>
+              </div>
+            )}
+
+            {/* Non-blocking Unique Twist Trigger Badge */}
+            {activeUniqueEvent && !preBonusOffer && !deadMansHand && !vaultDoorPick && !vegasWheel && (
+              <div
+                className="pointer-events-none absolute bottom-3 left-3 z-[24] max-w-sm"
+                role="status"
+                aria-live="polite"
+              >
+                <div
+                  className="flex items-center gap-2.5 rounded-2xl border bg-[#070b16]/90 px-3.5 py-2 shadow-2xl backdrop-blur-md"
+                  style={{
+                    borderColor: `${activeUniqueEvent.accentHex ?? template.atmosphere.accentHex}88`,
+                    boxShadow: `0 0 24px ${activeUniqueEvent.accentHex ?? template.atmosphere.accentHex}33`,
+                  }}
+                >
+                  <Sparkles
+                    className="h-4 w-4 shrink-0"
+                    style={{ color: activeUniqueEvent.accentHex ?? template.atmosphere.accentHex }}
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="text-[11px] font-black uppercase tracking-wider"
+                        style={{ color: activeUniqueEvent.accentHex ?? template.atmosphere.accentHex }}
+                      >
+                        {activeUniqueEvent.headline}
+                      </span>
+                      {activeUniqueEvent.bonusMultiplier && activeUniqueEvent.bonusMultiplier > 1 && (
+                        <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-black text-slate-950 tabular-nums">
+                          {activeUniqueEvent.bonusMultiplier}×
+                        </span>
+                      )}
+                    </div>
+                    <p className="truncate text-[10.5px] text-slate-200">{activeUniqueEvent.detail}</p>
+                  </div>
                 </div>
               </div>
             )}
@@ -2905,6 +3223,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         multiplier={bigWin?.multiplier}
         gameSlug={template.id}
         gameTitle={template.title}
+        mascotUrl={`/assets/games/slots/mascots/${template.id}.webp?v=293`}
         onClose={() => setBigWin(null)}
       />
 

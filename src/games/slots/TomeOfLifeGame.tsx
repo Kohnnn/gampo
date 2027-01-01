@@ -45,10 +45,39 @@ import {
   type SlotSpinSpeed,
   type SlotTemplateId,
 } from '../../engines/slot'
-import { chooseBookSpecialSymbol, type SpinSlotOptions } from '../../engines/slot/slotMath'
+import {
+  chooseBookSpecialSymbol,
+  type SlotUniqueEvent,
+  type SpinSlotOptions,
+} from '../../engines/slot/slotMath'
 import type { FeatureBuyTier } from '../../engines/slot/slotTemplates'
 
 const TEMPLATE_ID = 'tome-of-life' as const
+
+type TomeChapterMode = 'radiant-bloom' | 'blood-moon'
+
+const TOME_CHAPTER_MODES: ReadonlyArray<{
+  id: TomeChapterMode
+  label: string
+  badge: string
+  accentHex: string
+  summary: string
+}> = [
+  {
+    id: 'radiant-bloom',
+    label: 'Radiant Bloom',
+    badge: 'HIGH-HIT · 2-REEL EXPAND',
+    accentHex: '#fbbf24',
+    summary: 'Lowers the Book expanding threshold to 2+ reels even for rank symbols for frequent full-reel hits.',
+  },
+  {
+    id: 'blood-moon',
+    label: 'Blood Moon',
+    badge: '3× ARCANE MULTIPLIER',
+    accentHex: '#f43f5e',
+    summary: 'Unleashes a 3× Arcane Multiplier on every winning Free Spin across the entire chapter.',
+  },
+]
 
 type BonusBanner = {
   kind: 'intro' | 'recap'
@@ -170,6 +199,7 @@ export function TomeOfLifeGame() {
   const drySpinStreakRef = useRef(0)
   const freeSpinTimerRef = useRef<number | null>(null)
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const uniqueEventTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const roundDebitRef = useRef(0)
   const roundPayoutRef = useRef(0)
@@ -219,6 +249,9 @@ export function TomeOfLifeGame() {
   const [bonusBanner, setBonusBanner] = useState<BonusBanner | null>(null)
   const [preBonusOffer, setPreBonusOffer] = useState<TomePreBonusOffer | null>(null)
   const [chapter, setChapter] = useState(1)
+  const [chapterMode, setChapterMode] = useState<TomeChapterMode | null>(null)
+  const chapterModeRef = useRef<TomeChapterMode | null>(null)
+  const [activeUniqueEvent, setActiveUniqueEvent] = useState<SlotUniqueEvent | null>(null)
   const [activeReplay, setActiveReplay] = useState<RecordedReplay | null>(null)
   const [replaySpeed, setReplaySpeed] = useState<SlotSpinSpeed>('normal')
   const replayModeRef = useRef(false)
@@ -331,6 +364,7 @@ export function TomeOfLifeGame() {
       mountedRef.current = false
       if (freeSpinTimerRef.current !== null) window.clearTimeout(freeSpinTimerRef.current)
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current)
+      if (uniqueEventTimerRef.current) clearTimeout(uniqueEventTimerRef.current)
       if (autoTimerRef.current) clearTimeout(autoTimerRef.current)
       autoActiveRef.current = false
       bgmEngine.stopBgm()
@@ -397,6 +431,7 @@ export function TomeOfLifeGame() {
       featureTier: activeTierRef.current,
       persistentMultiplier: globalMult,
       bookSpecialSymbolId: bookSpecialSymbolId ?? undefined,
+      chapterMode: chapterModeRef.current ?? undefined,
     })
   }, [bookSpecialSymbolId, freeSpinsLeft, globalMult, spinning])
 
@@ -416,10 +451,18 @@ export function TomeOfLifeGame() {
     cabinetRef.current?.spin(speed, spinOpts)
   }, [speed, spinning, stake])
 
-  // Launch Pre-Bonus Offer (1-click Start or Mystery Chest reveal)
-  const launchPreBonusOffer = useCallback((offer: TomePreBonusOffer, chestBoost?: ChestReward) => {
+  // Launch Pre-Bonus Offer (Dual-Chapter Grimoire pick or Mystery Chest reveal)
+  const launchPreBonusOffer = useCallback((
+    offer: TomePreBonusOffer,
+    chestBoost?: ChestReward,
+    chosenMode?: TomeChapterMode,
+  ) => {
+    const resolvedMode: TomeChapterMode = chosenMode ?? chapterModeRef.current ?? 'radiant-bloom'
+    const modeSpec = TOME_CHAPTER_MODES.find((m) => m.id === resolvedMode)
     const totalSpins = offer.freeSpins + (chestBoost?.extraSpins ?? 0)
     const startMult = offer.startMultiplier + (chestBoost?.extraMult ?? 0)
+    chapterModeRef.current = resolvedMode
+    setChapterMode(resolvedMode)
     setPreBonusOffer(null)
     setBookSpecialSymbolId(offer.chosenSymbolId)
     setGlobalMult(startMult)
@@ -429,12 +472,14 @@ export function TomeOfLifeGame() {
     showBanner(
       {
         kind: 'intro',
-        badge: chestBoost ? 'MYSTERY CHEST REVEAL!' : 'CHAPTER FREE SPINS',
+        badge: chestBoost
+          ? `MYSTERY CHEST · ${modeSpec?.label.toUpperCase() ?? 'CHAPTER'}`
+          : `GRIMOIRE · ${modeSpec?.label.toUpperCase() ?? 'CHAPTER FREE SPINS'}`,
         title: chestBoost
           ? `${chestBoost.label} · ${totalSpins} Free Spins`
-          : `${totalSpins} Free Spins Unlocked`,
-        subtitle: `Special Expanding Symbol: ${offer.chosenSymbolLabel} · ${startMult}× Mult`,
-        detail: 'Expands full-reel and pays non-adjacent across all 5 lines.',
+          : `${modeSpec?.label ?? 'Chapter'} · ${totalSpins} Free Spins`,
+        subtitle: `Special: ${offer.chosenSymbolLabel} · ${modeSpec?.badge ?? `${startMult}× Mult`}`,
+        detail: modeSpec?.summary ?? 'Expands full-reel and pays non-adjacent across all 5 lines.',
       },
       3200,
     )
@@ -466,6 +511,8 @@ export function TomeOfLifeGame() {
     })
     setPreBonusOffer(null)
     setBookSpecialSymbolId(null)
+    chapterModeRef.current = null
+    setChapterMode(null)
     setGlobalMult(1)
     setFreeSpinsLeft(0)
     setFreeSpinsTotal(0)
@@ -598,6 +645,8 @@ export function TomeOfLifeGame() {
     setStake(safeStake)
     setGlobalMult(startMult)
     setBookSpecialSymbolId(null)
+    chapterModeRef.current = null
+    setChapterMode(null)
     setFreeSpinsTotal(0)
     paidSpinPendingRef.current = {
       featureTier: tierId,
@@ -741,6 +790,15 @@ export function TomeOfLifeGame() {
       setWinStreak((s) => s + 1)
     } else if (!triggeredBonus) {
       setWinStreak(0)
+    }
+
+    if (result.uniqueEvent) {
+      if (uniqueEventTimerRef.current) clearTimeout(uniqueEventTimerRef.current)
+      setActiveUniqueEvent(result.uniqueEvent)
+      uniqueEventTimerRef.current = setTimeout(() => {
+        setActiveUniqueEvent(null)
+        uniqueEventTimerRef.current = null
+      }, 3600)
     }
 
     if (payout > 0) {
@@ -890,6 +948,8 @@ export function TomeOfLifeGame() {
           playSound('slotCoinShower')
         }
         setBookSpecialSymbolId(null)
+        chapterModeRef.current = null
+        setChapterMode(null)
         setGlobalMult(1)
         setFreeSpinsTotal(0)
       }
@@ -961,6 +1021,12 @@ export function TomeOfLifeGame() {
             <span className="rounded-md bg-violet-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-violet-200">
               Chapter {chapter} · Book Expand
             </span>
+            <span
+              title={template.uniqueTwistDesc}
+              className="rounded-md border border-violet-400/50 bg-violet-500/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-violet-200"
+            >
+              ✦ {template.uniqueTwistBadge}
+            </span>
             <span className="rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-gold)]">
               Max {template.maxWin}
             </span>
@@ -1007,6 +1073,19 @@ export function TomeOfLifeGame() {
             {chosenSpecialLabel && (
               <span className="rounded-full border border-amber-300/50 bg-amber-400/15 px-2.5 py-1 text-[11px] font-black text-amber-200">
                 SPECIAL: {chosenSpecialLabel}
+              </span>
+            )}
+
+            {chapterMode && freeSpinsLeft > 0 && (
+              <span
+                className="rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider"
+                style={{
+                  borderColor: chapterMode === 'blood-moon' ? '#f43f5e88' : '#fbbf2488',
+                  background: chapterMode === 'blood-moon' ? '#f43f5e24' : '#fbbf2424',
+                  color: chapterMode === 'blood-moon' ? '#fda4af' : '#fde68a',
+                }}
+              >
+                {chapterMode === 'blood-moon' ? 'BLOOD MOON 3×' : 'RADIANT BLOOM'}
               </span>
             )}
 
@@ -1178,43 +1257,78 @@ export function TomeOfLifeGame() {
               </div>
             )}
 
-            {/* Non-blocking Pre-Bonus Interactive Card */}
+            {/* Non-blocking Pre-Bonus Interactive Dual-Chapter Grimoire Card */}
             {preBonusOffer && (
               <div
                 className="pointer-events-none absolute inset-x-3 top-3 z-30 flex justify-center"
                 role="region"
-                aria-label="Tome of Life Pre-Bonus Options"
+                aria-label="Tome of Life Dual-Chapter Grimoire Selector"
               >
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="pointer-events-auto w-full max-w-lg rounded-2xl border border-violet-300/75 bg-[#0b0719]/95 p-4 text-white shadow-[0_24px_64px_rgba(0,0,0,0.8)] backdrop-blur-xl"
+                  className="pointer-events-auto w-full max-w-xl rounded-2xl border border-violet-300/75 bg-[#0b0719]/95 p-4 text-white shadow-[0_24px_64px_rgba(0,0,0,0.8)] backdrop-blur-xl"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-[10px] font-black uppercase tracking-[0.22em] text-violet-300">
-                        Chapter Free Spins · Pre-Bonus Pick
+                        Tome of Life · Dual-Chapter Grimoire Selector
                       </p>
                       <h3 className="mt-0.5 text-lg font-black text-white">
-                        {preBonusOffer.freeSpins} Free Spins · {preBonusOffer.startMultiplier}× Start
+                        Choose Your Grimoire Chapter ({preBonusOffer.freeSpins} Free Spins)
                       </h3>
                       <p className="text-xs font-bold text-amber-300">
-                        Special Expanding Symbol: {preBonusOffer.chosenSymbolLabel}
+                        Special Expanding Symbol: {preBonusOffer.chosenSymbolLabel} · {preBonusOffer.startMultiplier}× Start
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => launchPreBonusOffer(preBonusOffer)}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110"
+                      onClick={() => bankOfferToBonusHunt(preBonusOffer)}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                        collectMode
+                          ? 'border-amber-300 bg-amber-400 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.45)] hover:brightness-110'
+                          : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                      }`}
                     >
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                      Start Free Spins
+                      <BookmarkCheck className="h-3.5 w-3.5" />
+                      Save Hunt
                     </button>
+                  </div>
+
+                  {/* Dual-Chapter Grimoire Picker: Radiant Bloom vs Blood Moon */}
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {TOME_CHAPTER_MODES.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => launchPreBonusOffer(preBonusOffer, undefined, m.id)}
+                        className="flex flex-col justify-between rounded-xl border p-3 text-left transition hover:scale-[1.02]"
+                        style={{
+                          borderColor: `${m.accentHex}75`,
+                          background: `linear-gradient(180deg, ${m.accentHex}24 0%, rgba(11,7,25,0.85) 100%)`,
+                        }}
+                      >
+                        <div>
+                          <span
+                            className="inline-block rounded px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider"
+                            style={{ background: `${m.accentHex}30`, color: m.accentHex }}
+                          >
+                            {m.badge}
+                          </span>
+                          <p className="mt-1.5 text-sm font-black text-white">{m.label}</p>
+                          <p className="mt-1 text-[10.5px] leading-4 text-slate-300">{m.summary}</p>
+                        </div>
+                        <span className="mt-2 inline-flex items-center gap-1 text-[10px] font-black uppercase text-emerald-300">
+                          <Play className="h-3 w-3 fill-current" />
+                          Open {m.label}
+                        </span>
+                      </button>
+                    ))}
                   </div>
 
                   <div className="mt-3 rounded-xl border border-white/10 bg-black/35 p-2.5">
                     <p className="mb-2 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
                       <Gift className="h-3.5 w-3.5" />
-                      Pick 1 of 3 Mystery Chests (+2/+4 Spins or +1×/+2× Mult)
+                      Or Pick 1 of 3 Mystery Chests (+2/+4 Spins or +1×/+2× Mult)
                     </p>
                     <div className="grid grid-cols-3 gap-2">
                       {[0, 1, 2].map((chestIdx) => (
@@ -1223,11 +1337,11 @@ export function TomeOfLifeGame() {
                           type="button"
                           onClick={() => {
                             const reward = rollTomePreBonusChest(chestIdx, sequenceRef.current++)
-                            launchPreBonusOffer(preBonusOffer, reward)
+                            launchPreBonusOffer(preBonusOffer, reward, 'radiant-bloom')
                           }}
-                          className="group flex flex-col items-center justify-center rounded-xl border border-amber-400/40 bg-gradient-to-b from-amber-500/20 to-amber-900/15 px-2 py-2.5 text-center transition hover:scale-[1.03] hover:border-amber-300 hover:bg-amber-400/25"
+                          className="group flex flex-col items-center justify-center rounded-xl border border-amber-400/40 bg-gradient-to-b from-amber-500/20 to-amber-900/15 px-2 py-2 text-center transition hover:scale-[1.03] hover:border-amber-300 hover:bg-amber-400/25"
                         >
-                          <Gift className="h-5 w-5 text-amber-300 transition group-hover:scale-110" />
+                          <Gift className="h-4 w-4 text-amber-300 transition group-hover:scale-110" />
                           <span className="mt-1 text-[11px] font-black text-amber-100">
                             Chest {chestIdx + 1}
                           </span>
@@ -1235,23 +1349,43 @@ export function TomeOfLifeGame() {
                       ))}
                     </div>
                   </div>
+                </div>
+              </div>
+            )}
 
-                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-400">
-                      Single click launches immediately · Space also starts.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => bankOfferToBonusHunt(preBonusOffer)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
-                        collectMode
-                          ? 'border-amber-300 bg-amber-400 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.45)] hover:brightness-110'
-                          : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                      }`}
-                    >
-                      <BookmarkCheck className="h-3.5 w-3.5" />
-                      Save to Bonus Hunt
-                    </button>
+            {/* Non-blocking Unique Twist Trigger Badge */}
+            {activeUniqueEvent && !preBonusOffer && (
+              <div
+                className="pointer-events-none absolute bottom-3 left-3 z-[24] max-w-sm"
+                role="status"
+                aria-live="polite"
+              >
+                <div
+                  className="flex items-center gap-2.5 rounded-2xl border bg-[#0b0719]/92 px-3.5 py-2 shadow-2xl backdrop-blur-md"
+                  style={{
+                    borderColor: `${activeUniqueEvent.accentHex ?? template.atmosphere.accentHex}88`,
+                    boxShadow: `0 0 24px ${activeUniqueEvent.accentHex ?? template.atmosphere.accentHex}33`,
+                  }}
+                >
+                  <Sparkles
+                    className="h-4 w-4 shrink-0"
+                    style={{ color: activeUniqueEvent.accentHex ?? template.atmosphere.accentHex }}
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="text-[11px] font-black uppercase tracking-wider"
+                        style={{ color: activeUniqueEvent.accentHex ?? template.atmosphere.accentHex }}
+                      >
+                        {activeUniqueEvent.headline}
+                      </span>
+                      {activeUniqueEvent.bonusMultiplier && activeUniqueEvent.bonusMultiplier > 1 && (
+                        <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-black text-slate-950 tabular-nums">
+                          {activeUniqueEvent.bonusMultiplier}×
+                        </span>
+                      )}
+                    </div>
+                    <p className="truncate text-[10.5px] text-slate-200">{activeUniqueEvent.detail}</p>
                   </div>
                 </div>
               </div>
@@ -1615,6 +1749,7 @@ export function TomeOfLifeGame() {
         gameSlug="tomeoflife"
         gameTitle={template.title}
         roundKey={bigWin?.id}
+        mascotUrl={`/assets/games/slots/mascots/${template.id}.webp?v=293`}
         onClose={() => setBigWin(null)}
       />
     </div>

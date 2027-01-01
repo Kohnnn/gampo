@@ -16,6 +16,7 @@ export const DAILY_STREAK_REWARDS = [250, 350, 500, 750, 1000, 1500, 2500] as co
 
 const MAX_UNLOCKED_RELICS = 40
 const MAX_AWARDED_MILESTONE_KEYS = 60
+const MAX_BOOSTED_CHEST_IDS = 40
 const MAX_PENDING_TOASTS = 5
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -417,6 +418,152 @@ export const ALL_MISSIONS: readonly MissionDefinition[] = [
   ...LIFETIME_MISSIONS,
 ]
 
+export type MasteryBadgeMetric =
+  | 'hit_15x'
+  | 'hit_35x'
+  | 'hit_100x'
+  | 'total_rounds'
+  | 'distinct_slots'
+  | 'table_wins'
+  | 'streak_claims'
+  | 'unlocked_relics'
+
+export type MasteryBadgeTier = 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond'
+
+export interface MasteryBadgeDef {
+  id: string
+  title: string
+  description: string
+  metric: MasteryBadgeMetric
+  target: number
+  rewardGc: number
+  vipXpReward: number
+  tier: MasteryBadgeTier
+  accentHex: string
+  playRoute: string
+  playLabel: string
+}
+
+export interface MasteryBadgeProgress {
+  current: number
+  target: number
+  pct: number
+  unlocked: boolean
+}
+
+export interface MasteryBadgeEvalContext {
+  rounds?: readonly LedgerEntry[]
+  totalStreakClaims?: number
+  unlockedRelicsCount?: number
+}
+
+export const MASTERY_BADGES: readonly MasteryBadgeDef[] = [
+  {
+    id: 'first-big-win',
+    title: 'First Big Win',
+    description: 'Land a single practice multiplier of 15× or higher on any floor game.',
+    metric: 'hit_15x',
+    target: 1,
+    rewardGc: 300,
+    vipXpReward: 50,
+    tier: 'silver',
+    accentHex: '#38bdf8',
+    playRoute: '/slots',
+    playLabel: 'Play Slots',
+  },
+  {
+    id: 'first-mega-win',
+    title: 'First Mega Win',
+    description: 'Score a single practice return of 35× or higher to join the Mega tier.',
+    metric: 'hit_35x',
+    target: 1,
+    rewardGc: 750,
+    vipXpReward: 150,
+    tier: 'gold',
+    accentHex: '#f5c451',
+    playRoute: '/crash',
+    playLabel: 'Play Crash',
+  },
+  {
+    id: 'century-club',
+    title: 'Century 100× Club',
+    description: 'Hit an iconic 100× or higher practice multiplier on a single settled round.',
+    metric: 'hit_100x',
+    target: 1,
+    rewardGc: 1_500,
+    vipXpReward: 300,
+    tier: 'diamond',
+    accentHex: '#c084fc',
+    playRoute: '/limbo',
+    playLabel: 'Play Limbo',
+  },
+  {
+    id: 'bonus-hunter',
+    title: 'Bonus Hunter',
+    description: 'Complete 100 total settled practice rounds across the simulator floor.',
+    metric: 'total_rounds',
+    target: 100,
+    rewardGc: 500,
+    vipXpReward: 100,
+    tier: 'silver',
+    accentHex: '#00e701',
+    playRoute: '/slots',
+    playLabel: 'Play Floor',
+  },
+  {
+    id: 'slot-explorer',
+    title: 'Slot Explorer',
+    description: 'Spin 5 distinct slot games across GamPo’s standalone and studio catalog.',
+    metric: 'distinct_slots',
+    target: 5,
+    rewardGc: 600,
+    vipXpReward: 120,
+    tier: 'gold',
+    accentHex: '#fb923c',
+    playRoute: '/slots',
+    playLabel: 'Explore Slots',
+  },
+  {
+    id: 'table-strategist',
+    title: 'Table Strategist',
+    description: 'Record 10 winning table rounds across Blackjack, Baccarat, Poker, or Roulette.',
+    metric: 'table_wins',
+    target: 10,
+    rewardGc: 500,
+    vipXpReward: 100,
+    tier: 'silver',
+    accentHex: '#38bdf8',
+    playRoute: '/blackjack',
+    playLabel: 'Play Tables',
+  },
+  {
+    id: 'streak-champion',
+    title: 'Streak Champion',
+    description: 'Claim 3 daily practice check-ins on the 7-Day Streak Ladder.',
+    metric: 'streak_claims',
+    target: 3,
+    rewardGc: 600,
+    vipXpReward: 150,
+    tier: 'gold',
+    accentHex: '#f59e0b',
+    playRoute: '/missions',
+    playLabel: 'Daily Streak',
+  },
+  {
+    id: 'relic-collector',
+    title: 'Relic Collector',
+    description: 'Unlock 3 permanent Trophy Relics from Mega, Super, or Epic hits.',
+    metric: 'unlocked_relics',
+    target: 3,
+    rewardGc: 1_000,
+    vipXpReward: 250,
+    tier: 'platinum',
+    accentHex: '#e879f9',
+    playRoute: '/vip',
+    playLabel: 'Relics Vault',
+  },
+] as const
+
 export interface UnlockedRelic {
   id: string
   tier: 'mega' | 'super' | 'epic'
@@ -439,6 +586,7 @@ export interface ChestRewardPayload {
   gcReward: number
   vipXpReward?: number
   relicTitle?: string | null
+  allowMultiplierSpin?: boolean
 }
 
 export interface ProgressionToast {
@@ -619,12 +767,14 @@ interface AggregatedRoundStats {
   hit5xCount: number
   hit15xCount: number
   hit35xCount: number
+  hit100xCount: number
   caseOpens: number
   originalsPlayed: number
   wageredGc: number
   totalRounds: number
   totalWins: number
   distinctGamesCount: number
+  distinctSlotGamesCount: number
 }
 
 function aggregateRoundStats(
@@ -641,12 +791,15 @@ function aggregateRoundStats(
   let hit5xCount = 0
   let hit15xCount = 0
   let hit35xCount = 0
+  let hit100xCount = 0
   let caseOpensFromHistory = 0
   let originalsPlayed = 0
   let historyWagered = 0
   let totalRounds = 0
   let totalWins = 0
   const distinctGames = new Set<string>()
+  const distinctSlotGames = new Set<string>()
+  let sawGenericSlotWithoutMeta = false
   let hasOlderEntries = false
 
   let pendingStake: { amount: number; game?: GameSlug } | null = null
@@ -664,6 +817,19 @@ function aggregateRoundStats(
 
     if (entry.game) distinctGames.add(entry.game)
     const catalogEntry = entry.game ? catalogBySlug[entry.game] : undefined
+    if (catalogEntry?.category === 'slots' && entry.game) {
+      const metaSlotKey =
+        (typeof entry.meta?.templateId === 'string' && entry.meta.templateId.trim()) ||
+        (typeof entry.meta?.slotId === 'string' && entry.meta.slotId.trim()) ||
+        ''
+      if (metaSlotKey) {
+        distinctSlotGames.add(metaSlotKey)
+      } else if (entry.game !== 'slots') {
+        distinctSlotGames.add(entry.game)
+      } else {
+        sawGenericSlotWithoutMeta = true
+      }
+    }
 
     if (entry.kind === 'stake') {
       const stakeAmt = Math.abs(entry.amount)
@@ -700,6 +866,7 @@ function aggregateRoundStats(
       if (effectiveMult >= 5) hit5xCount += 1
       if (effectiveMult >= 15) hit15xCount += 1
       if (effectiveMult >= 35) hit35xCount += 1
+      if (effectiveMult >= 100) hit100xCount += 1
     }
   }
 
@@ -716,18 +883,70 @@ function aggregateRoundStats(
       ? round2(Math.max(historyWagered, totalWagered))
       : round2(historyWagered)
 
+  const distinctSlotGamesCount =
+    distinctSlotGames.size > 0 ? distinctSlotGames.size : sawGenericSlotWithoutMeta ? 1 : 0
+
   return {
     slotSpins,
     tableWins,
     hit5xCount,
     hit15xCount,
     hit35xCount,
+    hit100xCount,
     caseOpens,
     originalsPlayed,
     wageredGc,
     totalRounds,
     totalWins,
     distinctGamesCount: distinctGames.size,
+    distinctSlotGamesCount,
+  }
+}
+
+export function evaluateBadgeProgress(
+  badge: MasteryBadgeDef,
+  ctx?: MasteryBadgeEvalContext,
+): MasteryBadgeProgress {
+  const rounds = ctx?.rounds ?? walletStore.getState().history
+  const stats = aggregateRoundStats(rounds, 'lifetime', Date.now())
+
+  let raw = 0
+  switch (badge.metric) {
+    case 'hit_15x':
+      raw = stats.hit15xCount
+      break
+    case 'hit_35x':
+      raw = stats.hit35xCount
+      break
+    case 'hit_100x':
+      raw = stats.hit100xCount
+      break
+    case 'total_rounds':
+      raw = stats.totalRounds
+      break
+    case 'distinct_slots':
+      raw = stats.distinctSlotGamesCount
+      break
+    case 'table_wins':
+      raw = stats.tableWins
+      break
+    case 'streak_claims':
+      raw = ctx?.totalStreakClaims ?? progressionStore.getState().totalStreakClaims
+      break
+    case 'unlocked_relics':
+      raw = ctx?.unlockedRelicsCount ?? progressionStore.getState().unlockedRelics.length
+      break
+  }
+
+  const target = Math.max(1, badge.target)
+  const current = round2(Math.max(0, raw))
+  const clamped = Math.min(target, current)
+  const pct = Math.min(100, Math.round((clamped / target) * 100))
+  return {
+    current,
+    target,
+    pct,
+    unlocked: current >= target,
   }
 }
 
@@ -828,6 +1047,8 @@ interface PersistedProgression {
   claimedMissions: Record<string, string>
   claimedWeeklyMissions: Record<string, string>
   claimedLifetimeMissions: string[]
+  claimedBadges: string[]
+  boostedChestIds: string[]
   lastPracticeRainAt: number | null
   practiceRainCount: number
   totalRewardsClaimedGc: number
@@ -858,6 +1079,13 @@ export interface ProgressionState extends PersistedProgression {
   ) => { ok: boolean; claimedCount: number; totalGc: number }
   claimDailyStreak: (now?: number) => ClaimResult & { streakDay: number }
   claimPracticeRain: (now?: number) => ClaimResult
+  claimBadge: (badgeId: string, rewardGc: number, vipXpReward?: number) => ClaimResult
+  applyChestSpinBoost: (
+    chestId: string,
+    multiplier: number,
+    baseGc: number,
+    baseVipXp?: number,
+  ) => { applied: boolean; extraGc: number; extraVipXp: number }
   recordMilestoneWin: (params: {
     roundKey: string
     gameSlug: string
@@ -883,6 +1111,8 @@ const DEFAULT_PROGRESSION: PersistedProgression = {
   claimedMissions: {},
   claimedWeeklyMissions: {},
   claimedLifetimeMissions: [],
+  claimedBadges: [],
+  boostedChestIds: [],
   lastPracticeRainAt: null,
   practiceRainCount: 0,
   totalRewardsClaimedGc: 0,
@@ -985,6 +1215,8 @@ function loadProgression(): PersistedProgression {
       claimedMissions: {},
       claimedWeeklyMissions: {},
       claimedLifetimeMissions: [],
+      claimedBadges: [],
+      boostedChestIds: [],
       unlockedRelics: [],
       awardedMilestoneKeys: [],
     }
@@ -1015,6 +1247,8 @@ function loadProgression(): PersistedProgression {
     claimedMissions: sanitizeStringRecord(stored.claimedMissions),
     claimedWeeklyMissions: sanitizeStringRecord(stored.claimedWeeklyMissions),
     claimedLifetimeMissions: sanitizeStringArray(stored.claimedLifetimeMissions),
+    claimedBadges: sanitizeStringArray(stored.claimedBadges),
+    boostedChestIds: sanitizeStringArray(stored.boostedChestIds, MAX_BOOSTED_CHEST_IDS),
     lastPracticeRainAt: sanitizeTimestamp(stored.lastPracticeRainAt),
     practiceRainCount: Math.floor(sanitizeFiniteNonNeg(stored.practiceRainCount)),
     totalRewardsClaimedGc: sanitizeFiniteNonNeg(stored.totalRewardsClaimedGc),
@@ -1037,6 +1271,8 @@ function extractPersisted(state: ProgressionState): PersistedProgression {
     claimedMissions: state.claimedMissions,
     claimedWeeklyMissions: state.claimedWeeklyMissions,
     claimedLifetimeMissions: state.claimedLifetimeMissions,
+    claimedBadges: state.claimedBadges,
+    boostedChestIds: state.boostedChestIds,
     lastPracticeRainAt: state.lastPracticeRainAt,
     practiceRainCount: state.practiceRainCount,
     totalRewardsClaimedGc: state.totalRewardsClaimedGc,
@@ -1139,9 +1375,22 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
       return { ok: false, amountGc: 0, reason: 'Unable to credit level-up chest.' }
     }
 
+    const allowMultiplierSpin =
+      tierId === 'gold' || tierId === 'platinum' || tierId === 'diamond'
+    const chestPayload: ChestRewardPayload = {
+      id: `vip-chest-${tierId}-${now}`,
+      title: `${tier.name} Level-Up Chest`,
+      subtitle: `Unlocked at ${tier.minWagered.toLocaleString('en-US')} GC VIP progress.`,
+      tierLabel: `${tier.name.toUpperCase()} VIP CHEST`,
+      accentHex: tier.accent,
+      gcReward: tier.levelUpBonusGc,
+      ...(allowMultiplierSpin ? { allowMultiplierSpin: true } : {}),
+    }
+
     set({
       claimedTierBonuses: [...state.claimedTierBonuses, tierId],
       totalRewardsClaimedGc: round2(state.totalRewardsClaimedGc + tier.levelUpBonusGc),
+      activeChestReward: chestPayload,
     })
     pushRewardToast(`${tier.name} Level-Up Chest`, tier.levelUpBonusGc, now)
     return { ok: true, amountGc: tier.levelUpBonusGc }
@@ -1348,6 +1597,7 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
       tierLabel: chestTierLabel,
       accentHex: chestAccent,
       gcReward: rewardGc,
+      ...(nextDay === 5 || nextDay === 7 ? { allowMultiplierSpin: true } : {}),
     }
 
     set({
@@ -1390,6 +1640,86 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
       amountGc: PRACTICE_RAIN_GC,
       nextAvailableAt: now + PRACTICE_RAIN_COOLDOWN_MS,
     }
+  },
+
+  claimBadge(badgeId, rewardGc, vipXpReward = 0) {
+    const trimmedId = String(badgeId ?? '').trim()
+    const amount = round2(Number(rewardGc))
+    const xp = Math.max(0, Math.round(Number(vipXpReward) || 0))
+    if (!trimmedId || !Number.isFinite(amount) || amount <= 0) {
+      return { ok: false, amountGc: 0, reason: 'Invalid mastery badge reward.' }
+    }
+
+    const state = get()
+    if (state.claimedBadges.includes(trimmedId)) {
+      return { ok: false, amountGc: 0, reason: 'Mastery badge already claimed.' }
+    }
+
+    const credited = walletStore.getState().claimPracticeCredits(amount)
+    if (!credited) {
+      return { ok: false, amountGc: 0, reason: 'Unable to credit mastery badge reward.' }
+    }
+
+    const now = Date.now()
+    const badge = MASTERY_BADGES.find((b) => b.id === trimmedId)
+    const chestPayload: ChestRewardPayload | null =
+      amount >= 600
+        ? {
+            id: `badge-${trimmedId}-${now}`,
+            title: badge?.title ?? 'Mastery Badge Vault',
+            subtitle: badge?.description ?? 'Permanent milestone mastery reward unlocked.',
+            tierLabel: 'MASTERY BADGE CHEST',
+            accentHex: badge?.accentHex ?? '#f5c451',
+            gcReward: amount,
+            vipXpReward: xp > 0 ? xp : undefined,
+            allowMultiplierSpin: true,
+          }
+        : null
+
+    set({
+      claimedBadges: [...state.claimedBadges, trimmedId],
+      bonusVipXp: state.bonusVipXp + xp,
+      totalRewardsClaimedGc: round2(state.totalRewardsClaimedGc + amount),
+      ...(chestPayload ? { activeChestReward: chestPayload } : {}),
+    })
+    pushRewardToast(badge ? `Mastery Badge: ${badge.title}` : 'Mastery Badge Unlocked', amount, now)
+    return { ok: true, amountGc: amount }
+  },
+
+  applyChestSpinBoost(chestId, multiplier, baseGc, baseVipXp = 0) {
+    const trimmedId = String(chestId ?? '').trim()
+    const mult = Number(multiplier)
+    const safeBaseGc = round2(Math.max(0, Number(baseGc) || 0))
+    const safeBaseXp = Math.max(0, Math.round(Number(baseVipXp) || 0))
+    if (!trimmedId || !Number.isFinite(mult) || mult < 1) {
+      return { applied: false, extraGc: 0, extraVipXp: 0 }
+    }
+
+    const state = get()
+    if (state.boostedChestIds.includes(trimmedId)) {
+      return { applied: false, extraGc: 0, extraVipXp: 0 }
+    }
+
+    const extraGc = mult > 1 ? round2(safeBaseGc * (mult - 1)) : 0
+    const extraVipXp = mult > 1 && safeBaseXp > 0 ? Math.round(safeBaseXp * (mult - 1)) : 0
+
+    if (extraGc > 0) {
+      const credited = walletStore.getState().claimPracticeCredits(extraGc)
+      if (!credited) {
+        return { applied: false, extraGc: 0, extraVipXp: 0 }
+      }
+    }
+
+    set({
+      boostedChestIds: [...state.boostedChestIds, trimmedId].slice(-MAX_BOOSTED_CHEST_IDS),
+      bonusVipXp: state.bonusVipXp + extraVipXp,
+      totalRewardsClaimedGc: round2(state.totalRewardsClaimedGc + extraGc),
+    })
+
+    if (extraGc > 0) {
+      pushRewardToast(`Bonus Wheel Boost (${mult}×)`, extraGc, Date.now())
+    }
+    return { applied: true, extraGc, extraVipXp }
   },
 
   recordMilestoneWin(params) {
@@ -1498,6 +1828,8 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
       claimedMissions: {},
       claimedWeeklyMissions: {},
       claimedLifetimeMissions: [],
+      claimedBadges: [],
+      boostedChestIds: [],
       unlockedRelics: [],
       awardedMilestoneKeys: [],
       pendingToasts: [],

@@ -1,35 +1,100 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import confetti from 'canvas-confetti'
 import {
   Award,
+  CalendarCheck,
   CheckCircle2,
   Coins,
   Crown,
   Flame,
+  Gem,
   Gift,
+  Layers,
+  LayoutGrid,
   Lock,
+  Medal,
   Percent,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Timer,
   Trophy,
+  Zap,
 } from 'lucide-react'
 import { formatCredits, formatMultiplier, formatPct } from '../core/format'
 import { playSound } from '../core/audio'
 import { useWalletStore } from '../core/walletStore'
 import {
   DAILY_RELOAD_GC,
+  MASTERY_BADGES,
   VIP_TIERS,
   computePendingRakeback,
+  evaluateBadgeProgress,
   getDailyReloadRemainingMs,
   getVipProgress,
   useProgressionStore,
+  type MasteryBadgeDef,
+  type MasteryBadgeTier,
   type UnlockedRelic,
   type VipTierId,
 } from '../core/progressionStore'
+
+const MASTERY_TIER_EMBLEM: Record<
+  MasteryBadgeTier,
+  { ring: string; bg: string; label: string }
+> = {
+  bronze: {
+    ring: 'border-amber-600/60 shadow-[inset_0_1px_8px_rgba(245,158,11,0.35)]',
+    bg: 'from-amber-700/45 via-orange-900/40 to-[#0d1c27]',
+    label: 'BRONZE',
+  },
+  silver: {
+    ring: 'border-slate-300/60 shadow-[inset_0_1px_8px_rgba(226,232,240,0.35)]',
+    bg: 'from-slate-300/35 via-slate-700/45 to-[#0d1c27]',
+    label: 'SILVER',
+  },
+  gold: {
+    ring: 'border-amber-300/70 shadow-[inset_0_1px_10px_rgba(245,196,81,0.45)]',
+    bg: 'from-amber-300/40 via-yellow-800/45 to-[#0d1c27]',
+    label: 'GOLD',
+  },
+  platinum: {
+    ring: 'border-sky-300/70 shadow-[inset_0_1px_10px_rgba(56,189,248,0.45)]',
+    bg: 'from-sky-300/35 via-cyan-900/45 to-[#0d1c27]',
+    label: 'PLATINUM',
+  },
+  diamond: {
+    ring: 'border-fuchsia-300/75 shadow-[inset_0_1px_12px_rgba(192,132,252,0.5)]',
+    bg: 'from-fuchsia-400/40 via-purple-900/50 to-[#0d1c27]',
+    label: 'DIAMOND',
+  },
+}
+
+function MasteryBadgeIcon({ badge }: { badge: MasteryBadgeDef }) {
+  const cls = 'h-5 w-5'
+  switch (badge.id) {
+    case 'first-big-win':
+      return <Zap className={cls} style={{ color: badge.accentHex }} />
+    case 'first-mega-win':
+      return <Flame className={cls} style={{ color: badge.accentHex }} />
+    case 'century-club':
+      return <Crown className={cls} style={{ color: badge.accentHex }} />
+    case 'bonus-hunter':
+      return <Layers className={cls} style={{ color: badge.accentHex }} />
+    case 'slot-explorer':
+      return <Sparkles className={cls} style={{ color: badge.accentHex }} />
+    case 'table-strategist':
+      return <LayoutGrid className={cls} style={{ color: badge.accentHex }} />
+    case 'streak-champion':
+      return <CalendarCheck className={cls} style={{ color: badge.accentHex }} />
+    case 'relic-collector':
+      return <Gem className={cls} style={{ color: badge.accentHex }} />
+    default:
+      return <Medal className={cls} style={{ color: badge.accentHex }} />
+  }
+}
 
 const RELIC_TIER_STYLES: Record<
   UnlockedRelic['tier'],
@@ -66,12 +131,15 @@ function formatDurationHms(ms: number): string {
 export default function VipPage() {
   const totalWagered = useWalletStore((s) => s.totalWagered)
   const balance = useWalletStore((s) => s.balance)
+  const history = useWalletStore((s) => s.history)
   const reducedMotion = useWalletStore((s) => s.reducedMotion)
 
   const claimedRakebackWagered = useProgressionStore((s) => s.claimedRakebackWagered)
   const totalRakebackClaimedGc = useProgressionStore((s) => s.totalRakebackClaimedGc)
   const lastDailyReloadAt = useProgressionStore((s) => s.lastDailyReloadAt)
   const claimedTierBonuses = useProgressionStore((s) => s.claimedTierBonuses)
+  const claimedBadges = useProgressionStore((s) => s.claimedBadges)
+  const totalStreakClaims = useProgressionStore((s) => s.totalStreakClaims)
   const totalRewardsClaimedGc = useProgressionStore((s) => s.totalRewardsClaimedGc)
   const bonusVipXp = useProgressionStore((s) => s.bonusVipXp)
   const unlockedRelics = useProgressionStore((s) => s.unlockedRelics)
@@ -79,7 +147,23 @@ export default function VipPage() {
   const claimRakeback = useProgressionStore((s) => s.claimRakeback)
   const claimDailyReload = useProgressionStore((s) => s.claimDailyReload)
   const claimTierBonus = useProgressionStore((s) => s.claimTierBonus)
-  const openChestModal = useProgressionStore((s) => s.openChestModal)
+  const claimBadge = useProgressionStore((s) => s.claimBadge)
+
+  const masteryCards = useMemo(() => {
+    const ctx = {
+      rounds: history,
+      totalStreakClaims,
+      unlockedRelicsCount: unlockedRelics.length,
+    }
+    return MASTERY_BADGES.map((badge) => ({
+      badge,
+      progress: evaluateBadgeProgress(badge, ctx),
+      claimed: claimedBadges.includes(badge.id),
+    }))
+  }, [history, totalStreakClaims, unlockedRelics.length, claimedBadges])
+
+  const masteryClaimedCount = masteryCards.filter((c) => c.claimed).length
+  const masteryReadyCount = masteryCards.filter((c) => c.progress.unlocked && !c.claimed).length
 
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [feedback, setFeedback] = useState<{ text: string; tone: 'success' | 'info' } | null>(null)
@@ -150,14 +234,6 @@ export default function VipPage() {
     const res = claimTierBonus(tierId, now)
     if (res.ok) {
       const tier = VIP_TIERS.find((t) => t.id === tierId)
-      openChestModal({
-        id: `vip-chest-${tierId}-${now}`,
-        title: `${tier?.name ?? 'VIP'} Level-Up Chest`,
-        subtitle: `Unlocked at ${formatCredits(tier?.minWagered ?? 0)} VIP progress.`,
-        tierLabel: `${(tier?.name ?? 'VIP').toUpperCase()} VIP CHEST`,
-        accentHex: tier?.accent ?? '#f5c451',
-        gcReward: res.amountGc,
-      })
       setFeedback({
         text: `${tier?.name ?? 'VIP'} Level-Up Chest opened: +${formatCredits(res.amountGc)}!`,
         tone: 'success',
@@ -165,6 +241,20 @@ export default function VipPage() {
     } else {
       playSound('click')
       setFeedback({ text: res.reason ?? 'Chest not yet available.', tone: 'info' })
+    }
+  }
+
+  const handleClaimBadge = (badge: MasteryBadgeDef) => {
+    const res = claimBadge(badge.id, badge.rewardGc, badge.vipXpReward)
+    if (res.ok) {
+      if (badge.rewardGc < 600) celebrate()
+      setFeedback({
+        text: `Mastery Badge "${badge.title}" claimed: +${formatCredits(badge.rewardGc)} & +${badge.vipXpReward} VIP XP!`,
+        tone: 'success',
+      })
+    } else {
+      playSound('click')
+      setFeedback({ text: res.reason ?? 'Mastery badge already claimed.', tone: 'info' })
     }
   }
 
@@ -593,6 +683,149 @@ export default function VipPage() {
                     </>
                   )}
                 </button>
+              </article>
+            )
+          })}
+        </div>
+      </section>
+
+      {/* Milestone Mastery Badges Wall */}
+      <section
+        id="mastery-wall"
+        className="space-y-4 rounded-3xl border border-[var(--accent-gold)]/25 bg-[radial-gradient(ellipse_at_top_left,rgba(245,196,81,0.08),transparent_55%),var(--bg-panel)] p-5 shadow-lg sm:p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-[0.2em] text-[var(--accent-gold)]">
+              <Medal className="h-4 w-4" />
+              Milestone Mastery Badges Wall
+            </div>
+            <h2 className="mt-1 text-xl font-black tracking-tight text-white">
+              8 Permanent Collectible Emblems
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Unlock permanent mastery emblems across multipliers, volume, slots, tables, streaks,
+              and relics. Badges worth 600+ GC open a Bonus Multiplier Chest!
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {masteryReadyCount > 0 && (
+              <span className="rounded-xl border border-[#00e701]/45 bg-[#00e701]/15 px-3 py-1.5 font-mono text-xs font-black text-[#00e701] tabular-nums">
+                {masteryReadyCount} Ready to Claim
+              </span>
+            )}
+            <span className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-xs font-black text-[var(--accent-gold)] tabular-nums">
+              {masteryClaimedCount} / {MASTERY_BADGES.length} Claimed
+            </span>
+          </div>
+        </div>
+
+        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          {masteryCards.map(({ badge, progress: bp, claimed }) => {
+            const emblem = MASTERY_TIER_EMBLEM[badge.tier]
+            return (
+              <article
+                key={badge.id}
+                className={`relative flex flex-col justify-between rounded-2xl border p-4 transition ${
+                  claimed
+                    ? 'border-emerald-400/40 bg-gradient-to-b from-emerald-500/10 to-[var(--bg-canvas)]'
+                    : bp.unlocked
+                      ? 'border-[var(--accent-gold)]/65 bg-gradient-to-b from-[var(--accent-gold)]/12 to-[var(--bg-canvas)] shadow-[0_0_24px_rgba(245,196,81,0.14)]'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)]/85'
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div
+                      className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl border bg-gradient-to-br ${emblem.ring} ${emblem.bg}`}
+                    >
+                      <MasteryBadgeIcon badge={badge} />
+                    </div>
+                    {claimed ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                        <CheckCircle2 className="h-3 w-3" />
+                        Claimed
+                      </span>
+                    ) : bp.unlocked ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#00e701]/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#00e701]">
+                        <Sparkles className="h-3 w-3" />
+                        Unlocked
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-white/10 bg-[var(--bg-panel)] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--text-muted)] tabular-nums">
+                        {bp.pct}%
+                      </span>
+                    )}
+                  </div>
+
+                  <h3 className="mt-3 text-sm font-black text-white">{badge.title}</h3>
+                  <p className="mt-1 text-[11px] leading-4 text-[var(--text-secondary)]">
+                    {badge.description}
+                  </p>
+
+                  {/* Live progress bar */}
+                  <div className="mt-3">
+                    <div className="mb-1 flex items-center justify-between font-mono text-[10px] font-bold tabular-nums">
+                      <span className="text-[var(--text-muted)]">Progress</span>
+                      <span className={bp.unlocked ? 'text-[#00e701]' : 'text-slate-200'}>
+                        {Math.min(bp.current, bp.target)} / {bp.target}
+                      </span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-[var(--bg-panel)] ring-1 ring-white/5">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${bp.pct}%`,
+                          backgroundColor: claimed
+                            ? '#10b981'
+                            : bp.unlocked
+                              ? '#00e701'
+                              : badge.accentHex,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Reward tags */}
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5 font-mono text-[10px] font-black tabular-nums">
+                    <span className="rounded-md border border-[#00e701]/30 bg-[#00e701]/10 px-2 py-0.5 text-[#00e701]">
+                      +{formatCredits(badge.rewardGc)}
+                    </span>
+                    <span className="rounded-md border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-sky-300">
+                      +{badge.vipXpReward} VIP XP
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-3.5">
+                  {claimed ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-black text-emerald-300"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Claimed
+                    </button>
+                  ) : bp.unlocked ? (
+                    <button
+                      type="button"
+                      onClick={() => handleClaimBadge(badge)}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#00e701] px-3 py-2 text-xs font-black uppercase tracking-wider text-[#04180b] shadow-[0_0_18px_rgba(0,231,1,0.28)] transition hover:brightness-110"
+                    >
+                      <Gift className="h-3.5 w-3.5" />
+                      Claim +{formatCredits(badge.rewardGc)}
+                    </button>
+                  ) : (
+                    <Link
+                      to={badge.playRoute}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 text-xs font-bold text-[var(--text-secondary)] transition hover:border-white/25 hover:text-white"
+                    >
+                      <Lock className="h-3 w-3" />
+                      {badge.playLabel} →
+                    </Link>
+                  )}
+                </div>
               </article>
             )
           })}

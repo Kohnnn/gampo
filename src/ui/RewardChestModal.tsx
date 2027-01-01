@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import confetti from 'canvas-confetti'
-import { Award, CheckCircle2, Crown, Gift, Sparkles, X } from 'lucide-react'
+import { Award, CheckCircle2, Crown, Gift, Sparkles, X, Zap } from 'lucide-react'
 import { playSound } from '../core/audio'
 import { formatCredits } from '../core/format'
+import { nextFloat, nextInt } from '../core/rng'
 import { progressionStore } from '../core/progressionStore'
 import { walletStore } from '../core/walletStore'
 
@@ -35,11 +36,166 @@ const BURST_PARTICLES: readonly BurstParticle[] = Array.from({ length: 18 }, (_,
 
 const SUNBEAM_INDICES = Array.from({ length: 12 }, (_, i) => i)
 
+interface WheelSegment {
+  mult: number
+  label: string
+  fill: string
+  stroke: string
+  textColor: string
+}
+
+const MULTIPLIER_WHEEL_SEGMENTS: readonly WheelSegment[] = [
+  { mult: 1, label: '1×', fill: '#334155', stroke: '#64748b', textColor: '#e2e8f0' },
+  { mult: 1.5, label: '1.5×', fill: '#0369a1', stroke: '#38bdf8', textColor: '#e0f2fe' },
+  { mult: 2, label: '2×', fill: '#15803d', stroke: '#00e701', textColor: '#dcfce7' },
+  { mult: 1.5, label: '1.5×', fill: '#0e7490', stroke: '#22d3ee', textColor: '#ecfeff' },
+  { mult: 2, label: '2×', fill: '#a16207', stroke: '#f5c451', textColor: '#fef9c3' },
+  { mult: 3, label: '3×', fill: '#7e22ce', stroke: '#c084fc', textColor: '#faf5ff' },
+] as const
+
+const SEGMENT_SPAN_DEG = 360 / MULTIPLIER_WHEEL_SEGMENTS.length
+
+function polarPoint(cx: number, cy: number, radius: number, angleDegFromTop: number) {
+  const rad = ((angleDegFromTop - 90) * Math.PI) / 180
+  return {
+    x: cx + radius * Math.cos(rad),
+    y: cy + radius * Math.sin(rad),
+  }
+}
+
+function buildWedgePath(cx: number, cy: number, radius: number, startDeg: number, endDeg: number): string {
+  const start = polarPoint(cx, cy, radius, startDeg)
+  const end = polarPoint(cx, cy, radius, endDeg)
+  return `M ${cx} ${cy} L ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 0 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)} Z`
+}
+
+const RIM_LED_ANGLES = Array.from({ length: 12 }, (_, i) => i * 30)
+
+function BonusMultiplierWheelSvg({
+  rotationDeg,
+  accentHex,
+  spinning,
+  landedMult,
+}: {
+  rotationDeg: number
+  accentHex: string
+  spinning: boolean
+  landedMult: number | null
+}) {
+  const cx = 100
+  const cy = 100
+  const radius = 84
+
+  return (
+    <div className="relative mx-auto flex h-44 w-44 items-center justify-center">
+      {/* Top pointer marker */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-1.5 left-1/2 z-20 -translate-x-1/2 drop-shadow-[0_0_8px_rgba(0,231,1,0.85)]"
+      >
+        <svg width="22" height="20" viewBox="0 0 22 20">
+          <polygon
+            points="11,19 2,2 20,2"
+            fill={landedMult && landedMult >= 2 ? '#00e701' : accentHex}
+            stroke="#06121b"
+            strokeWidth="2"
+          />
+        </svg>
+      </div>
+
+      {/* Outer neon ring glow */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-2 rounded-full blur-md transition-opacity duration-300 ${
+          spinning ? 'opacity-65' : 'opacity-35'
+        }`}
+        style={{ backgroundColor: landedMult === 3 ? '#c084fc' : accentHex }}
+      />
+
+      <svg
+        viewBox="0 0 200 200"
+        className="relative z-10 h-44 w-44 drop-shadow-[0_10px_24px_rgba(0,0,0,0.65)]"
+        role="img"
+        aria-label="Bonus multiplier wheel with 1x to 3x segments"
+      >
+        {/* Static outer bezel */}
+        <circle cx={cx} cy={cy} r="94" fill="#08141e" stroke={accentHex} strokeOpacity="0.65" strokeWidth="3" />
+        {RIM_LED_ANGLES.map((deg, idx) => {
+          const pt = polarPoint(cx, cy, 89.5, deg)
+          return (
+            <circle
+              key={deg}
+              cx={pt.x}
+              cy={pt.y}
+              r="2.4"
+              fill={idx % 2 === 0 ? '#00e701' : accentHex}
+              fillOpacity={spinning ? '1' : '0.8'}
+            />
+          )
+        })}
+
+        {/* Rotating 6-segment wheel */}
+        <g transform={`rotate(${rotationDeg.toFixed(2)} ${cx} ${cy})`}>
+          {MULTIPLIER_WHEEL_SEGMENTS.map((seg, idx) => {
+            const startDeg = idx * SEGMENT_SPAN_DEG
+            const endDeg = startDeg + SEGMENT_SPAN_DEG
+            const midDeg = startDeg + SEGMENT_SPAN_DEG / 2
+            const labelPt = polarPoint(cx, cy, 55, midDeg)
+            return (
+              <g key={`${seg.label}-${idx}`}>
+                <path
+                  d={buildWedgePath(cx, cy, radius, startDeg, endDeg)}
+                  fill={seg.fill}
+                  stroke="#091622"
+                  strokeWidth="2.5"
+                />
+                <path
+                  d={buildWedgePath(cx, cy, radius - 2, startDeg + 1, endDeg - 1)}
+                  fill="none"
+                  stroke={seg.stroke}
+                  strokeOpacity="0.55"
+                  strokeWidth="1.5"
+                />
+                <text
+                  x={labelPt.x}
+                  y={labelPt.y}
+                  fill={seg.textColor}
+                  fontSize="14"
+                  fontWeight="900"
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  transform={`rotate(${midDeg} ${labelPt.x.toFixed(1)} ${labelPt.y.toFixed(1)})`}
+                >
+                  {seg.label}
+                </text>
+              </g>
+            )
+          })}
+        </g>
+
+        {/* Center hub */}
+        <circle cx={cx} cy={cy} r="22" fill="#0f212e" stroke={accentHex} strokeWidth="3" />
+        <text
+          x={cx}
+          y={cy}
+          fill={landedMult ? '#00e701' : '#ffffff'}
+          fontSize="11"
+          fontWeight="900"
+          textAnchor="middle"
+          dominantBaseline="central"
+        >
+          {landedMult ? `${landedMult}×` : 'SPIN'}
+        </text>
+      </svg>
+    </div>
+  )
+}
+
 function ChestArtSvg({ accentHex, opened }: { accentHex: string; opened: boolean }) {
   return (
     <svg
       viewBox="0 0 120 120"
-      className="h-28 w-28 drop-shadow-[0_14px_28px_rgba(0,0,0,0.65)]"
+      className="h-24 w-24 drop-shadow-[0_14px_28px_rgba(0,0,0,0.65)]"
       aria-hidden="true"
     >
       <defs>
@@ -116,12 +272,34 @@ function ChestArtSvg({ accentHex, opened }: { accentHex: string; opened: boolean
 
 export function RewardChestModal() {
   const activeChest = progressionStore((s) => s.activeChestReward)
+  const boostedChestIds = progressionStore((s) => s.boostedChestIds)
+  const applyChestSpinBoost = progressionStore((s) => s.applyChestSpinBoost)
   const closeChestModal = progressionStore((s) => s.closeChestModal)
   const reducedMotion = walletStore((s) => s.reducedMotion)
   const turboMode = walletStore((s) => s.turboMode)
 
   const [opened, setOpened] = useState(false)
   const [displayGc, setDisplayGc] = useState(0)
+  const [displayVipXp, setDisplayVipXp] = useState(0)
+
+  const [wheelPhase, setWheelPhase] = useState<'idle' | 'spinning' | 'settled'>('idle')
+  const [wheelRotation, setWheelRotation] = useState(0)
+  const [landedMult, setLandedMult] = useState<number | null>(null)
+  const [boostTotals, setBoostTotals] = useState<{ extraGc: number; extraVipXp: number } | null>(null)
+
+  const wheelRafRef = useRef<number>(0)
+  const rollRafRef = useRef<number>(0)
+
+  const cancelAnimations = useCallback(() => {
+    if (wheelRafRef.current) {
+      window.cancelAnimationFrame(wheelRafRef.current)
+      wheelRafRef.current = 0
+    }
+    if (rollRafRef.current) {
+      window.cancelAnimationFrame(rollRafRef.current)
+      rollRafRef.current = 0
+    }
+  }, [])
 
   const triggerOpen = useCallback(() => {
     setOpened((prev) => {
@@ -134,25 +312,40 @@ export function RewardChestModal() {
 
   // Reset phase when a new chest reward arrives; auto-open after 450ms in reduced-motion or turbo mode.
   useEffect(() => {
+    cancelAnimations()
     if (!activeChest) {
       setOpened(false)
       setDisplayGc(0)
+      setDisplayVipXp(0)
+      setWheelPhase('idle')
+      setWheelRotation(0)
+      setLandedMult(null)
+      setBoostTotals(null)
       return undefined
     }
     setOpened(false)
     setDisplayGc(0)
+    setDisplayVipXp(Math.max(0, Math.round(Number(activeChest.vipXpReward) || 0)))
+    setWheelPhase('idle')
+    setWheelRotation(0)
+    setLandedMult(null)
+    setBoostTotals(null)
 
     if (reducedMotion || turboMode) {
       const timer = window.setTimeout(triggerOpen, 450)
       return () => window.clearTimeout(timer)
     }
     return undefined
-  }, [activeChest, reducedMotion, turboMode, triggerOpen])
+  }, [activeChest, reducedMotion, turboMode, triggerOpen, cancelAnimations])
+
+  useEffect(() => () => cancelAnimations(), [cancelAnimations])
 
   // Smooth rolling +GC odometer once opened.
   useEffect(() => {
     if (!activeChest || !opened) return undefined
     const target = Math.max(0, Number(activeChest.gcReward) || 0)
+    const baseXp = Math.max(0, Math.round(Number(activeChest.vipXpReward) || 0))
+    setDisplayVipXp(baseXp)
 
     if (!reducedMotion && !turboMode) {
       try {
@@ -194,6 +387,134 @@ export function RewardChestModal() {
     return () => window.cancelAnimationFrame(rafId)
   }, [activeChest, opened, reducedMotion, turboMode])
 
+  const animateBoostRollup = useCallback(
+    (fromGc: number, toGc: number, fromXp: number, toXp: number) => {
+      if (rollRafRef.current) {
+        window.cancelAnimationFrame(rollRafRef.current)
+        rollRafRef.current = 0
+      }
+      if (reducedMotion || (fromGc === toGc && fromXp === toXp)) {
+        setDisplayGc(toGc)
+        setDisplayVipXp(toXp)
+        return
+      }
+      const startTs = performance.now()
+      const durationMs = 620
+      const step = (now: number) => {
+        const p = Math.min(1, (now - startTs) / durationMs)
+        const eased = 1 - Math.pow(1 - p, 3)
+        setDisplayGc(fromGc + (toGc - fromGc) * eased)
+        setDisplayVipXp(Math.round(fromXp + (toXp - fromXp) * eased))
+        if (p < 1) {
+          rollRafRef.current = window.requestAnimationFrame(step)
+        } else {
+          setDisplayGc(toGc)
+          setDisplayVipXp(toXp)
+          rollRafRef.current = 0
+        }
+      }
+      rollRafRef.current = window.requestAnimationFrame(step)
+    },
+    [reducedMotion],
+  )
+
+  const handleSpinMultiplierWheel = useCallback(() => {
+    if (!activeChest || wheelPhase !== 'idle') return
+    if (boostedChestIds.includes(activeChest.id)) return
+
+    const segIdx = nextInt(`chest-wheel:${activeChest.id}`, MULTIPLIER_WHEEL_SEGMENTS.length)
+    const landed = MULTIPLIER_WHEEL_SEGMENTS[segIdx].mult
+    const segCenterDeg = segIdx * SEGMENT_SPAN_DEG + SEGMENT_SPAN_DEG / 2
+    const targetModDeg = (360 - segCenterDeg + 360) % 360
+    const jitterDeg = (nextFloat(`chest-wheel-jitter:${activeChest.id}`) - 0.5) * 24
+    const targetRotationDeg = 5 * 360 + targetModDeg + jitterDeg
+
+    const baseGc = Math.max(0, Number(activeChest.gcReward) || 0)
+    const baseXp = Math.max(0, Math.round(Number(activeChest.vipXpReward) || 0))
+
+    const finalize = () => {
+      const result = applyChestSpinBoost(activeChest.id, landed, baseGc, baseXp)
+      setLandedMult(landed)
+      setBoostTotals({ extraGc: result.extraGc, extraVipXp: result.extraVipXp })
+      setWheelPhase('settled')
+
+      const nextGc = baseGc + result.extraGc
+      const nextXp = baseXp + result.extraVipXp
+      animateBoostRollup(baseGc, nextGc, baseXp, nextXp)
+
+      if (landed >= 2) {
+        playSound('slotJackpot')
+      } else if (landed > 1) {
+        playSound('slotWheelLand')
+      } else {
+        playSound('win')
+      }
+
+      if (landed > 1 && !reducedMotion && !turboMode) {
+        try {
+          void confetti({
+            particleCount: landed >= 3 ? 95 : 65,
+            spread: 86,
+            startVelocity: 38,
+            origin: { x: 0.5, y: 0.48 },
+            colors: ['#00e701', '#f5c451', '#c084fc', '#38bdf8'],
+            disableForReducedMotion: true,
+          })
+        } catch {
+          // Confetti is purely visual.
+        }
+      }
+    }
+
+    if (reducedMotion || turboMode) {
+      setWheelRotation(targetRotationDeg)
+      finalize()
+      return
+    }
+
+    setWheelPhase('spinning')
+    const startTs = performance.now()
+    const durationMs = 2250
+    let lastBucket = 0
+    let lastTickTs = 0
+    let tickStep = 0
+
+    const animateWheel = (now: number) => {
+      const p = Math.min(1, (now - startTs) / durationMs)
+      const eased = 1 - Math.pow(1 - p, 4)
+      const currentDeg = targetRotationDeg * eased
+      setWheelRotation(currentDeg)
+
+      const bucket = Math.floor(currentDeg / SEGMENT_SPAN_DEG)
+      if (bucket !== lastBucket) {
+        lastBucket = bucket
+        if (now - lastTickTs >= 55) {
+          lastTickTs = now
+          playSound('reelTick', { step: tickStep % 8 })
+          tickStep += 1
+        }
+      }
+
+      if (p < 1) {
+        wheelRafRef.current = window.requestAnimationFrame(animateWheel)
+      } else {
+        wheelRafRef.current = 0
+        setWheelRotation(targetRotationDeg)
+        finalize()
+      }
+    }
+
+    wheelRafRef.current = window.requestAnimationFrame(animateWheel)
+  }, [
+    activeChest,
+    wheelPhase,
+    boostedChestIds,
+    applyChestSpinBoost,
+    animateBoostRollup,
+    reducedMotion,
+    turboMode,
+  ])
+
   // Escape closes modal; Enter/Space cracks open when sealed.
   useEffect(() => {
     if (!activeChest) return undefined
@@ -211,6 +532,14 @@ export function RewardChestModal() {
   }, [activeChest, opened, closeChestModal, triggerOpen])
 
   const accent = activeChest?.accentHex || '#f5c451'
+  const showMultiplierWheel = Boolean(
+    activeChest &&
+      opened &&
+      (activeChest.allowMultiplierSpin || activeChest.gcReward >= 400),
+  )
+  const alreadyBoosted = Boolean(activeChest && boostedChestIds.includes(activeChest.id))
+  const totalVipXpVisible =
+    displayVipXp > 0 || (typeof activeChest?.vipXpReward === 'number' && activeChest.vipXpReward > 0)
 
   return (
     <AnimatePresence>
@@ -234,7 +563,7 @@ export function RewardChestModal() {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 12 }}
             transition={{ duration: reducedMotion ? 0.08 : 0.26, ease: [0.22, 1, 0.36, 1] }}
-            className="relative w-full max-w-md overflow-hidden rounded-3xl border bg-[#0f212e] p-6 text-center shadow-[0_28px_80px_rgba(0,0,0,0.7)]"
+            className="relative max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border bg-[#0f212e] p-6 text-center shadow-[0_28px_80px_rgba(0,0,0,0.7)]"
             style={{ borderColor: `${accent}66` }}
           >
             {/* Glowing rotating sunbeam rays */}
@@ -281,7 +610,7 @@ export function RewardChestModal() {
                 {activeChest.tierLabel}
               </span>
 
-              <h2 className="mt-3 text-2xl font-black tracking-tight text-white">
+              <h2 className="mt-2.5 text-2xl font-black tracking-tight text-white">
                 {activeChest.title}
               </h2>
               <p className="mt-1 max-w-xs text-xs leading-5 text-[#b1bad3]">
@@ -289,11 +618,15 @@ export function RewardChestModal() {
               </p>
 
               {/* Interactive Chest Stage + Deterministic Burst Particles */}
-              <div className="relative my-6 flex h-36 w-full items-center justify-center">
+              <div
+                className={`relative flex w-full items-center justify-center ${
+                  showMultiplierWheel ? 'my-3 h-24' : 'my-5 h-32'
+                }`}
+              >
                 {/* Radial aura */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute h-32 w-32 rounded-full blur-2xl"
+                  className="pointer-events-none absolute h-28 w-28 rounded-full blur-2xl"
                   style={{ backgroundColor: accent, opacity: opened ? 0.36 : 0.22 }}
                 />
 
@@ -340,7 +673,7 @@ export function RewardChestModal() {
                       ? { duration: 0.2 }
                       : { repeat: Infinity, duration: 1.8, ease: 'easeInOut' }
                   }
-                  className={`relative z-10 rounded-2xl p-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e701] ${
+                  className={`relative z-10 rounded-2xl p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00e701] ${
                     opened ? 'cursor-default' : 'cursor-pointer'
                   }`}
                 >
@@ -368,7 +701,7 @@ export function RewardChestModal() {
                   className="w-full space-y-3"
                 >
                   {/* Rolling +GC Odometer */}
-                  <div className="rounded-2xl border border-white/10 bg-[#0b1923] px-4 py-3.5">
+                  <div className="rounded-2xl border border-white/10 bg-[#0b1923] px-4 py-3">
                     <span className="block text-[10px] font-bold uppercase tracking-[0.2em] text-[#b1bad3]">
                       Virtual Practice Credits Unlocked
                     </span>
@@ -379,13 +712,59 @@ export function RewardChestModal() {
                       +{formatCredits(displayGc)}
                     </p>
 
-                    {typeof activeChest.vipXpReward === 'number' && activeChest.vipXpReward > 0 && (
+                    {boostTotals && boostTotals.extraGc > 0 && (
+                      <p className="mt-1 font-mono text-[11px] font-black text-fuchsia-300 tabular-nums">
+                        Wheel Boost: +{formatCredits(boostTotals.extraGc)} extra GC!
+                      </p>
+                    )}
+
+                    {totalVipXpVisible && (
                       <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-400/12 px-2.5 py-0.5 text-[11px] font-black text-sky-300 tabular-nums">
                         <Sparkles className="h-3 w-3" />
-                        +{activeChest.vipXpReward.toLocaleString('en-US')} Bonus VIP XP
+                        +{displayVipXp.toLocaleString('en-US')} Bonus VIP XP
                       </div>
                     )}
                   </div>
+
+                  {/* Interactive Bonus Multiplier Wheel */}
+                  {showMultiplierWheel && (
+                    <div className="rounded-2xl border border-fuchsia-400/35 bg-gradient-to-b from-fuchsia-950/30 to-[#0a1722] p-3.5">
+                      <div className="mb-2 flex items-center justify-between text-[10px] font-black uppercase tracking-[0.18em]">
+                        <span className="inline-flex items-center gap-1 text-fuchsia-300">
+                          <Zap className="h-3.5 w-3.5" />
+                          Bonus Multiplier Wheel
+                        </span>
+                        <span className="font-mono text-[#b1bad3]">1× · 1.5× · 2× · 3×</span>
+                      </div>
+
+                      <BonusMultiplierWheelSvg
+                        rotationDeg={wheelRotation}
+                        accentHex={accent}
+                        spinning={wheelPhase === 'spinning'}
+                        landedMult={landedMult}
+                      />
+
+                      <button
+                        type="button"
+                        disabled={wheelPhase !== 'idle' || alreadyBoosted}
+                        onClick={handleSpinMultiplierWheel}
+                        className={`mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-black uppercase tracking-wider transition ${
+                          wheelPhase === 'settled' || alreadyBoosted
+                            ? 'border border-fuchsia-400/45 bg-fuchsia-500/20 text-fuchsia-200'
+                            : 'bg-gradient-to-r from-[#c084fc] via-[#f5c451] to-[#00e701] text-[#05131c] shadow-[0_0_24px_rgba(192,132,252,0.38)] hover:brightness-110'
+                        } disabled:cursor-not-allowed`}
+                      >
+                        <Zap className="h-4 w-4" />
+                        {wheelPhase === 'spinning'
+                          ? 'SPINNING MULTIPLIER WHEEL...'
+                          : landedMult !== null
+                            ? `BOOSTED x${landedMult}!`
+                            : alreadyBoosted
+                              ? 'BOOST ALREADY APPLIED'
+                              : 'SPIN BONUS MULTIPLIER (UP TO 3×)'}
+                      </button>
+                    </div>
+                  )}
 
                   {/* Relic Crest if present */}
                   {activeChest.relicTitle && (
@@ -404,11 +783,12 @@ export function RewardChestModal() {
 
                   <button
                     type="button"
+                    disabled={wheelPhase === 'spinning'}
                     onClick={() => {
                       playSound('chip')
                       closeChestModal()
                     }}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#00e701] px-5 py-3 text-sm font-black uppercase tracking-wider text-[#04180b] shadow-[0_0_24px_rgba(0,231,1,0.3)] transition hover:brightness-110"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#00e701] px-5 py-3 text-sm font-black uppercase tracking-wider text-[#04180b] shadow-[0_0_24px_rgba(0,231,1,0.3)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-55"
                   >
                     <CheckCircle2 className="h-4 w-4" />
                     Collect Rewards

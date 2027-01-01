@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { readStorage } from '../../utils/storage.js'
+import { readStorage, writeStorage } from '../../utils/storage.js'
 import { STARTING_BALANCE, walletStore } from '../walletStore'
 import type { LedgerEntry } from '../types'
 import {
@@ -8,6 +8,7 @@ import {
   DAILY_RELOAD_GC,
   DAILY_STREAK_REWARDS,
   LIFETIME_MISSIONS,
+  MASTERY_BADGES,
   MAX_RAKEBACK_CLAIM_GC,
   PRACTICE_RAIN_COOLDOWN_MS,
   PRACTICE_RAIN_GC,
@@ -16,6 +17,7 @@ import {
   WEEKLY_MISSIONS,
   canClaimDailyStreak,
   computePendingRakeback,
+  evaluateBadgeProgress,
   evaluateMissionProgress,
   getIsoWeekKey,
   getVipProgress,
@@ -356,5 +358,181 @@ describe('core/progressionStore', () => {
     expect((persisted?.unlockedRelics as unknown[]).length).toBe(2)
     expect(persisted?.activeChestReward).toBeUndefined()
     expect(persisted?.pendingToasts).toBeUndefined()
+  })
+
+  it('exposes all 8 permanent MASTERY_BADGES and evaluates progress accurately', () => {
+    expect(MASTERY_BADGES).toHaveLength(8)
+    expect(MASTERY_BADGES.map((b) => b.id)).toEqual([
+      'first-big-win',
+      'first-mega-win',
+      'century-club',
+      'bonus-hunter',
+      'slot-explorer',
+      'table-strategist',
+      'streak-champion',
+      'relic-collector',
+    ])
+
+    const now = Date.UTC(2027, 2, 10, 12, 0, 0)
+    const rounds: LedgerEntry[] = []
+    const slotTemplates = ['vault-rush', 'river-catcher', 'dust-rail', 'storm-banner', 'gates-ascent'] as const
+    // 5 distinct slots via SlotsGame templateId metadata
+    slotTemplates.forEach((templateId, i) => {
+      rounds.push({ id: `sl-s-${i}`, kind: 'stake', amount: -10, balanceAfter: 990, game: 'slots', createdAt: now + i * 20 })
+      rounds.push({
+        id: `sl-r-${i}`,
+        kind: 'return',
+        amount: 20,
+        balanceAfter: 1010,
+        game: 'slots',
+        createdAt: now + i * 20 + 10,
+        meta: { templateId },
+      })
+    })
+    // 10 winning table rounds
+    for (let i = 0; i < 10; i += 1) {
+      rounds.push({ id: `tb-s-${i}`, kind: 'stake', amount: -10, balanceAfter: 1000, game: 'blackjack', createdAt: now + 500 + i * 20 })
+      rounds.push({ id: `tb-r-${i}`, kind: 'return', amount: 20, balanceAfter: 1020, game: 'blackjack', createdAt: now + 500 + i * 20 + 10 })
+    }
+    // 85 additional settled rounds (reaching 100 total) including a 120x hit
+    for (let i = 0; i < 85; i += 1) {
+      const mult = i === 0 ? 120 : 1
+      rounds.push({ id: `ex-s-${i}`, kind: 'stake', amount: -10, balanceAfter: 1000, game: 'crash', createdAt: now + 2000 + i * 20 })
+      rounds.push({
+        id: `ex-r-${i}`,
+        kind: 'return',
+        amount: 10 * mult,
+        balanceAfter: 1000 + 10 * mult,
+        game: 'crash',
+        createdAt: now + 2000 + i * 20 + 10,
+        meta: { multiplier: mult },
+      })
+    }
+
+    const byId = Object.fromEntries(MASTERY_BADGES.map((b) => [b.id, b]))
+    const ctx = { rounds, totalStreakClaims: 3, unlockedRelicsCount: 3 }
+
+    expect(evaluateBadgeProgress(byId['first-big-win'], ctx)).toEqual({ current: 1, target: 1, pct: 100, unlocked: true })
+    expect(evaluateBadgeProgress(byId['first-mega-win'], ctx)).toEqual({ current: 1, target: 1, pct: 100, unlocked: true })
+    expect(evaluateBadgeProgress(byId['century-club'], ctx)).toEqual({ current: 1, target: 1, pct: 100, unlocked: true })
+    expect(evaluateBadgeProgress(byId['bonus-hunter'], ctx)).toEqual({ current: 100, target: 100, pct: 100, unlocked: true })
+    expect(evaluateBadgeProgress(byId['slot-explorer'], ctx)).toEqual({ current: 5, target: 5, pct: 100, unlocked: true })
+    expect(evaluateBadgeProgress(byId['table-strategist'], ctx)).toEqual({ current: 10, target: 10, pct: 100, unlocked: true })
+    expect(evaluateBadgeProgress(byId['streak-champion'], ctx)).toEqual({ current: 3, target: 3, pct: 100, unlocked: true })
+    expect(evaluateBadgeProgress(byId['relic-collector'], ctx)).toEqual({ current: 3, target: 3, pct: 100, unlocked: true })
+
+    // Partial progress check
+    const partial = evaluateBadgeProgress(byId['bonus-hunter'], { rounds: rounds.slice(0, 40) })
+    expect(partial.current).toBe(20)
+    expect(partial.pct).toBe(20)
+    expect(partial.unlocked).toBe(false)
+  })
+
+  it('claims mastery badges once with GC + VIP XP credit and opens multiplier chest for >= 600 GC', () => {
+    // Sub-600 GC badge: credits GC + VIP XP, does not open chest modal
+    const small = progressionStore.getState().claimBadge('first-big-win', 300, 50)
+    expect(small.ok).toBe(true)
+    expect(small.amountGc).toBe(300)
+    expect(walletStore.getState().balance).toBe(STARTING_BALANCE + 300)
+    expect(progressionStore.getState().bonusVipXp).toBe(50)
+    expect(progressionStore.getState().claimedBadges).toEqual(['first-big-win'])
+    expect(progressionStore.getState().activeChestReward).toBeNull()
+
+    // Duplicate badge claim rejected
+    const dup = progressionStore.getState().claimBadge('first-big-win', 300, 50)
+    expect(dup.ok).toBe(false)
+    expect(walletStore.getState().balance).toBe(STARTING_BALANCE + 300)
+
+    // >= 600 GC badge: credits GC + VIP XP and opens chest modal with allowMultiplierSpin: true
+    const mega = progressionStore.getState().claimBadge('first-mega-win', 750, 150)
+    expect(mega.ok).toBe(true)
+    expect(walletStore.getState().balance).toBe(STARTING_BALANCE + 1_050)
+    expect(progressionStore.getState().bonusVipXp).toBe(200)
+    expect(progressionStore.getState().activeChestReward?.gcReward).toBe(750)
+    expect(progressionStore.getState().activeChestReward?.vipXpReward).toBe(150)
+    expect(progressionStore.getState().activeChestReward?.allowMultiplierSpin).toBe(true)
+  })
+
+  it('applies chest spin boosts (1x, 1.5x, 2x, 3x) with chestId dedupe, cap at 40, and storage persistence', () => {
+    const startBal = walletStore.getState().balance
+
+    // 1.5x boost on 1,000 GC + 200 XP -> +500 GC, +100 XP
+    const boost15 = progressionStore.getState().applyChestSpinBoost('chest-15', 1.5, 1_000, 200)
+    expect(boost15).toEqual({ applied: true, extraGc: 500, extraVipXp: 100 })
+    expect(walletStore.getState().balance).toBe(startBal + 500)
+    expect(progressionStore.getState().bonusVipXp).toBe(100)
+
+    // Duplicate chestId rejected
+    const dup = progressionStore.getState().applyChestSpinBoost('chest-15', 3, 1_000, 200)
+    expect(dup).toEqual({ applied: false, extraGc: 0, extraVipXp: 0 })
+    expect(walletStore.getState().balance).toBe(startBal + 500)
+
+    // 2x boost on 750 GC + 150 XP -> +750 GC, +150 XP
+    const boost2 = progressionStore.getState().applyChestSpinBoost('chest-2', 2, 750, 150)
+    expect(boost2).toEqual({ applied: true, extraGc: 750, extraVipXp: 150 })
+    expect(walletStore.getState().balance).toBe(startBal + 1_250)
+    expect(progressionStore.getState().bonusVipXp).toBe(250)
+
+    // 3x boost on 600 GC + 120 XP -> +1,200 GC, +240 XP
+    const boost3 = progressionStore.getState().applyChestSpinBoost('chest-3', 3, 600, 120)
+    expect(boost3).toEqual({ applied: true, extraGc: 1_200, extraVipXp: 240 })
+    expect(walletStore.getState().balance).toBe(startBal + 2_450)
+    expect(progressionStore.getState().bonusVipXp).toBe(490)
+
+    // 1x spin records dedupe without adding extra GC/XP
+    const boost1 = progressionStore.getState().applyChestSpinBoost('chest-1', 1, 500, 100)
+    expect(boost1).toEqual({ applied: true, extraGc: 0, extraVipXp: 0 })
+    expect(progressionStore.getState().applyChestSpinBoost('chest-1', 3, 500, 100).applied).toBe(false)
+
+    // Cap boostedChestIds at 40
+    for (let i = 0; i < 45; i += 1) {
+      progressionStore.getState().applyChestSpinBoost(`cap-chest-${i}`, 1, 100, 0)
+    }
+    expect(progressionStore.getState().boostedChestIds).toHaveLength(40)
+
+    // Verify writeStorage round-trip persistence for claimedBadges + boostedChestIds
+    progressionStore.getState().claimBadge('century-club', 1_500, 300)
+    const persisted = readStorage<Record<string, unknown> | null>(PROGRESSION_STORAGE_KEY, null)
+    expect(persisted).not.toBeNull()
+    expect(persisted?.claimedBadges).toEqual(['century-club'])
+    expect(Array.isArray(persisted?.boostedChestIds)).toBe(true)
+    expect((persisted?.boostedChestIds as string[]).length).toBe(40)
+
+    // Ensure writeStorage round-trip works explicitly with persisted payload
+    writeStorage(PROGRESSION_STORAGE_KEY, persisted)
+    const roundTripped = readStorage<Record<string, unknown> | null>(PROGRESSION_STORAGE_KEY, null)
+    expect(roundTripped?.claimedBadges).toEqual(['century-club'])
+    expect((roundTripped?.boostedChestIds as string[]).length).toBe(40)
+  })
+
+  it('enables allowMultiplierSpin on Day 5 & Day 7 streak chests and Gold/Platinum/Diamond VIP chests', () => {
+    const dayMs = 24 * 60 * 60 * 1000
+    const start = Date.UTC(2027, 3, 1, 12, 0, 0)
+
+    for (let i = 0; i < 7; i += 1) {
+      progressionStore.getState().claimDailyStreak(start + i * dayMs)
+      const chest = progressionStore.getState().activeChestReward
+      if (i + 1 === 5 || i + 1 === 7) {
+        expect(chest?.allowMultiplierSpin).toBe(true)
+      } else {
+        expect(chest?.allowMultiplierSpin).toBeUndefined()
+      }
+    }
+
+    walletStore.setState({ totalWagered: 300_000 })
+    progressionStore.getState().claimTierBonus('bronze', start)
+    expect(progressionStore.getState().activeChestReward?.allowMultiplierSpin).toBeUndefined()
+
+    progressionStore.getState().claimTierBonus('silver', start + 1)
+    expect(progressionStore.getState().activeChestReward?.allowMultiplierSpin).toBeUndefined()
+
+    progressionStore.getState().claimTierBonus('gold', start + 2)
+    expect(progressionStore.getState().activeChestReward?.allowMultiplierSpin).toBe(true)
+
+    progressionStore.getState().claimTierBonus('platinum', start + 3)
+    expect(progressionStore.getState().activeChestReward?.allowMultiplierSpin).toBe(true)
+
+    progressionStore.getState().claimTierBonus('diamond', start + 4)
+    expect(progressionStore.getState().activeChestReward?.allowMultiplierSpin).toBe(true)
   })
 })

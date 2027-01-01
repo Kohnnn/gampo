@@ -116,6 +116,38 @@ export interface SlotAtmosphere {
   accentHex: string
 }
 
+export type SlotUniqueTwistId =
+  | 'vault-door-pick'
+  | 'river-golden-net'
+  | 'heist-car-ladder'
+  | 'storm-column-lock'
+  | 'amp-overdrive'
+  | 'pharaoh-expanding-book'
+  | 'vegas-neon-wheel'
+  | 'shogun-cross-slash'
+  | 'wanted-3-bonus-duel'
+  | 'olympus-summit-tower'
+  | 'bayou-gator-hook'
+  | 'sarcophagus-rescue'
+  | 'phoenix-rising-ways'
+  | 'mansion-mystery-doors'
+  | 'phantom-twin-clone'
+  | 'ko-combo-uppercut'
+  | 'golden-egg-nest'
+  | 'lantern-merge-mult'
+  | 'molten-anvil-upgrade'
+  | 'sugar-bomb-detonator'
+  | 'arcane-dual-chapter'
+
+export interface SlotUniqueEvent {
+  twistId: SlotUniqueTwistId
+  headline: string
+  detail: string
+  bonusMultiplier?: number
+  affectedCells?: Array<[number, number]>
+  accentHex?: string
+}
+
 export interface SlotTemplate {
   id: SlotTemplateId
   title: string
@@ -123,6 +155,9 @@ export interface SlotTemplate {
   mechanicFamily: SlotMechanicFamily
   mechanicLabel: string
   signatureMechanic: SlotSignatureMechanic
+  uniqueTwist: SlotUniqueTwistId
+  uniqueTwistBadge: string
+  uniqueTwistDesc: string
   cabinetTheme: SlotCabinetTheme
   ambientParticle: SlotAmbientParticle
   mechanicBadge: string
@@ -237,6 +272,117 @@ const SLOT_MECHANIC_SHORT_BADGES: Record<SlotTemplateId, string> = {
   'tome-of-life': 'BOOK EXPAND',
 }
 
+const SLOT_UNIQUE_TWISTS: Record<
+  SlotTemplateId,
+  { id: SlotUniqueTwistId; badge: string; desc: string }
+> = {
+  'vault-rush': {
+    id: 'vault-door-pick',
+    badge: 'VAULT DOOR PICK',
+    desc: 'Crack 1 of 3 Armored Steel Vault Doors before Hold & Win Respin 1 to pre-lock a Collector, Doubler ×2, or 50× Gold Coin.',
+  },
+  'river-catcher': {
+    id: 'river-golden-net',
+    badge: 'GOLDEN NET TRAIL',
+    desc: 'Fisherman casts a Golden Net across the 12-step river trail, sweeping catch values through 2×, 3×, and 10× retrigger stages.',
+  },
+  'dust-rail': {
+    id: 'heist-car-ladder',
+    badge: 'HEIST CAR LADDER',
+    desc: 'Select your Heist Train Car before Free Spins — Engine Wilds, Gold Car +2× floor, or Armored Safe Sticky multiplier upgrades.',
+  },
+  'storm-banner': {
+    id: 'storm-column-lock',
+    badge: 'STORM COLUMN LOCK',
+    desc: 'Choose which adjacent Thunder-Synced columns (Reels 1–2, 2–3, or 3–4) stay locked in unison throughout Free Spins.',
+  },
+  'bassline-bonus': {
+    id: 'amp-overdrive',
+    badge: 'AMP OVERDRIVE',
+    desc: 'Cascading beats charge the 4-stage amp equalizer into Random Wilds, Symbol Upgrades, Mega 3×3 blocks, and 5× Overdrive.',
+  },
+  'scarab-spin': {
+    id: 'pharaoh-expanding-book',
+    badge: 'PHARAOH EXPANDING BOOK',
+    desc: 'Sacred Book consecrates a desert relic that expands vertically across reels and pays non-adjacent across all 5 lines.',
+  },
+  bars: {
+    id: 'vegas-neon-wheel',
+    badge: 'VEGAS NEON WHEEL',
+    desc: 'Bonus triggers launch an interactive 3D Neon Vegas Wheel spinning up to 500× GRAND chrome multipliers.',
+  },
+  'blue-samurai': {
+    id: 'shogun-cross-slash',
+    badge: 'SHOGUN CROSS SLASH',
+    desc: 'Shogun katana wilds carve horizontal and diagonal cross-slashes splitting overlapping cells into 2× and 4× multipliers.',
+  },
+  'wanted-revelation': {
+    id: 'wanted-3-bonus-duel',
+    badge: '3-MODE VS DUEL',
+    desc: 'Choose Great Train Robbery, Duel at Dawn (up to 100× VS), or 2-Phase Dead Man’s Hand Collect → Showdown.',
+  },
+  'gates-ascent': {
+    id: 'olympus-summit-tower',
+    badge: 'OLYMPUS SUMMIT ORBS',
+    desc: 'Pay-anywhere tumbles hurl 2×–500× winged Zeus orbs into a persistent Summit Multiplier tower across Free Spins.',
+  },
+  'bass-bayou': {
+    id: 'bayou-gator-hook',
+    badge: 'BAYOU GATOR HOOK',
+    desc: 'When 2+ Money Fish land without a Fisherman, a Bayou Gator Hook can rescue Reel 5 into a Fisherman Wild + Dynamite Splash catch.',
+  },
+  'mummy-cascade': {
+    id: 'sarcophagus-rescue',
+    badge: 'SARCOPHAGUS RESCUE',
+    desc: 'On dead Free Spins, a Pharaoh Sandstorm can sweep 4–6 cells into a guaranteed winning Scarab cascade cluster.',
+  },
+  'phoenix-megaways': {
+    id: 'phoenix-rising-ways',
+    badge: 'PHOENIX RISING WAYS',
+    desc: 'Variable 6-reel heights plus a 4-cell Top Tracker ignite rising Megaways cascade multipliers with every rebirth tumble.',
+  },
+  'mansion-megaways': {
+    id: 'mansion-mystery-doors',
+    badge: 'MYSTERY MAHOGANY DOORS',
+    desc: '3–6 synchronized Mystery Mahogany Doors materialize across the estate and flip open into the exact same high-pay symbol or Wild.',
+  },
+  'ghostblade-strike': {
+    id: 'phantom-twin-clone',
+    badge: 'PHANTOM TWIN CLONE',
+    desc: 'Katana split strikes clone a top premium symbol across twin diagonal shadow columns for razor-sharp stacked wins.',
+  },
+  'iron-fist': {
+    id: 'ko-combo-uppercut',
+    badge: 'KO COMBO UPPERCUT',
+    desc: 'Consecutive winning rounds climb R1 → R2 → R3 to unleash a Heavyweight Uppercut KO Wild multiplier from 5× up to 250×.',
+  },
+  'coop-cluck': {
+    id: 'golden-egg-nest',
+    badge: 'GOLDEN EGG NEST',
+    desc: 'Winning barnyard clusters gild nest cells from 2× up to 128× and keep every Golden Egg spot sticky throughout Free Spins.',
+  },
+  'miko-spirit': {
+    id: 'lantern-merge-mult',
+    badge: 'LANTERN MERGE MULT',
+    desc: 'Roaming Spirit Lantern wilds glide between spins and fuse multiplicatively (m1 × m2) when two lanterns collide on the same shrine cell.',
+  },
+  'forge-anvil': {
+    id: 'molten-anvil-upgrade',
+    badge: 'MOLTEN ANVIL UPGRADE',
+    desc: 'During Free Spins or high furnace charge, Anvil Hammer strikes forge low royals (10/J/Q) into Molten Gold premium symbols.',
+  },
+  'gummy-drops': {
+    id: 'sugar-bomb-detonator',
+    badge: 'SUGAR BOMB DETONATOR',
+    desc: 'Colored Sugar Bombs (2×–100×) drop onto winning candy cluster tumbles and detonate to multiply the entire cascade total.',
+  },
+  'tome-of-life': {
+    id: 'arcane-dual-chapter',
+    badge: 'ARCANE DUAL CHAPTER',
+    desc: 'Choose Radiant Bloom (lower expanding threshold for frequent hits) or Blood Moon (3× Arcane Multiplier on winning Free Spins).',
+  },
+}
+
 function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
   const { directory, prefix, atmosphere } = cfg
   const [heroLabel, mid1Label, mid2Label] = cfg.premiumLabels ?? ['HERO', 'RELIC', 'CREST']
@@ -268,6 +414,7 @@ function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
 }
 
 function createTemplate(cfg: TemplateConfig): SlotTemplate {
+  const uniqueTwistSpec = SLOT_UNIQUE_TWISTS[cfg.id]
   return {
     id: cfg.id,
     title: cfg.title,
@@ -275,6 +422,9 @@ function createTemplate(cfg: TemplateConfig): SlotTemplate {
     mechanicFamily: cfg.mechanicFamily,
     mechanicLabel: cfg.mechanicLabel,
     signatureMechanic: cfg.signatureMechanic,
+    uniqueTwist: uniqueTwistSpec.id,
+    uniqueTwistBadge: uniqueTwistSpec.badge,
+    uniqueTwistDesc: uniqueTwistSpec.desc,
     cabinetTheme: cfg.cabinetTheme,
     ambientParticle: cfg.ambientParticle,
     mechanicBadge: cfg.mechanicBadge,
@@ -903,4 +1053,5 @@ export interface SlotRollReceipt {
   topTrackerRow?: string[]
   syncedReels?: number[]
   roamingWilds?: Array<{ col: number; row: number; multiplier: number }>
+  lanternMerged?: { col: number; row: number; m1: number; m2: number; merged: number }
 }
