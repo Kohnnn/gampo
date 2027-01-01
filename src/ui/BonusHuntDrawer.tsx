@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Activity,
@@ -6,31 +6,291 @@ import {
   BookmarkCheck,
   Check,
   Copy,
+  Crown,
+  FastForward,
   Film,
   Flame,
+  Pause,
   Play,
   RotateCcw,
   Sparkles,
   Trash2,
+  TrendingUp,
   Trophy,
   X,
+  Zap,
 } from 'lucide-react'
 import { playSound } from '../core/audio'
 import {
   bonusHuntStore,
   computeHuntSummary,
+  computeHuntTelemetry,
   useBonusHuntStore,
   type QueuedBonusEntry,
   type RecordedReplay,
 } from '../core/bonusHuntStore'
 import { formatCredits, formatMultiplier, round2 } from '../core/format'
-import { slotTemplates, type SlotTemplateId } from '../engines/slot'
+import { oddsModeStore, type OddsMode } from '../core/oddsModeStore'
+import type { GameSlug } from '../core/types'
+import { walletStore } from '../core/walletStore'
+import { getSlotTemplate, slotTemplates, type SlotTemplateId } from '../engines/slot'
+import {
+  chooseBookSpecialSymbol,
+  spinSlot,
+  type RoamingWild,
+  type SlotEvaluation,
+} from '../engines/slot/slotMath'
 
 export interface BonusHuntDrawerProps {
   open: boolean
   onClose: () => void
   currentSlotId?: SlotTemplateId
   onJumpToSlot?: (slotId: SlotTemplateId, bonusEntry?: QueuedBonusEntry) => void
+}
+
+const MAX_MARATHON_SPINS_PER_BONUS = 60
+
+interface MarathonBonusRuntime {
+  entry: QueuedBonusEntry
+  templateId: SlotTemplateId
+  spinIndex: number
+  totalSpins: number
+  totalWonGc: number
+  globalMultiplier: number
+  peakSpinMult: number
+  stickyWildReels: number[]
+  spots: Record<string, number>
+  globalOrbMult: number
+  trailStep: number
+  roamingWilds: RoamingWild[]
+  bookSpecialSymbolId?: string
+  bestEval: SlotEvaluation | null
+  lastSpinWinGc: number
+  lastSpinMult: number
+  lastEventNote: string
+}
+
+type MarathonPhase = 'idle' | 'spinning' | 'between' | 'finale'
+type MarathonSpeed = 1 | 3
+
+interface MarathonState {
+  phase: MarathonPhase
+  huntSessionId: string
+  paused: boolean
+  speed: MarathonSpeed
+  totalInRun: number
+  completedInRun: number
+  activeRuntime: MarathonBonusRuntime | null
+  lastCompletedSummary: {
+    slotTitle: string
+    wonGc: number
+    multiplier: number
+    spinsPlayed: number
+  } | null
+}
+
+const INITIAL_MARATHON_STATE: MarathonState = {
+  phase: 'idle',
+  huntSessionId: '',
+  paused: false,
+  speed: 1,
+  totalInRun: 0,
+  completedInRun: 0,
+  activeRuntime: null,
+  lastCompletedSummary: null,
+}
+
+function normalizeSlotTemplateId(slotId: string): SlotTemplateId {
+  if (slotId === 'tome-of-life' || slotId === 'tomeoflife') return 'tome-of-life'
+  return isKnownSlotId(slotId) ? slotId : getSlotTemplate(slotId).id
+}
+
+function gameSlugForSlot(slotId: string): GameSlug {
+  if (slotId === 'tome-of-life' || slotId === 'tomeoflife') return 'tomeoflife'
+  return 'slots'
+}
+
+function createMarathonRuntime(entry: QueuedBonusEntry, bonusOrder: number): MarathonBonusRuntime {
+  const templateId = normalizeSlotTemplateId(entry.slotId)
+  const template = getSlotTemplate(templateId)
+  const bookSpecialSymbolId =
+    template.signatureMechanic === 'book-expand'
+      ? chooseBookSpecialSymbol(template.id, `marathon-book-${entry.id}-${bonusOrder}`)
+      : undefined
+  const startMult = Math.max(1, Number.isFinite(entry.globalMultiplier) ? entry.globalMultiplier : 1)
+  const startSpins = Math.max(1, Math.min(MAX_MARATHON_SPINS_PER_BONUS, Math.floor(entry.freeSpins)))
+
+  return {
+    entry,
+    templateId,
+    spinIndex: 0,
+    totalSpins: startSpins,
+    totalWonGc: 0,
+    globalMultiplier: startMult,
+    peakSpinMult: startMult,
+    stickyWildReels: [],
+    spots: {},
+    globalOrbMult: 0,
+    trailStep: 0,
+    roamingWilds: [],
+    bookSpecialSymbolId,
+    bestEval: null,
+    lastSpinWinGc: 0,
+    lastSpinMult: 0,
+    lastEventNote: `${startSpins} Free Spins queued · Starting at ${startMult}×`,
+  }
+}
+
+function stepMarathonSpin(
+  runtime: MarathonBonusRuntime,
+  oddsMode: OddsMode,
+): {
+  nextRuntime: MarathonBonusRuntime
+  spinWinGc: number
+  spinMult: number
+  retriggerSpins: number
+  finished: boolean
+} {
+  const evaluation = spinSlot(runtime.templateId, runtime.entry.stakeGc, {
+    freeSpin: true,
+    persistentMultiplier: runtime.globalMultiplier,
+    stickyWildReels: runtime.stickyWildReels.length > 0 ? runtime.stickyWildReels : undefined,
+    previousSpots: Object.keys(runtime.spots).length > 0 ? runtime.spots : undefined,
+    previousGlobalOrbMult: runtime.globalOrbMult > 0 ? runtime.globalOrbMult : undefined,
+    previousTrailStep: runtime.trailStep > 0 ? runtime.trailStep : undefined,
+    previousRoamingWilds: runtime.roamingWilds.length > 0 ? runtime.roamingWilds : undefined,
+    bookSpecialSymbolId: runtime.bookSpecialSymbolId,
+    oddsMode,
+  })
+
+  const spinWinGc = round2(evaluation.totalPayout)
+  const nextTotalWonGc = round2(runtime.totalWonGc + spinWinGc)
+  const nextSpinIndex = runtime.spinIndex + 1
+  const retriggerSpins = evaluation.freeSpinsAwarded > 0 ? evaluation.freeSpinsAwarded : 0
+  const nextTotalSpins = Math.min(MAX_MARATHON_SPINS_PER_BONUS, runtime.totalSpins + retriggerSpins)
+  const nextGlobalMult = Math.min(50, round2(runtime.globalMultiplier + (spinWinGc > 0 ? 1 : 0)))
+  const nextSticky = Array.from(
+    new Set([...runtime.stickyWildReels, ...evaluation.expandedWildReels]),
+  ).slice(0, 3)
+  const nextSpots = evaluation.multiplierSpots ?? runtime.spots
+  const nextOrbMult = evaluation.globalOrbMultiplier ?? runtime.globalOrbMult
+  const nextTrail = evaluation.collectorTrail?.trailStep ?? runtime.trailStep
+  const nextRoaming = evaluation.roamingWilds ?? runtime.roamingWilds
+  const spinMult = runtime.entry.stakeGc > 0 ? round2(spinWinGc / runtime.entry.stakeGc) : 0
+  const nextPeakMult = Math.max(runtime.peakSpinMult, evaluation.effectiveMultiplier, spinMult)
+  const nextBestEval =
+    !runtime.bestEval || evaluation.totalPayout >= runtime.bestEval.totalPayout
+      ? evaluation
+      : runtime.bestEval
+
+  let lastEventNote = `Spin ${nextSpinIndex}/${nextTotalSpins} · Building momentum`
+  if (retriggerSpins > 0) {
+    lastEventNote = `Retrigger +${retriggerSpins} FS!${spinWinGc > 0 ? ` · +${formatCredits(spinWinGc)}` : ''}`
+  } else if (evaluation.uniqueEvent?.headline) {
+    lastEventNote = `${evaluation.uniqueEvent.headline}${spinWinGc > 0 ? ` · +${formatCredits(spinWinGc)}` : ''}`
+  } else if (spinMult >= 20) {
+    lastEventNote = `Mega Hit +${formatCredits(spinWinGc)} (${formatMultiplier(spinMult)})!`
+  } else if (spinWinGc > 0) {
+    lastEventNote = `Hit +${formatCredits(spinWinGc)} (${formatMultiplier(spinMult)})`
+  }
+
+  const nextRuntime: MarathonBonusRuntime = {
+    ...runtime,
+    spinIndex: nextSpinIndex,
+    totalSpins: nextTotalSpins,
+    totalWonGc: nextTotalWonGc,
+    globalMultiplier: nextGlobalMult,
+    peakSpinMult: nextPeakMult,
+    stickyWildReels: nextSticky,
+    spots: nextSpots,
+    globalOrbMult: nextOrbMult,
+    trailStep: nextTrail,
+    roamingWilds: nextRoaming,
+    bestEval: nextBestEval,
+    lastSpinWinGc: spinWinGc,
+    lastSpinMult: spinMult,
+    lastEventNote,
+  }
+
+  return {
+    nextRuntime,
+    spinWinGc,
+    spinMult,
+    retriggerSpins,
+    finished: nextSpinIndex >= nextTotalSpins,
+  }
+}
+
+function settleMarathonBonus(
+  runtime: MarathonBonusRuntime,
+  huntSessionId: string,
+): { wonGc: number; multiplier: number; spinsPlayed: number } | null {
+  const currentEntry = bonusHuntStore
+    .getState()
+    .queuedBonuses.find((b) => b.id === runtime.entry.id)
+  if (!currentEntry || currentEntry.status === 'opened') {
+    return null
+  }
+
+  const wonGc = round2(runtime.totalWonGc)
+  const multiplier =
+    runtime.entry.stakeGc > 0 ? round2(wonGc / runtime.entry.stakeGc) : 0
+  const spinsPlayed = Math.max(1, runtime.spinIndex)
+
+  if (wonGc > 0) {
+    walletStore.getState().creditReturn(wonGc, gameSlugForSlot(runtime.entry.slotId), {
+      source: 'bonus-hunt-marathon',
+      templateId: runtime.templateId,
+      entryId: runtime.entry.id,
+      multiplier,
+      spinsPlayed,
+    })
+  }
+
+  bonusHuntStore
+    .getState()
+    .recordMarathonOutcome(huntSessionId, runtime.entry.id, wonGc, multiplier, spinsPlayed)
+
+  if (multiplier >= 20 && wonGc > 0 && runtime.bestEval) {
+    bonusHuntStore.getState().recordReplay({
+      slotId: runtime.templateId,
+      slotTitle: runtime.entry.slotTitle,
+      seed:
+        runtime.bestEval.fairness.digest ||
+        `marathon-${runtime.entry.id}-${spinsPlayed}`,
+      stakeGc: runtime.entry.stakeGc,
+      totalMult: multiplier,
+      totalWinGc: wonGc,
+      bonusMode: 'Marathon Theater',
+      snapshot: {
+        grid: runtime.bestEval.grid,
+        reelHeights: runtime.bestEval.reelHeights,
+        effectiveMultiplier: runtime.bestEval.effectiveMultiplier,
+        waysToWin: runtime.bestEval.waysToWin,
+        freeSpinsAwarded: runtime.bestEval.freeSpinsAwarded,
+        topTrackerRow: runtime.bestEval.topTrackerRow,
+        syncedReels: runtime.bestEval.syncedReels,
+      },
+    })
+  }
+
+  return { wonGc, multiplier, spinsPlayed }
+}
+
+function markEntryOpening(entryId: string): void {
+  const state = bonusHuntStore.getState()
+  const idx = state.queuedBonuses.findIndex((b) => b.id === entryId)
+  if (idx === -1 || state.queuedBonuses[idx].status === 'opened') return
+  const nextBonuses = state.queuedBonuses.map((b, i) => {
+    if (i === idx) return { ...b, status: 'opening' as const }
+    if (b.status === 'opening') return { ...b, status: 'queued' as const }
+    return b
+  })
+  bonusHuntStore.setState({
+    collectMode: false,
+    queuedBonuses: nextBonuses,
+    openingIndex: idx,
+  })
 }
 
 function slotRouteForId(slotId: string): string {
@@ -67,19 +327,308 @@ export function BonusHuntDrawer({
   const clearReplays = useBonusHuntStore((s) => s.clearReplays)
 
   const summary = useMemo(() => computeHuntSummary(queuedBonuses), [queuedBonuses])
+  const telemetry = useMemo(() => computeHuntTelemetry(queuedBonuses), [queuedBonuses])
   const [activeTab, setActiveTab] = useState<'telemetry' | 'hunt' | 'replays'>(() =>
     summary.queuedCount > 0 || collectMode ? 'hunt' : 'telemetry',
   )
   const [copiedReplayId, setCopiedReplayId] = useState<string | null>(null)
+  const [copiedRecap, setCopiedRecap] = useState(false)
+  const [marathon, setMarathon] = useState<MarathonState>(INITIAL_MARATHON_STATE)
+  const marathonRef = useRef<MarathonState>(marathon)
+  marathonRef.current = marathon
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      setMarathon((prev) =>
+        prev.phase === 'spinning' || prev.phase === 'between'
+          ? { ...prev, paused: true }
+          : prev,
+      )
+      return
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [open, onClose])
+
+  useEffect(() => {
+    if (marathon.phase === 'finale' && (telemetry.totalCount === 0 || telemetry.remainingCount > 0)) {
+      setMarathon((prev) => (prev.phase === 'finale' ? { ...prev, phase: 'idle' } : prev))
+    }
+  }, [marathon.phase, telemetry.totalCount, telemetry.remainingCount])
+
+  // Auto-Open Marathon Theater deterministic timer loop
+  useEffect(() => {
+    if (!open || marathon.paused) return
+    if (marathon.phase !== 'spinning' && marathon.phase !== 'between') return
+
+    const delayMs =
+      marathon.phase === 'spinning'
+        ? marathon.speed === 3
+          ? 110
+          : 360
+        : marathon.speed === 3
+          ? 280
+          : 880
+
+    const timer = window.setTimeout(() => {
+      const curr = marathonRef.current
+      if (curr.paused) return
+
+      if (curr.phase === 'spinning') {
+        const runtime = curr.activeRuntime
+        const liveEntry = runtime
+          ? bonusHuntStore.getState().queuedBonuses.find((b) => b.id === runtime.entry.id)
+          : undefined
+
+        if (!runtime || !liveEntry || liveEntry.status === 'opened') {
+          const nextUnopened = bonusHuntStore
+            .getState()
+            .queuedBonuses.find((b) => b.status !== 'opened')
+          if (!nextUnopened) {
+            const finalTel = computeHuntTelemetry(bonusHuntStore.getState().queuedBonuses)
+            setMarathon((prev) => ({
+              ...prev,
+              phase: finalTel.totalCount > 0 ? 'finale' : 'idle',
+              activeRuntime: null,
+            }))
+          } else {
+            markEntryOpening(nextUnopened.id)
+            setMarathon((prev) => ({
+              ...prev,
+              phase: 'spinning',
+              activeRuntime: createMarathonRuntime(nextUnopened, prev.completedInRun + 1),
+            }))
+          }
+          return
+        }
+
+        const mode = oddsModeStore.getState().mode
+        const step = stepMarathonSpin(runtime, mode)
+
+        if (step.retriggerSpins > 0) {
+          playSound('slotBonusIntro')
+        } else if (step.spinMult >= 15) {
+          playSound('slotCoinShower')
+        } else if (step.spinWinGc > 0) {
+          playSound('slotWinLine')
+        } else {
+          playSound('reelTick')
+        }
+
+        if (!step.finished) {
+          setMarathon((prev) => ({
+            ...prev,
+            activeRuntime: step.nextRuntime,
+          }))
+          return
+        }
+
+        const settled = settleMarathonBonus(step.nextRuntime, curr.huntSessionId)
+        const remainingUnopened = bonusHuntStore
+          .getState()
+          .queuedBonuses.filter((b) => b.status !== 'opened')
+
+        if (remainingUnopened.length > 0) {
+          if (settled && settled.multiplier >= 50) {
+            playSound('bigwin')
+          } else if (settled && settled.wonGc > 0) {
+            playSound('win')
+          }
+          setMarathon((prev) => ({
+            ...prev,
+            phase: 'between',
+            completedInRun: prev.completedInRun + 1,
+            activeRuntime: step.nextRuntime,
+            lastCompletedSummary: settled
+              ? {
+                  slotTitle: step.nextRuntime.entry.slotTitle,
+                  wonGc: settled.wonGc,
+                  multiplier: settled.multiplier,
+                  spinsPlayed: settled.spinsPlayed,
+                }
+              : prev.lastCompletedSummary,
+          }))
+        } else {
+          const finalTel = computeHuntTelemetry(bonusHuntStore.getState().queuedBonuses)
+          playSound(finalTel.netProfitGc >= 0 ? 'slotJackpot' : 'win')
+          setMarathon((prev) => ({
+            ...prev,
+            phase: 'finale',
+            paused: false,
+            completedInRun: prev.completedInRun + 1,
+            activeRuntime: null,
+            lastCompletedSummary: settled
+              ? {
+                  slotTitle: step.nextRuntime.entry.slotTitle,
+                  wonGc: settled.wonGc,
+                  multiplier: settled.multiplier,
+                  spinsPlayed: settled.spinsPlayed,
+                }
+              : prev.lastCompletedSummary,
+          }))
+        }
+        return
+      }
+
+      if (curr.phase === 'between') {
+        const nextUnopened = bonusHuntStore
+          .getState()
+          .queuedBonuses.find((b) => b.status !== 'opened')
+        if (!nextUnopened) {
+          const finalTel = computeHuntTelemetry(bonusHuntStore.getState().queuedBonuses)
+          playSound(finalTel.netProfitGc >= 0 ? 'slotJackpot' : 'win')
+          setMarathon((prev) => ({
+            ...prev,
+            phase: finalTel.totalCount > 0 ? 'finale' : 'idle',
+            paused: false,
+            activeRuntime: null,
+          }))
+          return
+        }
+        markEntryOpening(nextUnopened.id)
+        playSound('slotStart')
+        setMarathon((prev) => ({
+          ...prev,
+          phase: 'spinning',
+          activeRuntime: createMarathonRuntime(nextUnopened, prev.completedInRun + 1),
+        }))
+      }
+    }, delayMs)
+
+    return () => window.clearTimeout(timer)
+  }, [open, marathon.phase, marathon.paused, marathon.speed, marathon.activeRuntime, marathon.completedInRun])
+
+  const handleStartMarathon = useCallback(() => {
+    const unopened = bonusHuntStore
+      .getState()
+      .queuedBonuses.filter((b) => b.status !== 'opened')
+    if (unopened.length === 0) return
+
+    const first = unopened[0]
+    markEntryOpening(first.id)
+    playSound('slotBonusIntro')
+
+    setMarathon((prev) => ({
+      phase: 'spinning',
+      huntSessionId: `marathon-${Date.now().toString(36)}`,
+      paused: false,
+      speed: prev.speed,
+      totalInRun: unopened.length,
+      completedInRun: 0,
+      activeRuntime: createMarathonRuntime(first, 1),
+      lastCompletedSummary: null,
+    }))
+  }, [])
+
+  const handleToggleMarathonPause = useCallback(() => {
+    playSound('click')
+    setMarathon((prev) => ({ ...prev, paused: !prev.paused }))
+  }, [])
+
+  const handleToggleMarathonSpeed = useCallback(() => {
+    playSound('click')
+    setMarathon((prev) => ({ ...prev, speed: prev.speed === 1 ? 3 : 1 }))
+  }, [])
+
+  const handleInstantFinishAll = useCallback(() => {
+    playSound('click')
+    const curr = marathonRef.current
+    const huntSessionId = curr.huntSessionId || `marathon-${Date.now().toString(36)}`
+    const mode = oddsModeStore.getState().mode
+    let completed = curr.completedInRun
+    let lastSummary = curr.lastCompletedSummary
+
+    // Finish active bonus first if still mid-spin
+    if (curr.phase === 'spinning' && curr.activeRuntime) {
+      let rt = curr.activeRuntime
+      const live = bonusHuntStore.getState().queuedBonuses.find((b) => b.id === rt.entry.id)
+      if (live && live.status !== 'opened') {
+        let finished = rt.spinIndex >= rt.totalSpins
+        while (!finished) {
+          const step = stepMarathonSpin(rt, mode)
+          rt = step.nextRuntime
+          finished = step.finished
+        }
+        const settled = settleMarathonBonus(rt, huntSessionId)
+        if (settled) {
+          completed += 1
+          lastSummary = {
+            slotTitle: rt.entry.slotTitle,
+            wonGc: settled.wonGc,
+            multiplier: settled.multiplier,
+            spinsPlayed: settled.spinsPlayed,
+          }
+        }
+      }
+    }
+
+    // Finish every remaining unopened bonus deterministically
+    const remaining = bonusHuntStore
+      .getState()
+      .queuedBonuses.filter((b) => b.status !== 'opened')
+    for (const entry of remaining) {
+      let rt = createMarathonRuntime(entry, completed + 1)
+      let finished = false
+      while (!finished) {
+        const step = stepMarathonSpin(rt, mode)
+        rt = step.nextRuntime
+        finished = step.finished
+      }
+      const settled = settleMarathonBonus(rt, huntSessionId)
+      if (settled) {
+        completed += 1
+        lastSummary = {
+          slotTitle: entry.slotTitle,
+          wonGc: settled.wonGc,
+          multiplier: settled.multiplier,
+          spinsPlayed: settled.spinsPlayed,
+        }
+      }
+    }
+
+    const finalTel = computeHuntTelemetry(bonusHuntStore.getState().queuedBonuses)
+    playSound(finalTel.netProfitGc >= 0 ? 'slotJackpot' : 'win')
+
+    setMarathon((prev) => ({
+      ...prev,
+      phase: finalTel.totalCount > 0 ? 'finale' : 'idle',
+      huntSessionId,
+      paused: false,
+      completedInRun: completed,
+      activeRuntime: null,
+      lastCompletedSummary: lastSummary,
+    }))
+  }, [])
+
+  const handleCopyHuntRecap = useCallback(() => {
+    playSound('click')
+    const tel = computeHuntTelemetry(bonusHuntStore.getState().queuedBonuses)
+    const mvpLine = tel.bestBonus
+      ? `MVP Slot: 🏆 ${tel.bestBonus.slotTitle} · ${(tel.bestBonus.multiplier ?? 0).toFixed(1)}× (${formatCredits(tel.bestBonus.winGc ?? 0)})`
+      : 'MVP Slot: —'
+    const recapText = [
+      '🏆 GamPo Bonus Hunt 2.0 Recap',
+      `Bonuses Opened: ${tel.openedCount}/${tel.totalCount}`,
+      `Total Cost: ${formatCredits(tel.totalCostGc)}`,
+      `Total Won: ${formatCredits(tel.totalWonGc)}`,
+      `Net P&L: ${tel.netProfitGc >= 0 ? '+' : ''}${formatCredits(tel.netProfitGc)} (${tel.roiPct >= 0 ? '+' : ''}${tel.roiPct.toFixed(1)}% ROI)`,
+      `Realized Avg ×: ${tel.currentAvgMult.toFixed(1)}×`,
+      mvpLine,
+      '100% Virtual GC Practice Credits',
+    ].join('\n')
+    try {
+      void navigator.clipboard?.writeText(recapText)
+    } catch {
+      // Clipboard may be unavailable in restricted contexts.
+    }
+    setCopiedRecap(true)
+    window.setTimeout(() => {
+      setCopiedRecap(false)
+    }, 2000)
+  }, [])
 
   const netGc = round2(sessionReturnedGc - sessionWageredGc)
   const realizedRtpPct = sessionWageredGc > 0 ? (sessionReturnedGc / sessionWageredGc) * 100 : 0
@@ -328,7 +877,7 @@ export function BonusHuntDrawer({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden p-3.5 sm:p-4">
           {activeTab === 'telemetry' ? (
             <div className="space-y-4">
               {/* Primary KPI Grid */}
@@ -509,228 +1058,642 @@ export function BonusHuntDrawer({
               )}
             </div>
           ) : activeTab === 'hunt' ? (
-            <div className="space-y-4">
-              {/* Bonus Collect Mode Toggle */}
-              <div
-                className={`rounded-2xl border p-3.5 transition ${
-                  collectMode
-                    ? 'border-amber-400/55 bg-amber-500/12 shadow-[0_0_24px_rgba(251,191,36,0.12)]'
-                    : 'border-white/10 bg-white/[0.03]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <BookmarkCheck
-                        className={`h-4 w-4 ${collectMode ? 'text-amber-300' : 'text-slate-400'}`}
-                      />
-                      <span className="text-sm font-black text-white">Bonus Collect Mode</span>
-                    </div>
-                    <p className="mt-1 text-[11px] leading-4 text-slate-300">
-                      Bank triggered Free Spins across any of the 21 slots into your hunt queue, then open them back-to-back.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={collectMode}
-                    aria-label="Toggle Bonus Collect Mode"
-                    onClick={() => {
-                      playSound('click')
-                      setCollectMode(!collectMode)
-                    }}
-                    className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition ${
-                      collectMode ? 'bg-amber-400' : 'bg-slate-700'
-                    }`}
-                  >
-                    <span
-                      className={`block h-5 w-5 rounded-full bg-white shadow transition ${
-                        collectMode ? 'translate-x-5' : ''
+            (() => {
+              const isInProfit =
+                telemetry.totalCount > 0 &&
+                (telemetry.breakEvenAvgMult === 0 ||
+                  (telemetry.openedCount > 0 && telemetry.netProfitGc >= 0))
+              const recoveryPct =
+                telemetry.totalCostGc > 0
+                  ? Math.min(100, Math.max(0, (telemetry.totalWonGc / telemetry.totalCostGc) * 100))
+                  : 0
+              const marathonActive =
+                marathon.phase === 'spinning' || marathon.phase === 'between'
+              const showGrandFinale =
+                !marathonActive &&
+                telemetry.totalCount > 0 &&
+                telemetry.remainingCount === 0
+              const activeRuntime = marathon.activeRuntime
+              const activeTemplate = activeRuntime
+                ? getSlotTemplate(activeRuntime.templateId)
+                : null
+              const liveBonusMult =
+                activeRuntime && activeRuntime.entry.stakeGc > 0
+                  ? round2(activeRuntime.totalWonGc / activeRuntime.entry.stakeGc)
+                  : 0
+              const spinProgressPct =
+                activeRuntime && activeRuntime.totalSpins > 0
+                  ? Math.min(100, (activeRuntime.spinIndex / activeRuntime.totalSpins) * 100)
+                  : 0
+              const mvpTemplate =
+                telemetry.bestBonus && isKnownSlotId(telemetry.bestBonus.slotId)
+                  ? slotTemplates[telemetry.bestBonus.slotId]
+                  : telemetry.bestBonus
+                    ? getSlotTemplate(normalizeSlotTemplateId(telemetry.bestBonus.slotId))
+                    : null
+
+              return (
+                <div className="space-y-3.5">
+                  {/* Live Break-Even & ROI Dashboard Bar */}
+                  {telemetry.totalCount > 0 && (
+                    <div
+                      className={`rounded-2xl border p-3.5 shadow-xl transition ${
+                        isInProfit
+                          ? 'border-emerald-400/45 bg-gradient-to-br from-emerald-500/14 via-[#0d1624] to-[#080d17]'
+                          : 'border-white/12 bg-gradient-to-br from-[#12192d] via-[#0c1120] to-[#080c16]'
                       }`}
-                    />
-                  </button>
-                </div>
-              </div>
-
-              {/* Live Hunt Summary Strip */}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Collected
-                  </p>
-                  <p className="mt-0.5 text-base font-black text-white tabular-nums">
-                    {summary.totalCount}{' '}
-                    <span className="text-[10px] font-semibold text-amber-300">
-                      ({summary.queuedCount} left)
-                    </span>
-                  </p>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Total Cost
-                  </p>
-                  <p className="mt-0.5 truncate text-sm font-black text-white tabular-nums">
-                    {formatCredits(summary.totalCostGc)}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Won So Far
-                  </p>
-                  <p className="mt-0.5 truncate text-sm font-black text-emerald-300 tabular-nums">
-                    {formatCredits(summary.totalWonGc)}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Avg × Needed
-                  </p>
-                  <p className="mt-0.5 text-sm font-black text-amber-300 tabular-nums">
-                    {summary.openedCount > 0 && summary.remainingCostGc === 0
-                      ? 'BREAK EVEN!'
-                      : `${summary.avgXNeeded.toFixed(2)}×`}
-                  </p>
-                </div>
-                <div className="col-span-1 rounded-xl border border-white/10 bg-white/[0.03] p-2.5 sm:col-span-2">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Realized ROI %
-                  </p>
-                  <p
-                    className={`mt-0.5 text-sm font-black tabular-nums ${
-                      summary.realizedRoiPct >= 0 ? 'text-emerald-300' : 'text-rose-400'
-                    }`}
-                  >
-                    {summary.realizedRoiPct >= 0 ? '+' : ''}
-                    {summary.realizedRoiPct.toFixed(1)}%
-                  </p>
-                </div>
-              </div>
-
-              {/* Open Next / Open All CTA */}
-              {summary.queuedCount > 0 && (
-                <button
-                  type="button"
-                  onClick={handleOpenNext}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 px-4 py-3 text-sm font-black text-slate-950 shadow-[0_0_28px_rgba(251,191,36,0.35)] transition hover:brightness-110 active:scale-[0.99]"
-                >
-                  <Play className="h-4 w-4 fill-current" />
-                  {summary.queuedCount > 1
-                    ? `Open Next / Open All Bonuses (${summary.queuedCount})`
-                    : 'Open Queued Bonus'}
-                </button>
-              )}
-
-              {/* Collected Bonuses List */}
-              {queuedBonuses.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-white/12 bg-black/25 p-6 text-center">
-                  <Flame className="mx-auto h-7 w-7 text-amber-400/70" />
-                  <p className="mt-2 text-sm font-bold text-white">No Bonuses Banked Yet</p>
-                  <p className="mt-1 text-xs leading-5 text-slate-400">
-                    Enable <strong className="text-amber-300">Bonus Collect Mode</strong> and hit Free Spins on any slot to stack your Multi-Slot Bonus Hunt.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {queuedBonuses.map((entry, idx) => {
-                    const tpl = isKnownSlotId(entry.slotId) ? slotTemplates[entry.slotId] : null
-                    const isOpened = entry.status === 'opened'
-                    const isOpening = entry.status === 'opening'
-                    return (
-                      <div
-                        key={entry.id}
-                        className={`flex items-center gap-3 rounded-xl border p-2.5 transition ${
-                          isOpening
-                            ? 'border-amber-400/70 bg-amber-500/15'
-                            : isOpened
-                              ? 'border-emerald-400/25 bg-emerald-500/[0.06]'
-                              : 'border-white/10 bg-white/[0.03] hover:border-amber-300/40 hover:bg-white/[0.06]'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          disabled={isOpened}
-                          onClick={() => jumpToEntry(entry)}
-                          className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
+                          <TrendingUp className="h-3.5 w-3.5 shrink-0" />
+                          Live Break-Even &amp; ROI
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-black tabular-nums ${
+                            telemetry.openedCount === 0
+                              ? 'border-white/15 bg-white/5 text-slate-300'
+                              : telemetry.roiPct >= 0
+                                ? 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
+                                : 'border-rose-400/40 bg-rose-500/18 text-rose-200'
+                          }`}
                         >
-                          <div className="relative h-12 w-10 shrink-0 overflow-hidden rounded-lg bg-slate-900 ring-1 ring-white/15">
-                            {tpl?.cover ? (
-                              <img
-                                src={tpl.cover}
-                                alt={entry.slotTitle}
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <div className="grid h-full w-full place-items-center text-[10px] font-black text-slate-400">
-                                #{idx + 1}
-                              </div>
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="truncate text-xs font-extrabold text-white">
-                                {entry.slotTitle}
-                              </span>
-                              <span
-                                className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
-                                  isOpening
-                                    ? 'bg-amber-400 text-slate-950'
-                                    : isOpened
-                                      ? 'bg-emerald-400/20 text-emerald-300'
-                                      : 'bg-white/10 text-slate-300'
-                                }`}
-                              >
-                                {entry.status}
-                              </span>
-                            </div>
-                            <p className="mt-0.5 text-[11px] text-slate-400 tabular-nums">
-                              {entry.freeSpins} FS · {entry.globalMultiplier}× · Stake{' '}
-                              {formatCredits(entry.stakeGc)}
-                            </p>
-                            {isOpened ? (
-                              <p className="mt-0.5 text-[11px] font-bold text-emerald-300 tabular-nums">
-                                Won {formatCredits(entry.winGc ?? 0)} ({formatMultiplier(entry.multiplier ?? 0)})
-                              </p>
-                            ) : (
-                              <p className="mt-0.5 text-[10px] text-amber-200/80 tabular-nums">
-                                Cost {formatCredits(entry.triggerCostGc)} · Click to jump &amp; open
-                              </p>
-                            )}
-                          </div>
-                        </button>
+                          {telemetry.roiPct >= 0 && telemetry.openedCount > 0 ? '+' : ''}
+                          {telemetry.roiPct.toFixed(1)}% ROI
+                        </span>
+                      </div>
 
-                        {!isOpened && (
+                      <div className="mt-2.5 grid grid-cols-2 gap-2">
+                        <div
+                          className={`min-w-0 rounded-xl border p-2.5 ${
+                            isInProfit
+                              ? 'border-emerald-400/40 bg-emerald-500/12'
+                              : 'border-amber-400/25 bg-black/30'
+                          }`}
+                        >
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Break-Even Avg ×
+                          </p>
+                          {isInProfit ? (
+                            <p className="mt-0.5 truncate text-base font-black text-emerald-300">
+                              IN PROFIT!
+                            </p>
+                          ) : telemetry.breakEvenAvgMult !== null ? (
+                            <p className="mt-0.5 truncate text-base font-black text-amber-300 tabular-nums">
+                              {telemetry.breakEvenAvgMult.toFixed(1)}×
+                            </p>
+                          ) : (
+                            <p className="mt-0.5 truncate text-base font-black text-rose-400">
+                              HUNT ENDED
+                            </p>
+                          )}
+                          <p className="mt-0.5 truncate text-[10px] text-slate-400 tabular-nums">
+                            {isInProfit
+                              ? `Ahead +${formatCredits(telemetry.netProfitGc)}`
+                              : telemetry.remainingCount > 0
+                                ? `${telemetry.remainingCount} left · ${formatCredits(telemetry.remainingStakeSum)} stake`
+                                : `Short ${formatCredits(Math.abs(telemetry.netProfitGc))}`}
+                          </p>
+                        </div>
+
+                        <div className="min-w-0 rounded-xl border border-white/10 bg-black/30 p-2.5">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Realized Avg ×
+                          </p>
+                          <p className="mt-0.5 truncate text-base font-black text-white tabular-nums">
+                            {telemetry.openedCount > 0
+                              ? `${telemetry.currentAvgMult.toFixed(1)}×`
+                              : '—'}
+                          </p>
+                          <p className="mt-0.5 truncate text-[10px] text-slate-400 tabular-nums">
+                            Est. {formatCredits(telemetry.projectedFinalGc)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                        <span className="truncate text-slate-300">
+                          Won{' '}
+                          <strong className="text-emerald-300">
+                            {formatCredits(telemetry.totalWonGc)}
+                          </strong>{' '}
+                          <span className="text-slate-500">/</span>{' '}
+                          <strong className="text-white">
+                            {formatCredits(telemetry.totalCostGc)}
+                          </strong>
+                        </span>
+                        <span
+                          className={`shrink-0 font-black ${
+                            telemetry.netProfitGc >= 0 ? 'text-emerald-300' : 'text-rose-400'
+                          }`}
+                        >
+                          {telemetry.netProfitGc >= 0 ? '+' : ''}
+                          {formatCredits(telemetry.netProfitGc)}
+                        </span>
+                      </div>
+
+                      {/* Smooth Emerald / Coral ROI Progress Bar */}
+                      <div className="mt-2">
+                        <div
+                          className="h-2.5 w-full overflow-hidden rounded-full bg-white/10"
+                          role="progressbar"
+                          aria-label="Bonus hunt break-even recovery progress"
+                          aria-valuenow={Math.round(recoveryPct)}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                        >
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ease-out ${
+                              isInProfit
+                                ? 'bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-300 shadow-[0_0_12px_rgba(16,185,129,0.7)]'
+                                : 'bg-gradient-to-r from-rose-500 via-orange-400 to-amber-300'
+                            }`}
+                            style={{ width: `${recoveryPct}%` }}
+                          />
+                        </div>
+                        <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400 tabular-nums">
+                          <span>
+                            Opened {telemetry.openedCount}/{telemetry.totalCount}
+                          </span>
+                          <span>{recoveryPct.toFixed(1)}% of cost recovered</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Auto-Open Marathon Theater Stage Card */}
+                  {marathonActive && activeRuntime && (
+                    <div className="rounded-2xl border border-amber-400/55 bg-gradient-to-br from-[#1b1530] via-[#10162b] to-[#080c16] p-3.5 shadow-[0_0_32px_rgba(251,191,36,0.2)]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className={`h-2 w-2 shrink-0 rounded-full ${
+                              marathon.paused
+                                ? 'bg-slate-400'
+                                : 'animate-pulse bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+                            }`}
+                          />
+                          <span className="truncate text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
+                            Marathon Theater
+                          </span>
+                          <span className="shrink-0 rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-200 tabular-nums">
+                            {Math.min(
+                              marathon.totalInRun,
+                              marathon.completedInRun + (marathon.phase === 'between' ? 0 : 1),
+                            )}
+                            /{marathon.totalInRun}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => {
-                              playSound('click')
-                              removeQueuedBonus(entry.id)
-                            }}
-                            aria-label={`Remove ${entry.slotTitle} bonus from hunt`}
-                            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-300"
+                            onClick={handleToggleMarathonSpeed}
+                            aria-label={`Switch marathon speed (currently ${marathon.speed}x)`}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-black transition ${
+                              marathon.speed === 3
+                                ? 'border-amber-300/60 bg-amber-400/25 text-amber-200'
+                                : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                            }`}
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Zap className="h-3 w-3" />
+                            {marathon.speed}×
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            onClick={handleToggleMarathonPause}
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-black text-slate-100 transition hover:bg-white/12"
+                          >
+                            {marathon.paused ? (
+                              <>
+                                <Play className="h-3 w-3 fill-current text-emerald-300" />
+                                Resume
+                              </>
+                            ) : (
+                              <>
+                                <Pause className="h-3 w-3 text-amber-300" />
+                                Pause
+                              </>
+                            )}
+                          </button>
+                        </div>
                       </div>
-                    )
-                  })}
-                </div>
-              )}
 
-              {queuedBonuses.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    playSound('click')
-                    clearHunt()
-                  }}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-semibold text-slate-400 transition hover:border-rose-400/40 hover:bg-rose-500/10 hover:text-rose-200"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Clear Bonus Hunt
-                </button>
-              )}
-            </div>
+                      {/* Active Slot Header */}
+                      <div className="mt-3 flex items-center gap-3">
+                        <div className="relative h-16 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-900 ring-2 ring-amber-400/60 shadow-lg">
+                          {activeTemplate?.cover ? (
+                            <img
+                              src={activeTemplate.cover}
+                              alt={activeRuntime.entry.slotTitle}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="grid h-full w-full place-items-center text-[10px] font-black text-amber-300">
+                              FS
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate text-sm font-black text-white">
+                              {activeRuntime.entry.slotTitle}
+                            </p>
+                            <span className="shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-black text-amber-200 tabular-nums">
+                              Spin {activeRuntime.spinIndex}/{activeRuntime.totalSpins}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate text-[11px] text-slate-400 tabular-nums">
+                            Stake {formatCredits(activeRuntime.entry.stakeGc)} ·{' '}
+                            {activeTemplate?.mechanicShortBadge ?? activeTemplate?.mechanicLabel ?? 'Bonus'}
+                          </p>
+                          {/* Spin Progress Track */}
+                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 transition-all duration-200"
+                              style={{ width: `${spinProgressPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Live Escalating Multiplier & Virtual GC Win Counters */}
+                      <div className="mt-3 grid grid-cols-2 gap-2">
+                        <div className="min-w-0 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-2.5">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/80">
+                            Live Bonus Win
+                          </p>
+                          <p className="mt-0.5 truncate text-lg font-black text-emerald-300 tabular-nums">
+                            {formatCredits(activeRuntime.totalWonGc)}
+                          </p>
+                        </div>
+                        <div className="min-w-0 rounded-xl border border-amber-400/30 bg-amber-500/10 p-2.5">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-200/80">
+                            Live Mult · {activeRuntime.globalMultiplier}× Ladder
+                          </p>
+                          <p className="mt-0.5 truncate text-lg font-black text-amber-300 tabular-nums">
+                            {formatMultiplier(liveBonusMult)}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Live Event Ticker */}
+                      <div className="mt-2.5 rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-[11px] font-bold text-slate-200">
+                        <p className="truncate tabular-nums">
+                          {marathon.phase === 'between' && marathon.lastCompletedSummary
+                            ? `Settled ${marathon.lastCompletedSummary.slotTitle}: +${formatCredits(marathon.lastCompletedSummary.wonGc)} (${formatMultiplier(marathon.lastCompletedSummary.multiplier)}) · Next bonus loading…`
+                            : activeRuntime.lastEventNote}
+                        </p>
+                      </div>
+
+                      {/* Queue Progress Pips */}
+                      {queuedBonuses.length > 1 && (
+                        <div className="mt-2.5 flex items-center gap-1" aria-hidden="true">
+                          {queuedBonuses.map((entry) => (
+                            <span
+                              key={entry.id}
+                              className={`h-1.5 flex-1 rounded-full transition-all ${
+                                entry.id === activeRuntime.entry.id
+                                  ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]'
+                                  : entry.status === 'opened'
+                                    ? 'bg-emerald-400/85'
+                                    : 'bg-white/15'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Instant Finish All Button */}
+                      <button
+                        type="button"
+                        onClick={handleInstantFinishAll}
+                        className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300/45 bg-amber-400/15 px-3 py-2 text-xs font-black text-amber-200 transition hover:bg-amber-400/25 active:scale-[0.99]"
+                      >
+                        <FastForward className="h-3.5 w-3.5" />
+                        Instant Finish All
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Grand Finale Hunt Recap Card */}
+                  {showGrandFinale && (
+                    <div
+                      className={`rounded-2xl border p-4 shadow-2xl ${
+                        telemetry.netProfitGc >= 0
+                          ? 'border-emerald-400/55 bg-gradient-to-br from-emerald-500/18 via-[#101a28] to-[#080d17] shadow-[0_0_34px_rgba(16,185,129,0.22)]'
+                          : 'border-violet-400/45 bg-gradient-to-br from-violet-500/16 via-[#12162a] to-[#080c16] shadow-[0_0_28px_rgba(139,92,246,0.18)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300">
+                          <Crown className="h-3.5 w-3.5 shrink-0" />
+                          Grand Finale · Hunt Recap
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                            telemetry.netProfitGc >= 0
+                              ? 'bg-emerald-400 text-slate-950'
+                              : 'bg-violet-400/25 text-violet-200'
+                          }`}
+                        >
+                          {telemetry.netProfitGc >= 0 ? 'In Profit!' : 'Complete'}
+                        </span>
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-2 gap-2">
+                        <div className="min-w-0 rounded-xl border border-white/10 bg-black/35 p-2.5">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Total Cost
+                          </p>
+                          <p className="mt-0.5 truncate text-sm font-black text-white tabular-nums">
+                            {formatCredits(telemetry.totalCostGc)}
+                          </p>
+                        </div>
+                        <div className="min-w-0 rounded-xl border border-white/10 bg-black/35 p-2.5">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Total Won
+                          </p>
+                          <p className="mt-0.5 truncate text-sm font-black text-emerald-300 tabular-nums">
+                            {formatCredits(telemetry.totalWonGc)}
+                          </p>
+                        </div>
+                        <div className="min-w-0 rounded-xl border border-white/10 bg-black/35 p-2.5">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Net P&amp;L
+                          </p>
+                          <p
+                            className={`mt-0.5 truncate text-sm font-black tabular-nums ${
+                              telemetry.netProfitGc >= 0 ? 'text-emerald-300' : 'text-rose-400'
+                            }`}
+                          >
+                            {telemetry.netProfitGc >= 0 ? '+' : ''}
+                            {formatCredits(telemetry.netProfitGc)}
+                          </p>
+                        </div>
+                        <div className="min-w-0 rounded-xl border border-white/10 bg-black/35 p-2.5">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            ROI %
+                          </p>
+                          <p
+                            className={`mt-0.5 truncate text-sm font-black tabular-nums ${
+                              telemetry.roiPct >= 0 ? 'text-emerald-300' : 'text-rose-400'
+                            }`}
+                          >
+                            {telemetry.roiPct >= 0 ? '+' : ''}
+                            {telemetry.roiPct.toFixed(1)}%
+                          </p>
+                        </div>
+                      </div>
+
+                      {telemetry.bestBonus && (
+                        <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-amber-400/35 bg-amber-400/10 p-2.5">
+                          {mvpTemplate?.cover && (
+                            <img
+                              src={mvpTemplate.cover}
+                              alt={telemetry.bestBonus.slotTitle}
+                              className="h-11 w-9 shrink-0 rounded-lg object-cover ring-1 ring-amber-300/50"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[9.5px] font-black uppercase tracking-wider text-amber-300">
+                              Best MVP Slot
+                            </p>
+                            <p className="truncate text-xs font-black text-white tabular-nums">
+                              🏆 {telemetry.bestBonus.slotTitle} ·{' '}
+                              {(telemetry.bestBonus.multiplier ?? 0).toFixed(1)}×
+                            </p>
+                            <p className="truncate text-[11px] font-bold text-emerald-300 tabular-nums">
+                              {formatCredits(telemetry.bestBonus.winGc ?? 0)} won
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={handleCopyHuntRecap}
+                        className={`mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-black transition ${
+                          copiedRecap
+                            ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                            : 'border-white/15 bg-white/8 text-white hover:border-amber-300/50 hover:bg-white/14'
+                        }`}
+                      >
+                        {copiedRecap ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-300" />
+                            Copied Recap!
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            Copy Recap
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Auto-Open Marathon CTA + Manual Cabinet Open CTA */}
+                  {telemetry.remainingCount > 0 && !marathonActive && (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={handleStartMarathon}
+                        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 px-4 py-3 text-sm font-black text-slate-950 shadow-[0_0_28px_rgba(251,191,36,0.35)] transition hover:brightness-110 active:scale-[0.99]"
+                      >
+                        <Play className="h-4 w-4 fill-current shrink-0" />
+                        <span className="truncate">
+                          Auto-Open Marathon ({telemetry.remainingCount}{' '}
+                          {telemetry.remainingCount === 1 ? 'Bonus' : 'Bonuses'})
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleOpenNext}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300/35 bg-amber-400/10 px-3 py-2 text-xs font-extrabold text-amber-200 transition hover:bg-amber-400/20"
+                      >
+                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          {telemetry.remainingCount > 1
+                            ? `Open Next on Cabinet (${telemetry.remainingCount} left)`
+                            : 'Open Queued Bonus on Cabinet'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Bonus Collect Mode Toggle */}
+                  <div
+                    className={`rounded-2xl border p-3.5 transition ${
+                      collectMode
+                        ? 'border-amber-400/55 bg-amber-500/12 shadow-[0_0_24px_rgba(251,191,36,0.12)]'
+                        : 'border-white/10 bg-white/[0.03]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <BookmarkCheck
+                            className={`h-4 w-4 shrink-0 ${collectMode ? 'text-amber-300' : 'text-slate-400'}`}
+                          />
+                          <span className="text-sm font-black text-white">Bonus Collect Mode</span>
+                        </div>
+                        <p className="mt-1 text-[11px] leading-4 text-slate-300">
+                          Bank triggered Free Spins across any of the 21 slots into your hunt queue, then open them back-to-back.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={collectMode}
+                        aria-label="Toggle Bonus Collect Mode"
+                        onClick={() => {
+                          playSound('click')
+                          setCollectMode(!collectMode)
+                        }}
+                        className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition ${
+                          collectMode ? 'bg-amber-400' : 'bg-slate-700'
+                        }`}
+                      >
+                        <span
+                          className={`block h-5 w-5 rounded-full bg-white shadow transition ${
+                            collectMode ? 'translate-x-5' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Collected Bonuses List */}
+                  {queuedBonuses.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-white/12 bg-black/25 p-6 text-center">
+                      <Flame className="mx-auto h-7 w-7 text-amber-400/70" />
+                      <p className="mt-2 text-sm font-bold text-white">No Bonuses Banked Yet</p>
+                      <p className="mt-1 text-xs leading-5 text-slate-400">
+                        Enable <strong className="text-amber-300">Bonus Collect Mode</strong> and hit Free Spins on any slot to stack your Multi-Slot Bonus Hunt.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {queuedBonuses.map((entry, idx) => {
+                        const tpl = isKnownSlotId(entry.slotId)
+                          ? slotTemplates[entry.slotId]
+                          : getSlotTemplate(normalizeSlotTemplateId(entry.slotId))
+                        const isOpened = entry.status === 'opened'
+                        const isOpening = entry.status === 'opening'
+                        const isMvp =
+                          isOpened &&
+                          telemetry.bestBonus !== null &&
+                          telemetry.bestBonus.id === entry.id
+                        return (
+                          <div
+                            key={entry.id}
+                            className={`flex items-center gap-3 rounded-xl border p-2.5 transition ${
+                              isOpening
+                                ? 'border-amber-400/70 bg-amber-500/15'
+                                : isMvp
+                                  ? 'border-amber-300/45 bg-amber-400/[0.08]'
+                                  : isOpened
+                                    ? 'border-emerald-400/25 bg-emerald-500/[0.06]'
+                                    : 'border-white/10 bg-white/[0.03] hover:border-amber-300/40 hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              disabled={isOpened || marathonActive}
+                              onClick={() => jumpToEntry(entry)}
+                              className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default"
+                            >
+                              <div className="relative h-12 w-10 shrink-0 overflow-hidden rounded-lg bg-slate-900 ring-1 ring-white/15">
+                                {tpl?.cover ? (
+                                  <img
+                                    src={tpl.cover}
+                                    alt={entry.slotTitle}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="grid h-full w-full place-items-center text-[10px] font-black text-slate-400">
+                                    #{idx + 1}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="truncate text-xs font-extrabold text-white">
+                                    {entry.slotTitle}
+                                  </span>
+                                  {isMvp && (
+                                    <span className="shrink-0 rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
+                                      🏆 MVP
+                                    </span>
+                                  )}
+                                  <span
+                                    className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                                      isOpening
+                                        ? 'bg-amber-400 text-slate-950'
+                                        : isOpened
+                                          ? 'bg-emerald-400/20 text-emerald-300'
+                                          : 'bg-white/10 text-slate-300'
+                                    }`}
+                                  >
+                                    {entry.status}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 truncate text-[11px] text-slate-400 tabular-nums">
+                                  {entry.freeSpins} FS · {entry.globalMultiplier}× · Stake{' '}
+                                  {formatCredits(entry.stakeGc)}
+                                </p>
+                                {isOpened ? (
+                                  <p className="mt-0.5 truncate text-[11px] font-bold text-emerald-300 tabular-nums">
+                                    Won {formatCredits(entry.winGc ?? 0)} ({formatMultiplier(entry.multiplier ?? 0)})
+                                    {entry.spinsPlayed ? ` · ${entry.spinsPlayed} spins` : ''}
+                                  </p>
+                                ) : (
+                                  <p className="mt-0.5 truncate text-[10px] text-amber-200/80 tabular-nums">
+                                    Cost {formatCredits(entry.triggerCostGc)} · Click to jump &amp; open
+                                  </p>
+                                )}
+                              </div>
+                            </button>
+
+                            {!isOpened && !marathonActive && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playSound('click')
+                                  removeQueuedBonus(entry.id)
+                                }}
+                                aria-label={`Remove ${entry.slotTitle} bonus from hunt`}
+                                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-300"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {queuedBonuses.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSound('click')
+                        setMarathon(INITIAL_MARATHON_STATE)
+                        clearHunt()
+                      }}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-semibold text-slate-400 transition hover:border-rose-400/40 hover:bg-rose-500/10 hover:text-rose-200"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Clear Bonus Hunt
+                    </button>
+                  )}
+                </div>
+              )
+            })()
           ) : (
             <div className="space-y-4">
               <div className="rounded-2xl border border-violet-400/35 bg-gradient-to-br from-violet-500/14 via-[#0d1220] to-[#080c15] p-3.5">

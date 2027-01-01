@@ -4,15 +4,26 @@ import { join, resolve } from 'node:path'
 import { Howl } from 'howler'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+    AMBIENT_THEME_PRESETS,
     AUDIO_MANIFEST,
+    AUDIO_MIX_STORAGE_KEY,
     audioEngine,
     bgmEngine,
+    getAudioMixState,
     pentatonicRateForStep,
     playSound,
+    resolveAmbientTheme,
+    setMusicEnabled,
+    setMusicVolume,
+    setSfxVolume,
+    startAmbientTheme,
+    stopAmbientTheme,
     stopSound,
+    type AmbientThemeId,
     type AudioEvent,
 } from '../audio'
-import { walletStore } from '../walletStore'
+import { DEFAULT_BGM_VOLUME, DEFAULT_SFX_VOLUME, walletStore } from '../walletStore'
+import { readStorage } from '../../utils/storage.js'
 
 const PUBLIC_DIR = resolve(process.cwd(), 'public')
 
@@ -64,13 +75,259 @@ function parseWavHeader(buf: Buffer): WavHeader {
     }
 }
 
+type MockAudioParam = {
+    value: number
+    setValueAtTime: ReturnType<typeof vi.fn>
+    linearRampToValueAtTime: ReturnType<typeof vi.fn>
+    exponentialRampToValueAtTime: ReturnType<typeof vi.fn>
+    setTargetAtTime: ReturnType<typeof vi.fn>
+    cancelScheduledValues: ReturnType<typeof vi.fn>
+}
+
+function makeMockAudioParam(initial = 0): MockAudioParam {
+    const param: MockAudioParam = {
+        value: initial,
+        setValueAtTime: vi.fn((val: number) => { param.value = val }),
+        linearRampToValueAtTime: vi.fn((val: number) => { param.value = val }),
+        exponentialRampToValueAtTime: vi.fn((val: number) => { param.value = val }),
+        setTargetAtTime: vi.fn((val: number) => { param.value = val }),
+        cancelScheduledValues: vi.fn(),
+    }
+    return param
+}
+
+type MockNodeRecord = {
+    kind: string
+    connectedTo: unknown[]
+    disconnect: ReturnType<typeof vi.fn>
+    connect: ReturnType<typeof vi.fn>
+}
+
+type MockGainNode = MockNodeRecord & {
+    gain: MockAudioParam
+}
+
+type MockCompressorNode = MockNodeRecord & {
+    threshold: MockAudioParam
+    knee: MockAudioParam
+    ratio: MockAudioParam
+    attack: MockAudioParam
+    release: MockAudioParam
+}
+
+type MockOscillatorNode = MockNodeRecord & {
+    type: OscillatorType
+    frequency: MockAudioParam
+    detune: MockAudioParam
+    start: ReturnType<typeof vi.fn>
+    stop: ReturnType<typeof vi.fn>
+}
+
+type MockBiquadFilterNode = MockNodeRecord & {
+    type: BiquadFilterType
+    frequency: MockAudioParam
+    Q: MockAudioParam
+}
+
+type MockBufferSourceNode = MockNodeRecord & {
+    buffer: MockAudioBuffer | null
+    start: ReturnType<typeof vi.fn>
+    stop: ReturnType<typeof vi.fn>
+}
+
+type MockAudioBuffer = {
+    numberOfChannels: number
+    length: number
+    sampleRate: number
+    duration: number
+    channels: Float32Array[]
+    getChannelData: (idx: number) => Float32Array
+}
+
+function createMockAudioContextClass() {
+    const instances: MockAudioContext[] = []
+
+    class MockAudioContext {
+        state: AudioContextState = 'running'
+        currentTime = 1.0
+        sampleRate = 44100
+        destination = { kind: 'destination' }
+        resume = vi.fn(async () => { this.state = 'running' })
+
+        gains: MockGainNode[] = []
+        compressors: MockCompressorNode[] = []
+        oscillators: MockOscillatorNode[] = []
+        filters: MockBiquadFilterNode[] = []
+        bufferSources: MockBufferSourceNode[] = []
+        buffers: MockAudioBuffer[] = []
+        panners: Array<MockNodeRecord & { pan: MockAudioParam }> = []
+
+        constructor() {
+            instances.push(this)
+        }
+
+        private makeBase(kind: string): MockNodeRecord {
+            const connectedTo: unknown[] = []
+            return {
+                kind,
+                connectedTo,
+                connect: vi.fn((dest: unknown) => {
+                    connectedTo.push(dest)
+                    return dest
+                }),
+                disconnect: vi.fn(),
+            }
+        }
+
+        createGain(): MockGainNode {
+            const node: MockGainNode = {
+                ...this.makeBase('gain'),
+                gain: makeMockAudioParam(1),
+            }
+            this.gains.push(node)
+            return node
+        }
+
+        createDynamicsCompressor(): MockCompressorNode {
+            const node: MockCompressorNode = {
+                ...this.makeBase('compressor'),
+                threshold: makeMockAudioParam(-24),
+                knee: makeMockAudioParam(30),
+                ratio: makeMockAudioParam(12),
+                attack: makeMockAudioParam(0.003),
+                release: makeMockAudioParam(0.25),
+            }
+            this.compressors.push(node)
+            return node
+        }
+
+        createOscillator(): MockOscillatorNode {
+            const node: MockOscillatorNode = {
+                ...this.makeBase('oscillator'),
+                type: 'sine',
+                frequency: makeMockAudioParam(440),
+                detune: makeMockAudioParam(0),
+                start: vi.fn(),
+                stop: vi.fn(),
+            }
+            this.oscillators.push(node)
+            return node
+        }
+
+        createBiquadFilter(): MockBiquadFilterNode {
+            const node: MockBiquadFilterNode = {
+                ...this.makeBase('filter'),
+                type: 'lowpass',
+                frequency: makeMockAudioParam(350),
+                Q: makeMockAudioParam(1),
+            }
+            this.filters.push(node)
+            return node
+        }
+
+        createBuffer(channels: number, length: number, sampleRate: number): MockAudioBuffer {
+            const arrays = Array.from({ length: channels }, () => new Float32Array(length))
+            const buf: MockAudioBuffer = {
+                numberOfChannels: channels,
+                length,
+                sampleRate,
+                duration: length / sampleRate,
+                channels: arrays,
+                getChannelData: (idx: number) => arrays[idx],
+            }
+            this.buffers.push(buf)
+            return buf
+        }
+
+        createBufferSource(): MockBufferSourceNode {
+            const node: MockBufferSourceNode = {
+                ...this.makeBase('bufferSource'),
+                buffer: null,
+                start: vi.fn(),
+                stop: vi.fn(),
+            }
+            this.bufferSources.push(node)
+            return node
+        }
+
+        createStereoPanner() {
+            const node = {
+                ...this.makeBase('panner'),
+                pan: makeMockAudioParam(0),
+            }
+            this.panners.push(node)
+            return node
+        }
+    }
+
+    return { MockAudioContext, instances }
+}
+
+function createMemoryStorage() {
+    const map = new Map<string, string>()
+    return {
+        get length() {
+            return map.size
+        },
+        key(index: number) {
+            return Array.from(map.keys())[index] ?? null
+        },
+        getItem(key: string) {
+            return map.has(key) ? (map.get(key) ?? null) : null
+        },
+        setItem(key: string, value: string) {
+            map.set(key, String(value))
+        },
+        removeItem(key: string) {
+            map.delete(key)
+        },
+        clear() {
+            map.clear()
+        },
+    }
+}
+
+function createMockVisibilityDocument() {
+    const listeners = new Map<string, Set<() => void>>()
+    const doc = {
+        hidden: false,
+        addEventListener: vi.fn((event: string, fn: () => void) => {
+            if (!listeners.has(event)) listeners.set(event, new Set())
+            listeners.get(event)?.add(fn)
+        }),
+        removeEventListener: vi.fn((event: string, fn: () => void) => {
+            listeners.get(event)?.delete(fn)
+        }),
+        dispatchVisibilityChange(nextHidden: boolean) {
+            doc.hidden = nextHidden
+            for (const fn of listeners.get('visibilitychange') ?? []) {
+                fn()
+            }
+        },
+    }
+    return doc
+}
+
 describe('core/audio', () => {
     afterEach(() => {
         vi.restoreAllMocks()
+        vi.unstubAllGlobals()
         vi.useRealTimers()
-        walletStore.getState().setAudioPrefs({ soundMuted: false, volume: 0.7 })
+        stopAmbientTheme()
         bgmEngine.stopBgm()
         stopSound()
+        audioEngine.setMuted(false)
+        setSfxVolume(DEFAULT_SFX_VOLUME)
+        setMusicVolume(DEFAULT_BGM_VOLUME)
+        setMusicEnabled(false)
+        walletStore.getState().setAudioPrefs({
+            soundMuted: false,
+            volume: 0.7,
+            sfxVolume: DEFAULT_SFX_VOLUME,
+            bgmVolume: DEFAULT_BGM_VOLUME,
+            bgmEnabled: false,
+            bgmMuted: true,
+        })
     })
 
     it('maps every AUDIO_MANIFEST key to an existing non-empty file under public/', () => {
@@ -220,5 +477,242 @@ describe('core/audio', () => {
         expect(fadeSpy).toHaveBeenCalledTimes(2)
         const [, restoreTarget] = fadeSpy.mock.calls[1]
         expect(restoreTarget).toBeCloseTo(0.18, 4)
+    })
+
+    it('persists independent mix controls via storage boundary and exposes accurate getAudioMixState snapshots', () => {
+        vi.stubGlobal('localStorage', createMemoryStorage())
+
+        setSfxVolume(0.45)
+        setMusicVolume(0.62)
+        setMusicEnabled(true)
+
+        expect(getAudioMixState()).toEqual({
+            muted: false,
+            sfxVolume: 0.45,
+            musicVolume: 0.62,
+            musicEnabled: true,
+            activeTheme: null,
+        })
+
+        // Verify persisted via readStorage/writeStorage under AUDIO_MIX_STORAGE_KEY
+        const persisted = readStorage<{ sfxVolume: number; musicVolume: number; musicEnabled: boolean } | null>(
+            AUDIO_MIX_STORAGE_KEY,
+            null,
+        )
+        expect(persisted).toEqual({
+            sfxVolume: 0.45,
+            musicVolume: 0.62,
+            musicEnabled: true,
+        })
+
+        // Clamps out-of-range finite inputs to [0, 1] and ignores non-finite values
+        setSfxVolume(2.5)
+        expect(getAudioMixState().sfxVolume).toBe(1)
+        setSfxVolume(-0.4)
+        expect(getAudioMixState().sfxVolume).toBe(0)
+        setSfxVolume(Number.NaN)
+        expect(getAudioMixState().sfxVolume).toBe(0)
+
+        setMusicVolume(1.9)
+        expect(getAudioMixState().musicVolume).toBe(1)
+        setMusicVolume(-0.2)
+        expect(getAudioMixState().musicVolume).toBe(0)
+        setMusicVolume(Number.POSITIVE_INFINITY)
+        expect(getAudioMixState().musicVolume).toBe(0)
+
+        setMusicEnabled(false)
+        expect(getAudioMixState().musicEnabled).toBe(false)
+        expect(walletStore.getState().bgmEnabled).toBe(false)
+    })
+
+    it('routes SFX through sfxGain -> DynamicsCompressorNode limiter -> masterGain and ambient through musicGain -> masterGain', () => {
+        const { MockAudioContext, instances } = createMockAudioContextClass()
+        vi.stubGlobal('AudioContext', MockAudioContext)
+
+        setSfxVolume(0.8)
+        setMusicVolume(0.4)
+        setMusicEnabled(true)
+
+        playSound('slotStop')
+        startAmbientTheme('olympus')
+
+        expect(instances.length).toBe(1)
+        const ctx = instances[0]
+        const [masterGain, sfxGain, musicGain] = ctx.gains
+        expect(ctx.compressors.length).toBe(1)
+        const limiter = ctx.compressors[0]
+
+        // Independent bus graph topology
+        expect(masterGain.connectedTo).toContain(ctx.destination)
+        expect(sfxGain.connectedTo).toContain(limiter)
+        expect(limiter.connectedTo).toContain(masterGain)
+        expect(musicGain.connectedTo).toContain(masterGain)
+
+        // Independent gain control updates each bus without disturbing the other
+        setSfxVolume(0.25)
+        expect(sfxGain.gain.value).toBeCloseTo(0.25, 4)
+        expect(musicGain.gain.value).toBeCloseTo(0.4, 4)
+
+        setMusicVolume(0.7)
+        expect(sfxGain.gain.value).toBeCloseTo(0.25, 4)
+        expect(musicGain.gain.value).toBeCloseTo(0.7, 4)
+
+        // Rapid burst of Instant spins & coin showers stays routed safely without throwing
+        for (let i = 0; i < 12; i += 1) {
+            expect(() => playSound('slotStop', { step: i })).not.toThrow()
+            expect(() => playSound('slotCoinShower', { step: i })).not.toThrow()
+        }
+    })
+
+    it('manages generative ambient theme beds across all 6 moods, auto-pauses on document.hidden, and stops cleanly on mute or stopAmbientTheme', () => {
+        const { MockAudioContext, instances } = createMockAudioContextClass()
+        const mockDoc = createMockVisibilityDocument()
+        vi.stubGlobal('AudioContext', MockAudioContext)
+        vi.stubGlobal('document', mockDoc)
+
+        setMusicVolume(0.5)
+        setMusicEnabled(true)
+
+        const themes: AmbientThemeId[] = ['olympus', 'western', 'samurai', 'casino', 'vault', 'candy']
+        for (const theme of themes) {
+            const preset = AMBIENT_THEME_PRESETS[theme]
+            expect(preset.filterHz).toBeGreaterThanOrEqual(420)
+            expect(preset.filterHz).toBeLessThanOrEqual(680)
+
+            startAmbientTheme(theme)
+            expect(getAudioMixState().activeTheme).toBe(theme)
+
+            const ctx = instances[0]
+            const latestFilter = ctx.filters[ctx.filters.length - 1]
+            expect(latestFilter.type).toBe('lowpass')
+            expect(latestFilter.frequency.value).toBe(preset.filterHz)
+        }
+
+        // Alias & unknown theme normalization
+        expect(resolveAmbientTheme('gates-ascent')).toBe('olympus')
+        expect(resolveAmbientTheme('dust-rail')).toBe('western')
+        expect(resolveAmbientTheme('blue-samurai')).toBe('samurai')
+        expect(resolveAmbientTheme('vault-rush')).toBe('vault')
+        expect(resolveAmbientTheme('gummy-drops')).toBe('candy')
+        expect(resolveAmbientTheme('unknown-floor')).toBe('casino')
+
+        const ctx = instances[0]
+        const musicGain = ctx.gains[2]
+        const activeOscCountBeforeHide = ctx.oscillators.length
+
+        // Tab hidden -> auto-pauses ambient bed cleanly while keeping activeTheme for resume
+        mockDoc.dispatchVisibilityChange(true)
+        expect(musicGain.gain.value).toBe(0)
+        expect(getAudioMixState().activeTheme).toBe('candy')
+        expect(ctx.oscillators[activeOscCountBeforeHide - 1].stop).toHaveBeenCalled()
+
+        // Tab visible again -> resumes ambient pad cleanly
+        mockDoc.dispatchVisibilityChange(false)
+        expect(ctx.oscillators.length).toBeGreaterThan(activeOscCountBeforeHide)
+        expect(musicGain.gain.value).toBeCloseTo(0.5, 4)
+
+        // Mute stops ambient bed cleanly
+        const oscBeforeMute = ctx.oscillators[ctx.oscillators.length - 1]
+        audioEngine.setMuted(true)
+        expect(oscBeforeMute.stop).toHaveBeenCalled()
+        expect(getAudioMixState().muted).toBe(true)
+        expect(getAudioMixState().activeTheme).toBeNull()
+
+        // Unmute, restart a theme, then stopAmbientTheme() stops oscillators and clears activeTheme
+        audioEngine.setMuted(false)
+        startAmbientTheme('vault')
+        expect(getAudioMixState().activeTheme).toBe('vault')
+        const vaultOsc = ctx.oscillators[ctx.oscillators.length - 1]
+
+        stopAmbientTheme()
+        expect(vaultOsc.stop).toHaveBeenCalled()
+        expect(getAudioMixState().activeTheme).toBeNull()
+    })
+
+    it('synthesizes upgraded deterministic Foley cues (card, chip, slotStop, slotAnticipation, slotCoinShower, slotJackpot, bigwin, thunder, katana, duel) with repeatable LCG noise buffers', () => {
+        const mock1 = createMockAudioContextClass()
+        vi.stubGlobal('AudioContext', mock1.MockAudioContext)
+
+        const cues: AudioEvent[] = [
+            'card',
+            'chip',
+            'slotStop',
+            'slotAnticipation',
+            'slotCoinShower',
+            'slotJackpot',
+            'bigwin',
+            'thunder',
+            'katana',
+            'duel',
+        ]
+
+        for (const cue of cues) {
+            expect(() => playSound(cue)).not.toThrow()
+        }
+
+        const ctx1 = mock1.instances[0]
+        // Deterministic white + pink noise buffers created once and populated in [-1, 1]
+        expect(ctx1.buffers.length).toBe(2)
+        const whiteSamples1 = Array.from(ctx1.buffers[0].getChannelData(0).slice(0, 64))
+        const pinkSamples1 = Array.from(ctx1.buffers[1].getChannelData(0).slice(0, 64))
+        for (const sample of [...whiteSamples1, ...pinkSamples1]) {
+            expect(Number.isFinite(sample)).toBe(true)
+            expect(sample).toBeGreaterThanOrEqual(-1)
+            expect(sample).toBeLessThanOrEqual(1)
+        }
+        // Non-constant signal (actual noise energy)
+        expect(new Set(whiteSamples1).size).toBeGreaterThan(32)
+        expect(new Set(pinkSamples1).size).toBeGreaterThan(32)
+
+        // Both noise bursts and oscillator voices were scheduled for the Foley/fanfare cues
+        expect(ctx1.bufferSources.length).toBeGreaterThanOrEqual(10)
+        expect(ctx1.oscillators.length).toBeGreaterThanOrEqual(20)
+
+        // Verify slotAnticipation scales tension frequencies upward with rate
+        const oscBeforeLow = ctx1.oscillators.length
+        playSound('slotAnticipation', { rate: 0.9 })
+        const lowFreq = ctx1.oscillators[oscBeforeLow].frequency.setValueAtTime.mock.calls[0][0] as number
+
+        const oscBeforeHigh = ctx1.oscillators.length
+        playSound('slotAnticipation', { rate: 1.6 })
+        const highFreq = ctx1.oscillators[oscBeforeHigh].frequency.setValueAtTime.mock.calls[0][0] as number
+        expect(highFreq).toBeGreaterThan(lowFreq)
+
+        // Re-initializing with a fresh AudioContext produces bit-identical deterministic LCG noise
+        const mock2 = createMockAudioContextClass()
+        vi.stubGlobal('AudioContext', mock2.MockAudioContext)
+        playSound('thunder')
+        const ctx2 = mock2.instances[0]
+        const whiteSamples2 = Array.from(ctx2.buffers[0].getChannelData(0).slice(0, 64))
+        const pinkSamples2 = Array.from(ctx2.buffers[1].getChannelData(0).slice(0, 64))
+        expect(whiteSamples2).toEqual(whiteSamples1)
+        expect(pinkSamples2).toEqual(pinkSamples1)
+    })
+
+    it('remains completely safe in jsdom/SSR environments with no AudioContext or window', () => {
+        vi.stubGlobal('window', undefined)
+        vi.stubGlobal('AudioContext', undefined)
+        vi.stubGlobal('webkitAudioContext', undefined)
+
+        expect(() => setSfxVolume(0.6)).not.toThrow()
+        expect(() => setMusicVolume(0.3)).not.toThrow()
+        expect(() => setMusicEnabled(true)).not.toThrow()
+        expect(() => startAmbientTheme('samurai')).not.toThrow()
+        expect(getAudioMixState()).toEqual({
+            muted: false,
+            sfxVolume: 0.6,
+            musicVolume: 0.3,
+            musicEnabled: true,
+            activeTheme: 'samurai',
+        })
+
+        for (const cue of ['card', 'chip', 'slotStop', 'slotAnticipation', 'slotCoinShower', 'slotJackpot', 'bigwin', 'thunder', 'katana', 'duel'] as const) {
+            expect(() => playSound(cue, { rate: 1.1, pan: 0.2 })).not.toThrow()
+        }
+
+        expect(() => bgmEngine.duck(900)).not.toThrow()
+        expect(() => stopAmbientTheme()).not.toThrow()
+        expect(getAudioMixState().activeTheme).toBeNull()
+        expect(() => stopSound()).not.toThrow()
     })
 })

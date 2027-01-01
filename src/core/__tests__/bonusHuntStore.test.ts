@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   BONUS_HUNT_STORAGE_KEY,
+  DEFAULT_PROJECTION_MULT,
   MAX_RECORDED_REPLAYS,
   MAX_SESSION_SPIN_POINTS,
   bonusHuntStore,
   computeHuntSummary,
+  computeHuntTelemetry,
 } from '../bonusHuntStore'
 import { readStorage } from '../../utils/storage.js'
 
@@ -459,5 +461,222 @@ describe('core/bonusHuntStore', () => {
 
     bonusHuntStore.getState().clearReplays()
     expect(bonusHuntStore.getState().replays).toEqual([])
+  })
+
+  it('computes Bonus Hunt 2.0 telemetry for empty, pre-open (70x fallback), and mid-hunt deficit states', () => {
+    const empty = computeHuntTelemetry([])
+    expect(empty).toEqual({
+      totalCount: 0,
+      totalCostGc: 0,
+      totalWonGc: 0,
+      netProfitGc: 0,
+      roiPct: 0,
+      openedCount: 0,
+      remainingCount: 0,
+      remainingStakeSum: 0,
+      currentAvgMult: 0,
+      breakEvenAvgMult: null,
+      projectedFinalGc: 0,
+      bestBonus: null,
+    })
+
+    const b1 = bonusHuntStore.getState().addQueuedBonus({
+      slotId: 'gates-ascent',
+      slotTitle: 'Gates Ascent',
+      stakeGc: 10,
+      freeSpins: 10,
+      triggerCostGc: 1000,
+    })!
+    bonusHuntStore.getState().addQueuedBonus({
+      slotId: 'phoenix-megaways',
+      slotTitle: 'Phoenix Megaways',
+      stakeGc: 20,
+      freeSpins: 10,
+      triggerCostGc: 2000,
+    })
+
+    // Accepts either the array or the store state object directly
+    const preOpen = computeHuntTelemetry(bonusHuntStore.getState())
+    expect(preOpen).toEqual({
+      totalCount: 2,
+      totalCostGc: 3000,
+      totalWonGc: 0,
+      netProfitGc: -3000,
+      roiPct: 0,
+      openedCount: 0,
+      remainingCount: 2,
+      remainingStakeSum: 30,
+      currentAvgMult: 0,
+      breakEvenAvgMult: 100,
+      projectedFinalGc: 30 * DEFAULT_PROJECTION_MULT,
+      bestBonus: null,
+    })
+
+    // Open b1 for 600 GC (60x on 10 GC stake) -> deficit 2400 GC / 20 GC remaining stake = 120x break-even
+    // Projected final uses currentAvgMult (60x): 600 + 20 * 60 = 1800 GC
+    bonusHuntStore.getState().recordOpenedBonus(b1.id, 600)
+    const mid = computeHuntTelemetry(bonusHuntStore.getState().queuedBonuses)
+    expect(mid.totalCostGc).toBe(3000)
+    expect(mid.totalWonGc).toBe(600)
+    expect(mid.netProfitGc).toBe(-2400)
+    expect(mid.roiPct).toBe(-80)
+    expect(mid.openedCount).toBe(1)
+    expect(mid.remainingCount).toBe(1)
+    expect(mid.remainingStakeSum).toBe(20)
+    expect(mid.currentAvgMult).toBe(60)
+    expect(mid.breakEvenAvgMult).toBe(120)
+    expect(mid.projectedFinalGc).toBe(1800)
+    expect(mid.bestBonus?.id).toBe(b1.id)
+    expect(mid.bestBonus?.multiplier).toBe(60)
+  })
+
+  it('reports 0x breakEvenAvgMult when already in profit with remaining bonuses, and null once all bonuses finish', () => {
+    const b1 = bonusHuntStore.getState().addQueuedBonus({
+      slotId: 'gates-ascent',
+      slotTitle: 'Gates Ascent',
+      stakeGc: 10,
+      freeSpins: 10,
+      triggerCostGc: 1000,
+    })!
+    const b2 = bonusHuntStore.getState().addQueuedBonus({
+      slotId: 'wanted-revelation',
+      slotTitle: 'Wanted Revelation',
+      stakeGc: 10,
+      freeSpins: 10,
+      triggerCostGc: 1000,
+    })!
+    const b3 = bonusHuntStore.getState().addQueuedBonus({
+      slotId: 'blue-samurai',
+      slotTitle: 'Blue Samurai',
+      stakeGc: 20,
+      freeSpins: 10,
+      triggerCostGc: 1000,
+    })!
+
+    // b1 hits 3500 GC (350x) -> totalCost is 3000 GC, already +500 GC in profit with 2 bonuses still queued!
+    bonusHuntStore.getState().recordOpenedBonus(b1.id, 3500)
+    const inProfitMid = computeHuntTelemetry(bonusHuntStore.getState().queuedBonuses)
+    expect(inProfitMid.breakEvenAvgMult).toBe(0)
+    expect(inProfitMid.netProfitGc).toBe(500)
+    expect(inProfitMid.roiPct).toBe(16.67)
+    expect(inProfitMid.currentAvgMult).toBe(350)
+    expect(inProfitMid.remainingCount).toBe(2)
+    expect(inProfitMid.remainingStakeSum).toBe(30)
+    expect(inProfitMid.projectedFinalGc).toBe(3500 + 30 * 350)
+
+    // Finish remaining bonuses: b2 hits 500 GC (50x), b3 hits 7000 GC (350x, tie on mult with b1 -> b3 wins tiebreaker by higher payout!)
+    bonusHuntStore.getState().recordOpenedBonus(b2.id, 500)
+    bonusHuntStore.getState().recordOpenedBonus(b3.id, 7000)
+
+    const completed = computeHuntTelemetry(bonusHuntStore.getState().queuedBonuses)
+    expect(completed.openedCount).toBe(3)
+    expect(completed.remainingCount).toBe(0)
+    expect(completed.remainingStakeSum).toBe(0)
+    expect(completed.breakEvenAvgMult).toBeNull()
+    expect(completed.totalCostGc).toBe(3000)
+    expect(completed.totalWonGc).toBe(11000)
+    expect(completed.netProfitGc).toBe(8000)
+    expect(completed.roiPct).toBe(266.67)
+    expect(completed.currentAvgMult).toBe(275)
+    expect(completed.projectedFinalGc).toBe(11000)
+    expect(completed.bestBonus?.id).toBe(b3.id)
+    expect(completed.bestBonus?.multiplier).toBe(350)
+    expect(completed.bestBonus?.winGc).toBe(7000)
+  })
+
+  it('records Marathon outcomes cleanly from queued/opening to opened, returns live telemetry, and rejects invalid/duplicate updates', () => {
+    const backing = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => backing.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        backing.set(key, value)
+      },
+      removeItem: (key: string) => {
+        backing.delete(key)
+      },
+      clear: () => {
+        backing.clear()
+      },
+      key: (index: number) => Array.from(backing.keys())[index] ?? null,
+      get length() {
+        return backing.size
+      },
+    })
+
+    bonusHuntStore.getState().setCollectMode(true)
+    const b1 = bonusHuntStore.getState().addQueuedBonus({
+      slotId: 'gates-ascent',
+      slotTitle: 'Gates Ascent',
+      stakeGc: 10,
+      freeSpins: 10,
+      triggerCostGc: 1000,
+    })!
+    const b2 = bonusHuntStore.getState().addQueuedBonus({
+      slotId: 'miko-spirit',
+      slotTitle: 'Miko Spirit',
+      stakeGc: 10,
+      freeSpins: 8,
+      triggerCostGc: 800,
+    })!
+
+    bonusHuntStore.getState().startOpeningHunt()
+
+    // Invalid inputs do not mutate state
+    expect(
+      bonusHuntStore.getState().recordMarathonOutcome('marathon-1', 'missing-id', 500, 50, 10),
+    ).toBeNull()
+    expect(
+      bonusHuntStore.getState().recordMarathonOutcome('marathon-1', b1.id, -100, 10, 10),
+    ).toBeNull()
+
+    // Record b1 outcome: 1425 GC (142.5x) over 12 spins (e.g. +2 retrigger)
+    const afterFirst = bonusHuntStore
+      .getState()
+      .recordMarathonOutcome('marathon-1', b1.id, 1425, 142.5, 12)
+
+    expect(afterFirst).not.toBeNull()
+    expect(afterFirst?.openedCount).toBe(1)
+    expect(afterFirst?.remainingCount).toBe(1)
+    expect(afterFirst?.totalCostGc).toBe(1800)
+    expect(afterFirst?.totalWonGc).toBe(1425)
+    expect(afterFirst?.netProfitGc).toBe(-375)
+    expect(afterFirst?.roiPct).toBe(-20.83)
+    expect(afterFirst?.breakEvenAvgMult).toBe(37.5)
+    expect(afterFirst?.currentAvgMult).toBe(142.5)
+    expect(afterFirst?.bestBonus?.slotTitle).toBe('Gates Ascent')
+    expect(afterFirst?.bestBonus?.multiplier).toBe(142.5)
+    expect(afterFirst?.bestBonus?.spinsPlayed).toBe(12)
+    expect(bonusHuntStore.getState().collectMode).toBe(false)
+    expect(bonusHuntStore.getState().openingIndex).toBe(1)
+
+    // Duplicate marathon settle on an already opened entry is rejected cleanly
+    expect(
+      bonusHuntStore.getState().recordMarathonOutcome('marathon-1', b1.id, 9999, 999.9, 10),
+    ).toBeNull()
+
+    // Record b2 outcome: 675 GC (67.5x) over 8 spins -> totalWon 2100 GC on 1800 GC cost (+16.67% ROI)
+    const afterSecond = bonusHuntStore
+      .getState()
+      .recordMarathonOutcome('marathon-1', b2.id, 675, 67.5, 8)
+
+    expect(afterSecond).not.toBeNull()
+    expect(afterSecond?.openedCount).toBe(2)
+    expect(afterSecond?.remainingCount).toBe(0)
+    expect(afterSecond?.totalWonGc).toBe(2100)
+    expect(afterSecond?.netProfitGc).toBe(300)
+    expect(afterSecond?.roiPct).toBe(16.67)
+    expect(afterSecond?.breakEvenAvgMult).toBeNull()
+    expect(afterSecond?.bestBonus?.id).toBe(b1.id)
+    expect(bonusHuntStore.getState().openingIndex).toBeNull()
+
+    // Persisted via shared readStorage/writeStorage without leaking functions
+    const persisted = readStorage<{
+      queuedBonuses?: Array<{ id: string; status: string; spinsPlayed?: number }>
+      recordMarathonOutcome?: unknown
+    } | null>(BONUS_HUNT_STORAGE_KEY, null)
+    expect(persisted?.queuedBonuses).toHaveLength(2)
+    expect(persisted?.queuedBonuses?.[0].status).toBe('opened')
+    expect(persisted?.queuedBonuses?.[0].spinsPlayed).toBe(12)
+    expect(persisted?.recordMarathonOutcome).toBeUndefined()
   })
 })

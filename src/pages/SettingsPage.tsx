@@ -1,19 +1,27 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AlertCircle,
+  ArrowLeftRight,
   AudioLines,
   Bomb,
   Check,
+  CheckCircle2,
   Coins,
+  Copy,
   Crown,
   Disc3,
   Gauge,
   KeyRound,
   Music,
   Play,
+  RefreshCw,
   RotateCcw,
+  ShieldCheck,
   Sliders,
+  Smartphone,
   Sparkles,
   Swords,
+  Upload,
   Volume2,
   VolumeX,
   Zap,
@@ -21,14 +29,46 @@ import {
 } from 'lucide-react'
 import { audioEngine, playSound, type AudioEvent } from '../core/audio'
 import {
+  bonusHuntStore,
+  type BestHitRecord,
+  type QueuedBonusEntry,
+  type RecordedReplay,
+  type SessionSpinPoint,
+} from '../core/bonusHuntStore'
+import { formatCredits, round2 } from '../core/format'
+import {
   ODDS_MODES,
   oddsModeStore,
   oddsSlotWeightModifiers,
   type OddsMode,
 } from '../core/oddsModeStore'
+import {
+  formatCompactGc,
+  getVipTierById,
+  getVipTierForWagered,
+  progressionStore,
+  type UnlockedRelic,
+  type VipTierId,
+} from '../core/progressionStore'
 import { getFairnessState, rotateSeeds } from '../core/rng'
-import { formatCredits } from '../core/format'
-import { STARTING_BALANCE, walletStore } from '../core/walletStore'
+import type {
+  AchievementDef,
+  CaseDrop,
+  GameSlug,
+  LedgerEntry,
+  MissionDef,
+  VipRank,
+} from '../core/types'
+import {
+  DEFAULT_BGM_VOLUME,
+  DEFAULT_PINNED_GAMES,
+  DEFAULT_SFX_VOLUME,
+  STARTING_BALANCE,
+  applySkinToDocument,
+  walletStore,
+  type AppSkin,
+  type SessionPnlPoint,
+} from '../core/walletStore'
 
 const panel = 'rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-[var(--shadow-sm)]'
 
@@ -92,6 +132,685 @@ const SFX_TEST_PADS: readonly SfxPadDef[] = [
   },
 ]
 
+// ---------------------------------------------------------------------------
+// Cross-Device Save Sync Code (GAMPO1-<FNV1A_HEX>-<BASE64>)
+// Pure official Zustand store snapshot serializer & validator.
+// Zero raw browser storage access.
+// ---------------------------------------------------------------------------
+
+const SYNC_PREFIX = 'GAMPO1'
+const VALID_VIP_RANKS = new Set<VipRank>([
+  'bronze',
+  'silver',
+  'gold',
+  'platinum',
+  'diamond',
+  'obsidian',
+])
+const VALID_ODDS_MODES = new Set<OddsMode>(['strict', 'balanced', 'lucky'])
+const VALID_LEDGER_KINDS = new Set<LedgerEntry['kind']>([
+  'stake',
+  'return',
+  'practice-credit',
+  'reset',
+  'adjustment',
+])
+
+interface WalletSyncSnapshot {
+  balance: number
+  totalWagered: number
+  totalWon: number
+  xp: number
+  level: number
+  vipRank: VipRank
+  history: LedgerEntry[]
+  missions: MissionDef[]
+  achievements: AchievementDef[]
+  soundMuted: boolean
+  bgmMuted: boolean
+  bgmEnabled: boolean
+  volume: number
+  sfxVolume: number
+  bgmVolume: number
+  reducedMotion: boolean
+  skin: AppSkin
+  turboMode: boolean
+  favorites: GameSlug[]
+  pinnedGames: GameSlug[]
+  claimedMilestones: string[]
+  sessionStatsStartedAt: number
+  sessionPnlPoints: SessionPnlPoint[]
+  sessionStaked: number
+  sessionProfit: number
+  sessionWins: number
+  sessionLosses: number
+  caseInventory: CaseDrop[]
+  dailyCaseClaims: Record<string, string>
+  discoveredSkinIds: string[]
+  casesOpenedCount: number
+  totalCaseSpentGc: number
+  totalCaseReturnGc: number
+  bestPullDrop: CaseDrop | null
+}
+
+interface ProgressionSyncSnapshot {
+  claimedRakebackWagered: number
+  totalRakebackClaimedGc: number
+  lastDailyReloadAt: number | null
+  dailyReloadCount: number
+  lastWeeklyBoostAt: number | null
+  weeklyBoostCount: number
+  lastMonthlyBoostAt: number | null
+  monthlyBoostCount: number
+  vaultBalanceGc: number
+  claimedTierBonuses: VipTierId[]
+  claimedMissions: Record<string, string>
+  claimedWeeklyMissions: Record<string, string>
+  claimedLifetimeMissions: string[]
+  claimedBadges: string[]
+  boostedChestIds: string[]
+  lastPracticeRainAt: number | null
+  practiceRainCount: number
+  totalRewardsClaimedGc: number
+  streakDays: number
+  lastStreakClaimDay: string | null
+  totalStreakClaims: number
+  bonusVipXp: number
+  unlockedRelics: UnlockedRelic[]
+  awardedMilestoneKeys: string[]
+}
+
+interface BonusHuntSyncSnapshot {
+  collectMode: boolean
+  huntTargetCostGc: number
+  queuedBonuses: QueuedBonusEntry[]
+  openingIndex: number | null
+  sessionSpins: number
+  sessionWageredGc: number
+  sessionReturnedGc: number
+  sessionPoints: SessionSpinPoint[]
+  bestHit: BestHitRecord | null
+  replays: RecordedReplay[]
+}
+
+interface ProfileSyncPayloadV1 {
+  v: 1
+  exportedAt: number
+  wallet: WalletSyncSnapshot
+  progression: ProgressionSyncSnapshot
+  oddsMode: OddsMode
+  bonusHunt: BonusHuntSyncSnapshot
+}
+
+type SyncParseResult =
+  | {
+      ok: true
+      payload: ProfileSyncPayloadV1
+      summaryLabel: string
+      tierName: string
+      roundCount: number
+      relicCount: number
+    }
+  | { ok: false; error: string }
+
+function fnv1aHex32(input: string): string {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return (hash >>> 0).toString(16).toUpperCase().padStart(8, '0')
+}
+
+function encodeUtf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let binary = ''
+  const chunkSize = 0x8000
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
+  }
+  return btoa(binary)
+}
+
+function decodeBase64ToUtf8(base64: string): string {
+  const normalized = base64.replace(/-/g, '+').replace(/_/g, '/')
+  const remainder = normalized.length % 4
+  const padded = remainder === 0 ? normalized : `${normalized}${'='.repeat(4 - remainder)}`
+  const binary = atob(padded)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return new TextDecoder().decode(bytes)
+}
+
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val)
+}
+
+function safeNonNegNum(val: unknown, fallback = 0): number {
+  const num = Number(val)
+  return Number.isFinite(num) && num >= 0 ? round2(num) : fallback
+}
+
+function safeFiniteNum(val: unknown, fallback = 0): number {
+  const num = Number(val)
+  return Number.isFinite(num) ? round2(num) : fallback
+}
+
+function safeNonNegInt(val: unknown, fallback = 0): number {
+  const num = Number(val)
+  return Number.isFinite(num) && num >= 0 ? Math.floor(num) : fallback
+}
+
+function safeNullableTs(val: unknown): number | null {
+  if (val === null || val === undefined) return null
+  const num = Number(val)
+  return Number.isFinite(num) && num > 0 ? Math.floor(num) : null
+}
+
+function safeUnitClamp(val: unknown, fallback: number): number {
+  const num = Number(val)
+  return Number.isFinite(num) ? Math.min(1, Math.max(0, num)) : fallback
+}
+
+function safeStringArray(val: unknown, maxLen: number): string[] {
+  if (!Array.isArray(val)) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of val) {
+    if (typeof item !== 'string') continue
+    const trimmed = item.trim()
+    if (!trimmed || seen.has(trimmed)) continue
+    seen.add(trimmed)
+    out.push(trimmed)
+    if (out.length >= maxLen) break
+  }
+  return out
+}
+
+function safeStringRecord(val: unknown): Record<string, string> {
+  if (!isPlainRecord(val)) return {}
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(val)) {
+    if (typeof k === 'string' && typeof v === 'string' && k.trim()) {
+      out[k] = v
+    }
+  }
+  return out
+}
+
+function createProfileSyncCode(): { code: string; bytes: number } {
+  const w = walletStore.getState()
+  const p = progressionStore.getState()
+  const oddsMode = oddsModeStore.getState().mode
+  const h = bonusHuntStore.getState()
+
+  const payload: ProfileSyncPayloadV1 = {
+    v: 1,
+    exportedAt: Date.now(),
+    wallet: {
+      balance: w.balance,
+      totalWagered: w.totalWagered,
+      totalWon: w.totalWon,
+      xp: w.xp,
+      level: w.level,
+      vipRank: w.vipRank,
+      history: w.history.slice(-500),
+      missions: w.missions,
+      achievements: w.achievements,
+      soundMuted: w.soundMuted,
+      bgmMuted: w.bgmMuted,
+      bgmEnabled: w.bgmEnabled,
+      volume: w.volume,
+      sfxVolume: w.sfxVolume,
+      bgmVolume: w.bgmVolume,
+      reducedMotion: w.reducedMotion,
+      skin: w.skin,
+      turboMode: w.turboMode,
+      favorites: w.favorites,
+      pinnedGames: w.pinnedGames,
+      claimedMilestones: w.claimedMilestones,
+      sessionStatsStartedAt: w.sessionStatsStartedAt,
+      sessionPnlPoints: w.sessionPnlPoints.slice(-120),
+      sessionStaked: w.sessionStaked,
+      sessionProfit: w.sessionProfit,
+      sessionWins: w.sessionWins,
+      sessionLosses: w.sessionLosses,
+      caseInventory: w.caseInventory,
+      dailyCaseClaims: w.dailyCaseClaims,
+      discoveredSkinIds: w.discoveredSkinIds.slice(0, 5000),
+      casesOpenedCount: w.casesOpenedCount,
+      totalCaseSpentGc: w.totalCaseSpentGc,
+      totalCaseReturnGc: w.totalCaseReturnGc,
+      bestPullDrop: w.bestPullDrop,
+    },
+    progression: {
+      claimedRakebackWagered: p.claimedRakebackWagered,
+      totalRakebackClaimedGc: p.totalRakebackClaimedGc,
+      lastDailyReloadAt: p.lastDailyReloadAt,
+      dailyReloadCount: p.dailyReloadCount,
+      lastWeeklyBoostAt: p.lastWeeklyBoostAt,
+      weeklyBoostCount: p.weeklyBoostCount,
+      lastMonthlyBoostAt: p.lastMonthlyBoostAt,
+      monthlyBoostCount: p.monthlyBoostCount,
+      vaultBalanceGc: p.vaultBalanceGc,
+      claimedTierBonuses: p.claimedTierBonuses,
+      claimedMissions: p.claimedMissions,
+      claimedWeeklyMissions: p.claimedWeeklyMissions,
+      claimedLifetimeMissions: p.claimedLifetimeMissions,
+      claimedBadges: p.claimedBadges,
+      boostedChestIds: p.boostedChestIds,
+      lastPracticeRainAt: p.lastPracticeRainAt,
+      practiceRainCount: p.practiceRainCount,
+      totalRewardsClaimedGc: p.totalRewardsClaimedGc,
+      streakDays: p.streakDays,
+      lastStreakClaimDay: p.lastStreakClaimDay,
+      totalStreakClaims: p.totalStreakClaims,
+      bonusVipXp: p.bonusVipXp,
+      unlockedRelics: p.unlockedRelics,
+      awardedMilestoneKeys: p.awardedMilestoneKeys,
+    },
+    oddsMode,
+    bonusHunt: {
+      collectMode: h.collectMode,
+      huntTargetCostGc: h.huntTargetCostGc,
+      queuedBonuses: h.queuedBonuses,
+      openingIndex: h.openingIndex,
+      sessionSpins: h.sessionSpins,
+      sessionWageredGc: h.sessionWageredGc,
+      sessionReturnedGc: h.sessionReturnedGc,
+      sessionPoints: h.sessionPoints.slice(-120),
+      bestHit: h.bestHit,
+      replays: h.replays.slice(0, 30),
+    },
+  }
+
+  const json = JSON.stringify(payload)
+  const b64 = encodeUtf8ToBase64(json)
+  const checksum = fnv1aHex32(b64)
+  const code = `${SYNC_PREFIX}-${checksum}-${b64}`
+  return { code, bytes: code.length }
+}
+
+function parseAndValidateSyncCode(rawInput: string): SyncParseResult {
+  const compact = rawInput.replace(/\s+/g, '')
+  if (!compact) {
+    return { ok: false, error: 'Paste a GAMPO1 sync code first.' }
+  }
+
+  const firstDash = compact.indexOf('-')
+  const secondDash = firstDash > 0 ? compact.indexOf('-', firstDash + 1) : -1
+  if (firstDash === -1 || secondDash === -1) {
+    return {
+      ok: false,
+      error: 'Invalid sync code structure. Expected GAMPO1-<checksum>-<base64>.',
+    }
+  }
+
+  const prefix = compact.slice(0, firstDash)
+  const checksum = compact.slice(firstDash + 1, secondDash)
+  const b64Payload = compact.slice(secondDash + 1)
+
+  if (prefix !== SYNC_PREFIX) {
+    return {
+      ok: false,
+      error: `Unsupported sync prefix "${prefix}". Only ${SYNC_PREFIX} codes are accepted.`,
+    }
+  }
+
+  if (!/^[0-9A-Fa-f]{8}$/.test(checksum)) {
+    return {
+      ok: false,
+      error: 'Invalid checksum segment. Expected an 8-character FNV-1a hex checksum.',
+    }
+  }
+
+  if (!b64Payload || !/^[A-Za-z0-9+/=_-]+$/.test(b64Payload)) {
+    return {
+      ok: false,
+      error: 'Sync payload contains unexpected characters outside Base64 encoding.',
+    }
+  }
+
+  const computedChecksum = fnv1aHex32(b64Payload)
+  if (computedChecksum !== checksum.toUpperCase()) {
+    return {
+      ok: false,
+      error: 'FNV-1a integrity checksum mismatch. Ensure the complete code was copied without truncation.',
+    }
+  }
+
+  let decodedJson: string
+  try {
+    decodedJson = decodeBase64ToUtf8(b64Payload)
+  } catch {
+    return { ok: false, error: 'Failed to decode Base64 profile payload.' }
+  }
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(decodedJson)
+  } catch {
+    return { ok: false, error: 'Decoded sync payload is not valid JSON.' }
+  }
+
+  if (!isPlainRecord(parsed) || parsed.v !== 1) {
+    return { ok: false, error: 'Unsupported sync payload schema version.' }
+  }
+
+  if (
+    !isPlainRecord(parsed.wallet) ||
+    !isPlainRecord(parsed.progression) ||
+    !isPlainRecord(parsed.bonusHunt)
+  ) {
+    return {
+      ok: false,
+      error: 'Sync payload is missing required wallet, progression, or bonus hunt sections.',
+    }
+  }
+
+  if (typeof parsed.oddsMode !== 'string' || !VALID_ODDS_MODES.has(parsed.oddsMode as OddsMode)) {
+    return { ok: false, error: 'Sync payload contains an invalid Practice Odds Mode.' }
+  }
+
+  const rw = parsed.wallet
+  const rp = parsed.progression
+  const rb = parsed.bonusHunt
+
+  if (
+    typeof rw.balance !== 'number' ||
+    !Number.isFinite(rw.balance) ||
+    rw.balance < 0 ||
+    typeof rw.totalWagered !== 'number' ||
+    !Number.isFinite(rw.totalWagered) ||
+    rw.totalWagered < 0
+  ) {
+    return {
+      ok: false,
+      error: 'Wallet snapshot failed numeric validation for balance or practice volume.',
+    }
+  }
+
+  const sanitizedHistory: LedgerEntry[] = Array.isArray(rw.history)
+    ? rw.history
+        .filter(
+          (e): e is LedgerEntry =>
+            isPlainRecord(e) &&
+            typeof e.id === 'string' &&
+            typeof e.kind === 'string' &&
+            VALID_LEDGER_KINDS.has(e.kind as LedgerEntry['kind']) &&
+            Number.isFinite(Number(e.amount)) &&
+            Number.isFinite(Number(e.balanceAfter)) &&
+            Number.isFinite(Number(e.createdAt)),
+        )
+        .slice(-500)
+    : []
+
+  const sanitizedSessionPnl: SessionPnlPoint[] = Array.isArray(rw.sessionPnlPoints)
+    ? rw.sessionPnlPoints
+        .filter(
+          (pt): pt is SessionPnlPoint =>
+            isPlainRecord(pt) &&
+            Number.isFinite(Number(pt.t)) &&
+            Number.isFinite(Number(pt.pnl)) &&
+            Number.isFinite(Number(pt.staked)),
+        )
+        .map((pt) => ({
+          t: Number(pt.t),
+          pnl: round2(Number(pt.pnl)),
+          staked: safeNonNegNum(pt.staked),
+          won: Boolean(pt.won),
+        }))
+        .slice(-120)
+    : []
+
+  const sanitizedCaseInventory: CaseDrop[] = Array.isArray(rw.caseInventory)
+    ? rw.caseInventory.filter(
+        (d): d is CaseDrop =>
+          isPlainRecord(d) &&
+          typeof d.id === 'string' &&
+          typeof d.caseId === 'string' &&
+          Number.isFinite(Number(d.createdAt)),
+      )
+    : []
+
+  const rawBestPull = rw.bestPullDrop
+  const sanitizedBestPull: CaseDrop | null =
+    isPlainRecord(rawBestPull) &&
+    typeof rawBestPull.id === 'string' &&
+    typeof rawBestPull.caseId === 'string' &&
+    Number.isFinite(Number(rawBestPull.createdAt))
+      ? (rawBestPull as unknown as CaseDrop)
+      : null
+
+  const bgmEnabled = typeof rw.bgmEnabled === 'boolean' ? rw.bgmEnabled : false
+  const walletSnap: WalletSyncSnapshot = {
+    balance: safeNonNegNum(rw.balance, STARTING_BALANCE),
+    totalWagered: safeNonNegNum(rw.totalWagered, 0),
+    totalWon: safeNonNegNum(rw.totalWon, 0),
+    xp: safeNonNegNum(rw.xp, 0),
+    level: Math.max(1, safeNonNegInt(rw.level, 1)),
+    vipRank:
+      typeof rw.vipRank === 'string' && VALID_VIP_RANKS.has(rw.vipRank as VipRank)
+        ? (rw.vipRank as VipRank)
+        : 'bronze',
+    history: sanitizedHistory,
+    missions: Array.isArray(rw.missions) ? (rw.missions as MissionDef[]) : [],
+    achievements: Array.isArray(rw.achievements) ? (rw.achievements as AchievementDef[]) : [],
+    soundMuted: typeof rw.soundMuted === 'boolean' ? rw.soundMuted : false,
+    bgmMuted: typeof rw.bgmMuted === 'boolean' ? rw.bgmMuted : !bgmEnabled,
+    bgmEnabled,
+    volume: safeUnitClamp(rw.volume, 0.65),
+    sfxVolume: safeUnitClamp(rw.sfxVolume, DEFAULT_SFX_VOLUME),
+    bgmVolume: safeUnitClamp(rw.bgmVolume, DEFAULT_BGM_VOLUME),
+    reducedMotion: typeof rw.reducedMotion === 'boolean' ? rw.reducedMotion : false,
+    skin: 'gampo',
+    turboMode: typeof rw.turboMode === 'boolean' ? rw.turboMode : false,
+    favorites: safeStringArray(rw.favorites, 64) as GameSlug[],
+    pinnedGames:
+      Array.isArray(rw.pinnedGames) && rw.pinnedGames.length > 0
+        ? (safeStringArray(rw.pinnedGames, 16) as GameSlug[])
+        : [...DEFAULT_PINNED_GAMES],
+    claimedMilestones: safeStringArray(rw.claimedMilestones, 500),
+    sessionStatsStartedAt: safeNonNegInt(rw.sessionStatsStartedAt, 0),
+    sessionPnlPoints: sanitizedSessionPnl,
+    sessionStaked: safeNonNegNum(rw.sessionStaked, 0),
+    sessionProfit: safeFiniteNum(rw.sessionProfit, 0),
+    sessionWins: safeNonNegInt(rw.sessionWins, 0),
+    sessionLosses: safeNonNegInt(rw.sessionLosses, 0),
+    caseInventory: sanitizedCaseInventory,
+    dailyCaseClaims: safeStringRecord(rw.dailyCaseClaims),
+    discoveredSkinIds: safeStringArray(rw.discoveredSkinIds, 5000),
+    casesOpenedCount: safeNonNegInt(rw.casesOpenedCount, 0),
+    totalCaseSpentGc: safeNonNegNum(rw.totalCaseSpentGc, 0),
+    totalCaseReturnGc: safeNonNegNum(rw.totalCaseReturnGc, 0),
+    bestPullDrop: sanitizedBestPull,
+  }
+
+  const sanitizedTierBonuses: VipTierId[] = Array.isArray(rp.claimedTierBonuses)
+    ? Array.from(
+        new Set(
+          rp.claimedTierBonuses.filter(
+            (id): id is VipTierId => typeof id === 'string' && getVipTierById(id) !== null,
+          ),
+        ),
+      )
+    : []
+
+  const sanitizedRelics: UnlockedRelic[] = Array.isArray(rp.unlockedRelics)
+    ? rp.unlockedRelics
+        .filter(
+          (item): item is UnlockedRelic =>
+            isPlainRecord(item) &&
+            typeof item.id === 'string' &&
+            (item.tier === 'mega' || item.tier === 'super' || item.tier === 'epic'),
+        )
+        .map((item) => ({
+          id: item.id,
+          tier: item.tier,
+          relicTitle: typeof item.relicTitle === 'string' && item.relicTitle ? item.relicTitle : 'Trophy Relic',
+          gameSlug: typeof item.gameSlug === 'string' ? item.gameSlug : 'slots',
+          gameTitle: typeof item.gameTitle === 'string' ? item.gameTitle : 'Practice Game',
+          multiplier: safeNonNegNum(item.multiplier, 0),
+          payoutGc: safeNonNegNum(item.payoutGc, 0),
+          bonusGc: safeNonNegNum(item.bonusGc, 0),
+          bonusVipXp: safeNonNegInt(item.bonusVipXp, 0),
+          unlockedAt: safeNullableTs(item.unlockedAt) ?? Date.now(),
+        }))
+        .slice(0, 40)
+    : []
+
+  const progressionSnap: ProgressionSyncSnapshot = {
+    claimedRakebackWagered: safeNonNegNum(rp.claimedRakebackWagered, 0),
+    totalRakebackClaimedGc: safeNonNegNum(rp.totalRakebackClaimedGc, 0),
+    lastDailyReloadAt: safeNullableTs(rp.lastDailyReloadAt),
+    dailyReloadCount: safeNonNegInt(rp.dailyReloadCount, 0),
+    lastWeeklyBoostAt: safeNullableTs(rp.lastWeeklyBoostAt),
+    weeklyBoostCount: safeNonNegInt(rp.weeklyBoostCount, 0),
+    lastMonthlyBoostAt: safeNullableTs(rp.lastMonthlyBoostAt),
+    monthlyBoostCount: safeNonNegInt(rp.monthlyBoostCount, 0),
+    vaultBalanceGc: safeNonNegNum(rp.vaultBalanceGc, 0),
+    claimedTierBonuses: sanitizedTierBonuses,
+    claimedMissions: safeStringRecord(rp.claimedMissions),
+    claimedWeeklyMissions: safeStringRecord(rp.claimedWeeklyMissions),
+    claimedLifetimeMissions: safeStringArray(rp.claimedLifetimeMissions, 64),
+    claimedBadges: safeStringArray(rp.claimedBadges, 64),
+    boostedChestIds: safeStringArray(rp.boostedChestIds, 40),
+    lastPracticeRainAt: safeNullableTs(rp.lastPracticeRainAt),
+    practiceRainCount: safeNonNegInt(rp.practiceRainCount, 0),
+    totalRewardsClaimedGc: safeNonNegNum(rp.totalRewardsClaimedGc, 0),
+    streakDays: Math.min(7, safeNonNegInt(rp.streakDays, 0)),
+    lastStreakClaimDay:
+      typeof rp.lastStreakClaimDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rp.lastStreakClaimDay)
+        ? rp.lastStreakClaimDay
+        : null,
+    totalStreakClaims: safeNonNegInt(rp.totalStreakClaims, 0),
+    bonusVipXp: safeNonNegInt(rp.bonusVipXp, 0),
+    unlockedRelics: sanitizedRelics,
+    awardedMilestoneKeys: safeStringArray(rp.awardedMilestoneKeys, 60),
+  }
+
+  const sanitizedQueued: QueuedBonusEntry[] = Array.isArray(rb.queuedBonuses)
+    ? rb.queuedBonuses
+        .filter(
+          (b): b is QueuedBonusEntry =>
+            isPlainRecord(b) &&
+            typeof b.id === 'string' &&
+            Boolean(b.id.trim()) &&
+            typeof b.slotId === 'string' &&
+            Boolean(b.slotId.trim()) &&
+            Number.isFinite(Number(b.stakeGc)) &&
+            Number(b.stakeGc) > 0 &&
+            Number.isFinite(Number(b.freeSpins)) &&
+            Number(b.freeSpins) > 0,
+        )
+        .map((b) => {
+          const status: QueuedBonusEntry['status'] =
+            b.status === 'queued' || b.status === 'opening' || b.status === 'opened'
+              ? b.status
+              : 'queued'
+          const stakeGc = round2(Number(b.stakeGc))
+          const entry: QueuedBonusEntry = {
+            id: b.id.trim(),
+            slotId: b.slotId.trim(),
+            slotTitle:
+              typeof b.slotTitle === 'string' && b.slotTitle.trim() ? b.slotTitle.trim() : b.slotId.trim(),
+            stakeGc,
+            freeSpins: Math.max(1, Math.floor(Number(b.freeSpins))),
+            globalMultiplier:
+              Number.isFinite(Number(b.globalMultiplier)) && Number(b.globalMultiplier) > 0
+                ? round2(Number(b.globalMultiplier))
+                : 1,
+            triggerCostGc: safeNonNegNum(b.triggerCostGc, round2(stakeGc * 100)),
+            collectedAt: safeNullableTs(b.collectedAt) ?? Date.now(),
+            status,
+          }
+          if (status === 'opened' && Number.isFinite(Number(b.winGc)) && Number(b.winGc) >= 0) {
+            entry.winGc = round2(Number(b.winGc))
+            entry.multiplier =
+              Number.isFinite(Number(b.multiplier)) && Number(b.multiplier) >= 0
+                ? round2(Number(b.multiplier))
+                : round2(entry.winGc / stakeGc)
+          }
+          return entry
+        })
+    : []
+
+  const rawOpeningIndex = rb.openingIndex
+  const openingIndex =
+    typeof rawOpeningIndex === 'number' &&
+    Number.isInteger(rawOpeningIndex) &&
+    rawOpeningIndex >= 0 &&
+    rawOpeningIndex < sanitizedQueued.length
+      ? rawOpeningIndex
+      : null
+
+  const sanitizedHuntPoints: SessionSpinPoint[] = Array.isArray(rb.sessionPoints)
+    ? rb.sessionPoints
+        .filter(
+          (pt): pt is SessionSpinPoint =>
+            isPlainRecord(pt) &&
+            typeof pt.slotId === 'string' &&
+            Number.isFinite(Number(pt.spin)) &&
+            Number.isFinite(Number(pt.netGc)),
+        )
+        .slice(-120)
+    : []
+
+  const rawBestHit = rb.bestHit
+  const sanitizedBestHit: BestHitRecord | null =
+    isPlainRecord(rawBestHit) &&
+    typeof rawBestHit.slotId === 'string' &&
+    Number.isFinite(Number(rawBestHit.winGc))
+      ? (rawBestHit as unknown as BestHitRecord)
+      : null
+
+  const sanitizedReplays: RecordedReplay[] = Array.isArray(rb.replays)
+    ? rb.replays
+        .filter(
+          (rep): rep is RecordedReplay =>
+            isPlainRecord(rep) &&
+            typeof rep.id === 'string' &&
+            typeof rep.slotId === 'string' &&
+            typeof rep.seed === 'string',
+        )
+        .slice(0, 30)
+    : []
+
+  const bonusHuntSnap: BonusHuntSyncSnapshot = {
+    collectMode: typeof rb.collectMode === 'boolean' ? rb.collectMode : false,
+    huntTargetCostGc: safeNonNegNum(rb.huntTargetCostGc, 0),
+    queuedBonuses: sanitizedQueued,
+    openingIndex,
+    sessionSpins: safeNonNegInt(rb.sessionSpins, 0),
+    sessionWageredGc: safeNonNegNum(rb.sessionWageredGc, 0),
+    sessionReturnedGc: safeNonNegNum(rb.sessionReturnedGc, 0),
+    sessionPoints: sanitizedHuntPoints,
+    bestHit: sanitizedBestHit,
+    replays: sanitizedReplays,
+  }
+
+  const tier = getVipTierForWagered(walletSnap.totalWagered, progressionSnap.bonusVipXp)
+  const summaryLabel = `${tier.name} · ${formatCompactGc(walletSnap.balance)}`
+
+  return {
+    ok: true,
+    payload: {
+      v: 1,
+      exportedAt: safeNullableTs(parsed.exportedAt) ?? Date.now(),
+      wallet: walletSnap,
+      progression: progressionSnap,
+      oddsMode: parsed.oddsMode as OddsMode,
+      bonusHunt: bonusHuntSnap,
+    },
+    summaryLabel,
+    tierName: tier.name,
+    roundCount: walletSnap.history.filter((e) => e.kind === 'return').length,
+    relicCount: progressionSnap.unlockedRelics.length,
+  }
+}
+
 export default function SettingsPage() {
   const soundMuted = walletStore((s) => s.soundMuted)
   const bgmEnabled = walletStore((s) => s.bgmEnabled)
@@ -101,6 +820,8 @@ export default function SettingsPage() {
   const reducedMotion = walletStore((s) => s.reducedMotion)
   const turboMode = walletStore((s) => s.turboMode)
   const balance = walletStore((s) => s.balance)
+  const totalWagered = walletStore((s) => s.totalWagered)
+  const historyCount = walletStore((s) => s.history.length)
   const setAudioPrefs = walletStore((s) => s.setAudioPrefs)
   const setSfxVolume = walletStore((s) => s.setSfxVolume)
   const setBgmVolume = walletStore((s) => s.setBgmVolume)
@@ -110,17 +831,146 @@ export default function SettingsPage() {
   const oddsMode = oddsModeStore((s) => s.mode)
   const setOddsMode = oddsModeStore((s) => s.setMode)
 
+  const bonusVipXp = progressionStore((s) => s.bonusVipXp)
+  const vaultBalanceGc = progressionStore((s) => s.vaultBalanceGc)
+  const unlockedRelicsCount = progressionStore((s) => s.unlockedRelics.length)
+  const queuedBonusesCount = bonusHuntStore((s) => s.queuedBonuses.length)
+
   const [seed, setSeed] = useState(() => getFairnessState().clientSeed)
   const [clientSeed, setClientSeed] = useState('')
   const [resetOpen, setResetOpen] = useState(false)
   const [activePadId, setActivePadId] = useState<string | null>(null)
   const padTimerRef = useRef<number | null>(null)
 
+  // Cross-Device Save Sync Code state
+  const [syncRevision, setSyncRevision] = useState(0)
+  const [copiedSync, setCopiedSync] = useState(false)
+  const [restoreInput, setRestoreInput] = useState('')
+  const [restoreFeedback, setRestoreFeedback] = useState<
+    { tone: 'success' | 'error'; message: string; detail?: string } | null
+  >(null)
+  const copyTimerRef = useRef<number | null>(null)
+
   useEffect(() => {
     return () => {
       if (padTimerRef.current !== null) window.clearTimeout(padTimerRef.current)
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
     }
   }, [])
+
+  const currentVipTier = useMemo(
+    () => getVipTierForWagered(totalWagered, bonusVipXp),
+    [totalWagered, bonusVipXp],
+  )
+  const profileSummaryBadge = `${currentVipTier.name} · ${formatCompactGc(balance)}`
+
+  const exportedSync = useMemo(() => {
+    void syncRevision
+    void balance
+    void totalWagered
+    void historyCount
+    void bonusVipXp
+    void vaultBalanceGc
+    void unlockedRelicsCount
+    void queuedBonusesCount
+    void oddsMode
+    return createProfileSyncCode()
+  }, [
+    syncRevision,
+    balance,
+    totalWagered,
+    historyCount,
+    bonusVipXp,
+    vaultBalanceGc,
+    unlockedRelicsCount,
+    queuedBonusesCount,
+    oddsMode,
+  ])
+
+  const handleCopySyncCode = async () => {
+    const fresh = createProfileSyncCode()
+    setSyncRevision((r) => r + 1)
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(fresh.code)
+      } else {
+        const helper = document.createElement('textarea')
+        helper.value = fresh.code
+        helper.setAttribute('readonly', '')
+        helper.style.position = 'fixed'
+        helper.style.opacity = '0'
+        document.body.appendChild(helper)
+        helper.select()
+        document.execCommand('copy')
+        document.body.removeChild(helper)
+      }
+      playSound('win')
+      setCopiedSync(true)
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedSync(false)
+        copyTimerRef.current = null
+      }, 2400)
+    } catch {
+      playSound('click')
+      setRestoreFeedback({
+        tone: 'error',
+        message: 'Clipboard permission was blocked. Select and copy the code manually from the box above.',
+      })
+    }
+  }
+
+  const handleRestoreSyncCode = () => {
+    const result = parseAndValidateSyncCode(restoreInput)
+    if (!result.ok) {
+      playSound('click')
+      setRestoreFeedback({
+        tone: 'error',
+        message: result.error,
+      })
+      return
+    }
+
+    const { wallet, progression, oddsMode: nextOddsMode, bonusHunt } = result.payload
+
+    // Hydrate all four stores via official Zustand APIs (triggers sanctioned persistence automatically)
+    walletStore.setState({
+      ...wallet,
+      toasts: walletStore.getState().toasts,
+    })
+    progressionStore.setState({
+      ...progression,
+      pendingToasts: [],
+      activeChestReward: null,
+    })
+    oddsModeStore.getState().setMode(nextOddsMode)
+    bonusHuntStore.setState({
+      ...bonusHunt,
+      pendingReplay: null,
+    })
+
+    // Sync runtime audio & skin preferences
+    applySkinToDocument(wallet.skin)
+    audioEngine.setVolume(wallet.volume)
+    audioEngine.setMuted(wallet.soundMuted)
+
+    walletStore.getState().pushToast({
+      id: `sync-restore-${Date.now().toString(36)}`,
+      title: 'Profile Restored',
+      message: `Synced ${result.summaryLabel} across all simulator stores.`,
+      tone: 'success',
+      createdAt: Date.now(),
+    })
+
+    playSound('win')
+    setRestoreInput('')
+    setSyncRevision((r) => r + 1)
+    setRestoreFeedback({
+      tone: 'success',
+      message: `Verified & restored ${result.summaryLabel}!`,
+      detail: `Hydrated wallet, VIP progression (${result.relicCount} relics), ${nextOddsMode} odds mode, and bonus hunt queue.`,
+    })
+  }
 
   const updateMasterVolume = (value: number) => {
     setAudioPrefs({ volume: value })
@@ -157,16 +1007,17 @@ export default function SettingsPage() {
 
   const effectiveSfxPct = soundMuted ? 0 : Math.round(volume * sfxVolume * 100)
   const effectiveBgmPct = soundMuted || !bgmEnabled ? 0 : Math.round(volume * bgmVolume * 100)
+  const syncSizeKb = (exportedSync.bytes / 1024).toFixed(1)
 
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-8 text-[var(--text-primary)] sm:px-6">
+    <main className="mx-auto w-full max-w-3xl space-y-6 overflow-x-hidden px-4 py-8 text-[var(--text-primary)] sm:px-6">
       <header>
         <p className="text-xs font-extrabold uppercase tracking-[0.24em] text-[var(--accent-primary)]">
           Control Center
         </p>
         <h1 className="mt-2 text-3xl font-black tracking-tight">Settings</h1>
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          Tune Practice Odds Mode, mix studio audio buses, audition 44.1 kHz sound effects, and manage your deterministic client seed.
+          Tune Practice Odds Mode, mix studio audio buses, transfer your profile between PC and Phone, and manage your deterministic client seed.
         </p>
       </header>
 
@@ -536,6 +1387,173 @@ export default function SettingsPage() {
               {reducedMotion ? 'Enabled' : 'Disabled'}
             </button>
           </div>
+        </div>
+      </section>
+
+      {/* Cross-Device Profile Sync Code (PC ↔ Phone) */}
+      <section className={`${panel} relative overflow-hidden border-sky-400/30`}>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-sky-400/80 to-transparent"
+        />
+
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-sky-400/40 bg-sky-500/12 text-sky-300">
+              <ArrowLeftRight className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-lg font-extrabold leading-tight">
+                Cross-Device Profile Sync Code
+              </h2>
+              <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Transfer your virtual practice profile between Desktop and Phone in 2 seconds
+              </p>
+            </div>
+          </div>
+
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-black tabular-nums"
+            style={{
+              borderColor: `${currentVipTier.accent}60`,
+              backgroundColor: `${currentVipTier.accent}18`,
+              color: currentVipTier.accent,
+            }}
+          >
+            <Smartphone className="h-3.5 w-3.5" />
+            {profileSummaryBadge}
+          </span>
+        </div>
+
+        <p className="text-xs leading-5 text-[var(--text-secondary)]">
+          Bundles your official virtual wallet, VIP progression &amp; relics, Practice Odds Mode,
+          and Bonus Hunt queue into a checksum-verified{' '}
+          <code className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] text-sky-300">
+            GAMPO1
+          </code>{' '}
+          transfer string. Practice GC credits only — zero accounts or servers required.
+        </p>
+
+        {/* Export Sync Code Block */}
+        <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/85 p-3.5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-[#00e701]" />
+              <span className="text-xs font-black uppercase tracking-wider text-white">
+                Export Sync Code
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold text-[var(--text-muted)] tabular-nums">
+              <span>Vault {formatCompactGc(vaultBalanceGc)}</span>
+              <span>·</span>
+              <span>{unlockedRelicsCount} relics</span>
+              <span>·</span>
+              <span>{queuedBonusesCount} queued</span>
+              <span>·</span>
+              <span className="font-mono text-sky-300">{syncSizeKb} KB</span>
+            </div>
+          </div>
+
+          <div className="max-h-20 overflow-y-auto break-all rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)] select-all">
+            {exportedSync.code}
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                setSyncRevision((r) => r + 1)
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 text-xs font-bold text-[var(--text-secondary)] transition hover:border-white/25 hover:text-white"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh Snapshot
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopySyncCode}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#00e701] px-4 py-2 text-xs font-black text-[#04180b] transition hover:brightness-110"
+            >
+              {copiedSync ? (
+                <>
+                  <Check className="h-3.5 w-3.5 stroke-[3]" />
+                  Copied Sync Code!
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  Copy Sync Code
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Restore Sync Code Block */}
+        <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/85 p-3.5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <label
+              htmlFor="gampo-restore-sync-input"
+              className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-wider text-white"
+            >
+              <Upload className="h-4 w-4 text-sky-300" />
+              Restore Sync Code
+            </label>
+            <span className="text-[10px] font-semibold text-[var(--text-muted)]">
+              FNV-1a verified before hydrating stores
+            </span>
+          </div>
+
+          <textarea
+            id="gampo-restore-sync-input"
+            value={restoreInput}
+            onChange={(event) => {
+              setRestoreInput(event.target.value)
+              if (restoreFeedback) setRestoreFeedback(null)
+            }}
+            rows={3}
+            placeholder="Paste GAMPO1-<checksum>-<base64> code from your other device..."
+            className="w-full resize-none break-all rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] outline-none transition placeholder:text-[var(--text-muted)] focus:border-sky-400"
+          />
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-[var(--text-muted)]">
+              Validates prefix, FNV-1a checksum &amp; field types before overwriting.
+            </span>
+            <button
+              type="button"
+              onClick={handleRestoreSyncCode}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/15 px-4 py-2 text-xs font-black text-sky-200 transition hover:bg-sky-500/25"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Verify &amp; Restore Profile
+            </button>
+          </div>
+
+          {restoreFeedback && (
+            <div
+              role="status"
+              className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs ${
+                restoreFeedback.tone === 'success'
+                  ? 'border-[#00e701]/45 bg-[#00e701]/12 text-[#00e701]'
+                  : 'border-[var(--accent-danger)]/45 bg-[var(--accent-danger)]/12 text-rose-300'
+              }`}
+            >
+              {restoreFeedback.tone === 'success' ? (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+              ) : (
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              )}
+              <div className="min-w-0">
+                <p className="font-black">{restoreFeedback.message}</p>
+                {restoreFeedback.detail && (
+                  <p className="mt-0.5 text-[11px] opacity-90">{restoreFeedback.detail}</p>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </section>
 

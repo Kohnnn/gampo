@@ -2,6 +2,9 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Activity,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Award,
   BarChart3,
   CalendarCheck,
@@ -12,6 +15,7 @@ import {
   Gift,
   Layers,
   LayoutGrid,
+  LineChart,
   Lock,
   Medal,
   Play,
@@ -22,11 +26,12 @@ import {
   Zap,
 } from 'lucide-react'
 import { playSound } from '../core/audio'
-import { catalogBySlug } from '../core/catalog'
+import { catalogBySlug, type CatalogVolatility } from '../core/catalog'
 import { formatCredits, formatMultiplier, formatPct, round2 } from '../core/format'
 import {
   MASTERY_BADGES,
   evaluateBadgeProgress,
+  formatCompactGc,
   getEffectiveStreakDay,
   useProgressionStore,
   type MasteryBadgeDef,
@@ -68,6 +73,14 @@ function InsightsMasteryIcon({ badge }: { badge: MasteryBadgeDef }) {
 }
 
 type AnalyticsBucket = 'slots' | 'originals' | 'tables' | 'cs2'
+type GameTableSortKey =
+  | 'title'
+  | 'rounds'
+  | 'wageredGc'
+  | 'expectedRtpPct'
+  | 'actualRtpPct'
+  | 'evDeltaGc'
+  | 'volatilityRank'
 
 const CS2_ARENA_SLUGS = new Set<string>(['cases', 'upgrader', 'roll', 'diceduels', 'clucknboom'])
 
@@ -76,6 +89,56 @@ const BUCKET_META: Record<AnalyticsBucket, { label: string; color: string; route
   originals: { label: 'GamPo Originals', color: '#00e701', route: '/mines' },
   tables: { label: 'Table Games', color: '#38bdf8', route: '/blackjack' },
   cs2: { label: 'CS2 Arena', color: '#c084fc', route: '/cases' },
+}
+
+const VOLATILITY_ORDER: Record<CatalogVolatility, number> = {
+  Low: 1,
+  Medium: 2,
+  'Med-High': 3,
+  High: 4,
+  'Very High': 5,
+}
+
+const VOLATILITY_SIGMA_PRIOR: Record<CatalogVolatility, number> = {
+  Low: 1.15,
+  Medium: 1.8,
+  'Med-High': 2.4,
+  High: 3.2,
+  'Very High': 4.5,
+}
+
+const VOLATILITY_BADGE_STYLES: Record<CatalogVolatility, string> = {
+  Low: 'border-emerald-400/35 bg-emerald-500/12 text-emerald-300',
+  Medium: 'border-sky-400/35 bg-sky-500/12 text-sky-300',
+  'Med-High': 'border-amber-400/35 bg-amber-500/12 text-amber-300',
+  High: 'border-orange-400/40 bg-orange-500/15 text-orange-300',
+  'Very High': 'border-rose-400/45 bg-rose-500/15 text-rose-300',
+}
+
+function resolveGameVolatility(slug: string): CatalogVolatility {
+  const entry = catalogBySlug[slug]
+  if (entry?.volatility) return entry.volatility
+  if (slug === 'blackjack' || slug === 'baccarat' || slug === 'coinflip' || slug === 'flip' || slug === 'rps') {
+    return 'Low'
+  }
+  if (slug === 'limbo' || slug === 'keno' || slug === 'lottery') {
+    return 'Very High'
+  }
+  if (
+    slug === 'crash' ||
+    slug === 'mines' ||
+    slug === 'tower' ||
+    slug === 'cases' ||
+    slug === 'upgrader' ||
+    slug === 'clucknboom' ||
+    slug === 'pump'
+  ) {
+    return 'High'
+  }
+  if (slug === 'plinko' || slug === 'dice' || slug === 'roll' || slug === 'wheel' || slug === 'sicbo') {
+    return 'Med-High'
+  }
+  return 'Medium'
 }
 
 interface ParsedRound {
@@ -92,6 +155,34 @@ interface ParsedRound {
   multiplier: number
   cumulativePnl: number
   createdAt: number
+}
+
+interface EvPoint {
+  round: ParsedRound
+  stepIndex: number
+  houseEdgePct: number
+  roundEvGc: number
+  cumEvGc: number
+  cumRealizedGc: number
+  luckDeltaGc: number
+}
+
+interface GameBreakdownRow {
+  slug: string
+  title: string
+  route: string
+  cover: string
+  volatility: CatalogVolatility
+  volatilityRank: number
+  rounds: number
+  wageredGc: number
+  returnedGc: number
+  netGc: number
+  houseEdgePct: number
+  expectedRtpPct: number
+  actualRtpPct: number
+  evDeltaGc: number
+  bestMult: number
 }
 
 function classifyBucket(slug?: string): AnalyticsBucket {
@@ -219,6 +310,19 @@ export default function InsightsPage() {
   }
 
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
+  const [hoveredEvIdx, setHoveredEvIdx] = useState<number | null>(null)
+  const [sortKey, setSortKey] = useState<GameTableSortKey>('wageredGc')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+
+  const handleSortToggle = (key: GameTableSortKey) => {
+    playSound('click')
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'))
+    } else {
+      setSortKey(key)
+      setSortDir(key === 'title' ? 'asc' : 'desc')
+    }
+  }
 
   const analytics = useMemo(() => {
     const rounds = parseRoundsFromHistory(history)
@@ -270,7 +374,287 @@ export default function InsightsPage() {
     }
   }, [history, totalWagered])
 
-  // Interactive SVG Cumulative P&L Curve Geometry
+  // Session EV vs Actual Luck Curve (last up to 100 rounds)
+  const evAnalysis = useMemo(() => {
+    const windowRounds = analytics.rounds.slice(-100)
+    const points: EvPoint[] = []
+    let cumEvGc = 0
+    let cumRealizedGc = 0
+    let windowStaked = 0
+    let windowReturned = 0
+    let weightedExpectedReturn = 0
+    let theoVarianceSum = 0
+    const residuals: number[] = []
+
+    for (let i = 0; i < windowRounds.length; i += 1) {
+      const r = windowRounds[i]
+      const meta = catalogBySlug[r.game]
+      const houseEdgePct = meta?.houseEdgePct ?? 3.0
+      const houseEdge = houseEdgePct / 100
+      const roundEvGc = -(r.stakeGc * houseEdge)
+
+      cumEvGc = round2(cumEvGc + roundEvGc)
+      cumRealizedGc = round2(cumRealizedGc + r.netGc)
+      windowStaked += r.stakeGc
+      windowReturned += r.returnGc
+      weightedExpectedReturn += r.stakeGc * (1 - houseEdge)
+
+      const vol = resolveGameVolatility(r.game)
+      const priorSigma = VOLATILITY_SIGMA_PRIOR[vol]
+      const perRoundSd = Math.max(1, r.stakeGc * priorSigma)
+      theoVarianceSum += perRoundSd * perRoundSd
+      residuals.push(r.netGc - roundEvGc)
+
+      points.push({
+        round: r,
+        stepIndex: i + 1,
+        houseEdgePct,
+        roundEvGc: round2(roundEvGc),
+        cumEvGc,
+        cumRealizedGc,
+        luckDeltaGc: round2(cumRealizedGc - cumEvGc),
+      })
+    }
+
+    const n = points.length
+    const actualRtpPct = windowStaked > 0 ? round2((windowReturned / windowStaked) * 100) : 0
+    const expectedRtpPct =
+      windowStaked > 0 ? round2((weightedExpectedReturn / windowStaked) * 100) : 0
+    const rtpDeltaPct = round2(actualRtpPct - expectedRtpPct)
+    const luckDeltaGc = round2(cumRealizedGc - cumEvGc)
+
+    let zScore = 0
+    if (n > 0 && windowStaked > 0) {
+      let blendedVariance = theoVarianceSum
+      if (n >= 5) {
+        const meanRes = residuals.reduce((s, v) => s + v, 0) / n
+        const empVarPerRound =
+          residuals.reduce((s, v) => s + (v - meanRes) * (v - meanRes), 0) / (n - 1)
+        const empTotalVar = empVarPerRound * n
+        blendedVariance = Math.max(
+          theoVarianceSum * 0.5,
+          theoVarianceSum * 0.5 + empTotalVar * 0.5,
+        )
+      }
+      const stdErr = Math.sqrt(Math.max(1e-6, blendedVariance))
+      zScore = round2(luckDeltaGc / stdErr)
+    }
+
+    const luckStatus =
+      n === 0
+        ? {
+            label: 'On Expectation ⚖️',
+            detail: 'Play rounds to measure session luck vs house math',
+            badgeClass: 'border-slate-400/35 bg-slate-500/15 text-slate-200',
+          }
+        : zScore >= 0.75
+          ? {
+              label: 'Running Hot 🔥',
+              detail: 'Realized net GC is outperforming theoretical EV',
+              badgeClass: 'border-[#00e701]/50 bg-[#00e701]/15 text-[#00e701]',
+            }
+          : zScore <= -0.75
+            ? {
+                label: 'Running Cold ❄️',
+                detail: 'Realized net GC is trailing theoretical EV',
+                badgeClass: 'border-rose-400/45 bg-rose-500/15 text-rose-300',
+              }
+            : {
+                label: 'On Expectation ⚖️',
+                detail: 'Realized trajectory is tracking closely to expected value',
+                badgeClass: 'border-[var(--accent-gold)]/45 bg-[var(--accent-gold)]/12 text-[var(--accent-gold)]',
+              }
+
+    return {
+      points,
+      windowCount: n,
+      windowStaked: round2(windowStaked),
+      windowReturned: round2(windowReturned),
+      cumEvGc,
+      cumRealizedGc,
+      luckDeltaGc,
+      actualRtpPct,
+      expectedRtpPct,
+      rtpDeltaPct,
+      zScore,
+      luckStatus,
+    }
+  }, [analytics.rounds])
+
+  // Dual-Line SVG Geometry for Session EV vs Realized Net GC Curve (0px clipping on 390px)
+  const evChart = useMemo(() => {
+    const width = 760
+    const height = 252
+    const padLeft = 60
+    const padRight = 18
+    const padTop = 20
+    const padBottom = 28
+    const innerW = width - padLeft - padRight
+    const innerH = height - padTop - padBottom
+
+    const pts = evAnalysis.points
+    if (pts.length === 0) {
+      return {
+        width,
+        height,
+        padLeft,
+        padRight,
+        padTop,
+        padBottom,
+        zeroY: padTop + innerH / 2,
+        coords: [] as Array<{ x: number; yReal: number; yEv: number; point: EvPoint }>,
+        realizedLinePath: '',
+        realizedAreaPath: '',
+        evLinePath: '',
+        yTicks: [] as Array<{ value: number; y: number; label: string }>,
+        xTicks: [] as Array<{ x: number; label: string }>,
+      }
+    }
+
+    const allValues = [
+      0,
+      ...pts.map((p) => p.cumRealizedGc),
+      ...pts.map((p) => p.cumEvGc),
+    ]
+    const rawMin = Math.min(...allValues)
+    const rawMax = Math.max(...allValues)
+    const rawSpan = Math.max(10, rawMax - rawMin)
+    const padVal = rawSpan * 0.1
+    const minVal = rawMin - padVal
+    const maxVal = rawMax + padVal
+    const span = Math.max(10, maxVal - minVal)
+
+    const toX = (i: number) =>
+      pts.length === 1 ? padLeft + innerW / 2 : padLeft + (i / (pts.length - 1)) * innerW
+    const toY = (v: number) => padTop + ((maxVal - v) / span) * innerH
+
+    const zeroY = toY(0)
+    const coords = pts.map((point, i) => ({
+      x: toX(i),
+      yReal: toY(point.cumRealizedGc),
+      yEv: toY(point.cumEvGc),
+      point,
+    }))
+
+    const realizedLinePath = `M ${coords.map((c) => `${c.x.toFixed(1)},${c.yReal.toFixed(1)}`).join(' L ')}`
+    const evLinePath = `M ${coords.map((c) => `${c.x.toFixed(1)},${c.yEv.toFixed(1)}`).join(' L ')}`
+    const realizedAreaPath =
+      coords.length === 1
+        ? ''
+        : `${realizedLinePath} L ${coords[coords.length - 1].x.toFixed(1)},${zeroY.toFixed(1)} L ${coords[0].x.toFixed(1)},${zeroY.toFixed(1)} Z`
+
+    const yTickValues = [maxVal, 0, minVal]
+    const yTicks = yTickValues.map((value) => ({
+      value,
+      y: toY(value),
+      label: `${value > 0 ? '+' : ''}${formatCompactGc(value, false)}`,
+    }))
+
+    const xTicks =
+      pts.length === 1
+        ? [{ x: coords[0].x, label: `R${pts[0].round.index}` }]
+        : [
+            { x: coords[0].x, label: `R${pts[0].round.index}` },
+            {
+              x: coords[Math.floor((coords.length - 1) / 2)].x,
+              label: `R${pts[Math.floor((pts.length - 1) / 2)].round.index}`,
+            },
+            {
+              x: coords[coords.length - 1].x,
+              label: `R${pts[pts.length - 1].round.index}`,
+            },
+          ]
+
+    return {
+      width,
+      height,
+      padLeft,
+      padRight,
+      padTop,
+      padBottom,
+      zeroY,
+      coords,
+      realizedLinePath,
+      realizedAreaPath,
+      evLinePath,
+      yTicks,
+      xTicks,
+    }
+  }, [evAnalysis.points])
+
+  const activeEvPoint =
+    hoveredEvIdx !== null && evChart.coords[hoveredEvIdx]
+      ? evChart.coords[hoveredEvIdx]
+      : evChart.coords[evChart.coords.length - 1] ?? null
+
+  const realizedPositive = evAnalysis.cumRealizedGc >= evAnalysis.cumEvGc
+  const realizedStrokeHex = realizedPositive ? '#00e701' : '#fb7185'
+
+  // Game-by-Game RTP & Volatility Breakdown Table rows
+  const sortedGameBreakdown = useMemo(() => {
+    const map = new Map<string, GameBreakdownRow>()
+
+    for (const r of analytics.rounds) {
+      const slug = r.game
+      const meta = catalogBySlug[slug]
+      const houseEdgePct = meta?.houseEdgePct ?? 3.0
+      const expectedRtpPct = meta?.rtpPct ?? round2(100 - houseEdgePct)
+      const volatility = resolveGameVolatility(slug)
+
+      let row = map.get(slug)
+      if (!row) {
+        row = {
+          slug,
+          title: meta?.title ?? r.gameTitle,
+          route: meta?.route ?? r.route,
+          cover: meta?.cover ?? r.cover,
+          volatility,
+          volatilityRank: VOLATILITY_ORDER[volatility],
+          rounds: 0,
+          wageredGc: 0,
+          returnedGc: 0,
+          netGc: 0,
+          houseEdgePct,
+          expectedRtpPct,
+          actualRtpPct: 0,
+          evDeltaGc: 0,
+          bestMult: 0,
+        }
+        map.set(slug, row)
+      }
+
+      row.rounds += 1
+      row.wageredGc = round2(row.wageredGc + r.stakeGc)
+      row.returnedGc = round2(row.returnedGc + r.returnGc)
+      row.netGc = round2(row.returnedGc - row.wageredGc)
+      if (r.multiplier > row.bestMult) row.bestMult = r.multiplier
+    }
+
+    const rows = Array.from(map.values()).map((row) => {
+      const actualRtpPct = row.wageredGc > 0 ? round2((row.returnedGc / row.wageredGc) * 100) : 0
+      const expectedNetGc = -(row.wageredGc * (row.houseEdgePct / 100))
+      const evDeltaGc = round2(row.netGc - expectedNetGc)
+      return {
+        ...row,
+        actualRtpPct,
+        evDeltaGc,
+      }
+    })
+
+    rows.sort((a, b) => {
+      let cmp = 0
+      if (sortKey === 'title') {
+        cmp = a.title.localeCompare(b.title)
+      } else {
+        cmp = a[sortKey] - b[sortKey]
+      }
+      return sortDir === 'asc' ? cmp : -cmp
+    })
+
+    return rows
+  }, [analytics.rounds, sortKey, sortDir])
+
+  // Interactive SVG Cumulative P&L Curve Geometry (preserved original)
   const chart = useMemo(() => {
     const width = 760
     const height = 220
@@ -325,11 +709,20 @@ export default function InsightsPage() {
     Object.values(analytics.buckets).reduce((s, b) => s + b.wagered, 0),
   )
 
+  const renderSortIcon = (key: GameTableSortKey) => {
+    if (sortKey !== key) return <ArrowUpDown className="h-3 w-3 opacity-50" />
+    return sortDir === 'desc' ? (
+      <ArrowDown className="h-3 w-3 text-[#00e701]" />
+    ) : (
+      <ArrowUp className="h-3 w-3 text-[#00e701]" />
+    )
+  }
+
   return (
-    <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 text-[var(--text-primary)] sm:px-6 lg:px-8">
+    <main className="mx-auto w-full max-w-6xl space-y-6 overflow-x-hidden px-4 py-6 text-[var(--text-primary)] sm:px-6 lg:px-8">
       {/* Header */}
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <p className="text-xs font-black uppercase tracking-[0.22em] text-sky-400">
             Player Analytics Observatory
           </p>
@@ -337,7 +730,7 @@ export default function InsightsPage() {
             Practice Insights & Telemetry
           </h1>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Live cumulative P&L curve, genre breakdown, and your biggest virtual multipliers.
+            Session EV vs realized luck curve, cumulative P&L telemetry, RTP breakdown, and your biggest virtual multipliers.
           </p>
         </div>
 
@@ -444,6 +837,479 @@ export default function InsightsPage() {
         </div>
       </section>
 
+      {/* Session EV vs Actual Luck Curve (Dual-Line Responsive SVG + Variance Telemetry) */}
+      <section className="rounded-2xl border border-sky-400/25 bg-[radial-gradient(ellipse_at_top_right,rgba(56,189,248,0.09),transparent_55%),var(--bg-panel)] p-4 shadow-lg sm:p-5">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <LineChart className="h-4 w-4 shrink-0 text-sky-400" />
+              <h2 className="text-base font-black text-white sm:text-lg">
+                Session EV vs Actual Luck Curve
+              </h2>
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-black ${evAnalysis.luckStatus.badgeClass}`}
+              >
+                {evAnalysis.luckStatus.label}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              Last {evAnalysis.windowCount} of 100 rounds · Comparing realized cumulative net GC
+              against theoretical house-edge EV trajectory.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1 font-bold text-white">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: realizedStrokeHex }}
+              />
+              Realized Net GC
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1 font-bold text-slate-300">
+              <span className="h-0.5 w-3 border-t-2 border-dashed border-slate-400" />
+              Theoretical EV
+            </span>
+          </div>
+        </div>
+
+        {/* Variance Z-Score & Actual vs Expected RTP Strip */}
+        <div className="mb-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <div className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+            <span className="block truncate text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              Luck Variance Z-Score
+            </span>
+            <strong
+              className={`mt-1 block truncate font-mono text-base font-black tabular-nums sm:text-lg ${
+                evAnalysis.zScore >= 0.75
+                  ? 'text-[#00e701]'
+                  : evAnalysis.zScore <= -0.75
+                    ? 'text-rose-400'
+                    : 'text-[var(--accent-gold)]'
+              }`}
+            >
+              {evAnalysis.windowCount > 0
+                ? `${evAnalysis.zScore > 0 ? '+' : ''}${evAnalysis.zScore.toFixed(2)}σ`
+                : '—'}
+            </strong>
+            <span className="block truncate text-[10px] text-[var(--text-muted)]">
+              {evAnalysis.luckStatus.detail}
+            </span>
+          </div>
+
+          <div className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+            <span className="block truncate text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              Actual vs Expected RTP
+            </span>
+            <strong className="mt-1 block truncate font-mono text-base font-black text-white tabular-nums sm:text-lg">
+              {evAnalysis.windowCount > 0 ? formatPct(evAnalysis.actualRtpPct) : '—'}
+            </strong>
+            <span className="block truncate text-[10px] text-[var(--text-muted)] tabular-nums">
+              Exp {evAnalysis.windowCount > 0 ? formatPct(evAnalysis.expectedRtpPct) : '—'}{' '}
+              {evAnalysis.windowCount > 0 && (
+                <span
+                  className={
+                    evAnalysis.rtpDeltaPct >= 0 ? 'font-bold text-[#00e701]' : 'font-bold text-rose-400'
+                  }
+                >
+                  ({evAnalysis.rtpDeltaPct >= 0 ? '+' : ''}
+                  {evAnalysis.rtpDeltaPct.toFixed(2)}%)
+                </span>
+              )}
+            </span>
+          </div>
+
+          <div className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+            <span className="block truncate text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              Theoretical EV (100R)
+            </span>
+            <strong
+              title={formatCredits(evAnalysis.cumEvGc)}
+              className="mt-1 block truncate font-mono text-base font-black text-slate-300 tabular-nums sm:text-lg"
+            >
+              {evAnalysis.windowCount > 0
+                ? `${evAnalysis.cumEvGc > 0 ? '+' : ''}${formatCompactGc(evAnalysis.cumEvGc)}`
+                : '—'}
+            </strong>
+            <span className="block truncate text-[10px] text-[var(--text-muted)] tabular-nums">
+              On {formatCompactGc(evAnalysis.windowStaked)} volume
+            </span>
+          </div>
+
+          <div className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+            <span className="block truncate text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              Luck Delta vs EV
+            </span>
+            <strong
+              title={formatCredits(evAnalysis.luckDeltaGc)}
+              className={`mt-1 block truncate font-mono text-base font-black tabular-nums sm:text-lg ${
+                evAnalysis.luckDeltaGc >= 0 ? 'text-[#00e701]' : 'text-rose-400'
+              }`}
+            >
+              {evAnalysis.windowCount > 0
+                ? `${evAnalysis.luckDeltaGc > 0 ? '+' : ''}${formatCompactGc(evAnalysis.luckDeltaGc)}`
+                : '—'}
+            </strong>
+            <span className="block truncate text-[10px] text-[var(--text-muted)] tabular-nums">
+              Realized {evAnalysis.cumRealizedGc > 0 ? '+' : ''}
+              {formatCompactGc(evAnalysis.cumRealizedGc)}
+            </span>
+          </div>
+        </div>
+
+        {/* Interactive Point Readout */}
+        {activeEvPoint && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-mono font-bold text-[var(--text-muted)]">
+                Round #{activeEvPoint.point.round.index}
+              </span>
+              <span className="font-black text-white">{activeEvPoint.point.round.gameTitle}</span>
+              <span className="font-mono text-slate-400">
+                Edge {activeEvPoint.point.houseEdgePct.toFixed(1)}%
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums">
+              <span className="text-slate-300">
+                EV {activeEvPoint.point.cumEvGc > 0 ? '+' : ''}
+                {formatCredits(activeEvPoint.point.cumEvGc)}
+              </span>
+              <span
+                className={`font-black ${
+                  activeEvPoint.point.cumRealizedGc >= activeEvPoint.point.cumEvGc
+                    ? 'text-[#00e701]'
+                    : 'text-rose-400'
+                }`}
+              >
+                Actual {activeEvPoint.point.cumRealizedGc > 0 ? '+' : ''}
+                {formatCredits(activeEvPoint.point.cumRealizedGc)}
+              </span>
+              <span
+                className={`font-black ${
+                  activeEvPoint.point.luckDeltaGc >= 0 ? 'text-sky-300' : 'text-amber-300'
+                }`}
+              >
+                Δ {activeEvPoint.point.luckDeltaGc > 0 ? '+' : ''}
+                {formatCompactGc(activeEvPoint.point.luckDeltaGc)}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Dual-Line SVG Chart Container */}
+        <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-2 sm:p-3">
+          {evChart.coords.length === 0 ? (
+            <div className="flex h-52 flex-col items-center justify-center px-4 text-center">
+              <LineChart className="h-7 w-7 text-[var(--text-muted)]" />
+              <p className="mt-2 text-sm font-bold text-[var(--text-secondary)]">
+                Play practice rounds to plot Theoretical EV vs Realized Luck
+              </p>
+              <Link
+                to="/blackjack"
+                className="mt-3 rounded-lg bg-[#00e701] px-3.5 py-1.5 text-xs font-black text-[#04180b]"
+              >
+                Start Practice Session
+              </Link>
+            </div>
+          ) : (
+            <svg
+              viewBox={`0 0 ${evChart.width} ${evChart.height}`}
+              preserveAspectRatio="xMidYMid meet"
+              className="block h-52 w-full sm:h-64"
+              role="img"
+              aria-label="Expected Value versus Realized Net GC dual-line chart"
+              onMouseLeave={() => setHoveredEvIdx(null)}
+            >
+              <defs>
+                <linearGradient id="evRealizedAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={realizedStrokeHex} stopOpacity="0.32" />
+                  <stop offset="100%" stopColor={realizedStrokeHex} stopOpacity="0.02" />
+                </linearGradient>
+              </defs>
+
+              {/* Y-Axis Gridlines & Labels */}
+              {evChart.yTicks.map((tick, idx) => (
+                <g key={idx}>
+                  <line
+                    x1={evChart.padLeft}
+                    y1={tick.y}
+                    x2={evChart.width - evChart.padRight}
+                    y2={tick.y}
+                    stroke={tick.value === 0 ? '#64748b' : 'rgba(148,163,184,0.18)'}
+                    strokeWidth={tick.value === 0 ? 1.2 : 1}
+                    strokeDasharray={tick.value === 0 ? '4 4' : '2 4'}
+                  />
+                  <text
+                    x={evChart.padLeft - 8}
+                    y={tick.y + 3.5}
+                    textAnchor="end"
+                    fill="#94a3b8"
+                    fontSize="10"
+                    fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                  >
+                    {tick.label}
+                  </text>
+                </g>
+              ))}
+
+              {/* X-Axis Round Labels */}
+              {evChart.xTicks.map((tick, idx) => (
+                <text
+                  key={idx}
+                  x={tick.x}
+                  y={evChart.height - 8}
+                  textAnchor={idx === 0 ? 'start' : idx === evChart.xTicks.length - 1 ? 'end' : 'middle'}
+                  fill="#64748b"
+                  fontSize="10"
+                  fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                >
+                  {tick.label}
+                </text>
+              ))}
+
+              {/* Realized Area Fill */}
+              {evChart.realizedAreaPath && (
+                <path d={evChart.realizedAreaPath} fill="url(#evRealizedAreaGrad)" />
+              )}
+
+              {/* Dashed Titanium Theoretical EV Line */}
+              <path
+                d={evChart.evLinePath}
+                fill="none"
+                stroke="#94a3b8"
+                strokeWidth="2"
+                strokeDasharray="6 4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+
+              {/* Solid Emerald / Coral Realized Net GC Line */}
+              <path
+                d={evChart.realizedLinePath}
+                fill="none"
+                stroke={realizedStrokeHex}
+                strokeWidth="2.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+
+              {/* Active Crosshair + Dual Markers */}
+              {activeEvPoint && (
+                <g pointerEvents="none">
+                  <line
+                    x1={activeEvPoint.x}
+                    y1={evChart.padTop}
+                    x2={activeEvPoint.x}
+                    y2={evChart.height - evChart.padBottom}
+                    stroke="rgba(255,255,255,0.2)"
+                    strokeWidth="1"
+                  />
+                  <circle
+                    cx={activeEvPoint.x}
+                    cy={activeEvPoint.yEv}
+                    r="4"
+                    fill="#94a3b8"
+                    stroke="#0a1219"
+                    strokeWidth="1.5"
+                  />
+                  <circle
+                    cx={activeEvPoint.x}
+                    cy={activeEvPoint.yReal}
+                    r="5.5"
+                    fill={realizedStrokeHex}
+                    stroke="#0a1219"
+                    strokeWidth="2"
+                  />
+                </g>
+              )}
+
+              {/* Wide Hit Columns for effortless hover & mobile tap */}
+              {evChart.coords.map((pt, idx) => {
+                const colWidth =
+                  evChart.coords.length > 1
+                    ? (evChart.width - evChart.padLeft - evChart.padRight) /
+                      (evChart.coords.length - 1)
+                    : evChart.width - evChart.padLeft - evChart.padRight
+                return (
+                  <rect
+                    key={pt.point.round.id}
+                    x={Math.max(evChart.padLeft, pt.x - colWidth / 2)}
+                    y={evChart.padTop}
+                    width={Math.max(8, colWidth)}
+                    height={evChart.height - evChart.padTop - evChart.padBottom}
+                    fill="transparent"
+                    className="cursor-pointer"
+                    onMouseEnter={() => setHoveredEvIdx(idx)}
+                    onClick={() => setHoveredEvIdx(idx)}
+                  />
+                )
+              })}
+            </svg>
+          )}
+        </div>
+      </section>
+
+      {/* Sortable Game-by-Game RTP & Volatility Breakdown Table */}
+      <section className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-lg">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-5 py-4">
+          <div>
+            <h2 className="text-base font-black text-white sm:text-lg">
+              Game-by-Game RTP & Volatility Breakdown
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Click any column header to sort by volume, realized RTP %, luck delta vs EV, or volatility.
+            </p>
+          </div>
+          <span className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono text-[11px] font-bold text-[var(--text-muted)] tabular-nums">
+            {sortedGameBreakdown.length} {sortedGameBreakdown.length === 1 ? 'game' : 'games'} played
+          </span>
+        </div>
+
+        {sortedGameBreakdown.length === 0 ? (
+          <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
+            <BarChart3 className="h-7 w-7 text-[var(--text-muted)]" />
+            <p className="mt-2 text-xs font-bold text-[var(--text-secondary)]">
+              No per-game RTP records yet
+            </p>
+            <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+              Settled rounds across Slots, Originals, Tables, and CS2 Arena appear here with live RTP vs expected math.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[680px] text-left text-xs">
+              <thead className="border-b border-[var(--border)] bg-[var(--bg-canvas)]/75 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                <tr>
+                  <th className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => handleSortToggle('title')}
+                      className="inline-flex items-center gap-1 hover:text-white"
+                    >
+                      Game {renderSortIcon('title')}
+                    </button>
+                  </th>
+                  <th className="px-3 py-3">
+                    <button
+                      type="button"
+                      onClick={() => handleSortToggle('volatilityRank')}
+                      className="inline-flex items-center gap-1 hover:text-white"
+                    >
+                      Volatility {renderSortIcon('volatilityRank')}
+                    </button>
+                  </th>
+                  <th className="px-3 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleSortToggle('rounds')}
+                      className="inline-flex items-center gap-1 hover:text-white"
+                    >
+                      Rounds {renderSortIcon('rounds')}
+                    </button>
+                  </th>
+                  <th className="px-3 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleSortToggle('wageredGc')}
+                      className="inline-flex items-center gap-1 hover:text-white"
+                    >
+                      Wagered {renderSortIcon('wageredGc')}
+                    </button>
+                  </th>
+                  <th className="px-3 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleSortToggle('expectedRtpPct')}
+                      className="inline-flex items-center gap-1 hover:text-white"
+                    >
+                      Exp RTP {renderSortIcon('expectedRtpPct')}
+                    </button>
+                  </th>
+                  <th className="px-3 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleSortToggle('actualRtpPct')}
+                      className="inline-flex items-center gap-1 hover:text-white"
+                    >
+                      Actual RTP {renderSortIcon('actualRtpPct')}
+                    </button>
+                  </th>
+                  <th className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleSortToggle('evDeltaGc')}
+                      className="inline-flex items-center gap-1 hover:text-white"
+                    >
+                      Luck vs EV {renderSortIcon('evDeltaGc')}
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]/60">
+                {sortedGameBreakdown.map((row) => {
+                  const rtpBeat = row.actualRtpPct >= row.expectedRtpPct
+                  return (
+                    <tr key={row.slug} className="transition hover:bg-[var(--bg-surface)]/45">
+                      <td className="px-4 py-3">
+                        <Link
+                          to={row.route}
+                          className="flex items-center gap-2.5 font-bold text-white hover:text-[#00e701]"
+                        >
+                          {row.cover && (
+                            <img
+                              src={row.cover}
+                              alt=""
+                              className="h-8 w-6 shrink-0 rounded bg-[var(--bg-canvas)] object-cover"
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <span className="block truncate">{row.title}</span>
+                            <span className="block font-mono text-[10px] font-normal text-[var(--text-muted)]">
+                              Peak {row.bestMult > 0 ? formatMultiplier(row.bestMult) : '—'}
+                            </span>
+                          </div>
+                        </Link>
+                      </td>
+                      <td className="px-3 py-3">
+                        <span
+                          className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-wide ${VOLATILITY_BADGE_STYLES[row.volatility]}`}
+                        >
+                          {row.volatility}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono font-bold text-[var(--text-secondary)] tabular-nums">
+                        {row.rounds}
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono font-bold text-white tabular-nums">
+                        {formatCompactGc(row.wageredGc)}
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono text-slate-300 tabular-nums">
+                        {formatPct(row.expectedRtpPct)}
+                      </td>
+                      <td
+                        className={`px-3 py-3 text-right font-mono font-black tabular-nums ${
+                          rtpBeat ? 'text-[#00e701]' : 'text-rose-400'
+                        }`}
+                      >
+                        {formatPct(row.actualRtpPct)}
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-right font-mono font-black tabular-nums ${
+                          row.evDeltaGc >= 0 ? 'text-[#00e701]' : 'text-rose-400'
+                        }`}
+                      >
+                        {row.evDeltaGc > 0 ? '+' : ''}
+                        {formatCredits(row.evDeltaGc)}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
       {/* Interactive SVG Cumulative Practice P&L Curve */}
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-lg">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -491,7 +1357,7 @@ export default function InsightsPage() {
           ) : (
             <svg
               viewBox={`0 0 ${chart.width} ${chart.height}`}
-              className="h-56 w-full overflow-visible"
+              className="block h-56 w-full"
               role="img"
               aria-label="Interactive cumulative practice P&L chart"
               onMouseLeave={() => setHoveredIdx(null)}
@@ -556,6 +1422,7 @@ export default function InsightsPage() {
                       strokeWidth="1.5"
                       className="cursor-pointer transition-all"
                       onMouseEnter={() => setHoveredIdx(idx)}
+                      onClick={() => setHoveredIdx(idx)}
                     />
                   </g>
                 )

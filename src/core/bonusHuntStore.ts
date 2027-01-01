@@ -4,6 +4,7 @@ import { readStorage, writeStorage } from '../utils/storage.js'
 export const BONUS_HUNT_STORAGE_KEY = 'gampo_v2_bonus_hunt'
 export const MAX_SESSION_SPIN_POINTS = 120
 export const MAX_RECORDED_REPLAYS = 30
+export const DEFAULT_PROJECTION_MULT = 70
 
 export type QueuedBonusStatus = 'queued' | 'opening' | 'opened'
 
@@ -56,6 +57,7 @@ export interface QueuedBonusEntry {
     status: QueuedBonusStatus
     winGc?: number
     multiplier?: number
+    spinsPlayed?: number
 }
 
 export interface AddQueuedBonusInput {
@@ -106,6 +108,28 @@ export interface HuntSummary {
     realizedRoiPct: number
 }
 
+export interface HuntTelemetry {
+    totalCount: number
+    totalCostGc: number
+    totalWonGc: number
+    netProfitGc: number
+    roiPct: number
+    openedCount: number
+    remainingCount: number
+    remainingStakeSum: number
+    currentAvgMult: number
+    breakEvenAvgMult: number | null
+    projectedFinalGc: number
+    bestBonus: QueuedBonusEntry | null
+}
+
+export type HuntTelemetryInput =
+    | readonly QueuedBonusEntry[]
+    | {
+          queuedBonuses: readonly QueuedBonusEntry[]
+          huntTargetCostGc?: number
+      }
+
 export interface BonusHuntState {
     collectMode: boolean
     huntTargetCostGc: number
@@ -123,6 +147,13 @@ export interface BonusHuntState {
     removeQueuedBonus: (id: string) => boolean
     startOpeningHunt: () => QueuedBonusEntry | null
     recordOpenedBonus: (id: string, winGc: number) => QueuedBonusEntry | null
+    recordMarathonOutcome: (
+        huntId: string,
+        entryId: string,
+        wonGc: number,
+        multiplier: number,
+        spinsPlayed: number,
+    ) => HuntTelemetry | null
     advanceOpening: () => QueuedBonusEntry | null
     clearHunt: () => void
     recordSessionSpin: (input: RecordSessionSpinInput) => void
@@ -141,6 +172,7 @@ type PersistedBonusHunt = Omit<
     | 'removeQueuedBonus'
     | 'startOpeningHunt'
     | 'recordOpenedBonus'
+    | 'recordMarathonOutcome'
     | 'advanceOpening'
     | 'clearHunt'
     | 'recordSessionSpin'
@@ -249,6 +281,116 @@ export function computeHuntSummary(bonuses: readonly QueuedBonusEntry[]): HuntSu
     }
 }
 
+/**
+ * Pure Bonus Hunt 2.0 telemetry helper.
+ * Accepts either a `QueuedBonusEntry[]` list or a hunt object containing `queuedBonuses`.
+ * - `currentAvgMult`: stake-weighted realized average multiplier across opened bonuses.
+ * - `breakEvenAvgMult`: exact needed average `×` across remaining unopened bonuses to break even
+ *   on `totalCostGc`, `0` if already at/above break-even with unopened bonuses left, or `null` if no remaining bonuses.
+ * - `projectedFinalGc`: projected final return assuming remaining bonuses hit `currentAvgMult` (or `70×` fallback).
+ * - `bestBonus`: MVP opened bonus ranked by highest multiplier, breaking ties by highest virtual GC payout.
+ */
+export function computeHuntTelemetry(hunt: HuntTelemetryInput): HuntTelemetry {
+    const bonuses: readonly QueuedBonusEntry[] = Array.isArray(hunt)
+        ? hunt
+        : hunt && typeof hunt === 'object' && 'queuedBonuses' in hunt && Array.isArray(hunt.queuedBonuses)
+            ? hunt.queuedBonuses
+            : []
+
+    const totalCount = bonuses.length
+    let openedCount = 0
+    let remainingCount = 0
+    let totalCostGc = 0
+    let totalWonGc = 0
+    let openedStakeSum = 0
+    let remainingStakeSum = 0
+    let bestBonus: QueuedBonusEntry | null = null
+
+    for (const entry of bonuses) {
+        const cost = finiteNonNegative(entry.triggerCostGc) ? entry.triggerCostGc : 0
+        totalCostGc += cost
+
+        if (entry.status === 'opened') {
+            openedCount += 1
+            const winGc =
+                typeof entry.winGc === 'number' && finiteNonNegative(entry.winGc)
+                    ? roundCents(entry.winGc)
+                    : 0
+            totalWonGc += winGc
+
+            const stakeGc = finitePositive(entry.stakeGc) ? entry.stakeGc : 0
+            openedStakeSum += stakeGc
+
+            const entryMult =
+                typeof entry.multiplier === 'number' && finiteNonNegative(entry.multiplier)
+                    ? roundCents(entry.multiplier)
+                    : stakeGc > 0
+                        ? roundCents(winGc / stakeGc)
+                        : 0
+
+            if (
+                (winGc > 0 || entryMult > 0) &&
+                (bestBonus === null ||
+                    entryMult > (bestBonus.multiplier ?? 0) ||
+                    (entryMult === (bestBonus.multiplier ?? 0) && winGc > (bestBonus.winGc ?? 0)))
+            ) {
+                bestBonus = {
+                    ...entry,
+                    winGc,
+                    multiplier: entryMult,
+                }
+            }
+        } else {
+            remainingCount += 1
+            if (finitePositive(entry.stakeGc)) {
+                remainingStakeSum += entry.stakeGc
+            }
+        }
+    }
+
+    totalCostGc = roundCents(totalCostGc)
+    totalWonGc = roundCents(totalWonGc)
+    openedStakeSum = roundCents(openedStakeSum)
+    remainingStakeSum = roundCents(remainingStakeSum)
+
+    const netProfitGc = roundCents(totalWonGc - totalCostGc)
+    const roiPct =
+        totalCostGc > 0 && openedCount > 0
+            ? roundCents(((totalWonGc - totalCostGc) / totalCostGc) * 100)
+            : 0
+    const currentAvgMult =
+        openedCount > 0 && openedStakeSum > 0
+            ? roundCents(totalWonGc / openedStakeSum)
+            : 0
+
+    const deficitGc = roundCents(Math.max(0, totalCostGc - totalWonGc))
+    const breakEvenAvgMult: number | null =
+        remainingCount === 0 || remainingStakeSum <= 0
+            ? null
+            : deficitGc <= 0
+                ? 0
+                : roundCents(deficitGc / remainingStakeSum)
+
+    const projectionMult =
+        openedCount > 0 && currentAvgMult > 0 ? currentAvgMult : DEFAULT_PROJECTION_MULT
+    const projectedFinalGc = roundCents(totalWonGc + remainingStakeSum * projectionMult)
+
+    return {
+        totalCount,
+        totalCostGc,
+        totalWonGc,
+        netProfitGc,
+        roiPct,
+        openedCount,
+        remainingCount,
+        remainingStakeSum,
+        currentAvgMult,
+        breakEvenAvgMult,
+        projectedFinalGc,
+        bestBonus,
+    }
+}
+
 function sanitizeQueuedBonuses(raw: unknown): QueuedBonusEntry[] {
     if (!Array.isArray(raw)) return []
     const out: QueuedBonusEntry[] = []
@@ -287,6 +429,9 @@ function sanitizeQueuedBonuses(raw: unknown): QueuedBonusEntry[] {
             entry.multiplier = finiteNonNegative(Number(rec.multiplier))
                 ? roundCents(Number(rec.multiplier))
                 : roundCents(winGc / entry.stakeGc)
+            if (finitePositive(Number(rec.spinsPlayed))) {
+                entry.spinsPlayed = Math.floor(Number(rec.spinsPlayed))
+            }
         }
         out.push(entry)
     }
@@ -601,6 +746,54 @@ export const bonusHuntStore = create<BonusHuntState>((set, get) => ({
         return updated
     },
 
+    recordMarathonOutcome(huntId, entryId, wonGc, multiplier, spinsPlayed) {
+        void huntId
+        if (!entryId || !finiteNonNegative(wonGc)) return null
+        const state = get()
+        const idx = state.queuedBonuses.findIndex((entry) => entry.id === entryId)
+        if (idx === -1) return null
+
+        const target = state.queuedBonuses[idx]
+        if (target.status === 'opened') return null
+
+        const roundedWin = roundCents(wonGc)
+        const resolvedMult =
+            typeof multiplier === 'number' && finiteNonNegative(multiplier)
+                ? roundCents(multiplier)
+                : finitePositive(target.stakeGc)
+                    ? roundCents(roundedWin / target.stakeGc)
+                    : 0
+        const resolvedSpins =
+            typeof spinsPlayed === 'number' && finiteNonNegative(spinsPlayed)
+                ? Math.floor(spinsPlayed)
+                : target.freeSpins
+
+        const updated: QueuedBonusEntry = {
+            ...target,
+            status: 'opened',
+            winGc: roundedWin,
+            multiplier: resolvedMult,
+            spinsPlayed: resolvedSpins,
+        }
+
+        const nextBonuses = state.queuedBonuses.map((entry, i) => (i === idx ? updated : entry))
+        const nextUnopenedIdx = nextBonuses.findIndex((entry) => entry.status !== 'opened')
+        const nextOpeningIndex =
+            nextUnopenedIdx === -1
+                ? null
+                : state.openingIndex === idx
+                    ? nextUnopenedIdx
+                    : state.openingIndex
+
+        set({
+            collectMode: false,
+            queuedBonuses: nextBonuses,
+            openingIndex: nextOpeningIndex,
+        })
+
+        return computeHuntTelemetry(nextBonuses)
+    },
+
     advanceOpening() {
         const state = get()
         const startFrom = state.openingIndex !== null ? state.openingIndex + 1 : 0
@@ -769,6 +962,7 @@ bonusHuntStore.subscribe((state) => {
         removeQueuedBonus: _removeQueuedBonus,
         startOpeningHunt: _startOpeningHunt,
         recordOpenedBonus: _recordOpenedBonus,
+        recordMarathonOutcome: _recordMarathonOutcome,
         advanceOpening: _advanceOpening,
         clearHunt: _clearHunt,
         recordSessionSpin: _recordSessionSpin,
@@ -785,6 +979,7 @@ bonusHuntStore.subscribe((state) => {
     void _removeQueuedBonus
     void _startOpeningHunt
     void _recordOpenedBonus
+    void _recordMarathonOutcome
     void _advanceOpening
     void _clearHunt
     void _recordSessionSpin

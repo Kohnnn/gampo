@@ -1,8 +1,10 @@
 import { Howl, Howler } from 'howler'
-import { DEFAULT_BGM_VOLUME, walletStore } from './walletStore'
+import { readStorage, writeStorage } from '../utils/storage.js'
+import { DEFAULT_BGM_VOLUME, DEFAULT_SFX_VOLUME, walletStore } from './walletStore'
 
 export type AudioEvent =
     | 'click'
+    | 'card'
     | 'chip'
     | 'deal'
     | 'flip'
@@ -14,6 +16,9 @@ export type AudioEvent =
     | 'explode'
     | 'cashout'
     | 'drop'
+    | 'thunder'
+    | 'katana'
+    | 'duel'
     | 'minesReveal'
     | 'plinkoPeg'
     | 'plinkoBucket'
@@ -62,8 +67,27 @@ export type PlaySoundOptions = {
     pan?: number
 }
 
+export type AmbientThemeId =
+    | 'olympus'
+    | 'western'
+    | 'samurai'
+    | 'casino'
+    | 'vault'
+    | 'candy'
+
+export type AudioMixState = {
+    muted: boolean
+    sfxVolume: number
+    musicVolume: number
+    musicEnabled: boolean
+    activeTheme: string | null
+}
+
+export const AUDIO_MIX_STORAGE_KEY = 'gampo_v2_audio_mix'
+
 export const AUDIO_MANIFEST: Record<AudioEvent, string> = {
     click: '/audio/common/click.wav',
+    card: '/audio/kenney/casino/card-slide-1.ogg',
     chip: '/audio/kenney/casino/chip-lay-1.ogg',
     deal: '/audio/kenney/casino/card-slide-1.ogg',
     flip: '/audio/kenney/casino/card-place-1.ogg',
@@ -75,6 +99,9 @@ export const AUDIO_MANIFEST: Record<AudioEvent, string> = {
     explode: '/audio/cases/c4Boom.wav',
     cashout: '/audio/common/cashout.wav',
     drop: '/audio/cases/reveal.wav',
+    thunder: '/audio/slots/thunderStrike.wav',
+    katana: '/audio/slots/katanaSlash.wav',
+    duel: '/audio/slots/duelShot.wav',
     minesReveal: '/audio/mines/reveal.wav',
     plinkoPeg: '/audio/plinko/peg.wav',
     plinkoBucket: '/audio/plinko/bucket.wav',
@@ -115,6 +142,14 @@ export const AUDIO_MANIFEST: Record<AudioEvent, string> = {
     upgraderTick: '/audio/cases/upgraderTick.wav',
     upgraderHit: '/audio/cases/upgraderHit.wav',
     upgraderMiss: '/audio/cases/upgraderMiss.wav',
+}
+
+function clamp01(value: number): number {
+    return Math.min(1, Math.max(0, value))
+}
+
+function clampRange(value: number, min: number, max: number): number {
+    return Math.min(max, Math.max(min, value))
 }
 
 // ---------------------------------------------------------------------------
@@ -181,7 +216,7 @@ function resolveVolumeScale(opts?: PlaySoundOptions): number {
 }
 
 // ---------------------------------------------------------------------------
-// Anti-Spam Polyphony Throttle & Auto-Ducking Event Sets
+// Anti-Spam Polyphony Throttle, Auto-Ducking & Layered Foley Event Sets
 // ---------------------------------------------------------------------------
 
 const TICK_THROTTLE_MS = 30
@@ -203,6 +238,24 @@ const AUTO_DUCK_EVENTS: ReadonlySet<AudioEvent> = new Set<AudioEvent>([
     'upgraderHit',
 ])
 
+const LAYERED_FOLEY_EVENTS: ReadonlySet<AudioEvent> = new Set<AudioEvent>([
+    'card',
+    'deal',
+    'flip',
+    'chip',
+    'slotStop',
+    'slotAnticipation',
+    'slotCoinShower',
+    'slotJackpot',
+    'bigwin',
+    'thunder',
+    'slotThunder',
+    'katana',
+    'slotKatanaSlash',
+    'duel',
+    'slotDuelShot',
+])
+
 const lastTickTimestamp = new Map<AudioEvent, number>()
 
 type SoundHandle = {
@@ -215,7 +268,265 @@ type SoundHandle = {
 }
 
 // ---------------------------------------------------------------------------
-// Warm Dual-Detuned Harmonic WebAudio Fallback (Zero Sawtooth Buzz)
+// Persisted Independent Mix State (readStorage / writeStorage boundary)
+// ---------------------------------------------------------------------------
+
+type PersistedAudioMix = {
+    sfxVolume?: number
+    musicVolume?: number
+    musicEnabled?: boolean
+}
+
+function loadInitialMixState(): {
+    muted: boolean
+    sfxVolume: number
+    musicVolume: number
+    musicEnabled: boolean
+    hasStoredMix: boolean
+} {
+    const wallet = walletStore.getState()
+    const stored = readStorage<PersistedAudioMix | null>(AUDIO_MIX_STORAGE_KEY, null)
+    const hasStoredMix = Boolean(stored && typeof stored === 'object')
+    const sfxVolume = stored && typeof stored.sfxVolume === 'number' && Number.isFinite(stored.sfxVolume)
+        ? clamp01(stored.sfxVolume)
+        : Number.isFinite(wallet.sfxVolume)
+            ? clamp01(wallet.sfxVolume)
+            : DEFAULT_SFX_VOLUME
+    const musicVolume = stored && typeof stored.musicVolume === 'number' && Number.isFinite(stored.musicVolume)
+        ? clamp01(stored.musicVolume)
+        : Number.isFinite(wallet.bgmVolume)
+            ? clamp01(wallet.bgmVolume)
+            : DEFAULT_BGM_VOLUME
+    const musicEnabled = stored && typeof stored.musicEnabled === 'boolean'
+        ? stored.musicEnabled
+        : Boolean(wallet.bgmEnabled)
+    return {
+        muted: Boolean(wallet.soundMuted),
+        sfxVolume,
+        musicVolume,
+        musicEnabled,
+        hasStoredMix,
+    }
+}
+
+const initialMix = loadInitialMixState()
+let mixMuted = initialMix.muted
+let mixSfxVolume = initialMix.sfxVolume
+let mixMusicVolume = initialMix.musicVolume
+let mixMusicEnabled = initialMix.musicEnabled
+let activeAmbientTheme: AmbientThemeId | null = null
+let ambientDuckFactor = 1
+let isSyncingStoreFromAudio = false
+
+function persistAudioMix(): void {
+    writeStorage(AUDIO_MIX_STORAGE_KEY, {
+        sfxVolume: mixSfxVolume,
+        musicVolume: mixMusicVolume,
+        musicEnabled: mixMusicEnabled,
+    })
+}
+
+function resolveMasterVolume(): number {
+    const raw = walletStore.getState().volume
+    return Number.isFinite(raw) ? clamp01(raw) : 0
+}
+
+// ---------------------------------------------------------------------------
+// Studio Layered WebAudio Synthesizer v2 (Independent Buses + Limiter)
+// ---------------------------------------------------------------------------
+
+type AudioBusGraph = {
+    ctx: AudioContext
+    masterGain: GainNode
+    sfxGain: GainNode
+    musicGain: GainNode
+    sfxLimiter: DynamicsCompressorNode | null
+    whiteNoiseBuffer: AudioBuffer | null
+    pinkNoiseBuffer: AudioBuffer | null
+}
+
+let audioGraph: AudioBusGraph | null = null
+let activeAudioCtor: (typeof AudioContext) | null = null
+
+function getAudioContextCtor(): (typeof AudioContext) | null {
+    if (typeof window !== 'undefined') {
+        const ctor = window.AudioContext
+            || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        if (typeof ctor === 'function') return ctor
+    }
+    if (typeof globalThis !== 'undefined') {
+        const g = globalThis as unknown as {
+            AudioContext?: typeof AudioContext
+            webkitAudioContext?: typeof AudioContext
+        }
+        const ctor = g.AudioContext || g.webkitAudioContext
+        if (typeof ctor === 'function') return ctor
+    }
+    return null
+}
+
+function setAudioParamSafe(
+    param: AudioParam | undefined,
+    value: number,
+    now: number,
+    rampSeconds = 0.015,
+): void {
+    if (!param) return
+    const safe = Number.isFinite(value) ? value : 0
+    try {
+        if (typeof param.cancelScheduledValues === 'function') {
+            param.cancelScheduledValues(now)
+        }
+        if (rampSeconds > 0 && typeof param.setTargetAtTime === 'function') {
+            param.setTargetAtTime(safe, now, rampSeconds)
+            return
+        }
+        if (typeof param.setValueAtTime === 'function') {
+            param.setValueAtTime(safe, now)
+            return
+        }
+    } catch {
+        // Fallback for partial WebAudio implementations.
+    }
+    param.value = safe
+}
+
+/**
+ * Deterministic 32-bit LCG noise generator for Foley AudioBuffers.
+ * Produces repeatable white or 3-pole pink noise without non-deterministic RNG.
+ */
+function createDeterministicNoiseBuffer(
+    ctx: AudioContext,
+    durationSec: number,
+    color: 'white' | 'pink',
+    seed: number,
+): AudioBuffer | null {
+    if (typeof ctx.createBuffer !== 'function') return null
+    try {
+        const sampleRate = Number.isFinite(ctx.sampleRate) && ctx.sampleRate > 0
+            ? ctx.sampleRate
+            : 44100
+        const length = Math.max(64, Math.floor(sampleRate * durationSec))
+        const buffer = ctx.createBuffer(1, length, sampleRate)
+        const data = buffer.getChannelData(0)
+
+        let state = (seed >>> 0) || 0x9e3779b9
+        let b0 = 0
+        let b1 = 0
+        let b2 = 0
+
+        for (let i = 0; i < length; i += 1) {
+            // Numerical Recipes 32-bit LCG: X_{n+1} = (1664525 * X_n + 1013904223) mod 2^32
+            state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+            const white = (state / 0x80000000) - 1
+            if (color === 'white') {
+                data[i] = white
+            } else {
+                // 3-pole pinking filter (-3 dB/octave warm spectrum)
+                b0 = 0.99765 * b0 + white * 0.099046
+                b1 = 0.96300 * b1 + white * 0.2965164
+                b2 = 0.57000 * b2 + white * 1.0526913
+                const pink = (b0 + b1 + b2 + white * 0.1848) * 0.18
+                data[i] = clampRange(pink, -1, 1)
+            }
+        }
+        return buffer
+    } catch {
+        return null
+    }
+}
+
+function isDocumentHidden(): boolean {
+    return typeof document !== 'undefined' && Boolean(document.hidden)
+}
+
+function syncWebAudioBuses(rampSeconds = 0.015): void {
+    if (!audioGraph) return
+    const now = Number.isFinite(audioGraph.ctx.currentTime) ? audioGraph.ctx.currentTime : 0
+    const masterLevel = mixMuted ? 0 : resolveMasterVolume()
+    const sfxLevel = clamp01(mixSfxVolume)
+    const musicLevel = mixMuted || !mixMusicEnabled || isDocumentHidden()
+        ? 0
+        : clamp01(mixMusicVolume * ambientDuckFactor)
+
+    setAudioParamSafe(audioGraph.masterGain.gain, masterLevel, now, rampSeconds)
+    setAudioParamSafe(audioGraph.sfxGain.gain, sfxLevel, now, rampSeconds)
+    setAudioParamSafe(audioGraph.musicGain.gain, musicLevel, now, rampSeconds)
+}
+
+function ensureAudioGraph(): AudioBusGraph | null {
+    const AudioCtor = getAudioContextCtor()
+    if (!AudioCtor) {
+        if (audioGraph) {
+            teardownAmbientRig()
+            audioGraph = null
+            activeAudioCtor = null
+        }
+        return null
+    }
+
+    if (audioGraph && activeAudioCtor === AudioCtor && audioGraph.ctx.state !== 'closed') {
+        return audioGraph
+    }
+
+    teardownAmbientRig()
+
+    try {
+        const ctx = new AudioCtor()
+        const masterGain = ctx.createGain()
+        const sfxGain = ctx.createGain()
+        const musicGain = ctx.createGain()
+
+        // Route masterGain -> destination and musicGain -> masterGain
+        masterGain.connect(ctx.destination)
+        musicGain.connect(masterGain)
+
+        // Subtle studio DynamicsCompressorNode limiter on the SFX bus so rapid
+        // Instant spins or coin showers stay crisp and never clip.
+        let sfxLimiter: DynamicsCompressorNode | null = null
+        if (typeof ctx.createDynamicsCompressor === 'function') {
+            try {
+                const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0
+                sfxLimiter = ctx.createDynamicsCompressor()
+                setAudioParamSafe(sfxLimiter.threshold, -10, now, 0)
+                setAudioParamSafe(sfxLimiter.knee, 12, now, 0)
+                setAudioParamSafe(sfxLimiter.ratio, 8, now, 0)
+                setAudioParamSafe(sfxLimiter.attack, 0.003, now, 0)
+                setAudioParamSafe(sfxLimiter.release, 0.12, now, 0)
+                sfxGain.connect(sfxLimiter)
+                sfxLimiter.connect(masterGain)
+            } catch {
+                sfxLimiter = null
+                sfxGain.connect(masterGain)
+            }
+        } else {
+            sfxGain.connect(masterGain)
+        }
+
+        const whiteNoiseBuffer = createDeterministicNoiseBuffer(ctx, 0.5, 'white', 0x51a7f3c9)
+        const pinkNoiseBuffer = createDeterministicNoiseBuffer(ctx, 0.75, 'pink', 0x9b4d2e71)
+
+        audioGraph = {
+            ctx,
+            masterGain,
+            sfxGain,
+            musicGain,
+            sfxLimiter,
+            whiteNoiseBuffer,
+            pinkNoiseBuffer,
+        }
+        activeAudioCtor = AudioCtor
+        syncWebAudioBuses(0)
+        return audioGraph
+    } catch {
+        audioGraph = null
+        activeAudioCtor = null
+        return null
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Warm Dual-Detuned Harmonic Fallback Spec Table
 // ---------------------------------------------------------------------------
 
 type FallbackToneSpec = {
@@ -227,17 +538,21 @@ type FallbackToneSpec = {
 
 const FALLBACK_TONES: Record<AudioEvent, FallbackToneSpec> = {
     click: { freq: 520, duration: 0.045, type: 'triangle', interval: 2.0 },
-    chip: { freq: 680, duration: 0.05, type: 'sine', interval: 1.5 },
-    deal: { freq: 380, duration: 0.055, type: 'triangle', interval: 1.5 },
-    flip: { freq: 440, duration: 0.055, type: 'triangle', interval: 1.5 },
+    card: { freq: 380, duration: 0.08, type: 'triangle', interval: 1.5 },
+    chip: { freq: 680, duration: 0.065, type: 'sine', interval: 1.5 },
+    deal: { freq: 380, duration: 0.075, type: 'triangle', interval: 1.5 },
+    flip: { freq: 440, duration: 0.07, type: 'triangle', interval: 1.5 },
     spin: { freq: 330, duration: 0.09, type: 'sine', interval: 1.5 },
     tick: { freq: 740, duration: 0.03, type: 'sine', interval: 2.0 },
     win: { freq: 523.25, duration: 0.18, type: 'sine', interval: 1.5 },
-    bigwin: { freq: 587.33, duration: 0.28, type: 'triangle', interval: 1.5 },
+    bigwin: { freq: 587.33, duration: 0.30, type: 'triangle', interval: 1.5 },
     lose: { freq: 196, duration: 0.15, type: 'sine', interval: 1.25 },
     explode: { freq: 110, duration: 0.22, type: 'triangle', interval: 1.5 },
     cashout: { freq: 659.25, duration: 0.18, type: 'sine', interval: 1.5 },
     drop: { freq: 587.33, duration: 0.11, type: 'triangle', interval: 1.5 },
+    thunder: { freq: 130.81, duration: 0.32, type: 'triangle', interval: 1.5 },
+    katana: { freq: 987.77, duration: 0.16, type: 'triangle', interval: 1.5 },
+    duel: { freq: 185, duration: 0.18, type: 'triangle', interval: 1.5 },
     minesReveal: { freq: 740, duration: 0.1, type: 'sine', interval: 1.5 },
     plinkoPeg: { freq: 784, duration: 0.035, type: 'triangle', interval: 2.0 },
     plinkoBucket: { freq: 587.33, duration: 0.13, type: 'sine', interval: 1.5 },
@@ -251,8 +566,8 @@ const FALLBACK_TONES: Record<AudioEvent, FallbackToneSpec> = {
     caseKnife: { freq: 783.99, duration: 0.30, type: 'triangle', interval: 1.5 },
     reelTick: { freq: 720, duration: 0.028, type: 'triangle', interval: 2.0 },
     slotStart: { freq: 330, duration: 0.09, type: 'sine', interval: 1.5 },
-    slotStop: { freq: 246.94, duration: 0.065, type: 'triangle', interval: 1.5 },
-    slotAnticipation: { freq: 493.88, duration: 0.20, type: 'sine', interval: 1.5 },
+    slotStop: { freq: 246.94, duration: 0.085, type: 'triangle', interval: 1.5 },
+    slotAnticipation: { freq: 493.88, duration: 0.24, type: 'sine', interval: 1.5 },
     slotCascade: { freq: 587.33, duration: 0.09, type: 'triangle', interval: 1.5 },
     slotScatter: { freq: 739.99, duration: 0.18, type: 'sine', interval: 1.5 },
     slotSlam: { freq: 164.81, duration: 0.14, type: 'triangle', interval: 1.5 },
@@ -262,15 +577,15 @@ const FALLBACK_TONES: Record<AudioEvent, FallbackToneSpec> = {
     slotMystery: { freq: 622.25, duration: 0.18, type: 'sine', interval: 1.5 },
     slotHoldFill: { freq: 440, duration: 0.14, type: 'sine', interval: 1.5 },
     slotWheelLand: { freq: 783.99, duration: 0.19, type: 'sine', interval: 1.5 },
-    slotThunder: { freq: 130.81, duration: 0.24, type: 'triangle', interval: 1.5 },
-    slotKatanaSlash: { freq: 987.77, duration: 0.14, type: 'triangle', interval: 1.5 },
-    slotDuelShot: { freq: 185, duration: 0.14, type: 'triangle', interval: 1.5 },
+    slotThunder: { freq: 130.81, duration: 0.32, type: 'triangle', interval: 1.5 },
+    slotKatanaSlash: { freq: 987.77, duration: 0.16, type: 'triangle', interval: 1.5 },
+    slotDuelShot: { freq: 185, duration: 0.18, type: 'triangle', interval: 1.5 },
     slotNudge: { freq: 293.66, duration: 0.09, type: 'triangle', interval: 1.5 },
     slotBookFlip: { freq: 493.88, duration: 0.11, type: 'sine', interval: 1.5 },
     slotOrbFly: { freq: 554.37, duration: 0.15, type: 'sine', interval: 2.0 },
     slotMeterCharge: { freq: 440, duration: 0.16, type: 'sine', interval: 1.5 },
-    slotCoinShower: { freq: 1046.5, duration: 0.22, type: 'sine', interval: 1.5 },
-    slotJackpot: { freq: 523.25, duration: 0.34, type: 'triangle', interval: 1.5 },
+    slotCoinShower: { freq: 1046.5, duration: 0.25, type: 'sine', interval: 1.5 },
+    slotJackpot: { freq: 523.25, duration: 0.38, type: 'triangle', interval: 1.5 },
     slotBonusIntro: { freq: 587.33, duration: 0.30, type: 'triangle', interval: 1.5 },
     slotSpotDouble: { freq: 783.99, duration: 0.14, type: 'sine', interval: 2.0 },
     c4Beep: { freq: 1318.5, duration: 0.08, type: 'sine', interval: 2.0 },
@@ -280,71 +595,949 @@ const FALLBACK_TONES: Record<AudioEvent, FallbackToneSpec> = {
     upgraderMiss: { freq: 220, duration: 0.15, type: 'sine', interval: 1.25 },
 }
 
-let synthCtx: AudioContext | null = null
+// ---------------------------------------------------------------------------
+// Layered Procedural Synthesis Primitives (Zero Clipping, 100% Deterministic)
+// ---------------------------------------------------------------------------
 
-function playFallbackTone(event: AudioEvent, volume: number, rate = 1, pan = 0) {
-    if (typeof window === 'undefined' || volume <= 0) return
+type ToneLayerParams = {
+    freq: number
+    endFreq?: number
+    type: OscillatorType
+    start: number
+    duration: number
+    peak: number
+    detune?: number
+    attack?: number
+}
+
+function scheduleToneLayer(ctx: AudioContext, dest: AudioNode, params: ToneLayerParams): void {
+    const peak = clampRange(params.peak, 0, 0.35)
+    if (peak <= 0.0005) return
+    const dur = Math.max(0.015, params.duration)
+    const attack = Math.max(0.001, Math.min(params.attack ?? 0.005, dur * 0.45))
+    const startFreq = clampRange(params.freq, 40, 12000)
+    const end = params.start + dur
+
+    const osc = ctx.createOscillator()
+    const env = ctx.createGain()
+    osc.type = params.type
+    osc.frequency.setValueAtTime(startFreq, params.start)
+    if (typeof params.endFreq === 'number' && Number.isFinite(params.endFreq)) {
+        const targetFreq = clampRange(params.endFreq, 35, 12000)
+        if (typeof osc.frequency.exponentialRampToValueAtTime === 'function') {
+            osc.frequency.exponentialRampToValueAtTime(targetFreq, end)
+        } else {
+            osc.frequency.setValueAtTime(targetFreq, end)
+        }
+    }
+    if (typeof params.detune === 'number' && osc.detune) {
+        osc.detune.setValueAtTime(params.detune, params.start)
+    }
+
+    env.gain.setValueAtTime(0.0001, params.start)
+    env.gain.linearRampToValueAtTime(peak, params.start + attack)
+    env.gain.exponentialRampToValueAtTime(0.0006, end)
+
+    osc.connect(env)
+    env.connect(dest)
+    osc.start(params.start)
+    osc.stop(end + 0.012)
+}
+
+type NoiseBurstParams = {
+    color: 'white' | 'pink'
+    start: number
+    duration: number
+    peak: number
+    filterType: BiquadFilterType
+    freq: number
+    endFreq?: number
+    q?: number
+    attack?: number
+    offset?: number
+}
+
+function scheduleNoiseBurst(
+    graph: AudioBusGraph,
+    dest: AudioNode,
+    params: NoiseBurstParams,
+): void {
+    const { ctx } = graph
+    const buffer = params.color === 'pink' ? graph.pinkNoiseBuffer : graph.whiteNoiseBuffer
+    if (!buffer || typeof ctx.createBufferSource !== 'function') return
+
+    const peak = clampRange(params.peak, 0, 0.35)
+    if (peak <= 0.0005) return
+
+    const dur = Math.max(0.012, params.duration)
+    const attack = Math.max(0.001, Math.min(params.attack ?? 0.003, dur * 0.45))
+    const end = params.start + dur
+
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+
+    const env = ctx.createGain()
+    env.gain.setValueAtTime(0.0001, params.start)
+    env.gain.linearRampToValueAtTime(peak, params.start + attack)
+    env.gain.exponentialRampToValueAtTime(0.0006, end)
+
+    if (typeof ctx.createBiquadFilter === 'function') {
+        const filter = ctx.createBiquadFilter()
+        filter.type = params.filterType
+        const startHz = clampRange(params.freq, 80, 14000)
+        filter.frequency.setValueAtTime(startHz, params.start)
+        if (typeof params.endFreq === 'number' && Number.isFinite(params.endFreq)) {
+            const endHz = clampRange(params.endFreq, 80, 14000)
+            if (typeof filter.frequency.exponentialRampToValueAtTime === 'function') {
+                filter.frequency.exponentialRampToValueAtTime(endHz, end)
+            } else {
+                filter.frequency.setValueAtTime(endHz, end)
+            }
+        }
+        if (typeof params.q === 'number' && filter.Q) {
+            filter.Q.setValueAtTime(clampRange(params.q, 0.2, 24), params.start)
+        }
+        source.connect(filter)
+        filter.connect(env)
+    } else {
+        source.connect(env)
+    }
+
+    env.connect(dest)
+
+    const maxOffset = Math.max(0, (buffer.duration || 0.4) - dur - 0.02)
+    const safeOffset = clampRange(params.offset ?? 0, 0, maxOffset)
+    source.start(params.start, safeOffset, dur + 0.01)
+    source.stop(end + 0.012)
+}
+
+function playStudioSynth(
+    event: AudioEvent,
+    volumeScale: number,
+    rate = 1,
+    pan = 0,
+    presenceScale = 1,
+): void {
+    if (mixMuted || volumeScale <= 0 || presenceScale <= 0) return
+    if (resolveMasterVolume() <= 0 || mixSfxVolume <= 0) return
+
+    const graph = ensureAudioGraph()
+    if (!graph) return
+
     try {
-        const AudioCtor = window.AudioContext
-            || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-        if (!AudioCtor) return
-        if (!synthCtx) synthCtx = new AudioCtor()
-        if (synthCtx.state === 'suspended') {
-            void synthCtx.resume().catch(() => { /* ignore autoplay restriction */ })
+        const { ctx } = graph
+        if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+            void ctx.resume().catch(() => { /* ignore autoplay restriction */ })
         }
 
-        const spec = FALLBACK_TONES[event]
-        const now = synthCtx.currentTime
-        const attack = Math.min(0.008, spec.duration * 0.25)
-        const end = now + Math.max(0.03, spec.duration)
-        const baseFreq = Math.min(4800, Math.max(60, spec.freq * rate))
-        const peakGain = Math.min(0.16, volume * 0.18)
+        const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0
+        const safeRate = clampRange(Number.isFinite(rate) ? rate : 1, 0.5, 2.5)
+        const g = clampRange(volumeScale * presenceScale, 0, 1.5)
 
-        const masterGain = synthCtx.createGain()
-        masterGain.gain.setValueAtTime(0.0001, now)
-        masterGain.gain.linearRampToValueAtTime(peakGain, now + attack)
-        masterGain.gain.exponentialRampToValueAtTime(0.0008, end)
-
-        let destinationNode: AudioNode = synthCtx.destination
-        if (typeof synthCtx.createStereoPanner === 'function' && pan !== 0) {
-            const panner = synthCtx.createStereoPanner()
-            panner.pan.setValueAtTime(Math.min(1, Math.max(-1, pan)), now)
-            panner.connect(synthCtx.destination)
-            destinationNode = panner
+        let dest: AudioNode = graph.sfxGain
+        if (typeof ctx.createStereoPanner === 'function' && pan !== 0) {
+            const panner = ctx.createStereoPanner()
+            panner.pan.setValueAtTime(clampRange(pan, -1, 1), now)
+            panner.connect(graph.sfxGain)
+            dest = panner
         }
-        masterGain.connect(destinationNode)
 
-        // Warm dual-detuned fundamental voices (-4 / +4 cents) + harmonic fifth/octave voice
-        const voices: ReadonlyArray<{ freq: number; type: 'sine' | 'triangle'; detune: number; gain: number }> = [
-            { freq: baseFreq, type: spec.type, detune: -4, gain: 0.48 },
-            { freq: baseFreq, type: spec.type, detune: 4, gain: 0.48 },
-            { freq: Math.min(6400, baseFreq * spec.interval), type: 'sine', detune: 2, gain: 0.36 },
-        ]
+        switch (event) {
+            case 'card':
+            case 'deal':
+            case 'flip': {
+                // Crisp paper snap + airy slide whoosh
+                const flipBias = event === 'flip' ? 1.12 : 1.0
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now,
+                    duration: 0.075,
+                    peak: 0.15 * g,
+                    filterType: 'bandpass',
+                    freq: 1650 * safeRate * flipBias,
+                    endFreq: 3300 * safeRate * flipBias,
+                    q: 1.6,
+                    attack: 0.008,
+                    offset: 0.04,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'white',
+                    start: now + 0.012,
+                    duration: 0.024,
+                    peak: 0.19 * g,
+                    filterType: 'highpass',
+                    freq: 2800 * safeRate * flipBias,
+                    q: 0.9,
+                    attack: 0.0015,
+                    offset: 0.11,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 320 * safeRate * flipBias,
+                    endFreq: 175 * safeRate,
+                    type: 'triangle',
+                    start: now,
+                    duration: 0.032,
+                    peak: 0.065 * g,
+                    attack: 0.002,
+                })
+                return
+            }
 
-        for (const voice of voices) {
-            const osc = synthCtx.createOscillator()
-            const voiceGain = synthCtx.createGain()
-            osc.type = voice.type
-            osc.frequency.setValueAtTime(voice.freq, now)
-            osc.detune.setValueAtTime(voice.detune, now)
-            voiceGain.gain.setValueAtTime(voice.gain, now)
-            osc.connect(voiceGain)
-            voiceGain.connect(masterGain)
-            osc.start(now)
-            osc.stop(end + 0.01)
+            case 'chip': {
+                // Dual high-Q metallic ceramic resonant clink
+                scheduleToneLayer(ctx, dest, {
+                    freq: 2180 * safeRate,
+                    type: 'sine',
+                    start: now,
+                    duration: 0.065,
+                    peak: 0.13 * g,
+                    detune: -3,
+                    attack: 0.0015,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 3490 * safeRate,
+                    type: 'sine',
+                    start: now + 0.003,
+                    duration: 0.052,
+                    peak: 0.105 * g,
+                    detune: 5,
+                    attack: 0.0015,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'white',
+                    start: now,
+                    duration: 0.036,
+                    peak: 0.13 * g,
+                    filterType: 'bandpass',
+                    freq: 2240 * safeRate,
+                    q: 14,
+                    attack: 0.001,
+                    offset: 0.07,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'white',
+                    start: now + 0.004,
+                    duration: 0.028,
+                    peak: 0.095 * g,
+                    filterType: 'bandpass',
+                    freq: 4180 * safeRate,
+                    q: 16,
+                    attack: 0.001,
+                    offset: 0.19,
+                })
+                return
+            }
+
+            case 'slotStop': {
+                // Mechanical reel detent click + warm sub-thump
+                scheduleToneLayer(ctx, dest, {
+                    freq: 138 * safeRate,
+                    endFreq: 52,
+                    type: 'sine',
+                    start: now,
+                    duration: 0.085,
+                    peak: 0.21 * g,
+                    attack: 0.002,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 420 * safeRate,
+                    endFreq: 185 * safeRate,
+                    type: 'triangle',
+                    start: now,
+                    duration: 0.032,
+                    peak: 0.11 * g,
+                    attack: 0.0015,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'white',
+                    start: now,
+                    duration: 0.017,
+                    peak: 0.15 * g,
+                    filterType: 'bandpass',
+                    freq: 2420 * safeRate,
+                    q: 2.8,
+                    attack: 0.001,
+                    offset: 0.15,
+                })
+                return
+            }
+
+            case 'slotAnticipation': {
+                // Rising tension shimmer chord scaling cleanly with rate
+                const chord = [
+                    { f0: 369.99, f1: 440.0, type: 'sine' as const, detune: -5 },
+                    { f0: 554.37, f1: 659.25, type: 'triangle' as const, detune: 5 },
+                    { f0: 739.99, f1: 880.0, type: 'sine' as const, detune: -3 },
+                ]
+                for (const voice of chord) {
+                    scheduleToneLayer(ctx, dest, {
+                        freq: voice.f0 * safeRate,
+                        endFreq: voice.f1 * safeRate,
+                        type: voice.type,
+                        start: now,
+                        duration: 0.24,
+                        peak: 0.085 * g,
+                        detune: voice.detune,
+                        attack: 0.024,
+                    })
+                }
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now,
+                    duration: 0.22,
+                    peak: 0.075 * g,
+                    filterType: 'bandpass',
+                    freq: 1150 * safeRate,
+                    endFreq: 3500 * safeRate,
+                    q: 3.4,
+                    attack: 0.03,
+                    offset: 0.08,
+                })
+                return
+            }
+
+            case 'slotCoinShower': {
+                // Bright staggered metallic coin cascade chimes
+                const offsets = [0, 0.028, 0.055, 0.086, 0.118, 0.152]
+                const pitches = [1318.5, 1567.98, 1760.0, 2093.0, 2349.32, 2637.02]
+                for (let i = 0; i < offsets.length; i += 1) {
+                    const t = now + offsets[i]
+                    const f = pitches[i] * safeRate
+                    scheduleToneLayer(ctx, dest, {
+                        freq: f,
+                        type: 'sine',
+                        start: t,
+                        duration: 0.11,
+                        peak: 0.075 * g,
+                        detune: i % 2 === 0 ? -3 : 4,
+                        attack: 0.002,
+                    })
+                    scheduleToneLayer(ctx, dest, {
+                        freq: f * 2.756,
+                        type: 'sine',
+                        start: t,
+                        duration: 0.06,
+                        peak: 0.038 * g,
+                        attack: 0.0015,
+                    })
+                }
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'white',
+                    start: now,
+                    duration: 0.14,
+                    peak: 0.055 * g,
+                    filterType: 'bandpass',
+                    freq: 4800 * safeRate,
+                    q: 6,
+                    attack: 0.005,
+                    offset: 0.22,
+                })
+                return
+            }
+
+            case 'slotJackpot':
+            case 'bigwin': {
+                // Rich major-9th brass/bell harmonic fanfare
+                const isJackpot = event === 'slotJackpot'
+                const root = (isJackpot ? 261.63 : 293.66) * safeRate
+                const ratios = [1, 1.25, 1.5, 1.875, 2.25] // Major 9th: 1, 3, 5, 7, 9
+                const voiceDur = isJackpot ? 0.34 : 0.28
+
+                // Warm sub-bass brass anchor
+                scheduleToneLayer(ctx, dest, {
+                    freq: root * 0.5,
+                    type: 'sine',
+                    start: now,
+                    duration: voiceDur,
+                    peak: 0.11 * g,
+                    attack: 0.012,
+                })
+
+                for (let i = 0; i < ratios.length; i += 1) {
+                    const start = now + i * 0.026
+                    const freq = root * ratios[i]
+                    scheduleToneLayer(ctx, dest, {
+                        freq,
+                        type: 'triangle',
+                        start,
+                        duration: voiceDur,
+                        peak: 0.062 * g,
+                        detune: -5,
+                        attack: 0.012,
+                    })
+                    scheduleToneLayer(ctx, dest, {
+                        freq,
+                        type: 'triangle',
+                        start,
+                        duration: voiceDur,
+                        peak: 0.062 * g,
+                        detune: 5,
+                        attack: 0.012,
+                    })
+                    if (i === 0 || i === 2 || i === 4) {
+                        scheduleToneLayer(ctx, dest, {
+                            freq: freq * 2,
+                            type: 'sine',
+                            start,
+                            duration: voiceDur * 0.85,
+                            peak: 0.052 * g,
+                            detune: 2,
+                            attack: 0.004,
+                        })
+                    }
+                }
+                return
+            }
+
+            case 'thunder':
+            case 'slotThunder': {
+                // Sharp lightning crack + rolling lowpass sub-thunder rumble
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'white',
+                    start: now,
+                    duration: 0.075,
+                    peak: 0.22 * g,
+                    filterType: 'bandpass',
+                    freq: 4200 * safeRate,
+                    endFreq: 900 * safeRate,
+                    q: 1.4,
+                    attack: 0.0015,
+                    offset: 0.03,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now + 0.018,
+                    duration: 0.34,
+                    peak: 0.20 * g,
+                    filterType: 'lowpass',
+                    freq: 520,
+                    endFreq: 140,
+                    q: 1.2,
+                    attack: 0.012,
+                    offset: 0.12,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 125 * safeRate,
+                    endFreq: 46,
+                    type: 'triangle',
+                    start: now,
+                    duration: 0.28,
+                    peak: 0.16 * g,
+                    attack: 0.005,
+                })
+                return
+            }
+
+            case 'katana':
+            case 'slotKatanaSlash': {
+                // Razor air-cut whoosh + forged steel harmonic shimmer
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'white',
+                    start: now,
+                    duration: 0.125,
+                    peak: 0.19 * g,
+                    filterType: 'bandpass',
+                    freq: 3800 * safeRate,
+                    endFreq: 680 * safeRate,
+                    q: 3.2,
+                    attack: 0.004,
+                    offset: 0.09,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 1760 * safeRate,
+                    endFreq: 1480 * safeRate,
+                    type: 'sine',
+                    start: now + 0.004,
+                    duration: 0.15,
+                    peak: 0.082 * g,
+                    detune: -4,
+                    attack: 0.003,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 2960 * safeRate,
+                    endFreq: 2620 * safeRate,
+                    type: 'sine',
+                    start: now + 0.006,
+                    duration: 0.14,
+                    peak: 0.068 * g,
+                    detune: 5,
+                    attack: 0.003,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now,
+                    duration: 0.032,
+                    peak: 0.12 * g,
+                    filterType: 'highpass',
+                    freq: 2200 * safeRate,
+                    q: 1.0,
+                    attack: 0.002,
+                    offset: 0.25,
+                })
+                return
+            }
+
+            case 'duel':
+            case 'slotDuelShot': {
+                // Crisp revolver hammer snap + punchy western crack + dusty tail
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'white',
+                    start: now,
+                    duration: 0.065,
+                    peak: 0.23 * g,
+                    filterType: 'bandpass',
+                    freq: 3400 * safeRate,
+                    endFreq: 700 * safeRate,
+                    q: 1.8,
+                    attack: 0.001,
+                    offset: 0.14,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 260 * safeRate,
+                    endFreq: 62,
+                    type: 'triangle',
+                    start: now,
+                    duration: 0.11,
+                    peak: 0.20 * g,
+                    attack: 0.0015,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now + 0.015,
+                    duration: 0.17,
+                    peak: 0.11 * g,
+                    filterType: 'lowpass',
+                    freq: 1200,
+                    endFreq: 260,
+                    q: 0.9,
+                    attack: 0.006,
+                    offset: 0.21,
+                })
+                return
+            }
+
+            default: {
+                // Warm dual-detuned fundamental voices (-4 / +4 cents) + harmonic fifth/octave voice
+                const spec = FALLBACK_TONES[event]
+                const dur = Math.max(0.03, spec.duration)
+                const attack = Math.min(0.008, dur * 0.25)
+                const baseFreq = clampRange(spec.freq * safeRate, 60, 4800)
+                const peakBase = Math.min(0.18, 0.16 * g)
+
+                scheduleToneLayer(ctx, dest, {
+                    freq: baseFreq,
+                    type: spec.type,
+                    start: now,
+                    duration: dur,
+                    peak: peakBase * 0.48,
+                    detune: -4,
+                    attack,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: baseFreq,
+                    type: spec.type,
+                    start: now,
+                    duration: dur,
+                    peak: peakBase * 0.48,
+                    detune: 4,
+                    attack,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: clampRange(baseFreq * spec.interval, 80, 6400),
+                    type: 'sine',
+                    start: now,
+                    duration: dur,
+                    peak: peakBase * 0.36,
+                    detune: 2,
+                    attack,
+                })
+            }
         }
     } catch {
         // Audio is an optional enhancement; never block gameplay.
     }
 }
 
+// ---------------------------------------------------------------------------
+// Generative Theme Ambient Bed (Lowpass Filtered Warm Synth Pad, 420-680 Hz)
+// ---------------------------------------------------------------------------
+
+type AmbientThemePreset = {
+    frequencies: readonly [number, number, number, number]
+    waveforms: readonly ['sine' | 'triangle', 'sine' | 'triangle', 'sine' | 'triangle', 'sine' | 'triangle']
+    detunes: readonly [number, number, number, number]
+    filterHz: number
+    filterQ: number
+    lfoHz: number
+    lfoDepthHz: number
+    padGain: number
+}
+
+export const AMBIENT_THEME_PRESETS: Readonly<Record<AmbientThemeId, AmbientThemePreset>> = {
+    olympus: {
+        // Celestial Aadd9 open fifths (A2, E3, B3, C#4)
+        frequencies: [110.0, 164.81, 246.94, 277.18],
+        waveforms: ['sine', 'triangle', 'sine', 'sine'],
+        detunes: [-5, 4, -3, 6],
+        filterHz: 540,
+        filterQ: 0.9,
+        lfoHz: 0.08,
+        lfoDepthHz: 65,
+        padGain: 0.075,
+    },
+    western: {
+        // Warm open desert Dm7 drone (D2, A2, C3, F3)
+        frequencies: [73.42, 110.0, 130.81, 174.61],
+        waveforms: ['triangle', 'sine', 'triangle', 'sine'],
+        detunes: [-6, 3, 5, -4],
+        filterHz: 460,
+        filterQ: 1.1,
+        lfoHz: 0.06,
+        lfoDepthHz: 35,
+        padGain: 0.075,
+    },
+    samurai: {
+        // Serene Esus2 meditative fourths & fifths (E2, B2, E3, F#3)
+        frequencies: [82.41, 123.47, 164.81, 185.0],
+        waveforms: ['sine', 'sine', 'triangle', 'sine'],
+        detunes: [-4, 4, -2, 5],
+        filterHz: 490,
+        filterQ: 0.85,
+        lfoHz: 0.07,
+        lfoDepthHz: 45,
+        padGain: 0.07,
+    },
+    casino: {
+        // Smooth velvet Fmaj9 lounge pad (F2, C3, E3, G3)
+        frequencies: [87.31, 130.81, 164.81, 196.0],
+        waveforms: ['sine', 'triangle', 'sine', 'sine'],
+        detunes: [-4, 5, -3, 3],
+        filterHz: 520,
+        filterQ: 0.8,
+        lfoHz: 0.09,
+        lfoDepthHz: 55,
+        padGain: 0.072,
+    },
+    vault: {
+        // Sleek titanium Gm9 sub-fifth bed (G2, D3, F3, A3)
+        frequencies: [98.0, 146.83, 174.61, 220.0],
+        waveforms: ['triangle', 'sine', 'sine', 'triangle'],
+        detunes: [-5, 3, -4, 6],
+        filterHz: 445,
+        filterQ: 1.2,
+        lfoHz: 0.05,
+        lfoDepthHz: 22,
+        padGain: 0.07,
+    },
+    candy: {
+        // Airy pastel Cmaj7 shimmer pad (C3, E3, G3, B3)
+        frequencies: [130.81, 164.81, 196.0, 246.94],
+        waveforms: ['sine', 'sine', 'triangle', 'sine'],
+        detunes: [-3, 4, -2, 5],
+        filterHz: 620,
+        filterQ: 0.7,
+        lfoHz: 0.11,
+        lfoDepthHz: 50,
+        padGain: 0.07,
+    },
+}
+
+const AMBIENT_THEME_ALIASES: Readonly<Record<string, AmbientThemeId>> = {
+    olympus: 'olympus',
+    'gates-ascent': 'olympus',
+    mythic: 'olympus',
+    'storm-banner': 'olympus',
+    'phoenix-megaways': 'olympus',
+    western: 'western',
+    'dust-rail': 'western',
+    wanted: 'western',
+    'wanted-revelation': 'western',
+    samurai: 'samurai',
+    'blue-samurai': 'samurai',
+    ronin: 'samurai',
+    'ghostblade-strike': 'samurai',
+    'miko-spirit': 'samurai',
+    cyber: 'samurai',
+    vault: 'vault',
+    'vault-rush': 'vault',
+    forge: 'vault',
+    'forge-anvil': 'vault',
+    iron: 'vault',
+    'iron-fist': 'vault',
+    candy: 'candy',
+    gummy: 'candy',
+    'gummy-drops': 'candy',
+    coop: 'candy',
+    'coop-cluck': 'candy',
+    casino: 'casino',
+}
+
+export function resolveAmbientTheme(themeId: string): AmbientThemeId {
+    const key = String(themeId ?? '').trim().toLowerCase()
+    return AMBIENT_THEME_ALIASES[key] ?? 'casino'
+}
+
+type AmbientVoiceRig = {
+    theme: AmbientThemeId
+    filter: BiquadFilterNode | null
+    padGain: GainNode
+    oscillators: OscillatorNode[]
+    voiceGains: GainNode[]
+    lfoOsc: OscillatorNode | null
+    lfoGain: GainNode | null
+}
+
+let ambientRig: AmbientVoiceRig | null = null
+let boundVisibilityDocument: Document | null = null
+
+function safeStopAndDisconnect(node: { stop?: () => void; disconnect?: () => void } | null): void {
+    if (!node) return
+    if (typeof node.stop === 'function') {
+        try { node.stop() } catch { /* already stopped */ }
+    }
+    if (typeof node.disconnect === 'function') {
+        try { node.disconnect() } catch { /* already disconnected */ }
+    }
+}
+
+function teardownAmbientRig(): void {
+    const rig = ambientRig
+    ambientRig = null
+    if (!rig) return
+
+    for (const osc of rig.oscillators) safeStopAndDisconnect(osc)
+    for (const vg of rig.voiceGains) safeStopAndDisconnect(vg)
+    safeStopAndDisconnect(rig.lfoOsc)
+    safeStopAndDisconnect(rig.lfoGain)
+    safeStopAndDisconnect(rig.filter)
+    safeStopAndDisconnect(rig.padGain)
+}
+
+function spawnAmbientRig(theme: AmbientThemeId): void {
+    const graph = ensureAudioGraph()
+    if (!graph) return
+
+    if (ambientRig && ambientRig.theme === theme) {
+        syncWebAudioBuses()
+        return
+    }
+
+    teardownAmbientRig()
+
+    try {
+        const { ctx } = graph
+        if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+            void ctx.resume().catch(() => { /* ignore autoplay restriction */ })
+        }
+
+        const preset = AMBIENT_THEME_PRESETS[theme]
+        const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0
+
+        const padGain = ctx.createGain()
+        padGain.gain.setValueAtTime(0.0001, now)
+        if (typeof padGain.gain.linearRampToValueAtTime === 'function') {
+            padGain.gain.linearRampToValueAtTime(preset.padGain, now + 0.8)
+        } else {
+            padGain.gain.setValueAtTime(preset.padGain, now)
+        }
+        padGain.connect(graph.musicGain)
+
+        let filter: BiquadFilterNode | null = null
+        let voiceDest: AudioNode = padGain
+        if (typeof ctx.createBiquadFilter === 'function') {
+            filter = ctx.createBiquadFilter()
+            filter.type = 'lowpass'
+            filter.frequency.setValueAtTime(preset.filterHz, now)
+            if (filter.Q) filter.Q.setValueAtTime(preset.filterQ, now)
+            filter.connect(padGain)
+            voiceDest = filter
+        }
+
+        const oscillators: OscillatorNode[] = []
+        const voiceGains: GainNode[] = []
+        const perVoiceLevel = 0.28
+
+        for (let i = 0; i < preset.frequencies.length; i += 1) {
+            const osc = ctx.createOscillator()
+            const vg = ctx.createGain()
+            osc.type = preset.waveforms[i]
+            osc.frequency.setValueAtTime(preset.frequencies[i], now)
+            if (osc.detune) osc.detune.setValueAtTime(preset.detunes[i], now)
+            vg.gain.setValueAtTime(perVoiceLevel, now)
+            osc.connect(vg)
+            vg.connect(voiceDest)
+            osc.start(now)
+            oscillators.push(osc)
+            voiceGains.push(vg)
+        }
+
+        let lfoOsc: OscillatorNode | null = null
+        let lfoGain: GainNode | null = null
+        if (filter) {
+            try {
+                lfoOsc = ctx.createOscillator()
+                lfoGain = ctx.createGain()
+                lfoOsc.type = 'sine'
+                lfoOsc.frequency.setValueAtTime(preset.lfoHz, now)
+                lfoGain.gain.setValueAtTime(preset.lfoDepthHz, now)
+                lfoOsc.connect(lfoGain)
+                lfoGain.connect(filter.frequency)
+                lfoOsc.start(now)
+            } catch {
+                safeStopAndDisconnect(lfoOsc)
+                safeStopAndDisconnect(lfoGain)
+                lfoOsc = null
+                lfoGain = null
+            }
+        }
+
+        ambientRig = {
+            theme,
+            filter,
+            padGain,
+            oscillators,
+            voiceGains,
+            lfoOsc,
+            lfoGain,
+        }
+        syncWebAudioBuses()
+    } catch {
+        teardownAmbientRig()
+    }
+}
+
+function handleVisibilityChange(): void {
+    if (isDocumentHidden()) {
+        teardownAmbientRig()
+        syncWebAudioBuses()
+        return
+    }
+    if (activeAmbientTheme && mixMusicEnabled && !mixMuted) {
+        spawnAmbientRig(activeAmbientTheme)
+    }
+    syncWebAudioBuses()
+}
+
+function ensureVisibilityListener(): void {
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return
+    if (boundVisibilityDocument === document) return
+    if (boundVisibilityDocument && typeof boundVisibilityDocument.removeEventListener === 'function') {
+        try {
+            boundVisibilityDocument.removeEventListener('visibilitychange', handleVisibilityChange)
+        } catch { /* ignore */ }
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    boundVisibilityDocument = document
+}
+
+export function startAmbientTheme(themeId: string): void {
+    ensureVisibilityListener()
+    const resolved = resolveAmbientTheme(themeId)
+    if (mixMuted) {
+        teardownAmbientRig()
+        activeAmbientTheme = null
+        syncWebAudioBuses()
+        return
+    }
+
+    activeAmbientTheme = resolved
+    if (!mixMusicEnabled || isDocumentHidden()) {
+        teardownAmbientRig()
+        syncWebAudioBuses()
+        return
+    }
+
+    spawnAmbientRig(resolved)
+}
+
+export function stopAmbientTheme(): void {
+    activeAmbientTheme = null
+    teardownAmbientRig()
+    syncWebAudioBuses()
+}
+
+// ---------------------------------------------------------------------------
+// Exported Independent Mix Controls (Persisted via readStorage / writeStorage)
+// ---------------------------------------------------------------------------
+
+export function setSfxVolume(vol: number): void {
+    if (typeof vol !== 'number' || !Number.isFinite(vol)) return
+    const clamped = clamp01(vol)
+    mixSfxVolume = clamped
+    persistAudioMix()
+    audioEngine.setSfxVolume(clamped)
+    syncWebAudioBuses()
+    if (walletStore.getState().sfxVolume !== clamped) {
+        isSyncingStoreFromAudio = true
+        try {
+            walletStore.getState().setSfxVolume(clamped)
+        } finally {
+            isSyncingStoreFromAudio = false
+        }
+    }
+}
+
+export function setMusicVolume(vol: number): void {
+    if (typeof vol !== 'number' || !Number.isFinite(vol)) return
+    const clamped = clamp01(vol)
+    mixMusicVolume = clamped
+    persistAudioMix()
+    syncWebAudioBuses()
+    if (walletStore.getState().bgmVolume !== clamped) {
+        isSyncingStoreFromAudio = true
+        try {
+            walletStore.getState().setBgmVolume(clamped)
+        } finally {
+            isSyncingStoreFromAudio = false
+        }
+    }
+    bgmEngine.syncVolume()
+}
+
+export function setMusicEnabled(enabled: boolean): void {
+    const next = Boolean(enabled)
+    mixMusicEnabled = next
+    persistAudioMix()
+    if (walletStore.getState().bgmEnabled !== next) {
+        isSyncingStoreFromAudio = true
+        try {
+            walletStore.getState().setAudioPrefs({ bgmEnabled: next, bgmMuted: !next })
+        } finally {
+            isSyncingStoreFromAudio = false
+        }
+    }
+    if (!next || mixMuted) {
+        teardownAmbientRig()
+        bgmEngine.stopBgm()
+    } else {
+        if (activeAmbientTheme && !isDocumentHidden()) {
+            spawnAmbientRig(activeAmbientTheme)
+        }
+        bgmEngine.playSlotBgm(lastRequestedBgm.folder, lastRequestedBgm.mode)
+    }
+    syncWebAudioBuses()
+}
+
+export function getAudioMixState(): AudioMixState {
+    return {
+        muted: mixMuted,
+        sfxVolume: mixSfxVolume,
+        musicVolume: mixMusicVolume,
+        musicEnabled: mixMusicEnabled,
+        activeTheme: activeAmbientTheme,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Primary Howler SFX Engine + Layered WebAudio v2 Integration
+// ---------------------------------------------------------------------------
+
 const failedEvents = new Set<AudioEvent>()
 
 function resolveSfxBaseVolume(): number {
-    const state = walletStore.getState()
-    const master = Number.isFinite(state.volume) ? Math.min(1, Math.max(0, state.volume)) : 0
-    const sfx = Number.isFinite(state.sfxVolume) ? Math.min(1, Math.max(0, state.sfxVolume)) : 0.85
-    return Math.min(1, Math.max(0, master * sfx))
+    const master = resolveMasterVolume()
+    const sfx = Number.isFinite(mixSfxVolume) ? clamp01(mixSfxVolume) : DEFAULT_SFX_VOLUME
+    return clamp01(master * sfx)
 }
 
 function createSound(event: AudioEvent, src: string): SoundHandle | null {
@@ -374,7 +1567,7 @@ function soundFor(event: AudioEvent) {
 export const audioEngine = {
     play(event: AudioEvent, opts?: PlaySoundOptions) {
         const state = walletStore.getState()
-        if (state.soundMuted) return null
+        if (mixMuted || state.soundMuted) return null
 
         // Anti-spam polyphony guard for ultra-rapid tick / peg events
         if (THROTTLED_TICK_EVENTS.has(event)) {
@@ -389,23 +1582,23 @@ export const audioEngine = {
         const rate = resolvePlaybackRate(opts)
         const volumeScale = resolveVolumeScale(opts)
         const pan = resolveMicroPan(opts)
-        const masterVolume = Number.isFinite(state.volume) ? Math.min(1, Math.max(0, state.volume)) : 0
-        const sfxVolume = Number.isFinite(state.sfxVolume) ? Math.min(1, Math.max(0, state.sfxVolume)) : 0.85
-        const effectiveVolume = Math.min(1, Math.max(0, masterVolume * sfxVolume * volumeScale))
+        const masterVolume = resolveMasterVolume()
+        const sfxVolume = Number.isFinite(mixSfxVolume) ? clamp01(mixSfxVolume) : DEFAULT_SFX_VOLUME
+        const effectiveVolume = clamp01(masterVolume * sfxVolume * volumeScale)
 
         if (AUTO_DUCK_EVENTS.has(event)) {
             bgmEngine.duck()
         }
 
         if (failedEvents.has(event)) {
-            playFallbackTone(event, effectiveVolume, rate, pan)
+            playStudioSynth(event, volumeScale, rate, pan, 1.0)
             return null
         }
 
         try {
             const handle = soundFor(event)
             if (!handle) {
-                playFallbackTone(event, effectiveVolume, rate, pan)
+                playStudioSynth(event, volumeScale, rate, pan, 1.0)
                 return null
             }
             const id = handle.play()
@@ -417,10 +1610,15 @@ export const audioEngine = {
                 if (pan !== 0 && typeof handle.stereo === 'function') {
                     handle.stereo(pan, id)
                 }
+                if (LAYERED_FOLEY_EVENTS.has(event) && effectiveVolume > 0) {
+                    playStudioSynth(event, volumeScale, rate, pan, 0.42)
+                }
+                return id
             }
-            return id ?? null
+            playStudioSynth(event, volumeScale, rate, pan, 1.0)
+            return null
         } catch {
-            playFallbackTone(event, effectiveVolume, rate, pan)
+            playStudioSynth(event, volumeScale, rate, pan, 1.0)
             return null
         }
     },
@@ -436,31 +1634,45 @@ export const audioEngine = {
     },
 
     setVolume(volume: number) {
-        const safeVolume = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 0))
-        const state = walletStore.getState()
-        const sfxVol = Number.isFinite(state.sfxVolume) ? Math.min(1, Math.max(0, state.sfxVolume)) : 0.85
-        const effectiveSfx = Math.min(1, Math.max(0, safeVolume * sfxVol))
+        const safeVolume = clamp01(Number.isFinite(volume) ? volume : 0)
+        const sfxVol = Number.isFinite(mixSfxVolume) ? clamp01(mixSfxVolume) : DEFAULT_SFX_VOLUME
+        const effectiveSfx = clamp01(safeVolume * sfxVol)
         try { Howler.volume(safeVolume) } catch { /* silent fallback */ }
         for (const sound of sounds.values()) {
             try { sound?.volume(effectiveSfx) } catch { /* silent fallback */ }
         }
         bgmEngine.syncVolume()
+        syncWebAudioBuses()
     },
 
     setSfxVolume(sfxVolume: number) {
-        const safeSfx = Math.min(1, Math.max(0, Number.isFinite(sfxVolume) ? sfxVolume : 0))
-        const master = Number.isFinite(walletStore.getState().volume)
-            ? Math.min(1, Math.max(0, walletStore.getState().volume))
-            : 0
-        const effectiveSfx = Math.min(1, Math.max(0, master * safeSfx))
+        const safeSfx = clamp01(Number.isFinite(sfxVolume) ? sfxVolume : 0)
+        mixSfxVolume = safeSfx
+        const effectiveSfx = clamp01(resolveMasterVolume() * safeSfx)
         for (const sound of sounds.values()) {
             try { sound?.volume(effectiveSfx) } catch { /* silent fallback */ }
         }
+        syncWebAudioBuses()
     },
 
     setMuted(muted: boolean) {
-        try { Howler.mute(muted) } catch { /* silent fallback */ }
-        if (muted) bgmEngine.stopBgm()
+        const nextMuted = Boolean(muted)
+        mixMuted = nextMuted
+        try { Howler.mute(nextMuted) } catch { /* silent fallback */ }
+        if (nextMuted) {
+            bgmEngine.stopBgm()
+            stopAmbientTheme()
+        } else {
+            syncWebAudioBuses()
+        }
+        if (walletStore.getState().soundMuted !== nextMuted) {
+            isSyncingStoreFromAudio = true
+            try {
+                walletStore.getState().setAudioPrefs({ soundMuted: nextMuted })
+            } finally {
+                isSyncingStoreFromAudio = false
+            }
+        }
     },
 }
 
@@ -482,18 +1694,17 @@ const retiringTimers = new Set<ReturnType<typeof setTimeout>>()
 let duckRestoreTimer: ReturnType<typeof setTimeout> | null = null
 
 /**
- * Resolves the Howl-level BGM target gain from `bgmVolume`.
+ * Resolves the Howl-level BGM target gain from `mixMusicVolume`.
  * Note: `Howler.volume(masterVolume)` already scales every Howl globally by
  * `masterVolume`, so the acoustic BGM output scales proportionally to
  * `masterVolume * bgmVolume`, while calibrating the default `bgmVolume` (0.35)
  * to `BGM_TARGET_VOLUME` (0.18) for clean studio headroom and test stability.
  */
 function resolveBgmTargetVolume(): number {
-    const state = walletStore.getState()
-    const bgmVol = Number.isFinite(state.bgmVolume)
-        ? Math.min(1, Math.max(0, state.bgmVolume))
+    const bgmVol = Number.isFinite(mixMusicVolume)
+        ? clamp01(mixMusicVolume)
         : DEFAULT_BGM_VOLUME
-    return Math.min(1, Math.max(0, (bgmVol / DEFAULT_BGM_VOLUME) * BGM_TARGET_VOLUME))
+    return clamp01((bgmVol / DEFAULT_BGM_VOLUME) * BGM_TARGET_VOLUME)
 }
 
 function clearDuckTimer() {
@@ -501,6 +1712,7 @@ function clearDuckTimer() {
         clearTimeout(duckRestoreTimer)
         duckRestoreTimer = null
     }
+    ambientDuckFactor = 1
 }
 
 function safeUnloadHowl(howl: Howl) {
@@ -650,8 +1862,7 @@ export const bgmEngine = {
         const resolvedMode: BgmMode = mode === 'bonus' ? 'bonus' : 'idle'
         lastRequestedBgm = { folder, mode: resolvedMode }
 
-        const state = walletStore.getState()
-        if (!state.bgmEnabled || state.soundMuted) {
+        if (!mixMusicEnabled || mixMuted || walletStore.getState().soundMuted) {
             this.stopBgm()
             return
         }
@@ -707,9 +1918,9 @@ export const bgmEngine = {
     },
 
     syncVolume(): void {
+        syncWebAudioBuses()
         if (!activeBgmHowl) return
-        const state = walletStore.getState()
-        if (!state.bgmEnabled || state.soundMuted) return
+        if (!mixMusicEnabled || mixMuted || walletStore.getState().soundMuted) return
         const targetVol = duckRestoreTimer !== null
             ? resolveBgmTargetVolume() * BGM_DUCK_FACTOR
             : resolveBgmTargetVolume()
@@ -722,26 +1933,35 @@ export const bgmEngine = {
 
     duck(durationMs = 1800): void {
         const target = activeBgmHowl
-        if (!target) return
+        const hasAmbient = ambientRig !== null
+        if (!target && !hasAmbient) return
         const safeDuration = Math.max(200, Number.isFinite(durationMs) ? durationMs : 1800)
         clearDuckTimer()
 
+        ambientDuckFactor = BGM_DUCK_FACTOR
+        if (hasAmbient) syncWebAudioBuses(BGM_DUCK_DOWN_MS / 1000)
+
         const targetVol = resolveBgmTargetVolume()
         const duckVol = targetVol * BGM_DUCK_FACTOR
-        try {
-            const currentVol = typeof target.volume() === 'number'
-                ? (target.volume() as number)
-                : targetVol
-            target.fade(currentVol, duckVol, BGM_DUCK_DOWN_MS)
-        } catch {
-            return
+        if (target) {
+            try {
+                const currentVol = typeof target.volume() === 'number'
+                    ? (target.volume() as number)
+                    : targetVol
+                target.fade(currentVol, duckVol, BGM_DUCK_DOWN_MS)
+            } catch {
+                if (!hasAmbient) return
+            }
         }
 
         duckRestoreTimer = setTimeout(() => {
             duckRestoreTimer = null
-            if (activeBgmHowl !== target) return
-            const state = walletStore.getState()
-            if (!state.bgmEnabled || state.soundMuted) return
+            ambientDuckFactor = 1
+            if (ambientRig !== null && mixMusicEnabled && !mixMuted) {
+                syncWebAudioBuses(BGM_DUCK_UP_MS / 1000)
+            }
+            if (!target || activeBgmHowl !== target) return
+            if (!mixMusicEnabled || mixMuted || walletStore.getState().soundMuted) return
             const restoreVol = resolveBgmTargetVolume()
             try {
                 const currentVol = typeof target.volume() === 'number'
@@ -768,16 +1988,7 @@ export const bgmEngine = {
     },
 
     setEnabled(enabled: boolean): void {
-        const next = Boolean(enabled)
-        const state = walletStore.getState()
-        if (state.bgmEnabled !== next) {
-            state.setAudioPrefs({ bgmEnabled: next, bgmMuted: !next })
-        }
-        if (!next || walletStore.getState().soundMuted) {
-            this.stopBgm()
-            return
-        }
-        this.playSlotBgm(lastRequestedBgm.folder, lastRequestedBgm.mode)
+        setMusicEnabled(enabled)
     },
 }
 
@@ -789,26 +2000,77 @@ export function stopSound(event?: AudioEvent) {
     audioEngine.stop(event)
 }
 
+// ---------------------------------------------------------------------------
+// Wallet Store Synchronization & Module Boot
+// ---------------------------------------------------------------------------
+
 let previousAudio = walletStore.getState()
+if (initialMix.hasStoredMix) {
+    if (
+        previousAudio.sfxVolume !== mixSfxVolume
+        || previousAudio.bgmVolume !== mixMusicVolume
+        || previousAudio.bgmEnabled !== mixMusicEnabled
+    ) {
+        isSyncingStoreFromAudio = true
+        try {
+            walletStore.getState().setAudioPrefs({
+                sfxVolume: mixSfxVolume,
+                bgmVolume: mixMusicVolume,
+                bgmEnabled: mixMusicEnabled,
+                bgmMuted: !mixMusicEnabled,
+            })
+            previousAudio = walletStore.getState()
+        } finally {
+            isSyncingStoreFromAudio = false
+        }
+    }
+}
+
 walletStore.subscribe((state) => {
-    if (state.volume !== previousAudio.volume) audioEngine.setVolume(state.volume)
-    if (state.sfxVolume !== previousAudio.sfxVolume) audioEngine.setSfxVolume(state.sfxVolume)
-    if (state.bgmVolume !== previousAudio.bgmVolume) bgmEngine.syncVolume()
-    if (state.soundMuted !== previousAudio.soundMuted) {
-        audioEngine.setMuted(state.soundMuted)
-        if (!state.soundMuted && state.bgmEnabled) {
+    const prev = previousAudio
+    previousAudio = state
+    if (isSyncingStoreFromAudio) return
+
+    let mixChanged = false
+    if (state.volume !== prev.volume) {
+        audioEngine.setVolume(state.volume)
+    }
+    if (state.sfxVolume !== prev.sfxVolume) {
+        mixSfxVolume = clamp01(Number.isFinite(state.sfxVolume) ? state.sfxVolume : DEFAULT_SFX_VOLUME)
+        audioEngine.setSfxVolume(mixSfxVolume)
+        mixChanged = true
+    }
+    if (state.bgmVolume !== prev.bgmVolume) {
+        mixMusicVolume = clamp01(Number.isFinite(state.bgmVolume) ? state.bgmVolume : DEFAULT_BGM_VOLUME)
+        bgmEngine.syncVolume()
+        mixChanged = true
+    }
+    if (state.soundMuted !== prev.soundMuted) {
+        mixMuted = Boolean(state.soundMuted)
+        audioEngine.setMuted(mixMuted)
+        if (!mixMuted && mixMusicEnabled) {
             bgmEngine.playSlotBgm(lastRequestedBgm.folder, lastRequestedBgm.mode)
         }
     }
-    if (state.bgmEnabled !== previousAudio.bgmEnabled) {
-        if (!state.bgmEnabled || state.soundMuted) {
+    if (state.bgmEnabled !== prev.bgmEnabled) {
+        mixMusicEnabled = Boolean(state.bgmEnabled)
+        mixChanged = true
+        if (!mixMusicEnabled || mixMuted) {
+            teardownAmbientRig()
             bgmEngine.stopBgm()
         } else {
+            if (activeAmbientTheme && !isDocumentHidden()) {
+                spawnAmbientRig(activeAmbientTheme)
+            }
             bgmEngine.playSlotBgm(lastRequestedBgm.folder, lastRequestedBgm.mode)
         }
+        syncWebAudioBuses()
     }
-    previousAudio = state
+    if (mixChanged) {
+        persistAudioMix()
+    }
 })
 
+ensureVisibilityListener()
 audioEngine.setVolume(previousAudio.volume)
 audioEngine.setMuted(previousAudio.soundMuted)
