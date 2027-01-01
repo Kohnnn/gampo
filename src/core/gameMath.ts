@@ -121,7 +121,7 @@ export const PUMP_HAZARDS: Record<PumpMode, number> = {
 }
 
 export function pumpBurstStepFromRoll(mode: PumpMode, roll: number): number {
-  const h = PUMP_HAZARDS[mode]
+  const h = PUMP_HAZARDS[mode] ?? PUMP_HAZARDS.Medium
   const u = clampUnit(roll)
   // Geometric distribution: P(burstStep > k) = (1 - h)^k
   return Math.floor(Math.log(Math.max(1e-12, 1 - u)) / Math.log(1 - h)) + 1
@@ -129,7 +129,7 @@ export function pumpBurstStepFromRoll(mode: PumpMode, roll: number): number {
 
 export function pumpMultiplier(mode: PumpMode, pumps: number): number {
   if (!Number.isFinite(pumps) || pumps <= 0) return 1
-  const h = PUMP_HAZARDS[mode]
+  const h = PUMP_HAZARDS[mode] ?? PUMP_HAZARDS.Medium
   return round2(Math.min(500, 0.97 / Math.pow(1 - h, Math.floor(pumps))))
 }
 

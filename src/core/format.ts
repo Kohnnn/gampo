@@ -1,6 +1,7 @@
 export function round2(value: number): number {
   if (!Number.isFinite(value)) return 0
-  return Math.round((value + Number.EPSILON) * 100) / 100
+  const rounded = Math.round((value + Number.EPSILON) * 100) / 100
+  return rounded === 0 ? 0 : rounded
 }
 
 export function formatCredits(value: number): string {

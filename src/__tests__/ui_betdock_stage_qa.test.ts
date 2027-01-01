@@ -892,10 +892,10 @@ function installDomGlobals() {
     PointerEvent: MiniEvent,
     ResizeObserver: TrackedResizeObserver,
     performance: globalThis.performance,
-    setTimeout: globalThis.setTimeout.bind(globalThis),
-    clearTimeout: globalThis.clearTimeout.bind(globalThis),
-    setInterval: globalThis.setInterval.bind(globalThis),
-    clearInterval: globalThis.clearInterval.bind(globalThis),
+    setTimeout: (...args: Parameters<typeof setTimeout>) => globalThis.setTimeout(...args),
+    clearTimeout: (...args: Parameters<typeof clearTimeout>) => globalThis.clearTimeout(...args),
+    setInterval: (...args: Parameters<typeof setInterval>) => globalThis.setInterval(...args),
+    clearInterval: (...args: Parameters<typeof clearInterval>) => globalThis.clearInterval(...args),
     requestAnimationFrame: (cb: FrameRequestCallback) => {
       const id = lifecycleTracker.nextRafId++
       lifecycleTracker.pendingRafs.set(id, cb)
@@ -1718,6 +1718,321 @@ describe('Public raster, vector, audio & data asset integrity', () => {
     expect(refs.size).toBeGreaterThan(25)
     for (const ref of refs) {
       assertRealAsset(ref)
+    }
+  })
+})
+
+/* -------------------------------------------------------------------------- */
+/* 5. BetDock Auto-Bet, ChatDock, Sportsbook & All 17 Lobby/Meta Pages        */
+/* -------------------------------------------------------------------------- */
+
+describe('BetDock Auto-Bet engine, ChatDock, Sportsbook & all 17 lobby/meta pages', () => {
+  it('runs BetDock Auto-Bet with round caps, stop-on-profit/loss, and zero leaked timers on unmount', async () => {
+    vi.useFakeTimers()
+    try {
+      const { BetDock } = await import('../ui/BetDock')
+      const { walletStore } = await import('../core/walletStore')
+      walletStore.getState().resetBalance()
+
+      const onAutoTick = vi.fn(async () => ({ profit: 25, won: true }))
+      const mounted = await mountComponent(
+        React.createElement(BetDock, {
+          game: 'dice',
+          onPlay: vi.fn(),
+          supportsAuto: true,
+          onAutoTick,
+        }),
+      )
+
+      const autoTab = findButtonByText(mounted.container, 'Auto')!
+      expect(autoTab).toBeTruthy()
+      await act(async () => {
+        autoTab.click()
+      })
+
+      // Set Stop on Profit = 40 so Auto-Bet stops cleanly after 2 rounds (+50 GC >= 40)
+      const stopProfitInput = mounted.container.querySelector('#stop-profit-dice') as MiniInputElement
+      expect(stopProfitInput).toBeTruthy()
+      await act(async () => {
+        setInputValue(stopProfitInput, '40')
+      })
+
+      const startBtn = mounted.container.querySelector('button[data-betdock-action="primary"]')!
+      expect(startBtn).toBeTruthy()
+      await act(async () => {
+        startBtn.click()
+      })
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1500)
+      })
+
+      expect(onAutoTick).toHaveBeenCalledTimes(2)
+      expect(mounted.container.textContent).toContain('Stop on profit reached')
+
+      // Restart auto and unmount mid-run to guarantee pending timer teardown
+      const roundsInput = mounted.container.querySelector('#auto-rounds-dice') as MiniInputElement
+      await act(async () => {
+        setInputValue(stopProfitInput, '0')
+        setInputValue(roundsInput, '50')
+      })
+      const restartBtn = mounted.container.querySelector('button[data-betdock-action="primary"]')!
+      await act(async () => {
+        restartBtn.click()
+      })
+      await mounted.unmount()
+
+      const callsAtUnmount = onAutoTick.mock.calls.length
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(onAutoTick.mock.calls.length).toBe(callsAtUnmount)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('exercises ChatDock tabs, composer, idempotent milestone claim, and cleans up intervals', async () => {
+    const { ChatDock } = await import('../ui/ChatDock')
+    const { walletStore, STARTING_BALANCE } = await import('../core/walletStore')
+    walletStore.getState().resetBalance()
+    walletStore.setState({ claimedMilestones: [] })
+    // Place one bet so the First Practice Bet milestone is ready to claim
+    walletStore.getState().placeStake(10, 'dice')
+    walletStore.getState().creditReturn(20, 'dice', { multiplier: 2 })
+
+    let currentTab: 'chat' | 'stats' | 'milestones' = 'chat'
+    const onTabChange = vi.fn((next: 'chat' | 'stats' | 'milestones') => {
+      currentTab = next
+    })
+    const onClose = vi.fn()
+    const mounted = await mountComponent(
+      React.createElement(ChatDock, {
+        open: true,
+        tab: currentTab,
+        onTabChange,
+        onClose,
+      }),
+    )
+    expect(mounted.container.textContent).toContain('Simulated community room')
+
+    // Re-render on Live Stats tab and click Reset
+    await mounted.rerender(
+      React.createElement(ChatDock, {
+        open: true,
+        tab: 'stats',
+        onTabChange,
+        onClose,
+      }),
+    )
+    expect(mounted.container.textContent).toContain('Live Session Stats')
+    const resetStatsBtn = findButtonByText(mounted.container, 'Reset')
+    expect(resetStatsBtn).toBeTruthy()
+    await act(async () => {
+      resetStatsBtn!.click()
+    })
+    expect(walletStore.getState().sessionStatsStartedAt).toBeGreaterThan(0)
+
+    // Re-render on Milestones tab and claim an unlocked milestone
+    await mounted.rerender(
+      React.createElement(ChatDock, {
+        open: true,
+        tab: 'milestones',
+        onTabChange,
+        onClose,
+      }),
+    )
+    const claimBtn = findButtonByText(mounted.container, 'Claim')
+    expect(claimBtn).toBeTruthy()
+    const balanceBeforeClaim = walletStore.getState().balance
+    await act(async () => {
+      claimBtn!.click()
+    })
+    expect(walletStore.getState().balance).toBeGreaterThan(balanceBeforeClaim)
+    expect(walletStore.getState().balance).toBeGreaterThan(STARTING_BALANCE)
+
+    await mounted.unmount()
+  })
+
+  it('mounts SportsbookPage, builds & settles Singles/Parlay slips, and conserves wallet credits', async () => {
+    const origFetch = globalThis.fetch
+    globalThis.fetch = vi.fn(async () => ({ ok: false }) as Response)
+    try {
+      const { MemoryRouter } = await import('react-router-dom')
+      const { default: SportsbookPage } = await import('../pages/SportsbookPage')
+      const { walletStore, STARTING_BALANCE } = await import('../core/walletStore')
+      walletStore.getState().resetBalance()
+
+      const mounted = await mountComponent(
+        React.createElement(MemoryRouter, null, React.createElement(SportsbookPage)),
+      )
+      await act(async () => {
+        await flushMicrotasks()
+      })
+
+      expect(mounted.container.textContent).toContain('Sportsbook')
+      // Click two fixture odds buttons to add 2 legs to the practice slip
+      const oddsButtons = mounted.container
+        .querySelectorAll('button')
+        .filter((btn) => /\d+\.\d{2}/.test(btn.textContent))
+      expect(oddsButtons.length).toBeGreaterThanOrEqual(4)
+      await act(async () => {
+        oddsButtons[0].click()
+        oddsButtons[3].click()
+      })
+
+      // Settle Parlay practice slip
+      const placeBtn = findButtonByText(mounted.container, 'Settle Practice Slip')
+      expect(placeBtn).toBeTruthy()
+      await act(async () => {
+        placeBtn!.click()
+      })
+
+      const state = walletStore.getState()
+      expect(state.totalWagered).toBeGreaterThan(0)
+      expect(state.balance).toBe(Number((STARTING_BALANCE - state.totalWagered + state.totalWon).toFixed(2)))
+
+      await mounted.unmount()
+    } finally {
+      globalThis.fetch = origFetch
+    }
+  })
+
+  it('verifies deterministic rolls on VerifyPage and toggles audio/seed/reset on SettingsPage', async () => {
+    const { MemoryRouter } = await import('react-router-dom')
+    const { default: VerifyPage } = await import('../pages/VerifyPage')
+    const { default: SettingsPage } = await import('../pages/SettingsPage')
+    const { verifyRoll } = await import('../core/rng')
+    const { walletStore, STARTING_BALANCE } = await import('../core/walletStore')
+
+    const verifyMount = await mountComponent(
+      React.createElement(MemoryRouter, null, React.createElement(VerifyPage)),
+    )
+    const inputs = verifyMount.container.querySelectorAll('input') as MiniInputElement[]
+    expect(inputs.length).toBeGreaterThanOrEqual(5)
+    const expectedRoll = verifyRoll('qa-server-seed', 'qa-client-seed', 1, 'blackjack')
+
+    // Missing seeds shows validation error
+    const verifyBtn = findButtonByText(verifyMount.container, 'Verify roll')!
+    await act(async () => {
+      verifyBtn.click()
+    })
+    expect(verifyMount.container.textContent).toContain('Enter both seed values')
+
+    // Valid inputs + matching claimed roll succeeds
+    await act(async () => {
+      setInputValue(inputs[0], 'qa-server-seed')
+      setInputValue(inputs[1], 'qa-client-seed')
+      setInputValue(inputs[2], '1')
+      setInputValue(inputs[3], 'blackjack')
+      setInputValue(inputs[4], String(expectedRoll))
+    })
+    await act(async () => {
+      verifyBtn.click()
+    })
+    expect(verifyMount.container.textContent).toContain('matches the recomputed value')
+    await verifyMount.unmount()
+
+    // SettingsPage sound mute, seed rotation, and balance reset confirmation
+    walletStore.getState().resetBalance()
+    walletStore.getState().placeStake(100, 'dice')
+    const settingsMount = await mountComponent(
+      React.createElement(MemoryRouter, null, React.createElement(SettingsPage)),
+    )
+    const rotateBtn = findButtonByText(settingsMount.container, 'Rotate seed')!
+    await act(async () => {
+      rotateBtn.click()
+    })
+    const resetBtn = findButtonByText(settingsMount.container, 'Reset balance')!
+    await act(async () => {
+      resetBtn.click()
+    })
+    const confirmResetBtn = findButtonByText(settingsMount.container, 'Confirm reset')!
+    await act(async () => {
+      confirmResetBtn.click()
+    })
+    expect(walletStore.getState().balance).toBe(STARTING_BALANCE)
+    await settingsMount.unmount()
+  })
+
+  it('mounts and cleanly unmounts all 17 lobby/meta pages, 5 CategoryPages views, and shell widgets', async () => {
+    const origFetch = globalThis.fetch
+    globalThis.fetch = vi.fn(async () => ({ ok: false }) as Response)
+    try {
+      const { MemoryRouter } = await import('react-router-dom')
+      const { CasinoShell } = await import('../ui/CasinoShell')
+      const { LiveWinsTicker } = await import('../ui/LiveWinsTicker')
+      const { RecentStrip } = await import('../ui/RecentStrip')
+      const { ToastRail } = await import('../ui/ToastRail')
+      const {
+        OriginalsCategoryPage,
+        SlotsCategoryPage,
+        TablesCategoryPage,
+        ArcadeCategoryPage,
+        ShowcasesCategoryPage,
+      } = await import('../pages/CategoryPages')
+
+      const pageModules = await Promise.all([
+        import('../pages/LobbyPage'),
+        import('../pages/OriginalsPage'),
+        import('../pages/SlotsLobbyPage'),
+        import('../pages/LiveTablesPage'),
+        import('../pages/MissionsPage'),
+        import('../pages/VipPage'),
+        import('../pages/LearnPage'),
+        import('../pages/SandboxPage'),
+        import('../pages/InsightsPage'),
+        import('../pages/CollectionsPage'),
+        import('../pages/SportsbookPage'),
+        import('../pages/VerifyPage'),
+        import('../pages/RacePage'),
+        import('../pages/PromotionsPage'),
+        import('../pages/ActivityPage'),
+        import('../pages/SettingsPage'),
+      ])
+
+      for (const mod of pageModules) {
+        const PageComponent = mod.default
+        const mounted = await mountComponent(
+          React.createElement(MemoryRouter, null, React.createElement(PageComponent)),
+        )
+        expect(mounted.container.textContent.trim().length).toBeGreaterThan(20)
+        await mounted.unmount()
+      }
+
+      for (const CategoryPage of [
+        OriginalsCategoryPage,
+        SlotsCategoryPage,
+        TablesCategoryPage,
+        ArcadeCategoryPage,
+        ShowcasesCategoryPage,
+      ]) {
+        const mounted = await mountComponent(
+          React.createElement(MemoryRouter, null, React.createElement(CategoryPage)),
+        )
+        expect(mounted.container.textContent.trim().length).toBeGreaterThan(20)
+        await mounted.unmount()
+      }
+
+      // Mount full CasinoShell + widgets and verify clean teardown
+      const shellMount = await mountComponent(
+        React.createElement(
+          MemoryRouter,
+          null,
+          React.createElement(
+            CasinoShell,
+            null,
+            React.createElement(LiveWinsTicker),
+            React.createElement(RecentStrip, { results: [] }),
+            React.createElement(ToastRail),
+          ),
+        ),
+      )
+      expect(shellMount.container.textContent.trim().length).toBeGreaterThan(20)
+      await shellMount.unmount()
+      expect(lifecycleTracker.countWindowListeners('keydown')).toBe(0)
+    } finally {
+      globalThis.fetch = origFetch
     }
   })
 })

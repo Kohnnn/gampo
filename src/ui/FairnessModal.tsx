@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, Copy, RefreshCw, ShieldCheck, X } from 'lucide-react'
 import { getFairnessState, rotateSeeds, sha256Hex, verifyRoll } from '../core/rng'
 
@@ -15,6 +15,14 @@ export function FairnessModal({ open, onClose, game = 'gampo', nonce }: Fairness
   const [n, setN] = useState(nonce ?? state.nonce)
   const [result, setResult] = useState<number | null>(null)
   const [copied, setCopied] = useState(false)
+  const copiedTimerRef = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current)
+      copiedTimerRef.current = null
+    }
+  }, [])
 
   useEffect(() => {
     if (!open || typeof window === 'undefined') return undefined
@@ -72,7 +80,11 @@ export function FairnessModal({ open, onClose, game = 'gampo', nonce }: Fairness
                 onClick={() => {
                   void navigator.clipboard?.writeText(hash)
                   setCopied(true)
-                  window.setTimeout(() => setCopied(false), 1200)
+                  if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
+                  copiedTimerRef.current = window.setTimeout(() => {
+                    copiedTimerRef.current = null
+                    setCopied(false)
+                  }, 1200)
                 }}
                 aria-label="Copy hash"
                 className="text-[#7f94a8] transition hover:text-white"

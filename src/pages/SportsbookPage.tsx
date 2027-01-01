@@ -303,8 +303,8 @@ export default function SportsbookPage() {
         setNotice({ text: 'Unable to place practice stake.', tone: 'error' })
         return
       }
-      // Realistic implied probability with ~4% educational overround
-      const winThreshold = Math.min(0.92, Math.max(0.02, 0.96 / parlayOdds))
+      // Exact implied probability with 4% educational overround (96% RTP across all odds)
+      const winThreshold = Math.min(0.95, 0.96 / Math.max(1.01, parlayOdds))
       const won = nextFloat('sportsbook:parlay') < winThreshold
       const payout = won ? round2(parlayStakeNum * parlayOdds) : 0
 
@@ -347,7 +347,7 @@ export default function SportsbookPage() {
         const legStake = Math.max(0, round2(Number(singleStakes[item.fixture.id] ?? parlayStake) || 0))
         if (legStake <= 0) continue
         if (!placeStake(legStake, 'guess')) continue
-        const winThreshold = Math.min(0.92, Math.max(0.04, 0.96 / item.market.odds))
+        const winThreshold = Math.min(0.95, 0.96 / Math.max(1.01, item.market.odds))
         const won = nextFloat('sportsbook:single') < winThreshold
         const payout = won ? round2(legStake * item.market.odds) : 0
         if (won) {
