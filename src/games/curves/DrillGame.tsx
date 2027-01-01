@@ -179,8 +179,8 @@ export function DrillGame() {
       expectedMultiplier={active ? round2(multiplier) : 3.9}
       results={results}
       betDockChildren={
-        <label className="block text-xs text-slate-400">
-          Target depth <span className="font-bold text-amber-200">{depthTarget}m</span>
+        <label className="block text-[11px] font-semibold text-[var(--text-secondary)]">
+          Target Depth <span className="font-black text-[var(--accent-gold)] tabular-nums">{depthTarget}m</span>
           <input
             aria-label="Target depth"
             type="range"
@@ -190,22 +190,37 @@ export function DrillGame() {
             value={depthTarget}
             onChange={(event) => setDepthTarget(Number(event.target.value))}
             disabled={active}
-            className="mt-2 w-full accent-amber-300"
+            className="mt-2 w-full accent-[var(--accent-gold)]"
           />
         </label>
       }
     >
-      <div className="grid gap-5 lg:grid-cols-[1fr_260px]">
-        <section className="rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_50%_45%,rgba(245,158,11,0.12),rgba(11,14,22,0.92)_68%)] p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-xs uppercase tracking-[.22em] text-amber-300">Subterranean depth drill</p>
-              <p className="mt-1 text-sm text-slate-400">{status}</p>
-            </div>
-            <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${stratum.accent}`}>
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className={`rounded-full border px-3 py-1 text-xs font-bold ${stratum.accent}`}>
               {stratum.name}
             </span>
+            <span className="text-xs font-semibold text-[var(--text-secondary)]">{status}</span>
           </div>
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 7).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.multiplier.toFixed(2)}×
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-[1fr_250px]">
+          <section className="rounded-2xl border border-[var(--border)] bg-[radial-gradient(circle_at_50%_45%,rgba(245,158,11,0.12),transparent_68%),var(--bg-panel)] p-4">
 
           <div className="relative mx-auto flex aspect-square w-full max-w-[300px] items-center justify-center">
             {/* Glowing molten core backdrop */}
@@ -385,28 +400,28 @@ export function DrillGame() {
           </div>
 
           <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
-            <div className="rounded-xl border border-white/10 bg-black/25 p-3">
-              <p className="text-slate-500">Depth</p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-white">{Math.round(depth)}m</p>
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
+              <p className="text-[var(--text-muted)]">Depth</p>
+              <p className="mt-0.5 text-base font-black tabular-nums text-[var(--text-primary)]">{Math.round(depth)}m</p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-black/25 p-3">
-              <p className="text-slate-500">Current</p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-amber-200">{formatMultiplier(multiplier)}</p>
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
+              <p className="text-[var(--text-muted)]">Current</p>
+              <p className="mt-0.5 text-base font-black tabular-nums text-[var(--accent-gold)]">{formatMultiplier(multiplier)}</p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-black/25 p-3">
-              <p className="text-slate-500">Practice stake</p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-gold-200">{formatCredits(stake)}</p>
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
+              <p className="text-[var(--text-muted)]">Stake</p>
+              <p className="mt-0.5 text-base font-black tabular-nums text-[var(--accent-primary)]">{formatCredits(stake)}</p>
             </div>
           </div>
         </section>
 
-        <aside className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-obsidian-900/70 p-4">
+        <aside className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
           <OdometerDisplay value={multiplier || 1} target={Math.max(1.1, multiplier)} min={1} max={7} label="Depth multiplier" />
           <button
             type="button"
             onClick={drill}
             disabled={!active}
-            className="rounded-xl border border-amber-300/60 bg-amber-300/15 px-4 py-3 text-sm font-bold text-amber-100 shadow-[0_0_28px_rgba(251,191,36,.28)] transition hover:bg-amber-300/25 disabled:opacity-40"
+            className="rounded-xl border border-[var(--accent-gold)]/60 bg-[var(--accent-gold)]/15 px-4 py-3 text-sm font-black text-[var(--accent-gold)] transition hover:bg-[var(--accent-gold)]/25 disabled:opacity-40"
           >
             Drill Deeper
           </button>
@@ -414,14 +429,12 @@ export function DrillGame() {
             type="button"
             onClick={() => settle(true)}
             disabled={!active}
-            className="rounded-xl border border-emerald-300/70 bg-emerald-400/20 px-4 py-3 text-sm font-black text-emerald-100 shadow-[0_0_30px_rgba(52,211,153,.35)] transition hover:bg-emerald-400/30 disabled:opacity-40"
+            className="stake-cta-primary rounded-xl px-4 py-3 text-sm font-black disabled:opacity-40"
           >
-            Cash Out {active ? formatMultiplier(multiplier) : 'at Safe Depth'}
+            Cash Out {active ? formatMultiplier(multiplier) : ''}
           </button>
-          <p className="text-center text-[11px] leading-5 text-slate-500">
-            Depth and strata heat climb together until the sampled cave-in point.
-          </p>
         </aside>
+        </div>
       </div>
     </GameWorkspace>
   )

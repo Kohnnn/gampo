@@ -144,24 +144,40 @@ export function SnakesGame() {
       supportsAuto={false}
       expectedMultiplier={MULTIPLIERS[Math.min(MULTIPLIERS.length - 1, position + 1)]}
       results={results}
-      betDockChildren={<p className="text-xs text-[#7f94a8]">Roll two dice to advance tiles. Dodge viper hazards and collect anytime.</p>}
+      betDockChildren={
+        <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
+          <span className="text-[var(--text-muted)]">Current Step</span>
+          <strong className="font-black text-[var(--accent-primary)] tabular-nums">
+            {position}/{MULTIPLIERS.length - 1} · {formatMultiplier(multiplier)}
+          </strong>
+        </div>
+      }
     >
-      <div className="relative space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2f4553] bg-[#0f212e] p-4">
-          <div>
-            <p className="text-xs font-extrabold uppercase tracking-[0.24em] text-[#00e701]">Snakes &amp; Multipliers</p>
-            <p className="mt-1 text-sm text-[#b1bad3]">Roll two dice, climb the crystal path, and choose when to collect.</p>
-          </div>
-          <motion.div
+      <div className="relative mx-auto max-w-3xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <motion.span
             key={multiplier}
-            initial={{ scale: 0.82 }}
+            initial={{ scale: 0.9 }}
             animate={{ scale: 1 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 18 }}
-            className="rounded-xl border border-[#00e701]/40 bg-[#00e701]/10 px-4 py-2 text-right"
+            className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/12 px-3.5 py-1 text-xs font-black text-[var(--accent-primary)] tabular-nums"
           >
-            <p className="text-[10px] font-bold uppercase text-[#7f94a8]">Current Multiplier</p>
-            <p className="text-2xl font-black text-[#00e701] tabular-nums">{formatMultiplier(multiplier)}</p>
-          </motion.div>
+            {formatMultiplier(multiplier)} · Tile {position}
+          </motion.span>
+
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 7).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.multiplier.toFixed(2)}×
+              </span>
+            ))}
+          </div>
         </div>
 
         {/* Step Progress Multiplier Strip */}
@@ -173,15 +189,15 @@ export function SnakesGame() {
             return (
               <motion.div
                 key={idx}
-                animate={isHere ? { scale: [1, 1.1, 1] } : { scale: 1 }}
+                animate={isHere ? { scale: [1, 1.08, 1] } : { scale: 1 }}
                 className={`rounded-lg border py-1 text-center text-[10px] font-black tabular-nums ${
                   isHere
-                    ? 'border-[#ffce00] bg-[#ffce00]/20 text-[#ffce00]'
+                    ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)]'
                     : isViper
-                      ? 'border-[#ed4163]/50 bg-[#ed4163]/15 text-[#ff8fa3]'
+                      ? 'border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/15 text-[#ff8fa3]'
                       : passed
-                        ? 'border-[#00e701]/50 bg-[#00e701]/15 text-[#00e701]'
-                        : 'border-[#2f4553] bg-[#0f212e] text-[#7f94a8]'
+                        ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                        : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-muted)]'
                 }`}
               >
                 {isViper ? '⚠' : `${m}×`}
@@ -203,7 +219,7 @@ export function SnakesGame() {
             whileTap={{ scale: 0.96 }}
             onClick={rollDice}
             disabled={!active}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#00e701] px-6 py-3 text-sm font-black text-[#0f212e] shadow-[0_6px_20px_rgba(0,231,1,0.26)] transition hover:brightness-110 disabled:opacity-40"
+            className="stake-cta-primary inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-black disabled:opacity-40"
           >
             <Dices className="h-4 w-4" />
             Roll 2 Dice
@@ -212,7 +228,7 @@ export function SnakesGame() {
             key={rollKey}
             initial={rollKey > 0 ? { rotate: -12, scale: 0.85 } : false}
             animate={{ rotate: 0, scale: 1 }}
-            className="rounded-xl border border-[#2f4553] bg-[#0f212e] px-4 py-3 text-sm font-bold text-white tabular-nums"
+            className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-3 text-sm font-bold text-[var(--text-primary)] tabular-nums"
           >
             Dice: {dice ? `${dice[0]} + ${dice[1]} (${dice[0] + dice[1]})` : '—'}
           </motion.div>
@@ -224,14 +240,14 @@ export function SnakesGame() {
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0 }}
-              className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-xl border border-[#00e701]/50 bg-[#00e701]/15 px-4 py-2 text-xs font-black text-[#00e701]"
+              className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-xl border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 px-4 py-2 text-xs font-black text-[var(--accent-primary)]"
             >
               <Sparkles className="h-4 w-4" /> Crystal Path Won · {winBurst}
             </motion.div>
           )}
         </AnimatePresence>
 
-        <p className="text-center text-sm text-[#b1bad3]" aria-live="polite">
+        <p className="text-center text-xs font-semibold text-[var(--text-secondary)]" aria-live="polite">
           {message}
         </p>
       </div>

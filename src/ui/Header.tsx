@@ -31,34 +31,6 @@ export interface HeaderProps {
   skin?: AppSkin
 }
 
-function GamPoEmblemSvg() {
-  return (
-    <svg
-      viewBox="0 0 36 36"
-      className="h-8 w-8 shrink-0"
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id="gampo-emblem-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="var(--accent-primary)" />
-          <stop offset="55%" stopColor="var(--accent-highlight)" />
-          <stop offset="100%" stopColor="var(--accent-gold)" />
-        </linearGradient>
-      </defs>
-      <rect x="2" y="2" width="32" height="32" rx="9" fill="var(--bg-canvas)" stroke="url(#gampo-emblem-grad)" strokeWidth="2" />
-      <path
-        d="M18 7.5L26.5 16L18 28.5L9.5 16L18 7.5Z"
-        fill="url(#gampo-emblem-grad)"
-        fillOpacity="0.22"
-        stroke="var(--accent-primary)"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-      <circle cx="18" cy="16.5" r="3" fill="var(--accent-primary)" />
-    </svg>
-  )
-}
-
 function GcCoinBadge({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
   const cls = size === 'lg'
     ? 'h-7 w-7 text-[11px]'
@@ -96,6 +68,7 @@ export function Header({
   chatUnread = 0,
   skin: skinProp,
 }: HeaderProps = {}) {
+  void skinProp
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -104,16 +77,10 @@ export function Header({
   const level = walletStore((s) => s.level)
   const soundMuted = walletStore((s) => s.soundMuted)
   const history = walletStore((s) => s.history)
-  const storeSkin = walletStore((s) => s.skin)
-  const setSkin = walletStore((s) => s.setSkin)
-  const toggleSkin = walletStore((s) => s.toggleSkin)
   const claimPracticeCredits = walletStore((s) => s.claimPracticeCredits)
   const resetBalance = walletStore((s) => s.resetBalance)
   const setAudioPrefs = walletStore((s) => s.setAudioPrefs)
 
-  const activeSkin = skinProp ?? storeSkin
-
-  const [emblemFailed, setEmblemFailed] = useState(false)
   const prevBalanceRef = useRef(balance)
   const [flash, setFlash] = useState<'up' | 'down' | null>(null)
 
@@ -195,17 +162,6 @@ export function Header({
     if (!nextMuted) playSound('click')
   }
 
-  const handleSelectSkin = (next: AppSkin) => {
-    if (next === activeSkin) return
-    playSound('click')
-    setSkin(next)
-  }
-
-  const handleToggleSkin = () => {
-    playSound('click')
-    toggleSkin()
-  }
-
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (!results.length) return
     if (event.key === 'ArrowDown') {
@@ -261,8 +217,8 @@ export function Header({
   return (
     <>
       <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-panel)]/95 px-3 shadow-[0_4px_20px_rgba(0,0,0,0.32)] backdrop-blur-md sm:px-5">
-        {/* Left: Sidebar toggle + GamPo Brand */}
-        <div className="flex shrink-0 items-center gap-2">
+        {/* Left: Sidebar toggle + Exact V1 Script GamPo Wordmark */}
+        <div className="flex shrink-0 items-center gap-2.5">
           {onToggleSidebar && (
             <button
               type="button"
@@ -279,33 +235,10 @@ export function Header({
           )}
           <Link
             to="/"
-            className="group flex shrink-0 items-center gap-2.5 rounded-lg py-1 pr-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            className="inline-flex shrink-0 items-center rounded-lg py-1 pr-1 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             aria-label="GamPo Lobby"
           >
-            {emblemFailed ? (
-              <GamPoEmblemSvg />
-            ) : (
-              <img
-                src="/assets/games/brand/gampo-emblem.png"
-                alt="GamPo emblem"
-                width={32}
-                height={32}
-                onError={() => setEmblemFailed(true)}
-                className="h-8 w-8 rounded-lg object-contain"
-              />
-            )}
-            <div className="flex items-center gap-2">
-              <span className="text-lg font-extrabold tracking-tight text-[var(--text-primary)] transition group-hover:text-[var(--accent-primary)]">
-                Gam<span className="text-[var(--accent-primary)]">Po</span>
-              </span>
-              <span
-                className={`rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-[var(--text-secondary)] uppercase ${
-                  chatOpen ? 'hidden 2xl:inline-block' : 'hidden sm:inline-block'
-                }`}
-              >
-                Practice
-              </span>
-            </div>
+            <span className="gampo-wordmark text-[32px]">GamPo</span>
           </Link>
         </div>
 
@@ -355,7 +288,7 @@ export function Header({
               }}
               aria-label="Grant practice credits"
               title="Practice Credits & Refill"
-              className="flex items-center gap-1 bg-[var(--accent-secondary)] px-3 py-2 text-xs font-bold text-white transition hover:bg-[var(--accent-secondary-hover)] active:scale-[0.98]"
+              className="rainbet-gradient-btn flex items-center gap-1 bg-[var(--accent-secondary)] px-3 py-2 text-xs font-bold text-white transition hover:bg-[var(--accent-secondary-hover)] active:scale-[0.98]"
             >
               <Plus className="h-4 w-4 stroke-[2.6]" />
               <span className="hidden sm:inline">Credits</span>
@@ -363,71 +296,13 @@ export function Header({
           </div>
         </div>
 
-        {/* Right: Skin Switcher, Instant Game Search, Audio, ChatDock Toggle, VIP, Settings */}
+        {/* Right: Instant Game Search, Audio, ChatDock Toggle, VIP, Fairness, Settings */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-          {/* Crisp 1-click Skin Switcher Pill (Stake / Rainbet) — responsive so it never collides with ChatDock */}
-          <div
-            role="group"
-            aria-label="Theme skin switcher"
-            className={`items-center rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5 ${
-              chatOpen ? 'hidden 2xl:inline-flex' : 'hidden md:inline-flex'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => handleSelectSkin('stake')}
-              aria-pressed={activeSkin === 'stake'}
-              title="Switch to Stake Slate skin"
-              className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-bold transition ${
-                activeSkin === 'stake'
-                  ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)] shadow-xs'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <span className="h-2 w-2 rounded-full bg-[#00e701]" aria-hidden="true" />
-              <span>Stake</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectSkin('rainbet')}
-              aria-pressed={activeSkin === 'rainbet'}
-              title="Switch to Rainbet Midnight skin"
-              className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-bold transition ${
-                activeSkin === 'rainbet'
-                  ? 'bg-[#7c3aed]/25 text-[var(--text-primary)] ring-1 ring-[#7c3aed]/60'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <span className="h-2 w-2 rounded-full bg-[#7c3aed]" aria-hidden="true" />
-              <span>Rainbet</span>
-            </button>
-          </div>
-
-          {/* Compact 1-click skin toggle pill when narrow or ChatDock is open */}
-          <button
-            type="button"
-            onClick={handleToggleSkin}
-            aria-label={`Switch theme skin (current: ${activeSkin === 'stake' ? 'Stake' : 'Rainbet'})`}
-            title={`Skin: ${activeSkin === 'stake' ? 'Stake Slate' : 'Rainbet Midnight'} (click to toggle)`}
-            className={`h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2 text-[11px] font-bold text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] ${
-              chatOpen ? 'inline-flex 2xl:hidden' : 'inline-flex md:hidden'
-            }`}
-          >
-            <span
-              className="h-2.5 w-2.5 rounded-full"
-              style={{ backgroundColor: activeSkin === 'stake' ? '#00e701' : '#7c3aed' }}
-              aria-hidden="true"
-            />
-            <span className="hidden sm:inline">
-              {activeSkin === 'stake' ? 'Stake' : 'Rainbet'}
-            </span>
-          </button>
-
           {/* Instant game search */}
           <div ref={searchContainerRef} className="relative">
             <div
               className={`items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1.5 transition focus-within:border-[var(--accent-secondary)] ${
-                chatOpen ? 'hidden 2xl:flex' : 'hidden xl:flex'
+                chatOpen ? 'hidden xl:flex' : 'hidden lg:flex'
               }`}
             >
               <Search className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
@@ -470,7 +345,7 @@ export function Header({
               aria-label="Search games"
               title="Search games (Ctrl+K)"
               className={`h-9 w-9 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] ${
-                chatOpen ? 'grid 2xl:hidden' : 'grid xl:hidden'
+                chatOpen ? 'grid xl:hidden' : 'grid lg:hidden'
               }`}
             >
               <Search className="h-4 w-4" />
@@ -482,7 +357,7 @@ export function Header({
                 aria-label="Game search results"
                 className="absolute right-0 top-12 z-50 w-[min(360px,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-[0_18px_44px_rgba(0,0,0,0.55)]"
               >
-                <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2.5 xl:hidden">
+                <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2.5 lg:hidden">
                   <Search className="h-4 w-4 text-[var(--text-muted)]" />
                   <input
                     autoFocus
@@ -594,7 +469,7 @@ export function Header({
             to="/vip"
             title={`VIP Club · ${vipRank} Level ${level}`}
             className={`items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-bold capitalize text-[var(--text-primary)] transition hover:border-[var(--accent-gold)]/50 hover:bg-[var(--bg-surface-hover)] ${
-              chatOpen ? 'hidden xl:inline-flex' : 'hidden lg:inline-flex'
+              chatOpen ? 'hidden xl:inline-flex' : 'hidden md:inline-flex'
             }`}
           >
             <Crown className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
@@ -644,7 +519,7 @@ export function Header({
             if (event.target === event.currentTarget) setWalletOpen(false)
           }}
         >
-          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-[0_24px_60px_rgba(0,0,0,0.6)]">
+          <div className="rainbet-glass w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-[0_24px_60px_rgba(0,0,0,0.6)]">
             <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)] px-5 py-4">
               <div className="flex items-center gap-2.5">
                 <GcCoinBadge size="lg" />

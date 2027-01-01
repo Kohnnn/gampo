@@ -460,57 +460,52 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
           </>
         )}
       >
-        <div className="space-y-3">
+        <div className="space-y-2">
           <div
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-[var(--bg-panel)]/80 px-4 py-3"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-[var(--bg-panel)]/85 px-3.5 py-2"
             style={{ borderColor: `${template.atmosphere.accentHex}38` }}
           >
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <p
-                  className="text-[10px] font-bold uppercase tracking-[.22em]"
-                  style={{ color: template.atmosphere.accentHex }}
-                >
-                  {template.mechanicLabel}
-                </p>
-                <span className="rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
-                  {template.volatility}
-                </span>
-                <span className="rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-gold)]">
-                  Max {template.maxWin}
-                </span>
-              </div>
-              <h2 className="mt-1 text-xl font-black text-[var(--text-primary)]">{template.title}</h2>
-              <p className="text-xs text-[var(--text-secondary)]">
-                {template.subtitle} · {template.mechanicFamily === 'megaways' ? `${template.reels} reels (2–6 rows)` : `${template.reels}×${template.rows} reels`}
-              </p>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h2 className="truncate text-base font-black text-[var(--text-primary)]">{template.title}</h2>
+              <span
+                className="rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider"
+                style={{ color: template.atmosphere.accentHex }}
+              >
+                {template.mechanicLabel}
+              </span>
+              <span className="hidden rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] sm:inline">
+                {template.mechanicFamily === 'megaways' ? `${template.reels}×(2–6)` : `${template.reels}×${template.rows}`} · {template.volatility}
+              </span>
+              <span className="rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-gold)]">
+                Max {template.maxWin}
+              </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {freeSpins > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-300/50 bg-violet-500/20 px-3 py-1.5 text-xs font-bold text-violet-100">
+                <span className="inline-flex items-center gap-1 rounded-full border border-violet-300/50 bg-violet-500/20 px-2.5 py-1 text-[11px] font-bold text-violet-100">
                   <Flame className="h-3.5 w-3.5 text-fuchsia-300" />
-                  Free Spins {freeSpins} · Global {globalMult}×
+                  FS {freeSpins} · {globalMult}×
                 </span>
               )}
               <button
                 type="button"
                 onClick={() => selectSpeed(speed === 'turbo' ? 'normal' : 'turbo')}
-                className={`inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
                   speed === 'turbo' || speed === 'instant'
                     ? 'border-[var(--accent-gold)]/60 bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
                     : 'border-[var(--border)] text-[var(--text-secondary)] hover:border-white/30 hover:text-[var(--text-primary)]'
                 }`}
               >
-                <Zap className="h-3.5 w-3.5" />
+                <Zap className="h-3 w-3" />
                 {speed === 'instant' ? 'Instant' : speed === 'turbo' ? 'Turbo On' : 'Turbo'}
               </button>
               <button
                 type="button"
                 onClick={() => { setPaytableOpen(true); playSound('click') }}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/40 hover:text-[var(--accent-gold)]"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/40 hover:text-[var(--accent-gold)]"
               >
-                <HelpCircle className="h-3.5 w-3.5" />
+                <HelpCircle className="h-3 w-3" />
                 Paytable
               </button>
             </div>
@@ -520,7 +515,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
             className="relative overflow-hidden rounded-2xl border bg-[#070b14]"
             style={{
               borderColor: `${template.atmosphere.accentHex}38`,
-              boxShadow: `0 0 60px ${template.atmosphere.accentHex}1f`,
+              boxShadow: `0 0 50px ${template.atmosphere.accentHex}1c`,
             }}
           >
             <PixiSlotCabinet
@@ -532,15 +527,15 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               globalMultiplier={globalMult}
               onSpinComplete={handleSpinComplete}
               ariaLabel={`${template.title} practice-credit slot cabinet`}
-              className="min-h-[430px]"
+              className={template.rows >= 5 ? 'h-[456px]' : 'h-[420px] sm:h-[436px]'}
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
             {telemetryCards.map(([label, value]) => (
-              <div key={label} className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/70 px-3 py-2">
-                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">{label}</p>
-                <p className="mt-1 text-sm font-semibold text-[var(--text-primary)] tabular-nums">{value}</p>
+              <div key={label} className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/75 px-3 py-1.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{label}</p>
+                <p className="truncate text-xs font-bold text-[var(--text-primary)] tabular-nums">{value}</p>
               </div>
             ))}
           </div>
@@ -591,11 +586,25 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                   key={symbol.id}
                   className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/65 px-3 py-2.5"
                 >
-                  <img
-                    src={symbol.asset}
-                    alt={symbol.label}
-                    className="h-10 w-10 shrink-0 rounded-lg bg-black/40 object-contain p-0.5"
-                  />
+                  {symbol.proceduralRank ? (
+                    <span
+                      className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border text-base font-black tracking-tight shadow-inner"
+                      style={{
+                        borderColor: `${template.atmosphere.accentHex}aa`,
+                        background: 'linear-gradient(180deg, #243247 0%, #090f1a 100%)',
+                        color: template.atmosphere.accentHex,
+                        textShadow: '0 2px 4px rgba(0,0,0,0.85)',
+                      }}
+                    >
+                      {symbol.label}
+                    </span>
+                  ) : (
+                    <img
+                      src={symbol.asset}
+                      alt={symbol.label}
+                      className="h-10 w-10 shrink-0 rounded-lg bg-black/40 object-contain p-0.5"
+                    />
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <span

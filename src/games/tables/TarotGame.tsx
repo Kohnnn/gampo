@@ -16,7 +16,6 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
-import { PixiTableStage } from '../../engines/table'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
@@ -202,40 +201,45 @@ export function TarotGame() {
         </div>
       }
     >
-      <PixiTableStage>
-        <div className="relative z-10 flex min-h-[450px] flex-col items-center justify-between gap-5 p-5 sm:p-6">
-          {/* Header telemetry */}
-          <div className="flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-4 py-3 backdrop-blur-md">
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[var(--accent-gold)]">
-                Arcana Sanctum · {count}-Card Spread
-              </p>
-              <p className="mt-0.5 text-sm font-semibold text-[var(--text-primary)]">{message}</p>
-            </div>
-            <div className="flex items-center gap-3">
-              {cards.length > 0 && (
-                <div className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs">
-                  <span className="text-[var(--text-secondary)]">
-                    Revealed <strong className="text-[var(--text-primary)]">{revealedCount}/{count}</strong>
-                  </span>
-                  <span className="h-3 w-px bg-[var(--border)]" />
-                  <span className="text-[var(--accent-gold)]">
-                    Radiant <strong>{radiantRevealed}</strong>
-                  </span>
-                </div>
-              )}
-              {roundActive && (
-                <button
-                  type="button"
-                  onClick={revealAll}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-gold)] px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider text-[var(--bg-canvas)] shadow-[0_0_20px_rgba(255,206,0,0.35)] transition hover:brightness-110"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Reveal All
-                </button>
-              )}
-            </div>
+      <div className="relative flex min-h-[460px] w-full flex-col items-center justify-between gap-5 overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_50%_30%,var(--bg-surface)_0%,var(--bg-canvas)_74%)] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_50px_rgba(0,0,0,0.45)] sm:p-6">
+        {/* Header telemetry + Recent Outcomes Strip */}
+        <div className="relative z-10 flex w-full max-w-3xl flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full border border-[var(--border)] bg-[var(--bg-panel)]/90 px-3.5 py-1 text-xs font-bold text-[var(--text-secondary)]">
+              {message}
+            </span>
+            {cards.length > 0 && (
+              <span className="rounded-full border border-[var(--border)] bg-[var(--bg-panel)]/90 px-3 py-1 text-xs font-bold text-[var(--accent-gold)] tabular-nums">
+                {revealedCount}/{count} · {radiantRevealed} Radiant
+              </span>
+            )}
+            {roundActive && (
+              <button
+                type="button"
+                onClick={revealAll}
+                className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-gold)] px-3 py-1 text-xs font-black text-[#171204] transition hover:brightness-110"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Reveal All
+              </button>
+            )}
           </div>
+
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 7).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.multiplier.toFixed(1)}×
+              </span>
+            ))}
+          </div>
+        </div>
 
           {/* Card Spread */}
           <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
@@ -373,8 +377,7 @@ export function TarotGame() {
               </>
             )}
           </div>
-        </div>
-      </PixiTableStage>
+      </div>
     </GameWorkspace>
   )
 }

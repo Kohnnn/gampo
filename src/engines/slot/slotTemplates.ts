@@ -45,6 +45,8 @@ export interface SlotSymbolDefinition {
   weight: number
   asset: string
   payouts: Record<number, number>
+  /** When true, render a crisp procedural metallic badge in Pixi/UI instead of a clipped rank bitmap. */
+  proceduralRank?: boolean
 }
 
 export interface SlotAtmosphere {
@@ -106,6 +108,13 @@ interface TemplateConfig {
   premiumLabels?: [string, string, string]
 }
 
+const CLIPPED_TEN_PREFIXES = new Set([
+  'vault-rush',
+  'phoenix-megaways',
+  'gummy-drops',
+  'bars',
+])
+
 function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
   const { directory, prefix, atmosphere } = cfg
   const [heroLabel, mid1Label, mid2Label] = cfg.premiumLabels ?? ['HERO', 'RELIC', 'CREST']
@@ -117,7 +126,7 @@ function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
     { id: `${prefix}-K`, label: 'K', kind: 'regular', color: 0xe9c46a, weight: 18, asset: asset(`${directory}/slot-rank-${prefix}-K.webp`), payouts: { 3: 0.8, 4: 1.5, 5: 3, 6: 6 } },
     { id: `${prefix}-Q`, label: 'Q', kind: 'regular', color: 0x7dd3fc, weight: 20, asset: asset(`${directory}/slot-rank-${prefix}-Q.webp`), payouts: { 3: 0.6, 4: 1.1, 5: 2.2, 6: 4.5 } },
     { id: `${prefix}-J`, label: 'J', kind: 'regular', color: 0xc4b5fd, weight: 22, asset: asset(`${directory}/slot-rank-${prefix}-J.webp`), payouts: { 3: 0.45, 4: 0.8, 5: 1.6, 6: 3.2 } },
-    { id: `${prefix}-10`, label: '10', kind: 'regular', color: 0xfda4af, weight: 24, asset: asset(`${directory}/slot-rank-${prefix}-10.webp`), payouts: { 3: 0.35, 4: 0.6, 5: 1.2, 6: 2.5 } },
+    { id: `${prefix}-10`, label: '10', kind: 'regular', color: 0xfda4af, weight: 24, asset: asset(`${directory}/slot-rank-${prefix}-10.webp`), payouts: { 3: 0.35, 4: 0.6, 5: 1.2, 6: 2.5 }, proceduralRank: CLIPPED_TEN_PREFIXES.has(prefix) },
   ]
 
   const premiums: SlotSymbolDefinition[] = [

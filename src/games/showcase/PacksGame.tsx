@@ -281,41 +281,42 @@ export function PacksGame() {
               </button>
             ))}
           </div>
-          <p className="text-[10px] text-[var(--text-muted)]">
-            Each booster fans out 5 shimmering holo cards. Flip individually or tap Reveal All.
-          </p>
         </div>
       }
     >
-      <div className="mx-auto max-w-4xl space-y-5">
-        {/* Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-3">
-          <div>
-            <p className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.22em] text-[var(--accent-gold)]">
-              <Layers className="h-3.5 w-3.5" /> Holographic Foil Booster
-            </p>
-            <h2 className="mt-0.5 text-xl font-black text-white">{pack.title}</h2>
-          </div>
-
+      <div className="mx-auto max-w-4xl space-y-4">
+        {/* Top Bar: Pack Total + Recent Outcomes Pill Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-1 text-xs font-extrabold text-[var(--text-primary)]">
+              <Layers className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
+              {pack.title} · <strong className="text-[var(--accent-primary)] tabular-nums">{formatMultiplier(revealedSumMult)}</strong>
+            </span>
             {phase === 'fanning' && (
               <button
                 type="button"
                 onClick={revealAll}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-black text-[var(--accent-primary-ink)] shadow-[0_6px_18px_rgba(0,231,1,0.28)] transition hover:brightness-110"
+                className="stake-cta-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-black"
               >
                 <Eye className="h-3.5 w-3.5" />
-                Reveal All ({5 - revealedCount} left)
+                Reveal All ({5 - revealedCount})
               </button>
             )}
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-right">
-              <span className="block text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                Pack Total
+          </div>
+
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 7).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.multiplier.toFixed(2)}×
               </span>
-              <span className="text-base font-black text-[var(--accent-primary)] tabular-nums">
-                {formatMultiplier(revealedSumMult)}
-              </span>
-            </div>
+            ))}
           </div>
         </div>
 

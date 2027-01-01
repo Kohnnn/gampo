@@ -1,7 +1,7 @@
 import { Application, Assets, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { playSound } from '../../core/audio'
-import { getSlotTemplate, type SlotTemplateId } from './slotTemplates'
+import { getSlotTemplate, type SlotAtmosphere, type SlotTemplateId } from './slotTemplates'
 import { spinSlot, type SlotEvaluation, type SpinSlotOptions } from './slotMath'
 
 export type SlotSpinSpeed = 'normal' | 'turbo' | 'instant'
@@ -60,6 +60,130 @@ type QueuedSpin = {
 const speedDurations: Record<SlotSpinSpeed, number> = { normal: 1.75, turbo: 0.72, instant: 0 }
 const panelBg = 0x111827
 const symbolColor = (index: number) => [0xf5c451, 0x63d7c4, 0xf59e0b, 0x93c5fd, 0xc4b5fd, 0xfda4af][index % 6]
+
+function hexColor(color: number): string {
+  return `#${Math.max(0, Math.min(0xffffff, Math.floor(color))).toString(16).padStart(6, '0')}`
+}
+
+function createProceduralRankTexture(label: string, atm: SlotAtmosphere): Texture {
+  if (typeof document === 'undefined') return Texture.WHITE
+  const size = 256
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return Texture.WHITE
+
+  const rimHex = hexColor(atm.rim)
+  const glowHex = hexColor(atm.glow)
+  const hiHex = hexColor(atm.highlight)
+  const deepHex = hexColor(atm.surfaceDeep)
+
+  ctx.clearRect(0, 0, size, size)
+
+  // Soft atmospheric aura behind the emblem
+  const aura = ctx.createRadialGradient(128, 128, 18, 128, 128, 114)
+  aura.addColorStop(0, `${glowHex}55`)
+  aura.addColorStop(0.65, `${rimHex}1a`)
+  aura.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = aura
+  ctx.beginPath()
+  ctx.arc(128, 128, 114, 0, Math.PI * 2)
+  ctx.fill()
+
+  // Chamfered metallic badge backing plate
+  const r = 30
+  const pad = 26
+  const w = size - pad * 2
+  const h = size - pad * 2
+  ctx.save()
+  ctx.beginPath()
+  ctx.roundRect(pad, pad, w, h, r)
+  const plateGrad = ctx.createLinearGradient(0, pad, 0, size - pad)
+  plateGrad.addColorStop(0, '#243247')
+  plateGrad.addColorStop(0.5, deepHex)
+  plateGrad.addColorStop(1, '#080e17')
+  ctx.fillStyle = plateGrad
+  ctx.fill()
+
+  // Outer metallic bevel border
+  const borderGrad = ctx.createLinearGradient(pad, pad, size - pad, size - pad)
+  borderGrad.addColorStop(0, hiHex)
+  borderGrad.addColorStop(0.45, rimHex)
+  borderGrad.addColorStop(1, glowHex)
+  ctx.lineWidth = 7
+  ctx.strokeStyle = borderGrad
+  ctx.stroke()
+
+  // Inner chamfer hairline
+  ctx.beginPath()
+  ctx.roundRect(pad + 10, pad + 10, w - 20, h - 20, r - 8)
+  ctx.lineWidth = 2
+  ctx.strokeStyle = `${hiHex}66`
+  ctx.stroke()
+
+  // Corner brass rivets for crisp vault/metallic polish
+  const rivetInset = pad + 20
+  for (const [rx, ry] of [
+    [rivetInset, rivetInset],
+    [size - rivetInset, rivetInset],
+    [rivetInset, size - rivetInset],
+    [size - rivetInset, size - rivetInset],
+  ]) {
+    ctx.beginPath()
+    ctx.arc(rx, ry, 5, 0, Math.PI * 2)
+    ctx.fillStyle = rimHex
+    ctx.fill()
+    ctx.beginPath()
+    ctx.arc(rx - 1.5, ry - 1.5, 1.8, 0, Math.PI * 2)
+    ctx.fillStyle = hiHex
+    ctx.fill()
+  }
+
+  // Crisp high-contrast metallic "10" typography (generous horizontal margin, never clipped)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = '900 124px "Arial Black", Impact, Arial, sans-serif'
+
+  // Deep drop shadow
+  ctx.save()
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
+  ctx.shadowBlur = 16
+  ctx.shadowOffsetY = 8
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = 14
+  ctx.strokeStyle = '#120d06'
+  ctx.strokeText(label, 126, 134, 178)
+  ctx.restore()
+
+  // Rim stroke
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = 6
+  ctx.strokeStyle = rimHex
+  ctx.strokeText(label, 126, 134, 178)
+
+  // Multi-stop metallic gradient fill
+  const textGrad = ctx.createLinearGradient(0, 68, 0, 194)
+  textGrad.addColorStop(0, '#ffffff')
+  textGrad.addColorStop(0.22, hiHex)
+  textGrad.addColorStop(0.55, rimHex)
+  textGrad.addColorStop(0.82, glowHex)
+  textGrad.addColorStop(1, hiHex)
+  ctx.fillStyle = textGrad
+  ctx.fillText(label, 126, 134, 178)
+
+  // Subtle top specular highlight pass
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(pad + 12, pad + 12, w - 24, h * 0.42)
+  ctx.clip()
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)'
+  ctx.fillText(label, 126, 131, 178)
+  ctx.restore()
+  ctx.restore()
+
+  return Texture.from(canvas)
+}
 
 function drawCell(
   view: CellView,
@@ -230,10 +354,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       text: template.title.toUpperCase(),
       style: new TextStyle({
         fontFamily: 'Arial, sans-serif',
-        fontSize: 16,
+        fontSize: 14,
         fontWeight: '800',
         fill: atm.highlight,
-        letterSpacing: 2,
+        letterSpacing: 1.8,
       }),
     })
     title.anchor.set(0.5, 0)
@@ -242,7 +366,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       text: '0.00 GC',
       style: new TextStyle({
         fontFamily: 'Arial, sans-serif',
-        fontSize: 13,
+        fontSize: 12.5,
         fontWeight: '800',
         fill: atm.rim,
         align: 'center',
@@ -290,15 +414,15 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     disclosure.anchor.set(0.5, 0.5)
 
     let width = 640
-    let height = 430
-    let frameX = 20
-    let frameY = 58
-    let frameW = 600
-    let frameH = 316
-    let cellW = 100
-    let cellH = 86
-    const pad = 10
-    const gap = 7
+    let height = 436
+    let frameX = 12
+    let frameY = 48
+    let frameW = 616
+    let frameH = 364
+    let cellW = 110
+    let cellH = 108
+    const pad = 8
+    const gap = 6
     let initialized = false
     let idleClock = 0
 
@@ -310,6 +434,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
     const assetLoads = new Map<string, Promise<Texture>>()
     const loadedTextures = new Map<string, Texture>()
+    const proceduralTextures: Texture[] = []
+
+    const getSymbolTextureKey = (symbol: (typeof template.symbols)[number]) =>
+      symbol.proceduralRank ? `procedural:${template.id}:${symbol.id}` : symbol.asset
 
     const getColumnCellHeight = (colIndex: number, heights: number[]) => {
       const rowsForCol = Math.max(1, heights[colIndex] ?? template.rows)
@@ -324,8 +452,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     }
 
     const fitArt = (cell: CellView, tex: Texture, w: number, h: number) => {
-      const maxW = Math.max(12, w - 8)
-      const maxH = Math.max(12, h - 8)
+      const maxW = Math.max(12, w - 6)
+      const maxH = Math.max(12, h - 6)
       const scale = Math.min(maxW / Math.max(1, tex.width), maxH / Math.max(1, tex.height))
       cell.art.scale.set(scale)
       cell.art.position.set(w / 2, h / 2)
@@ -375,21 +503,21 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
     const updateTopBadges = (leftLabel: string, rightLabel: string, highlightRight: boolean) => {
       leftBadgeText.text = leftLabel
-      const leftW = Math.min(185, Math.max(82, leftBadgeText.width + 18))
+      const leftW = Math.min(185, Math.max(82, leftBadgeText.width + 16))
       leftBadgeBg.clear()
-      leftBadgeBg.roundRect(frameX, 16, leftW, 24, 12)
+      leftBadgeBg.roundRect(frameX, 12, leftW, 22, 11)
       leftBadgeBg.fill({ color: atm.surface, alpha: 0.92 })
       leftBadgeBg.stroke({ color: atm.rim, width: 1.2, alpha: 0.65 })
-      leftBadgeText.position.set(frameX + 9, 28)
+      leftBadgeText.position.set(frameX + 8, 23)
 
       rightBadgeText.text = rightLabel
-      const rightW = Math.min(140, Math.max(66, rightBadgeText.width + 18))
+      const rightW = Math.min(140, Math.max(66, rightBadgeText.width + 16))
       rightBadgeBg.clear()
-      rightBadgeBg.roundRect(frameX + frameW - rightW, 16, rightW, 24, 12)
+      rightBadgeBg.roundRect(frameX + frameW - rightW, 12, rightW, 22, 11)
       rightBadgeBg.fill({ color: highlightRight ? atm.rim : atm.surface, alpha: 0.95 })
       rightBadgeBg.stroke({ color: atm.rim, width: 1.2, alpha: 0.8 })
       rightBadgeText.style.fill = highlightRight ? 0x070b14 : atm.highlight
-      rightBadgeText.position.set(frameX + frameW - 9, 28)
+      rightBadgeText.position.set(frameX + frameW - 8, 23)
     }
 
     const drawWinLinePulses = (
@@ -634,7 +762,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           drawCell(cell, symbolColor(rowIndex + columnIndex), highlight, cellW, dynamicCellH, atm.rim, isExpandedCol)
           cell.art.position.set(cellW / 2, dynamicCellH / 2)
           cell.label.position.set(cellW / 2, dynamicCellH / 2)
-          setArtwork(cell, symbol.asset, cellW, dynamicCellH)
+          setArtwork(cell, getSymbolTextureKey(symbol), cellW, dynamicCellH)
 
           const collectedVal = collectorMap.get(`${columnIndex}:${rowIndex}`)
           if (collectedVal !== undefined) {
@@ -656,11 +784,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
     const layout = () => {
       width = Math.max(320, host.clientWidth || 640)
-      height = Math.max(360, host.clientHeight || 430)
-      frameW = Math.min(width - 36, 680)
-      frameH = Math.min(height - 92, 326)
+      height = Math.max(340, host.clientHeight || 436)
+      frameW = Math.max(260, Math.min(width - 24, 880))
+      frameY = 48
+      frameH = Math.max(220, height - frameY - 24)
       frameX = (width - frameW) / 2
-      frameY = 58
       cellW = Math.max(34, (frameW - pad * 2 - gap * (template.reels - 1)) / template.reels)
       cellH = Math.max(32, (frameH - pad * 2 - gap * (template.rows - 1)) / template.rows)
 
@@ -682,20 +810,20 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       cabinet.position.set(0, 0)
 
       const backdrop = new Graphics()
-      backdrop.roundRect(6, 6, width - 12, height - 12, 18)
+      backdrop.roundRect(4, 4, width - 8, height - 8, 16)
       backdrop.fill({ color: atm.surfaceDeep, alpha: 0.98 })
-      backdrop.stroke({ color: atm.rim, width: 2, alpha: 0.72 })
+      backdrop.stroke({ color: atm.rim, width: 1.8, alpha: 0.72 })
       cabinet.addChild(backdrop)
 
       glow.clear()
-      glow.roundRect(frameX, frameY, frameW, frameH, 14)
-      glow.fill({ color: atm.surface, alpha: 0.88 })
-      glow.stroke({ color: atm.glow, width: 1.8, alpha: 0.62 })
+      glow.roundRect(frameX, frameY, frameW, frameH, 12)
+      glow.fill({ color: atm.surface, alpha: 0.9 })
+      glow.stroke({ color: atm.glow, width: 1.8, alpha: 0.65 })
       cabinet.addChild(glow)
 
       spotlight.clear()
-      spotlight.roundRect(frameX + 4, frameY + 4, frameW - 8, frameH - 8, 12)
-      spotlight.stroke({ color: atm.rim, width: 1.5, alpha: 0.25 })
+      spotlight.roundRect(frameX + 3, frameY + 3, frameW - 6, frameH - 6, 10)
+      spotlight.stroke({ color: atm.rim, width: 1.4, alpha: 0.28 })
       cabinet.addChild(spotlight)
 
       streaks.clear()
@@ -714,9 +842,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         particles.addChild(sparkle)
       })
 
-      title.position.set(width / 2, 12)
+      title.position.set(width / 2, 8)
       cabinet.addChild(title)
-      winCounter.position.set(width / 2, 34)
+      winCounter.position.set(width / 2, 26)
       cabinet.addChild(winCounter)
 
       cabinet.addChild(leftBadgeBg, leftBadgeText, rightBadgeBg, rightBadgeText)
@@ -731,8 +859,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           : `${Math.max(1, globalMultRef.current)}× MULT`
       updateTopBadges(defaultLeft, defaultRight, freeSpinsRef.current > 0 || globalMultRef.current > 1)
 
-      disclosure.style.wordWrapWidth = Math.max(240, width - 48)
-      disclosure.position.set(width / 2, Math.min(height - 16, frameY + frameH + (height - (frameY + frameH)) / 2))
+      disclosure.style.wordWrapWidth = Math.max(240, width - 36)
+      disclosure.position.set(width / 2, height - 13)
       cabinet.addChild(disclosure)
 
       reelLayer.removeChildren().forEach((child) => child.destroy({ children: true }))
@@ -788,8 +916,22 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         return
       }
 
+      // Synthesize crisp metallic procedural rank textures for any clipped rank sprites
+      for (const sym of template.symbols) {
+        if (sym.proceduralRank) {
+          const key = getSymbolTextureKey(sym)
+          if (!loadedTextures.has(key)) {
+            const tex = createProceduralRankTexture(sym.label, atm)
+            loadedTextures.set(key, tex)
+            proceduralTextures.push(tex)
+          }
+        }
+      }
+
       // CRITICAL: Preload EVERY symbol sprite URL for the active template BEFORE drawing the initial visible reel frame!
-      const uniqueUrls = Array.from(new Set(template.symbols.map((sym) => sym.asset)))
+      const uniqueUrls = Array.from(
+        new Set(template.symbols.filter((sym) => !sym.proceduralRank).map((sym) => sym.asset)),
+      )
       await Promise.allSettled(
         uniqueUrls.map(async (url) => {
           const load = assetLoads.get(url) ?? Assets.load<Texture>(url)
@@ -866,14 +1008,18 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               ? 0
               : active.result.anticipationReels.filter((c) => c <= column).length * (active.speed === 'turbo' ? 0.16 : 0.38)
           const stopAt = active.speed === 'instant' ? 0 : duration * (0.54 + column * 0.095) + extraWait
+          const wasStopped = active.stopped[column]
           if (active.elapsed >= stopAt) active.stopped[column] = true
+          if (!wasStopped && active.stopped[column] && active.speed !== 'instant') {
+            playSound('tick')
+          }
 
           const columnContainer = columnContainers[column]
           if (columnContainer) {
-            const settle = active.stopped[column] ? Math.min(1, Math.max(0, (active.elapsed - stopAt) / 0.22)) : 0
-            const overshoot = Math.sin(settle * Math.PI) * (1 - settle) * 0.055
+            const settle = active.stopped[column] ? Math.min(1, Math.max(0, (active.elapsed - stopAt) / 0.24)) : 0
+            const overshoot = Math.sin(settle * Math.PI) * (1 - settle) * 0.065
             columnContainer.scale.y = 1 + overshoot
-            columnContainer.position.y = reelTop - overshoot * 24
+            columnContainer.position.y = reelTop + (active.stopped[column] ? -overshoot * 22 : Math.sin(active.elapsed * 32 + column) * 3)
           }
 
           if (!active.stopped[column]) {
@@ -900,7 +1046,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 cell.badgeBg.visible = false
                 cell.badgeText.visible = false
                 drawCell(cell, symbolColor(cycle + row), false, cellW, dynH, atm.rim)
-                setArtwork(cell, symbol.asset, cellW, dynH)
+                setArtwork(cell, getSymbolTextureKey(symbol), cellW, dynH)
               }
             }
           }
@@ -1030,6 +1176,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const internal = app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: (ticker: { deltaTime: number }) => void }
       internal.__slotObserver?.disconnect()
       if (internal.__slotTicker) app.ticker.remove(internal.__slotTicker)
+      proceduralTextures.forEach((tex) => {
+        try { tex.destroy(true) } catch { /* ignore */ }
+      })
       app.destroy(true, { children: true, texture: false, context: true })
       appRef.current = null
       spinRef.current = null
@@ -1041,14 +1190,15 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const shimmerRows = Math.min(template.rows, 5)
 
   return (
-    <div className={className} style={{ position: 'relative', display: 'flex', flexDirection: 'column', width: '100%', minHeight: 400 }}>
+    <div className={className} style={{ position: 'relative', width: '100%', minHeight: 380 }}>
       <div
         ref={hostRef}
         aria-label={ariaLabel}
         style={{
-          flex: 1,
+          position: 'absolute',
+          inset: 0,
           width: '100%',
-          minHeight: 400,
+          height: '100%',
           opacity: texturesReady ? 1 : 0,
           transition: 'opacity 180ms ease-out',
         }}

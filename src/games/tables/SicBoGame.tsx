@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { Dices, Sparkles } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
-import { ChipStack, DiceDome, PixiTableStage } from '../../engines/table'
+import { ChipStack, DiceDome } from '../../engines/table'
 import { nextInt } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
@@ -225,136 +225,141 @@ export function SicBoGame() {
         </div>
       }
     >
-      <PixiTableStage>
-        <div className="relative z-10 flex min-h-[470px] flex-col items-center justify-between gap-5 p-4 sm:p-6">
-          {/* Dome + Live Roll Telemetry */}
-          <div className="flex w-full max-w-3xl flex-col items-center justify-between gap-4 sm:flex-row">
-            <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-4 py-3 backdrop-blur-md">
-              <ChipStack value={25} count={2} />
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--text-muted)]">
-                  Selected Field
-                </p>
-                <p className="text-base font-black text-[var(--accent-gold)]">
-                  {selectedBet.label}{' '}
-                  <span className="text-[var(--accent-primary)]">{selectedBet.multiplier}x</span>
-                </p>
-                <p className="text-[11px] text-[var(--text-secondary)]">{selectedBet.subtitle}</p>
-              </div>
-            </div>
-
-            <DiceDome values={dice} turbo={turboMode} onRoll={(values) => resolveRoll(values)} />
-
-            <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-4 py-3 backdrop-blur-md">
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--accent-gold)]/35 bg-[var(--accent-gold)]/10 text-[var(--accent-gold)]">
-                <Dices className="h-5 w-5" />
-              </span>
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--text-muted)]">
-                  Dice Sum
-                </p>
-                <p className="text-xl font-black text-[var(--text-primary)] tabular-nums">
-                  {currentTotal}
-                  <span className="ml-2 text-xs font-semibold text-[var(--accent-gold)]">
-                    {isTriple ? 'TRIPLE' : currentTotal <= 10 ? 'SMALL' : 'BIG'}
-                  </span>
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Grouped Luxury Sic Bo Betting Board */}
-          <div className="w-full max-w-3xl space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/85 p-3.5 backdrop-blur-md">
-            <div>
-              <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.22em] text-[var(--text-muted)]">
-                Outside &amp; Combination Fields
-              </p>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6">
-                {[...OUTSIDE_BETS, ...COMBO_BETS].map((bet) => {
-                  const active = selectedId === bet.id
-                  return (
-                    <button
-                      key={bet.id}
-                      type="button"
-                      onClick={() => setSelectedId(bet.id)}
-                      className={`flex flex-col items-center justify-center rounded-xl border px-2.5 py-2.5 text-center transition ${
-                        active
-                          ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--text-primary)] shadow-[0_0_18px_rgba(255,206,0,0.28)]'
-                          : 'border-[var(--border)] bg-[var(--bg-panel)]/80 text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/45 hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      <span className="text-xs font-extrabold">{bet.label}</span>
-                      <span
-                        className={`mt-1 rounded-full px-2 py-0.5 text-[10px] font-black ${
-                          active
-                            ? 'bg-[var(--accent-gold)] text-[var(--bg-canvas)]'
-                            : 'bg-[var(--bg-surface)] text-[var(--accent-gold)]'
-                        }`}
-                      >
-                        {bet.multiplier}x
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[var(--text-muted)]">
-                  Exact Three-Dice Totals (4 – 17)
-                </p>
-                <span className="text-[10px] text-[var(--text-muted)]">
-                  Authentic 60x / 30x / 18x / 12x / 8x / 6x payouts
-                </span>
-              </div>
-              <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
-                {EXACT_TOTAL_BETS.map((bet) => {
-                  const active = selectedId === bet.id
-                  const justHit = rollCount > 0 && currentTotal === bet.targetTotal
-                  return (
-                    <button
-                      key={bet.id}
-                      type="button"
-                      onClick={() => setSelectedId(bet.id)}
-                      className={`flex flex-col items-center justify-center rounded-xl border py-2 transition ${
-                        active
-                          ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/25 text-[var(--text-primary)] shadow-[0_0_16px_rgba(255,206,0,0.3)]'
-                          : justHit
-                            ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
-                            : 'border-[var(--border)] bg-[var(--bg-panel)]/80 text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/45'
-                      }`}
-                    >
-                      <span className="text-sm font-black leading-none tabular-nums">{bet.targetTotal}</span>
-                      <span
-                        className={`mt-1 text-[10px] font-bold ${
-                          active ? 'text-[var(--text-primary)]' : 'text-[var(--accent-gold)]'
-                        }`}
-                      >
-                        {bet.multiplier}x
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Outcome Banner */}
+      <div className="relative flex min-h-[470px] w-full flex-col items-center justify-between gap-4 overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_50%_30%,var(--bg-surface)_0%,var(--bg-canvas)_74%)] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_50px_rgba(0,0,0,0.45)] sm:p-6">
+        {/* Top Recent Outcomes Strip */}
+        <div className="relative z-10 flex w-full max-w-3xl flex-wrap items-center justify-between gap-2">
           <div
-            className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold sm:text-sm ${
+            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-xs font-bold ${
               outcomeTone === 'win'
                 ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
                 : outcomeTone === 'lose'
                   ? 'border-[var(--accent-danger)]/45 bg-[var(--accent-danger)]/15 text-[#ff8fa3]'
-                  : 'border-[var(--border)] bg-[var(--bg-canvas)]/75 text-[var(--text-secondary)]'
+                  : 'border-[var(--border)] bg-[var(--bg-panel)]/90 text-[var(--text-secondary)]'
             }`}
           >
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold)]" />
             <span>{message}</span>
           </div>
+
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 7).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {Number(item.meta?.total ?? 0)}
+              </span>
+            ))}
+          </div>
         </div>
-      </PixiTableStage>
+
+        {/* Dome + Live Roll Telemetry */}
+        <div className="relative z-10 flex w-full max-w-3xl flex-col items-center justify-between gap-4 sm:flex-row">
+          <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/90 px-4 py-3">
+            <ChipStack value={25} count={2} />
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--text-muted)]">
+                Selected Field
+              </p>
+              <p className="text-base font-black text-[var(--accent-gold)]">
+                {selectedBet.label}{' '}
+                <span className="text-[var(--accent-primary)]">{selectedBet.multiplier}×</span>
+              </p>
+            </div>
+          </div>
+
+          <DiceDome values={dice} turbo={turboMode} onRoll={(values) => resolveRoll(values)} />
+
+          <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/90 px-4 py-3">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--accent-gold)]/35 bg-[var(--accent-gold)]/10 text-[var(--accent-gold)]">
+              <Dices className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--text-muted)]">
+                Dice Sum
+              </p>
+              <p className="text-xl font-black text-[var(--text-primary)] tabular-nums">
+                {currentTotal}
+                <span className="ml-2 text-xs font-semibold text-[var(--accent-gold)]">
+                  {isTriple ? 'TRIPLE' : currentTotal <= 10 ? 'SMALL' : 'BIG'}
+                </span>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Grouped Sic Bo Betting Board */}
+        <div className="relative z-10 w-full max-w-3xl space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/90 p-3.5">
+          <div>
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.22em] text-[var(--text-muted)]">
+              Outside &amp; Combination Fields
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6">
+              {[...OUTSIDE_BETS, ...COMBO_BETS].map((bet) => {
+                const active = selectedId === bet.id
+                return (
+                  <button
+                    key={bet.id}
+                    type="button"
+                    onClick={() => setSelectedId(bet.id)}
+                    className={`flex flex-col items-center justify-center rounded-xl border px-2.5 py-2.5 text-center transition ${
+                      active
+                        ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--text-primary)] shadow-[0_0_16px_rgba(255,206,0,0.24)]'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)]/80 text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/45 hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span className="text-xs font-extrabold">{bet.label}</span>
+                    <span
+                      className={`mt-1 rounded-full px-2 py-0.5 text-[10px] font-black tabular-nums ${
+                        active
+                          ? 'bg-[var(--accent-gold)] text-[var(--bg-canvas)]'
+                          : 'bg-[var(--bg-surface)] text-[var(--accent-gold)]'
+                      }`}
+                    >
+                      {bet.multiplier}×
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.22em] text-[var(--text-muted)]">
+              Exact Totals (4 – 17)
+            </p>
+            <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+              {EXACT_TOTAL_BETS.map((bet) => {
+                const active = selectedId === bet.id
+                const justHit = rollCount > 0 && currentTotal === bet.targetTotal
+                return (
+                  <button
+                    key={bet.id}
+                    type="button"
+                    onClick={() => setSelectedId(bet.id)}
+                    className={`flex flex-col items-center justify-center rounded-xl border py-2 transition ${
+                      active
+                        ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/25 text-[var(--text-primary)]'
+                        : justHit
+                          ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                          : 'border-[var(--border)] bg-[var(--bg-canvas)]/80 text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/45'
+                    }`}
+                  >
+                    <span className="text-sm font-black leading-none tabular-nums">{bet.targetTotal}</span>
+                    <span className="mt-1 text-[10px] font-bold text-[var(--accent-gold)] tabular-nums">
+                      {bet.multiplier}×
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
     </GameWorkspace>
   )
 }

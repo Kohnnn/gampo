@@ -169,70 +169,82 @@ export function DinoGame() {
       expectedMultiplier={running ? round2(multiplier) : 2.5}
       results={results}
     >
-      <div className="grid gap-5 lg:grid-cols-[1fr_260px]">
-        <section className="rounded-2xl border border-cyan-300/20 bg-black/25 p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-xs uppercase tracking-[.22em] text-cyan-300">Cyber-dino sprint</p>
-              <p className="mt-1 text-sm text-slate-400">{status}</p>
-            </div>
-            <span className="rounded-full border border-cyan-300/30 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-200">
-              {running ? 'Space to jump' : '60 FPS neon lane'}
-            </span>
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-1 text-xs font-bold text-[var(--text-secondary)]">
+            {status}
+          </span>
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 7).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.multiplier.toFixed(2)}×
+              </span>
+            ))}
           </div>
+        </div>
 
-          <div className="overflow-hidden rounded-xl border border-cyan-400/20 shadow-[0_0_30px_rgba(34,211,238,0.12)]">
-            <PixiRunnerCanvas
-              running={running}
-              jumping={jumping}
-              distance={distance}
-              multiplier={multiplier}
-              crashed={crashed}
-              onCrash={handleCrash}
-              onCheckpoint={handleCheckpoint}
-              reducedMotion={reducedMotion}
-              height={270}
-            />
-          </div>
+        <div className="grid gap-4 lg:grid-cols-[1fr_250px]">
+          <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
+            <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]">
+              <PixiRunnerCanvas
+                running={running}
+                jumping={jumping}
+                distance={distance}
+                multiplier={multiplier}
+                crashed={crashed}
+                onCrash={handleCrash}
+                onCheckpoint={handleCheckpoint}
+                reducedMotion={reducedMotion}
+                height={270}
+              />
+            </div>
 
-          <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
-            <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-              <p className="text-slate-500">Distance</p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-white">{Math.round(distance)}m</p>
+            <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
+                <p className="text-[var(--text-muted)]">Distance</p>
+                <p className="mt-0.5 text-base font-black tabular-nums text-[var(--text-primary)]">{Math.round(distance)}m</p>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
+                <p className="text-[var(--text-muted)]">Current</p>
+                <p className="mt-0.5 text-base font-black tabular-nums text-[var(--accent-primary)]">{formatMultiplier(multiplier)}</p>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
+                <p className="text-[var(--text-muted)]">Checkpoint</p>
+                <p className="mt-0.5 text-base font-black tabular-nums text-[var(--accent-gold)]">{lastCheckpoint.toFixed(1)}×</p>
+              </div>
             </div>
-            <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-              <p className="text-slate-500">Current</p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-cyan-200">{formatMultiplier(multiplier)}</p>
-            </div>
-            <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-              <p className="text-slate-500">Checkpoint</p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-gold-200">{lastCheckpoint.toFixed(1)}x</p>
-            </div>
-          </div>
-        </section>
+          </section>
 
-        <aside className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-obsidian-900/70 p-4">
-          <OdometerDisplay value={multiplier} target={Math.max(1.1, multiplier)} min={1} max={12} label="Sprint multiplier" />
-          <button
-            type="button"
-            onClick={jump}
-            disabled={!running || jumping}
-            className="rounded-xl border border-cyan-300/60 bg-cyan-300/15 px-4 py-3 text-sm font-bold text-cyan-100 shadow-[0_0_28px_rgba(34,211,238,.28)] transition hover:bg-cyan-300/25 disabled:opacity-40"
-          >
-            {jumping ? 'Airborne…' : 'Jump Laser'}
-          </button>
-          <button
-            type="button"
-            onClick={() => settle(true)}
-            disabled={!running}
-            className="rounded-xl border border-emerald-300/70 bg-emerald-400/20 px-4 py-3 text-sm font-black text-emerald-100 shadow-[0_0_30px_rgba(52,211,153,.35)] transition hover:bg-emerald-400/30 disabled:opacity-40"
-          >
-            Cash Out {running ? formatMultiplier(multiplier) : 'Before Impact'}
-          </button>
-          <div className="rounded-xl border border-white/10 bg-black/20 p-3 text-center text-xs text-slate-400">
-            Practice stake <span className="font-semibold text-gold-200">{formatCredits(stake)}</span>
-          </div>
-        </aside>
+          <aside className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
+            <OdometerDisplay value={multiplier} target={Math.max(1.1, multiplier)} min={1} max={12} label="Sprint multiplier" />
+            <button
+              type="button"
+              onClick={jump}
+              disabled={!running || jumping}
+              className="rounded-xl border border-[var(--accent-secondary)]/60 bg-[var(--accent-secondary)]/20 px-4 py-3 text-sm font-black text-[var(--text-primary)] transition hover:bg-[var(--accent-secondary)]/30 disabled:opacity-40"
+            >
+              {jumping ? 'Airborne…' : 'Jump Laser'}
+            </button>
+            <button
+              type="button"
+              onClick={() => settle(true)}
+              disabled={!running}
+              className="stake-cta-primary rounded-xl px-4 py-3 text-sm font-black disabled:opacity-40"
+            >
+              Cash Out {running ? formatMultiplier(multiplier) : ''}
+            </button>
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5 text-center text-xs text-[var(--text-muted)]">
+              Stake <span className="font-bold text-[var(--accent-gold)] tabular-nums">{formatCredits(stake)}</span>
+            </div>
+          </aside>
+        </div>
       </div>
     </GameWorkspace>
   )

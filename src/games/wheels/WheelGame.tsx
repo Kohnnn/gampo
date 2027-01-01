@@ -140,34 +140,24 @@ export function WheelGame() {
       expectedMultiplier={topMultiplier}
       results={results}
       activeRound={spinning}
-    >
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      betDockChildren={
+        <div className="space-y-3">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#ffce00]">Prize Wheel</p>
-            <h2 className="mt-1 text-xl font-black text-white">Choose a profile, then spin</h2>
-          </div>
-          <div className="rounded-xl border border-[#2f4553] bg-[#0f212e] px-3 py-2 text-right text-xs text-[#7f94a8]">
-            <span className="block text-[10px] uppercase tracking-[0.16em] text-[#7f94a8]">Last return</span>
-            <strong className="text-lg text-[#00e701] tabular-nums">
-              {lastReturn == null ? '—' : `${lastReturn.toFixed(2)} GC`}
-            </strong>
-          </div>
-        </div>
-        <div className="grid gap-3 rounded-2xl border border-[#2f4553] bg-[#0f212e] p-3 md:grid-cols-[1fr_1fr_auto]">
-          <div>
-            <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-[#7f94a8]">Risk profile</p>
+            <span className="mb-1.5 block text-[11px] font-semibold text-[var(--text-secondary)]">Risk</span>
             <div className="grid grid-cols-3 gap-1.5">
               {(['Low', 'Medium', 'High'] as const).map((value) => (
                 <button
                   type="button"
                   key={value}
                   disabled={spinning}
-                  onClick={() => setRisk(value)}
-                  className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                  onClick={() => {
+                    playSound('click')
+                    setRisk(value)
+                  }}
+                  className={`rounded-lg border px-2 py-2 text-xs font-extrabold transition ${
                     risk === value
-                      ? 'border-[#ffce00] bg-[#ffce00]/15 text-[#ffce00]'
-                      : 'border-[#2f4553] text-[#b1bad3] hover:text-white'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                      : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   } disabled:opacity-40`}
                 >
                   {value}
@@ -175,19 +165,23 @@ export function WheelGame() {
               ))}
             </div>
           </div>
+
           <div>
-            <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-[#7f94a8]">Segments</p>
+            <span className="mb-1.5 block text-[11px] font-semibold text-[var(--text-secondary)]">Segments</span>
             <div className="grid grid-cols-4 gap-1.5">
               {[10, 20, 30, 50].map((value) => (
                 <button
                   type="button"
                   key={value}
                   disabled={spinning}
-                  onClick={() => setSegmentCount(value)}
-                  className={`rounded-lg border px-2 py-2 text-xs font-bold transition ${
+                  onClick={() => {
+                    playSound('click')
+                    setSegmentCount(value)
+                  }}
+                  className={`rounded-lg border px-2 py-2 text-xs font-extrabold tabular-nums transition ${
                     segmentCount === value
-                      ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
-                      : 'border-[#2f4553] text-[#b1bad3] hover:text-white'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                      : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   } disabled:opacity-40`}
                 >
                   {value}
@@ -195,13 +189,40 @@ export function WheelGame() {
               ))}
             </div>
           </div>
-          <div className="flex items-end justify-end text-xs text-[#7f94a8]">
-            <span>
-              {segments.length} slices · {risk.toLowerCase()} spread
-            </span>
+        </div>
+      }
+    >
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+        {/* Top Row: Last Return Badge + Recent Outcomes Pill Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-1.5 text-xs">
+            <span className="font-semibold text-[var(--text-muted)]">Last Return</span>
+            <strong className="font-black text-[var(--accent-primary)] tabular-nums">
+              {lastReturn == null ? '—' : `${lastReturn.toFixed(2)} GC`}
+            </strong>
+          </div>
+
+          <div
+            aria-label="Recent wheel multipliers"
+            className="no-scrollbar flex items-center gap-1.5 overflow-x-auto"
+          >
+            {results.slice(0, 8).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.multiplier.toFixed(2)}×
+              </span>
+            ))}
           </div>
         </div>
-        <div className="flex min-h-[390px] items-center justify-center rounded-2xl border border-[#2f4553] bg-[radial-gradient(circle_at_center,rgba(216,163,57,0.16),transparent_56%),#0f212e] p-4">
+
+        {/* Center Wheel Stage */}
+        <div className="flex min-h-[390px] items-center justify-center rounded-2xl border border-[var(--border)] bg-[radial-gradient(circle_at_center,var(--bg-stage-glow),transparent_58%),var(--bg-panel)] p-4">
           <PixiPrizeWheel
             segments={segments}
             selectedIndex={selectedIndex}
@@ -212,12 +233,14 @@ export function WheelGame() {
             size={380}
           />
         </div>
-        <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[#b1bad3]">
+
+        {/* Multiplier Payout Legend Bar */}
+        <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--text-secondary)]">
           {RISK_TABLE[risk].map((multiplier, index) => (
             <span
               key={`${multiplier}-${index}`}
-              className="rounded-full border border-[#2f4553] px-2.5 py-1 font-bold"
-              style={{ borderColor: `${TIER_COLORS[index % TIER_COLORS.length]}aa` }}
+              className="rounded-lg border bg-[var(--bg-panel)] px-3 py-1 font-extrabold tabular-nums text-[var(--text-primary)]"
+              style={{ borderColor: `${TIER_COLORS[index % TIER_COLORS.length]}cc` }}
             >
               {multiplier}×
             </span>

@@ -110,27 +110,39 @@ export function MolesGame() {
       expectedMultiplier={STREAK_LADDER[Math.min(STREAK_LADDER.length - 1, hits)]}
       results={results}
       betDockChildren={
-        <p className="text-xs text-[#7f94a8]">
-          Nine tiles hide gems and bombs. Collect after any gem hit to lock in your streak multiplier.
-        </p>
+        <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
+          <span className="text-[var(--text-muted)]">Gem Streak</span>
+          <strong className="font-black text-[var(--accent-primary)] tabular-nums">
+            {hits}/6 · {formatMultiplier(multiplier)}
+          </strong>
+        </div>
       }
     >
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2f4553] bg-[#0f212e] p-4">
-          <div>
-            <p className="text-xs font-extrabold uppercase tracking-[0.24em] text-[#ffce00]">Moles Arcade</p>
-            <p className="mt-1 text-sm text-[#b1bad3]">Whack a gem, dodge a bomb, and climb the 6-hit ladder.</p>
-          </div>
-          <motion.div
+      <div className="mx-auto max-w-2xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <motion.span
             key={multiplier}
-            initial={{ scale: 0.8 }}
+            initial={{ scale: 0.9 }}
             animate={{ scale: 1 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 18 }}
-            className="rounded-xl border border-[#00e701]/40 bg-[#00e701]/10 px-4 py-2 text-right"
+            className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/12 px-3.5 py-1 text-xs font-black text-[var(--accent-primary)] tabular-nums"
           >
-            <p className="text-[10px] font-bold uppercase text-[#7f94a8]">Streak ({hits}/6)</p>
-            <p className="text-2xl font-black text-[#00e701] tabular-nums">{formatMultiplier(multiplier)}</p>
-          </motion.div>
+            {formatMultiplier(multiplier)} · {hits}/6 Gems
+          </motion.span>
+
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 7).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.multiplier.toFixed(2)}×
+              </span>
+            ))}
+          </div>
         </div>
 
         {/* 6-Hit Multiplier Badges */}
@@ -141,13 +153,13 @@ export function MolesGame() {
             return (
               <motion.div
                 key={mult}
-                animate={reached ? { scale: [1, 1.1, 1] } : { scale: 1 }}
+                animate={reached ? { scale: [1, 1.08, 1] } : { scale: 1 }}
                 className={`rounded-xl border py-1.5 text-center transition ${
                   reached
-                    ? 'border-[#00e701] bg-[#00e701]/20 text-[#00e701]'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]'
                     : next
-                      ? 'border-[#ffce00] bg-[#ffce00]/15 text-[#ffce00]'
-                      : 'border-[#2f4553] bg-[#0f212e] text-[#7f94a8]'
+                      ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                      : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-muted)]'
                 }`}
               >
                 <p className="text-[9px] font-bold uppercase">Hit {idx + 1}</p>
@@ -174,14 +186,14 @@ export function MolesGame() {
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0 }}
-              className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-xl border border-[#00e701]/50 bg-[#00e701]/15 px-4 py-2 text-xs font-black text-[#00e701]"
+              className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-xl border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 px-4 py-2 text-xs font-black text-[var(--accent-primary)]"
             >
               <Sparkles className="h-4 w-4" /> Gem Streak Collected · {winBurst}
             </motion.div>
           )}
         </AnimatePresence>
 
-        <p className="text-center text-sm text-[#b1bad3]" aria-live="polite">
+        <p className="text-center text-xs font-semibold text-[var(--text-secondary)]" aria-live="polite">
           {message}
         </p>
       </div>

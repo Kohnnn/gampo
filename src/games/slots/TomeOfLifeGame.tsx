@@ -222,6 +222,8 @@ export function TomeOfLifeGame() {
   const winKey = new Set(winningCells.map(([column, row]) => `${column}-${row}`))
   const paytable = template.symbols.filter((symbol) => symbol.kind === 'regular' || symbol.kind === 'wild' || symbol.kind === 'scatter')
 
+  const expectedMult = lastResult?.multiplier && lastResult.multiplier > 0 ? round2(lastResult.multiplier) : 2.5
+
   return (
     <GameWorkspace
       game="tomeoflife"
@@ -230,6 +232,7 @@ export function TomeOfLifeGame() {
       activeRound={spinning || freeSpinsLeft > 0}
       supportsAuto
       onAutoTick={handleAutoTick}
+      expectedMultiplier={expectedMult}
       turboMode={turboMode}
       betDockChildren={(
         <>
@@ -264,17 +267,27 @@ export function TomeOfLifeGame() {
         </>
       )}
     >
-      <section className="relative overflow-hidden rounded-3xl border border-violet-300/20 bg-[radial-gradient(circle_at_50%_10%,rgba(139,92,246,.28),transparent_50%),linear-gradient(145deg,#090615,#120d25_48%,#07050f)] p-3 shadow-[0_0_70px_rgba(88,28,135,.2)] sm:p-5">
-        <div className="pointer-events-none absolute inset-0 opacity-40 [background-image:linear-gradient(rgba(139,92,246,.06)_1px,transparent_1px),linear-gradient(90deg,rgba(139,92,246,.06)_1px,transparent_1px)] [background-size:28px_28px]" />
+      <section className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(circle_at_50%_10%,rgba(139,92,246,.22),transparent_52%),var(--bg-panel)] p-3 shadow-xl sm:p-5">
+        <div className="pointer-events-none absolute inset-0 opacity-35 [background-image:linear-gradient(rgba(139,92,246,.06)_1px,transparent_1px),linear-gradient(90deg,rgba(139,92,246,.06)_1px,transparent_1px)] [background-size:28px_28px]" />
         {anticipation && <div className="pointer-events-none absolute inset-x-8 top-16 h-1 animate-pulse bg-gradient-to-r from-transparent via-fuchsia-300 to-transparent shadow-[0_0_22px_rgba(217,70,239,.9)]" aria-label="Scatter anticipation beam" />}
-        <div className="relative mb-3 flex flex-wrap items-center justify-between gap-2 px-2">
-          <div>
-            <p className="text-[10px] font-bold tracking-[.32em] text-violet-300 uppercase">Dark arcana · 5 × 3</p>
-            <h2 className="mt-1 text-xl font-black text-white">Tome of Life</h2>
+        <div className="relative mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-3 py-1.5 text-xs font-bold text-[var(--text-primary)]">
+            <Flame className="h-3.5 w-3.5 text-fuchsia-300" />
+            {freeSpinsLeft > 0 ? `${freeSpinsLeft} Free Spins` : `Chapter ${chapter} · 5×3`}
           </div>
-          <div className="flex items-center gap-2 rounded-full border border-violet-300/20 bg-black/30 px-3 py-2 text-xs text-violet-100">
-            <Flame className="h-4 w-4 text-fuchsia-300" />
-            {freeSpinsLeft > 0 ? `${freeSpinsLeft} free spins left` : 'Chapter dormant'}
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 7).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.multiplier.toFixed(2)}×
+              </span>
+            ))}
           </div>
         </div>
         <div className="relative min-h-[400px] overflow-hidden rounded-2xl border border-violet-300/15 bg-black/30 p-2">

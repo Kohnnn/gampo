@@ -18,6 +18,7 @@ import {
 import confetti from 'canvas-confetti'
 import { GameWorkspace } from '../../ui'
 import { CaseArt, PixiCaseReel, type CaseReelItem } from '../../engines/showcase'
+import { resolveCaseImageUrl } from '../../engines/showcase/PixiCaseReel'
 import { nextFloat, nextInt, nextRange, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
@@ -253,6 +254,69 @@ function readDockStake(fallback = 10): number {
   return Number.isFinite(val) && val > 0 ? val : fallback
 }
 
+function SkinThumb({
+  src,
+  alt,
+  rarity = 'common',
+  size = 64,
+}: {
+  src?: string
+  alt?: string
+  rarity?: RarityKey
+  size?: number
+}) {
+  const primary = resolveCaseImageUrl(src)
+  const [stage, setStage] = useState<'primary' | 'direct' | 'fallback'>(primary ? 'primary' : 'fallback')
+  const color = RARITY_STYLES[rarity].hex
+
+  useEffect(() => {
+    setStage(primary ? 'primary' : 'fallback')
+  }, [primary])
+
+  const activeSrc =
+    stage === 'primary'
+      ? primary
+      : stage === 'direct' && src && /^https?:\/\//i.test(src)
+        ? src
+        : null
+
+  if (!activeSrc || stage === 'fallback') {
+    return <CaseArt src={src} alt={alt} rarity={rarity} size={size} loading="eager" />
+  }
+
+  return (
+    <span
+      className="relative inline-grid shrink-0 place-items-center overflow-hidden rounded-xl"
+      style={{
+        width: size,
+        height: size,
+        minWidth: size,
+        minHeight: size,
+        border: `1px solid ${color}66`,
+        background: `radial-gradient(circle at 50% 30%, ${color}33, transparent 62%), linear-gradient(145deg, #13222e, #0a141d)`,
+        boxShadow: `0 0 16px ${color}24`,
+      }}
+    >
+      <img
+        src={activeSrc}
+        alt={alt ?? 'Weapon finish'}
+        loading="eager"
+        decoding="async"
+        draggable={false}
+        onError={() => {
+          if (stage === 'primary' && src && primary !== src && /^https?:\/\//i.test(src)) {
+            setStage('direct')
+          } else {
+            setStage('fallback')
+          }
+        }}
+        className="h-full w-full object-contain p-1"
+        style={{ filter: `drop-shadow(0 3px 8px rgba(0,0,0,0.55))` }}
+      />
+    </span>
+  )
+}
+
 export function CasesGame() {
   const [manifest, setManifest] = useState<ManifestCase[]>(fallbackCases)
   const [selectedCase, setSelectedCase] = useState(fallbackCases[0].id)
@@ -378,6 +442,7 @@ export function CasesGame() {
           label: item.name,
           rarity: r,
           color: parseHexColor(item.color, r),
+          image: item.image,
           valueGc: Number(item.valueGc ?? item.multiplier ?? 1),
         }
       }),
@@ -1076,7 +1141,7 @@ export function CasesGame() {
         {tab === 'open' && (
           <div className="space-y-4">
             <div className="grid gap-4 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/90 p-4 md:grid-cols-[150px_1fr]">
-              <CaseArt src={activeCase?.image} alt={activeCase?.name} rarity={rarityName(activeCase?.tier)} size={142} loading="eager" />
+              <SkinThumb src={activeCase?.image} alt={activeCase?.name} rarity={rarityName(activeCase?.tier)} size={142} />
               <div className="flex flex-col justify-between">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1202,7 +1267,7 @@ export function CasesGame() {
                           animate={{ opacity: 1, scale: 1 }}
                           className={`flex items-center gap-3 rounded-xl border ${style.border} ${style.bg} p-3`}
                         >
-                          <CaseArt src={String(drop.meta?.image ?? '')} alt={drop.label} rarity={rk} size={62} loading="eager" />
+                          <SkinThumb src={String(drop.meta?.image ?? '')} alt={drop.label} rarity={rk} size={62} />
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-bold text-white">{drop.label}</p>
                             <p className="text-[11px] font-bold uppercase" style={{ color: style.hex }}>
@@ -1224,6 +1289,53 @@ export function CasesGame() {
                 </motion.div>
               )}
             </AnimatePresence>
+
+            {/* Case Contents Grid */}
+            <div className="space-y-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/85 p-3.5">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[var(--text-secondary)]">
+                  Case Contents ({caseItems.length} Finishes)
+                </p>
+                <span className="text-[10px] font-semibold text-[var(--text-muted)]">
+                  Sorted by Rarity &amp; Value
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                {[...caseItems]
+                  .sort((a, b) => rarityTier(b.rarity) - rarityTier(a.rarity) || Number(b.valueGc ?? 0) - Number(a.valueGc ?? 0))
+                  .map((item) => {
+                    const rk = rarityName(item.rarity)
+                    const style = RARITY_STYLES[rk]
+                    return (
+                      <div
+                        key={item.id}
+                        className="relative flex flex-col items-center justify-between overflow-hidden rounded-xl border p-2.5 text-center transition hover:brightness-110"
+                        style={{
+                          borderColor: `${style.hex}44`,
+                          background: `radial-gradient(ellipse at 50% 20%, ${style.hex}24, transparent 65%), #11212d`,
+                        }}
+                      >
+                        <SkinThumb src={item.image} alt={item.name} rarity={rk} size={68} />
+                        <div className="mt-2 w-full">
+                          <p className="truncate text-[11px] font-bold text-white" title={item.name}>
+                            {item.name}
+                          </p>
+                          <p className="text-[9px] font-bold uppercase tracking-wider" style={{ color: style.hex }}>
+                            {style.label}
+                          </p>
+                          <p className="mt-0.5 text-[11px] font-extrabold tabular-nums text-[var(--accent-primary)]">
+                            {Number(item.valueGc ?? item.multiplier ?? 1).toFixed(2)} GC
+                          </p>
+                        </div>
+                        <span
+                          className="absolute inset-x-0 bottom-0 h-[3px]"
+                          style={{ backgroundColor: style.hex, boxShadow: `0 0 8px ${style.hex}` }}
+                        />
+                      </div>
+                    )
+                  })}
+              </div>
+            </div>
           </div>
         )}
 
@@ -1232,7 +1344,7 @@ export function CasesGame() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/95 p-4">
               <div className="flex items-center gap-3">
-                <CaseArt src={activeCase?.image} alt={activeCase?.name} rarity={rarityName(activeCase?.tier)} size={72} loading="eager" />
+                <SkinThumb src={activeCase?.image} alt={activeCase?.name} rarity={rarityName(activeCase?.tier)} size={72} />
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-secondary)]/20 px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#7cc4ff]">
@@ -1416,14 +1528,17 @@ export function CasesGame() {
                           return (
                             <div
                               key={d.id}
-                              className={`rounded-lg border ${RARITY_STYLES[rk].border} ${RARITY_STYLES[rk].bg} px-2 py-1.5`}
+                              className={`flex items-center gap-2 rounded-lg border ${RARITY_STYLES[rk].border} ${RARITY_STYLES[rk].bg} px-2 py-1.5`}
                             >
-                              <p className="truncate text-[10px] font-bold text-white">
-                                R{rIdx + 1}: {d.label}
-                              </p>
-                              <p className="text-[10px] font-extrabold text-[var(--accent-primary)] tabular-nums">
-                                {formatCredits(Number(d.value ?? 0))}
-                              </p>
+                              <SkinThumb src={String(d.meta?.image ?? '')} alt={d.label} rarity={rk} size={32} />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[10px] font-bold text-white">
+                                  R{rIdx + 1}: {d.label}
+                                </p>
+                                <p className="text-[10px] font-extrabold text-[var(--accent-primary)] tabular-nums">
+                                  {formatCredits(Number(d.value ?? 0))}
+                                </p>
+                              </div>
                             </div>
                           )
                         })}
@@ -1460,12 +1575,11 @@ export function CasesGame() {
 
                 {upgradeSourceItem ? (
                   <div className="flex items-center gap-3 rounded-xl border border-[var(--accent-primary)]/40 bg-[var(--bg-canvas)] p-3">
-                    <CaseArt
+                    <SkinThumb
                       src={String(upgradeSourceItem.meta?.image ?? '')}
                       alt={upgradeSourceItem.label}
                       rarity={rarityName(upgradeSourceItem.rarity)}
                       size={66}
-                      loading="eager"
                     />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-extrabold text-white">{upgradeSourceItem.label}</p>
@@ -1505,7 +1619,7 @@ export function CasesGame() {
                               : 'border-[var(--border)] bg-[var(--bg-canvas)] hover:border-[var(--text-muted)]'
                           }`}
                         >
-                          <CaseArt src={String(drop.meta?.image ?? '')} alt={drop.label} rarity={rarityName(drop.rarity)} size={32} />
+                          <SkinThumb src={String(drop.meta?.image ?? '')} alt={drop.label} rarity={rarityName(drop.rarity)} size={32} />
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-[10px] font-bold text-white">{drop.label}</p>
                             <p className="text-[10px] font-extrabold text-[var(--accent-primary)] tabular-nums">
@@ -1649,12 +1763,11 @@ export function CasesGame() {
 
                 {upgradeTargetSkin && (
                   <div className="flex flex-col items-center rounded-xl border border-[var(--accent-gold)]/35 bg-[radial-gradient(circle_at_top,rgba(255,206,0,0.12),transparent_65%),var(--bg-canvas)] p-4 text-center">
-                    <CaseArt
+                    <SkinThumb
                       src={upgradeTargetSkin.image}
                       alt={upgradeTargetSkin.name}
                       rarity={rarityName(upgradeTargetSkin.rarity)}
-                      size={88}
-                      loading="eager"
+                      size={92}
                     />
                     <p className="mt-2.5 text-sm font-black text-white">{upgradeTargetSkin.name}</p>
                     <p
@@ -1806,7 +1919,7 @@ export function CasesGame() {
                   return (
                     <div key={drop.id} className={`flex flex-col justify-between rounded-2xl border ${style.border} bg-[var(--bg-panel)] p-3`}>
                       <div className="flex items-center gap-3">
-                        <CaseArt src={String(drop.meta?.image ?? '')} alt={drop.label} rarity={rk} size={74} loading="eager" />
+                        <SkinThumb src={String(drop.meta?.image ?? '')} alt={drop.label} rarity={rk} size={74} />
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-bold text-white">{drop.label}</p>
                           <p className="text-[11px] font-bold uppercase" style={{ color: style.hex }}>
@@ -1889,7 +2002,7 @@ export function CasesGame() {
                         }}
                         className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-2 text-left transition hover:border-[var(--accent-primary)]"
                       >
-                        <CaseArt src={item.image} alt={item.name} rarity={rarityName(item.tier)} size={72} loading="eager" />
+                        <SkinThumb src={item.image} alt={item.name} rarity={rarityName(item.tier)} size={72} />
                         <p className="mt-1.5 truncate text-xs font-bold text-white">{item.name}</p>
                         <p className="text-[10px] text-[var(--accent-primary)] tabular-nums">
                           {Number(item.openPriceGc ?? 10).toFixed(2)} GC
@@ -1973,7 +2086,7 @@ export function CasesGame() {
                     >
                       {chosen ? (
                         <>
-                          <CaseArt src={String(chosen.meta?.image ?? '')} alt={chosen.label} rarity={rk} size={40} loading="eager" />
+                          <SkinThumb src={String(chosen.meta?.image ?? '')} alt={chosen.label} rarity={rk} size={40} />
                           <p className="mt-1 w-full truncate text-[10px] font-bold text-white">{chosen.label}</p>
                         </>
                       ) : (
@@ -2027,12 +2140,11 @@ export function CasesGame() {
                   className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--accent-gold)]/60 bg-[radial-gradient(circle_at_left,rgba(255,206,0,0.18),transparent_55%),var(--bg-panel)] p-4"
                 >
                   <div className="flex items-center gap-4">
-                    <CaseArt
+                    <SkinThumb
                       src={String(tradeReveal.meta?.image ?? '')}
                       alt={tradeReveal.label}
                       rarity={rarityName(tradeReveal.rarity)}
                       size={88}
-                      loading="eager"
                     />
                     <div>
                       <p className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-[var(--accent-gold)]">
@@ -2076,7 +2188,7 @@ export function CasesGame() {
                         : 'border-[var(--border)] bg-[var(--bg-panel)] hover:border-[var(--text-muted)]'
                     }`}
                   >
-                    <CaseArt src={String(drop.meta?.image ?? '')} alt={drop.label} rarity={rk} size={54} loading="eager" />
+                    <SkinThumb src={String(drop.meta?.image ?? '')} alt={drop.label} rarity={rk} size={54} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-bold text-white">{drop.label}</p>
                       <p className="text-[10px] font-bold uppercase" style={{ color: RARITY_STYLES[rk].hex }}>

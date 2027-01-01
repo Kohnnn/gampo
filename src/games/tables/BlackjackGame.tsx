@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Shield, Sparkles, Split } from 'lucide-react'
+import { ChevronsUp, Hand, PlusCircle, Shield, Split } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
-import { ChipStack, PixiTableStage, PlayingCard } from '../../engines/table'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
@@ -37,6 +36,17 @@ export interface BlackjackPlayerHand {
 
 const SUITS: BlackjackSuit[] = ['clubs', 'diamonds', 'hearts', 'spades']
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
+
+const SUIT_SYMBOL: Record<BlackjackSuit, string> = {
+  spades: '♠',
+  hearts: '♥',
+  diamonds: '♦',
+  clubs: '♣',
+}
+
+function isRedSuit(suit: BlackjackSuit): boolean {
+  return suit === 'hearts' || suit === 'diamonds'
+}
 
 function createShoe(): BlackjackCard[] {
   return shuffle(
@@ -98,90 +108,240 @@ export function settleBlackjackHand(
   return { outcome: 'lose', payout: 0 }
 }
 
-function IdleCardSlots({ label }: { label: string }) {
+function CardBackFiligree() {
   return (
-    <div className="flex min-h-[118px] items-center justify-center gap-3" aria-label={label}>
-      {[0, 1].map((slot) => (
-        <div
-          key={slot}
-          className="relative aspect-[0.714] w-20 overflow-hidden rounded-xl border border-[#d2ae58]/70 bg-[var(--bg-canvas)] shadow-[0_12px_26px_rgba(0,0,0,0.5)]"
-          style={{ transform: slot === 0 ? 'rotate(-2.5deg)' : 'rotate(2.5deg)' }}
-        >
-          <img
-            src="/assets/games/cards/card-back-lux.webp"
-            alt="Facedown luxury deck card"
-            className="h-full w-full object-cover opacity-90"
-            draggable={false}
+    <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[10px] border border-[#d6b25e]/75 bg-gradient-to-br from-[#173042] via-[#0f212e] to-[#0a1620] p-1.5 shadow-[0_12px_26px_rgba(0,0,0,0.52)]">
+      <div className="relative flex h-full w-full items-center justify-center rounded-[6px] border border-[#d6b25e]/45 bg-[#122634]">
+        <svg viewBox="0 0 64 92" className="h-full w-full opacity-80" aria-hidden="true">
+          <defs>
+            <pattern id="bj-gold-lattice" width="12" height="12" patternUnits="userSpaceOnUse">
+              <path d="M6 0L12 6L6 12L0 6Z" fill="none" stroke="#d6b25e" strokeWidth="0.7" strokeOpacity="0.45" />
+            </pattern>
+          </defs>
+          <rect x="2" y="2" width="60" height="88" rx="4" fill="url(#bj-gold-lattice)" />
+          <path
+            d="M32 24L45 46L32 68L19 46Z"
+            fill="#0f212e"
+            stroke="#e8c872"
+            strokeWidth="1.4"
           />
-          <span className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ring-gold-300/25" />
-        </div>
-      ))}
+          <path
+            d="M32 31L40 46L32 61L24 46Z"
+            fill="#d6b25e"
+            fillOpacity="0.18"
+            stroke="#f4dc96"
+            strokeWidth="1"
+          />
+          <circle cx="32" cy="46" r="3" fill="#f4dc96" />
+        </svg>
+      </div>
     </div>
   )
 }
 
-function ShoeDeckBadge({ remaining }: { remaining: number }) {
+function LuxuryPlayingCard({
+  card,
+  faceUp = true,
+  index,
+  outcome,
+  turbo = false,
+}: {
+  card: BlackjackCard
+  faceUp?: boolean
+  index: number
+  outcome?: 'blackjack' | 'win' | 'push' | 'lose'
+  turbo?: boolean
+}) {
+  const red = isRedSuit(card.suit)
+  const symbol = SUIT_SYMBOL[card.suit]
+  const toneClass = red ? 'text-[#dc2626]' : 'text-[#0f172a]'
+
+  const ringClass =
+    outcome === 'blackjack'
+      ? 'ring-2 ring-[var(--accent-gold)] shadow-[0_0_24px_rgba(255,206,0,0.48)]'
+      : outcome === 'win'
+        ? 'ring-2 ring-[var(--accent-primary)] shadow-[0_0_22px_rgba(0,231,1,0.36)]'
+        : outcome === 'lose'
+          ? 'ring-2 ring-[var(--accent-danger)]/85'
+          : outcome === 'push'
+            ? 'ring-2 ring-[#60a5fa]/85'
+            : ''
+
   return (
-    <div className="hidden items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/90 px-3 py-1.5 sm:flex">
-      <div className="relative h-10 w-8">
+    <motion.div
+      initial={
+        turbo
+          ? { opacity: 0, x: 26, y: -18, scale: 0.92 }
+          : { opacity: 0, x: 150, y: -115, rotate: 14, scale: 0.72 }
+      }
+      animate={{ opacity: 1, x: 0, y: 0, rotate: 0, scale: 1 }}
+      transition={
+        turbo
+          ? { duration: 0.1, delay: index * 0.02 }
+          : { type: 'spring', stiffness: 270, damping: 24, delay: index * 0.075 }
+      }
+      style={{ zIndex: index + 1 }}
+      className={`relative h-[120px] w-[84px] shrink-0 select-none sm:h-[132px] sm:w-[92px] [perspective:1000px] ${
+        index > 0 ? '-ml-6 sm:-ml-5' : ''
+      }`}
+    >
+      <motion.div
+        className="relative h-full w-full [transform-style:preserve-3d]"
+        initial={false}
+        animate={{ rotateY: faceUp ? 0 : 180 }}
+        transition={
+          turbo
+            ? { duration: 0.12 }
+            : { type: 'spring', stiffness: 230, damping: 24 }
+        }
+      >
+        {/* Crisp High-Contrast Ivory-White Front Face */}
+        <div
+          aria-label={faceUp ? `${card.rank} of ${card.suit}` : 'Facedown card'}
+          className={`absolute inset-0 flex flex-col justify-between overflow-hidden rounded-[10px] border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] to-[#f4f7fa] p-2 shadow-[0_14px_28px_rgba(0,0,0,0.48),inset_0_1px_0_#ffffff] [backface-visibility:hidden] ${toneClass} ${ringClass}`}
+        >
+          {/* Top-left rank & suit index */}
+          <div className="flex flex-col items-start leading-none">
+            <span className="text-[17px] font-black tracking-tight sm:text-[19px]">
+              {card.rank}
+            </span>
+            <span className="mt-0.5 text-[14px] leading-none sm:text-[15px]">{symbol}</span>
+          </div>
+
+          {/* Center pip / court emblem */}
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <span className="text-[40px] leading-none opacity-95 sm:text-[44px]">{symbol}</span>
+          </div>
+
+          {/* Bottom-right inverted rank & suit index */}
+          <div className="flex rotate-180 flex-col items-start self-end leading-none">
+            <span className="text-[17px] font-black tracking-tight sm:text-[19px]">
+              {card.rank}
+            </span>
+            <span className="mt-0.5 text-[14px] leading-none sm:text-[15px]">{symbol}</span>
+          </div>
+        </div>
+
+        {/* Luxury Gold-Filigree Back Face */}
+        <div className="absolute inset-0 [backface-visibility:hidden] [transform:rotateY(180deg)]">
+          <CardBackFiligree />
+        </div>
+      </motion.div>
+    </motion.div>
+  )
+}
+
+function IdleCardSlots({ label }: { label: string }) {
+  return (
+    <div className="flex h-[120px] items-center justify-center sm:h-[132px]" aria-label={label}>
+      <div className="flex items-center">
+        {[0, 1].map((slot) => (
+          <div
+            key={slot}
+            className={`h-[116px] w-[80px] rounded-[10px] border border-dashed border-[#344f60]/80 bg-[#0b1923]/55 sm:h-[126px] sm:w-[88px] ${
+              slot > 0 ? '-ml-5' : ''
+            }`}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function ShoeBadge({ remaining }: { remaining: number }) {
+  return (
+    <div
+      aria-label={`6-deck shoe: ${remaining} cards remaining`}
+      className="flex items-center gap-2.5 rounded-xl border border-[#2d4554] bg-[#0c1b26]/90 px-3 py-1.5 shadow-lg backdrop-blur-sm"
+    >
+      <div className="relative h-8 w-7 shrink-0">
         {[0, 1, 2].map((layer) => (
-          <img
+          <span
             key={layer}
-            src="/assets/games/cards/card-back-lux.webp"
-            alt=""
-            aria-hidden="true"
-            className="absolute h-10 w-7 rounded-[4px] border border-[#d2ae58]/80 object-cover shadow-md"
+            className="absolute block h-8 w-6 rounded-[4px] border border-[#d6b25e]/75 bg-gradient-to-br from-[#1b364a] to-[#0d1c27] shadow-sm"
             style={{ left: layer * 2, top: -layer }}
-            draggable={false}
           />
         ))}
       </div>
       <div className="text-left leading-tight">
-        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--text-muted)]">6-Deck Shoe</p>
-        <p className="text-xs font-extrabold tabular-nums text-[var(--text-primary)]">{remaining} cards</p>
+        <span className="block text-[9px] font-bold uppercase tracking-[0.16em] text-[var(--text-muted)]">
+          6-Deck Shoe
+        </span>
+        <span className="text-xs font-black text-[var(--text-primary)] tabular-nums">
+          {remaining}
+        </span>
       </div>
     </div>
   )
 }
 
-function FlyingCardRow({
-  cards,
-  hiddenHole = false,
-  idleLabel,
-  winning = false,
-  turbo = false,
-}: {
-  cards: BlackjackCard[]
-  hiddenHole?: boolean
-  idleLabel: string
-  winning?: boolean
-  turbo?: boolean
-}) {
-  if (cards.length === 0) return <IdleCardSlots label={idleLabel} />
+function FeltRibbonArc() {
   return (
-    <div className="flex min-h-[118px] flex-wrap items-center justify-center gap-2">
-      {cards.map((card, index) => (
-        <motion.div
-          key={`${card.rank}-${card.suit}-${index}`}
-          initial={turbo ? { opacity: 0, y: -10, scale: 0.94 } : { opacity: 0, x: 75, y: -48, rotate: 12, scale: 0.72 }}
-          animate={{ opacity: 1, x: 0, y: 0, rotate: 0, scale: 1 }}
-          transition={
-            turbo
-              ? { duration: 0.1, delay: index * 0.02 }
-              : { type: 'spring', stiffness: 260, damping: 22, delay: index * 0.08 }
-          }
+    <div className="pointer-events-none mx-auto flex w-full max-w-[460px] select-none flex-col items-center justify-center py-1">
+      <svg viewBox="0 0 460 88" className="h-auto w-full overflow-visible" aria-hidden="true">
+        <defs>
+          <path id="bj-ribbon-top" d="M 32,20 Q 230,72 428,20" fill="none" />
+          <path id="bj-ribbon-sub" d="M 76,46 Q 230,86 384,46" fill="none" />
+        </defs>
+        {/* Subtle embossed double-curve ribbon */}
+        <path
+          d="M 24,10 Q 230,66 436,10 L 424,36 Q 230,88 36,36 Z"
+          fill="#0c1b26"
+          fillOpacity="0.48"
+          stroke="#2d4859"
+          strokeWidth="1.2"
+        />
+        <text
+          fill="#6f8ba0"
+          fontSize="11.5"
+          fontWeight="800"
+          letterSpacing="3.2"
+          fontFamily="Inter, system-ui, sans-serif"
         >
-          <PlayingCard
-            rank={card.rank}
-            suit={card.suit}
-            faceUp={!(hiddenHole && index === 1)}
-            winning={winning}
-            dealDelay={0}
-            turbo={turbo}
-          />
-        </motion.div>
-      ))}
+          <textPath href="#bj-ribbon-top" startOffset="50%" textAnchor="middle">
+            BLACKJACK PAYS 3 TO 2
+          </textPath>
+        </text>
+        <text
+          fill="#4f6c80"
+          fontSize="9.5"
+          fontWeight="700"
+          letterSpacing="2.6"
+          fontFamily="Inter, system-ui, sans-serif"
+        >
+          <textPath href="#bj-ribbon-sub" startOffset="50%" textAnchor="middle">
+            INSURANCE PAYS 2 TO 1
+          </textPath>
+        </text>
+      </svg>
     </div>
+  )
+}
+
+function HandPillBadge({
+  text,
+  tone,
+}: {
+  text: string
+  tone: 'neutral' | 'win' | 'bj' | 'lose' | 'push'
+}) {
+  const styles: Record<typeof tone, string> = {
+    neutral: 'border-[#334d5e] bg-[#1a2c38] text-white',
+    win: 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-primary-ink)] shadow-[0_0_16px_rgba(0,231,1,0.38)]',
+    bj: 'border-[var(--accent-gold)] bg-[var(--accent-gold)] text-[#171204] shadow-[0_0_18px_rgba(255,206,0,0.45)]',
+    lose: 'border-[var(--accent-danger)] bg-[var(--accent-danger)] text-white shadow-[0_0_16px_rgba(237,65,99,0.38)]',
+    push: 'border-[#3b82f6] bg-[#1d4ed8] text-white',
+  }
+  return (
+    <motion.span
+      key={`${text}-${tone}`}
+      initial={{ scale: 0.85, opacity: 0.7 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ duration: 0.16 }}
+      className={`inline-flex min-w-[44px] items-center justify-center rounded-full border px-3 py-1 text-xs font-black tracking-wide tabular-nums shadow-md ${styles[tone]}`}
+    >
+      {text}
+    </motion.span>
   )
 }
 
@@ -193,7 +353,7 @@ export function BlackjackGame() {
   const [round, setRound] = useState(false)
   const [insurancePrompt, setInsurancePrompt] = useState(false)
   const [insuranceStake, setInsuranceStake] = useState(0)
-  const [message, setMessage] = useState('Place a practice stake to deal from the 6-deck shoe')
+  const [message, setMessage] = useState('Place a practice stake to deal')
   const [results, setResults] = useState<BetResult[]>([])
   const bjTimerRef = useRef<number | null>(null)
 
@@ -258,7 +418,10 @@ export function BlackjackGame() {
         createdAt: Date.now(),
         meta: {
           dealerTotal: dealerEval.total,
-          hands: settledHands.map((h) => ({ total: evaluateBlackjackHand(h.cards, !isSplit).total, outcome: h.outcome })),
+          hands: settledHands.map((h) => ({
+            total: evaluateBlackjackHand(h.cards, !isSplit).total,
+            outcome: h.outcome,
+          })),
           split: isSplit,
         },
       }
@@ -272,13 +435,13 @@ export function BlackjackGame() {
 
       const hasBJ = settledHands.some((h) => h.outcome === 'blackjack')
       if (hasBJ) {
-        setMessage(`Blackjack 3:2! Returned ${formatCredits(combinedPayout)}`)
+        setMessage(`Blackjack 3:2 · Returned ${formatCredits(combinedPayout)}`)
         playSound('bigwin')
       } else if (combinedPayout > totalWager) {
-        setMessage(`You win · Returned ${formatCredits(combinedPayout)} (Dealer ${dealerEval.label})`)
+        setMessage(`You win · Returned ${formatCredits(combinedPayout)}`)
         playSound('win')
       } else if (combinedPayout === totalWager && totalWager > 0) {
-        setMessage(`Push · Practice stake returned (${dealerEval.label})`)
+        setMessage(`Push · Practice stake returned`)
         playSound('click')
       } else {
         setMessage(`Dealer wins with ${dealerEval.label}`)
@@ -315,7 +478,7 @@ export function BlackjackGame() {
 
     if (dealerShowsAce) {
       setInsurancePrompt(true)
-      setMessage('Dealer shows Ace — Insurance offered (pays 2:1)')
+      setMessage('Dealer shows Ace — Insurance offered (2:1)')
       return
     }
 
@@ -325,9 +488,9 @@ export function BlackjackGame() {
       bjTimerRef.current = window.setTimeout(() => {
         settleAllHands([initialHand], dealerCards, deck, 0, false)
       }, turboMode ? 80 : 420)
-      setMessage('Natural Blackjack 21!')
+      setMessage('Natural Blackjack!')
     } else {
-      setMessage('Your move: Hit, Stand, Double Down, or Split Pairs')
+      setMessage('Choose Hit, Stand, Split, or Double')
     }
   }
 
@@ -363,7 +526,7 @@ export function BlackjackGame() {
       return
     }
 
-    setMessage(take ? 'No dealer Blackjack — Insurance settled. Continue your hand.' : 'Insurance declined. Hit, Stand, Double, or Split.')
+    setMessage(take ? 'No dealer Blackjack — continue your hand' : 'Insurance declined — your move')
   }
 
   const advanceOrSettle = (nextHands: BlackjackPlayerHand[], nextDeck: BlackjackCard[], handIdx: number) => {
@@ -401,7 +564,7 @@ export function BlackjackGame() {
     } else {
       setShoeCards(deck)
       setHands(nextHands)
-      setMessage(`Hand ${activeHandIndex + 1}: ${evalRes.label} — Hit or Stand`)
+      setMessage(`${evalRes.label} — Hit or Stand`)
     }
   }
 
@@ -467,15 +630,15 @@ export function BlackjackGame() {
     setShoeCards(deck)
     setHands([handA, handB])
     setActiveHandIndex(0)
-    setMessage('Pair Split! Play Hand 1 first, then Hand 2.')
+    setMessage('Pair split — play Hand 1, then Hand 2')
     playSound('deal')
   }
 
   const activeHand = hands[activeHandIndex]
-  const canDouble = Boolean(round && !insurancePrompt && activeHand && activeHand.cards.length === 2 && balance >= activeHand.stake)
+  const canAct = Boolean(round && !insurancePrompt)
+  const canDouble = Boolean(canAct && activeHand && activeHand.cards.length === 2 && balance >= activeHand.stake)
   const canSplit = Boolean(
-    round &&
-      !insurancePrompt &&
+    canAct &&
       hands.length === 1 &&
       activeHand &&
       activeHand.cards.length === 2 &&
@@ -483,22 +646,110 @@ export function BlackjackGame() {
       balance >= activeHand.stake,
   )
   const dealerEval = dealer.length ? evaluateBlackjackHand(dealer, true) : null
-  const totalActiveStake = hands.reduce((sum, h) => sum + h.stake, 0)
+  const insuranceCost = hands[0] ? round2(hands[0].stake / 2) : 0
 
+  // Stake 1:1 Left BetDock Action Grid + Inline Insurance Prompt
   const dock = (
     <div className="space-y-2.5">
-      <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
-        <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-          <ChipStack value={25} count={Math.max(1, Math.min(5, Math.ceil(totalActiveStake / 25)))} />
-          <span>Shoe: <strong className="text-[var(--text-primary)] tabular-nums">{shoeCards.length}</strong></span>
-        </div>
-        <span className="font-bold text-[var(--accent-primary)]">3:2 BJ</span>
+      <AnimatePresence>
+        {insurancePrompt && hands[0] && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            className="space-y-2 rounded-xl border border-[var(--accent-gold)]/55 bg-[var(--bg-panel)] p-2.5"
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-[var(--accent-gold)]">
+              <Shield className="h-3.5 w-3.5" />
+              <span>Insurance · 2:1</span>
+            </div>
+            <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+              Dealer shows Ace. Insure for{' '}
+              <strong className="text-white tabular-nums">{formatCredits(insuranceCost)}</strong>?
+            </p>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={balance < insuranceCost}
+                onClick={() => handleInsuranceDecision(true)}
+                className="rounded-lg bg-[var(--accent-gold)] py-2 text-xs font-black text-[#171204] transition hover:brightness-110 disabled:opacity-40"
+              >
+                Insure
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsuranceDecision(false)}
+                className="rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] py-2 text-xs font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)]"
+              >
+                No Thanks
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Stake Iconic 2×2 Tactile Action Button Grid */}
+      <div className="grid grid-cols-2 gap-2" role="group" aria-label="Blackjack hand actions">
+        <button
+          type="button"
+          onClick={hit}
+          disabled={!canAct}
+          className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2.5 text-xs font-extrabold text-[var(--text-primary)] shadow-sm transition hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-surface-hover)] active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          <span>Hit</span>
+          <PlusCircle className="h-4 w-4 text-[var(--accent-primary)]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={stand}
+          disabled={!canAct}
+          className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2.5 text-xs font-extrabold text-[var(--text-primary)] shadow-sm transition hover:border-[var(--accent-danger)]/50 hover:bg-[var(--bg-surface-hover)] active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          <span>Stand</span>
+          <Hand className="h-4 w-4 text-[var(--accent-danger)]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={splitPair}
+          disabled={!canSplit}
+          className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2.5 text-xs font-extrabold text-[var(--text-primary)] shadow-sm transition hover:border-[var(--accent-secondary)]/55 hover:bg-[var(--bg-surface-hover)] active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          <span>Split</span>
+          <Split className="h-4 w-4 text-[var(--accent-secondary)]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={doubleDown}
+          disabled={!canDouble}
+          className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2.5 text-xs font-extrabold text-[var(--text-primary)] shadow-sm transition hover:border-[var(--accent-gold)]/55 hover:bg-[var(--bg-surface-hover)] active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          <span>Double</span>
+          <ChevronsUp className="h-4 w-4 text-[var(--accent-gold)]" />
+        </button>
       </div>
-      <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-        Dealer stands on all 17. Split pairs, Double Down on any 2 cards, and Insurance pays 2:1 vs Ace.
-      </p>
     </div>
   )
+
+  const dealerBadgeText = !dealer.length
+    ? '0'
+    : round
+      ? String(dealer[0]?.value ?? 0)
+      : dealerEval?.isBlackjack
+        ? 'BJ'
+        : dealerEval?.isBust
+          ? `BUST ${dealerEval.total}`
+          : String(dealerEval?.total ?? 0)
+
+  const dealerBadgeTone: 'neutral' | 'win' | 'bj' | 'lose' | 'push' = !dealer.length || round
+    ? 'neutral'
+    : dealerEval?.isBust
+      ? 'win'
+      : dealerEval?.isBlackjack
+        ? 'bj'
+        : 'neutral'
 
   return (
     <GameWorkspace
@@ -511,218 +762,147 @@ export function BlackjackGame() {
       expectedMultiplier={2}
       turboMode={turboMode}
     >
-      <PixiTableStage activeSeat={round ? 0 : null}>
-        <div className="relative z-10 flex min-h-[480px] flex-col justify-between gap-4 p-5">
-          {/* Table Header */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.26em] text-[var(--accent-primary)]">
-                Blackjack Pro · 6-Deck Shoe
-              </p>
-              <h2 className="text-lg font-black text-[var(--text-primary)]">Practice Felt Table</h2>
-            </div>
-            <div className="flex items-center gap-3">
-              <span className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)]/90 px-3.5 py-1.5 text-xs font-bold text-[var(--accent-gold)]">
-                {message}
-              </span>
-              <ShoeDeckBadge remaining={shoeCards.length} />
-            </div>
+      {/* Authentic Stake Dark-Slate / Subtle-Emerald Felt Stage */}
+      <div className="relative flex min-h-[500px] w-full flex-col justify-between overflow-hidden rounded-2xl border border-[#243b49] bg-[radial-gradient(ellipse_at_50%_32%,#173440_0%,#0f212e_64%,#0b1721_100%)] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_50px_rgba(0,0,0,0.45)] sm:p-6">
+        {/* Subtle micro-felt emerald radial aura */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(0,231,1,0.035),transparent_58%)]"
+        />
+
+        {/* Top Felt Row: Compact Status Pill + Top-Right 6-Deck Shoe Badge */}
+        <div className="relative z-10 flex items-center justify-between gap-3">
+          <span className="rounded-full border border-[#2a4252] bg-[#0b1822]/85 px-3.5 py-1.5 text-xs font-bold text-[var(--text-secondary)]">
+            {message}
+          </span>
+          <ShoeBadge remaining={shoeCards.length} />
+        </div>
+
+        {/* Dealer Hand Zone */}
+        <div className="relative z-10 my-2 flex flex-col items-center gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <span className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[var(--text-muted)]">
+              Dealer
+            </span>
+            {dealer.length > 0 && <HandPillBadge text={dealerBadgeText} tone={dealerBadgeTone} />}
           </div>
 
-          {/* Insurance Offer Banner when Dealer shows Ace */}
-          <AnimatePresence>
-            {insurancePrompt && hands[0] && (
-              <motion.div
-                initial={{ opacity: 0, y: -10, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={turboMode ? { duration: 0.1 } : undefined}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--accent-gold)]/60 bg-[var(--bg-canvas)]/95 px-4 py-3 shadow-[0_12px_32px_rgba(0,0,0,0.5)]"
-              >
-                <div className="flex items-center gap-2.5">
-                  <Shield className="h-5 w-5 text-[var(--accent-gold)]" />
-                  <div>
-                    <p className="text-xs font-black uppercase tracking-wider text-[var(--accent-gold)]">Insurance Offered</p>
-                    <p className="text-xs text-[var(--text-secondary)]">
-                      Dealer shows an Ace. Insure for {formatCredits(round2(hands[0].stake / 2))} (pays 2:1 if Dealer has Blackjack)?
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={balance < round2(hands[0].stake / 2)}
-                    onClick={() => handleInsuranceDecision(true)}
-                    className="rounded-lg bg-[var(--accent-gold)] px-3.5 py-2 text-xs font-black text-[var(--bg-canvas)] transition hover:brightness-110 disabled:opacity-40"
-                  >
-                    Take Insurance ({formatCredits(round2(hands[0].stake / 2))})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleInsuranceDecision(false)}
-                    className="rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
-                  >
-                    No Thanks
-                  </button>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {dealer.length === 0 ? (
+            <IdleCardSlots label="Dealer card slots" />
+          ) : (
+            <div className="flex min-h-[120px] items-center justify-center sm:min-h-[132px]">
+              {dealer.map((card, idx) => (
+                <LuxuryPlayingCard
+                  key={`dealer-${card.rank}-${card.suit}-${idx}`}
+                  card={card}
+                  faceUp={!(round && idx === 1)}
+                  index={idx}
+                  turbo={turboMode}
+                />
+              ))}
+            </div>
+          )}
+        </div>
 
-          {/* Dealer Zone */}
-          <div className="mx-auto w-full max-w-2xl rounded-2xl border border-white/15 bg-[var(--bg-canvas)]/70 p-4 backdrop-blur-[2px]">
-            <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
-              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--text-secondary)]">Dealer</span>
-              <span
-                className={`rounded-md border px-2.5 py-0.5 text-xs font-black tabular-nums ${
-                  dealerEval && !round && dealerEval.isBust
-                    ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
-                    : dealerEval && !round && dealerEval.isBlackjack
-                      ? 'border-[var(--accent-gold)]/60 bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
-                      : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-primary)]'
+        {/* Center Embossed Curved Felt Ribbon */}
+        <div className="relative z-10 my-1">
+          <FeltRibbonArc />
+        </div>
+
+        {/* Player Hand(s) Zone */}
+        <div
+          className={`relative z-10 mx-auto grid w-full max-w-3xl gap-4 ${
+            hands.length > 1 ? 'sm:grid-cols-2' : 'grid-cols-1'
+          }`}
+        >
+          {(hands.length
+            ? hands
+            : [{ id: 'idle', cards: [], stake: 0, doubled: false, stood: false, busted: false }]
+          ).map((hand, idx) => {
+            const isSplit = hands.length > 1
+            const isActiveSplit = round && isSplit && idx === activeHandIndex
+            const evalRes = hand.cards.length ? evaluateBlackjackHand(hand.cards, !isSplit) : null
+
+            let pillText = '0'
+            let pillTone: 'neutral' | 'win' | 'bj' | 'lose' | 'push' = 'neutral'
+            if (evalRes) {
+              if (hand.outcome === 'blackjack') {
+                pillText = 'BJ · 21'
+                pillTone = 'bj'
+              } else if (hand.outcome === 'win') {
+                pillText = `WIN · ${evalRes.total}`
+                pillTone = 'win'
+              } else if (hand.outcome === 'push') {
+                pillText = `PUSH · ${evalRes.total}`
+                pillTone = 'push'
+              } else if (evalRes.isBust) {
+                pillText = `BUST · ${evalRes.total}`
+                pillTone = 'lose'
+              } else if (hand.outcome === 'lose') {
+                pillText = `${evalRes.total}`
+                pillTone = 'lose'
+              } else if (evalRes.soft && evalRes.total < 21) {
+                pillText = `${evalRes.total - 10}/${evalRes.total}`
+                pillTone = 'neutral'
+              } else {
+                pillText = String(evalRes.total)
+                pillTone = evalRes.total === 21 ? 'win' : 'neutral'
+              }
+            }
+
+            return (
+              <motion.div
+                key={hand.id}
+                layout
+                className={`flex flex-col items-center gap-2.5 rounded-2xl p-3 transition ${
+                  isSplit
+                    ? isActiveSplit
+                      ? 'border-2 border-[var(--accent-primary)] bg-[#0f2432]/75 shadow-[0_0_26px_rgba(0,231,1,0.18)]'
+                      : 'border border-[#263d4d] bg-[#0c1b26]/45 opacity-85'
+                    : ''
                 }`}
               >
-                {dealer.length ? (round ? `${dealer[0]?.rank === 'A' ? '11 (Ace)' : dealer[0]?.value} + ?` : dealerEval?.label) : 'Ready'}
-              </span>
-            </div>
-            <FlyingCardRow cards={dealer} hiddenHole={round} idleLabel="Dealer facedown ready cards" turbo={turboMode} />
-          </div>
+                {hand.cards.length === 0 ? (
+                  <IdleCardSlots label="Player card slots" />
+                ) : (
+                  <div className="flex min-h-[120px] items-center justify-center sm:min-h-[132px]">
+                    {hand.cards.map((card, cardIdx) => (
+                      <LuxuryPlayingCard
+                        key={`${hand.id}-${card.rank}-${card.suit}-${cardIdx}`}
+                        card={card}
+                        faceUp
+                        index={cardIdx}
+                        outcome={hand.outcome}
+                        turbo={turboMode}
+                      />
+                    ))}
+                  </div>
+                )}
 
-          {/* Player Hands Zone (supports 1 or 2 split hands cleanly) */}
-          <div className={`mx-auto grid w-full max-w-3xl gap-4 ${hands.length > 1 ? 'md:grid-cols-2' : 'grid-cols-1'}`}>
-            {(hands.length ? hands : [{ id: 'idle', cards: [], stake: 0, doubled: false, stood: false, busted: false }]).map(
-              (hand, idx) => {
-                const isSplit = hands.length > 1
-                const isActive = round && idx === activeHandIndex
-                const evalRes = hand.cards.length ? evaluateBlackjackHand(hand.cards, !isSplit) : null
-                const badgeStyle =
-                  hand.outcome === 'blackjack'
-                    ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)]'
-                    : hand.outcome === 'win'
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]'
-                      : hand.outcome === 'lose' || evalRes?.isBust
-                        ? 'border-[var(--accent-danger)] bg-[var(--accent-danger)]/20 text-[var(--accent-danger)]'
-                        : hand.outcome === 'push'
-                          ? 'border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/20 text-[#7cc4ff]'
-                          : 'border-[var(--accent-gold)]/40 bg-[var(--bg-panel)] text-[var(--accent-gold)]'
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[var(--text-muted)]">
+                    {isSplit ? `Hand ${idx + 1}` : 'Player'}
+                  </span>
 
-                return (
-                  <motion.div
-                    key={hand.id}
-                    layout
-                    className={`relative rounded-2xl border p-4 backdrop-blur-[2px] transition ${
-                      isActive
-                        ? 'border-[var(--accent-primary)] bg-[var(--bg-canvas)]/85 shadow-[0_0_28px_rgba(0,231,1,0.22)]'
-                        : hand.outcome === 'win' || hand.outcome === 'blackjack'
-                          ? 'border-[var(--accent-primary)]/60 bg-[var(--bg-canvas)]/80'
-                          : 'border-[var(--border)] bg-[var(--bg-canvas)]/70'
-                    }`}
-                  >
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent-gold)]">
-                          {isSplit ? `Hand ${idx + 1}` : 'Player'}
-                        </span>
-                        {isActive && isSplit && (
-                          <span className="rounded-full bg-[var(--accent-primary)] px-2 py-0.5 text-[10px] font-black text-[var(--accent-primary-ink)]">
-                            ACTIVE
-                          </span>
-                        )}
-                        {hand.doubled && (
-                          <span className="rounded bg-[var(--accent-secondary)]/25 px-1.5 py-0.5 text-[10px] font-extrabold text-[#7cc4ff]">
-                            2× DOUBLED
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {hand.stake > 0 && (
-                          <span className="text-[11px] font-bold text-[var(--text-secondary)] tabular-nums">
-                            {formatCredits(hand.stake)}
-                          </span>
-                        )}
-                        <span className={`rounded-md border px-2.5 py-0.5 text-xs font-black tabular-nums ${badgeStyle}`}>
-                          {evalRes ? evalRes.label : 'Ready'}
-                        </span>
-                      </div>
-                    </div>
+                  {evalRes && <HandPillBadge text={pillText} tone={pillTone} />}
 
-                    <FlyingCardRow
-                      cards={hand.cards}
-                      idleLabel="Player facedown ready cards"
-                      winning={hand.outcome === 'win' || hand.outcome === 'blackjack'}
-                      turbo={turboMode}
-                    />
+                  {hand.doubled && (
+                    <span className="rounded-full border border-[var(--accent-gold)]/50 bg-[var(--accent-gold)]/15 px-2 py-0.5 text-[10px] font-black text-[var(--accent-gold)]">
+                      2×
+                    </span>
+                  )}
 
-                    {hand.outcome && (
-                      <div className="mt-2.5 flex items-center justify-center gap-1.5 text-xs font-extrabold uppercase tracking-wider">
-                        {hand.outcome === 'blackjack' && (
-                          <span className="inline-flex items-center gap-1 text-[var(--accent-gold)]">
-                            <Sparkles className="h-3.5 w-3.5" /> Blackjack · +{formatCredits(hand.payout ?? 0)}
-                          </span>
-                        )}
-                        {hand.outcome === 'win' && (
-                          <span className="text-[var(--accent-primary)]">Won · +{formatCredits(hand.payout ?? 0)}</span>
-                        )}
-                        {hand.outcome === 'push' && (
-                          <span className="text-[#7cc4ff]">Push · {formatCredits(hand.payout ?? 0)} Returned</span>
-                        )}
-                        {hand.outcome === 'lose' && <span className="text-[var(--accent-danger)]">Dealer Wins</span>}
-                      </div>
-                    )}
-                  </motion.div>
-                )
-              },
-            )}
-          </div>
-
-          {/* Action Controls Bar */}
-          <div className="flex flex-wrap items-center justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={hit}
-              disabled={!round || insurancePrompt}
-              className="rounded-xl bg-[var(--accent-primary)] px-6 py-2.5 text-sm font-black text-[var(--accent-primary-ink)] shadow-[0_6px_20px_rgba(0,231,1,0.28)] transition hover:brightness-110 disabled:opacity-35"
-            >
-              Hit
-            </button>
-            <button
-              type="button"
-              onClick={stand}
-              disabled={!round || insurancePrompt}
-              className="rounded-xl bg-[var(--accent-secondary)] px-6 py-2.5 text-sm font-extrabold text-white shadow-[0_6px_18px_rgba(20,117,225,0.28)] transition hover:brightness-110 disabled:opacity-35"
-            >
-              Stand
-            </button>
-            <button
-              type="button"
-              onClick={doubleDown}
-              disabled={!canDouble}
-              className="rounded-xl border border-[var(--accent-gold)]/55 bg-[var(--accent-gold)]/15 px-5 py-2.5 text-sm font-extrabold text-[var(--accent-gold)] transition hover:bg-[var(--accent-gold)]/25 disabled:opacity-35"
-            >
-              Double Down
-            </button>
-            <button
-              type="button"
-              onClick={splitPair}
-              disabled={!canSplit}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-5 py-2.5 text-sm font-extrabold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)] disabled:opacity-35"
-            >
-              <Split className="h-4 w-4" />
-              Split
-            </button>
-            {insurancePrompt && (
-              <button
-                type="button"
-                onClick={() => handleInsuranceDecision(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 px-4 py-2.5 text-sm font-extrabold text-[var(--accent-gold)]"
-              >
-                <Shield className="h-4 w-4" />
-                Insure
-              </button>
-            )}
-          </div>
+                  {hand.stake > 0 && (
+                    <span className="rounded-full border border-[#2a4252] bg-[#0b1822]/90 px-2.5 py-0.5 text-[11px] font-bold text-[var(--text-secondary)] tabular-nums">
+                      {formatCredits(hand.stake)}
+                    </span>
+                  )}
+                </div>
+              </motion.div>
+            )
+          })}
         </div>
-      </PixiTableStage>
+      </div>
     </GameWorkspace>
   )
 }

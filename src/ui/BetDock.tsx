@@ -302,7 +302,7 @@ export function BetDock({
 
   const containerClass = embedded
     ? 'flex w-full flex-col gap-3 border-t border-[var(--border)] bg-[var(--bg-surface)] p-4 lg:w-[300px] lg:shrink-0 lg:border-r lg:border-t-0'
-    : 'flex w-full flex-col gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-4 shadow-[0_12px_32px_rgba(0,0,0,0.34)] lg:w-[300px] lg:shrink-0'
+    : 'rainbet-glass flex w-full flex-col gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-4 shadow-[0_12px_32px_rgba(0,0,0,0.34)] lg:w-[300px] lg:shrink-0'
 
   return (
     <section aria-label="Practice stake controls" className={containerClass}>
@@ -336,14 +336,26 @@ export function BetDock({
         </button>
       </div>
 
-      {/* Practice Stake Input */}
+      {/* Stake-Exact Practice Stake Input */}
       <div>
-        <div className="mb-1 flex items-center justify-between text-[11px]">
+        <div className="mb-1.5 flex items-center justify-between text-[11px]">
           <label htmlFor={`stake-${game}`} className="font-semibold text-[var(--text-secondary)]">
             Practice Stake
           </label>
-          <span className="font-semibold text-[var(--text-muted)] tabular-nums">
+          <span className="inline-flex items-center gap-1 font-semibold text-[var(--text-muted)] tabular-nums">
             <strong className="text-[var(--text-primary)]">{formatCredits(balance)}</strong>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              disabled={autoRunning}
+              onClick={() => {
+                playSound('chip')
+                changeStake(cap)
+              }}
+              className="font-bold text-[var(--text-secondary)] transition hover:text-[var(--accent-primary)] disabled:opacity-40"
+            >
+              Max
+            </button>
           </span>
         </div>
 
@@ -364,7 +376,10 @@ export function BetDock({
             <button
               type="button"
               disabled={autoRunning}
-              onClick={() => changeStake(Math.max(minStake, round2(safeStake / 2)))}
+              onClick={() => {
+                playSound('chip')
+                changeStake(Math.max(minStake, round2(safeStake / 2)))
+              }}
               className="px-2.5 py-2 text-xs font-bold text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               ½
@@ -372,37 +387,15 @@ export function BetDock({
             <button
               type="button"
               disabled={autoRunning}
-              onClick={() => changeStake(round2(safeStake * 2))}
+              onClick={() => {
+                playSound('chip')
+                changeStake(round2(safeStake * 2))
+              }}
               className="border-l border-[var(--border)] px-2.5 py-2 text-xs font-bold text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               2×
             </button>
           </div>
-        </div>
-
-        {/* Min / Max / Quick chips */}
-        <div className="mt-1.5 grid grid-cols-4 gap-1.5">
-          {(
-            [
-              ['½', Math.max(minStake, round2(safeStake / 2))],
-              ['2×', round2(safeStake * 2)],
-              ['Min', minStake],
-              ['Max', cap],
-            ] as const
-          ).map(([label, val]) => (
-            <button
-              key={label}
-              type="button"
-              disabled={autoRunning}
-              onClick={() => {
-                playSound('chip')
-                changeStake(val)
-              }}
-              className="rounded-md border border-[var(--border)] bg-[var(--bg-panel)] py-1 text-[11px] font-bold text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
-            >
-              {label}
-            </button>
-          ))}
         </div>
       </div>
 

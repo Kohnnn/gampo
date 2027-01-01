@@ -1,17 +1,30 @@
-import { useCallback, useRef, useState } from 'react'
-import { PixiPlinkoBoard, type PlinkoRisk } from '../../engines/showcase'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  PixiPlinkoBoard,
+  getPlinkoMultipliers,
+  plinkoHeatHex,
+  type PixiPlinkoBoardHandle,
+  type PlinkoDropPayload,
+  type PlinkoRisk,
+  type PlinkoRows,
+} from '../../engines/showcase/PixiPlinkoBoard'
 import { GameWorkspace } from '../../ui'
-import { nextInt, nextRoll } from '../../core/rng'
+import { nextFloat, nextRoll } from '../../core/rng'
 import { round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
-const risks: PlinkoRisk[] = ['low', 'medium', 'high']
-const ladders: Record<PlinkoRisk, number[]> = {
-  low: [1.4, 1.15, 1, 0.85, 0.7, 0.85, 1, 1.15, 1.4],
-  medium: [5, 2, 1.4, 0.9, 0.5, 0.9, 1.4, 2, 5],
-  high: [15, 5, 2, 0.5, 0.2, 0.5, 2, 5, 15],
+const RISKS: readonly PlinkoRisk[] = ['low', 'medium', 'high']
+const ROW_OPTIONS: readonly PlinkoRows[] = [8, 9, 10, 11, 12, 13, 14, 15, 16]
+const BALL_BURSTS = [1, 3, 5, 10] as const
+
+type RecentPill = {
+  id: string
+  multiplier: number
+  colorHex: string
+  bucket: number
+  totalBuckets: number
 }
 
 function readDockStake(game: string, fallback: number): number {
@@ -21,103 +34,281 @@ function readDockStake(game: string, fallback: number): number {
   return Number.isFinite(val) && val > 0 ? val : fallback
 }
 
+function formatPillMultiplier(mult: number): string {
+  if (mult >= 100) return `${mult}×`
+  if (Number.isInteger(mult)) return `${mult}×`
+  return `${mult}×`
+}
+
 export function PlinkoGame() {
+  const boardRef = useRef<PixiPlinkoBoardHandle>(null)
   const [risk, setRisk] = useState<PlinkoRisk>('medium')
-  const [rows, setRows] = useState(12)
-  const [running, setRunning] = useState(false)
-  const [roundKey, setRoundKey] = useState(0)
+  const [rows, setRows] = useState<PlinkoRows>(12)
+  const [balls, setBalls] = useState<(typeof BALL_BURSTS)[number]>(1)
+  const [inFlight, setInFlight] = useState(0)
   const [results, setResults] = useState<BetResult[]>([])
-  const [stake, setStake] = useState(0)
-  const [balls, setBalls] = useState(1)
-  const [lastMultiplier, setLastMultiplier] = useState<number | null>(null)
-  const [remaining, setRemaining] = useState(0)
-  const [targetBucket, setTargetBucket] = useState<number | undefined>()
+  const [recentPills, setRecentPills] = useState<RecentPill[]>([])
 
   const lastStakeRef = useRef(10)
-  const autoResolveRef = useRef<((res: { profit: number; won: boolean }) => void) | null>(null)
-  const autoAccRef = useRef({ stake: 0, payout: 0 })
+  const dropSeqRef = useRef(0)
+  const burstTimersRef = useRef<number[]>([])
+  const autoPendingRef = useRef<{
+    ids: Set<string>
+    stake: number
+    payout: number
+    resolve: (res: { profit: number; won: boolean }) => void
+  } | null>(null)
 
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
-  const multipliers = ladders[risk]
-  const maxMultiplier = Math.max(...multipliers)
 
-  const startDrop = useCallback(
-    (amount: number) => {
-      const total = round2(amount * balls)
-      if (running || !placeStake(total, 'plinko')) return false
+  const multipliers = useMemo(() => getPlinkoMultipliers(rows, risk), [rows, risk])
+  const maxMultiplier = useMemo(() => Math.max(...multipliers), [multipliers])
+
+  useEffect(() => {
+    return () => {
+      burstTimersRef.current.forEach((id) => window.clearTimeout(id))
+      burstTimersRef.current = []
+    }
+  }, [])
+
+  const launchDrop = useCallback(
+    (amount: number, trackAuto?: boolean): string[] | null => {
+      const totalStake = round2(amount * balls)
+      if (!placeStake(totalStake, 'plinko')) return null
+
       lastStakeRef.current = amount
-      autoAccRef.current = { stake: total, payout: 0 }
-      setStake(amount)
-      setRemaining(balls)
-      setRunning(true)
-      setRoundKey((value) => value + 1)
-      setTargetBucket(nextInt(`plinko:bucket:${Date.now()}`, multipliers.length))
+      const currentMults = getPlinkoMultipliers(rows, risk)
+      const droppedIds: string[] = []
+      const staggerMs = turboMode ? 45 : 95
+
+      setInFlight((count) => count + balls)
       playSound('chip')
-      return true
+
+      for (let b = 0; b < balls; b += 1) {
+        const seq = ++dropSeqRef.current
+        const id = `plinko-ball-${Date.now()}-${seq}`
+        droppedIds.push(id)
+
+        // True unbiased binomial left/right path (every peg is 50/50)
+        const directions: Array<0 | 1> = Array.from({ length: rows }, (_, r) =>
+          nextFloat(`plinko:${risk}:${rows}:${seq}:r${r}`) < 0.5 ? 0 : 1,
+        )
+        const bucket = directions.reduce<number>((sum, d) => sum + d, 0)
+        const multiplier = currentMults[bucket] ?? 0.2
+
+        const payload: PlinkoDropPayload = {
+          id,
+          directions,
+          bucket,
+          multiplier,
+          stake: amount,
+        }
+
+        if (b === 0) {
+          boardRef.current?.dropBall(payload)
+        } else {
+          const timerId = window.setTimeout(() => {
+            boardRef.current?.dropBall(payload)
+          }, b * staggerMs)
+          burstTimersRef.current.push(timerId)
+        }
+      }
+
+      if (trackAuto) {
+        return droppedIds
+      }
+      return droppedIds
     },
-    [balls, multipliers.length, placeStake, running],
+    [balls, placeStake, risk, rows, turboMode],
   )
 
   const onPlay = useCallback(
     (amount: number) => {
-      startDrop(amount)
+      // Non-blocking: clicking Bet repeatedly drops simultaneous overlapping balls!
+      launchDrop(amount, false)
     },
-    [startDrop],
+    [launchDrop],
   )
 
   const onAutoTick = useCallback(async () => {
     const amount = readDockStake('plinko', lastStakeRef.current)
     return new Promise<{ profit: number; won: boolean }>((resolve) => {
-      if (!startDrop(amount)) {
+      const ids = launchDrop(amount, true)
+      if (!ids || ids.length === 0) {
         resolve({ profit: 0, won: false })
         return
       }
-      autoResolveRef.current = resolve
+      autoPendingRef.current = {
+        ids: new Set(ids),
+        stake: round2(amount * ids.length),
+        payout: 0,
+        resolve,
+      }
     })
-  }, [startDrop])
+  }, [launchDrop])
 
-  const onBucket = useCallback(
-    (bucket: number, multiplier: number) => {
-      setLastMultiplier(multiplier)
-      playSound(multiplier >= 2 ? 'win' : 'tick')
-      const nextRemaining = remaining - 1
-      const payout = round2(stake * multiplier)
-      autoAccRef.current.payout = round2(autoAccRef.current.payout + payout)
-      creditReturn(payout, 'plinko', { risk, rows, bucket, multiplier })
+  const onBallLanded = useCallback(
+    (payload: PlinkoDropPayload) => {
+      setInFlight((count) => Math.max(0, count - 1))
+
+      const payout = round2(payload.stake * payload.multiplier)
+      creditReturn(payout, 'plinko', {
+        risk,
+        rows,
+        bucket: payload.bucket,
+        multiplier: payload.multiplier,
+      })
+
+      playSound(payload.multiplier >= 10 ? 'bigwin' : payload.multiplier >= 2 ? 'win' : 'tick')
+
+      const totalBuckets = rows + 1
+      const colorHex = plinkoHeatHex(payload.bucket, totalBuckets)
+
+      setRecentPills((prev) =>
+        [
+          {
+            id: payload.id,
+            multiplier: payload.multiplier,
+            colorHex,
+            bucket: payload.bucket,
+            totalBuckets,
+          },
+          ...prev,
+        ].slice(0, 7),
+      )
+
       const receipt = nextRoll('plinko')
       const result: BetResult = {
-        id: `plinko-${receipt.nonce}-${Date.now()}`,
+        id: `plinko-${receipt.nonce}-${payload.id}`,
         game: 'plinko',
-        stake,
+        stake: payload.stake,
         payout,
-        net: round2(payout - stake),
-        multiplier,
-        won: payout >= stake,
+        net: round2(payout - payload.stake),
+        multiplier: payload.multiplier,
+        won: payout >= payload.stake,
         nonce: receipt.nonce,
         roll: receipt.roll,
         fairness: receipt,
         createdAt: Date.now(),
-        meta: { risk, rows, bucket },
+        meta: { risk, rows, bucket: payload.bucket },
       }
-      setResults((current) => [result, ...current].slice(0, 10))
-      if (nextRemaining > 0) {
-        setRemaining(nextRemaining)
-        setRoundKey((value) => value + 1)
-        setTargetBucket(nextInt(`plinko:bucket:${receipt.nonce}`, multipliers.length))
-      } else {
-        setRemaining(0)
-        setRunning(false)
-        const resolver = autoResolveRef.current
-        if (resolver) {
-          autoResolveRef.current = null
-          const net = round2(autoAccRef.current.payout - autoAccRef.current.stake)
-          resolver({ profit: net, won: net >= 0 })
+      setResults((current) => [result, ...current].slice(0, 12))
+
+      const pending = autoPendingRef.current
+      if (pending && pending.ids.has(payload.id)) {
+        pending.ids.delete(payload.id)
+        pending.payout = round2(pending.payout + payout)
+        if (pending.ids.size === 0) {
+          autoPendingRef.current = null
+          const net = round2(pending.payout - pending.stake)
+          pending.resolve({ profit: net, won: net >= 0 })
         }
       }
     },
-    [creditReturn, remaining, risk, rows, stake, multipliers.length],
+    [creditReturn, risk, rows],
+  )
+
+  const lockBoardConfig = inFlight > 0
+
+  const dockChildren = (
+    <div className="space-y-3">
+      {/* Risk Segmented Control */}
+      <div>
+        <span className="mb-1.5 block text-[11px] font-semibold text-[var(--text-secondary)]">Risk</span>
+        <div className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-1">
+          {RISKS.map((item) => (
+            <button
+              key={item}
+              type="button"
+              disabled={lockBoardConfig}
+              onClick={() => {
+                playSound('click')
+                setRisk(item)
+              }}
+              className={`rounded-md py-1.5 text-xs font-bold capitalize transition ${
+                risk === item
+                  ? 'bg-[var(--bg-surface)] text-white shadow-sm ring-1 ring-white/10'
+                  : 'text-[var(--text-secondary)] hover:text-white'
+              } disabled:cursor-not-allowed disabled:opacity-45`}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Rows Selector (8-16) */}
+      <div>
+        <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold">
+          <label htmlFor="plinko-rows-select" className="text-[var(--text-secondary)]">
+            Rows
+          </label>
+          <span className="tabular-nums text-[var(--text-muted)]">
+            {rows} rows · {rows + 1} buckets
+          </span>
+        </div>
+        <select
+          id="plinko-rows-select"
+          value={rows}
+          disabled={lockBoardConfig}
+          onChange={(event) => {
+            playSound('click')
+            setRows(Number(event.target.value) as PlinkoRows)
+          }}
+          className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-xs font-bold text-white outline-none transition focus:border-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          {ROW_OPTIONS.map((count) => (
+            <option key={count} value={count}>
+              {count}
+            </option>
+          ))}
+        </select>
+        <input
+          type="range"
+          min={8}
+          max={16}
+          step={1}
+          value={rows}
+          disabled={lockBoardConfig}
+          aria-label="Plinko rows slider"
+          onChange={(event) => setRows(Number(event.target.value) as PlinkoRows)}
+          className="mt-2 h-1.5 w-full cursor-pointer accent-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
+        />
+      </div>
+
+      {/* Balls Burst Selector */}
+      <div>
+        <span className="mb-1.5 block text-[11px] font-semibold text-[var(--text-secondary)]">Balls</span>
+        <div className="grid grid-cols-4 gap-1.5">
+          {BALL_BURSTS.map((count) => (
+            <button
+              key={count}
+              type="button"
+              onClick={() => {
+                playSound('click')
+                setBalls(count)
+              }}
+              className={`rounded-lg border py-1.5 text-xs font-extrabold tabular-nums transition ${
+                balls === count
+                  ? 'border-[var(--accent-primary)]/75 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                  : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:border-white/25 hover:text-white'
+              }`}
+            >
+              {count}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/70 px-3 py-2 text-[11px]">
+        <span className="text-[var(--text-muted)]">Max Payout</span>
+        <span className="font-extrabold tabular-nums text-[var(--accent-gold)]">
+          {maxMultiplier.toLocaleString()}×
+        </span>
+      </div>
+    </div>
   )
 
   return (
@@ -128,73 +319,50 @@ export function PlinkoGame() {
       onAutoTick={onAutoTick}
       expectedMultiplier={maxMultiplier}
       results={results}
-      activeRound={running}
+      activeRound={false}
+      betDockChildren={dockChildren}
     >
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#00e701]">Peg Path Laboratory</p>
-            <h2 className="text-xl font-black text-white">
-              {lastMultiplier ? `${lastMultiplier.toFixed(2)}× landed` : 'Choose a risk profile'}
-            </h2>
-          </div>
-          <div className="flex gap-1 rounded-xl border border-[#2f4553] bg-[#0f212e] p-1">
-            {risks.map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => !running && setRisk(item)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold capitalize transition ${
-                  risk === item ? 'bg-[#00e701]/20 text-[#00e701]' : 'text-[#b1bad3] hover:text-white'
-                }`}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
+      <div className="relative flex min-h-[470px] w-full items-center justify-center sm:min-h-[500px]">
+        {/* Main Full-Bleed Translucent Plinko Pyramid */}
+        <div className="h-[470px] w-full sm:h-[500px]">
+          <PixiPlinkoBoard
+            ref={boardRef}
+            rows={rows}
+            risk={risk}
+            turbo={turboMode}
+            onBallLanded={onBallLanded}
+          />
         </div>
-        <div className="flex flex-wrap gap-2 text-xs text-[#b1bad3]">
-          <label className="flex items-center gap-2 rounded-lg border border-[#2f4553] bg-[#0f212e] px-3 py-2">
-            Rows
-            <select
-              value={rows}
-              onChange={(event) => setRows(Number(event.target.value))}
-              disabled={running}
-              className="bg-transparent font-bold text-white"
-            >
-              <option value={8}>8</option>
-              <option value={10}>10</option>
-              <option value={12}>12</option>
-              <option value={14}>14</option>
-              <option value={16}>16</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-2 rounded-lg border border-[#2f4553] bg-[#0f212e] px-3 py-2">
-            Balls
-            <select
-              value={balls}
-              onChange={(event) => setBalls(Number(event.target.value))}
-              disabled={running}
-              className="bg-transparent font-bold text-white"
-            >
-              <option value={1}>1</option>
-              <option value={3}>3 rapid</option>
-              <option value={5}>5 rapid</option>
-            </select>
-          </label>
-          <span className="rounded-lg border border-[#00e701]/30 bg-[#00e701]/10 px-3 py-2 font-bold text-[#00e701]">
-            {remaining ? `${remaining} ball${remaining > 1 ? 's' : ''} in flight` : 'Board ready'}
-          </span>
-        </div>
-        <PixiPlinkoBoard
-          key={`${roundKey}-${risk}-${rows}`}
-          rows={rows}
-          risk={risk}
-          targetBucket={targetBucket}
-          running={running}
-          turbo={turboMode}
-          onBucket={onBucket}
-        />
+
+        {/* Sleek Right-Side Vertical Recent Multiplier Pill Strip (Stake Style) */}
+        {recentPills.length > 0 && (
+          <div
+            aria-label="Recent Plinko multipliers"
+            className="pointer-events-none absolute right-2 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-1.5 sm:right-3"
+          >
+            {recentPills.map((pill, idx) => {
+              const edge =
+                Math.abs(pill.bucket - (pill.totalBuckets - 1) / 2) /
+                Math.max(1, (pill.totalBuckets - 1) / 2)
+              const lightText = edge > 0.72
+              return (
+                <div
+                  key={pill.id}
+                  className="flex h-8 w-12 items-center justify-center rounded-lg text-[11px] font-black tabular-nums shadow-md transition-all duration-200 sm:w-14 sm:text-xs"
+                  style={{
+                    backgroundColor: pill.colorHex,
+                    color: lightText ? '#ffffff' : '#09131c',
+                    opacity: Math.max(0.35, 1 - idx * 0.11),
+                    transform: idx === 0 ? 'scale(1.06)' : 'scale(1)',
+                    boxShadow: idx === 0 ? `0 0 14px ${pill.colorHex}88` : '0 2px 6px rgba(0,0,0,0.35)',
+                  }}
+                >
+                  {formatPillMultiplier(pill.multiplier)}
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
     </GameWorkspace>
   )

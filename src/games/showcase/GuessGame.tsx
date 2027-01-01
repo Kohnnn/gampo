@@ -157,50 +157,101 @@ export function GuessGame() {
   const deltaWidth = targetPct !== null ? Math.abs(targetPct - guessPct) : 0
 
   return (
-    <GameWorkspace game={GAME} onPlay={(stake) => onPlay(stake)} supportsAuto onAutoTick={handleAutoTick} expectedMultiplier={multiplier} results={results}>
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-2 sm:p-4">
-        {/* Top Hero Readout with Dynamic Proximity Glow */}
+    <GameWorkspace
+      game={GAME}
+      onPlay={(stake) => onPlay(stake)}
+      supportsAuto
+      onAutoTick={handleAutoTick}
+      expectedMultiplier={multiplier}
+      results={results}
+      betDockChildren={
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-[var(--text-secondary)]">Search Range</span>
+            <strong className="font-black text-[var(--accent-gold)] tabular-nums">1 – {range}</strong>
+          </div>
+          <div className="grid grid-cols-4 gap-1">
+            {RANGE_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  changeRange(preset)
+                }}
+                className={`rounded-md border py-1.5 text-[11px] font-extrabold tabular-nums transition ${
+                  range === preset
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                    : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                1–{preset}
+              </button>
+            ))}
+          </div>
+        </div>
+      }
+    >
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-2 sm:p-3">
+        {/* Top Row: Recent Draws Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-extrabold tracking-wider ${proximity.tone}`}>
+            {target !== null && Math.abs(target - guess) / range > 0.25 ? (
+              <Snowflake className="h-3.5 w-3.5" />
+            ) : (
+              <Flame className="h-3.5 w-3.5" />
+            )}
+            {proximity.label}
+          </span>
+
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 7).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {Number(item.meta?.hidden ?? 0)}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Hero Readout with Dynamic Proximity Glow */}
         <div
-          className="relative overflow-hidden rounded-3xl border border-gold-300/25 bg-obsidian-950/80 p-5 shadow-2xl transition-all duration-500"
+          className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-xl transition-all duration-500"
           style={{
             backgroundImage: `radial-gradient(circle at 50% 0%, ${proximity.glow}, transparent 68%)`,
           }}
         >
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-gold-300/35 bg-black/50 shadow-inner">
-                <span className="text-3xl font-black text-white">{target === null ? '??' : target}</span>
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)] shadow-inner">
+                <span className="text-3xl font-black text-[var(--text-primary)] tabular-nums">
+                  {target === null ? '??' : target}
+                </span>
               </div>
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-slate-400">
-                  Hidden Target Oracle
-                </p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                  <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-[11px] font-extrabold tracking-wider ${proximity.tone}`}>
-                    {target !== null && Math.abs(target - guess) / range > 0.25 ? (
-                      <Snowflake className="h-3.5 w-3.5" />
-                    ) : (
-                      <Flame className="h-3.5 w-3.5" />
-                    )}
-                    {proximity.label}
-                  </span>
-                </div>
-              </div>
+              <p className="max-w-xs text-xs font-semibold text-[var(--text-secondary)]">{hint}</p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-right">
-              <div className="rounded-xl border border-white/10 bg-black/35 px-3.5 py-2">
-                <p className="text-[10px] uppercase tracking-wider text-slate-400">Win Chance</p>
-                <p className="text-lg font-extrabold text-emerald-300">{(probability * 100).toFixed(2)}%</p>
+            <div className="grid grid-cols-2 gap-2.5 text-right">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3.5 py-2">
+                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Win Chance</p>
+                <p className="text-lg font-extrabold text-[var(--accent-primary)] tabular-nums">
+                  {(probability * 100).toFixed(2)}%
+                </p>
               </div>
-              <div className="rounded-xl border border-gold-300/25 bg-gold-400/10 px-3.5 py-2">
-                <p className="text-[10px] uppercase tracking-wider text-gold-200/80">Multiplier</p>
-                <p className="text-lg font-black text-gold-300">{multiplier.toFixed(2)}x</p>
+              <div className="rounded-xl border border-[var(--accent-gold)]/30 bg-[var(--accent-gold)]/10 px-3.5 py-2">
+                <p className="text-[10px] uppercase tracking-wider text-[var(--accent-gold)]/80">Multiplier</p>
+                <p className="text-lg font-black text-[var(--accent-gold)] tabular-nums">
+                  {multiplier.toFixed(2)}×
+                </p>
               </div>
             </div>
           </div>
-
-          <p className="mt-4 text-sm text-slate-300">{hint}</p>
 
           {/* Interactive Hot-Cold Probability Range Bar */}
           <div className="mt-7 pb-3 pt-6">
@@ -216,9 +267,8 @@ export function GuessGame() {
                 if (e.key === 'ArrowRight') setGuess((v) => Math.min(range, v + 1))
                 if (e.key === 'ArrowLeft') setGuess((v) => Math.max(1, v - 1))
               }}
-              className="relative h-5 cursor-pointer rounded-full border border-white/15 bg-slate-900/90 shadow-inner"
+              className="relative h-5 cursor-pointer rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] shadow-inner"
             >
-              {/* Ambient hot-cold spectrum around the user's guess */}
               <div
                 className="pointer-events-none absolute inset-0 rounded-full opacity-45"
                 style={{
@@ -226,13 +276,12 @@ export function GuessGame() {
                 }}
               />
 
-              {/* Delta Span between Guess Pin and Target Pin */}
               {targetPct !== null && (
                 <motion.div
                   initial={{ scaleX: 0 }}
                   animate={{ scaleX: 1 }}
                   transition={{ duration: 0.35 }}
-                  className={`pointer-events-none absolute top-1 bottom-1 rounded-full bg-gradient-to-r ${proximity.barColor}`}
+                  className={`pointer-events-none absolute bottom-1 top-1 rounded-full bg-gradient-to-r ${proximity.barColor}`}
                   style={{
                     left: `${deltaLeft}%`,
                     width: `${Math.max(1.5, deltaWidth)}%`,
@@ -247,11 +296,11 @@ export function GuessGame() {
                 transition={{ type: 'spring', stiffness: 320, damping: 24 }}
               >
                 <div className="relative flex flex-col items-center">
-                  <span className="mb-1 -mt-9 inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-300/60 bg-obsidian-950 px-2 py-0.5 text-[11px] font-extrabold text-emerald-300 shadow-lg">
+                  <span className="-mt-9 mb-1 inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--accent-primary)]/60 bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] font-extrabold text-[var(--accent-primary)] shadow-lg tabular-nums">
                     <Crosshair className="h-3 w-3" />
                     {guess}
                   </span>
-                  <div className="h-6 w-6 rounded-full border-2 border-emerald-200 bg-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.9)]" />
+                  <div className="h-6 w-6 rounded-full border-2 border-emerald-200 bg-[var(--accent-primary)] shadow-[0_0_16px_rgba(0,231,1,0.85)]" />
                 </div>
               </motion.div>
 
@@ -265,8 +314,8 @@ export function GuessGame() {
                   className="pointer-events-none absolute top-1/2 z-30 -translate-x-1/2 -translate-y-1/2"
                 >
                   <div className="relative flex flex-col items-center">
-                    <div className="h-6 w-6 rounded-full border-2 border-gold-100 bg-gold-400 shadow-[0_0_20px_rgba(245,196,81,0.95)]" />
-                    <span className="mt-1.5 inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-gold-300/70 bg-obsidian-950 px-2 py-0.5 text-[11px] font-black text-gold-200 shadow-lg">
+                    <div className="h-6 w-6 rounded-full border-2 border-amber-100 bg-[var(--accent-gold)] shadow-[0_0_20px_rgba(255,206,0,0.9)]" />
+                    <span className="mt-1.5 inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--accent-gold)]/70 bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] font-black text-[var(--accent-gold)] shadow-lg tabular-nums">
                       <Target className="h-3 w-3" />
                       {target}
                     </span>
@@ -275,8 +324,7 @@ export function GuessGame() {
               )}
             </div>
 
-            {/* Calibrated Scale Ticks */}
-            <div className="mt-6 flex justify-between text-[10px] font-semibold text-slate-500">
+            <div className="mt-6 flex justify-between text-[10px] font-bold text-[var(--text-muted)] tabular-nums">
               <span>1</span>
               <span>{Math.round(range * 0.25)}</span>
               <span>{Math.round(range * 0.5)}</span>
@@ -286,30 +334,12 @@ export function GuessGame() {
           </div>
         </div>
 
-        {/* Controls Grid */}
-        <div className="grid gap-4 rounded-2xl border border-white/10 bg-obsidian-950/65 p-4 md:grid-cols-2">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <label htmlFor="guess-range-slider" className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                Search Window: 1–{range}
-              </label>
-              <div className="flex gap-1.5">
-                {RANGE_PRESETS.map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => changeRange(preset)}
-                    className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
-                      range === preset
-                        ? 'border-gold-300/60 bg-gold-400/20 text-gold-200'
-                        : 'border-white/10 bg-white/5 text-slate-400 hover:border-white/25'
-                    }`}
-                  >
-                    1–{preset}
-                  </button>
-                ))}
-              </div>
-            </div>
+        {/* Bottom Synchronized 2-Column Range & Guess Controls */}
+        <div className="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <label htmlFor="guess-range-slider" className="block text-[11px] font-bold text-[var(--text-secondary)]">
+              Search Window: 1–{range}
+            </label>
             <input
               id="guess-range-slider"
               type="range"
@@ -318,15 +348,12 @@ export function GuessGame() {
               step="1"
               value={range}
               onChange={(event) => changeRange(Number(event.target.value))}
-              className="w-full accent-gold-400"
+              className="w-full accent-[var(--accent-gold)]"
             />
-            <p className="text-xs text-slate-500">
-              Wider search windows reduce hit probability and raise the target multiplier up to 80x.
-            </p>
           </div>
 
-          <div className="space-y-2">
-            <label htmlFor="guess-number-input" className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+          <div className="space-y-1.5">
+            <label htmlFor="guess-number-input" className="block text-[11px] font-bold text-[var(--text-secondary)]">
               Your Guess Pin (1 – {range})
             </label>
             <input
@@ -339,11 +366,8 @@ export function GuessGame() {
                 setGuess(Math.min(range, Math.max(1, Number(event.target.value) || 1)))
                 setTarget(null)
               }}
-              className="w-full rounded-xl border border-emerald-400/30 bg-obsidian-950 px-3.5 py-2.5 text-xl font-black text-white focus:border-emerald-300 focus:outline-none"
+              className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-base font-black text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)] tabular-nums"
             />
-            <p className="text-xs text-slate-500">
-              Click anywhere along the hot-cold bar above or type your exact target number.
-            </p>
           </div>
         </div>
       </div>

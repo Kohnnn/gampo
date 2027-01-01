@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
-import { RefreshCw, Shield, Sparkles } from 'lucide-react'
+import { RefreshCw, Shield } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
-import { CardDeckView, PixiTableStage } from '../../engines/table'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
@@ -67,35 +66,18 @@ export const VIDEO_POKER_PAYTABLE: readonly VideoPokerPaytableEntry[] = [
 
 const SUITS: readonly VideoPokerSuit[] = ['clubs', 'diamonds', 'hearts', 'spades']
 const RANKS: readonly VideoPokerRank[] = [
-  '2',
-  '3',
-  '4',
-  '5',
-  '6',
-  '7',
-  '8',
-  '9',
-  '10',
-  'J',
-  'Q',
-  'K',
-  'A',
+  '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A',
 ]
+const SUIT_SYMBOL: Record<VideoPokerSuit, string> = {
+  spades: '♠',
+  hearts: '♥',
+  diamonds: '♦',
+  clubs: '♣',
+}
 
 const RANK_VALUES: Record<VideoPokerRank, number> = {
-  '2': 2,
-  '3': 3,
-  '4': 4,
-  '5': 5,
-  '6': 6,
-  '7': 7,
-  '8': 8,
-  '9': 9,
-  '10': 10,
-  J: 11,
-  Q: 12,
-  K: 13,
-  A: 14,
+  '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, '10': 10,
+  J: 11, Q: 12, K: 13, A: 14,
 }
 
 const PREVIEW_HAND: VideoPokerCard[] = [
@@ -185,7 +167,7 @@ export function VideoPokerGame() {
   const [held, setHeld] = useState<boolean[]>([false, false, false, false, false])
   const [stake, setStake] = useState(0)
   const [roundId, setRoundId] = useState(0)
-  const [status, setStatus] = useState('Place a practice stake to deal five cards')
+  const [status, setStatus] = useState('Place a practice stake to deal 5 cards')
   const [results, setResults] = useState<BetResult[]>([])
 
   const turboMode = useWalletStore((s) => s.turboMode)
@@ -200,7 +182,7 @@ export function VideoPokerGame() {
     if (phase === 'holding') return
     if (!placeStake(amount, 'videopoker')) return
 
-    const shuffled = shuffle('videopoker:deal', buildDeck())
+    const shuffled = shuffle(`videopoker:deal:${Date.now()}`, buildDeck())
     const dealt = shuffled.slice(0, 5)
     const remaining = shuffled.slice(5)
 
@@ -210,7 +192,7 @@ export function VideoPokerGame() {
     setHeld([false, false, false, false, false])
     setPhase('holding')
     setRoundId((current) => current + 1)
-    setStatus('Select any cards to HOLD, then click Draw')
+    setStatus('Tap cards to HOLD, then press Draw')
     playSound('deal')
   }
 
@@ -244,8 +226,8 @@ export function VideoPokerGame() {
     setPhase('settled')
     setStatus(
       evaluation.multiplier > 0
-        ? `${evaluation.tier} · ${evaluation.multiplier}x (${formatCredits(payout)} practice payout)`
-        : 'No qualifying pair · place a new practice stake to deal again',
+        ? `${evaluation.tier} · ${evaluation.multiplier}× (${formatCredits(payout)})`
+        : 'No qualifying pair · Deal again',
     )
 
     const result: BetResult = {
@@ -259,7 +241,7 @@ export function VideoPokerGame() {
       createdAt: Date.now(),
       meta: { hand: evaluation.tier, heldCount: held.filter(Boolean).length },
     }
-    setResults((current) => [result, ...current].slice(0, 8))
+    setResults((current) => [result, ...current].slice(0, 10))
     playSound(evaluation.multiplier >= 9 ? 'bigwin' : evaluation.multiplier > 0 ? 'win' : 'lose')
   }
 
@@ -276,11 +258,11 @@ export function VideoPokerGame() {
       expectedMultiplier={expectedMult}
       turboMode={turboMode}
       betDockChildren={
-        <div className="space-y-2 text-xs">
-          <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2">
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
             <span className="text-[var(--text-muted)]">Phase</span>
             <span
-              className={`font-bold uppercase tracking-wider ${
+              className={`font-extrabold uppercase tracking-wider ${
                 phase === 'holding'
                   ? 'text-[var(--accent-gold)]'
                   : phase === 'settled'
@@ -288,157 +270,142 @@ export function VideoPokerGame() {
                     : 'text-[var(--text-secondary)]'
               }`}
             >
-              {phase === 'holding' ? 'Hold & Draw' : phase === 'settled' ? 'Settled' : 'Ready'}
+              {phase === 'holding' ? `Hold (${heldCount}/5)` : phase === 'settled' ? 'Settled' : 'Ready'}
             </span>
           </div>
-          <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-            Jacks or Better pays from a pair of Jacks (1x) up to a Royal Flush (250x). Unheld cards
-            are drawn from the remaining 47-card deck.
-          </p>
+          <button
+            type="button"
+            disabled={phase !== 'holding'}
+            onClick={drawCards}
+            className="stake-cta-primary flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-black uppercase tracking-wider disabled:opacity-35"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Draw {phase === 'holding' ? `(${5 - heldCount})` : ''}
+          </button>
         </div>
       }
     >
-      <PixiTableStage>
-        <div className="relative z-10 flex min-h-[460px] flex-col items-center justify-between gap-5 p-4 sm:p-6">
-          {/* Full 9-tier Jacks-or-Better Paytable */}
-          <div className="w-full max-w-3xl rounded-2xl border border-[var(--accent-gold)]/30 bg-[var(--bg-canvas)]/80 p-3 backdrop-blur-md">
-            <div className="mb-2 flex items-center justify-between px-1">
-              <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-[var(--accent-gold)]">
-                Jacks or Better Paytable
-              </span>
-              <span className="text-[10px] text-[var(--text-secondary)]">
-                {phase === 'holding'
-                  ? `Active stake: ${formatCredits(stake)} · ${heldCount} held`
-                  : phase === 'settled'
-                    ? `Final: ${currentEvaluation.tier}`
-                    : '9 paying hands'}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {VIDEO_POKER_PAYTABLE.map((row) => {
-                const isWinner = activeWinningTier === row.tier
-                const isCurrentHint = previewHoldingTier === row.tier
-                return (
-                  <div
-                    key={row.tier}
-                    className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] transition ${
-                      isWinner
-                        ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--text-primary)] shadow-[0_0_18px_rgba(255,206,0,0.35)]'
-                        : isCurrentHint
-                          ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/15 text-[var(--text-primary)]'
-                          : 'border-[var(--border)] bg-[var(--bg-panel)]/70 text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <span className="truncate font-semibold">{row.tier}</span>
-                    <strong
-                      className={`ml-2 shrink-0 font-black tabular-nums ${
-                        isWinner ? 'text-[var(--accent-gold)]' : 'text-[var(--accent-gold)]'
-                      }`}
-                    >
-                      {row.multiplier}x
-                    </strong>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* 5-Card Interactive Felt Stage */}
-          <div className="flex w-full max-w-3xl flex-col items-center gap-4">
-            {phase === 'idle' && (
-              <span className="rounded-full border border-[var(--accent-gold)]/40 bg-[var(--accent-gold)]/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--accent-gold)]">
-                Showcase Hand · Place Practice Stake to Deal
-              </span>
-            )}
-
-            <div className="grid w-full grid-cols-5 justify-items-center gap-2 sm:gap-4">
-              {cards.map((card, index) => {
-                const isHeld = phase === 'holding' && held[index]
-                const isInteractive = phase === 'holding'
-                const isWinningCard = phase === 'settled' && currentEvaluation.multiplier > 0
-
-                return (
-                  <motion.div
-                    key={`${roundId}-${index}-${card.rank}-${card.suit}`}
-                    animate={{ y: isHeld ? -10 : 0 }}
-                    whileHover={isInteractive ? { y: isHeld ? -13 : -6 } : undefined}
-                    transition={turboMode ? { duration: 0.1 } : { type: 'spring', stiffness: 360, damping: 24 }}
-                    className="relative flex flex-col items-center"
-                  >
-                    {/* Crisp Gold HOLD badge overlay */}
-                    <div className="mb-1.5 flex h-5 items-center justify-center">
-                      {isHeld ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-gold)] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.18em] text-[var(--bg-canvas)] shadow-[0_0_16px_rgba(255,206,0,0.6)]">
-                          <Shield className="h-2.5 w-2.5" />
-                          HOLD
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
-                          {isInteractive ? 'TAP' : phase === 'settled' ? 'FINAL' : 'READY'}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="relative">
-                      <CardDeckView
-                        rank={card.rank}
-                        suit={card.suit}
-                        winning={isWinningCard || isHeld}
-                        dealDelay={turboMode ? 0 : index * 0.04}
-                        turbo={turboMode}
-                        onClick={isInteractive ? () => toggleHold(index) : undefined}
-                        className={`w-16 transition sm:w-24 md:w-28 ${
-                          isInteractive ? 'cursor-pointer' : 'cursor-default'
-                        } ${
-                          isHeld
-                            ? 'rounded-xl ring-2 ring-[var(--accent-gold)] shadow-[0_0_24px_rgba(255,206,0,0.5)]'
-                            : ''
-                        }`}
-                      />
-                      {isHeld && (
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-x-1 bottom-2 rounded-md border border-[var(--accent-gold)]/90 bg-[var(--bg-canvas)]/95 py-0.5 text-center text-[10px] font-black uppercase tracking-[0.22em] text-[var(--accent-gold)] shadow-lg"
-                        >
-                          HOLD
-                        </span>
-                      )}
-                    </div>
-                  </motion.div>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* Draw CTA & Round Outcome Banner */}
-          <div className="flex w-full max-w-2xl flex-col items-center gap-3">
-            <button
-              type="button"
-              disabled={phase !== 'holding'}
-              onClick={drawCards}
-              className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-primary)] px-8 py-3 text-sm font-black uppercase tracking-[0.16em] text-[var(--accent-primary-ink)] shadow-[0_0_24px_rgba(0,231,1,0.35)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
-            >
-              <RefreshCw className="h-4 w-4" />
-              Draw {phase === 'holding' ? `(${5 - heldCount} ${5 - heldCount === 1 ? 'card' : 'cards'})` : ''}
-            </button>
-
-            <div
-              className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold ${
-                phase === 'settled' && currentEvaluation.multiplier > 0
-                  ? 'border-[var(--accent-gold)]/60 bg-[var(--accent-gold)]/15 text-[var(--text-primary)]'
-                  : phase === 'settled'
-                    ? 'border-[var(--accent-danger)]/45 bg-[var(--accent-danger)]/15 text-[#ff8fa3]'
-                    : phase === 'holding'
-                      ? 'border-[var(--accent-primary)]/45 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
-                      : 'border-[var(--border)] bg-[var(--bg-canvas)]/75 text-[var(--text-secondary)]'
-              }`}
-            >
-              <Sparkles className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
-              <span>{status}</span>
-            </div>
+      {/* Sleek Dark-Slate Stake Felt */}
+      <div className="relative flex min-h-[480px] w-full flex-col items-center justify-between gap-5 overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_50%_30%,var(--bg-surface)_0%,var(--bg-canvas)_74%)] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_50px_rgba(0,0,0,0.45)] sm:p-6">
+        {/* Compact 9-Tier Jacks-or-Better Paytable */}
+        <div className="relative z-10 w-full max-w-3xl rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/90 p-3">
+          <div className="grid grid-cols-3 gap-1.5">
+            {VIDEO_POKER_PAYTABLE.map((row) => {
+              const isWinner = activeWinningTier === row.tier
+              const isCurrentHint = previewHoldingTier === row.tier
+              return (
+                <div
+                  key={row.tier}
+                  className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] transition ${
+                    isWinner
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/18 text-[var(--text-primary)] shadow-[0_0_16px_rgba(0,231,1,0.28)]'
+                      : isCurrentHint
+                        ? 'border-[var(--accent-gold)]/70 bg-[var(--accent-gold)]/12 text-[var(--text-primary)]'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)]/75 text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <span className="truncate font-bold">{row.tier}</span>
+                  <strong className="ml-2 shrink-0 font-black text-[var(--accent-gold)] tabular-nums">
+                    {row.multiplier}×
+                  </strong>
+                </div>
+              )
+            })}
           </div>
         </div>
-      </PixiTableStage>
+
+        {/* 5 Crisp High-Contrast Ivory-White Interactive Playing Cards */}
+        <div className="relative z-10 grid w-full max-w-3xl grid-cols-5 justify-items-center gap-2 sm:gap-3.5">
+          {cards.map((card, index) => {
+            const isHeld = phase === 'holding' && held[index]
+            const isInteractive = phase === 'holding'
+            const isWinningCard = phase === 'settled' && currentEvaluation.multiplier > 0
+            const red = card.suit === 'hearts' || card.suit === 'diamonds'
+            const symbol = SUIT_SYMBOL[card.suit]
+
+            return (
+              <motion.button
+                key={`${roundId}-${index}-${card.rank}-${card.suit}`}
+                type="button"
+                disabled={!isInteractive}
+                onClick={() => toggleHold(index)}
+                animate={{ y: isHeld ? -10 : 0 }}
+                whileHover={isInteractive ? { y: isHeld ? -13 : -5 } : undefined}
+                transition={turboMode ? { duration: 0.08 } : { type: 'spring', stiffness: 360, damping: 24 }}
+                aria-pressed={isHeld}
+                aria-label={`${card.rank} of ${card.suit}${isHeld ? ' held' : ''}`}
+                className="group relative flex w-full max-w-[116px] flex-col items-center focus:outline-none disabled:cursor-default"
+              >
+                <div className="mb-1.5 flex h-5 items-center justify-center">
+                  {isHeld ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-primary)] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[var(--accent-primary-ink)] shadow-[0_0_14px_rgba(0,231,1,0.5)]">
+                      <Shield className="h-2.5 w-2.5" />
+                      HOLD
+                    </span>
+                  ) : (
+                    <span className="text-[9px] font-bold uppercase tracking-widest text-[var(--text-muted)]">
+                      {isInteractive ? 'TAP' : '—'}
+                    </span>
+                  )}
+                </div>
+
+                <div
+                  className={`relative flex aspect-[0.71] w-full select-none flex-col justify-between overflow-hidden rounded-[10px] border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] to-[#f4f7fa] p-2 shadow-[0_14px_26px_rgba(0,0,0,0.46),inset_0_1px_0_#ffffff] transition sm:p-2.5 ${
+                    red ? 'text-[#dc2626]' : 'text-[#0f172a]'
+                  } ${
+                    isHeld
+                      ? 'ring-2 ring-[#00e701] shadow-[0_0_24px_rgba(0,231,1,0.4)]'
+                      : isWinningCard
+                        ? 'ring-2 ring-[var(--accent-gold)] shadow-[0_0_22px_rgba(255,206,0,0.35)]'
+                        : ''
+                  }`}
+                >
+                  <div className="flex flex-col items-start leading-none">
+                    <span className="text-[15px] font-black tracking-tight sm:text-[20px]">
+                      {card.rank}
+                    </span>
+                    <span className="mt-0.5 text-[13px] leading-none sm:text-[16px]">{symbol}</span>
+                  </div>
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <span className="text-[34px] leading-none opacity-95 sm:text-[46px]">{symbol}</span>
+                  </div>
+                  <div className="flex rotate-180 flex-col items-start self-end leading-none">
+                    <span className="text-[15px] font-black tracking-tight sm:text-[20px]">
+                      {card.rank}
+                    </span>
+                    <span className="mt-0.5 text-[13px] leading-none sm:text-[16px]">{symbol}</span>
+                  </div>
+                </div>
+              </motion.button>
+            )
+          })}
+        </div>
+
+        {/* Bottom Draw CTA + Compact Status Pill */}
+        <div className="relative z-10 flex flex-col items-center gap-2.5">
+          <button
+            type="button"
+            disabled={phase !== 'holding'}
+            onClick={drawCards}
+            className="stake-cta-primary inline-flex items-center gap-2 rounded-xl px-8 py-3 text-sm font-black uppercase tracking-wider disabled:opacity-35"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Draw {phase === 'holding' ? `(${5 - heldCount} ${5 - heldCount === 1 ? 'card' : 'cards'})` : ''}
+          </button>
+
+          <span
+            className={`rounded-full border px-4 py-1 text-xs font-bold ${
+              phase === 'settled' && currentEvaluation.multiplier > 0
+                ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                : phase === 'settled'
+                  ? 'border-[var(--accent-danger)]/45 bg-[var(--accent-danger)]/15 text-[#ff8fa3]'
+                  : 'border-[var(--border)] bg-[var(--bg-panel)]/90 text-[var(--text-secondary)]'
+            }`}
+          >
+            {status}
+          </span>
+        </div>
+      </div>
     </GameWorkspace>
   )
 }

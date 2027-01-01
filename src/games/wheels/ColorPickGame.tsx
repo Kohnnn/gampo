@@ -215,13 +215,10 @@ export function ColorPickGame() {
     >
       <div className="mx-auto flex max-w-4xl flex-col gap-5">
         {/* Streak History Pill Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-[var(--accent-primary)]">
-              Kinetic Neon Carousel
-            </p>
-            <h2 className="mt-0.5 text-xl font-black text-white">Pick your color tier and launch the spin</h2>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-1 text-xs font-extrabold text-[var(--text-primary)]">
+            Pick: <strong style={{ color: currentChoice.hex }}>{predicted} ({currentChoice.multiplier}×)</strong>
+          </span>
 
           <div className="flex items-center gap-1.5 overflow-hidden">
             {history.slice(0, 10).map((item, idx) => (

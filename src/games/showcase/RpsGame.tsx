@@ -188,30 +188,73 @@ export function RpsGame() {
           : 'border-white/10 bg-white/5 text-slate-300'
 
   return (
-    <GameWorkspace game={GAME} onPlay={(stake) => onPlay(stake)} supportsAuto onAutoTick={handleAutoTick} expectedMultiplier={multiplier} results={results}>
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-2 sm:p-4">
-        {/* Outcome Banner */}
-        <div className={`flex items-center justify-between rounded-2xl border px-4 py-3 ${bannerTone}`}>
-          <div className="flex items-center gap-2.5 text-xs font-extrabold tracking-[0.16em]">
+    <GameWorkspace
+      game={GAME}
+      onPlay={(stake) => onPlay(stake)}
+      supportsAuto
+      onAutoTick={handleAutoTick}
+      expectedMultiplier={multiplier}
+      results={results}
+      betDockChildren={
+        <div className="space-y-2">
+          <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">Your Sign</span>
+          <div className="grid grid-cols-3 gap-1.5">
+            {CHOICES.map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => {
+                  setChoice(item)
+                  playSound('click')
+                }}
+                className={`rounded-lg border py-2 text-xs font-extrabold capitalize transition ${
+                  choice === item
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                    : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {CHOICE_META[item].label}
+              </button>
+            ))}
+          </div>
+        </div>
+      }
+    >
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-2 sm:p-3">
+        {/* Outcome Banner + Recent Outcomes Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-extrabold tracking-wide ${bannerTone}`}>
             {outcome === 'win' ? (
-              <Trophy className="h-4 w-4 text-emerald-300" />
+              <Trophy className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
             ) : outcome === 'tie' ? (
-              <ShieldCheck className="h-4 w-4 text-gold-300" />
+              <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
             ) : (
-              <Swords className="h-4 w-4" />
+              <Swords className="h-3.5 w-3.5" />
             )}
             <span>{outcomeBanner}</span>
           </div>
-          <span className="text-[11px] font-semibold uppercase tracking-widest opacity-80">
-            Round {round || 'Ready'}
-          </span>
+
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 7).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.multiplier.toFixed(2)}×
+              </span>
+            ))}
+          </div>
         </div>
 
         {/* Animated VS Clash Stage */}
-        <div className="relative overflow-hidden rounded-3xl border border-emerald-300/20 bg-[radial-gradient(circle_at_50%_45%,rgba(16,185,129,0.14),rgba(7,12,22,0.94)_72%)] px-6 py-8 shadow-2xl">
+        <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(circle_at_50%_45%,var(--bg-stage-glow),transparent_70%),var(--bg-panel)] px-6 py-8 shadow-xl">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-gradient-to-r from-transparent via-emerald-400/25 to-transparent"
+            className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-gradient-to-r from-transparent via-[var(--border)] to-transparent"
           />
           <div className="relative z-10 grid grid-cols-3 items-center gap-4">
             <motion.div
@@ -234,19 +277,19 @@ export function RpsGame() {
                 <div
                   className={`absolute inset-0 rounded-full blur-2xl ${
                     outcome === 'win'
-                      ? 'bg-emerald-400/45'
+                      ? 'bg-[var(--accent-primary)]/40'
                       : outcome === 'lose'
-                        ? 'bg-rose-500/40'
+                        ? 'bg-[var(--accent-danger)]/40'
                         : outcome === 'tie'
-                          ? 'bg-gold-400/40'
-                          : 'bg-emerald-400/20'
+                          ? 'bg-[var(--accent-gold)]/40'
+                          : 'bg-[var(--accent-secondary)]/20'
                   }`}
                 />
-                <div className="relative flex h-16 w-16 items-center justify-center rounded-full border border-white/20 bg-obsidian-950/90 shadow-inner">
-                  <span className="text-xl font-black tracking-widest text-gold-300">VS</span>
+                <div className="relative flex h-16 w-16 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] shadow-inner">
+                  <span className="text-xl font-black tracking-widest text-[var(--accent-gold)]">VS</span>
                 </div>
               </motion.div>
-              <span className="mt-2 rounded-full border border-white/10 bg-black/40 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-300">
+              <span className="mt-2 rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--text-secondary)]">
                 1/3 Fair Draw
               </span>
             </div>
@@ -275,54 +318,49 @@ export function RpsGame() {
                   setChoice(item)
                   playSound('click')
                 }}
-                className={`group flex flex-col items-center rounded-2xl border p-4 text-center transition ${
+                className={`group flex flex-col items-center rounded-2xl border p-3.5 text-center transition ${
                   active
-                    ? `bg-gradient-to-b ${meta.accent} shadow-[0_0_24px_rgba(16,185,129,0.2)]`
-                    : 'border-white/10 bg-obsidian-950/60 text-slate-300 hover:border-white/25 hover:bg-white/5'
+                    ? `bg-gradient-to-b ${meta.accent} shadow-[0_0_20px_rgba(0,231,1,0.16)]`
+                    : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]'
                 }`}
               >
                 <div
-                  className={`flex h-12 w-12 items-center justify-center rounded-full border transition group-hover:scale-105 ${
-                    active ? 'border-current bg-black/30' : 'border-white/10 bg-black/30 text-slate-300'
+                  className={`flex h-11 w-11 items-center justify-center rounded-full border transition group-hover:scale-105 ${
+                    active ? 'border-current bg-black/25' : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
                   }`}
                 >
-                  <SignGlyph choice={item} className="h-7 w-7" />
+                  <SignGlyph choice={item} className="h-6 w-6" />
                 </div>
-                <span className="mt-2.5 text-xs font-extrabold uppercase tracking-[0.18em] text-white">
+                <span className="mt-2 text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--text-primary)]">
                   {meta.label}
                 </span>
-                <span className="mt-0.5 text-[10px] text-slate-400">{meta.beatsLabel}</span>
+                <span className="mt-0.5 text-[10px] text-[var(--text-muted)]">{meta.beatsLabel}</span>
               </button>
             )
           })}
         </div>
 
         {/* Streak Multiplier Meter */}
-        <div className="rounded-2xl border border-white/10 bg-obsidian-950/70 p-4">
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <div className="flex items-center gap-2">
-              <Flame className="h-4 w-4 text-gold-300" />
-              <span className="font-semibold text-slate-200">Streak Multiplier Meter</span>
-              <span className="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
-                {streak} Win Streak
+              <Flame className="h-4 w-4 text-[var(--accent-gold)]" />
+              <span className="font-bold text-[var(--text-primary)]">Streak Multiplier</span>
+              <span className="rounded-full bg-[var(--accent-primary)]/15 px-2 py-0.5 text-[11px] font-bold text-[var(--accent-primary)]">
+                {streak} Streak
               </span>
             </div>
-            <span className="text-lg font-black text-gold-300">
-              {multiplier.toFixed(2)}x <span className="text-xs font-normal text-slate-500">/ 8.00x max</span>
+            <span className="text-lg font-black text-[var(--accent-gold)] tabular-nums">
+              {multiplier.toFixed(2)}× <span className="text-xs font-normal text-[var(--text-muted)]">/ 8.00×</span>
             </span>
           </div>
-          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-white/10">
+          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-[var(--bg-canvas)]">
             <motion.div
-              className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-teal-300 to-gold-300"
+              className="h-full rounded-full bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-gold)]"
               initial={false}
               animate={{ width: `${Math.min(100, (multiplier / 8) * 100)}%` }}
               transition={{ type: 'spring', stiffness: 200, damping: 24 }}
             />
-          </div>
-          <div className="mt-2 flex justify-between text-[10px] font-semibold text-slate-500">
-            <span>Base 1.80x</span>
-            <span>+0.35x / Win</span>
-            <span>Tie = 0.25x Refund</span>
           </div>
         </div>
       </div>

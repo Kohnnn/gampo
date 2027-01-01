@@ -122,7 +122,7 @@ export function DiceGame() {
 
   const redTrackPct = direction === 'over' ? threshold : 100 - threshold
   const greenTrackPct = 100 - redTrackPct
-  const badgeLeftPct = roll !== null ? clamp(roll, 2.5, 97.5) : 50
+  const cubeLeftPct = roll !== null ? clamp(roll, 3, 97) : 50
 
   return (
     <GameWorkspace
@@ -133,34 +133,10 @@ export function DiceGame() {
       expectedMultiplier={multiplier}
       results={results}
       betDockChildren={
-        <div className="space-y-2">
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                if (direction !== 'over') toggleDirection()
-              }}
-              className={`rounded-lg border px-2.5 py-2 text-xs font-bold transition ${
-                direction === 'over'
-                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
-                  : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              Roll Over
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (direction !== 'under') toggleDirection()
-              }}
-              className={`rounded-lg border px-2.5 py-2 text-xs font-bold transition ${
-                direction === 'under'
-                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
-                  : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              Roll Under
-            </button>
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-[var(--text-secondary)]">Quick Win Chance</span>
+            <span className="font-bold text-[var(--text-muted)] tabular-nums">{chance.toFixed(0)}%</span>
           </div>
           <div className="grid grid-cols-4 gap-1">
             {[10, 25, 50, 75].map((presetChance) => (
@@ -171,9 +147,9 @@ export function DiceGame() {
                   playSound('click')
                   updateFromChance(presetChance)
                 }}
-                className={`rounded-md border py-1 text-[11px] font-bold tabular-nums transition ${
-                  Math.abs(chance - presetChance) < 0.5
-                    ? 'border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/20 text-[var(--text-primary)]'
+                className={`rounded-md border py-1.5 text-[11px] font-bold tabular-nums transition ${
+                  Math.abs(chance - presetChance) < 0.6
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
                     : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -185,15 +161,18 @@ export function DiceGame() {
       }
     >
       <div className="mx-auto flex w-full max-w-3xl flex-col justify-between gap-8 py-2">
-        {/* Top History Strip (Stake-style sliding pills) */}
-        <div className="flex min-h-[34px] items-center justify-end gap-1.5 overflow-hidden">
+        {/* Top-Right Horizontal Recent-Roll Pill Strip */}
+        <div
+          aria-label="Recent dice rolls"
+          className="no-scrollbar flex min-h-[34px] items-center justify-end gap-1.5 overflow-x-auto"
+        >
           <AnimatePresence initial={false}>
             {results.length === 0 ? (
               <span className="text-xs font-semibold text-[var(--text-muted)]">
                 Recent rolls will appear here
               </span>
             ) : (
-              results.slice(0, 9).map((item) => {
+              results.slice(0, 10).map((item) => {
                 const rolledNum = Number(item.meta?.generated ?? 0)
                 return (
                   <motion.span
@@ -217,58 +196,88 @@ export function DiceGame() {
         </div>
 
         {/* Center Stake-Exact Dual Red/Green Slider Stage */}
-        <div className="relative px-2 py-12 sm:px-5 sm:py-16">
+        <div className="relative px-2 py-14 sm:px-5 sm:py-16">
           {/* Numeric Scale Ticks */}
-          <div className="relative mb-5 flex justify-between px-3 text-xs font-extrabold text-[var(--text-secondary)] tabular-nums">
+          <div className="relative mb-6 flex justify-between px-3 text-xs font-extrabold text-[var(--text-secondary)] tabular-nums">
             {[0, 25, 50, 75, 100].map((tick) => (
               <div key={tick} className="flex flex-col items-center gap-1.5">
                 <span>{tick}</span>
-                <span className="h-2 w-0.5 rounded-full bg-[var(--border)]" />
+                <span className="h-2 w-0.5 rounded-full bg-[#2f4553]" />
               </div>
             ))}
           </div>
 
-          {/* Outer Beveled Track Housing */}
-          <div className="relative rounded-full border-4 border-[var(--bg-surface)] bg-[var(--bg-panel)] p-2.5 shadow-[inset_0_3px_10px_rgba(0,0,0,0.55),0_12px_32px_rgba(0,0,0,0.35)]">
-            {/* Floating Animated Landed-Result Badge (slides & drops onto exact rolled value) */}
+          {/* Thick Rounded Dark-Slate Track Housing (#2f4553) */}
+          <div className="relative rounded-full border-[6px] border-[#2f4553] bg-[#0f212e] p-2.5 shadow-[inset_0_4px_12px_rgba(0,0,0,0.6),0_14px_34px_rgba(0,0,0,0.38)]">
+            {/* Spring-Animated Floating Hexagonal Result Cube Sliding Horizontally To Exact Rolled Value */}
             {roll !== null && (
               <motion.div
-                key={`dice-badge-${rollSeq}`}
-                initial={
-                  turboMode
-                    ? { left: `${badgeLeftPct}%`, y: 0, scale: 1 }
-                    : { left: `${badgeLeftPct}%`, y: -16, scale: 0.78 }
-                }
-                animate={{ left: `${badgeLeftPct}%`, y: 0, scale: 1 }}
+                initial={false}
+                animate={{ left: `${cubeLeftPct}%` }}
                 transition={
                   turboMode
-                    ? { duration: 0.04 }
-                    : { type: 'spring', stiffness: 420, damping: 22 }
+                    ? { duration: 0.06 }
+                    : { type: 'spring', stiffness: 310, damping: 24, mass: 0.85 }
                 }
-                className="pointer-events-none absolute -top-16 z-30 -translate-x-1/2"
+                className="pointer-events-none absolute -top-[74px] z-30 -translate-x-1/2"
               >
-                <div
-                  className={`relative flex min-w-[68px] flex-col items-center rounded-xl border-2 px-3 py-1.5 text-center shadow-2xl ${
-                    lastWon
-                      ? 'border-[#7dff7d] bg-[var(--bg-panel)] text-[var(--accent-primary)] shadow-[0_0_24px_rgba(0,231,1,0.45)]'
-                      : 'border-[var(--accent-danger)] bg-[var(--bg-panel)] text-[var(--accent-danger)] shadow-[0_0_24px_rgba(237,65,99,0.42)]'
-                  }`}
+                <motion.div
+                  key={`cube-pulse-${rollSeq}`}
+                  initial={turboMode ? { scale: 1 } : { scale: 0.78, y: 6 }}
+                  animate={{ scale: 1, y: 0 }}
+                  transition={
+                    turboMode
+                      ? { duration: 0.04 }
+                      : { type: 'spring', stiffness: 460, damping: 20 }
+                  }
+                  className="relative flex flex-col items-center"
                 >
-                  <span className="text-sm font-black tracking-tight tabular-nums">
-                    {roll.toFixed(2)}
-                  </span>
-                  {/* Downward pointer caret */}
+                  <div
+                    className={`relative grid h-[58px] w-[66px] place-items-center transition-colors duration-150 ${
+                      lastWon
+                        ? 'drop-shadow-[0_0_18px_rgba(0,231,1,0.55)]'
+                        : 'drop-shadow-[0_0_18px_rgba(237,65,99,0.52)]'
+                    }`}
+                  >
+                    <svg
+                      viewBox="0 0 88 76"
+                      className="absolute inset-0 h-full w-full"
+                      aria-hidden="true"
+                    >
+                      <polygon
+                        points="44,3 83,21 83,55 44,73 5,55 5,21"
+                        fill={lastWon ? '#102920' : '#2a141d'}
+                        stroke={lastWon ? '#00e701' : '#ed4163'}
+                        strokeWidth="3.5"
+                        strokeLinejoin="round"
+                      />
+                      <polygon
+                        points="44,8 78,24 78,52 44,68 10,52 10,24"
+                        fill="none"
+                        stroke={lastWon ? 'rgba(125,255,125,0.28)' : 'rgba(255,155,176,0.28)'}
+                        strokeWidth="1.2"
+                      />
+                    </svg>
+                    <span
+                      className={`relative z-10 text-[13px] font-black tracking-tight tabular-nums ${
+                        lastWon ? 'text-[#5dff5e]' : 'text-[#ff7b96]'
+                      }`}
+                    >
+                      {roll.toFixed(2)}
+                    </span>
+                  </div>
+                  {/* Crisp downward marker tip */}
                   <span
-                    className={`absolute -bottom-2 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-b-2 border-r-2 bg-[var(--bg-panel)] ${
-                      lastWon ? 'border-[#7dff7d]' : 'border-[var(--accent-danger)]'
+                    className={`-mt-1 h-2.5 w-0.5 rounded-full ${
+                      lastWon ? 'bg-[#00e701]' : 'bg-[#ed4163]'
                     }`}
                   />
-                </div>
+                </motion.div>
               </motion.div>
             )}
 
-            {/* Dual Glowing Red / Green Track */}
-            <div className="relative h-3.5 w-full overflow-visible rounded-full bg-[var(--bg-canvas)]">
+            {/* Dual Crimson Loss / Neon-Green Win Track */}
+            <div className="relative h-3.5 w-full overflow-visible rounded-full bg-[#09151e]">
               {/* Left segment */}
               <div
                 className="absolute inset-y-0 left-0 rounded-l-full transition-[width] duration-75"
@@ -276,12 +285,12 @@ export function DiceGame() {
                   width: `${threshold}%`,
                   background:
                     direction === 'over'
-                      ? 'linear-gradient(90deg, #b82143 0%, var(--accent-danger) 100%)'
-                      : 'linear-gradient(90deg, #00b801 0%, var(--accent-primary) 100%)',
+                      ? 'linear-gradient(90deg, #b91c42 0%, #ed4163 100%)'
+                      : 'linear-gradient(90deg, #00b801 0%, #00e701 100%)',
                   boxShadow:
                     direction === 'over'
-                      ? '0 0 18px rgba(237, 65, 99, 0.55)'
-                      : '0 0 18px rgba(0, 231, 1, 0.55)',
+                      ? '0 0 18px rgba(237, 65, 99, 0.52)'
+                      : '0 0 18px rgba(0, 231, 1, 0.52)',
                 }}
               />
               {/* Right segment */}
@@ -291,12 +300,12 @@ export function DiceGame() {
                   width: `${100 - threshold}%`,
                   background:
                     direction === 'over'
-                      ? 'linear-gradient(90deg, var(--accent-primary) 0%, #4aff4b 100%)'
-                      : 'linear-gradient(90deg, var(--accent-danger) 0%, #ff5e7e 100%)',
+                      ? 'linear-gradient(90deg, #00e701 0%, #4aff4b 100%)'
+                      : 'linear-gradient(90deg, #ed4163 0%, #ff5e7e 100%)',
                   boxShadow:
                     direction === 'over'
-                      ? '0 0 18px rgba(0, 231, 1, 0.55)'
-                      : '0 0 18px rgba(237, 65, 99, 0.55)',
+                      ? '0 0 18px rgba(0, 231, 1, 0.52)'
+                      : '0 0 18px rgba(237, 65, 99, 0.52)',
                 }}
               />
 
@@ -312,14 +321,14 @@ export function DiceGame() {
                 className="absolute -inset-y-4 inset-x-0 z-20 h-11 w-full cursor-pointer opacity-0"
               />
 
-              {/* Draggable Metallic Handle (Stake ribbed thumb) */}
+              {/* Stake-Style Ribbed Blue/White Slider Thumb */}
               <div
-                className="pointer-events-none absolute top-1/2 z-10 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-[3px] rounded-lg border-2 border-[#7cc4ff] bg-gradient-to-b from-[#3b9bff] to-[#1475e1] shadow-[0_6px_18px_rgba(20,117,225,0.55),inset_0_1px_0_rgba(255,255,255,0.45)] transition-[left] duration-75"
+                className="pointer-events-none absolute top-1/2 z-10 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-[3px] rounded-lg border-2 border-[#a5d8ff] bg-gradient-to-b from-[#4da6ff] via-[#2185f5] to-[#1468cc] shadow-[0_6px_18px_rgba(20,117,225,0.6),inset_0_1px_0_rgba(255,255,255,0.65)] transition-[left] duration-75"
                 style={{ left: `${threshold}%` }}
               >
-                <span className="h-3.5 w-[2px] rounded-full bg-white/85" />
-                <span className="h-3.5 w-[2px] rounded-full bg-white/85" />
-                <span className="h-3.5 w-[2px] rounded-full bg-white/85" />
+                <span className="h-3.5 w-[2px] rounded-full bg-white/95" />
+                <span className="h-3.5 w-[2px] rounded-full bg-white/95" />
+                <span className="h-3.5 w-[2px] rounded-full bg-white/95" />
               </div>
             </div>
           </div>
@@ -340,7 +349,7 @@ export function DiceGame() {
           </div>
         </div>
 
-        {/* Bottom Synchronized 3-Field Bar (Multiplier | Roll Over/Under | Win Chance %) */}
+        {/* Bottom Synchronized 3-Field Bar (Multiplier | Roll Over/Under ⇄ | Win Chance %) */}
         <div className="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-4 sm:grid-cols-3">
           {/* Field 1: Multiplier */}
           <div>
@@ -373,6 +382,7 @@ export function DiceGame() {
             <button
               type="button"
               onClick={toggleDirection}
+              aria-label={`Switch to ${direction === 'over' ? 'Roll Under' : 'Roll Over'}`}
               className="flex w-full items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-left transition hover:border-[var(--accent-secondary)] hover:bg-[var(--bg-panel)]"
             >
               <span className="text-sm font-extrabold text-[var(--text-primary)] tabular-nums">

@@ -1,21 +1,29 @@
 import { useState } from 'react'
-import { Flag, Shield, Sparkles, Swords } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { Flag, Swords } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
-import { CardDeckView, ChipStack, PixiTableStage, type PlayingCardProps } from '../../engines/table'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
+type WarSuit = 'clubs' | 'diamonds' | 'hearts' | 'spades'
+
 interface WarCard {
-  rank: PlayingCardProps['rank']
-  suit: 'clubs' | 'diamonds' | 'hearts' | 'spades'
+  rank: '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K' | 'A'
+  suit: WarSuit
   value: number
 }
 
-const SUITS = ['clubs', 'diamonds', 'hearts', 'spades'] as const
+const SUITS: readonly WarSuit[] = ['clubs', 'diamonds', 'hearts', 'spades']
 const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'] as const
+const SUIT_SYMBOL: Record<WarSuit, string> = {
+  spades: '♠',
+  hearts: '♥',
+  diamonds: '♦',
+  clubs: '♣',
+}
 
 const INITIAL_SHOWDOWN: [WarCard, WarCard] = [
   { rank: 'A', suit: 'spades', value: 14 },
@@ -32,8 +40,46 @@ function buildDeck(): WarCard[] {
   )
 }
 
-function cardLabel(card: WarCard): string {
-  return `${card.rank} of ${card.suit}`
+function CrispWarCard({
+  card,
+  highlight,
+  turbo,
+}: {
+  card: WarCard
+  highlight: 'win' | 'tie' | 'neutral'
+  turbo: boolean
+}) {
+  const red = card.suit === 'hearts' || card.suit === 'diamonds'
+  const symbol = SUIT_SYMBOL[card.suit]
+  const toneClass = red ? 'text-[#dc2626]' : 'text-[#0f172a]'
+  const ringClass =
+    highlight === 'win'
+      ? 'ring-2 ring-[#00e701] shadow-[0_0_24px_rgba(0,231,1,0.36)]'
+      : highlight === 'tie'
+        ? 'ring-2 ring-[var(--accent-gold)] shadow-[0_0_24px_rgba(255,206,0,0.4)]'
+        : ''
+
+  return (
+    <motion.div
+      initial={turbo ? { opacity: 0, scale: 0.94 } : { opacity: 0, y: -20, rotateY: -28, scale: 0.88 }}
+      animate={{ opacity: 1, y: 0, rotateY: 0, scale: 1 }}
+      transition={turbo ? { duration: 0.08 } : { type: 'spring', stiffness: 280, damping: 22 }}
+      aria-label={`${card.rank} of ${card.suit}`}
+      className={`relative flex h-[156px] w-[110px] shrink-0 select-none flex-col justify-between overflow-hidden rounded-[12px] border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] to-[#f4f7fa] p-2.5 shadow-[0_16px_32px_rgba(0,0,0,0.48),inset_0_1px_0_#ffffff] sm:h-[176px] sm:w-[124px] sm:p-3 ${toneClass} ${ringClass}`}
+    >
+      <div className="flex flex-col items-start leading-none">
+        <span className="text-[22px] font-black tracking-tight sm:text-[24px]">{card.rank}</span>
+        <span className="mt-0.5 text-[16px] leading-none sm:text-[18px]">{symbol}</span>
+      </div>
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <span className="text-[52px] leading-none opacity-95 sm:text-[58px]">{symbol}</span>
+      </div>
+      <div className="flex rotate-180 flex-col items-start self-end leading-none">
+        <span className="text-[22px] font-black tracking-tight sm:text-[24px]">{card.rank}</span>
+        <span className="mt-0.5 text-[16px] leading-none sm:text-[18px]">{symbol}</span>
+      </div>
+    </motion.div>
+  )
 }
 
 type WarPhase = 'idle' | 'tie' | 'settled'
@@ -49,7 +95,7 @@ export function CasinoWarGame() {
   const [tieSidePayout, setTieSidePayout] = useState(0)
   const [roundId, setRoundId] = useState(0)
   const [tone, setTone] = useState<OutcomeTone>('idle')
-  const [banner, setBanner] = useState('Place a practice stake to reveal Player vs Dealer cards')
+  const [banner, setBanner] = useState('Place a practice stake to deal Player vs Dealer')
   const [results, setResults] = useState<BetResult[]>([])
 
   const balance = useWalletStore((s) => s.balance)
@@ -75,7 +121,7 @@ export function CasinoWarGame() {
       createdAt: Date.now(),
       meta: { outcome },
     }
-    setResults((current) => [entry, ...current].slice(0, 8))
+    setResults((current) => [entry, ...current].slice(0, 10))
   }
 
   const dealShowdown = (stake: number) => {
@@ -84,7 +130,7 @@ export function CasinoWarGame() {
     const totalStake = round2(stake + sideStake)
     if (!placeStake(totalStake, 'war')) return
 
-    const deck = shuffle('war:deal', buildDeck())
+    const deck = shuffle(`war:deal:${Date.now()}`, buildDeck())
     const playerCard = deck[0]
     const dealerCard = deck[1]
     setCards([playerCard, dealerCard])
@@ -97,9 +143,7 @@ export function CasinoWarGame() {
       creditReturn(payout, 'war', { result: 'player' })
       setPhase('settled')
       setTone('win')
-      setBanner(
-        `Player wins! ${cardLabel(playerCard)} beats ${cardLabel(dealerCard)} · +${formatCredits(payout)} practice payout`,
-      )
+      setBanner(`Player wins (${playerCard.rank} > ${dealerCard.rank}) · +${formatCredits(payout)}`)
       recordResult(totalStake, payout, 'player-win', payout >= totalStake)
       playSound('win')
       return
@@ -108,7 +152,7 @@ export function CasinoWarGame() {
     if (playerCard.value < dealerCard.value) {
       setPhase('settled')
       setTone('lose')
-      setBanner(`Dealer wins · ${cardLabel(dealerCard)} beats ${cardLabel(playerCard)}`)
+      setBanner(`Dealer wins (${dealerCard.rank} > ${playerCard.rank})`)
       recordResult(totalStake, 0, 'dealer-win', false)
       playSound('lose')
       return
@@ -126,8 +170,8 @@ export function CasinoWarGame() {
     setTone('tie')
     setBanner(
       sideWin > 0
-        ? `Tie on ${playerCard.rank}s! Tie side stake paid ${formatCredits(sideWin)} — Go to War or Surrender.`
-        : `Tie on ${playerCard.rank}s! Choose Go to War (2x stake) or Surrender (half stake back).`,
+        ? `Tie on ${playerCard.rank}s! Side stake paid ${formatCredits(sideWin)} — War or Surrender`
+        : `Tie on ${playerCard.rank}s — Go to War (2×) or Surrender (½ back)`,
     )
     playSound('flip')
   }
@@ -137,7 +181,7 @@ export function CasinoWarGame() {
     if (!placeStake(pendingStake, 'war')) return
 
     const totalStake = round2(initialTotalStake + pendingStake)
-    const remaining = shoe.length >= 5 ? shoe : shuffle('war:tiebreak', buildDeck())
+    const remaining = shoe.length >= 5 ? shoe : shuffle(`war:tiebreak:${Date.now()}`, buildDeck())
     const playerWarCard = remaining[3]
     const dealerWarCard = remaining[4]
     setCards([playerWarCard, dealerWarCard])
@@ -152,9 +196,7 @@ export function CasinoWarGame() {
       setPendingStake(0)
       setTieSidePayout(0)
       setTone('win')
-      setBanner(
-        `War Victory! ${cardLabel(playerWarCard)} ${playerWarCard.value === dealerWarCard.value ? 'ties' : 'beats'} ${cardLabel(dealerWarCard)} · ${formatCredits(warPayout)} practice payout`,
-      )
+      setBanner(`War Victory (${playerWarCard.rank} vs ${dealerWarCard.rank}) · ${formatCredits(warPayout)}`)
       recordResult(totalStake, totalPayout, 'war-win', true)
       playSound('bigwin')
     } else {
@@ -163,9 +205,7 @@ export function CasinoWarGame() {
       setPendingStake(0)
       setTieSidePayout(0)
       setTone('lose')
-      setBanner(
-        `Dealer wins the War · ${cardLabel(dealerWarCard)} beats ${cardLabel(playerWarCard)}`,
-      )
+      setBanner(`Dealer wins War (${dealerWarCard.rank} > ${playerWarCard.rank})`)
       recordResult(totalStake, totalPayout, 'war-loss', totalPayout > totalStake)
       playSound('lose')
     }
@@ -181,7 +221,7 @@ export function CasinoWarGame() {
     setPendingStake(0)
     setTieSidePayout(0)
     setTone('surrender')
-    setBanner(`Surrendered tie · ${formatCredits(refund)} (half stake) returned to your practice balance`)
+    setBanner(`Surrendered · ${formatCredits(refund)} returned`)
     recordResult(initialTotalStake, totalPayout, 'surrender', totalPayout >= initialTotalStake)
     playSound('cashout')
   }
@@ -201,7 +241,7 @@ export function CasinoWarGame() {
       turboMode={turboMode}
       betDockChildren={
         <div className="space-y-2.5">
-          <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2.5 text-xs text-[var(--text-primary)] transition hover:border-[var(--accent-gold)]/50">
+          <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2.5 text-xs text-[var(--text-primary)] transition hover:border-[var(--accent-gold)]/50">
             <span className="flex items-center gap-2">
               <input
                 type="checkbox"
@@ -210,149 +250,139 @@ export function CasinoWarGame() {
                 onChange={(e) => setTieSideBet(e.target.checked)}
                 className="h-4 w-4 accent-[var(--accent-gold)]"
               />
-              <span className="font-semibold">Tie Side Stake</span>
+              <span className="font-bold">Tie Side Stake</span>
             </span>
-            <span className="rounded-md bg-[var(--accent-gold)]/20 px-2 py-0.5 text-[11px] font-bold text-[var(--accent-gold)]">
-              11x
+            <span className="rounded bg-[var(--accent-gold)]/20 px-2 py-0.5 text-[11px] font-black text-[var(--accent-gold)]">
+              11×
             </span>
           </label>
-          <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-            Highest card wins (2 low → A high). On a Tie, double your practice stake to Go to War or
-            Surrender for half your stake back.
-          </p>
+          {phase === 'tie' && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={!canAffordWar}
+                onClick={goToWar}
+                className="rounded-lg bg-[var(--accent-gold)] py-2 text-xs font-black text-[#171204] transition hover:brightness-110 disabled:opacity-40"
+              >
+                Go to War
+              </button>
+              <button
+                type="button"
+                onClick={surrenderTie}
+                className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] py-2 text-xs font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)]"
+              >
+                Surrender
+              </button>
+            </div>
+          )}
         </div>
       }
     >
-      <PixiTableStage activeSeat={0}>
-        <div className="relative z-10 flex min-h-[450px] flex-col items-center justify-between gap-5 p-5 sm:p-6">
-          {/* Top Showdown Telemetry */}
-          <div className="flex w-full max-w-2xl items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-4 py-3 backdrop-blur-md">
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--accent-primary)]">
-                Player Card
-              </p>
-              <p className="text-base font-black text-[var(--text-primary)]">
-                {phase === 'idle' ? 'Ready' : `${cards[0].rank} (${cards[0].suit})`}
-              </p>
-            </div>
+      {/* Sleek Dark-Slate Stake Felt */}
+      <div className="relative flex min-h-[460px] w-full flex-col items-center justify-between gap-5 overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_50%_32%,var(--bg-surface)_0%,var(--bg-canvas)_74%)] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_50px_rgba(0,0,0,0.45)] sm:p-6">
+        {/* Top Row: Status Pill + Recent Results Strip */}
+        <div className="relative z-10 flex w-full flex-wrap items-center justify-between gap-2">
+          <span
+            className={`rounded-full border px-3.5 py-1 text-xs font-bold ${
+              tone === 'win'
+                ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                : tone === 'lose'
+                  ? 'border-[var(--accent-danger)]/45 bg-[var(--accent-danger)]/15 text-[#ff8fa3]'
+                  : tone === 'tie'
+                    ? 'border-[var(--accent-gold)]/70 bg-[var(--accent-gold)]/20 text-[var(--accent-gold)]'
+                    : 'border-[var(--border)] bg-[var(--bg-panel)]/90 text-[var(--text-secondary)]'
+            }`}
+          >
+            {banner}
+          </span>
 
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-extrabold uppercase tracking-[0.18em] ${
-                phase === 'tie'
-                  ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)] animate-pulse'
-                  : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
-              }`}
-            >
-              <Swords className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
-              {phase === 'tie' ? 'Tie · War Decision' : 'High Card Showdown'}
-            </span>
-
-            <div className="text-right">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--accent-gold)]">
-                Dealer Card
-              </p>
-              <p className="text-base font-black text-[var(--text-primary)]">
-                {phase === 'idle' ? 'Ready' : `${cards[1].rank} (${cards[1].suit})`}
-              </p>
-            </div>
-          </div>
-
-          {/* Center Player vs Dealer SVG Card Showdown */}
-          <div className="grid w-full max-w-2xl grid-cols-[1fr_auto_1fr] items-center gap-4 sm:gap-8">
-            <div className="flex flex-col items-center gap-2.5">
-              <span className="rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 px-3 py-0.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent-primary)]">
-                Player
-              </span>
-              <CardDeckView
-                key={`player-${roundId}-${cards[0].rank}-${cards[0].suit}`}
-                rank={cards[0].rank}
-                suit={cards[0].suit}
-                winning={playerWinning || phase === 'tie'}
-                turbo={turboMode}
-                className="w-24 sm:w-32"
-              />
-              <ChipStack value={25} count={phase === 'tie' ? 4 : 2} className="mt-1" />
-            </div>
-
-            <div className="flex flex-col items-center gap-2">
-              <div
-                className={`flex h-14 w-14 items-center justify-center rounded-full border-2 text-sm font-black tracking-widest shadow-xl ${
-                  phase === 'tie'
-                    ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/25 text-[var(--accent-gold)] shadow-[0_0_28px_rgba(255,206,0,0.45)]'
-                    : 'border-[var(--border)] bg-[var(--bg-canvas)]/90 text-[var(--text-primary)]'
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 7).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                 }`}
               >
-                {phase === 'tie' ? 'TIE' : 'VS'}
-              </div>
-              <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
-                {phase === 'tie' ? 'War or Fold' : '2 → A'}
+                {item.multiplier.toFixed(2)}×
               </span>
-            </div>
-
-            <div className="flex flex-col items-center gap-2.5">
-              <span className="rounded-full border border-[var(--accent-gold)]/45 bg-[var(--accent-gold)]/10 px-3 py-0.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent-gold)]">
-                Dealer
-              </span>
-              <CardDeckView
-                key={`dealer-${roundId}-${cards[1].rank}-${cards[1].suit}`}
-                rank={cards[1].rank}
-                suit={cards[1].suit}
-                winning={dealerWinning || phase === 'tie'}
-                dealDelay={turboMode ? 0 : 0.08}
-                turbo={turboMode}
-                className="w-24 sm:w-32"
-              />
-              <div className="h-[34px]" aria-hidden="true" />
-            </div>
-          </div>
-
-          {/* Crisp Tie Decision Controls + Round Outcome Banner */}
-          <div className="flex w-full max-w-2xl flex-col items-center gap-3">
-            {phase === 'tie' && (
-              <div className="flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-[var(--accent-gold)]/55 bg-[var(--accent-gold)]/10 p-3 shadow-[0_0_30px_rgba(255,206,0,0.2)]">
-                <button
-                  type="button"
-                  disabled={!canAffordWar}
-                  onClick={goToWar}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-gold)] px-5 py-2.5 text-sm font-black text-[var(--bg-canvas)] shadow-[0_0_20px_rgba(255,206,0,0.4)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <Swords className="h-4 w-4" />
-                  Go to War (2x stake · +{formatCredits(pendingStake)})
-                </button>
-                <button
-                  type="button"
-                  onClick={surrenderTie}
-                  className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-5 py-2.5 text-sm font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)]"
-                >
-                  <Flag className="h-4 w-4 text-[var(--accent-danger)]" />
-                  Surrender (half stake back · {formatCredits(round2(pendingStake / 2))})
-                </button>
-              </div>
-            )}
-
-            <div
-              className={`inline-flex items-center gap-2 rounded-full border px-5 py-2 text-xs font-semibold sm:text-sm ${
-                tone === 'win'
-                  ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
-                  : tone === 'lose'
-                    ? 'border-[var(--accent-danger)]/45 bg-[var(--accent-danger)]/15 text-[#ff8fa3]'
-                    : tone === 'tie'
-                      ? 'border-[var(--accent-gold)]/65 bg-[var(--accent-gold)]/20 text-[var(--text-primary)]'
-                      : tone === 'surrender'
-                        ? 'border-[var(--accent-secondary)]/45 bg-[var(--accent-secondary)]/15 text-[#7cc4ff]'
-                        : 'border-[var(--border)] bg-[var(--bg-canvas)]/75 text-[var(--text-secondary)]'
-              }`}
-            >
-              {tone === 'surrender' ? (
-                <Shield className="h-4 w-4 shrink-0 text-[#7cc4ff]" />
-              ) : (
-                <Sparkles className="h-4 w-4 shrink-0 text-[var(--accent-gold)]" />
-              )}
-              <span>{banner}</span>
-            </div>
+            ))}
           </div>
         </div>
-      </PixiTableStage>
+
+        {/* Center Crisp Ivory Card Showdown */}
+        <div className="relative z-10 grid w-full max-w-2xl grid-cols-[1fr_auto_1fr] items-center gap-4 sm:gap-8">
+          <div className="flex flex-col items-center gap-3">
+            <span className="rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[var(--accent-primary)]">
+              Player
+            </span>
+            <CrispWarCard
+              key={`player-${roundId}-${cards[0].rank}-${cards[0].suit}`}
+              card={cards[0]}
+              highlight={phase === 'tie' ? 'tie' : playerWinning ? 'win' : 'neutral'}
+              turbo={turboMode}
+            />
+          </div>
+
+          <div className="flex flex-col items-center gap-2">
+            <div
+              className={`grid h-14 w-14 place-items-center rounded-full border-2 text-sm font-black tracking-widest shadow-xl ${
+                phase === 'tie'
+                  ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)]'
+                  : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-primary)]'
+              }`}
+            >
+              {phase === 'tie' ? 'TIE' : 'VS'}
+            </div>
+            <span className="text-[10px] font-bold uppercase tracking-widest text-[var(--text-muted)]">
+              2 → A
+            </span>
+          </div>
+
+          <div className="flex flex-col items-center gap-3">
+            <span className="rounded-full border border-[var(--accent-gold)]/45 bg-[var(--accent-gold)]/10 px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[var(--accent-gold)]">
+              Dealer
+            </span>
+            <CrispWarCard
+              key={`dealer-${roundId}-${cards[1].rank}-${cards[1].suit}`}
+              card={cards[1]}
+              highlight={phase === 'tie' ? 'tie' : dealerWinning ? 'win' : 'neutral'}
+              turbo={turboMode}
+            />
+          </div>
+        </div>
+
+        {/* Bottom Tie Action Controls (when in Tie state) */}
+        <div className="relative z-10 flex min-h-[52px] items-center justify-center">
+          {phase === 'tie' ? (
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                disabled={!canAffordWar}
+                onClick={goToWar}
+                className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-gold)] px-5 py-2.5 text-xs font-black text-[#171204] shadow-[0_0_20px_rgba(255,206,0,0.35)] transition hover:brightness-110 disabled:opacity-45"
+              >
+                <Swords className="h-4 w-4" />
+                Go to War (+{formatCredits(pendingStake)})
+              </button>
+              <button
+                type="button"
+                onClick={surrenderTie}
+                className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-5 py-2.5 text-xs font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)]"
+              >
+                <Flag className="h-4 w-4 text-[var(--accent-danger)]" />
+                Surrender ({formatCredits(round2(pendingStake / 2))} back)
+              </button>
+            </div>
+          ) : (
+            <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+              High card wins 2× · Tie triggers War or ½ Surrender
+            </span>
+          )}
+        </div>
+      </div>
     </GameWorkspace>
   )
 }

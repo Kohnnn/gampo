@@ -206,61 +206,73 @@ export function LotteryGame() {
       expectedMultiplier={25}
       results={results}
       betDockChildren={
-        <p className="text-xs text-[#7f94a8]">
-          Six main numbers plus one bonus ball compared against a seven-ball practice draw.
-        </p>
-      }
-    >
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2f4553] bg-[#0f212e] p-4">
-          <div>
-            <p className="text-xs font-extrabold uppercase tracking-[0.24em] text-[#ffce00]">Crystal Lottery</p>
-            <p className="mt-1 text-sm text-[#b1bad3]">Build a 6-number ticket, add a bonus ball, then watch the draw wave.</p>
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-[var(--text-secondary)]">Ticket</span>
+            <strong className="font-black text-[var(--accent-gold)] tabular-nums">
+              {ticket.length}/6 · B: {bonus ?? '—'}
+            </strong>
           </div>
-          <div className="rounded-xl border border-[#2f4553] bg-[#1a2c38] px-3.5 py-2 text-right">
-            <p className="text-[10px] font-bold uppercase text-[#7f94a8]">Ticket</p>
-            <p className="text-sm font-black text-[#ffce00] tabular-nums">
-              {ticket.length}/6 · Bonus {bonus ?? '—'}
-            </p>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={quickPick}
+              disabled={active}
+              className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] py-2 text-xs font-extrabold text-[var(--accent-primary)] transition hover:bg-[var(--bg-surface-hover)] disabled:opacity-40"
+            >
+              Quick Pick
+            </button>
+            <button
+              type="button"
+              onClick={clearTicket}
+              disabled={active}
+              className="rounded-lg border border-[var(--border)] bg-[var(--bg-input)] py-2 text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
+            >
+              Clear
+            </button>
           </div>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={quickPick}
-            disabled={active}
-            className="rounded-xl bg-[#00e701] px-4 py-2 text-xs font-black text-[#0f212e] transition hover:brightness-110 disabled:opacity-40"
-          >
-            Quick Pick
-          </button>
-          <button
-            type="button"
-            onClick={clearTicket}
-            disabled={active}
-            className="rounded-xl border border-[#2f4553] bg-[#0f212e] px-3.5 py-2 text-xs font-bold text-[#b1bad3] hover:text-white disabled:opacity-40"
-          >
-            Clear
-          </button>
           <button
             type="button"
             onClick={() => setBonusMode((current) => !current)}
             disabled={active}
-            className={`rounded-xl border px-3.5 py-2 text-xs font-extrabold transition disabled:opacity-40 ${
+            className={`w-full rounded-lg border py-2 text-xs font-extrabold transition disabled:opacity-40 ${
               bonusMode
-                ? 'border-[#ffce00] bg-[#ffce00]/15 text-[#ffce00]'
-                : 'border-[#2f4553] bg-[#0f212e] text-[#b1bad3]'
+                ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)]'
             }`}
           >
-            {bonusMode ? 'Selecting Bonus Ball…' : 'Select Bonus Ball'}
+            {bonusMode ? 'Picking Bonus Ball…' : 'Select Bonus Ball'}
           </button>
+        </div>
+      }
+    >
+      <div className="mx-auto max-w-3xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-1 text-xs font-bold text-[var(--text-secondary)] tabular-nums">
+            Ticket {ticket.length}/6 · Bonus <strong className="text-[var(--accent-gold)]">{bonus ?? '—'}</strong>
+          </span>
+
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 7).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.multiplier.toFixed(1)}×
+              </span>
+            ))}
+          </div>
         </div>
 
         <GridTileBoard rows={7} columns={7} game="lottery" cells={cells} onTileClick={(index) => toggleNumber(index + 1)} cashOutLabel="" />
 
         {/* Animated Drawn Ball Ribbon */}
-        <div className="flex min-h-[48px] flex-wrap items-center justify-center gap-2 rounded-xl border border-[#2f4553] bg-[#0f212e] px-3 py-2" aria-live="polite">
-          <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#7f94a8]">Revealed</span>
+        <div className="flex min-h-[48px] flex-wrap items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2" aria-live="polite">
+          <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[var(--text-muted)]">Revealed</span>
           <AnimatePresence>
             {drawn.map((number, idx) => {
               const isBonusBall = idx === 6
@@ -273,10 +285,10 @@ export function LotteryGame() {
                   transition={{ type: 'spring', stiffness: 360, damping: 18 }}
                   className={`grid h-9 w-9 place-items-center rounded-full border-2 text-sm font-black tabular-nums ${
                     isHit
-                      ? 'border-[#00e701] bg-[#00e701]/20 text-[#00e701] shadow-[0_0_16px_rgba(0,231,1,0.3)]'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]'
                       : isBonusBall
-                        ? 'border-[#ffce00] bg-[#ffce00]/20 text-[#ffce00]'
-                        : 'border-[#1475e1]/60 bg-[#1475e1]/15 text-white'
+                        ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)]'
+                        : 'border-[var(--accent-secondary)]/60 bg-[var(--accent-secondary)]/15 text-[var(--text-primary)]'
                   }`}
                 >
                   {number}
@@ -284,7 +296,7 @@ export function LotteryGame() {
               )
             })}
           </AnimatePresence>
-          {drawing && <span className="text-xs font-bold text-[#00e701]">Ball {revealedCount}/7</span>}
+          {drawing && <span className="text-xs font-bold text-[var(--accent-primary)]">Ball {revealedCount}/7</span>}
         </div>
 
         <AnimatePresence>
@@ -293,7 +305,7 @@ export function LotteryGame() {
               initial={{ opacity: 0, scale: 0.92 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0 }}
-              className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-xl border border-[#00e701]/50 bg-[#00e701]/15 px-4 py-2 text-xs font-black text-[#00e701]"
+              className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-xl border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 px-4 py-2 text-xs font-black text-[var(--accent-primary)]"
             >
               <Sparkles className="h-4 w-4" /> {winBurst}
             </motion.div>
@@ -302,14 +314,14 @@ export function LotteryGame() {
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {TIERS.map(([label, value]) => (
-            <div key={label} className="rounded-xl border border-[#2f4553] bg-[#0f212e] p-2 text-center">
-              <p className="text-[10px] font-semibold text-[#7f94a8]">{label}</p>
-              <p className="mt-0.5 text-sm font-black text-[#00e701] tabular-nums">{value}</p>
+            <div key={label} className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-2 text-center">
+              <p className="text-[10px] font-semibold text-[var(--text-muted)]">{label}</p>
+              <p className="mt-0.5 text-sm font-black text-[var(--accent-primary)] tabular-nums">{value}</p>
             </div>
           ))}
         </div>
 
-        <p className="text-center text-sm text-[#b1bad3]">{message}</p>
+        <p className="text-center text-xs font-semibold text-[var(--text-secondary)]">{message}</p>
       </div>
     </GameWorkspace>
   )

@@ -185,16 +185,10 @@ export function CoinFlipGame() {
       onCashOut={canCashOut ? cashOut : undefined}
       expectedMultiplier={active ? round2(multiplier * 1.85) : 1.85}
       results={results}
-    >
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#ffce00]">Streak Multiplier</p>
-            <h2 className="text-2xl font-black text-white">
-              {active ? `${multiplier.toFixed(2)}× · ${streak} correct` : 'Pick a face and place a practice stake'}
-            </h2>
-          </div>
-          <div className="flex gap-2">
+      betDockChildren={
+        <div className="space-y-2">
+          <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">Pick Side</span>
+          <div className="grid grid-cols-2 gap-1.5">
             {(['heads', 'tails'] as CoinFace[]).map((item) => (
               <button
                 key={item}
@@ -207,17 +201,17 @@ export function CoinFlipGame() {
                     playSound('click')
                   }
                 }}
-                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-bold capitalize transition ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-extrabold capitalize transition ${
                   choice === item
-                    ? 'border-[#ffce00] bg-[#ffce00]/15 text-[#ffce00] shadow-[0_0_16px_rgba(255,206,0,0.2)]'
-                    : 'border-[#2f4553] bg-[#0f212e] text-[#b1bad3] hover:text-white'
-                } disabled:opacity-50`}
+                    ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                    : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                } disabled:opacity-45`}
               >
                 <img
                   src={item === 'heads' ? '/assets/games/coin/coin-heads.webp' : '/assets/games/coin/coin-tails.webp'}
                   alt=""
                   aria-hidden="true"
-                  className="h-5 w-5 object-contain"
+                  className="h-4 w-4 object-contain"
                   draggable={false}
                 />
                 {item}
@@ -225,8 +219,34 @@ export function CoinFlipGame() {
             ))}
           </div>
         </div>
+      }
+    >
+      <div className="mx-auto max-w-3xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-1 text-xs font-black text-[var(--accent-gold)] tabular-nums">
+            {active ? `${multiplier.toFixed(2)}× · ${streak} Streak` : `Side: ${choice.toUpperCase()} · 1.85×`}
+          </span>
 
-        <div className="overflow-hidden rounded-2xl border border-[#2f4553] bg-[#060a0e] shadow-[0_18px_46px_rgba(0,0,0,0.45)]">
+          <div
+            aria-label="Recent coinflip outcomes"
+            className="no-scrollbar flex items-center gap-1.5 overflow-x-auto"
+          >
+            {results.slice(0, 8).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.multiplier.toFixed(2)}×
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[#060a0e] shadow-[0_18px_46px_rgba(0,0,0,0.45)]">
           <PixiCoinFlip key={roundKey} face={face} spinning={spinning} durationMs={turboMode ? 360 : 1200} onLand={onLand} />
         </div>
 
@@ -235,7 +255,7 @@ export function CoinFlipGame() {
             type="button"
             disabled={!active || spinning || !landed}
             onClick={flip}
-            className="rounded-xl bg-[#00e701] px-5 py-2.5 text-sm font-black text-[#0f212e] transition hover:brightness-110 disabled:opacity-40"
+            className="stake-cta-primary rounded-xl px-6 py-2.5 text-sm font-black disabled:opacity-40"
           >
             Flip Again
           </button>
@@ -243,10 +263,10 @@ export function CoinFlipGame() {
             type="button"
             disabled={!canCashOut}
             onClick={cashOut}
-            className={`rounded-xl border px-5 py-2.5 text-sm font-black transition ${
+            className={`rounded-xl border px-6 py-2.5 text-sm font-black transition ${
               canCashOut
-                ? 'border-[#ffce00] bg-[#ffce00]/20 text-[#ffce00] shadow-[0_0_20px_rgba(255,206,0,0.25)] hover:bg-[#ffce00]/30'
-                : 'border-[#2f4553] bg-[#0f212e] text-[#7f94a8] disabled:opacity-40'
+                ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)] hover:bg-[var(--accent-gold)]/30'
+                : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-muted)] disabled:opacity-40'
             }`}
           >
             Collect {multiplier.toFixed(2)}×

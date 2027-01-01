@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import {
   CheckCircle2,
   Clock,
@@ -177,6 +178,10 @@ function parseFeed(value: unknown): Fixture[] {
 }
 
 export default function SportsbookPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const location = useLocation()
+  const slipsRef = useRef<HTMLElement | null>(null)
+
   const balance = useWalletStore((s) => s.balance)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
@@ -185,9 +190,37 @@ export default function SportsbookPage() {
   const [loading, setLoading] = useState(true)
   const [feedLive, setFeedLive] = useState(false)
   const [heroFailed, setHeroFailed] = useState(false)
+  const [slipsHighlighted, setSlipsHighlighted] = useState(false)
 
-  const [sportFilter, setSportFilter] = useState<string>('All')
-  const [statusFilter, setStatusFilter] = useState<'all' | 'live' | 'upcoming'>('all')
+  const querySport = searchParams.get('sport')
+  const queryView = searchParams.get('view')
+  const sportFilter = querySport && querySport.trim() ? querySport : 'All'
+  const statusFilter: 'all' | 'live' | 'upcoming' =
+    queryView === 'live' || queryView === 'upcoming' ? queryView : 'all'
+
+  const setSportFilter = (nextSport: string) => {
+    const next = new URLSearchParams(searchParams)
+    if (nextSport === 'All') next.delete('sport')
+    else next.set('sport', nextSport)
+    setSearchParams(next, { replace: true })
+  }
+
+  const setStatusFilter = (nextStatus: 'all' | 'live' | 'upcoming') => {
+    const next = new URLSearchParams(searchParams)
+    if (nextStatus === 'all') next.delete('view')
+    else next.set('view', nextStatus)
+    setSearchParams(next, { replace: true })
+  }
+
+  useEffect(() => {
+    if (location.hash === '#slips' && slipsRef.current) {
+      slipsRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      setSlipsHighlighted(true)
+      const timer = window.setTimeout(() => setSlipsHighlighted(false), 1400)
+      return () => window.clearTimeout(timer)
+    }
+    return undefined
+  }, [location.hash])
 
   const [picks, setPicks] = useState<SlipPick[]>([])
   const [slipMode, setSlipMode] = useState<SlipMode>('parlay')
@@ -617,8 +650,14 @@ export default function SportsbookPage() {
           </section>
 
           {/* Right: Interactive Multi-Leg Practice Slip */}
-          <aside className="space-y-4">
-            <div className="sticky top-20 overflow-hidden rounded-xl border border-[#ace0c7]/20 bg-[#133126] shadow-xl">
+          <aside id="slips" ref={slipsRef} className="scroll-mt-20 space-y-4">
+            <div
+              className={`sticky top-20 overflow-hidden rounded-xl border bg-[#133126] shadow-xl transition ${
+                slipsHighlighted
+                  ? 'border-[#ffdf1a] ring-2 ring-[#ffdf1a]/50'
+                  : 'border-[#ace0c7]/20'
+              }`}
+            >
               {/* Slip Header */}
               <div className="flex items-center justify-between bg-gradient-to-r from-[#14805e] to-[#0a6b4c] px-4 py-3">
                 <div className="flex items-center gap-2">

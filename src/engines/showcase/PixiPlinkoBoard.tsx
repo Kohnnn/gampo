@@ -1,9 +1,121 @@
-import { useEffect, useRef } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { Container, Graphics, Text } from 'pixi.js'
-import { nextFloat, nextRoll } from '../../core/rng'
+import { nextFloat } from '../../core/rng'
 import { addTicker, clamp, mountPixiScene } from './pixiShared'
 
 export type PlinkoRisk = 'low' | 'medium' | 'high'
+export type PlinkoRows = 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16
+
+/** Exact Stake.com Plinko multiplier tables (every row R has exactly R + 1 buckets). */
+export const PLINKO_MULTIPLIERS: Record<PlinkoRows, Record<PlinkoRisk, readonly number[]>> = {
+  8: {
+    low: [5.6, 2.1, 1.1, 1, 0.5, 1, 1.1, 2.1, 5.6],
+    medium: [13, 3, 1.3, 0.7, 0.4, 0.7, 1.3, 3, 13],
+    high: [29, 4, 1.5, 0.3, 0.2, 0.3, 1.5, 4, 29],
+  },
+  9: {
+    low: [5.6, 2, 1.6, 1, 0.7, 0.7, 1, 1.6, 2, 5.6],
+    medium: [18, 4, 1.7, 0.9, 0.5, 0.5, 0.9, 1.7, 4, 18],
+    high: [43, 7, 2, 0.6, 0.2, 0.2, 0.6, 2, 7, 43],
+  },
+  10: {
+    low: [8.9, 3, 1.4, 1.1, 1, 0.5, 1, 1.1, 1.4, 3, 8.9],
+    medium: [22, 5, 2, 1.4, 0.6, 0.4, 0.6, 1.4, 2, 5, 22],
+    high: [76, 10, 3, 0.9, 0.3, 0.2, 0.3, 0.9, 3, 10, 76],
+  },
+  11: {
+    low: [8.4, 3, 1.9, 1.3, 1, 0.7, 0.7, 1, 1.3, 1.9, 3, 8.4],
+    medium: [24, 6, 3, 1.8, 0.7, 0.5, 0.5, 0.7, 1.8, 3, 6, 24],
+    high: [120, 14, 5.2, 1.4, 0.4, 0.2, 0.2, 0.4, 1.4, 5.2, 14, 120],
+  },
+  12: {
+    low: [10, 3, 1.6, 1.4, 1.1, 1, 0.5, 1, 1.1, 1.4, 1.6, 3, 10],
+    medium: [33, 11, 4, 2, 1.1, 0.6, 0.3, 0.6, 1.1, 2, 4, 11, 33],
+    high: [170, 24, 8.1, 2, 0.7, 0.2, 0.2, 0.2, 0.7, 2, 8.1, 24, 170],
+  },
+  13: {
+    low: [8.1, 4, 3, 1.9, 1.2, 0.9, 0.7, 0.7, 0.9, 1.2, 1.9, 3, 4, 8.1],
+    medium: [43, 13, 6, 3, 1.3, 0.7, 0.4, 0.4, 0.7, 1.3, 3, 6, 13, 43],
+    high: [260, 37, 11, 4, 1, 0.2, 0.2, 0.2, 0.2, 1, 4, 11, 37, 260],
+  },
+  14: {
+    low: [7.1, 4, 1.9, 1.4, 1.3, 1.1, 1, 0.5, 1, 1.1, 1.3, 1.4, 1.9, 4, 7.1],
+    medium: [58, 15, 7, 4, 1.9, 1, 0.5, 0.2, 0.5, 1, 1.9, 4, 7, 15, 58],
+    high: [420, 56, 18, 5, 1.9, 0.3, 0.2, 0.2, 0.2, 0.3, 1.9, 5, 18, 56, 420],
+  },
+  15: {
+    low: [15, 8, 3, 2, 1.5, 1.1, 1, 0.7, 0.7, 1, 1.1, 1.5, 2, 3, 8, 15],
+    medium: [88, 18, 11, 5, 3, 1.3, 0.5, 0.3, 0.3, 0.5, 1.3, 3, 5, 11, 18, 88],
+    high: [620, 83, 27, 8, 3, 0.5, 0.2, 0.2, 0.2, 0.2, 0.5, 3, 8, 27, 83, 620],
+  },
+  16: {
+    low: [16, 9, 2, 1.4, 1.4, 1.2, 1.1, 1, 0.5, 1, 1.1, 1.2, 1.4, 1.4, 2, 9, 16],
+    medium: [110, 41, 10, 5, 3, 1.5, 1, 0.5, 0.3, 0.5, 1, 1.5, 3, 5, 10, 41, 110],
+    high: [1000, 130, 26, 9, 4, 2, 0.2, 0.2, 0.2, 0.2, 0.2, 2, 4, 9, 26, 130, 1000],
+  },
+}
+
+export function getPlinkoMultipliers(rows: number, risk: PlinkoRisk): readonly number[] {
+  const safeRows = clamp(Math.round(rows), 8, 16) as PlinkoRows
+  return PLINKO_MULTIPLIERS[safeRows][risk]
+}
+
+export function plinkoHeatHex(bucketIndex: number, totalBuckets: number): string {
+  const edge = Math.abs(bucketIndex - (totalBuckets - 1) / 2) / Math.max(1, (totalBuckets - 1) / 2)
+  if (edge < 0.5) {
+    const t = edge * 2
+    const r = 255
+    const g = Math.round(200 - t * 85)
+    const b = 0
+    return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`
+  }
+  const t = (edge - 0.5) * 2
+  const r = 255
+  const g = Math.round(115 * (1 - t))
+  const b = Math.round(t * 63)
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`
+}
+
+function heatColorNumber(bucketIndex: number, totalBuckets: number): { fill: number; lip: number; textColor: number } {
+  const edge = Math.abs(bucketIndex - (totalBuckets - 1) / 2) / Math.max(1, (totalBuckets - 1) / 2)
+  let r: number
+  let g: number
+  let b: number
+  if (edge < 0.5) {
+    const t = edge * 2
+    r = 255
+    g = Math.round(200 - t * 85)
+    b = 0
+  } else {
+    const t = (edge - 0.5) * 2
+    r = 255
+    g = Math.round(115 * (1 - t))
+    b = Math.round(t * 63)
+  }
+  const fill = (r << 16) | (g << 8) | b
+  const lip = (Math.round(r * 0.62) << 16) | (Math.round(g * 0.56) << 8) | Math.round(b * 0.58)
+  const textColor = edge > 0.72 ? 0xffffff : 0x09131c
+  return { fill, lip, textColor }
+}
+
+function formatBucketLabel(mult: number, compact: boolean): string {
+  if (mult >= 100) return `${mult}`
+  if (compact && mult >= 10) return `${mult}×`
+  return `${mult}×`
+}
+
+export interface PlinkoDropPayload {
+  id: string
+  directions: Array<0 | 1>
+  bucket: number
+  multiplier: number
+  stake: number
+}
+
+export interface PixiPlinkoBoardHandle {
+  dropBall: (payload: PlinkoDropPayload) => void
+}
+
 export interface PixiPlinkoBoardProps {
   rows?: number
   risk?: PlinkoRisk
@@ -12,249 +124,436 @@ export interface PixiPlinkoBoardProps {
   turbo?: boolean
   className?: string
   onBucket?: (bucket: number, multiplier: number) => void
+  onBallLanded?: (payload: PlinkoDropPayload) => void
 }
 
-const colors: Record<PlinkoRisk, number> = { low: 0x00e701, medium: 0xffce00, high: 0xed4163 }
-const ladders: Record<PlinkoRisk, number[]> = {
-  low: [1.4, 1.15, 1, 0.85, 0.7, 0.85, 1, 1.15, 1.4],
-  medium: [5, 2, 1.4, 0.9, 0.5, 0.9, 1.4, 2, 5],
-  high: [15, 5, 2, 0.5, 0.2, 0.5, 2, 5, 15],
+type PegNode = {
+  row: number
+  col: number
+  x: number
+  y: number
+  dot: Graphics
+  ring: Graphics
+  flash: number
 }
-const fillCircle = (g: Graphics, x: number, y: number, r: number, color: number, alpha = 1) =>
-  g.circle(x, y, r).fill({ color, alpha })
 
-/** Deterministic, animated PixiJS v8 Plinko board with peg flash & scale collision juice. */
-export function PixiPlinkoBoard({
-  rows = 12,
-  risk = 'medium',
-  targetBucket,
-  running = true,
-  turbo = false,
-  className,
-  onBucket,
-}: PixiPlinkoBoardProps) {
+type BucketView = {
+  container: Container
+  glow: Graphics
+  baseY: number
+  bounce: number
+  color: number
+}
+
+type ActiveBall = {
+  payload: PlinkoDropPayload
+  gfx: Graphics
+  trail: Graphics
+  /** Waypoints: entry -> row 0 peg -> ... -> row R-1 peg -> bucket center */
+  step: number
+  t: number
+  entryJitter: number
+  positions: Array<{ x: number; y: number }>
+  pegIndices: Array<{ row: number; col: number } | null>
+  history: Array<{ x: number; y: number }>
+}
+
+const riskBallAccent: Record<PlinkoRisk, number> = {
+  low: 0x00e701,
+  medium: 0xffce00,
+  high: 0xff335c,
+}
+
+/** Multi-ball Stake-grade PixiJS v8 Plinko board with true binomial peg-to-peg physics. */
+export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoardProps>(function PixiPlinkoBoard(
+  {
+    rows = 12,
+    risk = 'medium',
+    targetBucket,
+    running = false,
+    turbo = false,
+    className,
+    onBucket,
+    onBallLanded,
+  },
+  ref,
+) {
   const hostRef = useRef<HTMLDivElement>(null)
   const onBucketRef = useRef(onBucket)
+  const onBallLandedRef = useRef(onBallLanded)
+  const turboRef = useRef(turbo)
+  const dropFnRef = useRef<((payload: PlinkoDropPayload) => void) | null>(null)
+  const pendingQueueRef = useRef<PlinkoDropPayload[]>([])
+
   onBucketRef.current = onBucket
+  onBallLandedRef.current = onBallLanded
+  turboRef.current = turbo
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      dropBall: (payload) => {
+        if (dropFnRef.current) {
+          dropFnRef.current(payload)
+        } else {
+          pendingQueueRef.current.push(payload)
+        }
+      },
+    }),
+    [],
+  )
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return undefined
     let cancelled = false
-    const safeRows = clamp(Math.round(rows), 8, 16)
-    const multipliers = ladders[risk]
-    const stepMs = turbo ? 64 : 155
+    const safeRows = clamp(Math.round(rows), 8, 16) as PlinkoRows
+    const multipliers = getPlinkoMultipliers(safeRows, risk)
+    const bucketCount = multipliers.length // Always safeRows + 1
     let dispose: (() => void) | undefined
 
     void mountPixiScene(host, (app, root, width, height, subscribeResize) => {
-      const bg = new Graphics()
+      const stageBg = new Graphics()
       const pegLayer = new Container()
       const bucketLayer = new Container()
-      const labelLayer = new Container()
-      const trail = new Graphics()
-      const ball = new Graphics()
-      root.addChild(bg, pegLayer, bucketLayer, labelLayer, trail, ball)
+      const trailLayer = new Container()
+      const ballLayer = new Container()
+      root.addChild(stageBg, pegLayer, bucketLayer, trailLayer, ballLayer)
 
-      const drawBall = () => {
-        ball.clear()
-        fillCircle(ball, 0, 0, 12, colors[risk], 0.24)
-        fillCircle(ball, 0, 0, 7.5, 0xffffff, 1)
-        fillCircle(ball, -2, -2, 2.4, 0xffffff, 0.9)
-      }
-      drawBall()
-
-      type PegNode = { x: number; y: number; dot: Graphics; ring: Graphics; flash: number }
       const pegs: PegNode[] = []
-      const pulses: { g: Graphics; age: number }[] = []
-      const bucketBoxes: Graphics[] = []
-      const layout = { totalBucketWidth: 0, boardLeft: 0, top: 0, gap: 0, radius: 0, bucketW: 0 }
+      const pegMap = new Map<string, PegNode>()
+      const buckets: BucketView[] = []
+      const activeBalls: ActiveBall[] = []
 
-      const targetReceipt = nextRoll(`plinko:${risk}:target`)
-      const chosen = clamp(
-        Number.isFinite(targetBucket)
-          ? Math.floor(targetBucket as number)
-          : Math.floor(targetReceipt.roll * multipliers.length),
-        0,
-        multipliers.length - 1,
-      )
-      let path: { x: number; y: number }[] = []
-      let index = 0
-      let elapsed = 0
-      let complete = false
+      const metrics = {
+        w: width,
+        h: height,
+        cx: width / 2,
+        topY: 32,
+        dx: 32,
+        dy: 28,
+        pegRadius: 4,
+        ballRadius: 6,
+        bucketY: height - 48,
+        bucketH: 32,
+        bucketW: 36,
+      }
+
+      const buildBallPath = (payload: PlinkoDropPayload, entryJitter: number) => {
+        const positions: Array<{ x: number; y: number }> = []
+        const pegIndices: Array<{ row: number; col: number } | null> = []
+
+        // Start just above row 0 center peg (row 0 has 3 pegs: col 0, 1, 2 -> center is col 1 at pos 0)
+        positions.push({ x: metrics.cx + entryJitter, y: Math.max(8, metrics.topY - metrics.dy * 0.85) })
+        pegIndices.push(null)
+
+        let pos = 0 // horizontal offset in units of dx from cx
+        for (let r = 0; r < safeRows; r += 1) {
+          const pegCol = Math.round(pos + (r + 2) / 2)
+          positions.push({
+            x: metrics.cx + pos * metrics.dx,
+            y: metrics.topY + r * metrics.dy,
+          })
+          pegIndices.push({ row: r, col: pegCol })
+          const dir = payload.directions[r] ?? 0
+          pos += dir === 1 ? 0.5 : -0.5
+        }
+
+        // Final landing inside bucket `payload.bucket` (exact alignment: pos === bucket - safeRows / 2)
+        const finalX = metrics.cx + (payload.bucket - safeRows / 2) * metrics.dx
+        positions.push({ x: finalX, y: metrics.bucketY + metrics.bucketH * 0.36 })
+        pegIndices.push(null)
+
+        return { positions, pegIndices }
+      }
+
+      const spawnBall = (payload: PlinkoDropPayload) => {
+        const jitter = (nextFloat(`plinko:jitter:${payload.id}`) - 0.5) * metrics.dx * 0.22
+        const { positions, pegIndices } = buildBallPath(payload, jitter)
+
+        const gfx = new Graphics()
+        const ballColor = riskBallAccent[risk]
+        const r = metrics.ballRadius
+        gfx.circle(0, 0, r * 1.65).fill({ color: ballColor, alpha: 0.24 })
+        gfx.circle(0, 0, r).fill({ color: 0xffffff, alpha: 1 })
+        gfx.circle(0, 0, r * 0.88).stroke({ color: ballColor, width: 1.5, alpha: 0.9 })
+        gfx.circle(-r * 0.28, -r * 0.28, r * 0.3).fill({ color: 0xffffff, alpha: 0.95 })
+        gfx.position.set(positions[0].x, positions[0].y)
+
+        const trail = new Graphics()
+        trailLayer.addChild(trail)
+        ballLayer.addChild(gfx)
+
+        activeBalls.push({
+          payload,
+          gfx,
+          trail,
+          step: 0,
+          t: 0,
+          entryJitter: jitter,
+          positions,
+          pegIndices,
+          history: [{ x: positions[0].x, y: positions[0].y }],
+        })
+      }
+
+      dropFnRef.current = spawnBall
 
       const resize = (w: number, h: number) => {
-        bg.clear().rect(0, 0, w, h).fill({ color: 0x0b1721, alpha: 0.94 })
-        layout.totalBucketWidth = Math.min(w * 0.9, 620)
-        layout.boardLeft = (w - layout.totalBucketWidth) / 2
-        layout.top = Math.max(26, h * 0.09)
-        layout.gap = Math.max(16, Math.min(31, (h - 94) / safeRows))
-        layout.radius = clamp(layout.totalBucketWidth / (safeRows * 3.1), 3.4, 5.6)
-        layout.bucketW = layout.totalBucketWidth / multipliers.length
+        metrics.w = w
+        metrics.h = h
+        metrics.cx = w / 2
 
+        const bottomCols = safeRows + 2 // bottom row has safeRows + 2 pegs, creating safeRows + 1 gaps
+        const horizontalPad = Math.max(16, w * 0.04)
+        const maxBoardW = Math.min(w - horizontalPad * 2, 720)
+        const dxByW = maxBoardW / Math.max(1, bottomCols - 1)
+
+        const topMargin = Math.max(24, h * 0.065)
+        const bucketAreaH = Math.max(46, Math.min(54, h * 0.12))
+        const availablePegH = Math.max(160, h - topMargin - bucketAreaH - 18)
+        const dyByH = availablePegH / Math.max(1, safeRows)
+
+        // Maintain crisp equilateral-ish Stake pyramid proportions
+        metrics.dx = clamp(Math.min(dxByW, dyByH * 1.18), 20, 56)
+        metrics.dy = clamp(Math.min(dyByH, metrics.dx * 0.9), 18, 46)
+
+        const totalPyramidH = (safeRows - 1) * metrics.dy
+        const totalVisualH = totalPyramidH + metrics.dy * 0.85 + 36
+        metrics.topY = Math.max(22, (h - totalVisualH) / 2 + 8)
+        metrics.pegRadius = clamp(metrics.dx * 0.115, 2.8, 5.2)
+        metrics.ballRadius = clamp(metrics.dx * 0.21, 4.5, 8.2)
+        metrics.bucketY = metrics.topY + safeRows * metrics.dy + 2
+        metrics.bucketH = clamp(metrics.dx * 0.78, 25, 34)
+        metrics.bucketW = Math.max(18, metrics.dx - 4)
+
+        // Subtle translucent radial aura that blends seamlessly into var(--bg-canvas)
+        stageBg.clear()
+        stageBg
+          .roundRect(0, 0, w, h, 16)
+          .fill({ color: 0x0f212e, alpha: 0.28 })
+
+        // Rebuild pegs
         pegLayer.removeChildren().forEach((child) => child.destroy({ children: true }))
         bucketLayer.removeChildren().forEach((child) => child.destroy({ children: true }))
-        labelLayer.removeChildren().forEach((child) => child.destroy({ children: true }))
         pegs.length = 0
-        pulses.length = 0
-        bucketBoxes.length = 0
+        pegMap.clear()
+        buckets.length = 0
 
-        const boardCenterX = layout.boardLeft + layout.totalBucketWidth / 2
-        const pegStepX = layout.totalBucketWidth / (safeRows + 1)
+        for (let r = 0; r < safeRows; r += 1) {
+          const pegCount = r + 3
+          const y = metrics.topY + r * metrics.dy
+          for (let c = 0; c < pegCount; c += 1) {
+            const x = metrics.cx + (c - (pegCount - 1) / 2) * metrics.dx
 
-        for (let row = 0; row < safeRows; row += 1) {
-          for (let col = 0; col <= row; col += 1) {
-            const y = layout.top + row * layout.gap
-            const x = boardCenterX + (col - row / 2) * pegStepX
-            const dot = new Graphics()
-            fillCircle(dot, 0, 0, layout.radius, 0xe2e8f0, 0.92)
-            dot.position.set(x, y)
-            pegLayer.addChild(dot)
             const ring = new Graphics()
             ring.position.set(x, y)
             pegLayer.addChild(ring)
-            pegs.push({ x, y, dot, ring, flash: 0 })
+
+            const dot = new Graphics()
+            dot.circle(0, 0, metrics.pegRadius + 1.2).fill({ color: 0x94a3b8, alpha: 0.22 })
+            dot.circle(0, 0, metrics.pegRadius).fill({ color: 0xe2e8f0, alpha: 0.96 })
+            dot.circle(-metrics.pegRadius * 0.28, -metrics.pegRadius * 0.28, metrics.pegRadius * 0.32).fill({
+              color: 0xffffff,
+              alpha: 0.85,
+            })
+            dot.position.set(x, y)
+            pegLayer.addChild(dot)
+
+            const node: PegNode = { row: r, col: c, x, y, dot, ring, flash: 0 }
+            pegs.push(node)
+            pegMap.set(`${r}:${c}`, node)
           }
         }
 
-        const bucketY = layout.top + safeRows * layout.gap + 14
-        const bucketH = Math.max(30, Math.min(40, h - bucketY - 12))
-        multipliers.forEach((multiplier, i) => {
-          const bucketX = layout.boardLeft + i * layout.bucketW
-          const bucketCenterX = bucketX + layout.bucketW / 2
-          const edgeHeat = Math.abs(i - (multipliers.length - 1) / 2) / Math.max(1, (multipliers.length - 1) / 2)
-          const bucketColor = edgeHeat > 0.72 ? 0xed4163 : edgeHeat > 0.35 ? 0xffce00 : colors[risk]
-          const g = new Graphics()
-          g.roundRect(bucketX + 2, bucketY, Math.max(10, layout.bucketW - 4), bucketH, 8)
-            .fill({ color: bucketColor, alpha: 0.22 })
-            .stroke({ color: bucketColor, alpha: 0.65, width: 1.5 })
-          bucketLayer.addChild(g)
-          bucketBoxes.push(g)
+        // Rebuild heat-gradient rounded Stake multiplier buckets (EXACTLY safeRows + 1 buckets)
+        const compactLabels = safeRows >= 14
+        const fontSize = safeRows >= 15 ? 9.5 : safeRows >= 13 ? 10.5 : safeRows >= 11 ? 11.5 : 12.5
+        for (let i = 0; i < bucketCount; i += 1) {
+          const mult = multipliers[i]
+          const { fill, lip, textColor } = heatColorNumber(i, bucketCount)
+          const bx = metrics.cx + (i - safeRows / 2) * metrics.dx
+          const bw = metrics.bucketW
+          const bh = metrics.bucketH
+          const radius = Math.min(7, bw * 0.22)
 
-          const text = new Text({
-            text: `${multiplier}×`,
+          const container = new Container()
+          container.position.set(bx, metrics.bucketY)
+
+          const glow = new Graphics()
+          glow.roundRect(-bw / 2 - 2, -2, bw + 4, bh + 6, radius + 2).fill({ color: fill, alpha: 0.45 })
+          glow.alpha = 0
+          container.addChild(glow)
+
+          const pill = new Graphics()
+          // 3D bottom lip
+          pill.roundRect(-bw / 2, 3, bw, bh, radius).fill({ color: lip, alpha: 0.98 })
+          // Main vibrant face
+          pill.roundRect(-bw / 2, 0, bw, bh, radius).fill({ color: fill, alpha: 0.98 })
+          // Crisp top sheen
+          pill.roundRect(-bw / 2 + 1.5, 1, Math.max(4, bw - 3), Math.max(3, bh * 0.26), radius - 1).fill({
+            color: 0xffffff,
+            alpha: 0.22,
+          })
+          container.addChild(pill)
+
+          const label = new Text({
+            text: formatBucketLabel(mult, compactLabels),
             style: {
-              fill: 0xffffff,
-              fontSize: layout.bucketW < 44 ? 11 : 12.5,
+              fill: textColor,
+              fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+              fontSize,
               fontWeight: '800',
+              letterSpacing: -0.3,
             },
           })
-          text.anchor.set(0.5)
-          text.position.set(bucketCenterX, bucketY + bucketH / 2)
-          labelLayer.addChild(text)
-        })
+          label.anchor.set(0.5)
+          label.position.set(0, bh / 2)
+          container.addChild(label)
 
-        path = [{ x: boardCenterX, y: layout.top - layout.gap * 0.6 }]
-        let offset = 0
-        for (let row = 0; row < safeRows; row += 1) {
-          const desired = chosen / Math.max(1, multipliers.length - 1)
-          const roll = nextFloat(`plinko:${risk}:path:${row}`)
-          const dir =
-            roll < desired
-              ? 1
-              : roll > desired + 0.28
-                ? -1
-                : nextFloat(`plinko:tie:${row}`) > 0.5
-                  ? 1
-                  : -1
-          offset = clamp(offset + dir, -row - 1, row + 1)
-          path.push({
-            x: boardCenterX + offset * pegStepX * 0.5,
-            y: layout.top + row * layout.gap,
-          })
+          bucketLayer.addChild(container)
+          buckets.push({ container, glow, baseY: metrics.bucketY, bounce: 0, color: fill })
         }
-        path.push({
-          x: layout.boardLeft + (chosen + 0.5) * layout.bucketW,
-          y: bucketY + bucketH * 0.4,
-        })
-        index = 0
-        elapsed = 0
-        complete = false
-        ball.position.set(path[0].x, path[0].y)
-        ball.alpha = running ? 1 : 0.25
+
+        // Recompute active ball coordinates cleanly on resize
+        for (const ball of activeBalls) {
+          const rebuilt = buildBallPath(ball.payload, ball.entryJitter)
+          ball.positions = rebuilt.positions
+          ball.pegIndices = rebuilt.pegIndices
+        }
       }
 
       const unsubscribe = subscribeResize(resize)
       resize(width, height)
 
+      // Drain any balls queued before Pixi finished mounting
+      if (pendingQueueRef.current.length > 0) {
+        const queued = pendingQueueRef.current.splice(0, pendingQueueRef.current.length)
+        queued.forEach((p) => spawnBall(p))
+      }
+
+      // Legacy prop compatibility: if caller uses `running` + `targetBucket` without ref
+      if (running && Number.isFinite(targetBucket)) {
+        const clampedBucket = clamp(Math.floor(targetBucket as number), 0, bucketCount - 1)
+        const dirs: Array<0 | 1> = Array.from({ length: safeRows }, (_, idx) => (idx < clampedBucket ? 1 : 0))
+        // Deterministic Fisher-Yates shuffle of directions so the path stays organic
+        for (let i = dirs.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(nextFloat(`plinko:legacy:${i}`) * (i + 1))
+          const tmp = dirs[i]
+          dirs[i] = dirs[j]
+          dirs[j] = tmp
+        }
+        spawnBall({
+          id: `legacy-${Date.now()}`,
+          directions: dirs,
+          bucket: clampedBucket,
+          multiplier: multipliers[clampedBucket],
+          stake: 0,
+        })
+      }
+
       const removeTicker = addTicker(app, (ticker) => {
-        // Animate peg flash & scale spring-back every frame
+        const dtMs = Math.min(48, ticker.deltaMS)
+        const stepDurationMs = turboRef.current ? 58 : 118
+
+        // Animate peg hit flashes & expanding cyan/white collision ripple rings
         for (const p of pegs) {
           if (p.flash > 0) {
-            p.flash = Math.max(0, p.flash - ticker.deltaMS / 260)
-            const s = 1 + p.flash * 0.65
-            p.dot.scale.set(s)
-            p.dot.tint = p.flash > 0.35 ? colors[risk] : 0xffffff
+            p.flash = Math.max(0, p.flash - dtMs / 280)
+            const progress = 1 - p.flash
+            p.dot.scale.set(1 + p.flash * 0.45)
+            p.dot.tint = p.flash > 0.35 ? 0x38bdf8 : 0xffffff
+            p.ring
+              .clear()
+              .circle(0, 0, metrics.pegRadius * (1.35 + progress * 2.9))
+              .stroke({
+                color: p.flash > 0.5 ? 0xffffff : 0x38bdf8,
+                alpha: p.flash * 0.85,
+                width: 1.8,
+              })
           } else if (p.dot.scale.x !== 1) {
             p.dot.scale.set(1)
             p.dot.tint = 0xffffff
+            p.ring.clear()
           }
         }
 
-        // Animate collision shockwave rings
-        pulses.forEach((pulse) => {
-          pulse.age += ticker.deltaMS
-          const p = clamp(pulse.age / 320, 0, 1)
-          pulse.g
-            .clear()
-            .circle(0, 0, layout.radius * (1.5 + p * 2.8))
-            .stroke({ color: colors[risk], alpha: (1 - p) * 0.9, width: 2.2 })
-        })
-        for (let i = pulses.length - 1; i >= 0; i -= 1) {
-          if (pulses[i].age >= 320) {
-            pulses[i].g.clear()
-            pulses.splice(i, 1)
+        // Animate physical downward bounce + impact glow on hit buckets
+        for (const b of buckets) {
+          if (b.bounce > 0) {
+            b.bounce = Math.max(0, b.bounce - dtMs / 280)
+            const offset = Math.sin(b.bounce * Math.PI) * 7
+            b.container.y = b.baseY + offset
+            b.glow.alpha = b.bounce * 0.9
+          } else if (b.container.y !== b.baseY) {
+            b.container.y = b.baseY
+            b.glow.alpha = 0
           }
         }
 
-        if (!running || complete || path.length < 2) return
-        ball.alpha = 1
-        elapsed += ticker.deltaMS
+        // Step every active ball simultaneously
+        for (let i = activeBalls.length - 1; i >= 0; i -= 1) {
+          const ball = activeBalls[i]
+          ball.t += dtMs / stepDurationMs
 
-        while (elapsed > stepMs && index < path.length - 1) {
-          elapsed -= stepMs
-          index += 1
-          const hit = path[index]
-          const near = pegs.reduce<{ p?: PegNode; d: number }>(
-            (best, p) => {
-              const d = Math.hypot(p.x - hit.x, p.y - hit.y)
-              return d < best.d ? { p, d } : best
-            },
-            { d: Infinity },
-          )
-          if (near.p && near.d < (layout.totalBucketWidth / (safeRows + 1)) * 0.72) {
-            near.p.flash = 1
-            near.p.ring
-              .clear()
-              .circle(0, 0, layout.radius * 1.6)
-              .stroke({ color: 0xffffff, alpha: 0.95, width: 2.4 })
-            pulses.push({ g: near.p.ring, age: 0 })
+          while (ball.t >= 1 && ball.step < ball.positions.length - 1) {
+            ball.t -= 1
+            ball.step += 1
+
+            // Trigger peg collision ripple on the peg we just struck
+            const pegRef = ball.pegIndices[ball.step]
+            if (pegRef) {
+              const hitPeg = pegMap.get(`${pegRef.row}:${pegRef.col}`)
+              if (hitPeg) {
+                hitPeg.flash = 1
+              }
+            }
           }
-        }
 
-        const from = path[index]
-        const to = path[Math.min(path.length - 1, index + 1)]
-        const t = clamp(elapsed / stepMs, 0, 1)
-        const ease = t * t * (3 - 2 * t)
-        const bounceArc = Math.sin(t * Math.PI) * -4.5
-        ball.position.set(from.x + (to.x - from.x) * ease, from.y + (to.y - from.y) * ease + bounceArc)
+          if (ball.step >= ball.positions.length - 1) {
+            // Landed cleanly inside target bucket!
+            const bucketView = buckets[ball.payload.bucket]
+            if (bucketView) bucketView.bounce = 1
 
-        trail.clear()
-        path.slice(Math.max(0, index - 4), index + 1).forEach((point, i) => {
-          fillCircle(trail, point.x, point.y, 2.5 + i * 1.05, colors[risk], 0.16 + i * 0.14)
-        })
+            ball.gfx.destroy()
+            ball.trail.destroy()
+            activeBalls.splice(i, 1)
 
-        if (index >= path.length - 1 && !complete) {
-          complete = true
-          const hitBox = bucketBoxes[chosen]
-          if (hitBox) {
-            hitBox.alpha = 1
-            hitBox.tint = 0xffffff
+            onBallLandedRef.current?.(ball.payload)
+            onBucketRef.current?.(ball.payload.bucket, ball.payload.multiplier)
+            continue
           }
-          onBucketRef.current?.(chosen, multipliers[chosen])
+
+          const from = ball.positions[ball.step]
+          const to = ball.positions[ball.step + 1]
+          const t = clamp(ball.t, 0, 1)
+          // Parabolic peg bounce: smooth horizontal ease + gravity-accelerated drop with upward hop
+          const easeX = t * (2 - t)
+          const gravityY = t * t
+          const hop = ball.step === 0 ? 0 : Math.sin(t * Math.PI) * -(metrics.dy * 0.24)
+          const x = from.x + (to.x - from.x) * easeX
+          const y = from.y + (to.y - from.y) * gravityY + hop
+
+          ball.gfx.position.set(x, y)
+
+          ball.history.push({ x, y })
+          if (ball.history.length > 7) ball.history.shift()
+
+          ball.trail.clear()
+          const accent = riskBallAccent[risk]
+          for (let hIdx = 0; hIdx < ball.history.length - 1; hIdx += 1) {
+            const pt = ball.history[hIdx]
+            const frac = (hIdx + 1) / ball.history.length
+            ball.trail.circle(pt.x, pt.y, metrics.ballRadius * (0.35 + frac * 0.45)).fill({
+              color: accent,
+              alpha: frac * 0.28,
+            })
+          }
         }
       })
 
       return () => {
+        dropFnRef.current = null
         unsubscribe()
         removeTicker()
       }
@@ -262,18 +561,29 @@ export function PixiPlinkoBoard({
       if (cancelled) cleanup()
       else dispose = cleanup
     })
+
     return () => {
       cancelled = true
+      dropFnRef.current = null
       dispose?.()
     }
-  }, [rows, risk, targetBucket, running, turbo])
+  }, [rows, risk, targetBucket, running])
 
   return (
     <div
       ref={hostRef}
       className={className}
-      style={{ minHeight: 360, width: '100%', position: 'relative', overflow: 'hidden', borderRadius: 16 }}
-      aria-label={`Plinko board, ${risk} risk`}
+      style={{
+        minHeight: 460,
+        height: '100%',
+        width: '100%',
+        position: 'relative',
+        overflow: 'hidden',
+        borderRadius: 16,
+      }}
+      aria-label={`Plinko board, ${rows} rows, ${risk} risk`}
     />
   )
-}
+})
+
+PixiPlinkoBoard.displayName = 'PixiPlinkoBoard'

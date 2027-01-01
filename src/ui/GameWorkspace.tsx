@@ -38,32 +38,6 @@ export interface GameWorkspaceProps {
   skin?: AppSkin
 }
 
-function CompactEmblem() {
-  return (
-    <svg viewBox="0 0 28 28" className="h-5 w-5 shrink-0" aria-hidden="true">
-      <rect
-        x="1.5"
-        y="1.5"
-        width="25"
-        height="25"
-        rx="6"
-        fill="var(--bg-canvas)"
-        stroke="var(--border)"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M14 5.5L21 14L14 22.5L7 14L14 5.5Z"
-        fill="var(--accent-primary)"
-        fillOpacity="0.2"
-        stroke="var(--accent-primary)"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      />
-      <circle cx="14" cy="14" r="2.2" fill="var(--accent-primary)" />
-    </svg>
-  )
-}
-
 export function GameWorkspace({
   game,
   children,
@@ -150,7 +124,7 @@ export function GameWorkspace({
         }`}
       >
         {/* Single Unified Flush-Welded Split-Card Game Theater */}
-        <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-2xl">
+        <div className="rainbet-glass overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-2xl">
           <div className="flex flex-col-reverse lg:flex-row">
             {/* Left 300px Flush BetDock Column (welded seamlessly with hairline border, zero gap) */}
             <BetDock
@@ -183,18 +157,15 @@ export function GameWorkspace({
 
           {/* Slim 48px Stake/Rainbet Utility Bar directly attached to bottom of game frame */}
           <div className="relative flex min-h-[48px] flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1.5 sm:px-4">
-            {/* Left: Compact GamPo emblem + Game Title + subtle RTP pill */}
+            {/* Left: Pure V1 Script GamPo Wordmark + Game Title + subtle RTP pill */}
             <div className="flex min-w-0 items-center gap-2.5">
               <Link
                 to="/"
                 title="Back to Lobby"
                 aria-label="Back to GamPo Lobby"
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-md py-0.5 text-xs font-extrabold tracking-tight text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+                className="inline-flex shrink-0 items-center rounded-md py-0.5 transition hover:opacity-90"
               >
-                <CompactEmblem />
-                <span className="hidden sm:inline">
-                  Gam<span className="text-[var(--accent-primary)]">Po</span>
-                </span>
+                <span className="gampo-wordmark text-[22px]">GamPo</span>
               </Link>
 
               <span className="h-4 w-px shrink-0 bg-[var(--border)]" aria-hidden="true" />

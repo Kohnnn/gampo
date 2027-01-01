@@ -171,26 +171,13 @@ export function SlideGame() {
       activeRound={Boolean(round)}
       expectedMultiplier={target}
       results={results}
-    >
-      <div className="flex flex-col gap-5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.24em] text-[#00e701]">Target Slide</p>
-            <h2 className="mt-1 text-2xl font-black text-white">Choose a multiplier, then release the ribbon</h2>
-            <p className="mt-1 max-w-2xl text-sm text-[#b1bad3]">
-              The ribbon settles on a provable draw. Reach your target before the line stops to receive the displayed return.
-            </p>
-          </div>
-          <div className="rounded-2xl border border-[#2f4553] bg-[#0f212e] px-4 py-3 text-right">
-            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#7f94a8]">Current target</p>
-            <p className="mt-1 text-3xl font-black text-[#ffce00] tabular-nums">{formatMultiplier(target)}</p>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-[#2f4553] bg-[#0f212e] p-4">
-          <div className="flex items-center justify-between gap-3 text-xs text-[#b1bad3]">
-            <span>Target range</span>
-            <span className="font-bold text-[#00e701]">1.1× to 100×</span>
+      betDockChildren={
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-[var(--text-secondary)]">Target Multiplier</span>
+            <strong className="font-black text-[var(--accent-gold)] tabular-nums">
+              {formatMultiplier(target)}
+            </strong>
           </div>
           <input
             aria-label="Target multiplier"
@@ -201,29 +188,66 @@ export function SlideGame() {
             value={target}
             onChange={(event) => setTarget(Number(event.target.value))}
             disabled={Boolean(round)}
-            className="mt-3 w-full accent-[#00e701]"
-            style={{ background: `linear-gradient(90deg,#00e701 ${targetPercent}%,rgba(255,255,255,.12) ${targetPercent}%)` }}
+            className="w-full accent-[var(--accent-primary)]"
+            style={{ background: `linear-gradient(90deg,var(--accent-primary) ${targetPercent}%,rgba(255,255,255,.12) ${targetPercent}%)` }}
           />
-          <div className="mt-3 flex flex-wrap gap-2">
-            {TARGET_PRESETS.map((preset) => (
+          <div className="grid grid-cols-3 gap-1">
+            {TARGET_PRESETS.slice(0, 6).map((preset) => (
               <button
                 key={preset}
                 type="button"
                 disabled={Boolean(round)}
-                onClick={() => setTarget(preset)}
-                className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                onClick={() => {
+                  playSound('click')
+                  setTarget(preset)
+                }}
+                className={`rounded-md border py-1.5 text-[11px] font-bold tabular-nums transition ${
                   target === preset
-                    ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
-                    : 'border-[#2f4553] text-[#b1bad3] hover:text-white'
-                } disabled:cursor-not-allowed disabled:opacity-50`}
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                    : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                } disabled:opacity-45`}
               >
                 {formatMultiplier(preset)}
               </button>
             ))}
           </div>
         </div>
+      }
+    >
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+        {/* Top Row: Target Badge + Recent Outcomes Pill Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-1.5 text-xs">
+            <span className="font-semibold text-[var(--text-muted)]">Target</span>
+            <strong className="font-black text-[var(--accent-gold)] tabular-nums">
+              {formatMultiplier(target)}
+            </strong>
+          </div>
 
-        <div className="relative overflow-hidden rounded-3xl border border-[#2f4553] bg-[#080b10] p-3 shadow-[0_0_45px_rgba(245,196,81,0.08)]">
+          <div
+            aria-label="Recent slide outcomes"
+            className="no-scrollbar flex items-center gap-1.5 overflow-x-auto"
+          >
+            {results.slice(0, 8).map((item) => {
+              const drawnMult = Number(item.meta?.sampledMultiplier ?? item.multiplier)
+              return (
+                <span
+                  key={item.id}
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                    item.won
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                      : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {drawnMult.toFixed(2)}×
+                </span>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Slide Ribbon Stage */}
+        <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3 shadow-xl">
           <PixiSlideRibbon
             ref={ribbonRef}
             tiles={TILES}
@@ -231,65 +255,66 @@ export function SlideGame() {
             sliding={false}
             turbo={turboMode}
             width="100%"
-            height={180}
+            height={200}
             onSlideStart={() => playSound('tick')}
             onComplete={(tile) => settleRound(tile)}
           />
           <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
-            <span className="rounded-full border border-[#ffce00]/40 bg-black/65 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-[#ffce00]">
-              settle line
+            <span className="rounded-full border border-[var(--accent-gold)]/45 bg-[var(--bg-canvas)]/85 px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[var(--accent-gold)]">
+              Settle Line
             </span>
           </div>
         </div>
 
-        <div
-          className={`rounded-2xl border px-4 py-3 ${
-            round
-              ? 'border-[#00e701]/40 bg-[#00e701]/10'
-              : settled?.won
-                ? 'border-[#00e701]/50 bg-[#00e701]/12'
-                : settled
-                  ? 'border-[#ed4163]/40 bg-[#ed4163]/10'
-                  : 'border-[#2f4553] bg-[#0f212e]'
-          }`}
-        >
-          {round ? (
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm font-semibold text-[#00e701]">Ribbon sliding toward its settle point…</span>
-              <span className="font-bold text-white tabular-nums">Target {formatMultiplier(round.target)}</span>
-            </div>
-          ) : settled ? (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className={`text-sm font-bold ${settled.won ? 'text-[#00e701]' : 'text-[#ed4163]'}`}>
-                {settled.won ? 'Target reached!' : 'Ribbon stopped below target'}
-              </span>
-              <span className="font-bold text-white tabular-nums">Draw {formatMultiplier(settled.multiplier)}</span>
-            </div>
-          ) : (
-            <p className="text-sm text-[#b1bad3]">Set your target and place a practice-credit round from the dock.</p>
-          )}
+        {/* Quick Preset Strip */}
+        <div className="flex flex-wrap justify-center gap-1.5">
+          {TARGET_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              disabled={Boolean(round)}
+              onClick={() => {
+                playSound('click')
+                setTarget(preset)
+              }}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-extrabold tabular-nums transition ${
+                target === preset
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                  : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              } disabled:cursor-not-allowed disabled:opacity-45`}
+            >
+              {formatMultiplier(preset)}
+            </button>
+          ))}
         </div>
 
-        {results.length > 0 && (
-          <div className="grid grid-cols-3 gap-2 text-center text-xs">
-            <div className="rounded-xl border border-[#2f4553] bg-[#0f212e] px-2 py-2">
-              <p className="text-[#7f94a8]">Last draw</p>
-              <p className="mt-1 font-bold text-white tabular-nums">
-                {formatMultiplier((results[0].meta?.sampledMultiplier as number) ?? results[0].multiplier)}
-              </p>
-            </div>
-            <div className="rounded-xl border border-[#2f4553] bg-[#0f212e] px-2 py-2">
-              <p className="text-[#7f94a8]">Return</p>
-              <p className="mt-1 font-bold text-[#00e701] tabular-nums">{formatCredits(results[0].payout)}</p>
-            </div>
-            <div className="rounded-xl border border-[#2f4553] bg-[#0f212e] px-2 py-2">
-              <p className="text-[#7f94a8]">Status</p>
-              <p className={`mt-1 font-bold ${results[0].won ? 'text-[#00e701]' : 'text-[#ed4163]'}`}>
-                {results[0].won ? 'Reached' : 'Bust'}
-              </p>
-            </div>
-          </div>
-        )}
+        {/* Status Bar */}
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-bold ${
+            round
+              ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]'
+              : settled?.won
+                ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                : settled
+                  ? 'border-[var(--accent-danger)]/40 bg-[var(--accent-danger)]/10 text-[var(--accent-danger)]'
+                  : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+          }`}
+        >
+          <span>
+            {round
+              ? `Sliding toward settle line · Target ${formatMultiplier(round.target)}`
+              : settled
+                ? settled.won
+                  ? `Target reached! Draw ${formatMultiplier(settled.multiplier)}`
+                  : `Stopped at ${formatMultiplier(settled.multiplier)} (below ${formatMultiplier(target)})`
+                : 'Select target multiplier and start round'}
+          </span>
+          {results.length > 0 && (
+            <span className="text-[var(--text-primary)] tabular-nums">
+              Return {formatCredits(results[0].payout)}
+            </span>
+          )}
+        </div>
       </div>
     </GameWorkspace>
   )

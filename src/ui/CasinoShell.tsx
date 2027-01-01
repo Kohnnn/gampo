@@ -7,7 +7,6 @@ import { ChatDock, type ChatDockTab } from './ChatDock'
 import { MobileNav } from './MobileNav'
 import { ToastRail } from './ToastRail'
 import { FairnessModal } from './FairnessModal'
-import { LiveWinsTicker } from './LiveWinsTicker'
 
 const UI_PREFS_KEY = 'gampo_v2_shell_prefs'
 
@@ -119,9 +118,6 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
             chatUnread={chatUnread}
             skin={activeSkin}
           />
-          <div className="border-b border-[var(--border)]/60 bg-[var(--bg-canvas)]/90 px-4 py-2 md:px-6">
-            <LiveWinsTicker />
-          </div>
 
           <div className="min-w-0 flex-1 pb-16 md:pb-0">{children}</div>
 

@@ -148,22 +148,18 @@ export function DartsGame() {
       <div className="mx-auto max-w-3xl space-y-4">
         {/* Recent Throws Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.22em] text-[var(--accent-gold)]">
-              <Target className="h-3.5 w-3.5" /> Precision Target Board
-            </p>
-            <h2 className="mt-0.5 text-xl font-black text-white">
-              {tier.label} Ring · {tier.multiplier.toFixed(2)}× Return
-            </h2>
-          </div>
-          <div className="flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-1 text-xs font-extrabold text-[var(--text-primary)] tabular-nums">
+            <Target className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
+            {tier.label} · {tier.multiplier.toFixed(2)}× ({Math.round(tier.chance * 100)}%)
+          </span>
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
             {results.slice(0, 7).map((r) => (
               <span
                 key={r.id}
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-black tabular-nums ${
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-black tabular-nums ${
                   r.won
                     ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
-                    : 'border border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-muted)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-muted)]'
                 }`}
               >
                 {r.won ? `${r.multiplier.toFixed(2)}×` : '0×'}

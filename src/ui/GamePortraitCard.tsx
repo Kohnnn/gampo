@@ -36,21 +36,44 @@ function getSimulatedPlayers(slug: string): number {
   return base + (FLAGSHIP_BOOST[slug] ?? 0)
 }
 
+const STUDIO_LOCKUP_SLUGS = new Set([
+  'plinko',
+  'crash',
+  'mines',
+  'dice',
+  'blackjack',
+  'roulette',
+  'limbo',
+  'cases',
+  'keno',
+  'slots',
+])
+
 export function GamePortraitCard({ game, eager = false }: GamePortraitCardProps) {
   const pinned = walletStore((s) => s.pinnedGames.includes(game.slug))
   const togglePinnedGame = walletStore((s) => s.togglePinnedGame)
   const [imgFailed, setImgFailed] = useState(false)
 
   const playingCount = getSimulatedPlayers(game.slug)
+  const isOriginal =
+    game.category === 'originals' ||
+    game.engine === 'showcase' ||
+    STUDIO_LOCKUP_SLUGS.has(game.slug)
+  const stampLabel =
+    game.category === 'tables'
+      ? 'GAMPO TABLES'
+      : game.category === 'slots'
+        ? 'GAMPO STUDIO'
+        : 'GAMPO ORIGINALS'
 
   return (
     <article className="group flex flex-col">
       <Link
         to={game.route}
-        className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:rounded-xl"
+        className="block focus:outline-none focus-visible:rounded-xl focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
       >
         {/* Pure edge-to-edge full-bleed 3:4 artwork frame */}
-        <div className="stake-card-lift relative aspect-[3/4] w-full overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-surface)]">
+        <div className="stake-card-lift relative aspect-[3/4] w-full overflow-hidden border border-[var(--border)] bg-[var(--bg-surface)]">
           {!imgFailed ? (
             <img
               src={game.cover}
@@ -69,6 +92,18 @@ export function GamePortraitCard({ game, eager = false }: GamePortraitCardProps)
               <span className="text-3xl font-black tracking-tight text-white/90">
                 {game.title.slice(0, 2).toUpperCase()}
               </span>
+            </div>
+          )}
+
+          {/* Cohesive Stake/Rainbet bottom title lockup for Originals & Showcases */}
+          {isOriginal && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/92 via-black/55 to-transparent px-3 pb-3 pt-10">
+              <span className="block text-[9px] font-extrabold tracking-[0.18em] text-white/75 uppercase">
+                {stampLabel}
+              </span>
+              <h3 className="mt-0.5 truncate text-[17px] font-black tracking-tight text-white uppercase leading-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+                {game.title}
+              </h3>
             </div>
           )}
 
@@ -94,11 +129,15 @@ export function GamePortraitCard({ game, eager = false }: GamePortraitCardProps)
         </div>
 
         {/* Sleek minimal footer BELOW the artwork */}
-        <div className="mt-2 px-0.5">
-          <h3 className="truncate text-[13px] font-bold leading-tight text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent-primary)]">
-            {game.title}
-          </h3>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)] tabular-nums">
+        <div className="mt-1.5 px-0.5">
+          {!isOriginal && (
+            <h3 className="truncate text-[13px] font-bold leading-tight text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent-primary)]">
+              {game.title}
+            </h3>
+          )}
+          <div
+            className={`${isOriginal ? '' : 'mt-0.5 '}flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)] tabular-nums`}
+          >
             <span
               className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-primary)]"
               aria-hidden="true"

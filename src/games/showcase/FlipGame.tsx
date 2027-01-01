@@ -238,13 +238,28 @@ export function FlipGame() {
               </button>
             ))}
           </div>
-          <p className="text-[10px] text-[var(--text-muted)]">
-            Chain consecutive wins to climb the 1.96× → 3.92× → 7.84× ladder. Auto-Bet collects automatically after 1 flip.
-          </p>
         </div>
       }
     >
       <div className="mx-auto max-w-3xl space-y-4">
+        {/* Top Row: Recent Outcomes Pill Strip */}
+        {results.length > 0 && (
+          <div className="no-scrollbar flex items-center justify-end gap-1.5 overflow-x-auto">
+            {results.slice(0, 8).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.multiplier.toFixed(2)}×
+              </span>
+            ))}
+          </div>
+        )}
+
         {/* Top Climbing Multiplier Ladder */}
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5">
           <div className="mb-2.5 flex items-center justify-between text-xs">
