@@ -1,0 +1,19 @@
+{
+  "name": "GamPo",
+  "short_name": "GamPo",
+  "description": "GamPo virtual-credit educational casino & probability simulator",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f212e",
+  "theme_color": "#0f212e",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/images/casino-chip.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

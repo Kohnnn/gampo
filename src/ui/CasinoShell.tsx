@@ -73,8 +73,8 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
   }, [])
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <div className="flex min-h-screen">
+    <div className="min-h-[100dvh] overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <div className="flex min-h-[100dvh]">
         <Sidebar
           collapsed={prefs.sidebarCollapsed}
           onToggleCollapse={() =>
@@ -84,7 +84,7 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
           onCloseMobile={() => setMobileSidebarOpen(false)}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 flex-col pb-20 md:pb-0">
           <Header
             onFairness={() => setFairnessOpen(true)}
             onToggleSidebar={handleToggleSidebar}
@@ -94,7 +94,7 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
             skin={activeSkin}
           />
 
-          <div className="min-w-0 flex-1 pb-16 md:pb-0">{children}</div>
+          <div className="min-w-0 flex-1">{children}</div>
 
           <footer className="border-t border-[var(--border)]/70 bg-[var(--bg-panel)]/60 px-6 py-5 text-center text-xs text-[var(--text-muted)]">
             GamPo is a virtual-credit educational simulator. No real money, accounts, or payouts.

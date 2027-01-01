@@ -6,7 +6,6 @@ import {
   ChevronDown,
   Command,
   Crown,
-  Gauge,
   Menu,
   MessageSquare,
   Plus,
@@ -325,9 +324,9 @@ export function Header({
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-panel)]/95 px-3 shadow-[0_4px_20px_rgba(0,0,0,0.32)] backdrop-blur-md sm:px-5">
+      <header className="sticky top-0 z-30 flex h-16 max-w-full items-center justify-between gap-1.5 border-b border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 shadow-[0_4px_20px_rgba(0,0,0,0.32)] backdrop-blur-md sm:gap-2 sm:px-5">
         {/* Left: Sidebar toggle + Exact V1 Script GamPo Wordmark */}
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2.5">
           {onToggleSidebar && (
             <button
               type="button"
@@ -344,15 +343,15 @@ export function Header({
           )}
           <Link
             to="/"
-            className="inline-flex shrink-0 items-center rounded-lg py-1 pr-1 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            className="inline-flex shrink-0 items-center rounded-lg py-1 pr-0.5 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] sm:pr-1"
             aria-label="GamPo Lobby"
           >
-            <span className="gampo-wordmark text-[32px]">GamPo</span>
+            <span className="gampo-wordmark text-[24px] leading-none sm:text-[32px]">GamPo</span>
           </Link>
         </div>
 
         {/* Center: Practice Wallet Pill + Odometer + Floating +GC Delta */}
-        <div className="relative flex shrink-0 items-center">
+        <div className="relative flex min-w-0 shrink items-center">
           <AnimatePresence>
             {deltaPopup && (
               <motion.span
@@ -395,10 +394,10 @@ export function Header({
                 setWalletOpen(true)
               }}
               aria-label={`Practice balance ${formatCredits(balance)}. Open practice credits modal.`}
-              className="flex items-center gap-2 px-3 py-2 text-left transition hover:bg-[var(--bg-panel)]"
+              className="flex min-w-0 items-center gap-1.5 px-2 py-1.5 text-left transition hover:bg-[var(--bg-panel)] sm:gap-2 sm:px-3 sm:py-2"
             >
               <span
-                className={`tabular-nums text-sm font-bold tracking-tight transition-colors ${
+                className={`truncate tabular-nums text-xs font-bold tracking-tight transition-colors sm:text-sm ${
                   flash === 'up'
                     ? 'text-[var(--accent-primary)]'
                     : flash === 'down'
@@ -422,7 +421,7 @@ export function Header({
               }}
               aria-label="Grant practice credits"
               title="Practice Credits & Refill"
-              className="gampo-gradient-btn flex items-center gap-1 bg-[var(--accent-secondary)] px-3 py-2 text-xs font-extrabold text-[var(--accent-primary-ink)] transition hover:bg-[var(--accent-secondary-hover)] active:scale-[0.98]"
+              className="gampo-gradient-btn flex shrink-0 items-center gap-1 bg-[var(--accent-secondary)] px-2 py-1.5 text-xs font-extrabold text-[var(--accent-primary-ink)] transition hover:bg-[var(--accent-secondary-hover)] active:scale-[0.98] sm:px-3 sm:py-2"
             >
               <Plus className="h-4 w-4 stroke-[2.6]" />
               <span className="hidden sm:inline">Credits</span>
@@ -474,7 +473,7 @@ export function Header({
               }}
               aria-label="Search games"
               title="Search games (Ctrl+K)"
-              className="grid h-9 w-9 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] 2xl:hidden"
+              className="hidden h-9 w-9 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] sm:grid 2xl:hidden"
             >
               <Search className="h-4 w-4" />
             </button>
@@ -554,7 +553,7 @@ export function Header({
             onClick={toggleSound}
             aria-label={soundMuted ? 'Unmute sounds' : 'Mute sounds'}
             title={soundMuted ? 'Unmute sounds' : 'Mute sounds'}
-            className={`grid h-9 w-9 place-items-center rounded-lg transition ${
+            className={`hidden h-9 w-9 place-items-center rounded-lg transition sm:grid ${
               soundMuted
                 ? 'bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
@@ -578,15 +577,14 @@ export function Header({
               aria-expanded={oddsOpen}
               aria-haspopup="menu"
               title={`Practice Odds: ${activeOddsConfig.label} (cap ${(activeOddsConfig.maxRtp * 100).toFixed(1)}% RTP)`}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-xs font-extrabold text-[var(--text-primary)] transition hover:border-white/25 hover:bg-[var(--bg-surface-hover)]"
+              className="inline-flex h-9 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2 text-xs font-extrabold text-[var(--text-primary)] transition hover:border-white/25 hover:bg-[var(--bg-surface-hover)] sm:gap-1.5 sm:px-2.5"
             >
               <span
                 aria-hidden="true"
-                className="h-2 w-2 shrink-0 rounded-full shadow-[0_0_8px_currentColor]"
+                className="h-2.5 w-2.5 shrink-0 rounded-full shadow-[0_0_8px_currentColor] sm:h-2 sm:w-2"
                 style={{ backgroundColor: activeOddsConfig.accentHex, color: activeOddsConfig.accentHex }}
               />
               <span className="hidden sm:inline">{activeOddsConfig.shortLabel}</span>
-              <Gauge className="h-3.5 w-3.5 sm:hidden" style={{ color: activeOddsConfig.accentHex }} />
               <ChevronDown
                 className={`h-3 w-3 text-[var(--text-muted)] transition-transform ${
                   oddsOpen ? 'rotate-180' : ''
@@ -673,7 +671,7 @@ export function Header({
               aria-label={chatOpen ? 'Close live casino floor' : 'Open live casino floor and practice rain'}
               aria-pressed={chatOpen}
               title={rainReady ? 'Live Floor · Practice Rain Ready (+250 GC)' : 'Live Casino Floor & Practice Rain'}
-              className={`relative grid h-9 w-9 place-items-center rounded-lg transition ${
+              className={`relative hidden h-9 w-9 place-items-center rounded-lg transition sm:grid ${
                 chatOpen
                   ? 'bg-[var(--bg-surface-hover)] text-[var(--accent-primary)]'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
@@ -732,7 +730,7 @@ export function Header({
             to="/settings"
             aria-label="Settings"
             title="Settings"
-            className={`grid h-9 w-9 place-items-center rounded-lg transition ${
+            className={`hidden h-9 w-9 place-items-center rounded-lg transition sm:grid ${
               location.pathname.startsWith('/settings')
                 ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)]'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'

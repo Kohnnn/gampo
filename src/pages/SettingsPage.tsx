@@ -200,13 +200,18 @@ export default function SettingsPage() {
         >
           {ODDS_MODES.map((cfg) => {
             const selected = oddsMode === cfg.id
+            const isDefault = cfg.id === 'strict'
             const slotMods = oddsSlotWeightModifiers(cfg.id)
+            const winLiftPct = Number(((cfg.winBoost - 1) * 100).toFixed(1))
+            const payoutLiftPct = Number(((cfg.payoutBoost - 1) * 100).toFixed(1))
             const winLiftLabel =
-              cfg.winBoost > 1 ? `+${Math.round((cfg.winBoost - 1) * 100)}% win lift` : '1.00× win odds'
+              cfg.winBoost > 1 ? `+${winLiftPct}% win lift` : '1.00× win odds'
             const payoutLiftLabel =
-              cfg.payoutBoost > 1 ? `+${Math.round((cfg.payoutBoost - 1) * 100)}% payout` : '1.00× payout'
+              cfg.payoutBoost > 1 ? `+${payoutLiftPct}% payout` : '1.00× payout'
             const rtpCapLabel =
-              cfg.id === 'strict' ? 'Baseline' : `≤ ${(cfg.maxRtp * 100).toFixed(1)}%`
+              cfg.id === 'strict'
+                ? `≤ ${(cfg.maxRtp * 100).toFixed(0)}% Baseline`
+                : `≤ ${(cfg.maxRtp * 100).toFixed(1)}%`
 
             return (
               <button
@@ -235,7 +240,7 @@ export default function SettingsPage() {
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className="inline-flex items-center gap-1.5 text-xs font-black tracking-wide"
+                      className="inline-flex flex-wrap items-center gap-1.5 text-xs font-black tracking-wide"
                       style={{ color: selected ? cfg.accentHex : 'var(--text-primary)' }}
                     >
                       <span
@@ -243,6 +248,11 @@ export default function SettingsPage() {
                         style={{ backgroundColor: cfg.accentHex }}
                       />
                       {cfg.label}
+                      {isDefault && (
+                        <span className="rounded-full border border-sky-400/45 bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.12em] text-sky-300">
+                          Default
+                        </span>
+                      )}
                     </span>
                     <span
                       className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border ${

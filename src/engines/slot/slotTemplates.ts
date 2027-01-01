@@ -390,24 +390,25 @@ function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
   // Keep the 5 rank symbols first so existing deterministic tests that destructure
   // the first 5 regular symbols remain 100% stable across all templates.
   const ranks: SlotSymbolDefinition[] = [
-    { id: `${prefix}-A`, label: 'A', kind: 'regular', color: atmosphere.rim, weight: 16, asset: asset(`${directory}/slot-rank-${prefix}-A.webp`), payouts: { 3: 1.2, 4: 2.4, 5: 5, 6: 9 } },
-    { id: `${prefix}-K`, label: 'K', kind: 'regular', color: 0xe9c46a, weight: 18, asset: asset(`${directory}/slot-rank-${prefix}-K.webp`), payouts: { 3: 0.8, 4: 1.5, 5: 3, 6: 6 } },
-    { id: `${prefix}-Q`, label: 'Q', kind: 'regular', color: 0x7dd3fc, weight: 20, asset: asset(`${directory}/slot-rank-${prefix}-Q.webp`), payouts: { 3: 0.6, 4: 1.1, 5: 2.2, 6: 4.5 } },
-    { id: `${prefix}-J`, label: 'J', kind: 'regular', color: 0xc4b5fd, weight: 22, asset: asset(`${directory}/slot-rank-${prefix}-J.webp`), payouts: { 3: 0.45, 4: 0.8, 5: 1.6, 6: 3.2 } },
-    { id: `${prefix}-10`, label: '10', kind: 'regular', color: 0xfda4af, weight: 24, asset: asset(`${directory}/slot-rank-${prefix}-10.webp`), payouts: { 3: 0.35, 4: 0.6, 5: 1.2, 6: 2.5 }, proceduralRank: CLIPPED_TEN_PREFIXES.has(prefix) },
+    { id: `${prefix}-A`, label: 'A', kind: 'regular', color: atmosphere.rim, weight: 18, asset: asset(`${directory}/slot-rank-${prefix}-A.webp`), payouts: { 3: 0.45, 4: 1.15, 5: 2.8, 6: 5.5 } },
+    { id: `${prefix}-K`, label: 'K', kind: 'regular', color: 0xe9c46a, weight: 21, asset: asset(`${directory}/slot-rank-${prefix}-K.webp`), payouts: { 3: 0.35, 4: 0.9, 5: 2.2, 6: 4.4 } },
+    { id: `${prefix}-Q`, label: 'Q', kind: 'regular', color: 0x7dd3fc, weight: 23, asset: asset(`${directory}/slot-rank-${prefix}-Q.webp`), payouts: { 3: 0.25, 4: 0.65, 5: 1.7, 6: 3.4 } },
+    { id: `${prefix}-J`, label: 'J', kind: 'regular', color: 0xc4b5fd, weight: 25, asset: asset(`${directory}/slot-rank-${prefix}-J.webp`), payouts: { 3: 0.2, 4: 0.5, 5: 1.3, 6: 2.6 } },
+    { id: `${prefix}-10`, label: '10', kind: 'regular', color: 0xfda4af, weight: 28, asset: asset(`${directory}/slot-rank-${prefix}-10.webp`), payouts: { 3: 0.15, 4: 0.4, 5: 1.0, 6: 2.0 }, proceduralRank: CLIPPED_TEN_PREFIXES.has(prefix) },
   ]
 
   const premiums: SlotSymbolDefinition[] = [
-    { id: `${prefix}-mid1`, label: mid1Label, kind: 'regular', color: atmosphere.glow, weight: 11, asset: asset(`${directory}/${prefix}-mid1.webp`), payouts: { 3: 2.0, 4: 4.5, 5: 10, 6: 18 } },
-    { id: `${prefix}-mid2`, label: mid2Label, kind: 'regular', color: atmosphere.highlight, weight: 13, asset: asset(`${directory}/${prefix}-mid2.webp`), payouts: { 3: 1.6, 4: 3.5, 5: 7.5, 6: 14 } },
-    { id: `${prefix}-hero`, label: heroLabel, kind: 'regular', color: atmosphere.rim, weight: 8, asset: asset(`${directory}/${prefix}-hero.webp`), payouts: { 3: 3.0, 4: 7.5, 5: 18, 6: 32 } },
+    { id: `${prefix}-mid1`, label: mid1Label, kind: 'regular', color: atmosphere.glow, weight: 9.5, asset: asset(`${directory}/${prefix}-mid1.webp`), payouts: { 3: 0.7, 4: 1.9, 5: 5.0, 6: 10.0 } },
+    { id: `${prefix}-mid2`, label: mid2Label, kind: 'regular', color: atmosphere.highlight, weight: 11.5, asset: asset(`${directory}/${prefix}-mid2.webp`), payouts: { 3: 0.5, 4: 1.4, 5: 3.6, 6: 7.5 } },
+    { id: `${prefix}-hero`, label: heroLabel, kind: 'regular', color: atmosphere.rim, weight: 6.5, asset: asset(`${directory}/${prefix}-hero.webp`), payouts: { 3: 1.1, 4: 3.2, 5: 10.0, 6: 20.0 } },
   ]
 
+  const isFiveRowDuel = cfg.mechanicFamily === 'expanding-wilds' && (cfg.rows ?? 3) >= 5
   const specials: SlotSymbolDefinition[] = [
-    { id: `${prefix}-wild`, label: 'WILD', kind: 'wild', color: 0xf6c453, weight: 6, asset: asset(`${directory}/${prefix}-hero.webp`), payouts: { 3: 2.5, 4: 6, 5: 15, 6: 28 } },
-    { id: `${prefix}-scatter`, label: 'SCATTER', kind: 'scatter', color: 0xf59e0b, weight: 5, asset: asset(`${directory}/${prefix}-bonus.webp`), payouts: { 3: 2, 4: 8, 5: 20, 6: 40 } },
-    { id: `${prefix}-bonus`, label: 'BONUS', kind: 'bonus', color: 0x34d399, weight: 4, asset: asset(`${directory}/${prefix}-mid2.webp`), payouts: { 3: 3, 4: 10, 5: 30, 6: 50 } },
-    { id: `${prefix}-multiplier`, label: 'MULT', kind: 'multiplier', color: 0xfef08a, weight: 3, asset: asset(`${directory}/${prefix}-mid1.webp`), payouts: { 3: 2, 4: 4, 5: 8, 6: 16 } },
+    { id: `${prefix}-wild`, label: 'WILD', kind: 'wild', color: 0xf6c453, weight: isFiveRowDuel ? 1.35 : 2.0, asset: asset(`${directory}/${prefix}-hero.webp`), payouts: { 3: 1.0, 4: 2.8, 5: 8.5, 6: 18.0 } },
+    { id: `${prefix}-scatter`, label: 'SCATTER', kind: 'scatter', color: 0xf59e0b, weight: 1.7, asset: asset(`${directory}/${prefix}-bonus.webp`), payouts: { 3: 1.5, 4: 5, 5: 15, 6: 30 } },
+    { id: `${prefix}-bonus`, label: 'BONUS', kind: 'bonus', color: 0x34d399, weight: 1.8, asset: asset(`${directory}/${prefix}-mid2.webp`), payouts: { 3: 1.5, 4: 5, 5: 15, 6: 30 } },
+    { id: `${prefix}-multiplier`, label: 'MULT', kind: 'multiplier', color: 0xfef08a, weight: 1.5, asset: asset(`${directory}/${prefix}-mid1.webp`), payouts: { 3: 1.0, 4: 2.5, 5: 6, 6: 12 } },
   ]
 
   return [...ranks, ...premiums, ...specials]

@@ -133,6 +133,116 @@ const TIER_VISUALS: Record<WinCelebrationTier, TierVisualTheme> = {
   },
 }
 
+interface GameWinSkin {
+  id: 'default' | 'arena-ko' | 'western-saloon' | 'olympus-thunder' | 'velvet-table' | 'cs2-tactical'
+  badgeLabel?: string
+  ringGradient?: string
+  cardBg?: string
+  sunbeamColor?: string
+  shockwaveColor?: string
+  secondaryShockwaveColor?: string
+  glowColor?: string
+  gemHex?: string
+  accentHex?: string
+  particleStyle: 'classic' | 'ko-sparks' | 'saloon-gold' | 'olympus-lightning' | 'velvet-chips' | 'tactical-shards'
+}
+
+function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
+  const slug = (gameSlug ?? '').trim().toLowerCase()
+  if (slug === 'iron-fist') {
+    return {
+      id: 'arena-ko',
+      badgeLabel: 'ARENA KO',
+      ringGradient: 'linear-gradient(135deg, #fff3bf 0%, #ff6b35 46%, #dc2626 100%)',
+      cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(239, 68, 68, 0.34) 0%, rgba(30, 10, 8, 0.97) 66%)',
+      sunbeamColor: '#ff5722',
+      shockwaveColor: '#ff6b35',
+      secondaryShockwaveColor: '#fbbf24',
+      glowColor: 'rgba(239, 68, 68, 0.66)',
+      gemHex: '#ff5722',
+      accentHex: '#ff6b35',
+      particleStyle: 'ko-sparks',
+    }
+  }
+  if (slug === 'wanted-revelation') {
+    return {
+      id: 'western-saloon',
+      badgeLabel: 'SALOON BOUNTY',
+      ringGradient: 'linear-gradient(135deg, #fef08a 0%, #f59e0b 50%, #9a3412 100%)',
+      cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(245, 158, 11, 0.32) 0%, rgba(28, 15, 7, 0.97) 66%)',
+      sunbeamColor: '#f59e0b',
+      shockwaveColor: '#fbbf24',
+      secondaryShockwaveColor: '#f97316',
+      glowColor: 'rgba(245, 158, 11, 0.62)',
+      gemHex: '#f59e0b',
+      accentHex: '#f6a141',
+      particleStyle: 'saloon-gold',
+    }
+  }
+  if (slug === 'gates-ascent') {
+    return {
+      id: 'olympus-thunder',
+      badgeLabel: 'OLYMPUS THUNDER',
+      ringGradient: 'linear-gradient(135deg, #e0f2fe 0%, #38bdf8 46%, #fbbf24 100%)',
+      cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(56, 189, 248, 0.32) 0%, rgba(10, 18, 36, 0.97) 66%)',
+      sunbeamColor: '#38bdf8',
+      shockwaveColor: '#38bdf8',
+      secondaryShockwaveColor: '#fbcd5b',
+      glowColor: 'rgba(56, 189, 248, 0.64)',
+      gemHex: '#38bdf8',
+      accentHex: '#38bdf8',
+      particleStyle: 'olympus-lightning',
+    }
+  }
+  if (
+    slug === 'blackjack' ||
+    slug === 'baccarat' ||
+    slug === 'poker' ||
+    slug === 'roulette' ||
+    slug === 'video-poker' ||
+    slug === 'hilo'
+  ) {
+    return {
+      id: 'velvet-table',
+      badgeLabel: 'VELVET VIP',
+      ringGradient: 'linear-gradient(135deg, #fef08a 0%, #10b981 48%, #047857 100%)',
+      cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(16, 185, 129, 0.30) 0%, rgba(6, 26, 20, 0.97) 66%)',
+      sunbeamColor: '#10b981',
+      shockwaveColor: '#34d399',
+      secondaryShockwaveColor: '#ffd43b',
+      glowColor: 'rgba(16, 185, 129, 0.58)',
+      gemHex: '#34d399',
+      accentHex: '#10b981',
+      particleStyle: 'velvet-chips',
+    }
+  }
+  if (
+    slug === 'cases' ||
+    slug === 'upgrader' ||
+    slug === 'roll' ||
+    slug === 'case-battles' ||
+    slug === 'cs-cases'
+  ) {
+    return {
+      id: 'cs2-tactical',
+      badgeLabel: 'TACTICAL DROP',
+      ringGradient: 'linear-gradient(135deg, #6ee7b7 0%, #06b6d4 52%, #0f766e 100%)',
+      cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(6, 182, 212, 0.28) 0%, rgba(7, 19, 26, 0.97) 66%)',
+      sunbeamColor: '#22d3ee',
+      shockwaveColor: '#34d399',
+      secondaryShockwaveColor: '#22d3ee',
+      glowColor: 'rgba(34, 211, 238, 0.58)',
+      gemHex: '#22d3ee',
+      accentHex: '#22d3ee',
+      particleStyle: 'tactical-shards',
+    }
+  }
+  return {
+    id: 'default',
+    particleStyle: 'classic',
+  }
+}
+
 interface CoinParticle {
   x: number
   y: number
@@ -250,6 +360,13 @@ export function BigWinOverlay({
 
   const activeSpec = useMemo(() => specForTier(activeTier), [activeTier])
   const visual = TIER_VISUALS[activeSpec.tier]
+  const gameSkin = useMemo(() => resolveGameWinSkin(gameSlug), [gameSlug])
+  const skinRingGradient = gameSkin.ringGradient ?? visual.ringGradient
+  const skinCardBg = gameSkin.cardBg ?? visual.cardBg
+  const skinGlowColor = gameSkin.glowColor ?? visual.glowColor
+  const skinSunbeamHex = gameSkin.sunbeamColor ?? activeSpec.accentHex
+  const skinShockwaveHex = gameSkin.shockwaveColor ?? activeSpec.accentHex
+  const skinAccentHex = gameSkin.accentHex ?? activeSpec.accentHex
   const TierIcon = visual.icon
 
   const dismiss = useCallback(() => {
@@ -449,7 +566,8 @@ export function BigWinOverlay({
     window.addEventListener('resize', resize)
 
     const count = TIER_VISUALS[targetSpec.tier].particleCount
-    const gemHex = TIER_VISUALS[targetSpec.tier].gemHex
+    const gemHex = gameSkin.gemHex ?? TIER_VISUALS[targetSpec.tier].gemHex
+    const particleStyle = gameSkin.particleStyle
     const seedBase = Math.round(safeAmount * 13 + effectiveMultiplier * 37) + 11
     const continuousShower = targetTierIdx >= 2
 
@@ -519,25 +637,91 @@ export function BigWinOverlay({
 
         if (p.isGem) {
           const r = p.size * 0.92
+          if (particleStyle === 'ko-sparks') {
+            // Crimson-orange KO impact burst star
+            ctx.beginPath()
+            for (let k = 0; k < 8; k += 1) {
+              const ang = (k / 8) * Math.PI * 2
+              const rad = k % 2 === 0 ? r * 1.15 : r * 0.42
+              if (k === 0) ctx.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad)
+              else ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad)
+            }
+            ctx.closePath()
+            ctx.fillStyle = i % 8 === 0 ? '#fbbf24' : '#ff5722'
+            ctx.fill()
+            ctx.lineWidth = 1.2
+            ctx.strokeStyle = '#fff3bf'
+            ctx.stroke()
+          } else if (particleStyle === 'olympus-lightning') {
+            // Electric cyan lightning bolt shard
+            ctx.beginPath()
+            ctx.moveTo(r * 0.25, -r * 1.15)
+            ctx.lineTo(-r * 0.48, r * 0.05)
+            ctx.lineTo(r * 0.05, r * 0.05)
+            ctx.lineTo(-r * 0.25, r * 1.15)
+            ctx.lineTo(r * 0.48, -r * 0.08)
+            ctx.lineTo(-r * 0.05, -r * 0.08)
+            ctx.closePath()
+            ctx.fillStyle = '#38bdf8'
+            ctx.fill()
+            ctx.lineWidth = 1.2
+            ctx.strokeStyle = '#e0f2fe'
+            ctx.stroke()
+          } else if (particleStyle === 'tactical-shards') {
+            // CS2 tactical emerald-cyan chevron/hex shard
+            ctx.beginPath()
+            for (let k = 0; k < 6; k += 1) {
+              const ang = (k / 6) * Math.PI * 2
+              const px = Math.cos(ang) * r
+              const py = Math.sin(ang) * r
+              if (k === 0) ctx.moveTo(px, py)
+              else ctx.lineTo(px, py)
+            }
+            ctx.closePath()
+            ctx.fillStyle = i % 8 === 0 ? '#10b981' : '#22d3ee'
+            ctx.fill()
+            ctx.lineWidth = 1.3
+            ctx.strokeStyle = '#ecfeff'
+            ctx.stroke()
+          } else {
+            ctx.beginPath()
+            ctx.moveTo(0, -r)
+            ctx.lineTo(r * 0.78, 0)
+            ctx.lineTo(0, r)
+            ctx.lineTo(-r * 0.78, 0)
+            ctx.closePath()
+            ctx.fillStyle = gemHex
+            ctx.fill()
+            ctx.lineWidth = 1.4
+            ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+            ctx.stroke()
+            // Inner specular facet
+            ctx.beginPath()
+            ctx.moveTo(0, -r * 0.55)
+            ctx.lineTo(r * 0.36, 0)
+            ctx.lineTo(0, r * 0.55)
+            ctx.lineTo(-r * 0.36, 0)
+            ctx.closePath()
+            ctx.fillStyle = 'rgba(255,255,255,0.45)'
+            ctx.fill()
+          }
+        } else if (particleStyle === 'velvet-chips' && i % 2 === 0) {
+          // Emerald velvet & gold casino chip rain
+          ctx.scale(flipScale, 1)
           ctx.beginPath()
-          ctx.moveTo(0, -r)
-          ctx.lineTo(r * 0.78, 0)
-          ctx.lineTo(0, r)
-          ctx.lineTo(-r * 0.78, 0)
-          ctx.closePath()
-          ctx.fillStyle = gemHex
+          ctx.arc(0, 0, p.size * 1.05, 0, Math.PI * 2)
+          ctx.fillStyle = i % 4 === 0 ? '#059669' : '#065f46'
           ctx.fill()
-          ctx.lineWidth = 1.4
-          ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+          ctx.lineWidth = 2.2
+          ctx.strokeStyle = '#ffd43b'
           ctx.stroke()
-          // Inner specular facet
           ctx.beginPath()
-          ctx.moveTo(0, -r * 0.55)
-          ctx.lineTo(r * 0.36, 0)
-          ctx.lineTo(0, r * 0.55)
-          ctx.lineTo(-r * 0.36, 0)
-          ctx.closePath()
-          ctx.fillStyle = 'rgba(255,255,255,0.45)'
+          ctx.arc(0, 0, p.size * 0.62, 0, Math.PI * 2)
+          ctx.fillStyle = '#fef08a'
+          ctx.fill()
+          ctx.beginPath()
+          ctx.arc(0, 0, p.size * 0.42, 0, Math.PI * 2)
+          ctx.fillStyle = '#047857'
           ctx.fill()
         } else {
           // Metallic 3D-foreshortened GC gold coin
@@ -574,7 +758,7 @@ export function BigWinOverlay({
       window.removeEventListener('resize', resize)
       ctx.clearRect(0, 0, width, height)
     }
-  }, [effectiveMultiplier, open, reduced, safeAmount, targetSpec.tier, targetTierIdx, visible])
+  }, [effectiveMultiplier, gameSkin.gemHex, gameSkin.particleStyle, open, reduced, safeAmount, targetSpec.tier, targetTierIdx, visible])
 
   // Instant 1-click / Spacebar skip or Escape dismiss
   useEffect(() => {
@@ -698,7 +882,7 @@ export function BigWinOverlay({
             aria-hidden="true"
             className="gampo-sunbeam-spin pointer-events-none absolute z-[1] h-[440px] w-[440px] rounded-full opacity-45 blur-[1px]"
             style={{
-              background: `repeating-conic-gradient(from 0deg, ${activeSpec.accentHex}38 0deg 14deg, transparent 14deg 30deg)`,
+              background: `repeating-conic-gradient(from 0deg, ${skinSunbeamHex}42 0deg 14deg, transparent 14deg 30deg)`,
               maskImage: 'radial-gradient(circle, rgba(0,0,0,0.92) 15%, transparent 70%)',
               WebkitMaskImage: 'radial-gradient(circle, rgba(0,0,0,0.92) 15%, transparent 70%)',
             }}
@@ -706,19 +890,34 @@ export function BigWinOverlay({
 
           {/* Escalating Shockwave Pulse Ring on Tier-Up */}
           {!reduced && (
-            <div
-              key={`shockwave-${shockwaveKey}`}
-              aria-hidden="true"
-              className="gampo-shockwave-ring pointer-events-none absolute z-[2] h-64 w-64 rounded-full border-4"
-              style={{
-                borderColor: activeSpec.accentHex,
-                boxShadow: `0 0 36px ${visual.glowColor}`,
-              }}
-            />
+            <>
+              <div
+                key={`shockwave-${shockwaveKey}`}
+                aria-hidden="true"
+                className="gampo-shockwave-ring pointer-events-none absolute z-[2] h-64 w-64 rounded-full border-4"
+                style={{
+                  borderColor: skinShockwaveHex,
+                  boxShadow: `0 0 36px ${skinGlowColor}`,
+                }}
+              />
+              {gameSkin.secondaryShockwaveColor && (
+                <div
+                  key={`shockwave-secondary-${shockwaveKey}`}
+                  aria-hidden="true"
+                  className="gampo-shockwave-ring pointer-events-none absolute z-[2] h-80 w-80 rounded-full border-2 opacity-75"
+                  style={{
+                    borderColor: gameSkin.secondaryShockwaveColor,
+                    animationDelay: '120ms',
+                    boxShadow: `0 0 28px ${gameSkin.secondaryShockwaveColor}88`,
+                  }}
+                />
+              )}
+            </>
           )}
 
           <motion.div
             key={`win-card-${safeAmount}-${multiplier ?? 0}`}
+            data-win-skin={gameSkin.id}
             role="status"
             aria-live="polite"
             initial={{ opacity: 0, y: reduced ? 0 : 18, scale: reduced ? 1 : 0.86 }}
@@ -728,14 +927,69 @@ export function BigWinOverlay({
             onClick={skipOrDismiss}
             className="relative z-10 w-full max-w-[440px] cursor-pointer select-none rounded-3xl p-[2px]"
             style={{
-              background: visual.ringGradient,
-              boxShadow: `0 22px 64px ${visual.glowColor}, 0 0 32px ${visual.glowColor}`,
+              background: skinRingGradient,
+              boxShadow: `0 22px 64px ${skinGlowColor}, 0 0 32px ${skinGlowColor}`,
             }}
           >
             <div
               className="relative flex flex-col items-center overflow-hidden rounded-[22px] px-6 pb-5 pt-6 text-center backdrop-blur-xl"
-              style={{ background: visual.cardBg }}
+              style={{ background: skinCardBg }}
             >
+              {/* Theme-Specific Skin Accents inside Victory Card */}
+              {gameSkin.id === 'arena-ko' && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 opacity-45"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 12% 10%, rgba(255, 87, 34, 0.55) 0%, transparent 40%), radial-gradient(circle at 88% 10%, rgba(251, 191, 36, 0.45) 0%, transparent 40%)',
+                  }}
+                />
+              )}
+              {gameSkin.id === 'olympus-thunder' && (
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 400 220"
+                  className="pointer-events-none absolute inset-0 h-full w-full opacity-55"
+                >
+                  <path
+                    d="M28 12 L16 68 L36 68 L20 128"
+                    fill="none"
+                    stroke="#38bdf8"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M372 16 L384 72 L364 72 L380 132"
+                    fill="none"
+                    stroke="#fbcd5b"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+              {gameSkin.id === 'western-saloon' && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-2 rounded-2xl border border-dashed border-amber-300/35"
+                />
+              )}
+              {gameSkin.id === 'cs2-tactical' && (
+                <div aria-hidden="true" className="pointer-events-none absolute inset-2.5">
+                  <span className="absolute left-0 top-0 h-4 w-4 border-l-2 border-t-2 border-emerald-400/80" />
+                  <span className="absolute right-0 top-0 h-4 w-4 border-r-2 border-t-2 border-cyan-400/80" />
+                  <span className="absolute bottom-0 left-0 h-4 w-4 border-b-2 border-l-2 border-cyan-400/80" />
+                  <span className="absolute bottom-0 right-0 h-4 w-4 border-b-2 border-r-2 border-emerald-400/80" />
+                </div>
+              )}
+              {gameSkin.id === 'velvet-table' && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-2 rounded-2xl border border-emerald-300/25 shadow-[inset_0_0_24px_rgba(16,185,129,0.22)]"
+                />
+              )}
               {/* Close button */}
               <button
                 type="button"
@@ -838,12 +1092,12 @@ export function BigWinOverlay({
                 <span
                   className="rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.18em]"
                   style={{
-                    borderColor: `${activeSpec.accentHex}66`,
+                    borderColor: `${skinAccentHex}66`,
                     background: visual.badgeBg,
-                    color: activeSpec.accentHex,
+                    color: skinAccentHex,
                   }}
                 >
-                  {visual.sublabel}
+                  {gameSkin.badgeLabel ?? visual.sublabel}
                 </span>
                 {multiplier !== undefined && Number.isFinite(multiplier) && multiplier > 0 && (
                   <span className="rounded-full border border-amber-300/45 bg-amber-400/15 px-2.5 py-0.5 text-xs font-black text-amber-200 tabular-nums">

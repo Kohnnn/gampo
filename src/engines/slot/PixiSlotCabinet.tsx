@@ -417,6 +417,89 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
 
 const CINEMA_VIGNETTE = 'radial-gradient(ellipse at center, transparent 42%, rgba(4, 7, 14, 0.68) 100%)'
 
+type Beat4ThemeSkinId =
+  | 'arena-ko'
+  | 'western-saloon'
+  | 'olympus-thunder'
+  | 'neon-vegas'
+  | 'royal-gold'
+
+interface Beat4ThemeSkin {
+  id: Beat4ThemeSkinId
+  flavorTag: string
+  sunbeamHex: string
+  secondaryHex: string
+  sparkPrimary: number
+  sparkSecondary: number
+  backdropOverlay: string
+}
+
+function getBeat4ThemeSkin(templateId: SlotTemplateId | string): Beat4ThemeSkin {
+  if (templateId === 'iron-fist') {
+    return {
+      id: 'arena-ko',
+      flavorTag: 'ARENA KO',
+      sunbeamHex: '#ff4d2e',
+      secondaryHex: '#ff922b',
+      sparkPrimary: 0xff4d2e,
+      sparkSecondary: 0xffb703,
+      backdropOverlay:
+        'radial-gradient(circle at 20% 20%, rgba(255, 77, 46, 0.34) 0%, transparent 45%), radial-gradient(circle at 80% 20%, rgba(255, 146, 43, 0.32) 0%, transparent 45%)',
+    }
+  }
+  if (templateId === 'wanted-revelation') {
+    return {
+      id: 'western-saloon',
+      flavorTag: 'WANTED BOUNTY',
+      sunbeamHex: '#f6a141',
+      secondaryHex: '#ffd43b',
+      sparkPrimary: 0xf6a141,
+      sparkSecondary: 0xfff3bf,
+      backdropOverlay:
+        'radial-gradient(ellipse at 50% 45%, rgba(246, 161, 65, 0.28) 0%, rgba(120, 45, 12, 0.22) 55%, transparent 80%)',
+    }
+  }
+  if (templateId === 'gates-ascent') {
+    return {
+      id: 'olympus-thunder',
+      flavorTag: 'OLYMPUS THUNDER',
+      sunbeamHex: '#38bdf8',
+      secondaryHex: '#fbcd5b',
+      sparkPrimary: 0x38bdf8,
+      sparkSecondary: 0xfbcd5b,
+      backdropOverlay:
+        'radial-gradient(ellipse at 50% 35%, rgba(56, 189, 248, 0.32) 0%, rgba(251, 205, 91, 0.16) 52%, transparent 80%)',
+    }
+  }
+  if (templateId === 'bars') {
+    return {
+      id: 'neon-vegas',
+      flavorTag: 'VEGAS LASER',
+      sunbeamHex: '#ff4fd8',
+      secondaryHex: '#ffd166',
+      sparkPrimary: 0xff4fd8,
+      sparkSecondary: 0x38bdf8,
+      backdropOverlay:
+        'linear-gradient(125deg, rgba(255, 79, 216, 0.20) 0%, transparent 38%, rgba(56, 189, 248, 0.20) 64%, transparent 100%)',
+    }
+  }
+  return {
+    id: 'royal-gold',
+    flavorTag: 'ROYAL GOLD',
+    sunbeamHex: '#ffd43b',
+    secondaryHex: '#fff3bf',
+    sparkPrimary: 0xffd43b,
+    sparkSecondary: 0xfff3bf,
+    backdropOverlay:
+      'radial-gradient(ellipse at 50% 45%, rgba(255, 212, 59, 0.24) 0%, transparent 72%)',
+  }
+}
+
+function isCoarseOrMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false
+  return Boolean(window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 768)
+}
+
 const WIN_TIER_META: Record<
   WinTierId,
   { label: string; sublabel: string; grad: string; border: string; glow: string; badgeBg: string }
@@ -3887,8 +3970,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         return
       }
 
-      // Quantize breath pulse at ~20fps while settled to keep GPU allocation lightweight
-      const animBucket = animProgress < 1 ? Math.floor(animProgress * 30) : Math.floor(breathTime * 12) % 120
+      // Quantize clash & Live2D motion at ~24fps while settled so animations feel crisp with minimal GPU churn
+      const animBucket = animProgress < 1 ? Math.floor(animProgress * 30) : Math.floor(breathTime * 24) % 240
       const nextExpandedKey = `${cols.join(',')}|${animBucket}|${result.fairness.nonce}|${duelFlipStep}`
       if (!forceRebuild && nextExpandedKey === lastExpandedKey) return
       lastExpandedKey = nextExpandedKey
@@ -3898,6 +3981,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const expandT = 1 - Math.pow(1 - Math.max(0, Math.min(1, animProgress)), 3)
       const pulse = 0.5 + 0.5 * Math.sin(breathTime * 6)
       const sig = template.signatureMechanic
+      const tplId = template.id
       const heroTex = getHeroBannerTexture()
       const bookSymId = bookSpecialPropRef.current ?? result.bookSpecialSymbolId ?? null
       const bookSym = bookSymId ? template.symbols.find((s) => s.id === bookSymId) : null
@@ -3924,6 +4008,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 ? 0xfbcd5b
                 : atm.rim
 
+        const isDuelFlipping = duelFlipStep >= 0 && (Boolean(showdown) || (sig === 'duel-vs' && duelVal !== undefined))
+        const colPhase = breathTime * 4.4 + col * 1.37
+        const winnerIsTop = showdown
+          ? showdown.leftMult >= showdown.rightMult
+          : col % 2 === 0
+        const duelSettled = !isDuelFlipping && animProgress >= 0.65
+
         // Clipped full-column illustrated banner container
         const banner = new Container()
         const clipMask = new Graphics()
@@ -3932,41 +4023,312 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
         const innerBg = new Graphics()
         innerBg.roundRect(colX, curY, cellW, curH, 11)
-        innerBg.fill({ color: showdown ? 0x1b0b0c : atm.surfaceDeep, alpha: 0.90 })
-        // Luminous vertical center energy column
-        innerBg.roundRect(colX + cellW * 0.16, curY + 4, cellW * 0.68, curH - 8, 8)
-        innerBg.fill({ color: rimPrimary, alpha: 0.22 + pulse * 0.12 })
-
+        innerBg.fill({ color: showdown ? 0x160910 : atm.surfaceDeep, alpha: 0.92 })
         banner.addChild(clipMask, innerBg)
 
-        // Hero Mascot (or Book Special Symbol) clipped cleanly to the tall column!
-        const artTex = isBookCol ? (bookTex ?? heroTex) : heroTex
-        if (artTex) {
-          const sp = new Sprite(artTex)
-          sp.anchor.set(0.5, isBookCol ? 0.5 : 0.44)
-          const fitScale = isBookCol
-            ? Math.min((cellW * 0.90) / Math.max(1, artTex.width), (curH * 0.65) / Math.max(1, artTex.height))
-            : Math.max((cellW * 1.08) / Math.max(1, artTex.width), (curH * 0.86) / Math.max(1, artTex.height))
-          const breathScale = fitScale * (1 + pulse * 0.025)
-          sp.scale.set(breathScale)
-          sp.position.set(colX + cellW / 2, curY + curH * (isBookCol ? 0.46 : 0.50))
-          sp.mask = clipMask
-          banner.addChild(sp)
+        if (isBookCol) {
+          // Book Special Expanding Symbol showcase
+          innerBg.roundRect(colX + cellW * 0.16, curY + 4, cellW * 0.68, curH - 8, 8)
+          innerBg.fill({ color: rimPrimary, alpha: 0.22 + pulse * 0.12 })
+          const artTex = bookTex ?? heroTex
+          if (artTex) {
+            const sp = new Sprite(artTex)
+            sp.anchor.set(0.5, 0.5)
+            const fitScale = Math.min((cellW * 0.90) / Math.max(1, artTex.width), (curH * 0.65) / Math.max(1, artTex.height))
+            sp.scale.set(fitScale * (1 + pulse * 0.03))
+            sp.position.set(colX + cellW / 2, curY + curH * 0.46)
+            sp.mask = clipMask
+            banner.addChild(sp)
+          }
+        } else {
+          // ANIMATED SPLIT-REEL LIVE2D CLASH CHOREOGRAPHY
+          // Top Challenger (crimson-amber glowing rim + battle lean) vs Bottom Champion (cyan-gold glowing rim + mirrored counter-stance)
+          const splitOsc = isDuelFlipping
+            ? (duelFlipStep % 2 === 0 ? 0.065 : -0.065)
+            : duelSettled
+              ? (winnerIsTop ? 0.06 : -0.06) + Math.sin(colPhase * 1.1) * 0.015
+              : Math.sin(colPhase * 1.8) * 0.035
+          const splitMidY = curY + curH * (0.48 + splitOsc)
+          const slashTilt = Math.min(24, curH * 0.085) * (col % 2 === 0 ? 1 : -1)
+          const leftSplitY = Math.max(curY + 26, Math.min(curY + curH - 44, splitMidY + slashTilt))
+          const rightSplitY = Math.max(curY + 26, Math.min(curY + curH - 44, splitMidY - slashTilt))
+
+          const topActiveSurge = isDuelFlipping
+            ? duelFlipStep % 2 === 0
+            : duelSettled && winnerIsTop
+          const botActiveSurge = isDuelFlipping
+            ? duelFlipStep % 2 === 1
+            : duelSettled && !winnerIsTop
+
+          // Top Half Clip & Crimson-Amber Challenger Arena Backdrop
+          const topClip = new Graphics()
+          topClip.poly([colX, curY, colX + cellW, curY, colX + cellW, rightSplitY, colX, leftSplitY])
+          topClip.fill(0xffffff)
+          const topBg = new Graphics()
+          topBg.poly([colX, curY, colX + cellW, curY, colX + cellW, rightSplitY, colX, leftSplitY])
+          topBg.fill({ color: topActiveSurge ? 0x3f1014 : 0x260b10, alpha: 0.94 })
+          // Crimson-amber inner vertical glow
+          topBg.roundRect(colX + cellW * 0.12, curY + 4, cellW * 0.76, Math.max(16, splitMidY - curY), 8)
+          topBg.fill({ color: topActiveSurge ? 0xff6b35 : 0xf43f5e, alpha: topActiveSurge ? 0.34 + pulse * 0.16 : 0.18 })
+          topBg.mask = clipMask
+          banner.addChild(topClip, topBg)
+
+          // Bottom Half Clip & Cyan-Gold Champion Arena Backdrop
+          const botClip = new Graphics()
+          botClip.poly([colX, leftSplitY, colX + cellW, rightSplitY, colX + cellW, curY + curH, colX, curY + curH])
+          botClip.fill(0xffffff)
+          const botBg = new Graphics()
+          botBg.poly([colX, leftSplitY, colX + cellW, rightSplitY, colX + cellW, curY + curH, colX, curY + curH])
+          botBg.fill({ color: botActiveSurge ? 0x0a2940 : 0x071829, alpha: 0.94 })
+          // Cyan-gold inner vertical glow
+          botBg.roundRect(colX + cellW * 0.12, splitMidY - 4, cellW * 0.76, Math.max(16, curY + curH - splitMidY), 8)
+          botBg.fill({ color: botActiveSurge ? 0x38bdf8 : 0x0ea5e9, alpha: botActiveSurge ? 0.32 + pulse * 0.16 : 0.18 })
+          botBg.mask = clipMask
+          banner.addChild(botClip, botBg)
+
+          // Live Sinusoidal Live2D Breathing + Squash/Stretch + Winner Surge Sprites inside Top & Bottom Halves
+          if (heroTex) {
+            const topHalfH = Math.max(32, splitMidY - curY)
+            const botHalfH = Math.max(32, curY + curH - splitMidY)
+
+            // Top Challenger: battle lean + crimson-amber tint + live sinusoidal squash/stretch
+            const topBreath = Math.sin(colPhase * 1.45)
+            const topSurgeScale = topActiveSurge ? 1.09 + pulse * 0.05 : duelSettled ? 0.93 : 1.0
+            const topFit = Math.max((cellW * 1.08) / Math.max(1, heroTex.width), (topHalfH * 1.24) / Math.max(1, heroTex.height))
+            const topSp = new Sprite(heroTex)
+            topSp.anchor.set(0.5, 0.34)
+            topSp.scale.set(
+              topFit * topSurgeScale * (1 + topBreath * 0.048),
+              topFit * topSurgeScale * (1 - topBreath * 0.038),
+            )
+            topSp.rotation = -0.10 + Math.sin(colPhase * 1.9) * 0.055
+            topSp.position.set(
+              colX + cellW * 0.48 + Math.cos(colPhase * 1.6) * 3.5,
+              curY + topHalfH * 0.48 + topBreath * 2.5,
+            )
+            topSp.tint = topActiveSurge ? 0xffd1b3 : 0xe89c8a
+            topSp.alpha = duelSettled && !winnerIsTop ? 0.60 : 0.98
+            topSp.mask = topClip
+            banner.addChild(topSp)
+
+            // Bottom Champion: mirrored counter-stance (scale.x < 0) + cyan-gold tint + live sinusoidal motion
+            const botBreath = Math.cos(colPhase * 1.35)
+            const botSurgeScale = botActiveSurge ? 1.09 + pulse * 0.05 : duelSettled ? 0.93 : 1.0
+            const botFit = Math.max((cellW * 1.08) / Math.max(1, heroTex.width), (botHalfH * 1.18) / Math.max(1, heroTex.height))
+            const botSp = new Sprite(heroTex)
+            botSp.anchor.set(0.5, 0.40)
+            botSp.scale.set(
+              -(botFit * botSurgeScale * (1 + botBreath * 0.048)),
+              botFit * botSurgeScale * (1 - botBreath * 0.038),
+            )
+            botSp.rotation = 0.09 + Math.cos(colPhase * 1.75) * 0.05
+            botSp.position.set(
+              colX + cellW * 0.52 - Math.sin(colPhase * 1.55) * 3.5,
+              splitMidY + botHalfH * 0.46 - botBreath * 2.5,
+            )
+            botSp.tint = botActiveSurge ? 0xdbf4ff : 0x8ec5e8
+            botSp.alpha = duelSettled && winnerIsTop ? 0.60 : 0.98
+            botSp.mask = botClip
+            banner.addChild(botSp)
+          }
+
+          // Winner-Side Surge Radiant Halo + Half Rim Highlights
+          const splitRim = new Graphics()
+          // Top crimson-amber glowing rim along top half perimeter
+          splitRim.moveTo(colX + 2, leftSplitY - 2)
+          splitRim.lineTo(colX + 2, curY + 4)
+          splitRim.lineTo(colX + cellW - 2, curY + 4)
+          splitRim.lineTo(colX + cellW - 2, rightSplitY - 2)
+          splitRim.stroke({
+            color: topActiveSurge ? 0xffb703 : 0xf43f5e,
+            width: topActiveSurge ? 3.2 : 1.8,
+            alpha: topActiveSurge ? 0.95 : 0.65,
+          })
+          // Bottom cyan-gold glowing rim along bottom half perimeter
+          splitRim.moveTo(colX + 2, leftSplitY + 2)
+          splitRim.lineTo(colX + 2, curY + curH - 4)
+          splitRim.lineTo(colX + cellW - 2, curY + curH - 4)
+          splitRim.lineTo(colX + cellW - 2, rightSplitY + 2)
+          splitRim.stroke({
+            color: botActiveSurge ? 0xffd43b : 0x38bdf8,
+            width: botActiveSurge ? 3.2 : 1.8,
+            alpha: botActiveSurge ? 0.95 : 0.65,
+          })
+
+          // Animated Winner-Side Surge Rays
+          if (duelSettled || isDuelFlipping) {
+            const surgeCenterX = colX + cellW * 0.5
+            const surgeCenterY = topActiveSurge
+              ? curY + Math.max(24, (splitMidY - curY) * 0.48)
+              : splitMidY + Math.max(24, (curY + curH - splitMidY) * 0.42)
+            const surgeColor = topActiveSurge ? 0xff9f43 : 0x38bdf8
+            for (let r = 0; r < 6; r += 1) {
+              const ang = (r / 6) * Math.PI * 2 + colPhase * 0.6
+              const reach = Math.min(cellW * 0.56, 38) * (0.72 + pulse * 0.32)
+              splitRim.moveTo(surgeCenterX, surgeCenterY)
+              splitRim.lineTo(surgeCenterX + Math.cos(ang) * reach, surgeCenterY + Math.sin(ang) * reach)
+              splitRim.stroke({ color: surgeColor, width: 2.2, alpha: 0.32 + pulse * 0.28 })
+            }
+          }
+          splitRim.mask = clipMask
+          banner.addChild(splitRim)
+
+          // ANIMATED GLOWING DIAGONAL PLASMA CLASH DIVIDER SLASH + THEME-SPECIFIC LIVE CLASH VFX
+          const clashFx = new Graphics()
+          const midX = colX + cellW * 0.5
+          const midY = (leftSplitY + rightSplitY) * 0.5
+          const segCount = 6
+
+          // Outer plasma bloom along jagged diagonal clash line
+          for (let pass = 0; pass < 3; pass += 1) {
+            const strokeColor = pass === 0 ? 0xf43f5e : pass === 1 ? 0xffd43b : 0xffffff
+            const strokeW = pass === 0 ? 9.5 : pass === 1 ? 4.8 : 2.1
+            const strokeAlpha = pass === 0 ? 0.38 + pulse * 0.24 : pass === 1 ? 0.88 : 0.98
+            for (let s = 0; s <= segCount; s += 1) {
+              const u = s / segCount
+              const sx = colX - 2 + (cellW + 4) * u
+              const syBase = leftSplitY + (rightSplitY - leftSplitY) * u
+              const jag =
+                s === 0 || s === segCount
+                  ? 0
+                  : Math.sin(breathTime * 22 + s * 2.7 + col * 3.1) * (pass === 0 ? 5.5 : 3.4)
+              if (s === 0) clashFx.moveTo(sx, syBase + jag)
+              else clashFx.lineTo(sx, syBase + jag)
+            }
+            clashFx.stroke({ color: strokeColor, width: strokeW, alpha: strokeAlpha })
+          }
+
+          // Central clash impact star flare
+          const flareR = 7 + pulse * 6
+          clashFx.circle(midX, midY, flareR * 1.45)
+          clashFx.fill({ color: 0xffd43b, alpha: 0.32 + pulse * 0.22 })
+          clashFx.circle(midX, midY, flareR * 0.55)
+          clashFx.fill({ color: 0xffffff, alpha: 0.95 })
+
+          // Theme-Specific Live Clash VFX animating across the expanded column (100% deterministic)
+          if (tplId === 'iron-fist') {
+            // Boxing Glove Impact Shockwaves & Arena Ring Flash
+            for (let r = 0; r < 3; r += 1) {
+              const ringCycle = (breathTime * 1.85 + r * 0.33 + col * 0.17) % 1
+              const rad = 8 + ringCycle * Math.max(cellW * 0.62, 42)
+              const alpha = (1 - ringCycle) * 0.88
+              clashFx.circle(midX, midY, rad)
+              clashFx.stroke({ color: r % 2 === 0 ? 0xff4d2e : 0xffd43b, width: 3.2 * (1 - ringCycle) + 1, alpha })
+            }
+            // Knockout speed-impact spikes & arena corner ring flash bars
+            for (let k = 0; k < 8; k += 1) {
+              const ang = (k / 8) * Math.PI * 2 + colPhase * 0.35
+              const inner = 10 + pulse * 4
+              const outer = 22 + deterministicUnit(k * 7.3 + col * 3.1) * 18
+              clashFx.moveTo(midX + Math.cos(ang) * inner, midY + Math.sin(ang) * inner)
+              clashFx.lineTo(midX + Math.cos(ang) * outer, midY + Math.sin(ang) * outer)
+              clashFx.stroke({ color: k % 2 === 0 ? 0xfff3bf : 0xff6b35, width: 2.2, alpha: 0.78 })
+            }
+            const ringFlashAlpha = 0.12 + 0.22 * Math.abs(Math.sin(breathTime * 9 + col))
+            clashFx.rect(colX, curY, cellW, 12)
+            clashFx.fill({ color: 0xffb703, alpha: ringFlashAlpha })
+          } else if (tplId === 'wanted-revelation') {
+            // Crossed Revolver Muzzle Flashes & Rising Gunsmoke Sparks
+            const flashOffsetX = cellW * 0.26
+            const flashPulse = 0.5 + 0.5 * Math.sin(breathTime * 14 + col * 2.1)
+            for (const side of [-1, 1]) {
+              const fx = midX + side * flashOffsetX
+              const fy = midY - side * slashTilt * 0.45
+              for (let ray = 0; ray < 6; ray += 1) {
+                const ang = (ray / 6) * Math.PI * 2 + breathTime * 2.5 * side
+                const len = (9 + (ray % 2) * 8) * (0.7 + flashPulse * 0.55)
+                clashFx.moveTo(fx, fy)
+                clashFx.lineTo(fx + Math.cos(ang) * len, fy + Math.sin(ang) * len)
+                clashFx.stroke({ color: ray % 2 === 0 ? 0xfff3bf : 0xf6a141, width: 2.2, alpha: 0.88 })
+              }
+              clashFx.circle(fx, fy, 4.5 + flashPulse * 3)
+              clashFx.fill({ color: 0xffffff, alpha: 0.9 })
+            }
+            // Rising gunsmoke puffs & brass sparks
+            for (let s = 0; s < 8; s += 1) {
+              const u1 = deterministicUnit(s * 13.1 + col * 5.7)
+              const life = (breathTime * (0.65 + u1 * 0.45) + deterministicUnit(s * 19.3)) % 1
+              const sx = colX + cellW * (0.14 + u1 * 0.72) + Math.sin(breathTime * 3.5 + s) * 5
+              const sy = curY + curH * (0.86 - life * 0.76)
+              const alpha = Math.sin(life * Math.PI)
+              if (s % 2 === 0) {
+                clashFx.circle(sx, sy, 4 + life * 6)
+                clashFx.fill({ color: 0xcbd5e1, alpha: alpha * 0.24 })
+              } else {
+                clashFx.circle(sx, sy, 2.2)
+                clashFx.fill({ color: 0xffd43b, alpha: alpha * 0.92 })
+              }
+            }
+          } else if (tplId === 'blue-samurai' || tplId === 'ghostblade-strike') {
+            // Diagonal Spectral Katana Slash Beams
+            const katanaColor = tplId === 'ghostblade-strike' ? 0xc084fc : 0x38bdf8
+            for (let b = 0; b < 3; b += 1) {
+              const sweep = (breathTime * 1.6 + b * 0.34 + col * 0.21) % 1
+              const by = curY + curH * (0.18 + b * 0.30)
+              const alpha = Math.sin(sweep * Math.PI) * 0.94
+              clashFx.moveTo(colX - 2, by + 18)
+              clashFx.lineTo(colX + cellW + 2, by - 18)
+              clashFx.stroke({ color: katanaColor, width: 6.5, alpha: alpha * 0.45 })
+              clashFx.moveTo(colX - 2, by + 18)
+              clashFx.lineTo(colX + cellW + 2, by - 18)
+              clashFx.stroke({ color: 0xe0f2fe, width: 2.2, alpha })
+            }
+          } else if (tplId === 'forge-anvil') {
+            // Molten Hammer Sparks & Glowing Embers
+            for (let e = 0; e < 12; e += 1) {
+              const u1 = deterministicUnit(e * 11.7 + col * 4.3)
+              const u2 = deterministicUnit(e * 23.9 + col * 2.1)
+              const life = (breathTime * (0.9 + u1 * 0.6) + u2) % 1
+              const ang = -Math.PI * 0.15 - u1 * Math.PI * 0.7
+              const dist = life * Math.max(cellW * 0.78, 48)
+              const ex = midX + Math.cos(ang) * dist * (e % 2 === 0 ? 1 : -1)
+              const ey = midY + Math.sin(ang) * dist + life * life * 24
+              const alpha = (1 - life) * 0.95
+              clashFx.circle(ex, ey, 2.6 * (1 - life * 0.5))
+              clashFx.fill({ color: e % 3 === 0 ? 0xfff3bf : 0xff6b35, alpha })
+            }
+          } else if (tplId === 'dust-rail') {
+            // Rail Express Gold Speed Lines
+            for (let l = 0; l < 8; l += 1) {
+              const u = deterministicUnit(l * 17.3 + col * 6.1)
+              const flow = (breathTime * 2.2 + u) % 1
+              const lx = colX + 6 + u * (cellW - 12)
+              const ly = curY + curH * (1 - flow)
+              const len = 18 + (l % 3) * 10
+              clashFx.moveTo(lx, Math.min(curY + curH, ly + len))
+              clashFx.lineTo(lx, Math.max(curY, ly))
+              clashFx.stroke({ color: l % 2 === 0 ? 0xffd43b : 0xfff3bf, width: 2.1, alpha: Math.sin(flow * Math.PI) * 0.88 })
+            }
+          } else {
+            // Default plasma clash sparks for other expanding wild slots
+            for (let pIdx = 0; pIdx < 8; pIdx += 1) {
+              const u = deterministicUnit(pIdx * 15.7 + col * 3.9)
+              const life = (breathTime * (0.95 + u * 0.5) + u) % 1
+              const ang = (pIdx / 8) * Math.PI * 2 + colPhase * 0.4
+              const px = midX + Math.cos(ang) * life * cellW * 0.46
+              const py = midY + Math.sin(ang) * life * cellW * 0.46
+              clashFx.circle(px, py, 2.2)
+              clashFx.fill({ color: pIdx % 2 === 0 ? 0xfff3bf : rimPrimary, alpha: (1 - life) * 0.9 })
+            }
+          }
+
+          clashFx.mask = clipMask
+          banner.addChild(clashFx)
         }
 
         // Bottom & top contrast bands inside column so crests & multiplier medallions pop
         const bands = new Graphics()
         bands.roundRect(colX, curY + curH - Math.min(62, curH * 0.34), cellW, Math.min(62, curH * 0.34), 9)
-        bands.fill({ color: 0x05080f, alpha: 0.70 })
+        bands.fill({ color: 0x05080f, alpha: 0.72 })
         bands.roundRect(colX, curY, cellW, Math.min(34, curH * 0.22), 9)
-        bands.fill({ color: 0x05080f, alpha: 0.55 })
+        bands.fill({ color: 0x05080f, alpha: 0.58 })
         bands.mask = clipMask
         banner.addChild(bands)
 
         // Glowing border + bespoke katana / lightning / flame / rail rim accents
         const frame = new Graphics()
         frame.roundRect(colX - 3, curY - 3, cellW + 6, curH + 6, 14)
-        frame.stroke({ color: rimPrimary, width: 4.5, alpha: 0.30 + pulse * 0.25 })
+        frame.stroke({ color: rimPrimary, width: 4.5, alpha: 0.32 + pulse * 0.26 })
         frame.roundRect(colX - 1, curY - 1, cellW + 2, curH + 2, 12)
         frame.stroke({ color: 0xfff3bf, width: 2.4, alpha: 0.96 })
 
@@ -3996,7 +4358,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         // Top column header tag (never truncated, theme-accurate)
         if (animProgress >= 0.25) {
           const topLabelStr = showdown
-            ? 'VS DUEL'
+            ? tplId === 'iron-fist'
+              ? 'KO DUEL'
+              : 'VS DUEL'
             : nudge
               ? `xNUDGE +${nudge.steps}`
               : isBookCol
@@ -4021,7 +4385,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         }
 
         // VS Showdown mini clash strip above the multiplier medallion (ONLY for duel-vs slots)
-        const isDuelFlipping = duelFlipStep >= 0 && (Boolean(showdown) || (sig === 'duel-vs' && duelVal !== undefined))
         if (showdown && animProgress >= 0.3) {
           const activeFighter =
             isDuelFlipping
@@ -4035,7 +4398,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               fontFamily: '"Arial Black", Arial, sans-serif',
               fontSize: Math.min(10, Math.max(8.5, cellW * 0.105)),
               fontWeight: '900',
-              fill: isDuelFlipping ? (duelFlipStep % 2 === 0 ? 0xfef08a : 0xfda4af) : 0xffc078,
+              fill: isDuelFlipping ? (duelFlipStep % 2 === 0 ? 0xfef08a : 0x7dd3fc) : 0xffd43b,
               stroke: { color: 0x05080f, width: 3 },
             }),
           })
@@ -4044,14 +4407,14 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           banner.addChild(clash)
         }
 
-        // Bold Ornate Multiplier Medallion at center-bottom of the vertical column banner
+        // Bold Slamming Ornate Multiplier Medallion at center-bottom of the vertical column banner
         if (animProgress >= 0.32) {
           const medT = Math.min(1, (animProgress - 0.32) / 0.34)
           const medScale = isDuelFlipping
-            ? 1.06 + (duelFlipStep % 2 === 0 ? 0.08 : -0.04)
+            ? 1.08 + (duelFlipStep % 2 === 0 ? 0.10 : -0.04)
             : medT < 1
-              ? 1.38 - 0.38 * easeOutBack(medT)
-              : 1 + pulse * 0.035
+              ? 1.46 - 0.46 * easeOutBack(medT)
+              : 1 + pulse * 0.05
           let multVal = showdown?.winningMult ?? nudge?.multiplier ?? duelVal
           if (isDuelFlipping) {
             if (showdown) {
@@ -4071,16 +4434,16 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           const mh = 30
           const cut = 8
           const plate = new Graphics()
-          // Glowing halo behind medallion
+          // Pulsing winner-colored impact halo behind medallion
           plate.poly([
-            -mw / 2 + cut, -mh / 2 - 2,
-            mw / 2 - cut, -mh / 2 - 2,
-            mw / 2 + 2, 0,
-            mw / 2 - cut, mh / 2 + 2,
-            -mw / 2 + cut, mh / 2 + 2,
-            -mw / 2 - 2, 0,
+            -mw / 2 + cut, -mh / 2 - 3,
+            mw / 2 - cut, -mh / 2 - 3,
+            mw / 2 + 3, 0,
+            mw / 2 - cut, mh / 2 + 3,
+            -mw / 2 + cut, mh / 2 + 3,
+            -mw / 2 - 3, 0,
           ])
-          plate.fill({ color: rimPrimary, alpha: 0.34 })
+          plate.fill({ color: winnerIsTop ? 0xff6b35 : 0x38bdf8, alpha: 0.36 + pulse * 0.24 })
 
           // Ornate metallic shield plate
           plate.poly([
@@ -4091,8 +4454,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             -mw / 2 + cut, mh / 2,
             -mw / 2, 0,
           ])
-          plate.fill({ color: 0x101624, alpha: 0.98 })
-          plate.stroke({ color: 0xffd43b, width: 2.3, alpha: 0.98 })
+          plate.fill({ color: 0x0d1322, alpha: 0.98 })
+          plate.stroke({ color: 0xffd43b, width: 2.5, alpha: 0.98 })
 
           const medLabel = new Text({
             text: medTextStr,
@@ -4735,11 +5098,17 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       width = Math.max(320, host.clientWidth || 960)
       height = Math.max(360, host.clientHeight || 540)
 
-      const isWidescreenCinema = cinemaModeRef.current && width >= 680
+      const isWidescreenCinema = cinemaModeRef.current && width >= 768
+      const isMobilePortrait = cinemaModeRef.current && width < 640
       const topTrackerSpace = hasTopTracker ? 38 : 0
-      const topReserve = (isWidescreenCinema ? 62 : 52) + topTrackerSpace
-      const bottomReserve = 34
-      const availW = isWidescreenCinema ? Math.round(width * 0.58) : Math.max(260, width - 22)
+      const topReserve = (isWidescreenCinema ? 62 : isMobilePortrait ? 64 : 52) + topTrackerSpace
+      // On narrow mobile portraits, reserve bottom corner space so the compact Live2D cameo (w-24 h-28) NEVER obscures any reel cell
+      const bottomReserve = isMobilePortrait ? 116 : 34
+      const availW = isWidescreenCinema
+        ? Math.round(width * 0.58)
+        : isMobilePortrait
+          ? Math.max(260, Math.round(width * 0.96))
+          : Math.max(260, width - 22)
       const availH = Math.max(196, height - topReserve - bottomReserve)
 
       // Lock every reel cell to near-square proportions (cellW / cellH in [0.94, 1.12])
@@ -4760,7 +5129,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       frameW = Math.round(pad * 2 + template.reels * cellW + (template.reels - 1) * gap)
       frameH = Math.round(pad * 2 + template.rows * cellH + (template.rows - 1) * gap)
       frameX = Math.round((width - frameW) / 2)
-      frameY = Math.round(topReserve + Math.max(0, (availH - frameH) / 2))
+      frameY = isMobilePortrait
+        ? Math.round(topReserve + Math.max(0, (availH - frameH) * 0.25))
+        : Math.round(topReserve + Math.max(0, (availH - frameH) / 2))
       plaqueY = hasTopTracker ? Math.max(18, frameY - 56) : Math.max(20, frameY - 22)
 
       const reusableCabinetChildren = new Set([
@@ -4881,11 +5252,12 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     }
 
     const init = async () => {
+      const maxRes = isCoarseOrMobileDevice() ? 1.5 : 2
       await app.init({
         antialias: true,
         backgroundAlpha: 0,
         preference: 'webgl',
-        resolution: Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1)),
+        resolution: Math.min(maxRes, Math.max(1, globalThis.devicePixelRatio || 1)),
         autoDensity: true,
       })
       if (cancelled || !host) {
@@ -5105,12 +5477,16 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           attackLayerDirty = false
         }
 
-        // Pour continuous celebratory gold coins while Beat 4 Tiered Win Celebration is rolling
+        // Pour continuous theme-matched celebratory coins & sparks while Beat 4 Tiered Win Celebration is rolling
         if (celebrationRef.current && !celebrationSkippedRef.current) {
           celebrationCoinTickRef.current += dt
           if (celebrationCoinTickRef.current >= 0.42) {
             celebrationCoinTickRef.current = 0
             spawnCoinFountain(12)
+            const beat4Theme = getBeat4ThemeSkin(template.id)
+            const burstX = frameX + frameW * (0.25 + 0.5 * deterministicUnit(idleClock * 17 + 3))
+            const burstY = frameY + frameH * (0.22 + 0.35 * deterministicUnit(idleClock * 23 + 7))
+            spawnRadialSparks(burstX, burstY, 10, beat4Theme.sparkPrimary, beat4Theme.sparkSecondary)
           }
         }
 
@@ -5902,16 +6278,73 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       app.ticker.add(ticker)
       const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null
       observer?.observe(host)
-      ;(app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: typeof ticker }).__slotObserver = observer ?? undefined
-      ;(app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: typeof ticker }).__slotTicker = ticker
+
+      // Auto-pause main WebGL ticker when tab is hidden or cabinet scrolls off-viewport
+      let isTabHidden = typeof document !== 'undefined' ? document.hidden : false
+      let isInViewport = true
+      const syncCabinetTicker = () => {
+        if (cancelled) return
+        const shouldRun = !isTabHidden && isInViewport
+        try {
+          if (shouldRun) {
+            if (!app.ticker.started) app.ticker.start()
+          } else if (app.ticker.started) {
+            app.ticker.stop()
+          }
+        } catch {
+          // ignore teardown race
+        }
+      }
+      const onVisibilityChange = () => {
+        isTabHidden = document.hidden
+        syncCabinetTicker()
+      }
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', onVisibilityChange)
+      }
+      const visibilityObserver =
+        typeof IntersectionObserver !== 'undefined'
+          ? new IntersectionObserver(
+              (entries) => {
+                const entry = entries[0]
+                if (!entry) return
+                isInViewport = entry.isIntersecting
+                syncCabinetTicker()
+              },
+              { threshold: 0.01 },
+            )
+          : null
+      visibilityObserver?.observe(host)
+      syncCabinetTicker()
+
+      type CabinetInternalApp = Application & {
+        __slotObserver?: ResizeObserver
+        __slotVisibilityObserver?: IntersectionObserver
+        __slotVisibilityHandler?: () => void
+        __slotTicker?: typeof ticker
+      }
+      const internalApp = app as CabinetInternalApp
+      internalApp.__slotObserver = observer ?? undefined
+      internalApp.__slotVisibilityObserver = visibilityObserver ?? undefined
+      internalApp.__slotVisibilityHandler = onVisibilityChange
+      internalApp.__slotTicker = ticker
     }
     void init()
     return () => {
       cancelled = true
       readyRef.current = false
       queuedSpinRef.current = null
-      const internal = app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: (ticker: { deltaTime: number }) => void }
+      const internal = app as Application & {
+        __slotObserver?: ResizeObserver
+        __slotVisibilityObserver?: IntersectionObserver
+        __slotVisibilityHandler?: () => void
+        __slotTicker?: (ticker: { deltaTime: number }) => void
+      }
       internal.__slotObserver?.disconnect()
+      internal.__slotVisibilityObserver?.disconnect()
+      if (internal.__slotVisibilityHandler && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', internal.__slotVisibilityHandler)
+      }
       if (internal.__slotTicker) app.ticker.remove(internal.__slotTicker)
       flyingOrbs.forEach((orb) => {
         try { orb.container.destroy({ children: true }) } catch { /* ignore */ }
@@ -5999,6 +6432,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const shimmerRows = Math.min(template.rows, 5)
   const accentHex = template.atmosphere.accentHex
   const mascotSecondaryHex = hexColor(template.atmosphere.highlight)
+  const beat4Skin = getBeat4ThemeSkin(template.id)
 
   const mascotRigState: MascotChoreographyState = mascotAttacking ? 'attack' : mascotMood
   const mascotBubbleText =
@@ -6384,7 +6818,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       onPointerLeave={handleCabinetPointerLeave}
       className={[
         'relative w-full overflow-hidden select-none',
-        cinemaMode ? 'min-h-[500px] lg:min-h-[560px]' : 'min-h-[380px]',
+        cinemaMode ? 'min-h-[420px] sm:aspect-[16/9] sm:min-h-[480px] lg:min-h-[560px]' : 'min-h-[380px]',
         className ?? '',
       ].join(' ')}
       style={{
@@ -6493,6 +6927,105 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           transition: 'opacity 180ms ease-out',
         }}
       />
+
+      {/* MOBILE COMPACT SLIM TOP PILL (< 768px): Feature Buy + Active Twist (replaces bulky desktop left wing) */}
+      {cinemaMode && (
+        <div
+          data-mobile-top-pill="true"
+          className="pointer-events-none absolute inset-x-2 top-1.5 z-20 flex items-center justify-between gap-1.5 md:hidden"
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onOpenFeatureBuy?.()
+            }}
+            aria-label={`Open ${template.title} Feature Buy`}
+            className="pointer-events-auto inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.1em] text-white shadow-lg backdrop-blur-md active:scale-95"
+            style={{
+              borderColor: `${accentHex}cc`,
+              background: `linear-gradient(135deg, rgba(10,14,26,0.92) 0%, ${accentHex}38 100%)`,
+              boxShadow: `0 0 14px ${accentHex}44`,
+            }}
+          >
+            <Zap className="h-3 w-3 shrink-0" style={{ color: accentHex }} />
+            <span>Buy</span>
+            <span className="rounded-full bg-black/45 px-1.5 py-0.5 text-[9px] text-amber-200 tabular-nums">
+              {standardBuyTier?.costMultiplier ?? 80}×
+            </span>
+          </button>
+
+          <div
+            className="inline-flex min-w-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[9.5px] font-black uppercase tracking-[0.1em] text-slate-100 shadow-lg backdrop-blur-md"
+            style={{
+              borderColor: `${accentHex}66`,
+              background: 'rgba(6, 10, 20, 0.86)',
+            }}
+          >
+            <Sparkles className="h-3 w-3 shrink-0" style={{ color: accentHex }} />
+            <span className="truncate">{template.mechanicShortBadge}</span>
+            {globalMultiplier > 1 && (
+              <span className="shrink-0 text-amber-300 tabular-nums">{globalMultiplier}×</span>
+            )}
+          </div>
+
+          {onOpenRules && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onOpenRules()
+              }}
+              aria-label={`Open ${template.title} paytable and rules`}
+              className="pointer-events-auto grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/15 bg-slate-950/80 text-slate-200 backdrop-blur-md"
+            >
+              <Info className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* MOBILE COMPACT LIVE2D HERO CORNER CAMEO (< 768px): tucked cleanly in bottom-right corner, never obscures any reel cell */}
+      {cinemaMode && !mascotFailed && (
+        <div
+          data-mobile-mascot-cameo="true"
+          data-mascot-state={mascotRigState}
+          className="pointer-events-none absolute bottom-1 right-1 z-[15] flex h-28 w-24 items-end justify-center md:hidden"
+        >
+          <div
+            aria-hidden="true"
+            className="absolute bottom-1 h-20 w-20 rounded-full blur-xl"
+            style={{
+              background:
+                mascotRigState === 'celebrate'
+                  ? 'radial-gradient(circle, rgba(255,212,59,0.68) 0%, transparent 72%)'
+                  : `radial-gradient(circle, ${accentHex}55 0%, transparent 72%)`,
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Hype Hero Mascot"
+            title="Tap hero for hype!"
+            onClick={handleMascotHypeTap}
+            className="pointer-events-auto relative z-10 h-full w-full cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-none"
+          >
+            <PixiLive2DMascot
+              src={mascotUrl}
+              alt={`${template.title} hero mascot`}
+              mood={mascotRigState}
+              accentHex={accentHex}
+              secondaryHex={mascotSecondaryHex}
+              lookTargetX={mascotLook.x}
+              lookTargetY={mascotLook.y}
+              hypePulseSeq={mascotHypeTick}
+              reducedMotion={reducedMotion}
+              compactCameo
+              onError={() => setMascotFailed(true)}
+              className="h-full w-full"
+            />
+          </button>
+        </div>
+      )}
 
       {/* LEFT WING (~19% stage width on widescreen): Feature Buy Crest + Live Signature Mechanic HUD Tower */}
       {cinemaMode && (
@@ -6784,24 +7317,71 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         </div>
       )}
 
-      {/* TIERED WIN CELEBRATION OVERLAY (BIG >=15x -> MEGA >=35x -> SUPER >=75x -> EPIC >=150x) */}
+      {/* TIERED WIN CELEBRATION OVERLAY (BIG >=15x -> MEGA >=35x -> SUPER >=75x -> EPIC >=150x) with Theme-Specific Beat 4 Skins */}
       {celebration && (
         <div
           role="button"
           tabIndex={0}
+          data-beat4-skin={beat4Skin.id}
           onClick={handleCelebrationClick}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') handleCelebrationClick(e as unknown as React.MouseEvent)
           }}
           aria-label={`${displayTier.label} ${formatGc(celebration.targetAmount)} — click to continue`}
-          className="absolute inset-0 z-30 flex cursor-pointer items-center justify-center overflow-hidden bg-black/48 backdrop-blur-[2px]"
+          className="absolute inset-0 z-30 flex cursor-pointer items-center justify-center overflow-hidden bg-black/50 backdrop-blur-[2px]"
         >
-          {/* Rotating Radial Sunbeams behind Banner */}
+          {/* Theme-Specific Beat 4 Ambient Stage Backdrop */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{ background: beat4Skin.backdropOverlay }}
+          />
+
+          {/* Theme-Specific Beat 4 Signature Backdrop VFX */}
+          {beat4Skin.id === 'neon-vegas' && (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden opacity-65">
+              <div
+                className="absolute -left-1/4 top-1/2 h-1.5 w-[150%] -rotate-12 blur-[1px]"
+                style={{ background: 'linear-gradient(90deg, transparent, #ff4fd8, #ffd166, transparent)' }}
+              />
+              <div
+                className="absolute -left-1/4 top-1/2 h-1.5 w-[150%] rotate-12 blur-[1px]"
+                style={{ background: 'linear-gradient(90deg, transparent, #38bdf8, #ff4fd8, transparent)' }}
+              />
+            </div>
+          )}
+
+          {beat4Skin.id === 'olympus-thunder' && (
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 600 320"
+              className="pointer-events-none absolute inset-0 h-full w-full opacity-70"
+            >
+              <path
+                d="M78 12 L52 108 L86 108 L44 238"
+                fill="none"
+                stroke="#38bdf8"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M522 14 L548 112 L514 112 L556 242"
+                fill="none"
+                stroke="#fbcd5b"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
+
+          {/* Rotating Radial Sunbeams behind Banner (Theme-tinted) */}
           <div
             aria-hidden="true"
             className="gampo-sunbeam-spin pointer-events-none absolute h-[460px] w-[460px] rounded-full opacity-55"
             style={{
-              background: `repeating-conic-gradient(from 0deg, ${displayTier.border}44 0deg 14deg, transparent 14deg 30deg)`,
+              background: `repeating-conic-gradient(from 0deg, ${beat4Skin.sunbeamHex}48 0deg 14deg, transparent 14deg 30deg)`,
               maskImage: 'radial-gradient(circle, rgba(0,0,0,0.92) 15%, transparent 68%)',
               WebkitMaskImage: 'radial-gradient(circle, rgba(0,0,0,0.92) 15%, transparent 68%)',
             }}
@@ -6813,20 +7393,42 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             aria-hidden="true"
             className="gampo-shockwave-ring pointer-events-none absolute h-56 w-56 rounded-full border-4"
             style={{
-              borderColor: displayTier.border,
+              borderColor: beat4Skin.id === 'royal-gold' ? displayTier.border : beat4Skin.sunbeamHex,
               boxShadow: `0 0 36px ${displayTier.glow}`,
             }}
           />
 
+          {/* Arena KO Secondary Ring Flash Shockwave */}
+          {beat4Skin.id === 'arena-ko' && (
+            <div
+              key={`ko-shockwave-${celebrationTierPulse}`}
+              aria-hidden="true"
+              className="gampo-shockwave-ring pointer-events-none absolute h-72 w-72 rounded-full border-[3px]"
+              style={{
+                borderColor: '#ff922b',
+                animationDelay: '110ms',
+                boxShadow: '0 0 42px rgba(255, 77, 46, 0.72)',
+              }}
+            />
+          )}
+
           <div
             className="relative z-10 flex min-w-[290px] max-w-[440px] flex-col items-center rounded-3xl border-2 px-7 py-5 text-center shadow-2xl"
             style={{
-              borderColor: displayTier.border,
+              borderColor: beat4Skin.id === 'royal-gold' ? displayTier.border : beat4Skin.sunbeamHex,
               background: displayTier.badgeBg,
               boxShadow: `0 0 64px ${displayTier.glow}, inset 0 1px 0 rgba(255,255,255,0.28)`,
               animation: 'gampoWinBurst 260ms cubic-bezier(0.22, 1.32, 0.36, 1) forwards',
             }}
           >
+            {/* Western Saloon Wanted Poster inner dashed border */}
+            {beat4Skin.id === 'western-saloon' && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-2 rounded-2xl border border-dashed border-amber-300/45"
+              />
+            )}
+
             {/* 3D Spinning Embossed Metallic Tier Medallion Crest */}
             <div className="relative -mt-10 mb-2 flex items-center justify-center">
               <div
@@ -6849,7 +7451,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             </div>
 
             <div className="text-[10px] font-black uppercase tracking-[0.26em] text-amber-200/90">
-              {displayTier.sublabel} · {celebration.ratio.toFixed(1)}×
+              {beat4Skin.flavorTag} · {displayTier.sublabel} · {celebration.ratio.toFixed(1)}×
             </div>
             <div
               className="mt-0.5 bg-clip-text text-4xl font-black tracking-tight text-transparent sm:text-5xl"

@@ -18,71 +18,71 @@ export interface OddsModeConfig {
   accentHex: string
 }
 
-export const ODDS_MODE_STORAGE_KEY = 'gampo_v2_odds_mode'
+export const ODDS_MODE_STORAGE_KEY = 'gampo_v2_odds_mode_v2'
 
 export const ODDS_MODES: readonly OddsModeConfig[] = [
   {
-    id: 'lucky',
-    label: 'Lucky · Easiest',
-    shortLabel: 'Lucky',
-    subtitle: 'Generous practice play with +25% win lift, +6% payout boost, and faster slot bonuses.',
-    winBoost: 1.25,
-    payoutBoost: 1.06,
-    maxRtp: 0.998,
-    slotScatterBoost: 1.55,
-    slotWildBoost: 1.35,
-    slotHighPayBoost: 1.24,
-    accentHex: '#00e701',
-  },
-  {
-    id: 'balanced',
-    label: 'Balanced · Story',
-    shortLabel: 'Balanced',
-    subtitle: 'Smooth practice cadence with +10% win lift, +2% payout boost, and steady bonus frequency.',
-    winBoost: 1.1,
-    payoutBoost: 1.02,
-    maxRtp: 0.988,
-    slotScatterBoost: 1.22,
-    slotWildBoost: 1.14,
-    slotHighPayBoost: 1.1,
-    accentHex: '#f5c451',
-  },
-  {
     id: 'strict',
-    label: 'Strict · Casino',
+    label: 'Strict · Default',
     shortLabel: 'Strict',
-    subtitle: 'Unmodified baseline house-edge math (1.00x) for realistic probability drills.',
+    subtitle: 'Authentic unmodified house-edge math (1.00×) for realistic probability drills.',
     winBoost: 1.0,
     payoutBoost: 1.0,
-    maxRtp: 0.985,
+    maxRtp: 0.98,
     slotScatterBoost: 1.0,
     slotWildBoost: 1.0,
     slotHighPayBoost: 1.0,
     accentHex: '#38bdf8',
   },
+  {
+    id: 'balanced',
+    label: 'Balanced · Story',
+    shortLabel: 'Balanced',
+    subtitle: 'Measured practice lift with +6% win boost, +1.5% payout boost, and steady bonus cadence.',
+    winBoost: 1.06,
+    payoutBoost: 1.015,
+    maxRtp: 0.985,
+    slotScatterBoost: 1.15,
+    slotWildBoost: 1.1,
+    slotHighPayBoost: 1.06,
+    accentHex: '#f5c451',
+  },
+  {
+    id: 'lucky',
+    label: 'Lucky · Boosted',
+    shortLabel: 'Lucky',
+    subtitle: 'Relaxed practice play with +14% win lift, +3% payout boost, and livelier slot bonuses.',
+    winBoost: 1.14,
+    payoutBoost: 1.03,
+    maxRtp: 0.996,
+    slotScatterBoost: 1.32,
+    slotWildBoost: 1.2,
+    slotHighPayBoost: 1.12,
+    accentHex: '#00e701',
+  },
 ] as const
 
 const ODDS_MODE_MAP: Record<OddsMode, OddsModeConfig> = {
-  lucky: ODDS_MODES[0],
+  strict: ODDS_MODES[0],
   balanced: ODDS_MODES[1],
-  strict: ODDS_MODES[2],
+  lucky: ODDS_MODES[2],
 }
 
 const BONUS_CADENCE_TARGET: Record<OddsMode, number> = {
-  lucky: 45,
-  balanced: 75,
-  strict: 120,
+  strict: 135,
+  balanced: 90,
+  lucky: 62,
 }
 
-const CYCLE_ORDER: readonly OddsMode[] = ['lucky', 'balanced', 'strict']
+const CYCLE_ORDER: readonly OddsMode[] = ['strict', 'balanced', 'lucky']
 
 function isOddsMode(value: unknown): value is OddsMode {
   return value === 'lucky' || value === 'balanced' || value === 'strict'
 }
 
 function loadInitialOddsMode(): OddsMode {
-  const stored = readStorage<unknown>(ODDS_MODE_STORAGE_KEY, 'lucky')
-  return isOddsMode(stored) ? stored : 'lucky'
+  const stored = readStorage<unknown>(ODDS_MODE_STORAGE_KEY, 'strict')
+  return isOddsMode(stored) ? stored : 'strict'
 }
 
 export interface OddsModeState {

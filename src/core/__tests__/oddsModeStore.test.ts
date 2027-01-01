@@ -49,51 +49,52 @@ describe('core/oddsModeStore', () => {
   beforeEach(() => {
     const mem = createMemoryStorage()
     vi.stubGlobal('localStorage', mem)
-    oddsModeStore.setState({ mode: 'lucky' })
+    oddsModeStore.setState({ mode: 'strict' })
   })
 
-  it('exposes all 3 odds modes with exact contract constants and defaults to lucky', () => {
-    expect(ODDS_MODE_STORAGE_KEY).toBe('gampo_v2_odds_mode')
+  it('exposes all 3 odds modes with exact contract constants and defaults to strict', () => {
+    expect(ODDS_MODE_STORAGE_KEY).toBe('gampo_v2_odds_mode_v2')
     expect(ODDS_MODES).toHaveLength(3)
-    expect(ODDS_MODES.map((m) => m.id)).toEqual(['lucky', 'balanced', 'strict'])
-    expect(getActiveOddsMode()).toBe('lucky')
+    expect(ODDS_MODES.map((m) => m.id)).toEqual(['strict', 'balanced', 'lucky'])
+    expect(getActiveOddsMode()).toBe('strict')
 
-    const lucky = getOddsModeConfig('lucky')
-    expect(lucky).toMatchObject({
-      id: 'lucky',
-      winBoost: 1.25,
-      payoutBoost: 1.06,
-      maxRtp: 0.998,
-      slotScatterBoost: 1.55,
-      slotWildBoost: 1.35,
-      slotHighPayBoost: 1.24,
+    const strict = getOddsModeConfig('strict')
+    expect(strict).toMatchObject({
+      id: 'strict',
+      label: 'Strict · Default',
+      winBoost: 1.0,
+      payoutBoost: 1.0,
+      maxRtp: 0.98,
+      slotScatterBoost: 1.0,
+      slotWildBoost: 1.0,
+      slotHighPayBoost: 1.0,
     })
 
     const balanced = getOddsModeConfig('balanced')
     expect(balanced).toMatchObject({
       id: 'balanced',
-      winBoost: 1.1,
-      payoutBoost: 1.02,
-      maxRtp: 0.988,
-      slotScatterBoost: 1.22,
-      slotWildBoost: 1.14,
-      slotHighPayBoost: 1.1,
+      winBoost: 1.06,
+      payoutBoost: 1.015,
+      maxRtp: 0.985,
+      slotScatterBoost: 1.15,
+      slotWildBoost: 1.1,
+      slotHighPayBoost: 1.06,
     })
 
-    const strict = getOddsModeConfig('strict')
-    expect(strict).toMatchObject({
-      id: 'strict',
-      winBoost: 1.0,
-      payoutBoost: 1.0,
-      maxRtp: 0.985,
-      slotScatterBoost: 1.0,
-      slotWildBoost: 1.0,
-      slotHighPayBoost: 1.0,
+    const lucky = getOddsModeConfig('lucky')
+    expect(lucky).toMatchObject({
+      id: 'lucky',
+      winBoost: 1.14,
+      payoutBoost: 1.03,
+      maxRtp: 0.996,
+      slotScatterBoost: 1.32,
+      slotWildBoost: 1.2,
+      slotHighPayBoost: 1.12,
     })
   })
 
-  it('cycles modes lucky -> balanced -> strict -> lucky and persists via writeStorage', () => {
-    expect(oddsModeStore.getState().mode).toBe('lucky')
+  it('cycles modes strict -> balanced -> lucky -> strict and persists via writeStorage', () => {
+    expect(oddsModeStore.getState().mode).toBe('strict')
 
     const first = oddsModeStore.getState().cycleMode()
     expect(first).toBe('balanced')
@@ -101,28 +102,28 @@ describe('core/oddsModeStore', () => {
     expect(readStorage(ODDS_MODE_STORAGE_KEY, null)).toBe('balanced')
 
     const second = oddsModeStore.getState().cycleMode()
-    expect(second).toBe('strict')
-    expect(readStorage(ODDS_MODE_STORAGE_KEY, null)).toBe('strict')
-
-    const third = oddsModeStore.getState().cycleMode()
-    expect(third).toBe('lucky')
+    expect(second).toBe('lucky')
     expect(readStorage(ODDS_MODE_STORAGE_KEY, null)).toBe('lucky')
 
-    oddsModeStore.getState().setMode('strict')
-    expect(getActiveOddsMode()).toBe('strict')
+    const third = oddsModeStore.getState().cycleMode()
+    expect(third).toBe('strict')
     expect(readStorage(ODDS_MODE_STORAGE_KEY, null)).toBe('strict')
+
+    oddsModeStore.getState().setMode('lucky')
+    expect(getActiveOddsMode()).toBe('lucky')
+    expect(readStorage(ODDS_MODE_STORAGE_KEY, null)).toBe('lucky')
   })
 
   it('enforces oddsWinChance boosts and strict probability caps (<= 0.99 lucky, <= 0.985 balanced, identity strict)', () => {
-    // Lucky: 1.25x clamped to 0.99
-    expect(oddsWinChance(0.5, 'lucky')).toBeCloseTo(0.625, 6)
-    expect(oddsWinChance(0.85, 'lucky')).toBe(0.99)
+    // Lucky: 1.14x clamped to 0.99
+    expect(oddsWinChance(0.5, 'lucky')).toBeCloseTo(0.57, 6)
+    expect(oddsWinChance(0.9, 'lucky')).toBe(0.99)
     expect(oddsWinChance(0.995, 'lucky')).toBe(0.99)
     expect(oddsWinChance(0, 'lucky')).toBe(0)
     expect(oddsWinChance(-0.2, 'lucky')).toBe(0)
 
-    // Balanced: 1.10x clamped to 0.985
-    expect(oddsWinChance(0.5, 'balanced')).toBeCloseTo(0.55, 6)
+    // Balanced: 1.06x clamped to 0.985
+    expect(oddsWinChance(0.5, 'balanced')).toBeCloseTo(0.53, 6)
     expect(oddsWinChance(0.95, 'balanced')).toBe(0.985)
     expect(oddsWinChance(0.99, 'balanced')).toBe(0.985)
 
@@ -133,31 +134,31 @@ describe('core/oddsModeStore', () => {
     expect(oddsWinChance(0, 'strict')).toBe(0)
   })
 
-  it('enforces oddsBoostedRtp cap invariants (<= 0.998 / <= 99.8) across both 0..1 and 0..100 scales', () => {
+  it('enforces oddsBoostedRtp cap invariants (<= 0.996 / <= 99.6 lucky, <= 0.985 balanced) across both 0..1 and 0..100 scales', () => {
     // 0..1 scale
-    expect(oddsBoostedRtp(0.92, 'lucky')).toBeCloseTo(0.9752, 4)
-    expect(oddsBoostedRtp(0.96, 'lucky')).toBe(0.998)
-    expect(oddsBoostedRtp(0.99, 'lucky')).toBe(0.998)
-    expect(oddsBoostedRtp(0.95, 'balanced')).toBeCloseTo(0.969, 4)
-    expect(oddsBoostedRtp(0.98, 'balanced')).toBe(0.988)
+    expect(oddsBoostedRtp(0.92, 'lucky')).toBeCloseTo(0.9476, 4)
+    expect(oddsBoostedRtp(0.97, 'lucky')).toBe(0.996)
+    expect(oddsBoostedRtp(0.99, 'lucky')).toBe(0.996)
+    expect(oddsBoostedRtp(0.95, 'balanced')).toBeCloseTo(0.96425, 5)
+    expect(oddsBoostedRtp(0.98, 'balanced')).toBe(0.985)
     expect(oddsBoostedRtp(0.97, 'strict')).toBe(0.97)
     expect(oddsBoostedRtp(0.99, 'strict')).toBe(0.99)
 
     // 0..100 scale
-    expect(oddsBoostedRtp(92, 'lucky')).toBeCloseTo(97.52, 2)
-    expect(oddsBoostedRtp(97, 'lucky')).toBe(99.8)
-    expect(oddsBoostedRtp(99, 'lucky')).toBe(99.8)
-    expect(oddsBoostedRtp(95, 'balanced')).toBeCloseTo(96.9, 2)
-    expect(oddsBoostedRtp(98, 'balanced')).toBe(98.8)
+    expect(oddsBoostedRtp(92, 'lucky')).toBeCloseTo(94.76, 2)
+    expect(oddsBoostedRtp(97, 'lucky')).toBe(99.6)
+    expect(oddsBoostedRtp(99, 'lucky')).toBe(99.6)
+    expect(oddsBoostedRtp(95, 'balanced')).toBeCloseTo(96.425, 3)
+    expect(oddsBoostedRtp(98, 'balanced')).toBe(98.5)
     expect(oddsBoostedRtp(97, 'strict')).toBe(97)
     expect(oddsBoostedRtp(99, 'strict')).toBe(99)
 
     // Sweep high baselines to verify strict house-edge cap never reaches 100%
     for (const base of [0.85, 0.92, 0.95, 0.97, 0.99]) {
-      expect(oddsBoostedRtp(base, 'lucky')).toBeLessThanOrEqual(0.998)
-      expect(oddsBoostedRtp(base, 'balanced')).toBeLessThanOrEqual(0.988)
-      expect(oddsBoostedRtp(base * 100, 'lucky')).toBeLessThanOrEqual(99.8)
-      expect(oddsBoostedRtp(base * 100, 'balanced')).toBeLessThanOrEqual(98.8)
+      expect(oddsBoostedRtp(base, 'lucky')).toBeLessThanOrEqual(0.996)
+      expect(oddsBoostedRtp(base, 'balanced')).toBeLessThanOrEqual(0.985)
+      expect(oddsBoostedRtp(base * 100, 'lucky')).toBeLessThanOrEqual(99.6)
+      expect(oddsBoostedRtp(base * 100, 'balanced')).toBeLessThanOrEqual(98.5)
     }
   })
 
@@ -166,41 +167,41 @@ describe('core/oddsModeStore', () => {
     expect(oddsPayoutMultiplier(2, 0.96, 'strict')).toBe(2)
     expect(oddsPayoutMultiplier(36, 0.973, 'strict')).toBe(36)
 
-    // Lucky: capped so effective RTP <= 0.998
-    expect(oddsPayoutMultiplier(10, 0.92, 'lucky')).toBe(10.6)
-    expect(oddsPayoutMultiplier(10, 0.96, 'lucky')).toBe(10.4) // 0.998 / 0.96 = 1.03958 -> 10.40
-    expect(oddsPayoutMultiplier(10, 96, 'lucky')).toBe(10.4) // percent scale works identically
+    // Lucky: capped so effective RTP <= 0.996
+    expect(oddsPayoutMultiplier(10, 0.92, 'lucky')).toBe(10.3)
+    expect(oddsPayoutMultiplier(10, 0.97, 'lucky')).toBe(10.27) // 0.996 / 0.97 = 1.0268 -> 10.27
+    expect(oddsPayoutMultiplier(10, 97, 'lucky')).toBe(10.27) // percent scale works identically
 
-    // Balanced: capped so effective RTP <= 0.988
-    expect(oddsPayoutMultiplier(10, 0.95, 'balanced')).toBe(10.2)
-    expect(oddsPayoutMultiplier(10, 0.98, 'balanced')).toBe(10.08) // 0.988 / 0.98 = 1.00816 -> 10.08
+    // Balanced: capped so effective RTP <= 0.985
+    expect(oddsPayoutMultiplier(10, 0.95, 'balanced')).toBe(10.15)
+    expect(oddsPayoutMultiplier(10, 0.98, 'balanced')).toBe(10.05) // 0.985 / 0.98 = 1.0051 -> 10.05
     expect(oddsPayoutMultiplier(0, 0.96, 'lucky')).toBe(0)
   })
 
   it('returns exact oddsSlotWeightModifiers and bonusCadenceTarget for all 3 modes', () => {
-    expect(oddsSlotWeightModifiers('lucky')).toEqual({
-      scatterBoost: 1.55,
-      wildBoost: 1.35,
-      highPayBoost: 1.24,
-      bonusCadenceTarget: 45,
-    })
-
-    expect(oddsSlotWeightModifiers('balanced')).toEqual({
-      scatterBoost: 1.22,
-      wildBoost: 1.14,
-      highPayBoost: 1.1,
-      bonusCadenceTarget: 75,
-    })
-
     expect(oddsSlotWeightModifiers('strict')).toEqual({
       scatterBoost: 1.0,
       wildBoost: 1.0,
       highPayBoost: 1.0,
-      bonusCadenceTarget: 120,
+      bonusCadenceTarget: 135,
+    })
+
+    expect(oddsSlotWeightModifiers('balanced')).toEqual({
+      scatterBoost: 1.15,
+      wildBoost: 1.1,
+      highPayBoost: 1.06,
+      bonusCadenceTarget: 90,
+    })
+
+    expect(oddsSlotWeightModifiers('lucky')).toEqual({
+      scatterBoost: 1.32,
+      wildBoost: 1.2,
+      highPayBoost: 1.12,
+      bonusCadenceTarget: 62,
     })
   })
 
-  it('scales slotMath payouts cleanly across lucky (1.06x), balanced (1.02x), and strict (1.0x) with deterministic spins', () => {
+  it('scales slotMath payouts cleanly across lucky (1.03x), balanced (1.015x), and strict (1.0x) with deterministic spins', () => {
     const template = SLOT_TEMPLATES['vault-rush']
     const ace = template.symbols.find((s) => s.label === 'A')!
     const ten = template.symbols.find((s) => s.label === '10')!
@@ -219,8 +220,8 @@ describe('core/oddsModeStore', () => {
     const luckyEval = evaluateSlot('vault-rush', grid, 10, undefined, { oddsMode: 'lucky' })
 
     expect(strictEval.totalPayout).toBeCloseTo(10 * ace.payouts[5], 2)
-    expect(balancedEval.totalPayout).toBeCloseTo(strictEval.totalPayout * 1.02, 2)
-    expect(luckyEval.totalPayout).toBeCloseTo(strictEval.totalPayout * 1.06, 2)
+    expect(balancedEval.totalPayout).toBeCloseTo(strictEval.totalPayout * 1.015, 2)
+    expect(luckyEval.totalPayout).toBeCloseTo(strictEval.totalPayout * 1.03, 2)
 
     // Identical grid + same mode is 100% deterministic
     const luckyEvalRepeat = evaluateSlot('vault-rush', grid, 10, undefined, { oddsMode: 'lucky' })
@@ -230,12 +231,12 @@ describe('core/oddsModeStore', () => {
     // Lucky yields higher scatter frequency than strict across a large deterministic sample
     rotateSeeds('odds-scatter-strict')
     let strictScatters = 0
-    for (let i = 0; i < 300; i += 1) {
+    for (let i = 0; i < 400; i += 1) {
       strictScatters += spinSlot('vault-rush', 10, { oddsMode: 'strict' }).scatterCount
     }
     rotateSeeds('odds-scatter-lucky')
     let luckyScatters = 0
-    for (let i = 0; i < 300; i += 1) {
+    for (let i = 0; i < 400; i += 1) {
       luckyScatters += spinSlot('vault-rush', 10, { oddsMode: 'lucky' }).scatterCount
     }
     expect(luckyScatters).toBeGreaterThan(strictScatters)
@@ -245,18 +246,18 @@ describe('core/oddsModeStore', () => {
     expect(getEffectiveSlotRtp(96.2, 'strict')).toBe(96.2)
     expect(getEffectiveSlotRtp(99.1, 'strict')).toBe(99.1)
 
-    expect(getEffectiveSlotRtp(95.0, 'balanced')).toBeCloseTo(96.9, 2)
-    expect(getEffectiveSlotRtp(97.5, 'balanced')).toBe(98.8)
+    expect(getEffectiveSlotRtp(95.0, 'balanced')).toBeCloseTo(96.425, 3)
+    expect(getEffectiveSlotRtp(97.5, 'balanced')).toBe(98.5)
 
-    expect(getEffectiveSlotRtp(93.0, 'lucky')).toBeCloseTo(98.58, 2)
-    expect(getEffectiveSlotRtp(96.2, 'lucky')).toBe(99.8)
-    expect(getEffectiveSlotRtp(99.0, 'lucky')).toBe(99.8)
+    expect(getEffectiveSlotRtp(93.0, 'lucky')).toBeCloseTo(95.79, 2)
+    expect(getEffectiveSlotRtp(97.0, 'lucky')).toBe(99.6)
+    expect(getEffectiveSlotRtp(99.0, 'lucky')).toBe(99.6)
 
     // Delegates to active store mode when mode is omitted
     oddsModeStore.getState().setMode('balanced')
-    expect(getEffectiveSlotRtp(96.0)).toBeCloseTo(97.92, 2)
+    expect(getEffectiveSlotRtp(96.0)).toBeCloseTo(97.44, 2)
     oddsModeStore.getState().setMode('lucky')
-    expect(getEffectiveSlotRtp(96.0)).toBe(99.8)
+    expect(getEffectiveSlotRtp(96.0)).toBeCloseTo(98.88, 2)
   })
 
   it('applies deterministic Lucky anti-dry-streak pity uplift at drySpinStreak >= 6', () => {

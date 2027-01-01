@@ -22,6 +22,43 @@ const GOLD_NUM = 0xffd43b
 const CREAM_NUM = 0xfff3bf
 const NEARMISS_NUM = 0xf87171
 
+// Shared module-level decoded image promise cache so switching slots or opening BigWinOverlay
+// reuses already-loaded mascot images with zero re-fetch or decode hitch.
+const DECODED_IMAGE_CACHE = new Map<string, Promise<HTMLImageElement>>()
+
+function loadDecodedMascotImage(url: string): Promise<HTMLImageElement> {
+  const cached = DECODED_IMAGE_CACHE.get(url)
+  if (cached) return cached
+
+  const promise = new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img
+          .decode()
+          .then(() => resolve(img))
+          .catch(() => resolve(img))
+      } else {
+        resolve(img)
+      }
+    }
+    img.onerror = () => {
+      DECODED_IMAGE_CACHE.delete(url)
+      reject(new Error(`Mascot texture failed to load: ${url}`))
+    }
+    img.src = url
+  })
+
+  DECODED_IMAGE_CACHE.set(url, promise)
+  return promise
+}
+
+function isCoarseOrMobileViewport(): boolean {
+  if (typeof window === 'undefined') return false
+  return Boolean(window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 768)
+}
+
 function parseHexColor(hex: string | undefined, fallback: number): number {
   if (!hex) return fallback
   const clean = hex.trim().replace(/^#/, '')
@@ -130,6 +167,8 @@ export function PixiLive2DMascot({
     let cancelled = false
     let appInited = false
     let observer: ResizeObserver | null = null
+    let visibilityObserver: IntersectionObserver | null = null
+    let handleVisibilityChange: (() => void) | null = null
     let tickerFn: ((ticker: { deltaTime: number }) => void) | null = null
     const app = new Application()
 
@@ -140,13 +179,15 @@ export function PixiLive2DMascot({
       try {
         const initW = Math.max(48, Math.floor(host.clientWidth || defaultW))
         const initH = Math.max(48, Math.floor(host.clientHeight || defaultH))
+        const dpr = window.devicePixelRatio || 1
+        const maxResolution = isCoarseOrMobileViewport() ? 1.5 : 2
 
         await app.init({
           width: initW,
           height: initH,
           backgroundAlpha: 0,
           antialias: true,
-          resolution: Math.min(window.devicePixelRatio || 1, 2),
+          resolution: Math.min(dpr, maxResolution),
           autoDensity: true,
         })
 
@@ -160,14 +201,8 @@ export function PixiLive2DMascot({
         }
         appInited = true
 
-        // Load mascot image safely via HTMLImageElement to bypass Assets cache/CORS quirks
-        const img = new Image()
-        img.crossOrigin = 'anonymous'
-        const loadedImg = await new Promise<HTMLImageElement>((resolve, reject) => {
-          img.onload = () => resolve(img)
-          img.onerror = () => reject(new Error(`Mascot texture failed to load: ${src}`))
-          img.src = src
-        })
+        // Reuse shared decoded image promise cache for instant switching & BigWinOverlay cameos
+        const loadedImg = await loadDecodedMascotImage(src)
 
         if (cancelled) return
 
@@ -607,6 +642,47 @@ export function PixiLive2DMascot({
         }
 
         app.ticker.add(tickerFn)
+
+        // Auto-pause WebGL ticker when tab is hidden or mascot container scrolls off-viewport
+        let isTabHidden = typeof document !== 'undefined' ? document.hidden : false
+        let isInViewport = true
+
+        const syncTickerActivity = () => {
+          if (cancelled || !appInited) return
+          const shouldRun = !isTabHidden && isInViewport
+          try {
+            if (shouldRun) {
+              if (!app.ticker.started) app.ticker.start()
+            } else if (app.ticker.started) {
+              app.ticker.stop()
+            }
+          } catch {
+            // ignore ticker state transitions during teardown
+          }
+        }
+
+        if (typeof document !== 'undefined') {
+          handleVisibilityChange = () => {
+            isTabHidden = document.hidden
+            syncTickerActivity()
+          }
+          document.addEventListener('visibilitychange', handleVisibilityChange)
+        }
+
+        if (typeof IntersectionObserver !== 'undefined') {
+          visibilityObserver = new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0]
+              if (!entry) return
+              isInViewport = entry.isIntersecting
+              syncTickerActivity()
+            },
+            { threshold: 0.01 },
+          )
+          visibilityObserver.observe(host)
+        }
+
+        syncTickerActivity()
         setMeshReady(true)
       } catch (err) {
         if (!cancelled) {
@@ -624,6 +700,10 @@ export function PixiLive2DMascot({
     return () => {
       cancelled = true
       observer?.disconnect()
+      visibilityObserver?.disconnect()
+      if (handleVisibilityChange && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange)
+      }
       if (appInited) {
         if (tickerFn) {
           try {

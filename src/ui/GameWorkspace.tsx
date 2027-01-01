@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -129,6 +129,7 @@ export interface GameWorkspaceProps {
   onPlay?: (stake: number, mode: 'manual' | 'auto') => void
   results?: BetResult[]
   betDockChildren?: ReactNode
+  hideBetDock?: boolean
   activeRound?: boolean
   onCashOut?: () => void
   minStake?: number
@@ -147,6 +148,7 @@ export function GameWorkspace({
   onPlay,
   results = [],
   betDockChildren,
+  hideBetDock = false,
   activeRound,
   onCashOut,
   minStake,
@@ -159,7 +161,7 @@ export function GameWorkspace({
   skin: skinProp,
 }: GameWorkspaceProps) {
   void results
-  const info = getGame(game)
+  const info = useMemo(() => getGame(game), [game])
   const pinned = walletStore((s) => s.pinnedGames.includes(game))
   const togglePinnedGame = walletStore((s) => s.togglePinnedGame)
   const soundMuted = walletStore((s) => s.soundMuted)
@@ -173,8 +175,11 @@ export function GameWorkspace({
   const reducedMotion = walletStore((s) => s.reducedMotion)
 
   const oddsMode = oddsModeStore((s) => s.mode)
-  const oddsCfg = getOddsModeConfig(oddsMode)
-  const effectiveRtpPct = oddsBoostedRtp(info.rtpPct, oddsMode)
+  const oddsCfg = useMemo(() => getOddsModeConfig(oddsMode), [oddsMode])
+  const effectiveRtpPct = useMemo(
+    () => oddsBoostedRtp(info.rtpPct, oddsMode),
+    [info.rtpPct, oddsMode],
+  )
 
   const effectiveTurbo = turboModeProp ?? storeTurboMode
   const activeSkin = skinProp ?? storeSkin
@@ -192,18 +197,27 @@ export function GameWorkspace({
   })
   const hypeTimerRef = useRef<number | null>(null)
 
-  const { settledRounds, winStreak } = useMemo(() => {
-    const rounds = deriveGameRounds(history, info.slug, activeRound)
+  const gameHistory = useMemo(
+    () => history.filter((entry) => entry.game === info.slug),
+    [history, info.slug],
+  )
+
+  const { settledCount, latestSettledRound, winStreak } = useMemo(() => {
+    const rounds = deriveGameRounds(gameHistory, info.slug, activeRound)
     let streak = 0
     for (let i = rounds.length - 1; i >= 0; i -= 1) {
       if (rounds[i].won) streak += 1
       else break
     }
-    return { settledRounds: rounds, winStreak: streak }
-  }, [history, info.slug, activeRound])
+    return {
+      settledCount: rounds.length,
+      latestSettledRound: rounds.length > 0 ? rounds[rounds.length - 1] : null,
+      winStreak: streak,
+    }
+  }, [gameHistory, info.slug, activeRound])
 
   useEffect(() => {
-    const latest = settledRounds.length > 0 ? settledRounds[settledRounds.length - 1] : null
+    const latest = latestSettledRound
 
     if (!lastReactedRoundRef.current.seeded || lastReactedRoundRef.current.slug !== info.slug) {
       const switchedSlug = lastReactedRoundRef.current.slug !== info.slug
@@ -225,7 +239,7 @@ export function GameWorkspace({
     if (!latest || latest.id === lastReactedRoundRef.current.id) return
     lastReactedRoundRef.current.id = latest.id
 
-    const nextReaction = pickHypeReaction(latest, winStreak, settledRounds.length)
+    const nextReaction = pickHypeReaction(latest, winStreak, settledCount)
     if (!nextReaction) return
 
     setHypeChip(nextReaction)
@@ -236,7 +250,7 @@ export function GameWorkspace({
       setHypeChip(null)
       hypeTimerRef.current = null
     }, 2400)
-  }, [settledRounds, winStreak, info.slug])
+  }, [latestSettledRound, settledCount, winStreak, info.slug])
 
   useEffect(() => {
     return () => {
@@ -272,34 +286,34 @@ export function GameWorkspace({
     }
   }, [infoOpen])
 
-  const handleToggleSound = () => {
+  const handleToggleSound = useCallback(() => {
     const nextMuted = !soundMuted
     setAudioPrefs({ soundMuted: nextMuted })
     audioEngine.setMuted(nextMuted)
     if (!nextMuted) playSound('click')
-  }
+  }, [soundMuted, setAudioPrefs])
 
-  const handleToggleBgm = () => {
+  const handleToggleBgm = useCallback(() => {
     const nextEnabled = !bgmEnabled
     toggleBgm()
     bgmEngine.setEnabled(nextEnabled)
     playSound('click')
-  }
+  }, [bgmEnabled, toggleBgm])
 
-  const handleToggleTurbo = () => {
+  const handleToggleTurbo = useCallback(() => {
     playSound('click')
     toggleTurboMode()
-  }
+  }, [toggleTurboMode])
 
-  const handleToggleTheater = () => {
+  const handleToggleTheater = useCallback(() => {
     playSound('click')
     setTheater((prev) => !prev)
-  }
+  }, [])
 
-  const handleOpenLiveStats = () => {
+  const handleOpenLiveStats = useCallback(() => {
     playSound('click')
     setStatsOpen((prev) => !prev)
-  }
+  }, [])
 
   return (
     <div
@@ -308,36 +322,40 @@ export function GameWorkspace({
     >
       <main
         className={`mx-auto px-3 py-4 transition-[max-width] duration-200 sm:px-5 lg:px-6 ${
-          theater ? 'max-w-none' : 'max-w-[1280px]'
-        }`}
+          theater || hideBetDock ? 'max-w-[1440px]' : 'max-w-[1280px]'
+        } ${theater ? '!max-w-none' : ''}`}
       >
         {/* Single Unified Flush-Welded Split-Card Game Theater */}
         <div className="gampo-glass overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-2xl">
-          <div className="flex flex-col-reverse lg:flex-row">
-            {/* Left 300px Flush BetDock Column (welded seamlessly with hairline border, zero gap) */}
-            <BetDock
-              game={game}
-              onPlay={onPlay}
-              activeRound={activeRound}
-              onCashOut={onCashOut}
-              minStake={minStake}
-              maxStake={maxStake}
-              supportsAuto={supportsAuto}
-              onAutoTick={onAutoTick}
-              hotkeyEnabled={hotkeyEnabled}
-              expectedMultiplier={expectedMultiplier}
-              turboMode={effectiveTurbo}
-              embedded
-            >
-              {betDockChildren}
-            </BetDock>
+          <div className="flex flex-col lg:flex-row">
+            {/* Left 300px Flush BetDock Column (Stage-First order-2 on mobile/tablet, left order-1 on desktop) */}
+            {!hideBetDock && (
+              <div className="order-2 w-full lg:order-1 lg:flex lg:w-[300px] lg:shrink-0">
+                <BetDock
+                  game={game}
+                  onPlay={onPlay}
+                  activeRound={activeRound}
+                  onCashOut={onCashOut}
+                  minStake={minStake}
+                  maxStake={maxStake}
+                  supportsAuto={supportsAuto}
+                  onAutoTick={onAutoTick}
+                  hotkeyEnabled={hotkeyEnabled}
+                  expectedMultiplier={expectedMultiplier}
+                  turboMode={effectiveTurbo}
+                  embedded
+                >
+                  {betDockChildren}
+                </BetDock>
+              </div>
+            )}
 
-            {/* Right Huge Centered Dark Stage Canvas */}
+            {/* Right Huge Centered Dark Stage Canvas (Stage-First order-1 on mobile/tablet, right order-2 on desktop) */}
             <section
               aria-label={`${info.title} stage`}
-              className={`flex min-w-0 flex-1 items-center justify-center bg-[radial-gradient(circle_at_top,var(--bg-stage-glow),transparent_58%),var(--bg-canvas)] p-4 transition-[min-height] duration-200 sm:p-6 ${
-                theater ? 'min-h-[640px]' : 'min-h-[520px]'
-              }`}
+              className={`order-1 flex min-w-0 flex-1 items-center justify-center bg-[radial-gradient(circle_at_top,var(--bg-stage-glow),transparent_58%),var(--bg-canvas)] transition-[min-height] duration-200 lg:order-2 ${
+                hideBetDock ? 'p-2.5 sm:p-4 lg:p-5' : 'p-4 sm:p-6'
+              } ${theater ? 'min-h-[640px]' : 'min-h-[520px]'}`}
             >
               <div className="w-full">{children}</div>
             </section>
