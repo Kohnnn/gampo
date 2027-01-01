@@ -73,6 +73,8 @@ export interface HoldAndWinState {
   respinsLeft: number
   lockedCoins: HoldAndWinCoin[]
   totalValue: number
+  fullBoardBonusTriggered?: boolean
+  fullBoardBonusMultiplier?: number
 }
 
 export interface HoldAndWinRespinResult {
@@ -82,6 +84,15 @@ export interface HoldAndWinRespinResult {
   finished: boolean
   totalValue: number
   jackpotDrop?: SlotJackpotDrop | null
+  fullBoardBonusTriggered?: boolean
+  fullBoardBonusMultiplier?: number
+}
+
+export interface FullBoardFortuneBonus {
+  triggered: boolean
+  multiplier: number
+  reason: 'center-match' | 'full-board-fill'
+  cells: Array<[number, number]>
 }
 
 export interface CollectorTrailState {
@@ -239,6 +250,7 @@ export interface SlotEvaluation {
   topTrackerRow?: string[]
   mysteryRevealedSymbolId?: string
   bonusWheelMultiplier?: number
+  fullBoardFortuneBonus?: FullBoardFortuneBonus
   sandstormTriggered?: boolean
   jackpotDrop?: SlotJackpotDrop | null
   uniqueEvent?: SlotUniqueEvent
@@ -280,10 +292,114 @@ const linePatterns: Record<number, number[][]> = {
     [4, 4, 4, 4, 4, 4],
     [5, 5, 5, 5, 5, 5],
   ],
+  7: [
+    [3, 3, 3, 3, 3, 3],
+    [0, 0, 0, 0, 0, 0],
+    [1, 1, 1, 1, 1, 1],
+    [2, 2, 2, 2, 2, 2],
+    [4, 4, 4, 4, 4, 4],
+    [5, 5, 5, 5, 5, 5],
+    [6, 6, 6, 6, 6, 6],
+  ],
 }
 
 const CASCADE_LADDER_BASE = [1, 1, 1.5, 2, 3, 5] as const
 const CASCADE_LADDER_FS = [1, 2, 3, 5, 8, 12] as const
+const MEGAWAYS_CASCADE_BASE = [1, 1.5, 2, 3, 4, 5, 6] as const
+const MEGAWAYS_CASCADE_FS = [1, 2, 3, 4, 5, 6, 7, 8, 10] as const
+const OLYMPUS_CASCADE_BASE = [1, 1.25, 1.75, 2.5, 4, 6] as const
+const OLYMPUS_CASCADE_FS = [1, 2, 3, 5, 8, 12, 15] as const
+const RHYTHM_CASCADE_BASE = [1, 1.2, 1.5, 2.2, 3.5, 5] as const
+const FULL_BOARD_FORTUNE_MULT = 10
+
+function getCascadeLadder(template: SlotTemplate, isFreeSpin: boolean, isSuper: boolean): readonly number[] {
+  const highMode = isFreeSpin || isSuper
+  if (template.mechanicFamily === 'megaways') {
+    return highMode ? MEGAWAYS_CASCADE_FS : MEGAWAYS_CASCADE_BASE
+  }
+  if (template.signatureMechanic === 'orb-accumulator') {
+    return highMode ? OLYMPUS_CASCADE_FS : OLYMPUS_CASCADE_BASE
+  }
+  if (template.signatureMechanic === 'charge-meter' || template.signatureMechanic === 'sandstorm-chain') {
+    return highMode ? CASCADE_LADDER_FS : RHYTHM_CASCADE_BASE
+  }
+  return highMode ? CASCADE_LADDER_FS : CASCADE_LADDER_BASE
+}
+
+function hasDynamicReelHeights(template: SlotTemplate): boolean {
+  return (
+    template.mechanicFamily === 'megaways' ||
+    (template.minRows !== undefined && template.maxRows !== undefined && template.maxRows > template.minRows)
+  )
+}
+
+function getFortuneCenterCells(template: SlotTemplate): Array<[number, number]> {
+  const cells: Array<[number, number]> = []
+  if (template.id === 'vault-rush') {
+    const startCol = Math.max(0, Math.floor((template.reels - 3) / 2))
+    const endCol = Math.min(template.reels - 1, startCol + 2)
+    for (let col = startCol; col <= endCol; col++) {
+      for (let row = 0; row < Math.min(3, template.rows); row++) {
+        cells.push([col, row])
+      }
+    }
+    return cells
+  }
+  if (template.id === 'coop-cluck') {
+    const startCol = Math.max(0, Math.floor((template.reels - 3) / 2))
+    const endCol = Math.min(template.reels - 1, startCol + 2)
+    const startRow = template.rows >= 4 ? 1 : 0
+    const endRow = Math.min(template.rows - 1, startRow + 1)
+    for (let col = startCol; col <= endCol; col++) {
+      for (let row = startRow; row <= endRow; row++) {
+        cells.push([col, row])
+      }
+    }
+    return cells
+  }
+  return cells
+}
+
+function allCenterCellsMatch(
+  template: SlotTemplate,
+  grid: SlotGrid,
+  cells: ReadonlyArray<[number, number]>,
+): boolean {
+  if (cells.length === 0) return false
+  let targetRegularId: string | null = null
+  for (const [col, row] of cells) {
+    const id = grid[col]?.[row]
+    if (!id) return false
+    const sym = template.symbols.find((s) => s.id === id)
+    if (!sym) return false
+    if (sym.kind === 'wild') continue
+    if (sym.kind !== 'regular') return false
+    if (targetRegularId === null) {
+      targetRegularId = sym.id
+    } else if (targetRegularId !== sym.id) {
+      return false
+    }
+  }
+  return true
+}
+
+function scaleHoldAndWinCoinsByMultiplier(
+  coins: HoldAndWinCoin[],
+  mult: number,
+  maxTotalMultiplier: number,
+): void {
+  const currentSum = coins.reduce((sum, c) => sum + c.value, 0)
+  if (currentSum <= 0 || mult <= 1) return
+  const targetSum = Math.min(maxTotalMultiplier, currentSum * mult)
+  const effectiveFactor = targetSum / currentSum
+  if (effectiveFactor <= 1) return
+  for (let i = 0; i < coins.length; i++) {
+    coins[i] = {
+      ...coins[i],
+      value: Math.round(coins[i].value * effectiveFactor * 100) / 100,
+    }
+  }
+}
 const DUEL_POOL_STANDARD = [2, 2, 2, 3, 3, 4, 5, 8, 10, 15] as const
 const DUEL_POOL_ARENA = [2, 2, 2, 3, 3, 4, 5, 8, 10, 15, 25] as const
 const DUEL_POOL_ARENA_SUPER = [5, 5, 5, 8, 10, 15, 20, 25, 50] as const
@@ -315,6 +431,8 @@ function secondChanceRescueHeadline(templateId: SlotTemplateId): string {
     case 'blue-samurai':
     case 'ghostblade-strike':
       return 'SHOGUN BLADE RESCUE!'
+    case 'bassline-bonus':
+      return 'NOVA ENCORE RESCUE!'
     default:
       return 'MASCOT SECOND-CHANCE RESCUE!'
   }
@@ -420,7 +538,7 @@ function weightedSymbol(
 }
 
 function rollReelHeights(template: SlotTemplate): number[] {
-  if (template.mechanicFamily === 'megaways' && template.minRows && template.maxRows) {
+  if (hasDynamicReelHeights(template) && template.minRows && template.maxRows) {
     const span = template.maxRows - template.minRows + 1
     return Array.from({ length: template.reels }, (_, column) => {
       const r = nextRoll(`slot:${template.id}:megaways-height:${column}`).roll
@@ -618,6 +736,28 @@ export function rollHoldAndWinRespin(
       payout: JACKPOT_MULT.grand * safeStake,
     }
   }
+
+  // Turbo Fortune Full-Board Bonus (10×): fires once when all center 3×3 vault positions fill during Hold & Win
+  let fullBoardBonusTriggered = false
+  let fullBoardBonusMultiplier: number | undefined
+  if (template.id === 'vault-rush') {
+    const centerCells = getFortuneCenterCells(template)
+    const wasCenterFilledBefore =
+      centerCells.length > 0 && centerCells.every(([c, r]) => occupied.has(`${c}:${r}`))
+    const nowOccupied = new Set(lockedCoins.map((c) => `${c.col}:${c.row}`))
+    const isCenterFilledNow =
+      centerCells.length > 0 && centerCells.every(([c, r]) => nowOccupied.has(`${c}:${r}`))
+    if (!wasCenterFilledBefore && (isCenterFilledNow || allFilled)) {
+      fullBoardBonusTriggered = true
+      fullBoardBonusMultiplier = FULL_BOARD_FORTUNE_MULT
+      scaleHoldAndWinCoinsByMultiplier(
+        lockedCoins,
+        FULL_BOARD_FORTUNE_MULT,
+        parseSlotMaxWin(template.maxWin),
+      )
+    }
+  }
+
   const totalValue = lockedCoins.reduce((sum, coin) => sum + coin.value * safeStake, 0)
 
   return {
@@ -627,6 +767,9 @@ export function rollHoldAndWinRespin(
     finished,
     totalValue,
     jackpotDrop,
+    ...(fullBoardBonusTriggered
+      ? { fullBoardBonusTriggered, fullBoardBonusMultiplier }
+      : {}),
   }
 }
 
@@ -874,13 +1017,15 @@ function evaluateMegawaysGrid(
     }
     const basePay = sym.payouts[consecutiveReels]
     if (consecutiveReels >= 3 && basePay) {
-      // Scale ways cleanly so multi-way hits feel exciting without exploding base-game RTP
+      // Scale ways cleanly so authentic 2–7 row (up to 117,649 ways) multi-way hits feel exciting
+      // while keeping Strict base-game RTP squarely inside the calibrated casino band.
       const waysScale = 1 + Math.min(8, Math.log2(Math.max(1, waysCount)))
+      const waysCoeff = (template.maxRows ?? template.rows) >= 7 ? 0.032 : 0.075
       wins.push({
         line: lineIndex++,
         symbolId: sym.id,
         count: consecutiveReels,
-        amount: stake * basePay * (waysScale * 0.075),
+        amount: stake * basePay * (waysScale * waysCoeff),
         cells,
       })
     }
@@ -891,12 +1036,14 @@ function evaluateMegawaysGrid(
 function evaluateClusterGrid(
   template: SlotTemplate,
   grid: SlotGrid,
+  reelHeights: number[],
   stake: number,
 ): SlotWin[] {
   const counts = new Map<string, Array<[number, number]>>()
   const wildCells: Array<[number, number]> = []
   for (let col = 0; col < template.reels; col++) {
-    for (let row = 0; row < template.rows; row++) {
+    const activeH = Math.min(reelHeights[col] ?? template.rows, grid[col]?.length ?? template.rows)
+    for (let row = 0; row < activeH; row++) {
       const sym = symbolAt(template, grid[col]?.[row] ?? '')
       if (sym.kind === 'wild') {
         wildCells.push([col, row])
@@ -909,7 +1056,8 @@ function evaluateClusterGrid(
   }
 
   const threshold = template.reels >= 6 ? 8 : 6
-  const clusterPayScale = template.reels >= 6 ? 0.16 : 0.35
+  const dynamicHeights = hasDynamicReelHeights(template)
+  const clusterPayScale = dynamicHeights ? 0.12 : template.reels >= 6 ? 0.42 : 0.55
   const wins: SlotWin[] = []
   let lineIndex = 0
   for (const [symbolId, positions] of counts.entries()) {
@@ -928,12 +1076,21 @@ function evaluateClusterGrid(
     }
   }
 
-  // Fallback to standard paylines if no pay-anywhere cluster hit
+  // Fallback when no pay-anywhere cluster hits:
+  // Dynamic variable-height 6-reel grids (e.g. gates-ascent) evaluate active left-to-right ways
+  // so no hidden row below reelHeights[col] is ever read; fixed grids fall back to standard paylines.
   if (wins.length === 0) {
-    const patterns = linePatterns[template.rows] ?? linePatterns[3]
-    for (let i = 0; i < patterns.length; i++) {
-      const hit = lineFor(template, grid, patterns[i], i, stake)
-      if (hit) wins.push({ ...hit, amount: hit.amount * clusterPayScale })
+    if (dynamicHeights) {
+      const waysFallback = evaluateMegawaysGrid(template, grid, reelHeights, stake)
+      for (const hit of waysFallback) {
+        wins.push({ ...hit, amount: hit.amount * 0.1 })
+      }
+    } else {
+      const patterns = linePatterns[template.rows] ?? linePatterns[3]
+      for (let i = 0; i < patterns.length; i++) {
+        const hit = lineFor(template, grid, patterns[i], i, stake)
+        if (hit) wins.push({ ...hit, amount: hit.amount * clusterPayScale })
+      }
     }
   }
   return wins
@@ -1025,10 +1182,9 @@ export function evaluateSlot(
   const reelHeights = options?.reelHeights ?? Array.from({ length: template.reels }, () => template.rows)
   const isSuper = options?.featureTier === 'super'
   const isFreeSpin = Boolean(options?.freeSpin)
-  const waysToWin =
-    template.mechanicFamily === 'megaways'
-      ? reelHeights.reduce((prod, h) => prod * h, 1)
-      : (linePatterns[template.rows] ?? linePatterns[3]).length
+  const waysToWin = hasDynamicReelHeights(template)
+    ? reelHeights.reduce((prod, h) => prod * h, 1)
+    : (linePatterns[template.rows] ?? linePatterns[3]).length
 
   const workingGrid: SlotGrid = grid.map((col) => [...col])
   const scatter = template.symbols.find((symbol) => symbol.kind === 'scatter')
@@ -1421,7 +1577,7 @@ export function evaluateSlot(
     if (template.mechanicFamily === 'megaways') {
       rawWins = evaluateMegawaysGrid(template, g, reelHeights, safeStake, tracker)
     } else if (template.mechanicFamily === 'tumble') {
-      rawWins = evaluateClusterGrid(template, g, safeStake)
+      rawWins = evaluateClusterGrid(template, g, reelHeights, safeStake)
     } else {
       const patterns = linePatterns[template.rows] ?? linePatterns[3]
       rawWins = patterns
@@ -1760,14 +1916,15 @@ export function evaluateSlot(
     return boostedWins
   }
 
-  // Orb Accumulator (Gates Ascent): gather initial multiplier orbs
+  // Orb Accumulator (Gates Ascent): gather initial multiplier orbs across active reel heights
   let multiplierOrbs: MultiplierOrb[] | undefined
   let globalOrbMultiplier: number | undefined
   if (template.signatureMechanic === 'orb-accumulator') {
     multiplierOrbs = []
     if (multiplierSymbol) {
       for (let col = 0; col < template.reels; col++) {
-        for (let row = 0; row < template.rows; row++) {
+        const activeH = Math.min(reelHeights[col] ?? template.rows, workingGrid[col]?.length ?? template.rows)
+        for (let row = 0; row < activeH; row++) {
           if (workingGrid[col]?.[row] === multiplierSymbol.id) {
             const value = rollOrbValue(template.id, `init:${col}:${row}`, isSuper)
             multiplierOrbs.push({ col, row, value, color: orbColorForValue(value) })
@@ -1777,7 +1934,8 @@ export function evaluateSlot(
     }
     if (isSuper && wins.length > 0 && multiplierOrbs.length === 0) {
       const col = nextInt(`slot:${template.id}:super-orb-col`, template.reels)
-      const row = nextInt(`slot:${template.id}:super-orb-row`, template.rows)
+      const activeH = Math.max(1, Math.min(reelHeights[col] ?? template.rows, workingGrid[col]?.length ?? template.rows))
+      const row = nextInt(`slot:${template.id}:super-orb-row`, activeH)
       const value = rollOrbValue(template.id, 'super-guaranteed', true)
       multiplierOrbs.push({ col, row, value, color: orbColorForValue(value) })
     }
@@ -1805,7 +1963,7 @@ export function evaluateSlot(
     (options?.allowCascades ?? true) &&
     (template.mechanicFamily === 'tumble' || template.mechanicFamily === 'megaways')
 
-  const cascadeLadder = isFreeSpin || isSuper ? CASCADE_LADDER_FS : CASCADE_LADDER_BASE
+  const cascadeLadder = getCascadeLadder(template, isFreeSpin, isSuper)
   if (canCascade && wins.length > 0) {
     let stepGrid = workingGrid.map((c) => [...c])
     let stepTracker = topTrackerRow ? [...topTrackerRow] : undefined
@@ -2071,6 +2229,68 @@ export function evaluateSlot(
     }
   }
 
+  // Turbo Fortune Full-Board Bonus (10×) for Vault Rush (Hold & Win) & Coop Cluck (Golden Egg Nest):
+  // Fires when all center positions match in unison or fill during Hold & Win / Golden Egg Nest.
+  let fullBoardFortuneBonus: FullBoardFortuneBonus | undefined
+  if (template.id === 'vault-rush' || template.id === 'coop-cluck') {
+    const centerCells = getFortuneCenterCells(template)
+    const centerMatched = allCenterCellsMatch(template, workingGrid, centerCells)
+
+    let centerFilled = false
+    if (template.id === 'vault-rush' && holdAndWin?.triggered) {
+      const lockedSet = new Set(holdAndWin.lockedCoins.map((c) => `${c.col}:${c.row}`))
+      centerFilled = centerCells.length > 0 && centerCells.every(([c, r]) => lockedSet.has(`${c}:${r}`))
+    } else if (template.id === 'coop-cluck' && multiplierSpots) {
+      centerFilled =
+        centerCells.length > 0 &&
+        centerCells.every(([c, r]) => (multiplierSpots![`${c}:${r}`] ?? 0) >= 2)
+    }
+
+    if (centerMatched || centerFilled) {
+      const reason: 'center-match' | 'full-board-fill' = centerMatched ? 'center-match' : 'full-board-fill'
+      fullBoardFortuneBonus = {
+        triggered: true,
+        multiplier: FULL_BOARD_FORTUNE_MULT,
+        reason,
+        cells: centerCells,
+      }
+      bonusWheelMultiplier = Math.max(bonusWheelMultiplier ?? 0, FULL_BOARD_FORTUNE_MULT)
+
+      if (template.id === 'vault-rush' && holdAndWin?.triggered && centerFilled) {
+        scaleHoldAndWinCoinsByMultiplier(
+          holdAndWin.lockedCoins,
+          FULL_BOARD_FORTUNE_MULT,
+          parseSlotMaxWin(template.maxWin),
+        )
+        const scaledHwTotal = holdAndWin.lockedCoins.reduce((sum, c) => sum + c.value * safeStake, 0)
+        holdAndWin = {
+          ...holdAndWin,
+          totalValue: scaledHwTotal,
+          fullBoardBonusTriggered: true,
+          fullBoardBonusMultiplier: FULL_BOARD_FORTUNE_MULT,
+        }
+        holdAndWinBonusDelta = Math.max(0, scaledHwTotal - collectorTotal)
+      }
+
+      uniqueEvent = {
+        twistId: template.uniqueTwist,
+        headline:
+          template.id === 'vault-rush'
+            ? `FULL-BOARD FORTUNE ${FULL_BOARD_FORTUNE_MULT}×!`
+            : `GOLDEN NEST FORTUNE ${FULL_BOARD_FORTUNE_MULT}×!`,
+        detail:
+          reason === 'full-board-fill'
+            ? template.id === 'vault-rush'
+              ? `All ${centerCells.length} center vault slots locked — ${FULL_BOARD_FORTUNE_MULT}× Fortune Bonus Wheel!`
+              : `All ${centerCells.length} Golden Egg Nest core spots gilded — ${FULL_BOARD_FORTUNE_MULT}× Fortune Bonus Wheel!`
+            : `All ${centerCells.length} center positions aligned in unison — ${FULL_BOARD_FORTUNE_MULT}× Fortune Bonus Wheel!`,
+        bonusMultiplier: FULL_BOARD_FORTUNE_MULT,
+        affectedCells: centerCells,
+        accentHex: template.atmosphere.accentHex,
+      }
+    }
+  }
+
   // Populate uniqueEvent for remaining signature twists when they trigger
   if (!uniqueEvent) {
     if (template.id === 'vault-rush' && holdAndWin?.triggered) {
@@ -2097,10 +2317,22 @@ export function evaluateSlot(
         accentHex: template.atmosphere.accentHex,
       }
     } else if (template.id === 'bassline-bonus' && chargeMeter?.triggeredModifier) {
+      const novaHeadline =
+        chargeMeter.stage >= 4
+          ? 'STAGE OVERDRIVE!'
+          : chargeMeter.stage === 3
+            ? 'ENCORE MULTIPLIER!'
+            : 'AMP OVERDRIVE!'
+      const novaLine =
+        chargeMeter.stage >= 4
+          ? 'Stage Overdrive! Feel the synth!'
+          : chargeMeter.stage === 3
+            ? 'Encore Multiplier!'
+            : 'Drop the neon bass!'
       uniqueEvent = {
         twistId: 'amp-overdrive',
-        headline: 'AMP OVERDRIVE!',
-        detail: `Stage ${chargeMeter.stage} equalizer fired ${chargeMeter.triggeredModifier.toUpperCase()}!`,
+        headline: novaHeadline,
+        detail: `Nova: "${novaLine}" (${chargeMeter.triggeredModifier.toUpperCase()})`,
         bonusMultiplier: chargeBoost,
         accentHex: template.atmosphere.accentHex,
       }
@@ -2279,6 +2511,7 @@ export function evaluateSlot(
     ...(topTrackerRow !== undefined ? { topTrackerRow } : {}),
     ...(mysteryRevealedSymbolId !== undefined ? { mysteryRevealedSymbolId } : {}),
     ...(bonusWheelMultiplier !== undefined ? { bonusWheelMultiplier } : {}),
+    ...(fullBoardFortuneBonus !== undefined ? { fullBoardFortuneBonus } : {}),
     ...(sandstormTriggered !== undefined ? { sandstormTriggered } : {}),
     ...(uniqueEvent !== undefined ? { uniqueEvent } : {}),
     jackpotDrop,

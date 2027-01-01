@@ -9,16 +9,22 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Columns2,
+  Copy,
+  Crosshair,
   Crown,
   FastForward,
   Flame,
   Gamepad2,
   History,
   Layers,
+  LineChart,
   Radio,
   RefreshCw,
   Search,
   Shield,
+  ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Swords,
   Target,
@@ -27,6 +33,7 @@ import {
   TrendingDown,
   TrendingUp,
   Trophy,
+  Users,
   X,
   Zap,
 } from 'lucide-react'
@@ -43,10 +50,18 @@ import { playSound } from '../core/audio'
 type SportKey = 'Soccer' | 'Basketball' | 'Esports' | 'Tennis' | 'MMA' | 'Motorsport'
 type FixtureStatus = 'live' | 'starting-soon' | 'upcoming' | 'outrights'
 type ViewTab = 'all' | FixtureStatus
-type MarketGroupKey = 'primary' | 'handicap' | 'totals' | 'props'
+type MarketGroupKey = 'primary' | 'handicap' | 'totals' | 'props' | 'sgp'
 type SlipMode = 'singles' | 'parlay'
 type SlipTab = 'slip' | 'open' | 'history'
 type OddsDrift = 'up' | 'down' | 'flat'
+type TrackerSubTab = 'radar' | 'odds' | 'boxscore'
+
+interface SgpLegSummary {
+  id: string
+  category: string
+  label: string
+  odds: number
+}
 
 interface MarketOption {
   id: string
@@ -55,6 +70,51 @@ interface MarketOption {
   odds: number
   group: MarketGroupKey
   groupTitle: string
+  sgpLegs?: SgpLegSummary[]
+  sgpCorrelationLabel?: string
+}
+
+interface OddsHistoryPoint {
+  bucket: number
+  label: string
+  home: number
+  draw?: number
+  away: number
+}
+
+interface PlayerRosterEntry {
+  id: string
+  name: string
+  role: string
+  number: string
+  formStat: string
+}
+
+interface BetBuilderProp {
+  id: string
+  category: string
+  label: string
+  subLabel: string
+  odds: number
+  side: 'home' | 'away' | 'neutral'
+  exclusiveGroup?: string
+  badge?: string
+}
+
+interface HotParlayLegRef {
+  fixtureId: string
+  group: 'primary' | 'handicap' | 'totals' | 'props'
+  optionId: string
+}
+
+interface HotParlayPreset {
+  id: string
+  title: string
+  subtitle: string
+  tag: string
+  copiers: string
+  insuranceReady?: boolean
+  legs: readonly HotParlayLegRef[]
 }
 
 interface TeamMeta {
@@ -122,6 +182,7 @@ interface LiveFixtureState {
   momentumBars: number[]
   stats: TelemetryStat[]
   oddsMap: Record<string, OddsQuote>
+  oddsHistory: OddsHistoryPoint[]
 }
 
 interface SlipPick {
@@ -146,6 +207,7 @@ interface OpenTicketLeg {
   lockedOdds: number
   isHomeLeaning: boolean
   initialScoreDiff: number
+  sgpLegs?: SgpLegSummary[]
 }
 
 interface OpenTicket {
@@ -158,6 +220,7 @@ interface OpenTicket {
   boostedOdds: number
   potentialPayout: number
   sgpApplied: boolean
+  insured: boolean
   placedTime: string
   lastCashout: number
 }
@@ -170,7 +233,8 @@ interface SettledSlip {
   odds: number
   boostPct: number
   payout: number
-  outcome: 'won' | 'lost' | 'cashed-out'
+  outcome: 'won' | 'lost' | 'cashed-out' | 'insured-refund'
+  insured?: boolean
   summary: string
   time: string
 }
@@ -1321,6 +1385,76 @@ function buildPlayByPlay(
   return list[hashInt(`${seed}:pbp`, 0, list.length - 1)]
 }
 
+function buildInitialOddsHistory(fixture: BaseFixture, anchor: number): OddsHistoryPoint[] {
+  const homeBase = fixture.primaryOptions.find((o) => o.id === 'home')?.odds ?? fixture.primaryOptions[0]?.odds ?? 2.0
+  const drawBase = fixture.primaryOptions.find((o) => o.id === 'draw')?.odds
+  const awayBase =
+    fixture.primaryOptions.find((o) => o.id === 'away')?.odds
+    ?? fixture.primaryOptions[fixture.primaryOptions.length - 1]?.odds
+    ?? 2.0
+
+  // Deterministic 20-bucket path converging cleanly onto the current live quote at bucket 19
+  const pts: OddsHistoryPoint[] = []
+  let hWalk = 0
+  let dWalk = 0
+  let aWalk = 0
+  const rawSteps: { h: number; d: number; a: number }[] = []
+  for (let i = 0; i < 20; i += 1) {
+    const stepSeed = `${fixture.id}:${anchor}:hist:${i}`
+    hWalk += (hashFloat(`${stepSeed}:h`) - 0.5) * 0.14
+    dWalk += (hashFloat(`${stepSeed}:d`) - 0.5) * 0.18
+    aWalk += (hashFloat(`${stepSeed}:a`) - 0.5) * 0.14
+    rawSteps.push({ h: hWalk, d: dWalk, a: aWalk })
+  }
+  const endStep = rawSteps[rawSteps.length - 1]
+  for (let i = 0; i < 20; i += 1) {
+    const weight = (19 - i) / 19
+    const relH = (rawSteps[i].h - endStep.h) * (0.45 + weight * 0.55)
+    const relD = (rawSteps[i].d - endStep.d) * (0.45 + weight * 0.55)
+    const relA = (rawSteps[i].a - endStep.a) * (0.45 + weight * 0.55)
+    const h = i === 19 ? homeBase : round2(clamp(homeBase + relH, Math.max(1.08, homeBase * 0.72), homeBase * 1.42))
+    const a = i === 19 ? awayBase : round2(clamp(awayBase + relA, Math.max(1.08, awayBase * 0.72), awayBase * 1.42))
+    const d =
+      drawBase !== undefined
+        ? i === 19
+          ? drawBase
+          : round2(clamp(drawBase + relD, Math.max(1.4, drawBase * 0.78), drawBase * 1.38))
+        : undefined
+    pts.push({
+      bucket: i - 19,
+      label: i === 19 ? 'NOW' : `-${19 - i}t`,
+      home: h,
+      draw: d,
+      away: a,
+    })
+  }
+  return pts
+}
+
+function appendOddsHistoryPoint(
+  fixture: BaseFixture,
+  prevHistory: OddsHistoryPoint[],
+  oddsMap: Record<string, OddsQuote>,
+  tick: number,
+  clockDisplay: string,
+): OddsHistoryPoint[] {
+  const homeOpt = fixture.primaryOptions.find((o) => o.id === 'home') ?? fixture.primaryOptions[0]
+  const drawOpt = fixture.primaryOptions.find((o) => o.id === 'draw')
+  const awayOpt = fixture.primaryOptions.find((o) => o.id === 'away') ?? fixture.primaryOptions[fixture.primaryOptions.length - 1]
+  const homeOdds = homeOpt ? (oddsMap[selectionKeyFor(fixture.id, homeOpt)]?.odds ?? homeOpt.odds) : 2.0
+  const drawOdds = drawOpt ? (oddsMap[selectionKeyFor(fixture.id, drawOpt)]?.odds ?? drawOpt.odds) : undefined
+  const awayOdds = awayOpt ? (oddsMap[selectionKeyFor(fixture.id, awayOpt)]?.odds ?? awayOpt.odds) : 2.0
+
+  const nextPoint: OddsHistoryPoint = {
+    bucket: tick,
+    label: clockDisplay.split(' ')[0] || 'NOW',
+    home: homeOdds,
+    draw: drawOdds,
+    away: awayOdds,
+  }
+  return [...prevHistory.slice(-19), nextPoint]
+}
+
 function createInitialLiveState(fixture: BaseFixture, anchor: number): LiveFixtureState {
   const seed = `${fixture.id}:${anchor}:0`
   const possHome = clamp(44 + hashInt(`${seed}:poss`, 0, 14), 34, 66)
@@ -1360,6 +1494,7 @@ function createInitialLiveState(fixture: BaseFixture, anchor: number): LiveFixtu
     momentumBars,
     stats: buildTelemetryStats(fixture, fixture.baseScoreHome, fixture.baseScoreAway, possHome, seed),
     oddsMap,
+    oddsHistory: buildInitialOddsHistory(fixture, anchor),
   }
 }
 
@@ -1383,7 +1518,11 @@ function advanceLiveState(
         nextOdds > current + 0.005 ? 'up' : nextOdds < current - 0.005 ? 'down' : 'flat'
       oddsMap[key] = { odds: nextOdds, prevOdds: current, drift }
     }
-    return { ...prev, oddsMap }
+    return {
+      ...prev,
+      oddsMap,
+      oddsHistory: appendOddsHistoryPoint(fixture, prev.oddsHistory, oddsMap, tick, prev.clockDisplay),
+    }
   }
 
   let clockMinute = prev.clockMinute
@@ -1566,12 +1705,13 @@ function advanceLiveState(
     oddsMap[key] = { odds: nextOdds, prevOdds: current, drift }
   }
 
+  const nextClockDisplay = formatLiveClock(fixture, clockMinute, clockSec, period)
   return {
     fixtureId: fixture.id,
     clockMinute,
     clockSec,
     period,
-    clockDisplay: formatLiveClock(fixture, clockMinute, clockSec, period),
+    clockDisplay: nextClockDisplay,
     scoreHome,
     scoreAway,
     scoreDisplay: formatLiveScore(fixture, scoreHome, scoreAway, period),
@@ -1584,7 +1724,1102 @@ function advanceLiveState(
     momentumBars,
     stats: buildTelemetryStats(fixture, scoreHome, scoreAway, possessionHome, seed),
     oddsMap,
+    oddsHistory: appendOddsHistoryPoint(fixture, prev.oddsHistory, oddsMap, tick, nextClockDisplay),
   }
+}
+
+// ============================================================================
+// Pro Arena 2.0 Engines: Deterministic Rosters, Bet Builder Props, Box Score,
+// H2H, Esports Tactical Kill Feed, Hot Practice Slips & Insurance Evaluator
+// ============================================================================
+
+const BET_BUILDER_SPORTS: ReadonlySet<SportKey> = new Set([
+  'Soccer',
+  'Basketball',
+  'Esports',
+  'Tennis',
+])
+
+const INSURANCE_BOOST_TRADEOFF_PCT = 10
+
+const TEAM_ROSTERS: Record<string, readonly Omit<PlayerRosterEntry, 'id'>[]> = {
+  // Soccer Teams
+  'Aurora Foxes': [
+    { name: 'M. Lindholm', role: 'ST', number: '9', formStat: '6G in 5 · 0.72 xG/90' },
+    { name: 'K. Solberg', role: 'RW', number: '11', formStat: '3G 4A · 2.8 SOT/90' },
+    { name: 'D. Alvarez', role: 'CAM', number: '10', formStat: '5A in 6 · 3.4 KP/90' },
+    { name: 'T. Okafor', role: 'CM', number: '8', formStat: '89% Pass · 2.9 Tkl/90' },
+    { name: 'R. Bergstrom', role: 'CB', number: '4', formStat: '4 Cards · 4.1 Clear/90' },
+    { name: 'J. Mendes', role: 'LB', number: '3', formStat: '3 Cards · 2.2 Int/90' },
+  ],
+  'Cobalt Owls': [
+    { name: 'L. Moreau', role: 'ST', number: '9', formStat: '5G in 5 · 0.64 xG/90' },
+    { name: 'E. Kovacs', role: 'LW', number: '7', formStat: '4G 2A · 2.4 SOT/90' },
+    { name: 'S. Nakamura', role: 'CAM', number: '10', formStat: '4A in 5 · 3.1 KP/90' },
+    { name: 'P. Gallagher', role: 'CM', number: '6', formStat: '3.2 Tkl/90 · 3 Cards' },
+    { name: 'M. Rossi', role: 'CB', number: '5', formStat: '5 Cards · 84% Aerial' },
+    { name: 'A. Petrov', role: 'RB', number: '2', formStat: '2A · 2.7 Tkl/90' },
+  ],
+  'Emerald Rovers': [
+    { name: 'C. Sterling-V', role: 'ST', number: '9', formStat: '7G in 5 · 0.79 xG/90' },
+    { name: 'N. Diallo', role: 'RW', number: '14', formStat: '4G 3A · 2.6 SOT/90' },
+    { name: 'B. Ferreira', role: 'CAM', number: '8', formStat: '6A in 6 · 3.8 KP/90' },
+    { name: 'H. Larsen', role: 'CM', number: '6', formStat: '91% Pass · 2.5 Tkl/90' },
+    { name: 'V. Koster', role: 'CB', number: '4', formStat: '4 Cards · 4.6 Clear/90' },
+    { name: 'D. Callaghan', role: 'LB', number: '23', formStat: '3 Cards · 2.4 Int/90' },
+  ],
+  'Harbor City': [
+    { name: 'R. Castellanos', role: 'ST', number: '19', formStat: '4G in 5 · 0.56 xG/90' },
+    { name: 'J. Mensah', role: 'LW', number: '11', formStat: '3G 2A · 2.2 SOT/90' },
+    { name: 'O. Bellini', role: 'CAM', number: '10', formStat: '4A in 6 · 2.9 KP/90' },
+    { name: 'L. Brandt-K', role: 'CM', number: '8', formStat: '3.1 Tkl/90 · 3 Cards' },
+    { name: 'K. Tanaka', role: 'CB', number: '5', formStat: '5 Cards · 4.2 Clear/90' },
+    { name: 'F. Duarte', role: 'RB', number: '2', formStat: '2 Cards · 2.6 Tkl/90' },
+  ],
+  'Saigon Strikers': [
+    { name: 'N. Quang Vinh', role: 'CAM', number: '19', formStat: '5G 4A · 3.2 KP/90' },
+    { name: 'T. Minh Quan', role: 'ST', number: '22', formStat: '6G in 5 · 0.68 xG/90' },
+    { name: 'P. Hoang Nam', role: 'LW', number: '20', formStat: '3G 3A · 2.3 SOT/90' },
+    { name: 'D. Tuan Anh', role: 'CM', number: '8', formStat: '88% Pass · 2.8 Tkl/90' },
+    { name: 'Q. Thanh Hai', role: 'CB', number: '3', formStat: '4 Cards · 4.4 Clear/90' },
+    { name: 'V. Minh Thanh', role: 'RB', number: '17', formStat: '3 Cards · 2.5 Int/90' },
+  ],
+  'Hanoi United': [
+    { name: 'N. Quoc Viet', role: 'ST', number: '10', formStat: '5G in 5 · 0.62 xG/90' },
+    { name: 'P. Gia Bao', role: 'RW', number: '9', formStat: '4G 2A · 2.5 SOT/90' },
+    { name: 'H. Duc Long', role: 'CM', number: '7', formStat: '4A in 5 · 2.9 KP/90' },
+    { name: 'D. Hoang Duc', role: 'CM', number: '14', formStat: '3.0 Tkl/90 · 3 Cards' },
+    { name: 'B. Viet Anh', role: 'CB', number: '4', formStat: '5 Cards · 86% Aerial' },
+    { name: 'N. Thanh Binh', role: 'LB', number: '16', formStat: '3 Cards · 2.1 Int/90' },
+  ],
+  'Apex Athletic': [
+    { name: 'A. Montoya', role: 'ST', number: '9', formStat: '5G in 5 · 0.66 xG/90' },
+    { name: 'R. Ordonez', role: 'RW', number: '7', formStat: '3G 4A · 2.5 SOT/90' },
+    { name: 'I. Salgado', role: 'CAM', number: '10', formStat: '5A in 6 · 3.3 KP/90' },
+    { name: 'M. Herrera', role: 'CM', number: '8', formStat: '3.1 Tkl/90 · 4 Cards' },
+    { name: 'P. Delgado', role: 'CB', number: '4', formStat: '4 Cards · 4.0 Clear/90' },
+    { name: 'C. Romero-G', role: 'LB', number: '12', formStat: '3 Cards · 2.4 Int/90' },
+  ],
+  'Velvet Sporting': [
+    { name: 'V. Sorensen', role: 'ST', number: '9', formStat: '6G in 5 · 0.71 xG/90' },
+    { name: 'P. Azevedo', role: 'LW', number: '8', formStat: '4G 3A · 2.7 SOT/90' },
+    { name: 'F. Cardoso', role: 'RW', number: '17', formStat: '4A in 5 · 3.0 KP/90' },
+    { name: 'M. Lindner', role: 'CM', number: '42', formStat: '3.4 Tkl/90 · 4 Cards' },
+    { name: 'G. Teixeira', role: 'CB', number: '25', formStat: '4 Cards · 4.3 Clear/90' },
+    { name: 'N. Costa', role: 'LB', number: '11', formStat: '2 Cards · 2.5 Int/90' },
+  ],
+  'Crown Wanderers': [
+    { name: 'O. Bennett', role: 'ST', number: '11', formStat: '6G in 5 · 0.70 xG/90' },
+    { name: 'B. Osei-Tutu', role: 'RW', number: '7', formStat: '4G 4A · 2.8 SOT/90' },
+    { name: 'J. Vance-M', role: 'CAM', number: '10', formStat: '5A in 5 · 3.5 KP/90' },
+    { name: 'D. Whitaker', role: 'CM', number: '41', formStat: '3.3 Tkl/90 · 3 Cards' },
+    { name: 'M. Gallagher', role: 'CB', number: '6', formStat: '4 Cards · 4.5 Clear/90' },
+    { name: 'K. Halstead', role: 'RB', number: '2', formStat: '3 Cards · 2.3 Int/90' },
+  ],
+  'Bayside FC': [
+    { name: 'J. Morales', role: 'ST', number: '19', formStat: '5G in 5 · 0.63 xG/90' },
+    { name: 'L. Vargas', role: 'LW', number: '7', formStat: '3G 3A · 2.4 SOT/90' },
+    { name: 'A. Mendoza', role: 'CM', number: '10', formStat: '4A in 5 · 3.0 KP/90' },
+    { name: 'F. Rojas', role: 'CM', number: '8', formStat: '3.2 Tkl/90 · 3 Cards' },
+    { name: 'C. Benitez', role: 'CB', number: '17', formStat: '5 Cards · 4.1 Clear/90' },
+    { name: 'A. Benali', role: 'RB', number: '2', formStat: '2 Cards · 2.6 Tkl/90' },
+  ],
+  'Da Nang Dragons': [
+    { name: 'H. Minh Tuan', role: 'ST', number: '9', formStat: '4G in 5 · 0.58 xG/90' },
+    { name: 'N. Phi Hoang', role: 'LW', number: '21', formStat: '3G 3A · 2.3 SOT/90' },
+    { name: 'P. Dinh Duy', role: 'RW', number: '18', formStat: '4A in 6 · 2.8 KP/90' },
+    { name: 'D. Anh Tuan', role: 'CM', number: '6', formStat: '3.1 Tkl/90 · 4 Cards' },
+    { name: 'L. Van Hung', role: 'CB', number: '5', formStat: '4 Cards · 4.0 Clear/90' },
+    { name: 'M. Nhat Minh', role: 'RB', number: '14', formStat: '3 Cards · 2.2 Int/90' },
+  ],
+  'Haiphong Port': [
+    { name: 'L. Kabasele', role: 'ST', number: '7', formStat: '5G in 5 · 0.64 xG/90' },
+    { name: 'T. Viet Hung', role: 'CAM', number: '97', formStat: '4G 3A · 2.6 SOT/90' },
+    { name: 'N. Hai Huy', role: 'CM', number: '14', formStat: '4A in 5 · 3.1 KP/90' },
+    { name: 'B. Tien Dung', role: 'CB', number: '4', formStat: '4 Cards · 4.3 Clear/90' },
+    { name: 'D. Van Toi', role: 'CB', number: '5', formStat: '5 Cards · 3.9 Clear/90' },
+    { name: 'P. Trung Hieu', role: 'RB', number: '17', formStat: '3 Cards · 2.4 Int/90' },
+  ],
+
+  // Basketball Teams
+  'Mint Meteors': [
+    { name: 'J. Holloway', role: 'PG', number: '1', formStat: '26.4 PPG · 8.2 APG' },
+    { name: 'D. Vance', role: 'SG', number: '13', formStat: '28.1 PPG · 4.1 3PM' },
+    { name: 'K. Mercer-J', role: 'SF', number: '0', formStat: '22.8 PPG · 7.4 RPG' },
+    { name: 'M. Brooks', role: 'PF', number: '5', formStat: '18.5 PPG · 9.6 RPG' },
+    { name: 'A. Koval', role: 'C', number: '11', formStat: '16.2 PPG · 12.1 RPG' },
+  ],
+  'Solar Kites': [
+    { name: 'T. Sterling', role: 'PG', number: '0', formStat: '23.7 PPG · 9.4 APG' },
+    { name: 'R. Carter', role: 'SG', number: '5', formStat: '27.3 PPG · 3.8 3PM' },
+    { name: 'E. Hayes', role: 'SF', number: '22', formStat: '21.4 PPG · 6.9 RPG' },
+    { name: 'P. Osei', role: 'PF', number: '43', formStat: '19.1 PPG · 8.8 RPG' },
+    { name: 'B. Callahan', role: 'C', number: '13', formStat: '15.8 PPG · 11.4 RPG' },
+  ],
+  'Neon Knights': [
+    { name: 'S. Vaughn', role: 'PG', number: '2', formStat: '29.2 PPG · 7.6 APG' },
+    { name: 'D. Monroe', role: 'SG', number: '45', formStat: '25.9 PPG · 3.9 3PM' },
+    { name: 'M. Thorne', role: 'SF', number: '25', formStat: '19.4 PPG · 6.2 RPG' },
+    { name: 'E. Cole', role: 'PF', number: '4', formStat: '17.6 PPG · 9.9 RPG' },
+    { name: 'J. Dawson', role: 'C', number: '31', formStat: '14.9 PPG · 11.8 RPG' },
+  ],
+  'Cinder Hawks': [
+    { name: 'D. Reyes', role: 'PG', number: '5', formStat: '25.8 PPG · 7.8 APG' },
+    { name: 'Z. Maddox', role: 'SG', number: '8', formStat: '24.6 PPG · 3.6 3PM' },
+    { name: 'B. Griffin-K', role: 'SF', number: '14', formStat: '21.0 PPG · 6.8 RPG' },
+    { name: 'L. Korhonen', role: 'PF', number: '23', formStat: '22.4 PPG · 9.2 RPG' },
+    { name: 'M. Ellis', role: 'C', number: '33', formStat: '16.1 PPG · 10.5 RPG' },
+  ],
+  'Iron Grizzlies': [
+    { name: 'J. Cross', role: 'PG', number: '12', formStat: '27.6 PPG · 8.9 APG' },
+    { name: 'D. Pierce', role: 'SG', number: '22', formStat: '23.4 PPG · 4.2 3PM' },
+    { name: 'F. Becker', role: 'SF', number: '24', formStat: '20.2 PPG · 6.5 RPG' },
+    { name: 'J. Grant-V', role: 'PF', number: '13', formStat: '19.8 PPG · 8.7 RPG' },
+    { name: 'R. Novak', role: 'C', number: '27', formStat: '13.4 PPG · 12.6 RPG' },
+  ],
+  'Coastline Stars': [
+    { name: 'L. Dragic', role: 'PG', number: '77', formStat: '30.1 PPG · 9.1 APG' },
+    { name: 'K. Mercer-C', role: 'SG', number: '11', formStat: '25.2 PPG · 3.7 3PM' },
+    { name: 'K. Vance', role: 'SF', number: '2', formStat: '23.0 PPG · 7.1 RPG' },
+    { name: 'A. Brooks', role: 'PF', number: '3', formStat: '24.5 PPG · 11.2 RPG' },
+    { name: 'N. Petrovic', role: 'C', number: '15', formStat: '26.2 PPG · 12.4 RPG' },
+  ],
+
+  // Esports Squads
+  'Ruby Rooks': [
+    { name: 'Vexx', role: 'AWP', number: '1', formStat: '1.29 Rating · 22.8 K/M' },
+    { name: 'Kairo', role: 'Entry', number: '2', formStat: '1.19 Rating · 88 ADR' },
+    { name: 'N0va', role: 'Rifler', number: '3', formStat: '1.15 Rating · 64% HS' },
+    { name: 'Syrinx', role: 'IGL', number: '4', formStat: '1.04 Rating · 74% KAST' },
+    { name: 'Talen', role: 'Support', number: '5', formStat: '1.08 Rating · 0.34 Clutch' },
+  ],
+  'Violet Vectors': [
+    { name: 'Zeph', role: 'AWP', number: '1', formStat: '1.24 Rating · 21.6 K/M' },
+    { name: 'Riku', role: 'Entry', number: '2', formStat: '1.17 Rating · 85 ADR' },
+    { name: 'M0rph', role: 'Rifler', number: '3', formStat: '1.14 Rating · 61% HS' },
+    { name: 'Cinder', role: 'IGL', number: '4', formStat: '1.02 Rating · 72% KAST' },
+    { name: 'Kestrel', role: 'Support', number: '5', formStat: '1.07 Rating · 0.31 Clutch' },
+  ],
+  'Obsidian Five': [
+    { name: 'Kuro', role: 'Mid', number: '1', formStat: '5.8 KDA · 9.6 CS/m' },
+    { name: 'Hana', role: 'ADC', number: '2', formStat: '6.2 KDA · 31% DMG' },
+    { name: 'Drax', role: 'Jungle', number: '3', formStat: '4.9 KDA · 78% KP' },
+    { name: 'Vorn', role: 'Top', number: '4', formStat: '4.1 KDA · 62% Lane' },
+    { name: 'Lumi', role: 'Support', number: '5', formStat: '5.4 KDA · 2.4 Vis/m' },
+  ],
+  'Celestial Drift': [
+    { name: 'Sora', role: 'Mid', number: '1', formStat: '5.5 KDA · 9.4 CS/m' },
+    { name: 'Lyra', role: 'ADC', number: '2', formStat: '5.9 KDA · 30% DMG' },
+    { name: 'Kael', role: 'Jungle', number: '3', formStat: '4.7 KDA · 75% KP' },
+    { name: 'Vega', role: 'Top', number: '4', formStat: '3.9 KDA · 59% Lane' },
+    { name: 'Yuki', role: 'Support', number: '5', formStat: '5.1 KDA · 2.3 Vis/m' },
+  ],
+  'Prism Pulse': [
+    { name: 'Aether', role: 'Duelist', number: '1', formStat: '254 ACS · 22.1 K/M' },
+    { name: 'Flux', role: 'Initiator', number: '2', formStat: '218 ACS · 79% KAST' },
+    { name: 'Nyx', role: 'Controller', number: '3', formStat: '204 ACS · 0.36 Clutch' },
+    { name: 'Sable', role: 'Sentinel', number: '4', formStat: '211 ACS · 1.21 KD' },
+    { name: 'Vexel', role: 'Flex', number: '5', formStat: '209 ACS · 8.4 Ast/M' },
+  ],
+  'Shadow Guild': [
+    { name: 'Krypt', role: 'Duelist', number: '1', formStat: '248 ACS · 21.4 K/M' },
+    { name: 'RazeX', role: 'Initiator', number: '2', formStat: '214 ACS · 76% KAST' },
+    { name: 'Omenz', role: 'Controller', number: '3', formStat: '201 ACS · 0.32 Clutch' },
+    { name: 'CypherK', role: 'Sentinel', number: '4', formStat: '208 ACS · 1.18 KD' },
+    { name: 'Echo', role: 'Flex', number: '5', formStat: '203 ACS · 8.1 Ast/M' },
+  ],
+  'Titan Protocol': [
+    { name: 'Kronos', role: 'AWP', number: '1', formStat: '1.27 Rating · 22.4 K/M' },
+    { name: 'B1aze', role: 'Entry', number: '2', formStat: '1.18 Rating · 86 ADR' },
+    { name: 'Draco', role: 'Rifler', number: '3', formStat: '1.13 Rating · 62% HS' },
+    { name: 'Aegis', role: 'IGL', number: '4', formStat: '1.05 Rating · 75% KAST' },
+    { name: 'Volt', role: 'Support', number: '5', formStat: '1.09 Rating · 0.33 Clutch' },
+  ],
+  'Astral Forge': [
+    { name: 'Solis', role: 'AWP', number: '1', formStat: '1.22 Rating · 21.2 K/M' },
+    { name: 'Pyro', role: 'Entry', number: '2', formStat: '1.16 Rating · 84 ADR' },
+    { name: 'Vexar', role: 'Rifler', number: '3', formStat: '1.12 Rating · 59% HS' },
+    { name: 'Orion', role: 'IGL', number: '4', formStat: '1.03 Rating · 73% KAST' },
+    { name: 'Pulsar', role: 'Support', number: '5', formStat: '1.06 Rating · 0.29 Clutch' },
+  ],
+}
+
+function getTeamRoster(team: TeamMeta, sport: SportKey): PlayerRosterEntry[] {
+  const preset = TEAM_ROSTERS[team.name]
+  if (preset) {
+    return preset.map((p, idx) => ({ ...p, id: `${team.short.toLowerCase()}-${idx}` }))
+  }
+  if (sport === 'Tennis') {
+    return [
+      { id: `${team.short.toLowerCase()}-0`, name: team.name, role: 'Singles', number: '1', formStat: '11.4 Aces/M · 72% 1st Srv' },
+    ]
+  }
+  return Array.from({ length: 5 }, (_, idx) => ({
+    id: `${team.short.toLowerCase()}-${idx}`,
+    name: `${team.short} Player ${idx + 1}`,
+    role: idx === 0 ? 'CPT' : `P${idx + 1}`,
+    number: String(idx + 7),
+    formStat: 'Pro Starter',
+  }))
+}
+
+function buildBetBuilderProps(fixture: BaseFixture, live: LiveFixtureState): BetBuilderProp[] {
+  const homeRoster = getTeamRoster(fixture.home, fixture.sport)
+  const awayRoster = getTeamRoster(fixture.away, fixture.sport)
+  const seed = `${fixture.id}:bb`
+  const homeLiveOdds = live.oddsMap[selectionKeyFor(fixture.id, fixture.primaryOptions[0])]?.odds ?? fixture.primaryOptions[0]?.odds ?? 2.0
+  const awayOpt = fixture.primaryOptions[fixture.primaryOptions.length - 1]
+  const awayLiveOdds = awayOpt ? (live.oddsMap[selectionKeyFor(fixture.id, awayOpt)]?.odds ?? awayOpt.odds) : 2.0
+  const homeBias = clamp(awayLiveOdds / Math.max(1.1, homeLiveOdds), 0.72, 1.38)
+  const awayBias = clamp(homeLiveOdds / Math.max(1.1, awayLiveOdds), 0.72, 1.38)
+
+  if (fixture.sport === 'Soccer') {
+    const props: BetBuilderProp[] = []
+    // Anytime Goalscorer (3 home + 3 away)
+    for (let i = 0; i < 3; i += 1) {
+      const hp = homeRoster[i]
+      const ap = awayRoster[i]
+      const hBase = 2.15 + i * 0.52 + hashFloat(`${seed}:hg:${i}`) * 0.38
+      const aBase = 2.35 + i * 0.56 + hashFloat(`${seed}:ag:${i}`) * 0.38
+      props.push({
+        id: `soc-ag-h-${i}`,
+        category: 'Anytime Goalscorer',
+        label: `${hp.name} · Anytime Goalscorer`,
+        subLabel: `${fixture.home.short} · ${hp.role} #${hp.number} · ${hp.formStat}`,
+        odds: round2(clamp(hBase / Math.sqrt(homeBias), 1.65, 5.8)),
+        side: 'home',
+        badge: i === 0 ? 'Top Scorer' : undefined,
+      })
+      props.push({
+        id: `soc-ag-a-${i}`,
+        category: 'Anytime Goalscorer',
+        label: `${ap.name} · Anytime Goalscorer`,
+        subLabel: `${fixture.away.short} · ${ap.role} #${ap.number} · ${ap.formStat}`,
+        odds: round2(clamp(aBase / Math.sqrt(awayBias), 1.75, 6.4)),
+        side: 'away',
+        badge: i === 0 ? 'Top Scorer' : undefined,
+      })
+    }
+    // Player 2+ Shots on Target (2 home + 2 away)
+    for (let i = 0; i < 2; i += 1) {
+      const hp = homeRoster[i]
+      const ap = awayRoster[i]
+      props.push({
+        id: `soc-sot-h-${i}`,
+        category: 'Player 2+ Shots on Target',
+        label: `${hp.name} · 2+ Shots on Target`,
+        subLabel: `${fixture.home.short} · ${hp.role} · High Shot Volume`,
+        odds: round2(clamp((1.92 + i * 0.44 + hashFloat(`${seed}:hsot:${i}`) * 0.3) / Math.pow(homeBias, 0.35), 1.48, 4.2)),
+        side: 'home',
+      })
+      props.push({
+        id: `soc-sot-a-${i}`,
+        category: 'Player 2+ Shots on Target',
+        label: `${ap.name} · 2+ Shots on Target`,
+        subLabel: `${fixture.away.short} · ${ap.role} · High Shot Volume`,
+        odds: round2(clamp((2.05 + i * 0.48 + hashFloat(`${seed}:asot:${i}`) * 0.3) / Math.pow(awayBias, 0.35), 1.54, 4.5)),
+        side: 'away',
+      })
+    }
+    // Assists (2 home + 2 away)
+    for (let i = 1; i < 3; i += 1) {
+      const hp = homeRoster[i]
+      const ap = awayRoster[i]
+      props.push({
+        id: `soc-ast-h-${i}`,
+        category: 'Assists',
+        label: `${hp.name} · 1+ Assist`,
+        subLabel: `${fixture.home.short} · ${hp.role} · Primary Playmaker`,
+        odds: round2(clamp((2.65 + (i - 1) * 0.45 + hashFloat(`${seed}:hast:${i}`) * 0.45) / Math.pow(homeBias, 0.3), 1.95, 5.4)),
+        side: 'home',
+      })
+      props.push({
+        id: `soc-ast-a-${i}`,
+        category: 'Assists',
+        label: `${ap.name} · 1+ Assist`,
+        subLabel: `${fixture.away.short} · ${ap.role} · Primary Playmaker`,
+        odds: round2(clamp((2.85 + (i - 1) * 0.45 + hashFloat(`${seed}:aast:${i}`) * 0.45) / Math.pow(awayBias, 0.3), 2.05, 5.9)),
+        side: 'away',
+      })
+    }
+    // Player Booked (2 home + 2 away defenders/midfielders)
+    for (let i = 3; i < 5; i += 1) {
+      const hp = homeRoster[i]
+      const ap = awayRoster[i]
+      props.push({
+        id: `soc-bk-h-${i}`,
+        category: 'Player Booked',
+        label: `${hp.name} · To Be Booked`,
+        subLabel: `${fixture.home.short} · ${hp.role} #${hp.number} · ${hp.formStat}`,
+        odds: round2(clamp(2.55 + hashFloat(`${seed}:hbk:${i}`) * 1.15, 2.2, 4.6)),
+        side: 'home',
+      })
+      props.push({
+        id: `soc-bk-a-${i}`,
+        category: 'Player Booked',
+        label: `${ap.name} · To Be Booked`,
+        subLabel: `${fixture.away.short} · ${ap.role} #${ap.number} · ${ap.formStat}`,
+        odds: round2(clamp(2.45 + hashFloat(`${seed}:abk:${i}`) * 1.15, 2.1, 4.5)),
+        side: 'away',
+      })
+    }
+    return props
+  }
+
+  if (fixture.sport === 'Basketball') {
+    const props: BetBuilderProp[] = []
+    // Player 25+ Points
+    for (let i = 0; i < 2; i += 1) {
+      const hp = homeRoster[i]
+      const ap = awayRoster[i]
+      props.push({
+        id: `bb-pts-h-${i}`,
+        category: 'Player 25+ Points',
+        label: `${hp.name} · 25+ Points`,
+        subLabel: `${fixture.home.short} · ${hp.role} · ${hp.formStat}`,
+        odds: round2(clamp(1.78 + i * 0.28 + hashFloat(`${seed}:hpts:${i}`) * 0.34, 1.52, 3.1)),
+        side: 'home',
+        badge: i === 0 ? 'Scoring Leader' : undefined,
+      })
+      props.push({
+        id: `bb-pts-a-${i}`,
+        category: 'Player 25+ Points',
+        label: `${ap.name} · 25+ Points`,
+        subLabel: `${fixture.away.short} · ${ap.role} · ${ap.formStat}`,
+        odds: round2(clamp(1.86 + i * 0.3 + hashFloat(`${seed}:apts:${i}`) * 0.34, 1.56, 3.25)),
+        side: 'away',
+        badge: i === 0 ? 'Scoring Leader' : undefined,
+      })
+    }
+    // Player 8+ Rebounds
+    for (let i = 3; i < 5; i += 1) {
+      const hp = homeRoster[i]
+      const ap = awayRoster[i]
+      props.push({
+        id: `bb-reb-h-${i}`,
+        category: 'Player 8+ Rebounds',
+        label: `${hp.name} · 8+ Rebounds`,
+        subLabel: `${fixture.home.short} · ${hp.role} · ${hp.formStat}`,
+        odds: round2(clamp(1.62 + (4 - i) * 0.36 + hashFloat(`${seed}:hreb:${i}`) * 0.26, 1.38, 2.85)),
+        side: 'home',
+      })
+      props.push({
+        id: `bb-reb-a-${i}`,
+        category: 'Player 8+ Rebounds',
+        label: `${ap.name} · 8+ Rebounds`,
+        subLabel: `${fixture.away.short} · ${ap.role} · ${ap.formStat}`,
+        odds: round2(clamp(1.68 + (4 - i) * 0.36 + hashFloat(`${seed}:areb:${i}`) * 0.26, 1.42, 2.95)),
+        side: 'away',
+      })
+    }
+    // Player 6+ Assists
+    for (let i = 0; i < 2; i += 1) {
+      const hp = homeRoster[i]
+      const ap = awayRoster[i]
+      props.push({
+        id: `bb-ast-h-${i}`,
+        category: 'Player 6+ Assists',
+        label: `${hp.name} · 6+ Assists`,
+        subLabel: `${fixture.home.short} · ${hp.role} · Floor General`,
+        odds: round2(clamp(1.58 + i * 0.58 + hashFloat(`${seed}:hba:${i}`) * 0.3, 1.42, 3.15)),
+        side: 'home',
+      })
+      props.push({
+        id: `bb-ast-a-${i}`,
+        category: 'Player 6+ Assists',
+        label: `${ap.name} · 6+ Assists`,
+        subLabel: `${fixture.away.short} · ${ap.role} · Floor General`,
+        odds: round2(clamp(1.64 + i * 0.58 + hashFloat(`${seed}:aba:${i}`) * 0.3, 1.46, 3.25)),
+        side: 'away',
+      })
+    }
+    // 3+ Three-Pointers
+    for (let i = 1; i < 3; i += 1) {
+      const hp = homeRoster[i]
+      const ap = awayRoster[i]
+      props.push({
+        id: `bb-3pt-h-${i}`,
+        category: '3+ Three-Pointers',
+        label: `${hp.name} · 3+ Three-Pointers`,
+        subLabel: `${fixture.home.short} · ${hp.role} · Perimeter Threat`,
+        odds: round2(clamp(1.74 + (i - 1) * 0.42 + hashFloat(`${seed}:h3p:${i}`) * 0.32, 1.48, 3.1)),
+        side: 'home',
+      })
+      props.push({
+        id: `bb-3pt-a-${i}`,
+        category: '3+ Three-Pointers',
+        label: `${ap.name} · 3+ Three-Pointers`,
+        subLabel: `${fixture.away.short} · ${ap.role} · Perimeter Threat`,
+        odds: round2(clamp(1.8 + (i - 1) * 0.42 + hashFloat(`${seed}:a3p:${i}`) * 0.32, 1.52, 3.2)),
+        side: 'away',
+      })
+    }
+    return props
+  }
+
+  if (fixture.sport === 'Esports') {
+    const props: BetBuilderProp[] = []
+    // Star Fragger 20+ Kills
+    for (let i = 0; i < 2; i += 1) {
+      const hp = homeRoster[i]
+      const ap = awayRoster[i]
+      props.push({
+        id: `esp-k20-h-${i}`,
+        category: 'Star Fragger 20+ Kills',
+        label: `${hp.name} · 20+ Kills`,
+        subLabel: `${fixture.home.short} · ${hp.role} · ${hp.formStat}`,
+        odds: round2(clamp(1.76 + i * 0.32 + hashFloat(`${seed}:hek:${i}`) * 0.28, 1.52, 2.95)),
+        side: 'home',
+        badge: i === 0 ? 'Star Fragger' : undefined,
+      })
+      props.push({
+        id: `esp-k20-a-${i}`,
+        category: 'Star Fragger 20+ Kills',
+        label: `${ap.name} · 20+ Kills`,
+        subLabel: `${fixture.away.short} · ${ap.role} · ${ap.formStat}`,
+        odds: round2(clamp(1.84 + i * 0.34 + hashFloat(`${seed}:aek:${i}`) * 0.28, 1.58, 3.1)),
+        side: 'away',
+        badge: i === 0 ? 'Star Fragger' : undefined,
+      })
+    }
+    // First Map Ace / Clutch
+    props.push(
+      {
+        id: 'esp-ace-any',
+        category: 'First Map Ace / Clutch',
+        label: 'First Map Ace (5K Round) · Yes',
+        subLabel: 'Either squad scores a clean 5-kill Ace on Map 1',
+        odds: round2(3.4 + hashFloat(`${seed}:ace`) * 0.65),
+        side: 'neutral',
+        badge: 'High Voltage',
+      },
+      {
+        id: 'esp-clutch-h',
+        category: 'First Map Ace / Clutch',
+        label: `${homeRoster[0].name} · 1v2+ Clutch Win`,
+        subLabel: `${fixture.home.short} · ${homeRoster[0].role} · Clutch Specialist`,
+        odds: round2(2.65 + hashFloat(`${seed}:clh`) * 0.55),
+        side: 'home',
+      },
+      {
+        id: 'esp-clutch-a',
+        category: 'First Map Ace / Clutch',
+        label: `${awayRoster[0].name} · 1v2+ Clutch Win`,
+        subLabel: `${fixture.away.short} · ${awayRoster[0].role} · Clutch Specialist`,
+        odds: round2(2.8 + hashFloat(`${seed}:cla`) * 0.55),
+        side: 'away',
+      },
+      {
+        id: 'esp-pistol-h',
+        category: 'First Map Ace / Clutch',
+        label: `${fixture.home.name} · Win Both Pistol Rounds`,
+        subLabel: 'Map opening & side-swap pistol double sweep',
+        odds: round2(3.15 + hashFloat(`${seed}:pis`) * 0.45),
+        side: 'home',
+      },
+    )
+    // Total Rounds > 21.5
+    props.push(
+      {
+        id: 'esp-rnd-o215',
+        category: 'Total Rounds > 21.5',
+        label: 'Total Rounds > 21.5',
+        subLabel: 'Competitive regulation map — at least 22 rounds played',
+        odds: 1.72,
+        side: 'neutral',
+        exclusiveGroup: 'esp-rounds',
+        badge: 'Popular',
+      },
+      {
+        id: 'esp-rnd-o245',
+        category: 'Total Rounds > 21.5',
+        label: 'Total Rounds > 24.5',
+        subLabel: 'Close tactical battle deep into regulation',
+        odds: 2.38,
+        side: 'neutral',
+        exclusiveGroup: 'esp-rounds',
+      },
+      {
+        id: 'esp-rnd-ot',
+        category: 'Total Rounds > 21.5',
+        label: 'Map Goes to Overtime · Yes',
+        subLabel: 'Regulation tied — sudden-death overtime rounds',
+        odds: 4.85,
+        side: 'neutral',
+      },
+      {
+        id: 'esp-rnd-u215',
+        category: 'Total Rounds > 21.5',
+        label: 'Total Rounds < 21.5',
+        subLabel: 'Dominant stomp map under 22 rounds',
+        odds: 2.08,
+        side: 'neutral',
+        exclusiveGroup: 'esp-rounds',
+      },
+    )
+    return props
+  }
+
+  // Tennis
+  const hName = fixture.home.name
+  const aName = fixture.away.name
+  return [
+    {
+      id: 'ten-ace-h10',
+      category: 'Player 10+ Aces',
+      label: `${hName} · 10+ Aces`,
+      subLabel: `${fixture.home.short} · Big 1st Serve Velocity`,
+      odds: round2(1.88 + hashFloat(`${seed}:th10`) * 0.36),
+      side: 'home',
+      badge: 'Serve Cannon',
+    },
+    {
+      id: 'ten-ace-a10',
+      category: 'Player 10+ Aces',
+      label: `${aName} · 10+ Aces`,
+      subLabel: `${fixture.away.short} · Aggressive Placement`,
+      odds: round2(2.02 + hashFloat(`${seed}:ta10`) * 0.38),
+      side: 'away',
+    },
+    {
+      id: 'ten-ace-h14',
+      category: 'Player 10+ Aces',
+      label: `${hName} · 14+ Aces (Alt)`,
+      subLabel: `${fixture.home.short} · Extended Match Ceiling`,
+      odds: round2(3.15 + hashFloat(`${seed}:th14`) * 0.55),
+      side: 'home',
+    },
+    {
+      id: 'ten-ace-a14',
+      category: 'Player 10+ Aces',
+      label: `${aName} · 14+ Aces (Alt)`,
+      subLabel: `${fixture.away.short} · Extended Match Ceiling`,
+      odds: round2(3.45 + hashFloat(`${seed}:ta14`) * 0.55),
+      side: 'away',
+    },
+    {
+      id: 'ten-ss-h',
+      category: 'Win in Straight Sets',
+      label: `${hName} · Win in Straight Sets`,
+      subLabel: 'Clean sweep without dropping a set',
+      odds: round2(clamp(homeLiveOdds * 1.48, 1.72, 4.9)),
+      side: 'home',
+      exclusiveGroup: 'ten-sets',
+    },
+    {
+      id: 'ten-ss-a',
+      category: 'Win in Straight Sets',
+      label: `${aName} · Win in Straight Sets`,
+      subLabel: 'Clean sweep without dropping a set',
+      odds: round2(clamp(awayLiveOdds * 1.52, 1.85, 5.4)),
+      side: 'away',
+      exclusiveGroup: 'ten-sets',
+    },
+    {
+      id: 'ten-decider',
+      category: 'Win in Straight Sets',
+      label: 'Match Goes to Deciding Set',
+      subLabel: 'Both players win at least one set',
+      odds: 2.28,
+      side: 'neutral',
+      exclusiveGroup: 'ten-sets',
+    },
+    {
+      id: 'ten-tb-yes',
+      category: 'Tie-Break in Match',
+      label: 'Tie-Break in Match · Yes',
+      subLabel: 'At least one set reaches 6-6 tie-break',
+      odds: 2.12,
+      side: 'neutral',
+      exclusiveGroup: 'ten-tb',
+      badge: 'Popular',
+    },
+    {
+      id: 'ten-tb-s1',
+      category: 'Tie-Break in Match',
+      label: 'Tie-Break in Set 1 · Yes',
+      subLabel: 'Opening set goes to 6-6 tie-break',
+      odds: 3.65,
+      side: 'neutral',
+    },
+    {
+      id: 'ten-tb-no',
+      category: 'Tie-Break in Match',
+      label: 'Tie-Break in Match · No',
+      subLabel: 'All sets decided by service breaks',
+      odds: 1.7,
+      side: 'neutral',
+      exclusiveGroup: 'ten-tb',
+    },
+  ]
+}
+
+function computeCorrelatedSgp(selectedProps: BetBuilderProp[]): {
+  rawOdds: number
+  correlatedOdds: number
+  correlationFactor: number
+  impliedProbPct: number
+  correlationLabel: string
+} {
+  if (selectedProps.length === 0) {
+    return {
+      rawOdds: 1,
+      correlatedOdds: 1,
+      correlationFactor: 1,
+      impliedProbPct: 0,
+      correlationLabel: 'Select 2–6 Picks',
+    }
+  }
+  const rawOdds = round2(selectedProps.reduce((acc, p) => acc * p.odds, 1))
+  let homeCount = 0
+  let awayCount = 0
+  for (const p of selectedProps) {
+    if (p.side === 'home') homeCount += 1
+    else if (p.side === 'away') awayCount += 1
+  }
+  const sameSideExtras = Math.max(0, homeCount - 1) + Math.max(0, awayCount - 1)
+  const contraBoostPairs = Math.min(homeCount, awayCount)
+  const multiLegTrim = selectedProps.length >= 4 ? 0.96 : 1
+  const correlationFactor = round2(
+    clamp(
+      Math.pow(0.92, sameSideExtras) * Math.pow(1.03, contraBoostPairs) * multiLegTrim,
+      0.72,
+      1.08,
+    ),
+  )
+  const correlatedOdds = round2(clamp(rawOdds * correlationFactor, 1.25, 250))
+  const impliedProbPct = round2(clamp(100 / correlatedOdds, 0.4, 88))
+  const correlationLabel =
+    correlationFactor < 0.95
+      ? 'Positive Correlation Adj.'
+      : correlationFactor > 1.01
+        ? 'Contra-Boosted SGP'
+        : 'Balanced SGP Pricing'
+  return { rawOdds, correlatedOdds, correlationFactor, impliedProbPct, correlationLabel }
+}
+
+interface BoxScorePlayerRow {
+  name: string
+  role: string
+  number: string
+  statPrimary: string
+  statSecondary: string
+  rating: string
+  highlight?: string
+}
+
+interface H2HMeeting {
+  id: string
+  dateLabel: string
+  score: string
+  winner: 'home' | 'away' | 'draw'
+}
+
+interface TacticalFeedEvent {
+  id: string
+  stamp: string
+  actor: string
+  actorSide: 'home' | 'away' | 'neutral'
+  victim?: string
+  victimSide?: 'home' | 'away'
+  weaponOrAction: string
+  badge?: string
+  badgeTone?: 'emerald' | 'gold' | 'rose' | 'cyan'
+}
+
+function buildBoxScoreIntelligence(
+  fixture: BaseFixture,
+  live: LiveFixtureState,
+  anchor: number,
+  simTick: number,
+): {
+  homeRows: BoxScorePlayerRow[]
+  awayRows: BoxScorePlayerRow[]
+  columnHeaders: [string, string, string]
+  h2h: H2HMeeting[]
+  h2hSummary: { homeWins: number; draws: number; awayWins: number }
+  feedTitle: string
+  feedEvents: TacticalFeedEvent[]
+} {
+  const seed = `${fixture.id}:${anchor}:intel`
+  const homeRoster = getTeamRoster(fixture.home, fixture.sport)
+  const awayRoster = getTeamRoster(fixture.away, fixture.sport)
+
+  let homeRows: BoxScorePlayerRow[] = []
+  let awayRows: BoxScorePlayerRow[] = []
+  let columnHeaders: [string, string, string] = ['STAT', 'IMPACT', 'RTG']
+
+  if (fixture.sport === 'Soccer') {
+    columnHeaders = ['G / A', 'SOT', 'RTG']
+    const makeRows = (roster: PlayerRosterEntry[], teamScore: number, sideKey: string): BoxScorePlayerRow[] => {
+      let remainingGoals = teamScore
+      return roster.slice(0, 5).map((p, idx) => {
+        const g = remainingGoals > 0 && (idx < 2 || hashFloat(`${seed}:${sideKey}:g:${idx}`) < 0.45)
+          ? Math.min(remainingGoals, idx === 0 && remainingGoals > 1 ? 1 + (remainingGoals > 2 ? 1 : 0) : 1)
+          : 0
+        remainingGoals = Math.max(0, remainingGoals - g)
+        const a = g === 0 && teamScore > 0 && hashFloat(`${seed}:${sideKey}:a:${idx}`) < 0.35 ? 1 : 0
+        const sot = g + hashInt(`${seed}:${sideKey}:sot:${idx}`, 0, idx < 2 ? 2 : 1)
+        const booked = idx >= 3 && hashFloat(`${seed}:${sideKey}:yc:${idx}`) < 0.36
+        const rtg = round2(clamp(6.4 + g * 1.1 + a * 0.6 + sot * 0.18 + hashFloat(`${seed}:${sideKey}:r:${idx}`) * 0.8, 5.9, 9.6))
+        return {
+          name: p.name,
+          role: p.role,
+          number: p.number,
+          statPrimary: `${g}G · ${a}A`,
+          statSecondary: `${sot}`,
+          rating: rtg.toFixed(1),
+          highlight: g > 0 ? 'GOAL' : booked ? 'YC' : undefined,
+        }
+      })
+    }
+    homeRows = makeRows(homeRoster, live.scoreHome, 'h')
+    awayRows = makeRows(awayRoster, live.scoreAway, 'a')
+  } else if (fixture.sport === 'Basketball') {
+    columnHeaders = ['PTS', 'REB/AST', 'EFF']
+    const makeRows = (roster: PlayerRosterEntry[], teamScore: number, sideKey: string): BoxScorePlayerRow[] => {
+      const weights = [0.27, 0.24, 0.18, 0.16, 0.15]
+      return roster.slice(0, 5).map((p, idx) => {
+        const pts = Math.max(4, Math.round(teamScore * weights[idx] + hashInt(`${seed}:${sideKey}:bp:${idx}`, -3, 3)))
+        const reb = idx >= 3 ? hashInt(`${seed}:${sideKey}:br:${idx}`, 6, 12) : hashInt(`${seed}:${sideKey}:br:${idx}`, 2, 6)
+        const ast = idx <= 1 ? hashInt(`${seed}:${sideKey}:ba:${idx}`, 4, 9) : hashInt(`${seed}:${sideKey}:ba:${idx}`, 1, 4)
+        const eff = Math.round(pts + reb * 1.1 + ast * 1.2 - 4)
+        return {
+          name: p.name,
+          role: p.role,
+          number: p.number,
+          statPrimary: `${pts}`,
+          statSecondary: `${reb}R · ${ast}A`,
+          rating: `+${eff}`,
+          highlight: pts >= 22 ? 'HOT' : undefined,
+        }
+      })
+    }
+    homeRows = makeRows(homeRoster, live.scoreHome, 'h')
+    awayRows = makeRows(awayRoster, live.scoreAway, 'a')
+  } else if (fixture.sport === 'Esports') {
+    const isLol = fixture.league.includes('LoL')
+    columnHeaders = ['K / D / A', isLol ? 'CS/M' : 'ADR', 'RTG']
+    const makeRows = (roster: PlayerRosterEntry[], teamScore: number, sideKey: string): BoxScorePlayerRow[] =>
+      roster.slice(0, 5).map((p, idx) => {
+        const kills = isLol
+          ? hashInt(`${seed}:${sideKey}:ek:${idx}`, 1, Math.max(3, Math.round(teamScore * 0.45)))
+          : Math.max(6, Math.round(teamScore * 1.35 + (4 - idx) * 2.1 + hashInt(`${seed}:${sideKey}:ek:${idx}`, -2, 3)))
+        const deaths = isLol
+          ? hashInt(`${seed}:${sideKey}:ed:${idx}`, 1, 5)
+          : Math.max(5, Math.round(teamScore * 1.05 + hashInt(`${seed}:${sideKey}:ed:${idx}`, 0, 5)))
+        const assists = hashInt(`${seed}:${sideKey}:ea:${idx}`, 3, isLol ? 11 : 8)
+        const metric = isLol
+          ? (6.8 + hashFloat(`${seed}:${sideKey}:cs:${idx}`) * 3.1).toFixed(1)
+          : String(64 + (4 - idx) * 9 + hashInt(`${seed}:${sideKey}:adr:${idx}`, 0, 14))
+        const rtg = round2(clamp(0.86 + (kills / Math.max(1, deaths)) * 0.34, 0.72, 1.62))
+        return {
+          name: p.name,
+          role: p.role,
+          number: p.number,
+          statPrimary: `${kills}/${deaths}/${assists}`,
+          statSecondary: metric,
+          rating: rtg.toFixed(2),
+          highlight: idx === 0 ? 'MVP' : undefined,
+        }
+      })
+    homeRows = makeRows(homeRoster, live.scoreHome, 'h')
+    awayRows = makeRows(awayRoster, live.scoreAway, 'a')
+  } else if (fixture.sport === 'Tennis') {
+    columnHeaders = ['ACES/DF', '1ST SRV', 'BP WON']
+    homeRows = [
+      {
+        name: fixture.home.name,
+        role: 'S1 6 · S2 4',
+        number: '1',
+        statPrimary: `${8 + hashInt(`${seed}:ha`, 0, 6)} / ${1 + hashInt(`${seed}:hdf`, 0, 2)}`,
+        statSecondary: `${66 + hashInt(`${seed}:hs`, 0, 12)}%`,
+        rating: `3/6`,
+        highlight: live.scoreHome >= live.scoreAway ? 'LEAD' : undefined,
+      },
+    ]
+    awayRows = [
+      {
+        name: fixture.away.name,
+        role: 'S1 4 · S2 6',
+        number: '2',
+        statPrimary: `${7 + hashInt(`${seed}:aa`, 0, 6)} / ${1 + hashInt(`${seed}:adf`, 0, 3)}`,
+        statSecondary: `${63 + hashInt(`${seed}:as`, 0, 12)}%`,
+        rating: `2/5`,
+        highlight: live.scoreAway > live.scoreHome ? 'LEAD' : undefined,
+      },
+    ]
+  } else if (fixture.sport === 'MMA') {
+    columnHeaders = ['HEAD/BODY', 'CTRL', 'TD']
+    homeRows = [
+      {
+        name: fixture.home.name,
+        role: 'Orthodox',
+        number: 'R',
+        statPrimary: `${Math.round(live.scoreHome * 0.62)} / ${Math.round(live.scoreHome * 0.24)}`,
+        statSecondary: '02:44',
+        rating: '2/3',
+        highlight: live.scoreHome >= live.scoreAway ? 'UP' : undefined,
+      },
+    ]
+    awayRows = [
+      {
+        name: fixture.away.name,
+        role: 'Southpaw',
+        number: 'B',
+        statPrimary: `${Math.round(live.scoreAway * 0.58)} / ${Math.round(live.scoreAway * 0.26)}`,
+        statSecondary: '01:52',
+        rating: '1/2',
+        highlight: live.scoreAway > live.scoreHome ? 'UP' : undefined,
+      },
+    ]
+  } else {
+    columnHeaders = ['SECTOR 1/2', 'TYRE', 'ERS']
+    homeRows = [
+      {
+        name: fixture.home.name,
+        role: `P${live.scoreHome}`,
+        number: '#16',
+        statPrimary: '27.4 / 38.1',
+        statSecondary: 'MED (12L)',
+        rating: '78%',
+        highlight: live.scoreHome === 1 ? 'P1' : undefined,
+      },
+    ]
+    awayRows = [
+      {
+        name: fixture.away.name,
+        role: `P${live.scoreAway}`,
+        number: '#55',
+        statPrimary: '27.6 / 38.0',
+        statSecondary: 'SOFT (9L)',
+        rating: '84%',
+        highlight: live.scoreAway === 1 ? 'P1' : 'DRS',
+      },
+    ]
+  }
+
+  // Deterministic H2H Last 5 Meetings
+  const dateLabels = ['2 mos ago', '5 mos ago', 'Last Season', 'Cup QF', 'Prev Tour']
+  let homeWins = 0
+  let draws = 0
+  let awayWins = 0
+  const h2h: H2HMeeting[] = dateLabels.map((dateLabel, idx) => {
+    const roll = hashFloat(`${seed}:h2h:${idx}`)
+    const canDraw = fixture.sport === 'Soccer'
+    const winner: 'home' | 'away' | 'draw' =
+      roll < 0.44 ? 'home' : roll < (canDraw ? 0.66 : 0.44) ? 'draw' : 'away'
+    if (winner === 'home') homeWins += 1
+    else if (winner === 'draw') draws += 1
+    else awayWins += 1
+
+    let score = ''
+    if (fixture.sport === 'Soccer') {
+      const base = hashInt(`${seed}:h2hs:${idx}`, 0, 2)
+      score = winner === 'draw' ? `${base + 1} - ${base + 1}` : winner === 'home' ? `${base + 2} - ${base}` : `${base} - ${base + 2}`
+    } else if (fixture.sport === 'Basketball') {
+      const lo = hashInt(`${seed}:h2hs:${idx}`, 98, 114)
+      const margin = hashInt(`${seed}:h2hm:${idx}`, 3, 14)
+      score = winner === 'home' ? `${lo + margin} - ${lo}` : `${lo} - ${lo + margin}`
+    } else if (fixture.sport === 'Esports') {
+      score = winner === 'home' ? (idx % 2 === 0 ? '2 - 1' : '2 - 0') : (idx % 2 === 0 ? '1 - 2' : '0 - 2')
+    } else if (fixture.sport === 'Tennis') {
+      score = winner === 'home' ? '2 - 1 Sets' : '1 - 2 Sets'
+    } else if (fixture.sport === 'MMA') {
+      score = winner === 'home' ? 'W · UD (R3)' : 'L · TKO (R2)'
+    } else {
+      score = winner === 'home' ? 'P1 vs P3' : 'P4 vs P2'
+    }
+    return { id: `${fixture.id}-h2h-${idx}`, dateLabel, score, winner }
+  })
+
+  // Feed: Esports gets Round-by-Round Tactical Kill Feed with Weapon & Clutch Badges!
+  let feedTitle = 'Live Match Event Timeline'
+  let feedEvents: TacticalFeedEvent[] = []
+
+  if (fixture.sport === 'Esports') {
+    const isLol = fixture.league.includes('LoL')
+    feedTitle = isLol ? 'Live Rift Tactical Kill & Objective Feed' : 'Round-by-Round Tactical Kill Feed'
+    const weapons = isLol
+      ? ['Mid Pick', 'Dragon Smite', 'Baron Steal', 'Bot Dive', 'Flash Engage', 'Ace Teamfight']
+      : ['AWP', 'AK-47', 'M4A1-S', 'Deagle', 'USP-S', 'Vandal']
+    const clutchBadges: { label: string; tone: 'emerald' | 'gold' | 'rose' | 'cyan' }[] = [
+      { label: 'HEADSHOT', tone: 'rose' },
+      { label: '1v2 CLUTCH', tone: 'gold' },
+      { label: 'ENTRY FRAG', tone: 'cyan' },
+      { label: 'ACE 5K', tone: 'emerald' },
+      { label: 'WALLBANG', tone: 'rose' },
+      { label: 'SITE HOLD', tone: 'emerald' },
+    ]
+    const baseRound = Math.max(6, live.clockMinute)
+    feedEvents = Array.from({ length: 6 }, (_, idx) => {
+      const roundOffset = idx
+      const evtSeed = `${fixture.id}:${anchor}:kf:${Math.floor(simTick / 2)}:${idx}`
+      const killerIsHome = hashFloat(`${evtSeed}:side`) < live.possessionHome / 100
+      const killer = (killerIsHome ? homeRoster : awayRoster)[hashInt(`${evtSeed}:k`, 0, 4)]
+      const victim = (killerIsHome ? awayRoster : homeRoster)[hashInt(`${evtSeed}:v`, 0, 4)]
+      const weapon = weapons[hashInt(`${evtSeed}:w`, 0, weapons.length - 1)]
+      const badgePick = hashFloat(`${evtSeed}:b`) < 0.72
+        ? clutchBadges[hashInt(`${evtSeed}:bi`, 0, clutchBadges.length - 1)]
+        : undefined
+      const stamp = isLol
+        ? `${Math.max(1, live.clockMinute - idx)}:${String((14 + idx * 17) % 60).padStart(2, '0')}`
+        : `R${Math.max(1, baseRound - roundOffset)}`
+      return {
+        id: `${fixture.id}-kf-${idx}`,
+        stamp,
+        actor: killer.name,
+        actorSide: killerIsHome ? 'home' : 'away',
+        victim: victim.name,
+        victimSide: killerIsHome ? 'away' : 'home',
+        weaponOrAction: weapon,
+        badge: badgePick?.label,
+        badgeTone: badgePick?.tone,
+      }
+    })
+  } else {
+    const sportEventsMap: Record<Exclude<SportKey, 'Esports'>, readonly { action: string; badge: string; tone: 'emerald' | 'gold' | 'rose' | 'cyan' }[]> = {
+      Soccer: [
+        { action: 'Driven shot on target parried wide', badge: 'SOT', tone: 'cyan' },
+        { action: 'Through-ball carved open the box', badge: 'BIG CHANCE', tone: 'gold' },
+        { action: 'Tactical foul stopping counter-attack', badge: 'YELLOW', tone: 'rose' },
+        { action: 'Clinical finish into bottom corner', badge: 'GOAL', tone: 'emerald' },
+      ],
+      Basketball: [
+        { action: 'Step-back perimeter three splashes in', badge: '+3 PTS', tone: 'emerald' },
+        { action: 'Transition alley-oop finish at the rim', badge: '+2 PTS', tone: 'gold' },
+        { action: 'Weak-side chase-down rejection', badge: 'BLOCK', tone: 'cyan' },
+        { action: 'Pick-and-roll pocket pass dime', badge: 'ASSIST', tone: 'cyan' },
+      ],
+      Tennis: [
+        { action: 'Unreturnable 212 km/h ace down the T', badge: 'ACE', tone: 'emerald' },
+        { action: 'Inside-out forehand winner on break point', badge: 'WINNER', tone: 'gold' },
+        { action: 'Deep return forces backhand error', badge: 'BREAK PT', tone: 'rose' },
+        { action: 'Crisp serve-and-volley touch winner', badge: 'NET WIN', tone: 'cyan' },
+      ],
+      MMA: [
+        { action: 'Clean 3-punch combo snaps head back', badge: 'SIG STRIKE', tone: 'rose' },
+        { action: 'Double-leg entry secures top half-guard', badge: 'TAKEDOWN', tone: 'emerald' },
+        { action: 'Heavy calf kick disrupts stance', badge: 'LEG KICK', tone: 'gold' },
+        { action: 'Sharp counter check hook in exchange', badge: 'COUNTER', tone: 'cyan' },
+      ],
+      Motorsport: [
+        { action: 'Purple Sector 2 split in clean air', badge: 'FASTEST', tone: 'emerald' },
+        { action: 'DRS overtake into Turn 1 braking zone', badge: 'OVERTAKE', tone: 'gold' },
+        { action: '2.1s rapid pit stop onto fresh Mediums', badge: 'PIT 2.1s', tone: 'cyan' },
+        { action: 'Defended apex under heavy slipstream', badge: 'DEFENSE', tone: 'rose' },
+      ],
+    }
+    const templates = sportEventsMap[fixture.sport]
+    feedEvents = Array.from({ length: 5 }, (_, idx) => {
+      const evtSeed = `${fixture.id}:${anchor}:ev:${Math.floor(simTick / 3)}:${idx}`
+      const isHome = hashFloat(`${evtSeed}:side`) < live.possessionHome / 100
+      const roster = isHome ? homeRoster : awayRoster
+      const actor = roster[hashInt(`${evtSeed}:a`, 0, roster.length - 1)]?.name ?? (isHome ? fixture.home.name : fixture.away.name)
+      const tpl = templates[hashInt(`${evtSeed}:t`, 0, templates.length - 1)]
+      const stamp =
+        fixture.sport === 'Soccer'
+          ? `${Math.max(1, live.clockMinute - idx * 4)}'`
+          : fixture.sport === 'Motorsport'
+            ? `L${Math.max(1, live.clockMinute - idx * 2)}`
+            : `T-${idx + 1}`
+      return {
+        id: `${fixture.id}-ev-${idx}`,
+        stamp,
+        actor,
+        actorSide: isHome ? 'home' : 'away',
+        weaponOrAction: tpl.action,
+        badge: tpl.badge,
+        badgeTone: tpl.tone,
+      }
+    })
+  }
+
+  return {
+    homeRows,
+    awayRows,
+    columnHeaders,
+    h2h,
+    h2hSummary: { homeWins, draws, awayWins },
+    feedTitle,
+    feedEvents,
+  }
+}
+
+const HOT_PARLAY_PRESETS: readonly HotParlayPreset[] = [
+  {
+    id: 'hot-soc-treble',
+    title: 'Champions Goal Rush',
+    subtitle: 'Live Soccer 3-Leg Treble',
+    tag: 'TRENDING #1',
+    copiers: '1.4K copied',
+    legs: [
+      { fixtureId: 'soc-live-1', group: 'primary', optionId: 'home' },
+      { fixtureId: 'soc-live-2', group: 'totals', optionId: 'ou-o25' },
+      { fixtureId: 'soc-live-3', group: 'primary', optionId: 'home' },
+    ],
+  },
+  {
+    id: 'hot-4sport-express',
+    title: '4-Sport Arena Express',
+    subtitle: 'Soccer · Hoops · CS2 · Tennis',
+    tag: 'HOT MULTI',
+    copiers: '965 copied',
+    legs: [
+      { fixtureId: 'soc-live-1', group: 'props', optionId: 'btts-y' },
+      { fixtureId: 'bball-live-1', group: 'primary', optionId: 'home' },
+      { fixtureId: 'esp-live-1', group: 'primary', optionId: 'home' },
+      { fixtureId: 'ten-live-1', group: 'primary', optionId: 'home' },
+    ],
+  },
+  {
+    id: 'hot-5leg-shield',
+    title: '5-Leg Insured Power Slip',
+    subtitle: 'Unlocks +25% Boost & Bet Insurance',
+    tag: 'INSURANCE READY',
+    copiers: '1.2K copied',
+    insuranceReady: true,
+    legs: [
+      { fixtureId: 'soc-live-2', group: 'primary', optionId: 'home' },
+      { fixtureId: 'bball-live-1', group: 'totals', optionId: 'tot-o1' },
+      { fixtureId: 'esp-live-2', group: 'primary', optionId: 'home' },
+      { fixtureId: 'mma-live-1', group: 'primary', optionId: 'home' },
+      { fixtureId: 'moto-live-1', group: 'primary', optionId: 'home' },
+    ],
+  },
+  {
+    id: 'hot-prime-5leg',
+    title: 'Prime Night 5-Leg Value',
+    subtitle: 'Starting Soon + Featured Favorites',
+    tag: 'SHARP PICKS',
+    copiers: '640 copied',
+    insuranceReady: true,
+    legs: [
+      { fixtureId: 'soc-soon-1', group: 'primary', optionId: 'home' },
+      { fixtureId: 'bball-soon-1', group: 'primary', optionId: 'home' },
+      { fixtureId: 'esp-soon-1', group: 'primary', optionId: 'home' },
+      { fixtureId: 'ten-soon-1', group: 'primary', optionId: 'home' },
+      { fixtureId: 'soc-up-1', group: 'primary', optionId: 'home' },
+    ],
+  },
+]
+
+function evaluateParlayLegsWithNextFloat(
+  legOddsList: readonly number[],
+  scopePrefix: string,
+): { hits: number; misses: number; total: number } {
+  let hits = 0
+  let misses = 0
+  for (let i = 0; i < legOddsList.length; i += 1) {
+    const odds = Math.max(1.06, legOddsList[i])
+    const winProb = clamp(0.96 / odds, 0.05, 0.92)
+    if (nextFloat(`${scopePrefix}:leg:${i}`) < winProb) {
+      hits += 1
+    } else {
+      misses += 1
+    }
+  }
+  return { hits, misses, total: legOddsList.length }
 }
 
 // ============================================================================
@@ -1701,9 +2936,11 @@ function OddsPillButton({
 function StadiumRadarSvg({
   fixture,
   live,
+  svgIdSuffix = 'main',
 }: {
   fixture: BaseFixture
   live: LiveFixtureState
+  svgIdSuffix?: string
 }) {
   const bx = (live.ballX / 100) * 380 + 20
   const by = (live.ballY / 100) * 146 + 22
@@ -1718,6 +2955,7 @@ function StadiumRadarSvg({
   const zoneW = live.attackingSide === 'neutral' ? 130 : 155
   const arrowStartX = live.attackingSide === 'home' ? Math.max(45, bx - 64) : Math.min(375, bx + 64)
   const arrowEndX = live.attackingSide === 'home' ? Math.min(388, bx + 44) : Math.max(32, bx - 44)
+  const uid = `${svgIdSuffix}-${fixture.id}`
 
   return (
     <div className="relative overflow-hidden rounded-xl border border-[#00e701]/20 bg-[#071611] shadow-inner">
@@ -1728,17 +2966,17 @@ function StadiumRadarSvg({
         aria-label={`${fixture.sport} live momentum radar for ${fixture.home.name} versus ${fixture.away.name}`}
       >
         <defs>
-          <linearGradient id={`turf-${fixture.id}`} x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={`turf-${uid}`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#0d2e20" />
             <stop offset="50%" stopColor="#0a2419" />
             <stop offset="100%" stopColor="#071911" />
           </linearGradient>
-          <linearGradient id={`wave-${fixture.id}`} x1={live.attackingSide === 'away' ? '1' : '0'} y1="0" x2={live.attackingSide === 'away' ? '0' : '1'} y2="0">
+          <linearGradient id={`wave-${uid}`} x1={live.attackingSide === 'away' ? '1' : '0'} y1="0" x2={live.attackingSide === 'away' ? '0' : '1'} y2="0">
             <stop offset="0%" stopColor={attackColor} stopOpacity="0.02" />
             <stop offset="70%" stopColor={attackColor} stopOpacity="0.24" />
             <stop offset="100%" stopColor={attackColor} stopOpacity="0.45" />
           </linearGradient>
-          <radialGradient id={`ballGlow-${fixture.id}`} cx="50%" cy="50%" r="50%">
+          <radialGradient id={`ballGlow-${uid}`} cx="50%" cy="50%" r="50%">
             <stop offset="0%" stopColor={attackColor} stopOpacity="0.95" />
             <stop offset="45%" stopColor={attackColor} stopOpacity="0.35" />
             <stop offset="100%" stopColor={attackColor} stopOpacity="0" />
@@ -1746,7 +2984,7 @@ function StadiumRadarSvg({
         </defs>
 
         {/* Arena Base */}
-        <rect x="0" y="0" width="420" height="190" fill={`url(#turf-${fixture.id})`} />
+        <rect x="0" y="0" width="420" height="190" fill={`url(#turf-${uid})`} />
 
         {/* Sport-Specific Surface Geometry */}
         {fixture.sport === 'Soccer' && (
@@ -1852,7 +3090,7 @@ function StadiumRadarSvg({
           y="18"
           width={zoneW}
           height="154"
-          fill={`url(#wave-${fixture.id})`}
+          fill={`url(#wave-${uid})`}
           style={{ transition: 'all 850ms cubic-bezier(0.22, 1, 0.36, 1)' }}
         />
 
@@ -1883,7 +3121,7 @@ function StadiumRadarSvg({
 
         {/* Live Ball / Telemetry Focal Point */}
         <g style={{ transform: `translate(${bx}px, ${by}px)`, transition: 'transform 850ms cubic-bezier(0.22, 1, 0.36, 1)' }}>
-          <circle cx="0" cy="0" r="24" fill={`url(#ballGlow-${fixture.id})`} />
+          <circle cx="0" cy="0" r="24" fill={`url(#ballGlow-${uid})`} />
           <circle cx="0" cy="0" r="11" fill="none" stroke={attackColor} strokeWidth="1.5" opacity="0.55">
             <animate attributeName="r" values="7;19;7" dur="2.2s" repeatCount="indefinite" />
             <animate attributeName="opacity" values="0.75;0.08;0.75" dur="2.2s" repeatCount="indefinite" />
@@ -1918,34 +3156,678 @@ function StadiumRadarSvg({
   )
 }
 
+function OddsSparklinePanel({
+  fixture,
+  live,
+}: {
+  fixture: BaseFixture
+  live: LiveFixtureState
+}) {
+  const history = live.oddsHistory
+  const hasDraw = history.some((pt) => pt.draw !== undefined)
+  const first = history[0] ?? { bucket: 0, label: '-19t', home: 2.0, away: 2.0 }
+  const latest = history[history.length - 1] ?? first
+
+  const allVals: number[] = []
+  for (const pt of history) {
+    allVals.push(pt.home, pt.away)
+    if (pt.draw !== undefined) allVals.push(pt.draw)
+  }
+  const minRaw = Math.min(...allVals)
+  const maxRaw = Math.max(...allVals)
+  const pad = Math.max(0.25, (maxRaw - minRaw) * 0.16)
+  const yMin = Math.max(1.0, round2(minRaw - pad))
+  const yMax = round2(maxRaw + pad)
+  const ySpan = Math.max(0.4, yMax - yMin)
+
+  const chartL = 40
+  const chartR = 440
+  const chartT = 14
+  const chartB = 122
+  const chartW = chartR - chartL
+  const chartH = chartB - chartT
+
+  const xAt = (idx: number) =>
+    chartL + (history.length <= 1 ? chartW : (idx / (history.length - 1)) * chartW)
+  const yAt = (val: number) => chartB - ((val - yMin) / ySpan) * chartH
+
+  const homePath = history.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i).toFixed(1)} ${yAt(pt.home).toFixed(1)}`).join(' ')
+  const awayPath = history.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i).toFixed(1)} ${yAt(pt.away).toFixed(1)}`).join(' ')
+  const drawPath = hasDraw
+    ? history
+        .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i).toFixed(1)} ${yAt(pt.draw ?? 3.2).toFixed(1)}`)
+        .join(' ')
+    : ''
+
+  const homeArea = `${homePath} L ${chartR} ${chartB} L ${chartL} ${chartB} Z`
+
+  // Implied Win Probability % (normalized to 100%)
+  const rawHomeP = 1 / Math.max(1.02, latest.home)
+  const rawDrawP = hasDraw && latest.draw ? 1 / Math.max(1.05, latest.draw) : 0
+  const rawAwayP = 1 / Math.max(1.02, latest.away)
+  const sumRaw = rawHomeP + rawDrawP + rawAwayP
+  const homeProb = round2((rawHomeP / sumRaw) * 100)
+  const drawProb = hasDraw ? round2((rawDrawP / sumRaw) * 100) : 0
+  const awayProb = round2(Math.max(0, 100 - homeProb - drawProb))
+  const overroundPct = round2(Math.max(0, (sumRaw - 1) * 100))
+
+  const homeDelta = round2(latest.home - first.home)
+  const drawDelta = hasDraw && latest.draw !== undefined && first.draw !== undefined ? round2(latest.draw - first.draw) : 0
+  const awayDelta = round2(latest.away - first.away)
+
+  const yTicks = [yMin, round2(yMin + ySpan * 0.5), yMax]
+  const lastX = xAt(history.length - 1)
+  const lastHomeY = yAt(latest.home)
+  const lastAwayY = yAt(latest.away)
+  const lastDrawY = hasDraw && latest.draw !== undefined ? yAt(latest.draw) : null
+
+  return (
+    <div className="space-y-3">
+      {/* Live Odds Movement Chart */}
+      <div className="rounded-xl border border-[#00e701]/20 bg-[#071510] p-3 shadow-inner">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center gap-1.5 font-black text-white">
+            <LineChart className="h-3.5 w-3.5 text-[#00e701]" />
+            <span>Live Odds Movement (Last 20 Ticks)</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 text-[10px] font-extrabold">
+            <span className="inline-flex items-center gap-1 text-white">
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: fixture.home.primary }} />
+              {fixture.home.short}{' '}
+              <span className="text-[#ffdf1a] tabular-nums">{latest.home.toFixed(2)}</span>
+              <span className={homeDelta <= 0 ? 'text-[#00e701]' : 'text-[#fda4af]'}>
+                ({homeDelta > 0 ? '+' : ''}{homeDelta.toFixed(2)})
+              </span>
+            </span>
+            {hasDraw && latest.draw !== undefined && (
+              <span className="inline-flex items-center gap-1 text-white">
+                <span className="h-2 w-2 rounded-full bg-[#ffdf1a]" />
+                Draw <span className="text-[#ffdf1a] tabular-nums">{latest.draw.toFixed(2)}</span>
+                <span className={drawDelta <= 0 ? 'text-[#00e701]' : 'text-[#fda4af]'}>
+                  ({drawDelta > 0 ? '+' : ''}{drawDelta.toFixed(2)})
+                </span>
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1 text-white">
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: fixture.away.primary }} />
+              {fixture.away.short}{' '}
+              <span className="text-[#ffdf1a] tabular-nums">{latest.away.toFixed(2)}</span>
+              <span className={awayDelta <= 0 ? 'text-[#00e701]' : 'text-[#fda4af]'}>
+                ({awayDelta > 0 ? '+' : ''}{awayDelta.toFixed(2)})
+              </span>
+            </span>
+          </div>
+        </div>
+
+        <svg
+          viewBox="0 0 460 144"
+          className="block h-auto w-full"
+          role="img"
+          aria-label={`Live odds movement sparkline for ${fixture.home.name} vs ${fixture.away.name}`}
+        >
+          <defs>
+            <linearGradient id={`sparkFill-${fixture.id}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={fixture.home.primary} stopOpacity="0.22" />
+              <stop offset="100%" stopColor={fixture.home.primary} stopOpacity="0" />
+            </linearGradient>
+          </defs>
+
+          {/* Horizontal Gridlines + Y Labels */}
+          {yTicks.map((val, idx) => {
+            const y = yAt(val)
+            return (
+              <g key={idx}>
+                <line
+                  x1={chartL}
+                  y1={y}
+                  x2={chartR}
+                  y2={y}
+                  stroke="rgba(172, 224, 199, 0.12)"
+                  strokeDasharray="3 4"
+                />
+                <text
+                  x={chartL - 6}
+                  y={y + 3.5}
+                  textAnchor="end"
+                  fill="#8ba89c"
+                  fontSize="9.5"
+                  fontWeight="700"
+                >
+                  {val.toFixed(2)}
+                </text>
+              </g>
+            )
+          })}
+
+          {/* Vertical NOW guide line */}
+          <line
+            x1={lastX}
+            y1={chartT}
+            x2={lastX}
+            y2={chartB}
+            stroke="rgba(0, 231, 1, 0.35)"
+            strokeDasharray="2 3"
+          />
+
+          {/* Subtle Area Fill under Home */}
+          <path d={homeArea} fill={`url(#sparkFill-${fixture.id})`} />
+
+          {/* Draw Line (Soccer) */}
+          {hasDraw && (
+            <path
+              d={drawPath}
+              fill="none"
+              stroke="#ffdf1a"
+              strokeWidth="1.8"
+              strokeDasharray="4 3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          )}
+
+          {/* Away Line */}
+          <path
+            d={awayPath}
+            fill="none"
+            stroke={fixture.away.primary}
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+
+          {/* Home Line */}
+          <path
+            d={homePath}
+            fill="none"
+            stroke={fixture.home.primary}
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+
+          {/* Current Tick Pulsing Markers */}
+          <circle cx={lastX} cy={lastHomeY} r="7.5" fill={fixture.home.primary} opacity="0.25">
+            <animate attributeName="r" values="4.5;9.5;4.5" dur="2s" repeatCount="indefinite" />
+          </circle>
+          <circle cx={lastX} cy={lastHomeY} r="3.6" fill="#ffffff" stroke={fixture.home.primary} strokeWidth="2" />
+
+          <circle cx={lastX} cy={lastAwayY} r="3.4" fill="#ffffff" stroke={fixture.away.primary} strokeWidth="2" />
+
+          {lastDrawY !== null && (
+            <circle cx={lastX} cy={lastDrawY} r="3.1" fill="#071510" stroke="#ffdf1a" strokeWidth="2" />
+          )}
+
+          {/* X-Axis Labels */}
+          {[0, 5, 10, 15, history.length - 1].map((idx) => {
+            const pt = history[idx]
+            if (!pt) return null
+            const isNow = idx === history.length - 1
+            return (
+              <text
+                key={idx}
+                x={xAt(idx)}
+                y={138}
+                textAnchor={idx === 0 ? 'start' : isNow ? 'end' : 'middle'}
+                fill={isNow ? '#00e701' : '#7f9b8f'}
+                fontSize="9.5"
+                fontWeight={isNow ? '800' : '700'}
+              >
+                {isNow ? 'NOW' : pt.label}
+              </text>
+            )
+          })}
+        </svg>
+      </div>
+
+      {/* Implied Win Probability % Bar */}
+      <div className="rounded-xl border border-white/10 bg-[#081510]/90 p-3">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span className="font-black text-white">Implied Win Prob % (Normalized)</span>
+          <span className="rounded-md bg-white/6 px-2 py-0.5 text-[10px] font-bold text-[#9fb6ab] tabular-nums">
+            Sim Margin: {overroundPct.toFixed(1)}%
+          </span>
+        </div>
+
+        <div className="flex h-3.5 overflow-hidden rounded-full bg-[#13261f] p-0.5">
+          <div
+            className="h-full rounded-l-full transition-all duration-700"
+            style={{ width: `${homeProb}%`, backgroundColor: fixture.home.primary }}
+            title={`${fixture.home.name} ${homeProb}%`}
+          />
+          {hasDraw && (
+            <div
+              className="h-full bg-[#ffdf1a] transition-all duration-700"
+              style={{ width: `${drawProb}%` }}
+              title={`Draw ${drawProb}%`}
+            />
+          )}
+          <div
+            className="h-full flex-1 rounded-r-full transition-all duration-700"
+            style={{ backgroundColor: fixture.away.primary }}
+            title={`${fixture.away.name} ${awayProb}%`}
+          />
+        </div>
+
+        <div
+          className={`mt-2 grid gap-2 text-xs ${hasDraw ? 'grid-cols-3' : 'grid-cols-2'}`}
+        >
+          <div className="rounded-lg border border-white/8 bg-[#0b1b15] px-2.5 py-1.5">
+            <span className="block truncate text-[10px] font-bold text-[#9fb6ab]">
+              {fixture.home.short} Win
+            </span>
+            <span className="text-sm font-black tabular-nums" style={{ color: fixture.home.primary }}>
+              {homeProb.toFixed(1)}%
+            </span>
+          </div>
+          {hasDraw && (
+            <div className="rounded-lg border border-white/8 bg-[#0b1b15] px-2.5 py-1.5 text-center">
+              <span className="block text-[10px] font-bold text-[#9fb6ab]">Draw</span>
+              <span className="text-sm font-black text-[#ffdf1a] tabular-nums">
+                {drawProb.toFixed(1)}%
+              </span>
+            </div>
+          )}
+          <div className="rounded-lg border border-white/8 bg-[#0b1b15] px-2.5 py-1.5 text-right">
+            <span className="block truncate text-[10px] font-bold text-[#9fb6ab]">
+              {fixture.away.short} Win
+            </span>
+            <span className="text-sm font-black tabular-nums" style={{ color: fixture.away.primary }}>
+              {awayProb.toFixed(1)}%
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function BoxScoreAndFeedPanel({
+  fixture,
+  live,
+  anchor,
+  simTick,
+}: {
+  fixture: BaseFixture
+  live: LiveFixtureState
+  anchor: number
+  simTick: number
+}) {
+  const intel = useMemo(
+    () => buildBoxScoreIntelligence(fixture, live, anchor, simTick),
+    [fixture, live, anchor, simTick],
+  )
+
+  const renderRosterCard = (team: TeamMeta, rows: BoxScorePlayerRow[]) => (
+    <div className="min-w-0 rounded-xl border border-white/10 bg-[#081510]/90 p-2.5">
+      <div className="mb-2 flex items-center justify-between gap-2 border-b border-white/8 pb-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: team.primary }} />
+          <span className="truncate text-xs font-black text-white">{team.name}</span>
+        </div>
+        <div className="grid shrink-0 grid-cols-3 gap-2 text-right text-[9px] font-extrabold text-[#7f9b8f] uppercase">
+          <span>{intel.columnHeaders[0]}</span>
+          <span>{intel.columnHeaders[1]}</span>
+          <span>{intel.columnHeaders[2]}</span>
+        </div>
+      </div>
+      <div className="space-y-1">
+        {rows.map((row) => (
+          <div
+            key={row.name}
+            className="flex items-center justify-between gap-2 rounded-lg bg-[#0d1f18] px-2 py-1.5 text-[11px]"
+          >
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="rounded bg-white/6 px-1 py-0.5 text-[9px] font-extrabold text-[#9fb6ab]">
+                {row.role}
+              </span>
+              <span className="truncate font-bold text-white">{row.name}</span>
+              {row.highlight && (
+                <span
+                  className={`shrink-0 rounded px-1 py-0.5 text-[8px] font-black uppercase ${
+                    row.highlight === 'YC'
+                      ? 'bg-amber-400/20 text-amber-300'
+                      : 'bg-[#00e701]/18 text-[#00e701]'
+                  }`}
+                >
+                  {row.highlight}
+                </span>
+              )}
+            </div>
+            <div className="grid shrink-0 grid-cols-3 gap-2 text-right text-[10px] font-bold tabular-nums">
+              <span className="text-white">{row.statPrimary}</span>
+              <span className="text-[#c7dfd4]">{row.statSecondary}</span>
+              <span className="font-black text-[#ffdf1a]">{row.rating}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+
+  return (
+    <div className="space-y-3">
+      {/* Lineups / Top Performers Box Score */}
+      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+        {renderRosterCard(fixture.home, intel.homeRows)}
+        {renderRosterCard(fixture.away, intel.awayRows)}
+      </div>
+
+      {/* Bottom Split: H2H Last 5 + Tactical Kill Feed / Live Event Feed */}
+      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[0.95fr_1.15fr]">
+        {/* H2H Last 5 Meetings */}
+        <div className="min-w-0 rounded-xl border border-white/10 bg-[#081510]/90 p-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-black text-white">Head-to-Head (Last 5)</span>
+            <span className="text-[10px] font-extrabold text-[#c7dfd4] tabular-nums">
+              <span style={{ color: fixture.home.primary }}>{intel.h2hSummary.homeWins}W</span>
+              {fixture.sport === 'Soccer' ? ` · ${intel.h2hSummary.draws}D` : ''}
+              {' · '}
+              <span style={{ color: fixture.away.primary }}>{intel.h2hSummary.awayWins}W</span>
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {intel.h2h.map((m) => (
+              <div
+                key={m.id}
+                className="flex items-center justify-between gap-2 rounded-lg bg-[#0d1f18] px-2.5 py-1.5 text-[11px]"
+              >
+                <span className="text-[10px] font-semibold text-[#8ba89c]">{m.dateLabel}</span>
+                <span className="font-black text-white tabular-nums">{m.score}</span>
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                    m.winner === 'home'
+                      ? 'bg-[#00e701]/18 text-[#00e701]'
+                      : m.winner === 'draw'
+                        ? 'bg-amber-400/20 text-amber-300'
+                        : 'bg-sky-400/20 text-sky-300'
+                  }`}
+                >
+                  {m.winner === 'home'
+                    ? fixture.home.short
+                    : m.winner === 'draw'
+                      ? 'DRAW'
+                      : fixture.away.short}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Esports Tactical Kill Feed OR Sport Event Feed */}
+        <div className="min-w-0 rounded-xl border border-white/10 bg-[#081510]/90 p-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-white">
+              {fixture.sport === 'Esports' ? (
+                <Crosshair className="h-3.5 w-3.5 text-[#f43f5e]" />
+              ) : (
+                <Activity className="h-3.5 w-3.5 text-[#00e701]" />
+              )}
+              {intel.feedTitle}
+            </span>
+            <span className="rounded-full bg-[#00e701]/12 px-2 py-0.5 text-[9px] font-black text-[#00e701] uppercase">
+              Live Sync
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {intel.feedEvents.map((ev) => (
+              <div
+                key={ev.id}
+                className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-[#0d1f18] px-2.5 py-1.5 text-[11px]"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <span className="shrink-0 rounded bg-black/40 px-1.5 py-0.5 text-[9px] font-black text-[#ffdf1a] tabular-nums">
+                    {ev.stamp}
+                  </span>
+                  <span
+                    className="shrink-0 font-black"
+                    style={{
+                      color:
+                        ev.actorSide === 'home'
+                          ? fixture.home.primary
+                          : ev.actorSide === 'away'
+                            ? fixture.away.primary
+                            : '#ffffff',
+                    }}
+                  >
+                    {ev.actor}
+                  </span>
+                  {ev.victim ? (
+                    <>
+                      <span className="shrink-0 rounded border border-white/15 bg-black/45 px-1.5 py-0.5 text-[9px] font-extrabold text-[#e2f2eb]">
+                        {ev.weaponOrAction}
+                      </span>
+                      <span
+                        className="truncate font-bold opacity-90"
+                        style={{
+                          color:
+                            ev.victimSide === 'home' ? fixture.home.primary : fixture.away.primary,
+                        }}
+                      >
+                        {ev.victim}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="truncate text-[#c7dfd4]">{ev.weaponOrAction}</span>
+                  )}
+                </div>
+                {ev.badge && (
+                  <span
+                    className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                      ev.badgeTone === 'emerald'
+                        ? 'bg-[#00e701]/20 text-[#00e701]'
+                        : ev.badgeTone === 'gold'
+                          ? 'bg-[#ffdf1a]/20 text-[#ffdf1a]'
+                          : ev.badgeTone === 'rose'
+                            ? 'bg-rose-500/20 text-rose-300'
+                            : 'bg-cyan-400/20 text-cyan-300'
+                    }`}
+                  >
+                    {ev.badge}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function CompactSplitRadarPane({
+  slotNumber,
+  fixture,
+  otherFixtureId,
+  liveFixtures,
+  live,
+  onSelectFixture,
+  onFocusSingle,
+  onOpenBetBuilder,
+  picks,
+  onTogglePick,
+}: {
+  slotNumber: 1 | 2
+  fixture: BaseFixture
+  otherFixtureId: string
+  liveFixtures: BaseFixture[]
+  live: LiveFixtureState
+  onSelectFixture: (id: string) => void
+  onFocusSingle: () => void
+  onOpenBetBuilder: (fixtureId: string) => void
+  picks: SlipPick[]
+  onTogglePick: (fixture: BaseFixture, opt: MarketOption) => void
+}) {
+  const quickMarkets = fixture.primaryOptions.slice(0, 3)
+  const canBetBuild = BET_BUILDER_SPORTS.has(fixture.sport) && !fixture.isOutright
+
+  return (
+    <div className="min-w-0 space-y-2.5 rounded-xl border border-[#00e701]/22 bg-[#081510]/95 p-3 shadow-inner">
+      {/* Split Pane Selector Header */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="shrink-0 rounded bg-[#00e701]/18 px-1.5 py-0.5 text-[9px] font-black text-[#00e701] uppercase">
+            Cam {slotNumber}
+          </span>
+          <select
+            aria-label={`Select live match for split view slot ${slotNumber}`}
+            value={fixture.id}
+            onChange={(e) => onSelectFixture(e.target.value)}
+            className="min-w-0 flex-1 truncate rounded-lg border border-white/15 bg-[#0f231b] px-2 py-1 text-[11px] font-bold text-white outline-none focus:border-[#00e701]"
+          >
+            {liveFixtures.map((fix) => (
+              <option key={fix.id} value={fix.id} disabled={fix.id === otherFixtureId}>
+                {fix.sport}: {fix.home.short} vs {fix.away.short} ({fix.league})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {canBetBuild && (
+            <button
+              type="button"
+              onClick={() => onOpenBetBuilder(fixture.id)}
+              className="inline-flex items-center gap-1 rounded-md border border-[#ffdf1a]/40 bg-[#ffdf1a]/12 px-2 py-1 text-[10px] font-black text-[#ffdf1a] hover:bg-[#ffdf1a]/22"
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              Props
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onFocusSingle}
+            className="rounded-md border border-white/15 bg-black/30 px-2 py-1 text-[10px] font-bold text-[#c7dfd4] hover:border-[#00e701]/50 hover:text-white"
+          >
+            Focus
+          </button>
+        </div>
+      </div>
+
+      {/* Compact Scoreboard */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-lg border border-white/8 bg-[#0c1d16] px-2.5 py-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <TeamCrest team={fixture.home} size="sm" />
+          <span className="truncate text-xs font-black text-white">{fixture.home.name}</span>
+        </div>
+        <div className="text-center">
+          <div
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-sm font-black tabular-nums ${
+              live.scoreFlashSide
+                ? 'border-[#00e701] bg-[#00e701]/20 text-[#00e701]'
+                : 'border-[#ffdf1a]/25 bg-[#081410] text-white'
+            }`}
+          >
+            <span>{live.scoreHome}</span>
+            <span className="text-[10px] text-[#768599]">:</span>
+            <span>{live.scoreAway}</span>
+          </div>
+          <span className="mt-0.5 block text-[9px] font-black text-[#00e701] tabular-nums">
+            {live.clockDisplay}
+          </span>
+        </div>
+        <div className="flex min-w-0 flex-row-reverse items-center gap-1.5 text-right">
+          <TeamCrest team={fixture.away} size="sm" />
+          <span className="truncate text-xs font-black text-white">{fixture.away.name}</span>
+        </div>
+      </div>
+
+      {/* Synchronized Compact Stadium Radar */}
+      <StadiumRadarSvg fixture={fixture} live={live} svgIdSuffix={`split-${slotNumber}`} />
+
+      {/* Play-by-Play Ticker */}
+      <div className="flex items-center gap-1.5 rounded-lg border border-white/8 bg-[#0a1813] px-2.5 py-1 text-[10px] font-bold text-[#c7dfd4]">
+        <Activity className="h-3 w-3 shrink-0 text-[#00e701]" />
+        <span className="truncate">{live.playByPlay}</span>
+      </div>
+
+      {/* Quick In-Play Markets */}
+      <div
+        className={`grid gap-1.5 ${
+          quickMarkets.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+        }`}
+      >
+        {quickMarkets.map((opt) => {
+          const key = selectionKeyFor(fixture.id, opt)
+          const quote = live.oddsMap[key] ?? { odds: opt.odds, prevOdds: opt.odds, drift: 'flat' as const }
+          const active = picks.some((p) => p.selectionKey === key)
+          const splitLabel =
+            opt.id === 'home'
+              ? fixture.home.short
+              : opt.id === 'away'
+                ? fixture.away.short
+                : opt.id === 'draw'
+                  ? 'Draw'
+                  : opt.label
+          return (
+            <OddsPillButton
+              key={key}
+              label={splitLabel}
+              odds={quote.odds}
+              drift={quote.drift}
+              active={active}
+              compact
+              onClick={() => onTogglePick(fixture, opt)}
+            />
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function LiveMatchTrackerCard({
   liveFixtures,
   selectedId,
+  secondaryId,
+  multiViewEnabled,
+  onToggleMultiView,
   onSelectFixture,
+  onSelectSecondaryFixture,
+  trackerTab,
+  onChangeTrackerTab,
   liveStates,
   collapsed,
   onToggleCollapsed,
   picks,
   onTogglePick,
+  onOpenBetBuilder,
+  anchor,
+  simTick,
 }: {
   liveFixtures: BaseFixture[]
   selectedId: string
+  secondaryId: string
+  multiViewEnabled: boolean
+  onToggleMultiView: () => void
   onSelectFixture: (id: string) => void
+  onSelectSecondaryFixture: (id: string) => void
+  trackerTab: TrackerSubTab
+  onChangeTrackerTab: (tab: TrackerSubTab) => void
   liveStates: Record<string, LiveFixtureState>
   collapsed: boolean
   onToggleCollapsed: () => void
   picks: SlipPick[]
   onTogglePick: (fixture: BaseFixture, opt: MarketOption) => void
+  onOpenBetBuilder: (fixtureId: string) => void
+  anchor: number
+  simTick: number
 }) {
   const activeFixture = liveFixtures.find((f) => f.id === selectedId) ?? liveFixtures[0]
   if (!activeFixture) return null
   const live = liveStates[activeFixture.id]
   if (!live) return null
 
+  const secondaryFixture =
+    liveFixtures.find((f) => f.id === secondaryId && f.id !== activeFixture.id)
+    ?? liveFixtures.find((f) => f.id !== activeFixture.id)
+    ?? activeFixture
+  const secondaryLive = liveStates[secondaryFixture.id] ?? live
+
   const quickMarkets: MarketOption[] = [
     ...activeFixture.primaryOptions,
     activeFixture.totalsOptions[0],
   ].filter(Boolean)
+
+  const canBetBuildActive = BET_BUILDER_SPORTS.has(activeFixture.sport) && !activeFixture.isOutright
 
   return (
     <section
@@ -1953,7 +3835,7 @@ function LiveMatchTrackerCard({
       className="overflow-hidden rounded-2xl border border-[#00e701]/25 bg-gradient-to-b from-[#11271e] via-[#0e1f18] to-[#0b1613] shadow-[0_14px_38px_rgba(0,0,0,0.48)]"
     >
       {/* Live Spotlight Switcher Bar */}
-      <div className="flex items-center justify-between gap-2 border-b border-[#ace0c7]/15 bg-[#0a1c15]/90 px-3 py-2 sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ace0c7]/15 bg-[#0a1c15]/90 px-3 py-2 sm:flex-nowrap sm:px-4">
         <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
           <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#00e701]/15 px-2 py-1 text-[10px] font-black tracking-wider text-[#00e701] uppercase">
             <Radio className="h-3 w-3 animate-pulse" />
@@ -1961,16 +3843,19 @@ function LiveMatchTrackerCard({
           </span>
           {liveFixtures.map((fix) => {
             const st = liveStates[fix.id]
-            const isActive = fix.id === activeFixture.id
+            const isPrimary = fix.id === activeFixture.id
+            const isSecondary = multiViewEnabled && fix.id === secondaryFixture.id
             return (
               <button
                 key={fix.id}
                 type="button"
                 onClick={() => onSelectFixture(fix.id)}
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
-                  isActive
+                  isPrimary
                     ? 'border-[#00e701]/70 bg-[#00e701]/15 text-white shadow-xs'
-                    : 'border-white/10 bg-[#0f231b]/70 text-[#9fb6ab] hover:border-white/25 hover:text-white'
+                    : isSecondary
+                      ? 'border-[#ffdf1a]/60 bg-[#ffdf1a]/12 text-[#ffdf1a]'
+                      : 'border-white/10 bg-[#0f231b]/70 text-[#9fb6ab] hover:border-white/25 hover:text-white'
                 }`}
               >
                 <SportIcon sport={fix.sport} className="h-3 w-3 text-[#ffdf1a]" />
@@ -1986,243 +3871,842 @@ function LiveMatchTrackerCard({
             )
           })}
         </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleMultiView}
+            aria-pressed={multiViewEnabled}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+              multiViewEnabled
+                ? 'border-[#00e701] bg-[#00e701] text-[#041d08] shadow-[0_0_12px_rgba(0,231,1,0.35)]'
+                : 'border-[#00e701]/35 bg-[#00e701]/10 text-[#00e701] hover:bg-[#00e701]/20'
+            }`}
+          >
+            <Columns2 className="h-3.5 w-3.5" />
+            <span>2-Match Split</span>
+          </button>
+          <button
+            type="button"
+            onClick={onToggleCollapsed}
+            aria-expanded={!collapsed}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-black/25 px-2.5 py-1 text-[11px] font-bold text-[#c7dfd4] transition hover:border-white/30 hover:text-white"
+          >
+            {collapsed ? 'Show Radar' : 'Hide'}
+            {collapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+      </div>
+
+      {!collapsed && (
+        <div className="p-3.5 sm:p-5">
+          {multiViewEnabled ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 font-extrabold text-[#c7dfd4]">
+                  <Columns2 className="h-3.5 w-3.5 text-[#00e701]" />
+                  Multi-View Split-Screen Live Watch · 2 Synchronized Radars
+                </span>
+                <button
+                  type="button"
+                  onClick={onToggleMultiView}
+                  className="text-[11px] font-bold text-[#ffdf1a] hover:underline"
+                >
+                  Back to Single Pro Intelligence View
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+                <CompactSplitRadarPane
+                  slotNumber={1}
+                  fixture={activeFixture}
+                  otherFixtureId={secondaryFixture.id}
+                  liveFixtures={liveFixtures}
+                  live={live}
+                  onSelectFixture={onSelectFixture}
+                  onFocusSingle={onToggleMultiView}
+                  onOpenBetBuilder={onOpenBetBuilder}
+                  picks={picks}
+                  onTogglePick={onTogglePick}
+                />
+                <CompactSplitRadarPane
+                  slotNumber={2}
+                  fixture={secondaryFixture}
+                  otherFixtureId={activeFixture.id}
+                  liveFixtures={liveFixtures}
+                  live={secondaryLive}
+                  onSelectFixture={onSelectSecondaryFixture}
+                  onFocusSingle={() => {
+                    onSelectFixture(secondaryFixture.id)
+                    onToggleMultiView()
+                  }}
+                  onOpenBetBuilder={onOpenBetBuilder}
+                  picks={picks}
+                  onTogglePick={onTogglePick}
+                />
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Broadcast Header + Scoreboard */}
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-2 font-bold">
+                  <span className="inline-flex items-center gap-1 rounded bg-[#14805e] px-2 py-0.5 text-[10px] font-black text-white uppercase">
+                    <SportIcon sport={activeFixture.sport} className="h-3 w-3" />
+                    {activeFixture.sport}
+                  </span>
+                  <span className="text-[#c7dfd4]">{activeFixture.league}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canBetBuildActive && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenBetBuilder(activeFixture.id)}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#ffdf1a]/50 bg-[#ffdf1a]/14 px-2.5 py-0.5 text-[10px] font-black text-[#ffdf1a] transition hover:bg-[#ffdf1a]/24"
+                    >
+                      <SlidersHorizontal className="h-3 w-3" />
+                      Bet Builder (Player Props)
+                    </button>
+                  )}
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00e701]/40 bg-[#00e701]/12 px-2.5 py-0.5 text-[11px] font-black text-[#00e701] tabular-nums">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#00e701]" />
+                    {live.clockDisplay}
+                  </span>
+                </div>
+              </div>
+
+              <div className="mb-3.5 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl border border-white/10 bg-[#081410]/90 px-3 py-3 sm:gap-4 sm:px-5">
+                {/* Home */}
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <TeamCrest team={activeFixture.home} size="lg" />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-black text-white sm:text-base">
+                      {activeFixture.home.name}
+                    </p>
+                    <div className="mt-1 hidden items-center gap-1 sm:flex">
+                      {activeFixture.home.form.map((f, idx) => (
+                        <span
+                          key={idx}
+                          className={`grid h-4 w-4 place-items-center rounded text-[9px] font-black ${
+                            f === 'W'
+                              ? 'bg-[#00e701]/20 text-[#00e701]'
+                              : f === 'D'
+                                ? 'bg-amber-400/20 text-amber-300'
+                                : 'bg-rose-500/20 text-rose-300'
+                          }`}
+                        >
+                          {f}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Score Center */}
+                <div className="text-center">
+                  <div
+                    className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 transition-all duration-300 sm:px-4 ${
+                      live.scoreFlashSide
+                        ? 'scale-105 border-[#00e701] bg-[#00e701]/20 shadow-[0_0_24px_rgba(0,231,1,0.45)]'
+                        : 'border-[#ffdf1a]/30 bg-[#11251d]'
+                    }`}
+                  >
+                    <span
+                      className={`text-xl font-black tabular-nums sm:text-2xl ${
+                        live.scoreFlashSide === 'home' ? 'text-[#00e701]' : 'text-white'
+                      }`}
+                    >
+                      {live.scoreHome}
+                    </span>
+                    <span className="text-xs font-black text-[#768599]">:</span>
+                    <span
+                      className={`text-xl font-black tabular-nums sm:text-2xl ${
+                        live.scoreFlashSide === 'away' ? 'text-[#00e701]' : 'text-white'
+                      }`}
+                    >
+                      {live.scoreAway}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[10px] font-bold text-[#ffdf1a] tabular-nums">
+                    {live.scoreDisplay}
+                  </p>
+                </div>
+
+                {/* Away */}
+                <div className="flex min-w-0 flex-row-reverse items-center gap-2.5 text-right">
+                  <TeamCrest team={activeFixture.away} size="lg" />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-black text-white sm:text-base">
+                      {activeFixture.away.name}
+                    </p>
+                    <div className="mt-1 hidden items-center justify-end gap-1 sm:flex">
+                      {activeFixture.away.form.map((f, idx) => (
+                        <span
+                          key={idx}
+                          className={`grid h-4 w-4 place-items-center rounded text-[9px] font-black ${
+                            f === 'W'
+                              ? 'bg-[#00e701]/20 text-[#00e701]'
+                              : f === 'D'
+                                ? 'bg-amber-400/20 text-amber-300'
+                                : 'bg-rose-500/20 text-rose-300'
+                          }`}
+                        >
+                          {f}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Pro Match Intelligence Sub-Tabs */}
+              <div
+                role="tablist"
+                aria-label="Live match intelligence tabs"
+                className="mb-3.5 grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-[#081510] p-1 text-[11px]"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={trackerTab === 'radar'}
+                  onClick={() => onChangeTrackerTab('radar')}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 font-extrabold transition ${
+                    trackerTab === 'radar'
+                      ? 'bg-[#14805e] text-white shadow-xs'
+                      : 'text-[#9fb6ab] hover:text-white'
+                  }`}
+                >
+                  <Activity className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Live Radar</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={trackerTab === 'odds'}
+                  onClick={() => onChangeTrackerTab('odds')}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 font-extrabold transition ${
+                    trackerTab === 'odds'
+                      ? 'bg-[#00e701] text-[#041d08] shadow-xs'
+                      : 'text-[#9fb6ab] hover:text-white'
+                  }`}
+                >
+                  <LineChart className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Odds Chart</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={trackerTab === 'boxscore'}
+                  onClick={() => onChangeTrackerTab('boxscore')}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 font-extrabold transition ${
+                    trackerTab === 'boxscore'
+                      ? 'bg-[#ffdf1a] text-[#0f231b] shadow-xs'
+                      : 'text-[#9fb6ab] hover:text-white'
+                  }`}
+                >
+                  <Users className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Box Score &amp; Feed</span>
+                </button>
+              </div>
+
+              {/* Sub-Tab 1: Live Radar + Telemetry */}
+              {trackerTab === 'radar' && (
+                <div className="grid gap-3.5 md:grid-cols-[1.25fr_1fr]">
+                  <div className="min-w-0 space-y-2">
+                    <StadiumRadarSvg fixture={activeFixture} live={live} svgIdSuffix="primary" />
+                    <div
+                      className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[11px] font-bold transition ${
+                        live.scoreFlashSide
+                          ? 'border-[#00e701]/60 bg-[#00e701]/15 text-[#00e701]'
+                          : 'border-white/10 bg-[#0a1813] text-[#c7dfd4]'
+                      }`}
+                    >
+                      <Activity className="h-3.5 w-3.5 shrink-0 text-[#00e701]" />
+                      <span className="truncate">{live.playByPlay}</span>
+                    </div>
+                  </div>
+
+                  {/* Live Telemetry & Momentum Histogram */}
+                  <div className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-white/10 bg-[#081510]/90 p-3">
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between text-[10px] font-extrabold tracking-wider text-[#9fb6ab] uppercase">
+                        <span className="inline-flex items-center gap-1">
+                          <BarChart3 className="h-3 w-3 text-[#ffdf1a]" />
+                          Live Telemetry
+                        </span>
+                        <span>
+                          {activeFixture.home.short} vs {activeFixture.away.short}
+                        </span>
+                      </div>
+                      {live.stats.map((stat) => (
+                        <div key={stat.label} className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px] font-bold">
+                            <span className="text-white tabular-nums">{stat.homeVal}</span>
+                            <span className="text-[10px] text-[#9fb6ab]">{stat.label}</span>
+                            <span className="text-white tabular-nums">{stat.awayVal}</span>
+                          </div>
+                          <div className="flex h-1.5 overflow-hidden rounded-full bg-[#152821]">
+                            <div
+                              className="h-full transition-all duration-700"
+                              style={{
+                                width: `${clamp(stat.homePct, 8, 92)}%`,
+                                backgroundColor: activeFixture.home.primary,
+                              }}
+                            />
+                            <div
+                              className="h-full flex-1 transition-all duration-700"
+                              style={{ backgroundColor: activeFixture.away.primary }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Momentum Pressure Sparkline */}
+                    <div className="border-t border-white/10 pt-2">
+                      <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-[#9fb6ab]">
+                        <span>Momentum Pressure</span>
+                        <span className="text-[#00e701]">Live Wave</span>
+                      </div>
+                      <div className="grid h-10 grid-cols-16 items-center gap-1 rounded-lg bg-[#060f0c] px-2 py-1">
+                        {live.momentumBars.map((val, idx) => {
+                          const hPct = Math.max(18, Math.round(Math.abs(val) * 100))
+                          const isHome = val >= 0
+                          return (
+                            <div key={idx} className="flex h-full flex-col justify-center">
+                              <div className="flex h-1/2 items-end">
+                                {isHome && (
+                                  <span
+                                    className="w-full rounded-t-xs transition-all duration-500"
+                                    style={{
+                                      height: `${hPct}%`,
+                                      backgroundColor: activeFixture.home.primary,
+                                      opacity: 0.45 + (idx / 16) * 0.55,
+                                    }}
+                                  />
+                                )}
+                              </div>
+                              <div className="flex h-1/2 items-start">
+                                {!isHome && (
+                                  <span
+                                    className="w-full rounded-b-xs transition-all duration-500"
+                                    style={{
+                                      height: `${hPct}%`,
+                                      backgroundColor: activeFixture.away.primary,
+                                      opacity: 0.45 + (idx / 16) * 0.55,
+                                    }}
+                                  />
+                                )}
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Sub-Tab 2: Live Odds Movement Sparkline & Implied Prob % */}
+              {trackerTab === 'odds' && (
+                <OddsSparklinePanel fixture={activeFixture} live={live} />
+              )}
+
+              {/* Sub-Tab 3: Box Score, H2H & Tactical Kill Feed */}
+              {trackerTab === 'boxscore' && (
+                <BoxScoreAndFeedPanel
+                  fixture={activeFixture}
+                  live={live}
+                  anchor={anchor}
+                  simTick={simTick}
+                />
+              )}
+
+              {/* Featured Live Quick-Bet Strip */}
+              <div className="mt-3.5 border-t border-white/10 pt-3">
+                <p className="mb-2 text-[10px] font-extrabold tracking-wider text-[#9fb6ab] uppercase">
+                  Quick In-Play Markets · Live Drift Enabled
+                </p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {quickMarkets.map((opt) => {
+                    const key = selectionKeyFor(activeFixture.id, opt)
+                    const quote = live.oddsMap[key] ?? { odds: opt.odds, prevOdds: opt.odds, drift: 'flat' as const }
+                    const active = picks.some((p) => p.selectionKey === key)
+                    return (
+                      <OddsPillButton
+                        key={key}
+                        label={opt.label}
+                        odds={quote.odds}
+                        drift={quote.drift}
+                        active={active}
+                        compact
+                        onClick={() => onTogglePick(activeFixture, opt)}
+                      />
+                    )
+                  })}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function HotParlaysStrip({
+  presets,
+  fixturesById,
+  getLiveOdds,
+  collapsed,
+  onToggleCollapsed,
+  copiedId,
+  onCopyParlay,
+}: {
+  presets: readonly HotParlayPreset[]
+  fixturesById: Record<string, BaseFixture>
+  getLiveOdds: (fixtureId: string, option: MarketOption) => number
+  collapsed: boolean
+  onToggleCollapsed: () => void
+  copiedId: string | null
+  onCopyParlay: (preset: HotParlayPreset) => void
+}) {
+  return (
+    <section
+      aria-label="Community hot practice parlays"
+      className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-[#ffdf1a]/25 bg-gradient-to-r from-[#132920] via-[#10221a] to-[#13261d] shadow-md"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3.5 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-[#ffdf1a]/18 text-[#ffdf1a]">
+            <Flame className="h-3.5 w-3.5" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="truncate text-xs font-black tracking-tight text-white sm:text-sm">
+              Hot Practice Slips · Copy 1-Click
+            </h2>
+          </div>
+          <span className="hidden rounded-full bg-[#00e701]/15 px-2 py-0.5 text-[10px] font-black text-[#00e701] sm:inline-block">
+            {presets.length} Trending
+          </span>
+        </div>
         <button
           type="button"
           onClick={onToggleCollapsed}
           aria-expanded={!collapsed}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-black/25 px-2.5 py-1 text-[11px] font-bold text-[#c7dfd4] transition hover:border-white/30 hover:text-white"
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-black/25 px-2.5 py-1 text-[11px] font-bold text-[#c7dfd4] hover:border-white/30 hover:text-white"
         >
-          {collapsed ? 'Show Radar' : 'Hide'}
+          {collapsed ? 'Show Hot Slips' : 'Hide'}
           {collapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
         </button>
       </div>
 
       {!collapsed && (
-        <div className="p-3.5 sm:p-5">
-          {/* Broadcast Header + Scoreboard */}
-          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <div className="flex items-center gap-2 font-bold">
-              <span className="inline-flex items-center gap-1 rounded bg-[#14805e] px-2 py-0.5 text-[10px] font-black text-white uppercase">
-                <SportIcon sport={activeFixture.sport} className="h-3 w-3" />
-                {activeFixture.sport}
-              </span>
-              <span className="text-[#c7dfd4]">{activeFixture.league}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00e701]/40 bg-[#00e701]/12 px-2.5 py-0.5 text-[11px] font-black text-[#00e701] tabular-nums">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#00e701]" />
-                {live.clockDisplay}
-              </span>
-            </div>
-          </div>
+        <div className="no-scrollbar flex gap-2.5 overflow-x-auto p-3">
+          {presets.map((preset) => {
+            const resolvedLegs = preset.legs
+              .map((ref) => {
+                const fix = fixturesById[ref.fixtureId]
+                if (!fix) return null
+                const opt = allOptionsOf(fix).find((o) => o.group === ref.group && o.id === ref.optionId)
+                if (!opt) return null
+                return { fix, opt, odds: getLiveOdds(fix.id, opt) }
+              })
+              .filter((x): x is { fix: BaseFixture; opt: MarketOption; odds: number } => Boolean(x))
 
-          <div className="mb-4 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl border border-white/10 bg-[#081410]/90 px-3 py-3 sm:gap-4 sm:px-5">
-            {/* Home */}
-            <div className="flex min-w-0 items-center gap-2.5">
-              <TeamCrest team={activeFixture.home} size="lg" />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-black text-white sm:text-base">
-                  {activeFixture.home.name}
-                </p>
-                <div className="mt-1 hidden items-center gap-1 sm:flex">
-                  {activeFixture.home.form.map((f, idx) => (
-                    <span
-                      key={idx}
-                      className={`grid h-4 w-4 place-items-center rounded text-[9px] font-black ${
-                        f === 'W'
-                          ? 'bg-[#00e701]/20 text-[#00e701]'
-                          : f === 'D'
-                            ? 'bg-amber-400/20 text-amber-300'
-                            : 'bg-rose-500/20 text-rose-300'
-                      }`}
-                    >
-                      {f}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
+            const rawOdds = resolvedLegs.reduce((acc, l) => acc * l.odds, 1)
+            const boostPct = getParlayBoostPct(resolvedLegs.length)
+            const boostedOdds = round2(rawOdds * (1 + boostPct / 100))
+            const isCopied = copiedId === preset.id
 
-            {/* Score Center */}
-            <div className="text-center">
-              <div
-                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 transition-all duration-300 sm:px-4 ${
-                  live.scoreFlashSide
-                    ? 'scale-105 border-[#00e701] bg-[#00e701]/20 shadow-[0_0_24px_rgba(0,231,1,0.45)]'
-                    : 'border-[#ffdf1a]/30 bg-[#11251d]'
-                }`}
+            return (
+              <article
+                key={preset.id}
+                className="flex w-[268px] shrink-0 flex-col justify-between rounded-xl border border-[#ace0c7]/16 bg-[#091611] p-3 shadow-sm transition hover:border-[#ffdf1a]/55 sm:w-[292px]"
               >
-                <span
-                  className={`text-xl font-black tabular-nums sm:text-2xl ${
-                    live.scoreFlashSide === 'home' ? 'text-[#00e701]' : 'text-white'
-                  }`}
-                >
-                  {live.scoreHome}
-                </span>
-                <span className="text-xs font-black text-[#768599]">:</span>
-                <span
-                  className={`text-xl font-black tabular-nums sm:text-2xl ${
-                    live.scoreFlashSide === 'away' ? 'text-[#00e701]' : 'text-white'
-                  }`}
-                >
-                  {live.scoreAway}
-                </span>
-              </div>
-              <p className="mt-1 text-[10px] font-bold text-[#ffdf1a] tabular-nums">
-                {live.scoreDisplay}
-              </p>
-            </div>
-
-            {/* Away */}
-            <div className="flex min-w-0 flex-row-reverse items-center gap-2.5 text-right">
-              <TeamCrest team={activeFixture.away} size="lg" />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-black text-white sm:text-base">
-                  {activeFixture.away.name}
-                </p>
-                <div className="mt-1 hidden items-center justify-end gap-1 sm:flex">
-                  {activeFixture.away.form.map((f, idx) => (
-                    <span
-                      key={idx}
-                      className={`grid h-4 w-4 place-items-center rounded text-[9px] font-black ${
-                        f === 'W'
-                          ? 'bg-[#00e701]/20 text-[#00e701]'
-                          : f === 'D'
-                            ? 'bg-amber-400/20 text-amber-300'
-                            : 'bg-rose-500/20 text-rose-300'
-                      }`}
-                    >
-                      {f}
+                <div>
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="rounded bg-[#ffdf1a]/15 px-1.5 py-0.5 text-[9px] font-black text-[#ffdf1a] uppercase">
+                      {preset.tag}
                     </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Radar + Telemetry Split */}
-          <div className="grid gap-3.5 md:grid-cols-[1.25fr_1fr]">
-            <div className="space-y-2">
-              <StadiumRadarSvg fixture={activeFixture} live={live} />
-              <div
-                className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[11px] font-bold transition ${
-                  live.scoreFlashSide
-                    ? 'border-[#00e701]/60 bg-[#00e701]/15 text-[#00e701]'
-                    : 'border-white/10 bg-[#0a1813] text-[#c7dfd4]'
-                }`}
-              >
-                <Activity className="h-3.5 w-3.5 shrink-0 text-[#00e701]" />
-                <span className="truncate">{live.playByPlay}</span>
-              </div>
-            </div>
-
-            {/* Live Telemetry & Momentum Histogram */}
-            <div className="flex flex-col justify-between gap-3 rounded-xl border border-white/10 bg-[#081510]/90 p-3">
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-[10px] font-extrabold tracking-wider text-[#9fb6ab] uppercase">
-                  <span className="inline-flex items-center gap-1">
-                    <BarChart3 className="h-3 w-3 text-[#ffdf1a]" />
-                    Live Telemetry
-                  </span>
-                  <span>
-                    {activeFixture.home.short} vs {activeFixture.away.short}
-                  </span>
-                </div>
-                {live.stats.map((stat) => (
-                  <div key={stat.label} className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] font-bold">
-                      <span className="text-white tabular-nums">{stat.homeVal}</span>
-                      <span className="text-[10px] text-[#9fb6ab]">{stat.label}</span>
-                      <span className="text-white tabular-nums">{stat.awayVal}</span>
-                    </div>
-                    <div className="flex h-1.5 overflow-hidden rounded-full bg-[#152821]">
-                      <div
-                        className="h-full transition-all duration-700"
-                        style={{
-                          width: `${clamp(stat.homePct, 8, 92)}%`,
-                          backgroundColor: activeFixture.home.primary,
-                        }}
-                      />
-                      <div
-                        className="h-full flex-1 transition-all duration-700"
-                        style={{ backgroundColor: activeFixture.away.primary }}
-                      />
-                    </div>
+                    <span className="text-[10px] font-bold text-[#8ba89c]">{preset.copiers}</span>
                   </div>
-                ))}
-              </div>
+                  <h3 className="mt-1.5 truncate text-xs font-black text-white">{preset.title}</h3>
+                  <p className="truncate text-[10px] font-semibold text-[#9fb6ab]">
+                    {preset.subtitle}
+                  </p>
 
-              {/* Momentum Pressure Sparkline */}
-              <div className="border-t border-white/10 pt-2">
-                <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-[#9fb6ab]">
-                  <span>Momentum Pressure</span>
-                  <span className="text-[#00e701]">Live Wave</span>
+                  <ul className="mt-2 space-y-1 border-t border-white/8 pt-2">
+                    {resolvedLegs.map((leg) => (
+                      <li
+                        key={`${leg.fix.id}-${leg.opt.id}`}
+                        className="flex items-center justify-between gap-2 text-[10px]"
+                      >
+                        <span className="min-w-0 truncate font-bold text-[#d2e7dd]">
+                          {leg.opt.label}
+                        </span>
+                        <span className="shrink-0 font-black text-[#ffdf1a] tabular-nums">
+                          {leg.odds.toFixed(2)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <div className="grid h-10 grid-cols-16 items-center gap-1 rounded-lg bg-[#060f0c] px-2 py-1">
-                  {live.momentumBars.map((val, idx) => {
-                    const hPct = Math.max(18, Math.round(Math.abs(val) * 100))
-                    const isHome = val >= 0
+
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+                  <div>
+                    <div className="flex items-center gap-1">
+                      <span className="text-sm font-black text-[#00e701] tabular-nums">
+                        {boostedOdds.toFixed(2)}×
+                      </span>
+                      {boostPct > 0 && (
+                        <span className="rounded bg-[#00e701]/18 px-1.5 py-0.5 text-[9px] font-black text-[#00e701]">
+                          +{boostPct}%
+                        </span>
+                      )}
+                    </div>
+                    {preset.insuranceReady && (
+                      <span className="inline-flex items-center gap-0.5 text-[9px] font-extrabold text-cyan-300">
+                        <ShieldCheck className="h-3 w-3" />
+                        5+ Leg Shield Ready
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onCopyParlay(preset)}
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-black transition active:scale-95 ${
+                      isCopied
+                        ? 'bg-[#00e701] text-[#041d08]'
+                        : 'bg-[#ffdf1a] text-[#0f231b] hover:bg-[#ffe855]'
+                    }`}
+                  >
+                    {isCopied ? (
+                      <>
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        Copy Slip
+                      </>
+                    )}
+                  </button>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function BetBuilderModal({
+  fixture,
+  live,
+  onClose,
+  onAddSgp,
+}: {
+  fixture: BaseFixture
+  live: LiveFixtureState
+  onClose: () => void
+  onAddSgp: (
+    fixture: BaseFixture,
+    selectedProps: BetBuilderProp[],
+    correlatedOdds: number,
+    correlationLabel: string,
+  ) => void
+}) {
+  const allProps = useMemo(() => buildBetBuilderProps(fixture, live), [fixture, live])
+  const categories = useMemo(
+    () => Array.from(new Set(allProps.map((p) => p.category))),
+    [allProps],
+  )
+  const [activeCategory, setActiveCategory] = useState<string>('All')
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [limitNotice, setLimitNotice] = useState<string | null>(null)
+
+  const selectedProps = useMemo(
+    () => selectedIds.map((id) => allProps.find((p) => p.id === id)).filter((x): x is BetBuilderProp => Boolean(x)),
+    [selectedIds, allProps],
+  )
+
+  const visibleProps = useMemo(
+    () => (activeCategory === 'All' ? allProps : allProps.filter((p) => p.category === activeCategory)),
+    [allProps, activeCategory],
+  )
+
+  const sgpMath = useMemo(() => computeCorrelatedSgp(selectedProps), [selectedProps])
+  const canSubmit = selectedProps.length >= 2 && selectedProps.length <= 6
+
+  const toggleProp = (prop: BetBuilderProp) => {
+    playSound('chip')
+    setLimitNotice(null)
+    setSelectedIds((prev) => {
+      if (prev.includes(prop.id)) {
+        return prev.filter((id) => id !== prop.id)
+      }
+      // Replace mutually exclusive pick in the same exclusiveGroup if present
+      let base = prev
+      if (prop.exclusiveGroup) {
+        base = prev.filter((id) => {
+          const existing = allProps.find((p) => p.id === id)
+          return existing?.exclusiveGroup !== prop.exclusiveGroup
+        })
+      }
+      if (base.length >= 6) {
+        setLimitNotice('Maximum 6 correlated picks per Same-Game Bet Builder slip.')
+        return base
+      }
+      return [...base, prop.id]
+    })
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Bet Builder Player Props for ${fixture.home.name} vs ${fixture.away.name}`}
+    >
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.16 }}
+        onClick={onClose}
+        className="absolute inset-0 bg-black/75 backdrop-blur-xs"
+      />
+      <motion.div
+        initial={{ y: 28, opacity: 0, scale: 0.98 }}
+        animate={{ y: 0, opacity: 1, scale: 1 }}
+        exit={{ y: 28, opacity: 0, scale: 0.98 }}
+        transition={{ duration: 0.2, ease: 'easeOut' }}
+        className="relative z-10 flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-[#00e701]/40 bg-gradient-to-b from-[#0f261d] via-[#0b1b15] to-[#08130f] shadow-[0_24px_80px_rgba(0,0,0,0.8)] sm:rounded-2xl"
+      >
+        {/* Modal Header */}
+        <div className="flex items-start justify-between gap-3 border-b border-[#00e701]/20 bg-gradient-to-r from-[#134e3a] via-[#0e392a] to-[#0b231b] px-4 py-3.5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#00e701]/20 px-2 py-0.5 text-[10px] font-black text-[#00e701] uppercase">
+                <SlidersHorizontal className="h-3 w-3" />
+                Bet Builder · Player Props
+              </span>
+              <span className="rounded bg-black/30 px-2 py-0.5 text-[10px] font-bold text-[#ffdf1a]">
+                {fixture.sport} · {fixture.league}
+              </span>
+            </div>
+            <div className="mt-1.5 flex items-center gap-2">
+              <TeamCrest team={fixture.home} size="sm" />
+              <h2 className="truncate text-sm font-black text-white sm:text-base">
+                {fixture.home.name} <span className="text-xs font-semibold text-[#8ba89c]">vs</span>{' '}
+                {fixture.away.name}
+              </h2>
+              <TeamCrest team={fixture.away} size="sm" />
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Bet Builder"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-white/15 bg-black/35 text-white hover:bg-black/55"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Category Filter Strip */}
+        <div className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-white/10 bg-[#081510] px-4 py-2.5">
+          {['All', ...categories].map((cat) => {
+            const active = activeCategory === cat
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  setActiveCategory(cat)
+                }}
+                className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                  active
+                    ? 'border-[#00e701] bg-[#00e701]/18 text-[#00e701]'
+                    : 'border-white/10 bg-[#0e2119] text-[#9fb6ab] hover:border-white/25 hover:text-white'
+                }`}
+              >
+                {cat === 'All' ? `All Player Props (${allProps.length})` : cat}
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Selected SGP Picks Tray */}
+        <div className="shrink-0 border-b border-white/10 bg-[#0a1813] px-4 py-2.5">
+          <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold uppercase">
+            <span className="text-[#c7dfd4]">
+              Your Same-Game Picks ({selectedProps.length}/6 · pick 2–6)
+            </span>
+            {selectedProps.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  setSelectedIds([])
+                  setLimitNotice(null)
+                }}
+                className="text-rose-300 hover:underline"
+              >
+                Clear Picks
+              </button>
+            )}
+          </div>
+          {selectedProps.length === 0 ? (
+            <p className="mt-1 text-[11px] text-[#7f9b8f]">
+              Combine 2 to 6 Player Props from this fixture to calculate Correlated SGP Odds.
+            </p>
+          ) : (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {selectedProps.map((prop) => (
+                <button
+                  key={prop.id}
+                  type="button"
+                  onClick={() => toggleProp(prop)}
+                  className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#00e701]/50 bg-[#00e701]/14 px-2.5 py-0.5 text-[10px] font-extrabold text-white hover:bg-[#00e701]/24"
+                >
+                  <span className="truncate">{prop.label}</span>
+                  <span className="text-[#ffdf1a] tabular-nums">@{prop.odds.toFixed(2)}</span>
+                  <X className="h-3 w-3 shrink-0 text-[#00e701]" />
+                </button>
+              ))}
+            </div>
+          )}
+          {limitNotice && (
+            <p className="mt-1 text-[11px] font-bold text-[#ffdf1a]">{limitNotice}</p>
+          )}
+        </div>
+
+        {/* Scrollable Props Grid */}
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4">
+          {(activeCategory === 'All' ? categories : [activeCategory]).map((category) => {
+            const items = visibleProps.filter((p) => p.category === category)
+            if (items.length === 0) return null
+            return (
+              <div key={category} className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11px] font-black tracking-wider text-[#ffdf1a] uppercase">
+                    {category}
+                  </h3>
+                  <span className="text-[10px] font-bold text-[#7f9b8f]">{items.length} props</span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {items.map((prop) => {
+                    const active = selectedIds.includes(prop.id)
+                    const dotColor =
+                      prop.side === 'home'
+                        ? fixture.home.primary
+                        : prop.side === 'away'
+                          ? fixture.away.primary
+                          : '#ffdf1a'
                     return (
-                      <div key={idx} className="flex h-full flex-col justify-center">
-                        <div className="flex h-1/2 items-end">
-                          {isHome && (
+                      <button
+                        key={prop.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleProp(prop)}
+                        className={`flex min-w-0 items-center justify-between gap-2 rounded-xl border p-2.5 text-left transition ${
+                          active
+                            ? 'border-[#00e701] bg-gradient-to-r from-[#00e701]/24 via-[#0f3926] to-[#0b2319] shadow-[0_0_16px_rgba(0,231,1,0.2)]'
+                            : 'border-[#253a31] bg-[#0b1813] hover:border-[#ffdf1a]/60 hover:bg-[#11261e]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
                             <span
-                              className="w-full rounded-t-xs transition-all duration-500"
-                              style={{
-                                height: `${hPct}%`,
-                                backgroundColor: activeFixture.home.primary,
-                                opacity: 0.45 + (idx / 16) * 0.55,
-                              }}
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: dotColor }}
                             />
-                          )}
+                            <span className="truncate text-xs font-extrabold text-white">
+                              {prop.label}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-[10px] font-semibold text-[#8ba89c]">
+                              {prop.subLabel}
+                            </span>
+                            {prop.badge && (
+                              <span className="shrink-0 rounded bg-[#ffdf1a]/15 px-1.5 py-0.5 text-[8px] font-black text-[#ffdf1a] uppercase">
+                                {prop.badge}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <div className="flex h-1/2 items-start">
-                          {!isHome && (
-                            <span
-                              className="w-full rounded-b-xs transition-all duration-500"
-                              style={{
-                                height: `${hPct}%`,
-                                backgroundColor: activeFixture.away.primary,
-                                opacity: 0.45 + (idx / 16) * 0.55,
-                              }}
-                            />
-                          )}
-                        </div>
-                      </div>
+                        <span
+                          className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-black tabular-nums ${
+                            active
+                              ? 'bg-[#00e701] text-[#041d08]'
+                              : 'bg-[#122a20] text-[#ffdf1a]'
+                          }`}
+                        >
+                          {prop.odds.toFixed(2)}
+                        </span>
+                      </button>
                     )
                   })}
                 </div>
               </div>
-            </div>
-          </div>
+            )
+          })}
+        </div>
 
-          {/* Featured Live Quick-Bet Strip */}
-          <div className="mt-3.5 border-t border-white/10 pt-3">
-            <p className="mb-2 text-[10px] font-extrabold tracking-wider text-[#9fb6ab] uppercase">
-              Quick In-Play Markets · Live Drift Enabled
-            </p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {quickMarkets.map((opt) => {
-                const key = selectionKeyFor(activeFixture.id, opt)
-                const quote = live.oddsMap[key] ?? { odds: opt.odds, prevOdds: opt.odds, drift: 'flat' as const }
-                const active = picks.some((p) => p.selectionKey === key)
-                return (
-                  <OddsPillButton
-                    key={key}
-                    label={opt.label}
-                    odds={quote.odds}
-                    drift={quote.drift}
-                    active={active}
-                    compact
-                    onClick={() => onTogglePick(activeFixture, opt)}
-                  />
-                )
-              })}
+        {/* Sticky Footer: Live Correlated SGP Odds Calculator */}
+        <div className="shrink-0 border-t border-[#00e701]/25 bg-[#07140f] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-extrabold tracking-wider text-[#9fb6ab] uppercase">
+                  Correlated SGP Odds
+                </span>
+                {canSubmit && (
+                  <span className="rounded-full border border-[#00e701]/35 bg-[#00e701]/12 px-2 py-0.5 text-[9px] font-black text-[#00e701]">
+                    {sgpMath.correlationLabel}
+                  </span>
+                )}
+              </div>
+              <div className="mt-0.5 flex items-baseline gap-2">
+                <span className="text-xl font-black text-[#ffdf1a] tabular-nums">
+                  {canSubmit ? `${sgpMath.correlatedOdds.toFixed(2)}×` : '—'}
+                </span>
+                {canSubmit && sgpMath.rawOdds !== sgpMath.correlatedOdds && (
+                  <span className="text-[11px] font-bold text-[#7f9b8f] line-through tabular-nums">
+                    {sgpMath.rawOdds.toFixed(2)}×
+                  </span>
+                )}
+                {canSubmit && (
+                  <span className="text-[11px] font-bold text-[#9fb6ab] tabular-nums">
+                    Implied {sgpMath.impliedProbPct}%
+                  </span>
+                )}
+              </div>
             </div>
+
+            <button
+              type="button"
+              disabled={!canSubmit}
+              onClick={() => {
+                if (!canSubmit) return
+                onAddSgp(fixture, selectedProps, sgpMath.correlatedOdds, sgpMath.correlationLabel)
+              }}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#00e701] to-[#00c74d] px-4 py-2.5 text-xs font-black text-[#041d08] shadow-[0_6px_20px_rgba(0,231,1,0.3)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 sm:px-5 sm:text-sm"
+            >
+              <Ticket className="h-4 w-4" />
+              {canSubmit
+                ? `Add SGP to Practice Slip (${selectedProps.length})`
+                : `Select ${Math.max(1, 2 - selectedProps.length)} More for SGP`}
+            </button>
           </div>
         </div>
-      )}
-    </section>
+      </motion.div>
+    </div>
   )
 }
 
@@ -2232,7 +4716,11 @@ function FixtureCard({
   expanded,
   onToggleExpand,
   isTracked,
+  isSecondaryTracked,
+  multiViewEnabled,
   onTrackLive,
+  onPinSecondary,
+  onOpenBetBuilder,
   picks,
   onTogglePick,
 }: {
@@ -2241,12 +4729,18 @@ function FixtureCard({
   expanded: boolean
   onToggleExpand: () => void
   isTracked: boolean
+  isSecondaryTracked: boolean
+  multiViewEnabled: boolean
   onTrackLive: () => void
+  onPinSecondary: () => void
+  onOpenBetBuilder: () => void
   picks: SlipPick[]
   onTogglePick: (fixture: BaseFixture, opt: MarketOption) => void
 }) {
   const fixturePicks = picks.filter((p) => p.fixtureId === fixture.id)
-  const isSgpActive = fixturePicks.length >= 2
+  const isSgpActive =
+    fixturePicks.length >= 2 || fixturePicks.some((p) => p.option.group === 'sgp')
+  const supportsBetBuilder = BET_BUILDER_SPORTS.has(fixture.sport) && !fixture.isOutright
 
   const renderGroup = (title: string, options: MarketOption[]) => (
     <div className="space-y-1.5">
@@ -2280,7 +4774,9 @@ function FixtureCard({
       className={`overflow-hidden rounded-xl border bg-[#11241c] shadow-md transition ${
         isTracked && fixture.status === 'live'
           ? 'border-[#00e701]/65 ring-1 ring-[#00e701]/25'
-          : 'border-[#ace0c7]/14 hover:border-[#14805e]'
+          : isSecondaryTracked && fixture.status === 'live'
+            ? 'border-[#ffdf1a]/60 ring-1 ring-[#ffdf1a]/20'
+            : 'border-[#ace0c7]/14 hover:border-[#14805e]'
       }`}
     >
       {/* Top Meta Bar */}
@@ -2293,12 +4789,12 @@ function FixtureCard({
           <span className="truncate text-[#c7dfd4]">{fixture.league}</span>
           {isSgpActive && (
             <span className="shrink-0 rounded-full border border-[#ffdf1a]/50 bg-[#ffdf1a]/15 px-2 py-0.5 text-[9px] font-black text-[#ffdf1a]">
-              SGP ×{fixturePicks.length}
+              SGP READY
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 font-bold">
+        <div className="flex flex-wrap items-center gap-1.5 font-bold">
           {fixture.status === 'live' ? (
             <>
               <span className="inline-flex items-center gap-1 rounded bg-[#00e701]/15 px-2 py-0.5 text-[#00e701] tabular-nums">
@@ -2326,6 +4822,20 @@ function FixtureCard({
                 <Activity className="h-3 w-3" />
                 {isTracked ? 'On Radar' : 'Radar'}
               </button>
+              {multiViewEnabled && !isTracked && (
+                <button
+                  type="button"
+                  onClick={onPinSecondary}
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-extrabold transition ${
+                    isSecondaryTracked
+                      ? 'border-[#ffdf1a]/70 bg-[#ffdf1a]/15 text-[#ffdf1a]'
+                      : 'border-white/15 bg-black/25 text-[#c7dfd4] hover:border-[#ffdf1a]/50 hover:text-white'
+                  }`}
+                >
+                  <Columns2 className="h-3 w-3" />
+                  {isSecondaryTracked ? 'Cam 2' : 'Pin #2'}
+                </button>
+              )}
             </>
           ) : fixture.status === 'outrights' ? (
             <span className="inline-flex items-center gap-1 rounded bg-[#ffdf1a]/15 px-2 py-0.5 text-[#ffdf1a]">
@@ -2383,19 +4893,32 @@ function FixtureCard({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={onToggleExpand}
-            aria-expanded={expanded}
-            className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
-              expanded
-                ? 'border-[#ffdf1a]/70 bg-[#ffdf1a]/15 text-[#ffdf1a]'
-                : 'border-[#ace0c7]/20 bg-[#0b1713] text-[#c7dfd4] hover:border-[#ffdf1a]/50 hover:text-white'
-            }`}
-          >
-            {expanded ? 'Hide Markets' : `+${fixture.extraMarketsCount} Markets`}
-            {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {supportsBetBuilder && (
+              <button
+                type="button"
+                onClick={onOpenBetBuilder}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#00e701]/45 bg-[#00e701]/12 px-2.5 py-1 text-[11px] font-black text-[#00e701] transition hover:border-[#00e701] hover:bg-[#00e701]/22"
+              >
+                <SlidersHorizontal className="h-3 w-3" />
+                <span>Bet Builder</span>
+                <span className="hidden text-[#ffdf1a] sm:inline">(Player Props)</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              aria-expanded={expanded}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                expanded
+                  ? 'border-[#ffdf1a]/70 bg-[#ffdf1a]/15 text-[#ffdf1a]'
+                  : 'border-[#ace0c7]/20 bg-[#0b1713] text-[#c7dfd4] hover:border-[#ffdf1a]/50 hover:text-white'
+              }`}
+            >
+              {expanded ? 'Hide Markets' : `+${fixture.extraMarketsCount} Markets`}
+              {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+          </div>
         </div>
 
         {/* Primary Odds Row */}
@@ -2436,13 +4959,25 @@ function FixtureCard({
               className="overflow-hidden"
             >
               <div className="mt-3.5 space-y-3.5 border-t border-[#ace0c7]/14 pt-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#00e701]/20 bg-[#081510] px-3 py-1.5 text-[11px] text-[#9fb6ab]">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#00e701]/20 bg-[#081510] px-3 py-2 text-[11px] text-[#9fb6ab]">
                   <span className="font-bold text-[#c7dfd4]">
                     Same-Game Parlay (SGP) Ready — combine picks from distinct market groups!
                   </span>
-                  <span className="font-extrabold text-[#ffdf1a]">
-                    {fixture.extraMarketsCount} Pro Outcomes
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {supportsBetBuilder && (
+                      <button
+                        type="button"
+                        onClick={onOpenBetBuilder}
+                        className="inline-flex items-center gap-1 rounded-md bg-[#00e701] px-2.5 py-1 text-[10px] font-black text-[#041d08] hover:brightness-110"
+                      >
+                        <SlidersHorizontal className="h-3 w-3" />
+                        Bet Builder (Player Props)
+                      </button>
+                    )}
+                    <span className="font-extrabold text-[#ffdf1a]">
+                      {fixture.extraMarketsCount} Pro Outcomes
+                    </span>
+                  </div>
                 </div>
                 {renderGroup(fixture.handicapTitle, fixture.handicapOptions)}
                 {renderGroup(fixture.totalsTitle, fixture.totalsOptions)}
@@ -2457,7 +4992,7 @@ function FixtureCard({
 }
 
 // ============================================================================
-// Pro Bet Slip + Parlay Boost + Open Live Tickets (Early Cashout) + History
+// Pro Bet Slip + Parlay Boost + 5+ Leg Insurance + Open Live Tickets + History
 // ============================================================================
 
 interface BetSlipPanelProps {
@@ -2479,9 +5014,13 @@ interface BetSlipPanelProps {
   fixturesById: Record<string, BaseFixture>
   getLiveOdds: (fixtureId: string, option: MarketOption) => number
   baseParlayOdds: number
+  rawParlayBoostPct: number
   parlayBoostPct: number
   boostedParlayOdds: number
   sgpLegCount: number
+  insuranceEligible: boolean
+  insuranceActive: boolean
+  onToggleInsurance: () => void
   totalSlipStake: number
   potentialReturn: number
   impliedProbPct: number | null
@@ -2515,9 +5054,13 @@ function BetSlipPanel({
   fixturesById,
   getLiveOdds,
   baseParlayOdds,
+  rawParlayBoostPct,
   parlayBoostPct,
   boostedParlayOdds,
   sgpLegCount,
+  insuranceEligible,
+  insuranceActive,
+  onToggleInsurance,
   totalSlipStake,
   potentialReturn,
   impliedProbPct,
@@ -2710,6 +5253,15 @@ function BetSlipPanel({
                     )
                   })}
                 </div>
+
+                {effectiveMode === 'parlay' && picks.length >= 2 && picks.length < 5 && (
+                  <p className="mt-2 flex items-center gap-1 text-[10px] font-bold text-cyan-300">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      Add {5 - picks.length} more {5 - picks.length === 1 ? 'leg' : 'legs'} to unlock 1-Leg Miss Practice Bet Insurance!
+                    </span>
+                  </p>
+                )}
               </div>
             )}
 
@@ -2719,18 +5271,24 @@ function BetSlipPanel({
                 <Ticket className="mx-auto mb-2 h-6 w-6 text-[#14805e]" />
                 <p className="text-xs font-bold text-[#c7dfd4]">Your Practice Slip is Empty</p>
                 <p className="mt-1 text-[11px] text-[#9fb6ab]">
-                  Tap any odds pill to build Singles, Same-Game Parlays, or a boosted Multi-Leg Parlay.
+                  Tap any odds pill, launch Bet Builder Player Props, or copy a Hot Parlay in 1 click.
                 </p>
               </div>
             ) : (
               <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
                 {picks.map((pick) => {
                   const liveOdds = getLiveOdds(pick.fixtureId, pick.option)
-                  const sameGame = picks.filter((p) => p.fixtureId === pick.fixtureId).length >= 2
+                  const sameGame =
+                    pick.option.group === 'sgp'
+                    || picks.filter((p) => p.fixtureId === pick.fixtureId).length >= 2
                   return (
                     <div
                       key={pick.selectionKey}
-                      className="rounded-xl border border-[#ace0c7]/15 bg-[#091511] p-2.5 text-xs"
+                      className={`rounded-xl border bg-[#091511] p-2.5 text-xs ${
+                        pick.option.group === 'sgp'
+                          ? 'border-[#00e701]/40'
+                          : 'border-[#ace0c7]/15'
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -2740,7 +5298,7 @@ function BetSlipPanel({
                             </span>
                             {sameGame && (
                               <span className="shrink-0 rounded bg-[#ffdf1a]/15 px-1.5 py-0.5 text-[9px] font-black text-[#ffdf1a]">
-                                SGP
+                                {pick.option.group === 'sgp' ? 'BET BUILDER SGP' : 'SGP'}
                               </span>
                             )}
                           </div>
@@ -2764,6 +5322,19 @@ function BetSlipPanel({
                         </div>
                       </div>
 
+                      {pick.option.sgpLegs && pick.option.sgpLegs.length > 0 && (
+                        <ul className="mt-1.5 space-y-0.5 border-t border-white/8 pt-1.5 text-[10px] text-[#c7dfd4]">
+                          {pick.option.sgpLegs.map((sub) => (
+                            <li key={sub.id} className="flex items-center justify-between gap-2">
+                              <span className="truncate">• {sub.label}</span>
+                              <span className="shrink-0 text-[#9fb6ab] tabular-nums">
+                                @{sub.odds.toFixed(2)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
                       {effectiveMode === 'singles' && (
                         <div className="mt-2 flex items-center gap-2 border-t border-white/5 pt-2">
                           <span className="text-[10px] font-bold text-[#9fb6ab]">Stake</span>
@@ -2785,6 +5356,62 @@ function BetSlipPanel({
                     </div>
                   )
                 })}
+              </div>
+            )}
+
+            {/* 5+ Leg Practice Bet Insurance Toggle */}
+            {insuranceEligible && (
+              <div
+                className={`rounded-xl border p-2.5 transition ${
+                  insuranceActive
+                    ? 'border-cyan-400/70 bg-gradient-to-r from-cyan-500/15 via-[#0b2728] to-[#0a1d1c] shadow-[0_0_18px_rgba(34,211,238,0.18)]'
+                    : 'border-cyan-400/25 bg-[#091819]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${
+                        insuranceActive
+                          ? 'bg-cyan-400 text-[#052329]'
+                          : 'bg-cyan-400/15 text-cyan-300'
+                      }`}
+                    >
+                      <ShieldCheck className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-black text-white">
+                        Practice Bet Insurance
+                      </p>
+                      <p className="truncate text-[10px] font-bold text-cyan-300">
+                        1-Leg Miss Refund · 100% Practice GC Back
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={insuranceActive}
+                    aria-label="Toggle Practice Bet Insurance (1-Leg Miss Refund)"
+                    onClick={onToggleInsurance}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
+                      insuranceActive
+                        ? 'border-cyan-300 bg-cyan-400'
+                        : 'border-white/20 bg-[#152a2b]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                        insuranceActive ? 'translate-x-5' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+                <p className="mt-1.5 text-[10px] text-[#9fb6ab]">
+                  {insuranceActive
+                    ? `Shield ON: Boost adjusted +${rawParlayBoostPct}% → +${parlayBoostPct}%. If 1 leg misses, 100% GC stake is refunded!`
+                    : `Opt-in to protect this ${picks.length}-leg parlay (-${INSURANCE_BOOST_TRADEOFF_PCT}% boost tradeoff for 1-leg miss refund).`}
+                </p>
               </div>
             )}
 
@@ -2855,8 +5482,19 @@ function BetSlipPanel({
                   </div>
                   {parlayBoostPct > 0 && (
                     <div className="flex justify-between text-[#00e701]">
-                      <span>Parlay Boost (+{parlayBoostPct}%)</span>
+                      <span>
+                        Parlay Boost (+{parlayBoostPct}%{insuranceActive ? ' Insured' : ''})
+                      </span>
                       <strong className="tabular-nums">{formatMultiplier(boostedParlayOdds)}</strong>
+                    </div>
+                  )}
+                  {insuranceActive && (
+                    <div className="flex justify-between text-cyan-300">
+                      <span className="inline-flex items-center gap-1 font-bold">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        Bet Insurance Shield
+                      </span>
+                      <strong className="tabular-nums">1-Miss Refund</strong>
                     </div>
                   )}
                   <div className="flex justify-between text-[#9fb6ab]">
@@ -2933,7 +5571,7 @@ function BetSlipPanel({
                       className="rounded-xl border border-[#00e701]/25 bg-[#091511] p-3 text-xs shadow-sm"
                     >
                       <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="h-2 w-2 animate-pulse rounded-full bg-[#00e701]" />
                           <span className="font-black text-white">
                             {ticket.mode === 'parlay'
@@ -2943,6 +5581,12 @@ function BetSlipPanel({
                           {ticket.boostPct > 0 && (
                             <span className="rounded bg-[#ffdf1a]/20 px-1.5 py-0.5 text-[9px] font-black text-[#ffdf1a]">
                               +{ticket.boostPct}%
+                            </span>
+                          )}
+                          {ticket.insured && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-cyan-400/18 px-1.5 py-0.5 text-[9px] font-black text-cyan-300">
+                              <ShieldCheck className="h-2.5 w-2.5" />
+                              Insured
                             </span>
                           )}
                         </div>
@@ -2956,32 +5600,45 @@ function BetSlipPanel({
                         {ticket.legs.map((leg) => {
                           const st = liveStates[leg.fixtureId]
                           const fix = fixturesById[leg.fixtureId]
-                          const currentQuote = st?.oddsMap[leg.selectionKey]?.odds ?? leg.lockedOdds
+                          let currentQuote = st?.oddsMap[leg.selectionKey]?.odds ?? leg.lockedOdds
+                          if (leg.marketGroup === 'sgp' && st && fix?.primaryOptions[0]) {
+                            const pOpt = fix.primaryOptions[0]
+                            const livePrimary = st.oddsMap[selectionKeyFor(fix.id, pOpt)]?.odds ?? pOpt.odds
+                            const driftRatio = clamp(livePrimary / Math.max(1.06, pOpt.odds), 0.84, 1.18)
+                            currentQuote = round2(leg.lockedOdds * driftRatio)
+                          }
                           const legWinning = currentQuote <= leg.lockedOdds * 0.99
                           return (
                             <div
                               key={leg.selectionKey}
-                              className="flex items-center justify-between gap-2 rounded-lg bg-[#10221a] px-2.5 py-1.5"
+                              className="rounded-lg bg-[#10221a] px-2.5 py-1.5"
                             >
-                              <div className="min-w-0">
-                                <p className="truncate font-bold text-white">{leg.label}</p>
-                                <p className="truncate text-[10px] text-[#9fb6ab]">
-                                  {leg.fixtureLabel}
-                                  {fix?.status === 'live' && st ? ` · ${st.clockDisplay} (${st.scoreDisplay})` : ''}
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="truncate font-bold text-white">{leg.label}</p>
+                                  <p className="truncate text-[10px] text-[#9fb6ab]">
+                                    {leg.fixtureLabel}
+                                    {fix?.status === 'live' && st ? ` · ${st.clockDisplay} (${st.scoreDisplay})` : ''}
+                                  </p>
+                                </div>
+                                <div className="shrink-0 text-right">
+                                  <span
+                                    className={`block text-[10px] font-black ${
+                                      legWinning ? 'text-[#00e701]' : 'text-[#fda4af]'
+                                    }`}
+                                  >
+                                    {legWinning ? 'Trending ▲' : 'Drifting ▼'}
+                                  </span>
+                                  <span className="text-[10px] text-[#9fb6ab] tabular-nums">
+                                    @{leg.lockedOdds.toFixed(2)} → {currentQuote.toFixed(2)}
+                                  </span>
+                                </div>
+                              </div>
+                              {leg.sgpLegs && leg.sgpLegs.length > 0 && (
+                                <p className="mt-1 truncate border-t border-white/6 pt-1 text-[9px] text-[#9fb6ab]">
+                                  {leg.sgpLegs.map((s) => s.label).join(' · ')}
                                 </p>
-                              </div>
-                              <div className="shrink-0 text-right">
-                                <span
-                                  className={`block text-[10px] font-black ${
-                                    legWinning ? 'text-[#00e701]' : 'text-[#fda4af]'
-                                  }`}
-                                >
-                                  {legWinning ? 'Trending ▲' : 'Drifting ▼'}
-                                </span>
-                                <span className="text-[10px] text-[#9fb6ab] tabular-nums">
-                                  @{leg.lockedOdds.toFixed(2)} → {currentQuote.toFixed(2)}
-                                </span>
-                              </div>
+                              )}
                             </div>
                           )
                         })}
@@ -3067,12 +5724,18 @@ function BetSlipPanel({
                           className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
                             slip.outcome === 'won'
                               ? 'bg-[#00e701]/20 text-[#00e701]'
-                              : slip.outcome === 'cashed-out'
-                                ? 'bg-[#ffdf1a]/20 text-[#ffdf1a]'
-                                : 'bg-rose-500/20 text-rose-300'
+                              : slip.outcome === 'insured-refund'
+                                ? 'bg-cyan-400/20 text-cyan-300'
+                                : slip.outcome === 'cashed-out'
+                                  ? 'bg-[#ffdf1a]/20 text-[#ffdf1a]'
+                                  : 'bg-rose-500/20 text-rose-300'
                           }`}
                         >
-                          {slip.outcome === 'cashed-out' ? 'Cashout' : slip.outcome}
+                          {slip.outcome === 'cashed-out'
+                            ? 'Cashout'
+                            : slip.outcome === 'insured-refund'
+                              ? 'Insured'
+                              : slip.outcome}
                         </span>
                         <span className="truncate font-bold text-white">{slip.summary}</span>
                       </div>
@@ -3085,13 +5748,20 @@ function BetSlipPanel({
                       className={`inline-flex shrink-0 items-center gap-1 font-black tabular-nums ${
                         slip.outcome === 'won'
                           ? 'text-[#00e701]'
-                          : slip.outcome === 'cashed-out'
-                            ? 'text-[#ffdf1a]'
-                            : 'text-[#9fb6ab]'
+                          : slip.outcome === 'insured-refund'
+                            ? 'text-cyan-300'
+                            : slip.outcome === 'cashed-out'
+                              ? 'text-[#ffdf1a]'
+                              : 'text-[#9fb6ab]'
                       }`}
                     >
                       {slip.outcome === 'won' && <CheckCircle2 className="h-3.5 w-3.5" />}
-                      {slip.payout > 0 ? `+${formatCompactGc(slip.payout)}` : `-${formatCompactGc(slip.stake)}`}
+                      {slip.outcome === 'insured-refund' && <ShieldCheck className="h-3.5 w-3.5" />}
+                      {slip.outcome === 'insured-refund'
+                        ? `↩ ${formatCompactGc(slip.payout)}`
+                        : slip.payout > 0
+                          ? `+${formatCompactGc(slip.payout)}`
+                          : `-${formatCompactGc(slip.stake)}`}
                     </span>
                   </div>
                 ))}
@@ -3121,7 +5791,7 @@ function BetSlipPanel({
 }
 
 // ============================================================================
-// Main Page Component — GamPo Virtual Practice Sportsbook Arena
+// Main Page Component — GamPo Virtual Practice Sportsbook Pro Arena 2.0
 // ============================================================================
 
 export default function SportsbookPage() {
@@ -3151,18 +5821,25 @@ export default function SportsbookPage() {
     return initial
   })
 
-  // UI interactions
+  // UI interactions — Pro Arena 2.0
   const [searchQuery, setSearchQuery] = useState('')
   const [trackedLiveId, setTrackedLiveId] = useState<string>('soc-live-1')
+  const [secondaryLiveId, setSecondaryLiveId] = useState<string>('bball-live-1')
+  const [multiViewEnabled, setMultiViewEnabled] = useState(false)
+  const [trackerTab, setTrackerTab] = useState<TrackerSubTab>('radar')
   const [radarCollapsed, setRadarCollapsed] = useState(false)
+  const [hotParlaysCollapsed, setHotParlaysCollapsed] = useState(false)
+  const [copiedParlayId, setCopiedParlayId] = useState<string | null>(null)
+  const [betBuilderFixtureId, setBetBuilderFixtureId] = useState<string | null>(null)
   const [expandedFixtures, setExpandedFixtures] = useState<Record<string, boolean>>({})
   const [slipsHighlighted, setSlipsHighlighted] = useState(false)
   const [mobileSlipOpen, setMobileSlipOpen] = useState(false)
 
-  // Bet Slip + Open Tickets + Settled History
+  // Bet Slip + Parlay Insurance + Open Tickets + Settled History
   const [slipTab, setSlipTab] = useState<SlipTab>('slip')
   const [picks, setPicks] = useState<SlipPick[]>([])
   const [slipMode, setSlipMode] = useState<SlipMode>('parlay')
+  const [betInsuranceEnabled, setBetInsuranceEnabled] = useState(false)
   const [parlayStake, setParlayStake] = useState(() => (balance >= 1_000_000 ? '10000' : '50'))
   const [singleStakes, setSingleStakes] = useState<Record<string, string>>({})
   const [openTickets, setOpenTickets] = useState<OpenTicket[]>([])
@@ -3218,15 +5895,18 @@ export default function SportsbookPage() {
     return undefined
   }, [location.hash])
 
-  // Escape closes mobile drawer
+  // Escape closes Bet Builder modal or mobile drawer
   useEffect(() => {
-    if (!mobileSlipOpen) return undefined
+    if (!mobileSlipOpen && !betBuilderFixtureId) return undefined
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMobileSlipOpen(false)
+      if (event.key === 'Escape') {
+        if (betBuilderFixtureId) setBetBuilderFixtureId(null)
+        else setMobileSlipOpen(false)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [mobileSlipOpen])
+  }, [mobileSlipOpen, betBuilderFixtureId])
 
   // Deterministic Arena odds refresh (zero 404 network noise)
   const refreshArena = useCallback(() => {
@@ -3334,13 +6014,24 @@ export default function SportsbookPage() {
     return groups
   }, [visibleFixtures])
 
-  // Live odds lookup helper
+  // Live odds lookup helper (supports both catalog markets & Bet Builder SGP live drift)
   const getLiveOdds = useCallback(
     (fixtureId: string, option: MarketOption): number => {
       const key = selectionKeyFor(fixtureId, option)
-      return liveStates[fixtureId]?.oddsMap[key]?.odds ?? option.odds
+      const direct = liveStates[fixtureId]?.oddsMap[key]?.odds
+      if (direct !== undefined) return direct
+      if (option.group === 'sgp') {
+        const fix = fixturesById[fixtureId]
+        const primaryOpt = fix?.primaryOptions[0]
+        if (fix && primaryOpt) {
+          const livePrimary = liveStates[fixtureId]?.oddsMap[selectionKeyFor(fixtureId, primaryOpt)]?.odds ?? primaryOpt.odds
+          const ratio = clamp(livePrimary / Math.max(1.06, primaryOpt.odds), 0.84, 1.18)
+          return round2(clamp(option.odds * ratio, 1.15, 250))
+        }
+      }
+      return option.odds
     },
-    [liveStates],
+    [liveStates, fixturesById],
   )
 
   // Toggle Pick — prevents conflicting selections in same market group while supporting Same-Game Parlay across distinct groups!
@@ -3390,33 +6081,147 @@ export default function SportsbookPage() {
     [balance, parlayStake],
   )
 
-  // Slip Math + Parlay Boost + SGP Adjustment
-  const effectiveMode: SlipMode = picks.length <= 1 ? 'singles' : slipMode
+  // Add Correlated Same-Game Parlay from Bet Builder Modal
+  const handleAddSgpFromBuilder = useCallback(
+    (
+      fixture: BaseFixture,
+      selectedProps: BetBuilderProp[],
+      correlatedOdds: number,
+      correlationLabel: string,
+    ) => {
+      const sig = fnv1a32(selectedProps.map((p) => p.id).sort().join('|')).toString(36)
+      const sgpOption: MarketOption = {
+        id: `bb-${sig}`,
+        label: `Bet Builder SGP (${selectedProps.length} Props)`,
+        odds: correlatedOdds,
+        group: 'sgp',
+        groupTitle: `Bet Builder · ${correlationLabel}`,
+        sgpCorrelationLabel: correlationLabel,
+        sgpLegs: selectedProps.map((p) => ({
+          id: p.id,
+          category: p.category,
+          label: p.label,
+          odds: p.odds,
+        })),
+      }
+      const key = selectionKeyFor(fixture.id, sgpOption)
+      const fixtureLabel = `${fixture.home.name} vs ${fixture.away.name}`
+      const nextPick: SlipPick = {
+        selectionKey: key,
+        fixtureId: fixture.id,
+        sport: fixture.sport,
+        league: fixture.league,
+        fixtureLabel,
+        option: sgpOption,
+        isHomeLeaning: selectedProps.filter((p) => p.side === 'home').length >= selectedProps.filter((p) => p.side === 'away').length,
+      }
 
-  const { baseParlayOdds, parlayBoostPct, boostedParlayOdds, sgpLegCount } = useMemo(() => {
-    if (picks.length === 0) {
-      return { baseParlayOdds: 1, parlayBoostPct: 0, boostedParlayOdds: 1, sgpLegCount: 0 }
-    }
-    const rawProduct = picks.reduce((acc, p) => acc * getLiveOdds(p.fixtureId, p.option), 1)
-    const fixtureCounts = new Map<string, number>()
-    for (const p of picks) {
-      fixtureCounts.set(p.fixtureId, (fixtureCounts.get(p.fixtureId) ?? 0) + 1)
-    }
-    let extraSameGameLegs = 0
-    for (const count of fixtureCounts.values()) {
-      if (count > 1) extraSameGameLegs += count - 1
-    }
-    const sgpFactor = extraSameGameLegs > 0 ? Math.pow(0.95, extraSameGameLegs) : 1
-    const base = round2(Math.max(1.05, rawProduct * sgpFactor))
-    const boostPct = effectiveMode === 'parlay' ? getParlayBoostPct(picks.length) : 0
-    const boosted = round2(base * (1 + boostPct / 100))
-    return {
-      baseParlayOdds: base,
-      parlayBoostPct: boostPct,
-      boostedParlayOdds: boosted,
-      sgpLegCount: extraSameGameLegs,
-    }
-  }, [picks, getLiveOdds, effectiveMode])
+      playSound('win')
+      setPicks((current) => {
+        const filtered = current.filter(
+          (item) => !(item.fixtureId === fixture.id && item.option.group === 'sgp'),
+        )
+        return [...filtered, nextPick]
+      })
+      const defaultStake = balance >= 1_000_000 ? '10000' : '50'
+      setSingleStakes((prev) => ({ ...prev, [key]: parlayStake || defaultStake }))
+      setSlipTab('slip')
+      setBetBuilderFixtureId(null)
+      setNotice({
+        text: `Added ${selectedProps.length}-leg Bet Builder SGP (${correlatedOdds.toFixed(2)}×) for ${fixture.home.short} vs ${fixture.away.short}!`,
+        tone: 'win',
+      })
+    },
+    [balance, parlayStake],
+  )
+
+  // 1-Click Copy Community Hot Parlay into Bet Slip
+  const handleCopyHotParlay = useCallback(
+    (preset: HotParlayPreset) => {
+      const defaultStake = balance >= 1_000_000 ? '10000' : '50'
+      const resolvedPicks: SlipPick[] = []
+      const stakeUpdates: Record<string, string> = {}
+
+      for (const ref of preset.legs) {
+        const fix = fixturesById[ref.fixtureId]
+        if (!fix) continue
+        const opt = allOptionsOf(fix).find((o) => o.group === ref.group && o.id === ref.optionId)
+        if (!opt) continue
+        const key = selectionKeyFor(fix.id, opt)
+        const isHomeLeaning =
+          opt.id === 'home' || opt.id.includes('-h') || opt.label.includes(fix.home.name)
+        resolvedPicks.push({
+          selectionKey: key,
+          fixtureId: fix.id,
+          sport: fix.sport,
+          league: fix.league,
+          fixtureLabel: `${fix.home.name} vs ${fix.away.name}`,
+          option: opt,
+          isHomeLeaning,
+        })
+        stakeUpdates[key] = parlayStake || defaultStake
+      }
+
+      if (resolvedPicks.length === 0) return
+      playSound('chip')
+      setPicks(resolvedPicks)
+      setSlipMode('parlay')
+      setSlipTab('slip')
+      setSingleStakes((prev) => ({ ...prev, ...stakeUpdates }))
+      setCopiedParlayId(preset.id)
+      setNotice({
+        text: `Copied "${preset.title}" (${resolvedPicks.length} legs) into your Practice Bet Slip${resolvedPicks.length >= 5 ? ' — 5+ Leg Insurance unlocked!' : '!'}`,
+        tone: 'win',
+      })
+      window.setTimeout(() => {
+        setCopiedParlayId((curr) => (curr === preset.id ? null : curr))
+      }, 1800)
+    },
+    [fixturesById, balance, parlayStake],
+  )
+
+  // Slip Math + Parlay Boost + SGP Adjustment + 5+ Leg Insurance Tradeoff
+  const effectiveMode: SlipMode = picks.length <= 1 ? 'singles' : slipMode
+  const insuranceEligible = effectiveMode === 'parlay' && picks.length >= 5
+  const insuranceActive = insuranceEligible && betInsuranceEnabled
+
+  const { baseParlayOdds, rawParlayBoostPct, parlayBoostPct, boostedParlayOdds, sgpLegCount } =
+    useMemo(() => {
+      if (picks.length === 0) {
+        return {
+          baseParlayOdds: 1,
+          rawParlayBoostPct: 0,
+          parlayBoostPct: 0,
+          boostedParlayOdds: 1,
+          sgpLegCount: 0,
+        }
+      }
+      const rawProduct = picks.reduce((acc, p) => acc * getLiveOdds(p.fixtureId, p.option), 1)
+      const fixtureCounts = new Map<string, number>()
+      let builderSgpCards = 0
+      for (const p of picks) {
+        fixtureCounts.set(p.fixtureId, (fixtureCounts.get(p.fixtureId) ?? 0) + 1)
+        if (p.option.group === 'sgp') builderSgpCards += 1
+      }
+      let extraSameGameLegs = 0
+      for (const count of fixtureCounts.values()) {
+        if (count > 1) extraSameGameLegs += count - 1
+      }
+      const sgpFactor = extraSameGameLegs > 0 ? Math.pow(0.95, extraSameGameLegs) : 1
+      const base = round2(Math.max(1.05, rawProduct * sgpFactor))
+      const rawBoost = effectiveMode === 'parlay' ? getParlayBoostPct(picks.length) : 0
+      const effectiveBoost = insuranceActive
+        ? Math.max(0, rawBoost - INSURANCE_BOOST_TRADEOFF_PCT)
+        : rawBoost
+      const boosted = round2(base * (1 + effectiveBoost / 100))
+      return {
+        baseParlayOdds: base,
+        rawParlayBoostPct: rawBoost,
+        parlayBoostPct: effectiveBoost,
+        boostedParlayOdds: boosted,
+        sgpLegCount: extraSameGameLegs + builderSgpCards,
+      }
+    }, [picks, getLiveOdds, effectiveMode, insuranceActive])
 
   const parlayStakeNum = Math.max(0, round2(Number(parlayStake) || 0))
 
@@ -3456,15 +6261,25 @@ export default function SportsbookPage() {
       let ratioProduct = 1
       for (const leg of ticket.legs) {
         const st = liveStates[leg.fixtureId]
-        const currentOdds = st?.oddsMap[leg.selectionKey]?.odds ?? leg.lockedOdds
+        let currentOdds = st?.oddsMap[leg.selectionKey]?.odds ?? leg.lockedOdds
+        if (leg.marketGroup === 'sgp' && st) {
+          const fix = fixturesById[leg.fixtureId]
+          const primaryOpt = fix?.primaryOptions[0]
+          if (fix && primaryOpt) {
+            const livePrimary = st.oddsMap[selectionKeyFor(fix.id, primaryOpt)]?.odds ?? primaryOpt.odds
+            const driftRatio = clamp(livePrimary / Math.max(1.06, primaryOpt.odds), 0.84, 1.18)
+            currentOdds = round2(leg.lockedOdds * driftRatio)
+          }
+        }
         const ratio = clamp(leg.lockedOdds / Math.max(1.04, currentOdds), 0.25, 2.2)
         ratioProduct *= ratio
       }
       const boostLift = 1 + (ticket.boostPct / 100) * 0.35
       const rawValue = ticket.stake * ratioProduct * boostLift * 0.96
-      const cashoutGc = round2(
-        clamp(rawValue, Math.max(1, ticket.stake * 0.14), ticket.potentialPayout * 0.94),
-      )
+      const floorMin = ticket.insured
+        ? Math.max(1, ticket.stake * 0.28)
+        : Math.max(1, ticket.stake * 0.14)
+      const cashoutGc = round2(clamp(rawValue, floorMin, ticket.potentialPayout * 0.94))
       const deltaGc = round2(cashoutGc - ticket.stake)
       const trend: OddsDrift =
         cashoutGc > ticket.lastCashout + 0.25
@@ -3474,7 +6289,7 @@ export default function SportsbookPage() {
             : 'flat'
       return { cashoutGc, deltaGc, trend }
     },
-    [liveStates],
+    [liveStates, fixturesById],
   )
 
   // Keep lastCashout snapshot fresh on tick so trend arrows reflect real movement
@@ -3526,6 +6341,7 @@ export default function SportsbookPage() {
           lockedOdds: getLiveOdds(p.fixtureId, p.option),
           isHomeLeaning: p.isHomeLeaning,
           initialScoreDiff: st ? st.scoreHome - st.scoreAway : 0,
+          sgpLegs: p.option.sgpLegs,
         }
       })
       const id = `tkt-${Date.now()}-${ticketSeqRef.current++}`
@@ -3539,6 +6355,7 @@ export default function SportsbookPage() {
         boostedOdds: boostedParlayOdds,
         potentialPayout: round2(parlayStakeNum * boostedParlayOdds),
         sgpApplied: sgpLegCount > 0,
+        insured: insuranceActive,
         placedTime: nowLabel,
         lastCashout: round2(parlayStakeNum * 0.96),
       })
@@ -3565,6 +6382,7 @@ export default function SportsbookPage() {
               lockedOdds: locked,
               isHomeLeaning: p.isHomeLeaning,
               initialScoreDiff: st ? st.scoreHome - st.scoreAway : 0,
+              sgpLegs: p.option.sgpLegs,
             },
           ],
           stake: legStake,
@@ -3572,7 +6390,8 @@ export default function SportsbookPage() {
           boostPct: 0,
           boostedOdds: locked,
           potentialPayout: round2(legStake * locked),
-          sgpApplied: false,
+          sgpApplied: p.option.group === 'sgp',
+          insured: false,
           placedTime: nowLabel,
           lastCashout: round2(legStake * 0.96),
         })
@@ -3585,7 +6404,7 @@ export default function SportsbookPage() {
     setPicks([])
     setSlipTab('open')
     setNotice({
-      text: `Placed ${created.length} live practice ${created.length === 1 ? 'ticket' : 'tickets'} (${formatCompactGc(totalSlipStake)}). Watch Early Cashout tick live!`,
+      text: `Placed ${created.length} live practice ${created.length === 1 ? 'ticket' : 'tickets'} (${formatCompactGc(totalSlipStake)})${insuranceActive ? ' with 1-Leg Miss Insurance' : ''}. Watch Early Cashout tick live!`,
       tone: 'win',
     })
   }
@@ -3614,6 +6433,7 @@ export default function SportsbookPage() {
           boostPct: ticket.boostPct,
           payout: cashoutGc,
           outcome: 'cashed-out' as const,
+          insured: ticket.insured,
           summary: ticket.legs.map((l) => l.label).join(' + '),
           time: formatTimeNow(),
         },
@@ -3626,13 +6446,77 @@ export default function SportsbookPage() {
     })
   }
 
-  // Fast-Forward Settle an Open Live Ticket using provably-fair RNG
+  // Fast-Forward Settle an Open Live Ticket using provably-fair nextFloat RNG (+ Insurance 1-Leg Miss Refund!)
   const settleOpenTicketById = (ticket: OpenTicket): SettledSlip => {
-    let liveCombined = 1
-    for (const leg of ticket.legs) {
-      const currentOdds = liveStates[leg.fixtureId]?.oddsMap[leg.selectionKey]?.odds ?? leg.lockedOdds
-      liveCombined *= currentOdds
+    const legOdds = ticket.legs.map(
+      (leg) => liveStates[leg.fixtureId]?.oddsMap[leg.selectionKey]?.odds ?? leg.lockedOdds,
+    )
+
+    if (ticket.mode === 'parlay' && ticket.insured && ticket.legs.length >= 5) {
+      const { hits, misses } = evaluateParlayLegsWithNextFloat(legOdds, `sportsbook:ff:${ticket.id}`)
+      if (misses === 0) {
+        const payout = ticket.potentialPayout
+        creditReturn(payout, 'guess', {
+          sportsbook: true,
+          mode: ticket.mode,
+          legs: ticket.legs.length,
+          boostPct: ticket.boostPct,
+          insured: true,
+          multiplier: ticket.boostedOdds,
+        })
+        return {
+          id: `hist-${ticket.id}`,
+          mode: ticket.mode,
+          legs: ticket.legs.length,
+          stake: ticket.stake,
+          odds: ticket.boostedOdds,
+          boostPct: ticket.boostPct,
+          payout,
+          outcome: 'won',
+          insured: true,
+          summary: ticket.legs.map((l) => l.label).join(' + '),
+          time: formatTimeNow(),
+        }
+      }
+      if (misses === 1) {
+        const refund = ticket.stake
+        creditReturn(refund, 'guess', {
+          sportsbook: true,
+          mode: 'parlay-insured-refund',
+          legs: ticket.legs.length,
+          hits,
+          multiplier: 1,
+        })
+        return {
+          id: `hist-${ticket.id}`,
+          mode: ticket.mode,
+          legs: ticket.legs.length,
+          stake: ticket.stake,
+          odds: ticket.boostedOdds,
+          boostPct: ticket.boostPct,
+          payout: refund,
+          outcome: 'insured-refund',
+          insured: true,
+          summary: `${hits}/${ticket.legs.length} hit · ${ticket.legs.map((l) => l.label).join(' + ')}`,
+          time: formatTimeNow(),
+        }
+      }
+      return {
+        id: `hist-${ticket.id}`,
+        mode: ticket.mode,
+        legs: ticket.legs.length,
+        stake: ticket.stake,
+        odds: ticket.boostedOdds,
+        boostPct: ticket.boostPct,
+        payout: 0,
+        outcome: 'lost',
+        insured: true,
+        summary: `${hits}/${ticket.legs.length} hit · ${ticket.legs.map((l) => l.label).join(' + ')}`,
+        time: formatTimeNow(),
+      }
     }
+
+    const liveCombined = legOdds.reduce((acc, o) => acc * o, 1)
     const winThreshold = clamp(0.96 / Math.max(1.06, liveCombined), 0.02, 0.92)
     const won = nextFloat(`sportsbook:ff:${ticket.id}`) < winThreshold
     const payout = won ? ticket.potentialPayout : 0
@@ -3654,6 +6538,7 @@ export default function SportsbookPage() {
       boostPct: ticket.boostPct,
       payout,
       outcome: won ? 'won' : 'lost',
+      insured: ticket.insured,
       summary: ticket.legs.map((l) => l.label).join(' + '),
       time: formatTimeNow(),
     }
@@ -3671,6 +6556,12 @@ export default function SportsbookPage() {
         text: `Ticket landed! Returned ${formatCredits(record.payout)} (${formatMultiplier(record.odds)}).`,
         tone: 'win',
       })
+    } else if (record.outcome === 'insured-refund') {
+      playSound('cashout')
+      setNotice({
+        text: `Practice Bet Insurance triggered! Exactly 1 leg missed — refunded 100% Practice GC stake (${formatCredits(record.payout)})!`,
+        tone: 'win',
+      })
     } else {
       playSound('lose')
       setNotice({
@@ -3685,12 +6576,13 @@ export default function SportsbookPage() {
     const records = openTickets.map((t) => settleOpenTicketById(t))
     const totalPayout = round2(records.reduce((s, r) => s + r.payout, 0))
     const wonCount = records.filter((r) => r.outcome === 'won').length
+    const insuredCount = records.filter((r) => r.outcome === 'insured-refund').length
     setOpenTickets([])
     setSettledSlips((prev) => [...records, ...prev].slice(0, 16))
-    if (wonCount > 0) {
+    if (wonCount > 0 || insuredCount > 0) {
       playSound('win')
       setNotice({
-        text: `Settled ${records.length} tickets: ${wonCount} landed for ${formatCredits(totalPayout)} total return!`,
+        text: `Settled ${records.length} tickets: ${wonCount} landed${insuredCount > 0 ? `, ${insuredCount} insured refund(s)` : ''} for ${formatCredits(totalPayout)} total returned!`,
         tone: 'win',
       })
     } else {
@@ -3702,7 +6594,7 @@ export default function SportsbookPage() {
     }
   }
 
-  // Action (b): Instant Settle Practice Slip (preserves classic immediate educational flow)
+  // Action (b): Instant Settle Practice Slip (preserves classic immediate flow + wires 5+ Leg Insurance!)
   const instantSettleSlip = () => {
     if (picks.length === 0) {
       setNotice({ text: 'Select at least one market outcome to settle a slip.', tone: 'error' })
@@ -3724,48 +6616,117 @@ export default function SportsbookPage() {
         setNotice({ text: 'Unable to debit GC practice stake.', tone: 'error' })
         return
       }
-      const winThreshold = clamp(0.95 / Math.max(1.06, baseParlayOdds), 0.015, 0.92)
-      const won = nextFloat('sportsbook:parlay') < winThreshold
-      const payout = won ? round2(parlayStakeNum * boostedParlayOdds) : 0
 
-      if (won) {
-        creditReturn(payout, 'guess', {
-          sportsbook: true,
-          mode: 'parlay',
-          legs: picks.length,
-          boostPct: parlayBoostPct,
-          multiplier: boostedParlayOdds,
-        })
-        playSound(boostedParlayOdds >= 6 ? 'bigwin' : 'win')
-        setNotice({
-          text: `${picks.length}-leg Parlay landed! Returned ${formatCredits(payout)} (${formatMultiplier(boostedParlayOdds)}${parlayBoostPct > 0 ? ` incl. +${parlayBoostPct}% Boost` : ''}).`,
-          tone: 'win',
-        })
-      } else {
-        playSound('lose')
-        setNotice({
-          text: `${picks.length}-leg Parlay settled without return. Implied chance was ${impliedProbPct}%.`,
-          tone: 'neutral',
-        })
-      }
+      if (insuranceActive) {
+        const legOdds = picks.map((p) => getLiveOdds(p.fixtureId, p.option))
+        const { hits, misses, total } = evaluateParlayLegsWithNextFloat(
+          legOdds,
+          `sportsbook:parlay-ins:${ticketSeqRef.current}`,
+        )
+        let outcome: SettledSlip['outcome'] = 'lost'
+        let payout = 0
 
-      setSettledSlips((prev) =>
-        [
-          {
-            id: `slip-${Date.now()}-${ticketSeqRef.current++}`,
-            mode: 'parlay' as const,
-            legs: picks.length,
-            stake: parlayStakeNum,
-            odds: boostedParlayOdds,
+        if (misses === 0) {
+          outcome = 'won'
+          payout = round2(parlayStakeNum * boostedParlayOdds)
+          creditReturn(payout, 'guess', {
+            sportsbook: true,
+            mode: 'parlay',
+            legs: total,
             boostPct: parlayBoostPct,
-            payout,
-            outcome: won ? ('won' as const) : ('lost' as const),
-            summary: picks.map((p) => p.option.label).join(' + '),
-            time: nowLabel,
-          },
-          ...prev,
-        ].slice(0, 16),
-      )
+            insured: true,
+            multiplier: boostedParlayOdds,
+          })
+          playSound(boostedParlayOdds >= 6 ? 'bigwin' : 'win')
+          setNotice({
+            text: `${total}-leg Insured Parlay swept ${total}/${total}! Returned ${formatCredits(payout)} (${formatMultiplier(boostedParlayOdds)}).`,
+            tone: 'win',
+          })
+        } else if (misses === 1) {
+          outcome = 'insured-refund'
+          payout = parlayStakeNum
+          creditReturn(payout, 'guess', {
+            sportsbook: true,
+            mode: 'parlay-insured-refund',
+            legs: total,
+            hits,
+            multiplier: 1,
+          })
+          playSound('cashout')
+          setNotice({
+            text: `Practice Bet Insurance activated! ${hits}/${total} legs hit (1-leg miss) — 100% Practice GC stake (${formatCredits(payout)}) refunded!`,
+            tone: 'win',
+          })
+        } else {
+          playSound('lose')
+          setNotice({
+            text: `${total}-leg Insured Parlay settled: ${hits}/${total} hit (${misses} missed — Insurance covers 1-leg misses).`,
+            tone: 'neutral',
+          })
+        }
+
+        setSettledSlips((prev) =>
+          [
+            {
+              id: `slip-${Date.now()}-${ticketSeqRef.current++}`,
+              mode: 'parlay' as const,
+              legs: total,
+              stake: parlayStakeNum,
+              odds: boostedParlayOdds,
+              boostPct: parlayBoostPct,
+              payout,
+              outcome,
+              insured: true,
+              summary: `${hits}/${total} hit · ${picks.map((p) => p.option.label).join(' + ')}`,
+              time: nowLabel,
+            },
+            ...prev,
+          ].slice(0, 16),
+        )
+      } else {
+        const winThreshold = clamp(0.95 / Math.max(1.06, baseParlayOdds), 0.015, 0.92)
+        const won = nextFloat('sportsbook:parlay') < winThreshold
+        const payout = won ? round2(parlayStakeNum * boostedParlayOdds) : 0
+
+        if (won) {
+          creditReturn(payout, 'guess', {
+            sportsbook: true,
+            mode: 'parlay',
+            legs: picks.length,
+            boostPct: parlayBoostPct,
+            multiplier: boostedParlayOdds,
+          })
+          playSound(boostedParlayOdds >= 6 ? 'bigwin' : 'win')
+          setNotice({
+            text: `${picks.length}-leg Parlay landed! Returned ${formatCredits(payout)} (${formatMultiplier(boostedParlayOdds)}${parlayBoostPct > 0 ? ` incl. +${parlayBoostPct}% Boost` : ''}).`,
+            tone: 'win',
+          })
+        } else {
+          playSound('lose')
+          setNotice({
+            text: `${picks.length}-leg Parlay settled without return. Implied chance was ${impliedProbPct}%.`,
+            tone: 'neutral',
+          })
+        }
+
+        setSettledSlips((prev) =>
+          [
+            {
+              id: `slip-${Date.now()}-${ticketSeqRef.current++}`,
+              mode: 'parlay' as const,
+              legs: picks.length,
+              stake: parlayStakeNum,
+              odds: boostedParlayOdds,
+              boostPct: parlayBoostPct,
+              payout,
+              outcome: won ? ('won' as const) : ('lost' as const),
+              summary: picks.map((p) => p.option.label).join(' + '),
+              time: nowLabel,
+            },
+            ...prev,
+          ].slice(0, 16),
+        )
+      }
     } else {
       let wonLegs = 0
       let totalPayout = 0
@@ -3853,9 +6814,16 @@ export default function SportsbookPage() {
     fixturesById,
     getLiveOdds,
     baseParlayOdds,
+    rawParlayBoostPct,
     parlayBoostPct,
     boostedParlayOdds,
     sgpLegCount,
+    insuranceEligible,
+    insuranceActive,
+    onToggleInsurance: () => {
+      playSound('click')
+      setBetInsuranceEnabled((prev) => !prev)
+    },
     totalSlipStake,
     potentialReturn,
     impliedProbPct,
@@ -3869,6 +6837,11 @@ export default function SportsbookPage() {
     onFastForwardAll: handleFastForwardAll,
     settledSlips,
   }
+
+  const betBuilderFixture = betBuilderFixtureId ? fixturesById[betBuilderFixtureId] ?? null : null
+  const betBuilderLive = betBuilderFixture
+    ? liveStates[betBuilderFixture.id] ?? createInitialLiveState(betBuilderFixture, epochAnchorRef.current)
+    : null
 
   const viewTabs: { id: ViewTab; label: string; badge?: string }[] = [
     { id: 'live', label: 'Live Now', badge: 'LIVE' },
@@ -3891,7 +6864,7 @@ export default function SportsbookPage() {
                 GamPo Virtual Sportsbook · Practice GC
               </p>
               <h1 className="truncate text-base font-black tracking-tight text-white sm:text-lg">
-                Pro Live Arena &amp; Odds Board
+                Pro Live Arena 2.0 &amp; Odds Board
               </h1>
             </div>
           </div>
@@ -3963,14 +6936,18 @@ export default function SportsbookPage() {
                   Up to +50% Parlay Boost
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full border border-[#ffdf1a]/35 bg-[#ffdf1a]/12 px-2.5 py-0.5 text-[10px] font-black text-[#ffdf1a]">
-                  Live Early Cashout · SGP
+                  Bet Builder · 2-Match Split
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-400/12 px-2.5 py-0.5 text-[10px] font-black text-cyan-300">
+                  <ShieldCheck className="h-3 w-3" />
+                  5+ Leg Practice Insurance
                 </span>
               </div>
               <h2 className="mt-2 text-xl font-black tracking-tight text-white sm:text-2xl">
-                6-Sport Live Radar, Deep Pro Markets &amp; Boosted Parlays
+                6-Sport Live Radar, Player Props Bet Builder &amp; Boosted Parlays
               </h2>
               <p className="mt-1 text-xs leading-5 text-[#c7dfd4]">
-                Virtual practice credits (GC) only — deterministic odds drift, Same-Game Parlays, and real-time Early Cashout simulation.
+                Virtual practice credits (GC) only — deterministic odds sparklines, Correlated SGP Player Props, 2-Match Split-Screen, and Early Cashout simulation.
               </p>
             </div>
 
@@ -4110,19 +7087,41 @@ export default function SportsbookPage() {
           </div>
         </div>
 
-        {/* Main 2-Column Arena: Live Radar + League Board (Left) | Sticky Bet Slip (Right) */}
+        {/* Main 2-Column Arena: Live Radar + Hot Parlays + League Board (Left) | Sticky Bet Slip (Right) */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
           {/* Left Column */}
           <div className="min-w-0 space-y-4">
-            {/* Interactive Live Match Tracker & Animated Stadium Radar */}
+            {/* Interactive Live Match Tracker, Odds Chart, Box Score & 2-Match Split */}
             <div ref={trackerRef} className="scroll-mt-20">
               <LiveMatchTrackerCard
                 liveFixtures={liveFixtures}
                 selectedId={trackedLiveId}
+                secondaryId={secondaryLiveId}
+                multiViewEnabled={multiViewEnabled}
+                onToggleMultiView={() => {
+                  playSound('click')
+                  setMultiViewEnabled((prev) => !prev)
+                  setRadarCollapsed(false)
+                }}
                 onSelectFixture={(id) => {
                   playSound('click')
+                  if (id === secondaryLiveId) {
+                    setSecondaryLiveId(trackedLiveId)
+                  }
                   setTrackedLiveId(id)
                   setRadarCollapsed(false)
+                }}
+                onSelectSecondaryFixture={(id) => {
+                  playSound('click')
+                  if (id === trackedLiveId) {
+                    setTrackedLiveId(secondaryLiveId)
+                  }
+                  setSecondaryLiveId(id)
+                }}
+                trackerTab={trackerTab}
+                onChangeTrackerTab={(tab) => {
+                  playSound('click')
+                  setTrackerTab(tab)
                 }}
                 liveStates={liveStates}
                 collapsed={radarCollapsed}
@@ -4132,8 +7131,28 @@ export default function SportsbookPage() {
                 }}
                 picks={picks}
                 onTogglePick={togglePick}
+                onOpenBetBuilder={(fixtureId) => {
+                  playSound('click')
+                  setBetBuilderFixtureId(fixtureId)
+                }}
+                anchor={epochAnchorRef.current}
+                simTick={simTick}
               />
             </div>
+
+            {/* Community Hot Parlays Strip (1-Click Copy Slip) */}
+            <HotParlaysStrip
+              presets={HOT_PARLAY_PRESETS}
+              fixturesById={fixturesById}
+              getLiveOdds={getLiveOdds}
+              collapsed={hotParlaysCollapsed}
+              onToggleCollapsed={() => {
+                playSound('click')
+                setHotParlaysCollapsed((prev) => !prev)
+              }}
+              copiedId={copiedParlayId}
+              onCopyParlay={handleCopyHotParlay}
+            />
 
             {/* League-Grouped Fixtures Board */}
             <section aria-label="Sportsbook fixtures board" className="space-y-4">
@@ -4172,11 +7191,29 @@ export default function SportsbookPage() {
                             }))
                           }}
                           isTracked={trackedLiveId === fixture.id}
+                          isSecondaryTracked={multiViewEnabled && secondaryLiveId === fixture.id}
+                          multiViewEnabled={multiViewEnabled}
                           onTrackLive={() => {
                             playSound('click')
+                            if (fixture.id === secondaryLiveId) {
+                              setSecondaryLiveId(trackedLiveId)
+                            }
                             setTrackedLiveId(fixture.id)
                             setRadarCollapsed(false)
                             trackerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                          }}
+                          onPinSecondary={() => {
+                            playSound('click')
+                            if (fixture.id !== trackedLiveId) {
+                              setSecondaryLiveId(fixture.id)
+                              setMultiViewEnabled(true)
+                              setRadarCollapsed(false)
+                              trackerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                            }
+                          }}
+                          onOpenBetBuilder={() => {
+                            playSound('click')
+                            setBetBuilderFixtureId(fixture.id)
                           }}
                           picks={picks}
                           onTogglePick={togglePick}
@@ -4246,7 +7283,7 @@ export default function SportsbookPage() {
               </p>
               <p className="text-[10px] font-bold text-[#c7dfd4] tabular-nums">
                 {picks.length >= 2 && effectiveMode === 'parlay'
-                  ? `Parlay ${boostedParlayOdds.toFixed(2)}×${parlayBoostPct > 0 ? ` (+${parlayBoostPct}% Boost)` : ''}`
+                  ? `Parlay ${boostedParlayOdds.toFixed(2)}×${parlayBoostPct > 0 ? ` (+${parlayBoostPct}% Boost)` : ''}${insuranceActive ? ' · Shield' : ''}`
                   : picks.length === 1
                     ? `Potential ${formatCompactGc(potentialReturn)}`
                     : openTickets.length > 0
@@ -4292,6 +7329,19 @@ export default function SportsbookPage() {
               />
             </motion.div>
           </div>
+        )}
+      </AnimatePresence>
+
+      {/* Interactive Same-Game Bet Builder & Player Props Modal */}
+      <AnimatePresence>
+        {betBuilderFixture && betBuilderLive && (
+          <BetBuilderModal
+            key={betBuilderFixture.id}
+            fixture={betBuilderFixture}
+            live={betBuilderLive}
+            onClose={() => setBetBuilderFixtureId(null)}
+            onAddSgp={handleAddSgpFromBuilder}
+          />
         )}
       </AnimatePresence>
     </main>

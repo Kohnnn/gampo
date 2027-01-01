@@ -1169,6 +1169,7 @@ export function TomeOfLifeGame() {
               stake={stake}
               spinSpeed={speed}
               freeSpins={freeSpinsLeft}
+              activeUniqueEvent={!preBonusOffer ? activeUniqueEvent : null}
               globalMultiplier={globalMult}
               bookSpecialSymbolId={bookSpecialSymbolId}
               onSpinComplete={handleSpinComplete}
@@ -1353,43 +1354,7 @@ export function TomeOfLifeGame() {
               </div>
             )}
 
-            {/* Non-blocking Unique Twist Trigger Badge */}
-            {activeUniqueEvent && !preBonusOffer && (
-              <div
-                className="pointer-events-none absolute bottom-3 left-3 z-[24] max-w-sm"
-                role="status"
-                aria-live="polite"
-              >
-                <div
-                  className="flex items-center gap-2.5 rounded-2xl border bg-[#0b0719]/92 px-3.5 py-2 shadow-2xl backdrop-blur-md"
-                  style={{
-                    borderColor: `${activeUniqueEvent.accentHex ?? template.atmosphere.accentHex}88`,
-                    boxShadow: `0 0 24px ${activeUniqueEvent.accentHex ?? template.atmosphere.accentHex}33`,
-                  }}
-                >
-                  <Sparkles
-                    className="h-4 w-4 shrink-0"
-                    style={{ color: activeUniqueEvent.accentHex ?? template.atmosphere.accentHex }}
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="text-[11px] font-black uppercase tracking-wider"
-                        style={{ color: activeUniqueEvent.accentHex ?? template.atmosphere.accentHex }}
-                      >
-                        {activeUniqueEvent.headline}
-                      </span>
-                      {activeUniqueEvent.bonusMultiplier && activeUniqueEvent.bonusMultiplier > 1 && (
-                        <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-black text-slate-950 tabular-nums">
-                          {activeUniqueEvent.bonusMultiplier}×
-                        </span>
-                      )}
-                    </div>
-                    <p className="truncate text-[10.5px] text-slate-200">{activeUniqueEvent.detail}</p>
-                  </div>
-                </div>
-              </div>
-            )}
+            {/* Unique twist toast now renders inside PixiSlotCabinet Left Wing below the mechanic tower (zero footer overlap) */}
 
             {/* Non-blocking Bonus Intro / Recap floating banner */}
             {bonusBanner && !preBonusOffer && (

@@ -62,6 +62,8 @@ export interface PixiSlotCabinetProps {
     target: number
     nextBonusMult: number
   } | null
+  /** Optional active unique mechanic event docked cleanly inside the left side-panel below the mechanic HUD card. */
+  activeUniqueEvent?: SlotUniqueEvent | null
   onSpinComplete?: (result: SlotEvaluation) => void
   onWinCountUp?: (currentGc: number) => void
   onMilestoneWin?: (info: {
@@ -77,9 +79,37 @@ export interface PixiSlotCabinetProps {
   ariaLabel?: string
 }
 
-type MascotChoreographyState = 'idle' | 'tease' | 'attack' | 'celebrate' | 'near-miss'
-type MascotMood = 'idle' | 'tease' | 'celebrate' | 'near-miss'
+type MascotChoreographyState = 'idle' | 'tease' | 'attack' | 'celebrate' | 'near-miss' | 'win' | 'overdrive'
+type MascotMood = 'idle' | 'tease' | 'celebrate' | 'near-miss' | 'win' | 'overdrive'
 type WinTierId = 'big' | 'mega' | 'super' | 'epic'
+
+type ExtendedSlotSymbol = SlotSymbolDefinition & {
+  illustratedCharm?: boolean
+  useIllustratedAsset?: boolean
+}
+
+type ExtendedSlotTemplate = SlotTemplate & {
+  expandedWildAsset?: string
+  mascotWinAsset?: string
+}
+
+const RANK_LABELS = new Set(['10', 'J', 'Q', 'K', 'A'])
+
+function shouldUseProceduralRankCharm(symbol: SlotSymbolDefinition): boolean {
+  const ext = symbol as ExtendedSlotSymbol
+  if (ext.illustratedCharm || ext.useIllustratedAsset) {
+    return false
+  }
+  if (symbol.proceduralRank) {
+    return true
+  }
+  if (symbol.kind === 'regular' && RANK_LABELS.has(symbol.label.toUpperCase())) {
+    if (/\/slot-rank-[^/]+$/i.test(symbol.asset)) {
+      return true
+    }
+  }
+  return false
+}
 
 type WinCelebrationState = {
   id: number
@@ -158,6 +188,9 @@ type CellView = {
   panel: Graphics
   mask: Graphics
   label: Text
+  badgeContainer: Container
+  badgeBg: Graphics
+  badgeText: Text
   coinContainer: Container
   coinBg: Graphics
   coinFlash: Graphics
@@ -859,6 +892,7 @@ function computeCascadeDropMap(
 
 type RankPlateStyleFamily =
   | 'shrine-katana'
+  | 'rock-equalizer'
   | 'olympus-marble'
   | 'deco-shield'
   | 'carved-cartouche'
@@ -870,6 +904,8 @@ function resolveRankPlateStyleFamily(cabinetTheme: SlotCabinetTheme): RankPlateS
     case 'dojo-torii':
     case 'cyber-katana':
       return 'shrine-katana'
+    case 'rock-equalizer':
+      return 'rock-equalizer'
     case 'olympus-marble':
       return 'olympus-marble'
     case 'vault-steel':
@@ -887,11 +923,24 @@ function resolveRankPlateStyleFamily(cabinetTheme: SlotCabinetTheme): RankPlateS
     case 'phoenix-flame':
     case 'forge-ember':
     case 'gothic-manor':
-    case 'rock-equalizer':
       return 'forged-frontier'
   }
 }
 
+type CanonicalRankKey = '10' | 'J' | 'Q' | 'K' | 'A'
+
+function normalizeRankKey(label: string): CanonicalRankKey {
+  const up = label.trim().toUpperCase()
+  if (up === '10' || up === 'J' || up === 'Q' || up === 'K' || up === 'A') return up
+  return 'A'
+}
+
+/**
+ * Draws lush 3D-shaded illustrated theme artifacts/charms for every low-pay rank (10/J/Q/K/A)
+ * across all 16 cabinet themes (7 distinct art families × 5 bespoke rank silhouettes = 35 charms),
+ * with a sleek compact metallic micro-badge in the bottom-right corner so 85% of every tile is
+ * vibrant illustrated gem/artifact artwork instead of boring giant letters.
+ */
 function createProceduralRankTexture(
   label: string,
   atm: SlotAtmosphere,
@@ -912,13 +961,11 @@ function createProceduralRankTexture(
   const themeSpec = CABINET_THEME_STYLES[cabinetTheme] ?? CABINET_THEME_STYLES['vault-steel']
   const trimHex = hexColor(themeSpec.trimColor)
   const accentHex = hexColor(themeSpec.innerAccent)
-  const styleFamily = resolveRankPlateStyleFamily(cabinetTheme)
-
-  const isDoubleChar = label.length >= 2
-  const fontSize = isDoubleChar ? 118 : 138
-  const maxGlyphW = isDoubleChar ? 176 : 162
-  const glyphX = 128
-  const glyphY = 132
+  const family = resolveRankPlateStyleFamily(cabinetTheme)
+  const rank = normalizeRankKey(label)
+  const isCyber = cabinetTheme === 'cyber-katana'
+  const isArcane = cabinetTheme === 'arcane-tome'
+  const isArcade = cabinetTheme === 'arcade-coop'
 
   ctx.clearRect(0, 0, size, size)
 
@@ -994,7 +1041,7 @@ function createProceduralRankTexture(
   }
 
   const drawFourPointSpark = (sx: number, sy: number, r: number, color: string) => {
-    const inner = r * 0.28
+    const inner = r * 0.27
     ctx.beginPath()
     ctx.moveTo(sx, sy - r)
     ctx.lineTo(sx + inner, sy - inner)
@@ -1009,26 +1056,43 @@ function createProceduralRankTexture(
     ctx.fill()
   }
 
-  // Soft outer ambient aura behind the sculpted plaque
-  const aura = ctx.createRadialGradient(128, 128, 22, 128, 128, 120)
-  aura.addColorStop(0, `${glowHex}52`)
-  aura.addColorStop(0.66, `${rimHex}1e`)
+  const drawHeartPath = (cx: number, cy: number, s: number) => {
+    ctx.beginPath()
+    ctx.moveTo(cx, cy + s * 0.88)
+    ctx.bezierCurveTo(cx - s * 1.15, cy + s * 0.22, cx - s * 1.12, cy - s * 0.72, cx - s * 0.48, cy - s * 0.78)
+    ctx.bezierCurveTo(cx - s * 0.14, cy - s * 0.82, cx, cy - s * 0.46, cx, cy - s * 0.34)
+    ctx.bezierCurveTo(cx, cy - s * 0.46, cx + s * 0.14, cy - s * 0.82, cx + s * 0.48, cy - s * 0.78)
+    ctx.bezierCurveTo(cx + s * 1.12, cy - s * 0.72, cx + s * 1.15, cy + s * 0.22, cx, cy + s * 0.88)
+    ctx.closePath()
+  }
+
+  const drawStarPath = (cx: number, cy: number, points: number, outerR: number, innerR: number, rot = -Math.PI / 2) => {
+    ctx.beginPath()
+    for (let i = 0; i < points * 2; i += 1) {
+      const ang = rot + (i * Math.PI) / points
+      const rad = i % 2 === 0 ? outerR : innerR
+      const px = cx + Math.cos(ang) * rad
+      const py = cy + Math.sin(ang) * rad
+      if (i === 0) ctx.moveTo(px, py)
+      else ctx.lineTo(px, py)
+    }
+    ctx.closePath()
+  }
+
+  // ── LAYER 1: SCULPTED THEME MEDALLION BACKING FRAME ──────────────────────────
+  const aura = ctx.createRadialGradient(128, 126, 20, 128, 126, 122)
+  aura.addColorStop(0, `${glowHex}54`)
+  aura.addColorStop(0.65, `${rimHex}20`)
   aura.addColorStop(1, 'rgba(0,0,0,0)')
   ctx.fillStyle = aura
   ctx.beginPath()
-  ctx.moveTo(128 + 120, 128)
-  ctx.arc(128, 128, 120, 0, Math.PI * 2)
+  ctx.moveTo(128 + 122, 126)
+  ctx.arc(128, 126, 122, 0, Math.PI * 2)
   ctx.fill()
 
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-
-  if (styleFamily === 'shrine-katana') {
-    // 1. SHRINE / CYBER KATANA: Lacquered notched-corner crest plaque with glowing katana edge hairline,
-    // ornate top/bottom sakura/cyber trim bars & subtle diagonal katana metallic gradient lettering
-    const isCyber = cabinetTheme === 'cyber-katana'
-    const lacquerTop = isCyber ? '#143352' : '#4a1b34'
-    const lacquerBot = isCyber ? '#050c17' : '#11060f'
+  if (family === 'shrine-katana') {
+    const lacquerTop = isCyber ? '#102844' : '#3a1228'
+    const lacquerBot = isCyber ? '#040914' : '#0f050d'
     const edgeGlow = isCyber ? '#7dd3fc' : '#ffb3d1'
     const barGold = isCyber ? '#4cc9f0' : '#f7d070'
 
@@ -1036,373 +1100,150 @@ function createProceduralRankTexture(
     ctx.shadowColor = 'rgba(0, 0, 0, 0.72)'
     ctx.shadowBlur = 14
     ctx.shadowOffsetY = 6
-    traceNotchedCrest(16, 22)
-    const bodyGrad = ctx.createLinearGradient(20, 16, 236, 240)
+    traceNotchedCrest(14, 20)
+    const bodyGrad = ctx.createLinearGradient(18, 14, 238, 242)
     bodyGrad.addColorStop(0, lacquerTop)
-    bodyGrad.addColorStop(0.52, deepHex)
+    bodyGrad.addColorStop(0.55, deepHex)
     bodyGrad.addColorStop(1, lacquerBot)
     ctx.fillStyle = bodyGrad
     ctx.fill()
     ctx.restore()
 
-    // Clipped inner lacquer texture & katana edge sheen
     ctx.save()
-    traceNotchedCrest(16, 22)
+    traceNotchedCrest(14, 20)
     ctx.clip()
-
-    ctx.strokeStyle = isCyber ? 'rgba(125, 211, 252, 0.065)' : 'rgba(255, 196, 218, 0.065)'
-    ctx.lineWidth = 4
-    for (let i = -260; i < 320; i += 18) {
-      ctx.beginPath()
-      ctx.moveTo(i, 256)
-      ctx.lineTo(i + 256, 0)
-      ctx.stroke()
-    }
-
-    const lacquerSheen = ctx.createLinearGradient(24, 20, 190, 160)
-    lacquerSheen.addColorStop(0, 'rgba(255, 255, 255, 0.16)')
-    lacquerSheen.addColorStop(0.45, 'rgba(255, 255, 255, 0.03)')
-    lacquerSheen.addColorStop(1, 'rgba(0, 0, 0, 0)')
-    ctx.fillStyle = lacquerSheen
+    const innerHalo = ctx.createRadialGradient(122, 118, 12, 124, 122, 104)
+    innerHalo.addColorStop(0, isCyber ? 'rgba(56,189,248,0.22)' : 'rgba(255,141,180,0.24)')
+    innerHalo.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = innerHalo
     ctx.fillRect(0, 0, size, size)
     ctx.restore()
 
-    // Outer beveled rim + glowing katana edge hairline
-    traceNotchedCrest(16, 22)
-    const rimGrad = ctx.createLinearGradient(16, 16, 240, 240)
+    traceNotchedCrest(14, 20)
+    const rimGrad = ctx.createLinearGradient(14, 14, 242, 242)
     rimGrad.addColorStop(0, '#fff7e6')
-    rimGrad.addColorStop(0.32, barGold)
-    rimGrad.addColorStop(0.68, rimHex)
+    rimGrad.addColorStop(0.35, barGold)
+    rimGrad.addColorStop(0.7, rimHex)
     rimGrad.addColorStop(1, accentHex)
-    ctx.lineWidth = 6.5
+    ctx.lineWidth = 6
     ctx.strokeStyle = rimGrad
     ctx.stroke()
 
-    ctx.save()
-    ctx.shadowColor = edgeGlow
-    ctx.shadowBlur = 10
-    traceNotchedCrest(25, 17)
-    ctx.lineWidth = 1.9
-    ctx.strokeStyle = isCyber ? '#bae6fd' : '#ffe4f0'
+    traceNotchedCrest(22, 16)
+    ctx.lineWidth = 1.6
+    ctx.strokeStyle = `${edgeGlow}aa`
     ctx.stroke()
-    ctx.restore()
-
-    // Ornate top & bottom sakura / cyber trim bars
-    for (const barY of [15, 231]) {
-      const barGrad = ctx.createLinearGradient(68, barY, 188, barY + 10)
-      barGrad.addColorStop(0, '#140c18')
-      barGrad.addColorStop(0.22, barGold)
-      barGrad.addColorStop(0.5, '#ffffff')
-      barGrad.addColorStop(0.78, barGold)
-      barGrad.addColorStop(1, '#140c18')
-      ctx.beginPath()
-      ctx.roundRect(70, barY, 116, 10, 5)
-      ctx.fillStyle = barGrad
-      ctx.fill()
-      ctx.lineWidth = 1.4
-      ctx.strokeStyle = '#120810'
-      ctx.stroke()
-
-      drawDiamond(128, barY + 5, 11, 7, edgeGlow, '#ffffff')
-      drawDiamond(88, barY + 5, 4.5, 4.5, '#fffbeb')
-      drawDiamond(168, barY + 5, 4.5, 4.5, '#fffbeb')
-    }
-
-    // Side katana notches
-    for (const sx of [16, 240]) {
-      drawDiamond(sx, 128, 6, 12, barGold, '#120810')
-    }
-
-    // Sharp stylized typography with diagonal katana metallic gradient
-    ctx.font = `900 ${fontSize}px "Trebuchet MS", "Arial Black", Impact, sans-serif`
-    ctx.save()
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.88)'
-    ctx.shadowBlur = 14
-    ctx.shadowOffsetY = 7
-    ctx.lineJoin = 'round'
-    ctx.lineWidth = 13
-    ctx.strokeStyle = '#0c0711'
-    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
-    ctx.restore()
-
-    ctx.lineJoin = 'round'
-    ctx.lineWidth = 4.8
-    ctx.strokeStyle = barGold
-    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
-
-    const katanaGrad = ctx.createLinearGradient(56, 62, 200, 196)
-    katanaGrad.addColorStop(0, '#ffffff')
-    katanaGrad.addColorStop(0.26, hiHex)
-    katanaGrad.addColorStop(0.47, rimHex)
-    katanaGrad.addColorStop(0.53, '#ffffff')
-    katanaGrad.addColorStop(0.76, trimHex)
-    katanaGrad.addColorStop(1, accentHex)
-    ctx.fillStyle = katanaGrad
-    ctx.fillText(label, glyphX, glyphY, maxGlyphW)
-  } else if (styleFamily === 'olympus-marble') {
-    // 2. OLYMPUS MARBLE: Chiseled fluted gold-and-ivory octagonal medallion with Greek corner key-ticks,
-    // inner laurel arc & radiant chiseled gold serif typography
-    ctx.save()
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)'
-    ctx.shadowBlur = 14
-    ctx.shadowOffsetY = 6
-    traceOctagon(14, 44)
-    const outerMarble = ctx.createLinearGradient(20, 14, 236, 242)
-    outerMarble.addColorStop(0, '#fff9e6')
-    outerMarble.addColorStop(0.28, '#f0d17c')
-    outerMarble.addColorStop(0.55, '#c7972e')
-    outerMarble.addColorStop(0.82, '#f5e1a4')
-    outerMarble.addColorStop(1, '#8c6416')
-    ctx.fillStyle = outerMarble
-    ctx.fill()
-    ctx.lineWidth = 3
-    ctx.strokeStyle = '#3b2806'
-    ctx.stroke()
-    ctx.restore()
-
-    // Recessed ivory-gold fluted inner medallion
-    traceOctagon(28, 36)
-    const innerMarble = ctx.createLinearGradient(0, 28, 0, 228)
-    innerMarble.addColorStop(0, '#2e415e')
-    innerMarble.addColorStop(0.48, '#172336')
-    innerMarble.addColorStop(1, '#0c1220')
-    ctx.fillStyle = innerMarble
-    ctx.fill()
-
-    // Clipped vertical classical marble flutes + inner laurel wreath arc
-    ctx.save()
-    traceOctagon(28, 36)
-    ctx.clip()
-
-    for (let i = 0; i < 7; i += 1) {
-      const fx = 44 + i * 28
-      const fluteGrad = ctx.createLinearGradient(fx - 10, 0, fx + 10, 0)
-      fluteGrad.addColorStop(0, 'rgba(255, 246, 214, 0.02)')
-      fluteGrad.addColorStop(0.5, 'rgba(255, 246, 214, 0.11)')
-      fluteGrad.addColorStop(1, 'rgba(0, 0, 0, 0.12)')
-      ctx.fillStyle = fluteGrad
-      ctx.fillRect(fx - 10, 28, 20, 200)
-    }
-
-    // Symmetrical inner golden laurel arcs (left & right lower curves)
-    const laurelR = 82
-    const drawLaurelSide = (startA: number, endA: number, sideDir: number) => {
-      ctx.beginPath()
-      ctx.moveTo(128 + Math.cos(startA) * laurelR, 130 + Math.sin(startA) * laurelR)
-      ctx.arc(128, 130, laurelR, startA, endA)
-      ctx.lineWidth = 2.4
-      ctx.strokeStyle = 'rgba(247, 208, 102, 0.78)'
-      ctx.stroke()
-
-      const leafCount = 6
-      for (let k = 0; k < leafCount; k += 1) {
-        const u = (k + 0.5) / leafCount
-        const ang = startA + (endA - startA) * u
-        const lx = 128 + Math.cos(ang) * laurelR
-        const ly = 130 + Math.sin(ang) * laurelR
-        ctx.save()
-        ctx.translate(lx, ly)
-        ctx.rotate(ang + sideDir * 0.55)
-        ctx.beginPath()
-        ctx.ellipse(0, 0, 7.5, 3.2, 0, 0, Math.PI * 2)
-        ctx.fillStyle = '#fde68a'
-        ctx.fill()
-        ctx.restore()
-      }
-    }
-    drawLaurelSide(Math.PI * 0.62, Math.PI * 1.18, -1)
-    drawLaurelSide(-Math.PI * 0.18, Math.PI * 0.38, 1)
-    ctx.restore()
-
-    // Inner bevel stroke
-    traceOctagon(28, 36)
-    ctx.lineWidth = 3.2
-    ctx.strokeStyle = '#fff3c4'
-    ctx.stroke()
-
-    // Greek corner key-ticks on all 4 chamfered octagon corners
-    ctx.strokeStyle = '#6b470c'
-    ctx.lineWidth = 2.4
-    const keyCorners: Array<[number, number, number, number]> = [
-      [34, 34, 1, 1],
-      [222, 34, -1, 1],
-      [34, 222, 1, -1],
-      [222, 222, -1, -1],
-    ]
-    for (const [kx, ky, dx, dy] of keyCorners) {
-      ctx.beginPath()
-      ctx.moveTo(kx + dx * 18, ky - dy * 4)
-      ctx.lineTo(kx + dx * 6, ky + dy * 8)
-      ctx.lineTo(kx + dx * 11, ky + dy * 13)
-      ctx.lineTo(kx + dx * 4, ky + dy * 20)
-      ctx.stroke()
-      ctx.beginPath()
-      ctx.moveTo(kx + dx * 16, ky - dy * 2)
-      ctx.lineTo(kx + dx * 8, ky + dy * 6)
-      ctx.strokeStyle = '#fff8db'
-      ctx.lineWidth = 1.2
-      ctx.stroke()
-      ctx.strokeStyle = '#6b470c'
-      ctx.lineWidth = 2.4
-    }
-
-    // Radiant chiseled gold serif typography
-    ctx.font = `900 ${fontSize + 2}px Georgia, "Times New Roman", serif`
-    ctx.save()
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
-    ctx.shadowBlur = 14
-    ctx.shadowOffsetY = 7
-    ctx.lineJoin = 'miter'
-    ctx.lineWidth = 12
-    ctx.strokeStyle = '#171006'
-    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
-    ctx.restore()
-
-    ctx.lineJoin = 'round'
-    ctx.lineWidth = 4.5
-    ctx.strokeStyle = '#b47d16'
-    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
-
-    const goldSerif = ctx.createLinearGradient(0, 62, 0, 200)
-    goldSerif.addColorStop(0, '#ffffff')
-    goldSerif.addColorStop(0.24, '#fff4bf')
-    goldSerif.addColorStop(0.52, '#f5c84b')
-    goldSerif.addColorStop(0.76, '#b87d14')
-    goldSerif.addColorStop(1, '#ffe484')
-    ctx.fillStyle = goldSerif
-    ctx.fillText(label, glyphX, glyphY, maxGlyphW)
-  } else if (styleFamily === 'deco-shield') {
-    // 3. VAULT / VEGAS / ARENA: Luxury Art-Deco chamfered steel-and-brass jewel shield with
-    // recessed diamond bevels, corner bolts, brushed metallic sweep & thick 3D embossed gold-chrome lettering
-    const steelTop =
-      cabinetTheme === 'vegas-chrome' ? '#43182f' : cabinetTheme === 'iron-arena' ? '#3d241b' : '#2a3c52'
-    const steelBot =
-      cabinetTheme === 'vegas-chrome' ? '#12050c' : cabinetTheme === 'iron-arena' ? '#100805' : '#080e18'
-
+    drawDiamond(128, 16, 8, 5, edgeGlow, '#fffbeb')
+  } else if (family === 'rock-equalizer') {
     ctx.save()
     ctx.shadowColor = 'rgba(0, 0, 0, 0.78)'
     ctx.shadowBlur = 14
     ctx.shadowOffsetY = 6
-    traceOctagon(14, 34)
+    traceOctagon(14, 28)
+    const stageGrad = ctx.createLinearGradient(16, 14, 240, 242)
+    stageGrad.addColorStop(0, '#2a1040')
+    stageGrad.addColorStop(0.52, '#130824')
+    stageGrad.addColorStop(1, '#070412')
+    ctx.fillStyle = stageGrad
+    ctx.fill()
+    ctx.restore()
+
+    ctx.save()
+    traceOctagon(14, 28)
+    ctx.clip()
+    const neonGlow = ctx.createRadialGradient(124, 120, 14, 124, 122, 108)
+    neonGlow.addColorStop(0, 'rgba(255, 95, 183, 0.28)')
+    neonGlow.addColorStop(0.58, 'rgba(76, 201, 240, 0.16)')
+    neonGlow.addColorStop(1, 'rgba(0, 0, 0, 0)')
+    ctx.fillStyle = neonGlow
+    ctx.fillRect(0, 0, size, size)
+    // Subtle synthwave scanlines
+    ctx.strokeStyle = 'rgba(76, 201, 240, 0.06)'
+    ctx.lineWidth = 1.4
+    for (let y = 26; y < 232; y += 8) {
+      ctx.beginPath()
+      ctx.moveTo(18, y)
+      ctx.lineTo(238, y)
+      ctx.stroke()
+    }
+    ctx.restore()
+
+    traceOctagon(14, 28)
+    const neonRim = ctx.createLinearGradient(14, 14, 242, 242)
+    neonRim.addColorStop(0, '#ff7ad9')
+    neonRim.addColorStop(0.38, '#ffd166')
+    neonRim.addColorStop(0.7, '#4cc9f0')
+    neonRim.addColorStop(1, '#ff5fb7')
+    ctx.lineWidth = 6.2
+    ctx.strokeStyle = neonRim
+    ctx.stroke()
+
+    traceOctagon(22, 24)
+    ctx.lineWidth = 1.8
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.72)'
+    ctx.stroke()
+  } else if (family === 'olympus-marble') {
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.74)'
+    ctx.shadowBlur = 14
+    ctx.shadowOffsetY = 6
+    traceOctagon(13, 40)
+    const outerGold = ctx.createLinearGradient(16, 14, 240, 242)
+    outerGold.addColorStop(0, '#fff9e6')
+    outerGold.addColorStop(0.3, '#f0d17c')
+    outerGold.addColorStop(0.6, '#b8861c')
+    outerGold.addColorStop(1, '#f5e1a4')
+    ctx.fillStyle = outerGold
+    ctx.fill()
+    ctx.lineWidth = 2.8
+    ctx.strokeStyle = '#3b2806'
+    ctx.stroke()
+    ctx.restore()
+
+    traceOctagon(23, 34)
+    const innerBlue = ctx.createLinearGradient(0, 24, 0, 232)
+    innerBlue.addColorStop(0, '#273a58')
+    innerBlue.addColorStop(0.55, '#121d31')
+    innerBlue.addColorStop(1, '#080e1c')
+    ctx.fillStyle = innerBlue
+    ctx.fill()
+    ctx.lineWidth = 2.4
+    ctx.strokeStyle = '#fff3c4'
+    ctx.stroke()
+  } else if (family === 'deco-shield') {
+    const steelTop =
+      cabinetTheme === 'vegas-chrome' ? '#3a1429' : cabinetTheme === 'iron-arena' ? '#341e16' : '#203247'
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.78)'
+    ctx.shadowBlur = 14
+    ctx.shadowOffsetY = 6
+    traceOctagon(13, 32)
     const bezelGrad = ctx.createLinearGradient(14, 14, 242, 242)
     bezelGrad.addColorStop(0, '#fff7cc')
-    bezelGrad.addColorStop(0.25, trimHex)
-    bezelGrad.addColorStop(0.52, '#7d5610')
-    bezelGrad.addColorStop(0.78, trimHex)
+    bezelGrad.addColorStop(0.28, trimHex)
+    bezelGrad.addColorStop(0.56, '#7d5610')
+    bezelGrad.addColorStop(0.84, trimHex)
     bezelGrad.addColorStop(1, '#fff2b2')
     ctx.fillStyle = bezelGrad
     ctx.fill()
-    ctx.lineWidth = 3.2
+    ctx.lineWidth = 3
     ctx.strokeStyle = '#140c04'
     ctx.stroke()
     ctx.restore()
 
-    // Recessed armored brushed-steel core
-    traceOctagon(27, 27)
-    const plateGrad = ctx.createLinearGradient(0, 27, 0, 229)
-    plateGrad.addColorStop(0, steelTop)
-    plateGrad.addColorStop(0.5, deepHex)
-    plateGrad.addColorStop(1, steelBot)
-    ctx.fillStyle = plateGrad
+    traceOctagon(23, 26)
+    const coreGrad = ctx.createLinearGradient(0, 24, 0, 232)
+    coreGrad.addColorStop(0, steelTop)
+    coreGrad.addColorStop(0.55, deepHex)
+    coreGrad.addColorStop(1, '#070b14')
+    ctx.fillStyle = coreGrad
     ctx.fill()
-
-    // Clipped brushed-metal grain & diagonal metallic highlight sweep
-    ctx.save()
-    traceOctagon(27, 27)
-    ctx.clip()
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)'
-    ctx.lineWidth = 1.2
-    for (let y = 30; y < 228; y += 5) {
-      ctx.beginPath()
-      ctx.moveTo(24, y)
-      ctx.lineTo(232, y)
-      ctx.stroke()
-    }
-
-    const sweepGrad = ctx.createLinearGradient(34, 28, 178, 186)
-    sweepGrad.addColorStop(0, 'rgba(255, 255, 255, 0)')
-    sweepGrad.addColorStop(0.42, 'rgba(255, 255, 255, 0.16)')
-    sweepGrad.addColorStop(0.56, 'rgba(255, 255, 255, 0.05)')
-    sweepGrad.addColorStop(1, 'rgba(255, 255, 255, 0)')
-    ctx.fillStyle = sweepGrad
-    ctx.fillRect(0, 0, size, size)
-    ctx.restore()
-
-    // Recessed diamond bevels
-    traceOctagon(27, 27)
-    ctx.lineWidth = 3
-    ctx.strokeStyle = '#070b12'
+    ctx.lineWidth = 2
+    ctx.strokeStyle = `${hiHex}88`
     ctx.stroke()
-
-    traceOctagon(35, 22)
-    ctx.lineWidth = 1.8
-    ctx.strokeStyle = `${hiHex}99`
-    ctx.stroke()
-
-    // 4 midpoint Art-Deco faceted jewel diamonds on outer bezel
-    drawDiamond(128, 21, 7, 5, '#fffbeb', '#5c3c08')
-    drawDiamond(128, 235, 7, 5, '#fffbeb', '#5c3c08')
-    drawDiamond(21, 128, 5, 7, '#fffbeb', '#5c3c08')
-    drawDiamond(235, 128, 5, 7, '#fffbeb', '#5c3c08')
-
-    // 8 metallic corner bolts along chamfered shield edges
-    const bolts: Array<[number, number]> = [
-      [48, 24], [24, 48],
-      [208, 24], [232, 48],
-      [48, 232], [24, 208],
-      [208, 232], [232, 208],
-    ]
-    for (const [bx, by] of bolts) {
-      ctx.beginPath()
-      ctx.moveTo(bx + 5.2, by)
-      ctx.arc(bx, by, 5.2, 0, Math.PI * 2)
-      ctx.fillStyle = '#0d1520'
-      ctx.fill()
-      ctx.beginPath()
-      ctx.moveTo(bx + 3.8, by)
-      ctx.arc(bx, by, 3.8, 0, Math.PI * 2)
-      ctx.fillStyle = '#e2e8f0'
-      ctx.fill()
-      ctx.beginPath()
-      ctx.moveTo(bx - 1.2 + 1.3, by - 1.2)
-      ctx.arc(bx - 1.2, by - 1.2, 1.3, 0, Math.PI * 2)
-      ctx.fillStyle = '#ffffff'
-      ctx.fill()
-    }
-
-    // Thick 3D embossed gold-chrome lettering
-    ctx.font = `900 ${fontSize}px "Arial Black", Impact, Arial, sans-serif`
-    ctx.lineJoin = 'round'
-    for (const depth of [6, 4, 2]) {
-      ctx.lineWidth = 13
-      ctx.strokeStyle = depth === 6 ? '#070a10' : '#4a2e06'
-      ctx.strokeText(label, glyphX, glyphY + depth, maxGlyphW)
-    }
-
-    ctx.lineWidth = 5.5
-    ctx.strokeStyle = trimHex
-    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
-
-    const chromeGold = ctx.createLinearGradient(0, 62, 0, 198)
-    chromeGold.addColorStop(0, '#ffffff')
-    chromeGold.addColorStop(0.24, '#fff4bf')
-    chromeGold.addColorStop(0.50, trimHex)
-    chromeGold.addColorStop(0.58, '#8a580c')
-    chromeGold.addColorStop(0.82, '#ffe07d')
-    chromeGold.addColorStop(1, '#ffffff')
-    ctx.fillStyle = chromeGold
-    ctx.fillText(label, glyphX, glyphY, maxGlyphW)
-  } else if (styleFamily === 'carved-cartouche') {
-    // 4. EGYPT / ARCANE: Carved sandstone/obsidian cartouche tablet with luminous turquoise/amethyst
-    // corner gemstones, engraved side-flutes & gilded hieroglyph-inspired bevel lettering
-    const isArcane = cabinetTheme === 'arcane-tome'
-    const stoneTop = isArcane ? '#3b2163' : '#7b542b'
-    const stoneMid = isArcane ? '#1f1038' : '#492e14'
-    const stoneBot = isArcane ? '#0c051a' : '#211307'
-    const gemCore = isArcane ? '#e879f9' : '#2dd4bf'
-    const gemDeep = isArcane ? '#7e22ce' : '#0f766e'
-    const gemRim = isArcane ? '#f5d0fe' : '#99f6e4'
+  } else if (family === 'carved-cartouche') {
+    const stoneTop = isArcane ? '#341a58' : '#6b4722'
+    const stoneBot = isArcane ? '#0b0418' : '#1b0f06'
     const goldEdge = isArcane ? '#d8b4fe' : '#f6c954'
 
     ctx.save()
@@ -1410,10 +1251,10 @@ function createProceduralRankTexture(
     ctx.shadowBlur = 14
     ctx.shadowOffsetY = 6
     ctx.beginPath()
-    ctx.roundRect(20, 16, 216, 224, 40)
-    const stoneGrad = ctx.createLinearGradient(0, 16, 0, 240)
+    ctx.roundRect(16, 14, 224, 228, 38)
+    const stoneGrad = ctx.createLinearGradient(0, 14, 0, 242)
     stoneGrad.addColorStop(0, stoneTop)
-    stoneGrad.addColorStop(0.5, stoneMid)
+    stoneGrad.addColorStop(0.5, deepHex)
     stoneGrad.addColorStop(1, stoneBot)
     ctx.fillStyle = stoneGrad
     ctx.fill()
@@ -1422,337 +1263,1913 @@ function createProceduralRankTexture(
     ctx.stroke()
     ctx.restore()
 
-    // Stepped carved temple end-caps at top and bottom of the cartouche
-    for (const capY of [12, 232]) {
-      ctx.beginPath()
-      ctx.roundRect(62, capY, 132, 12, 6)
-      ctx.fillStyle = goldEdge
-      ctx.fill()
-      ctx.lineWidth = 2
-      ctx.strokeStyle = stoneBot
-      ctx.stroke()
-    }
-
-    // Inner recessed tablet well
     ctx.beginPath()
-    ctx.roundRect(40, 32, 176, 192, 24)
-    const wellGrad = ctx.createLinearGradient(0, 32, 0, 224)
-    wellGrad.addColorStop(0, isArcane ? '#170a2b' : '#2b190a')
-    wellGrad.addColorStop(0.5, deepHex)
-    wellGrad.addColorStop(1, '#08040e')
-    ctx.fillStyle = wellGrad
+    ctx.roundRect(28, 26, 200, 204, 28)
+    ctx.fillStyle = isArcane ? '#140826' : '#221308'
     ctx.fill()
-    ctx.lineWidth = 2.4
-    ctx.strokeStyle = `${goldEdge}aa`
+    ctx.lineWidth = 2
+    ctx.strokeStyle = `${goldEdge}99`
     ctx.stroke()
-
-    // Engraved vertical side-flutes along left and right stone flanks
-    for (const fx of [28, 33, 223, 228]) {
-      ctx.beginPath()
-      ctx.moveTo(fx, 64)
-      ctx.lineTo(fx, 192)
-      ctx.lineWidth = 2.6
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)'
-      ctx.stroke()
-      ctx.beginPath()
-      ctx.moveTo(fx + 1.4, 64)
-      ctx.lineTo(fx + 1.4, 192)
-      ctx.lineWidth = 1.1
-      ctx.strokeStyle = `${goldEdge}77`
-      ctx.stroke()
-    }
-
-    // Engraved micro-glyph ticks along top & bottom tablet lips
-    for (let t = 0; t < 5; t += 1) {
-      const tx = 84 + t * 22
-      ctx.fillStyle = `${goldEdge}99`
-      ctx.fillRect(tx - 3, 39, 6, 4)
-      ctx.fillRect(tx - 3, 213, 6, 4)
-    }
-
-    // 4 luminous turquoise / amethyst corner gemstones in gold bezels
-    const gems: Array<[number, number]> = [
-      [44, 46],
-      [212, 46],
-      [44, 210],
-      [212, 210],
-    ]
-    for (const [gx, gy] of gems) {
-      ctx.save()
-      ctx.shadowColor = gemCore
-      ctx.shadowBlur = 10
-      drawDiamond(gx, gy, 10, 12, goldEdge, stoneBot)
-      const gGrad = ctx.createRadialGradient(gx - 2, gy - 3, 1, gx, gy, 9)
-      gGrad.addColorStop(0, '#ffffff')
-      gGrad.addColorStop(0.35, gemRim)
-      gGrad.addColorStop(0.7, gemCore)
-      gGrad.addColorStop(1, gemDeep)
-      drawDiamond(gx, gy, 7.2, 8.8, gemCore)
-      ctx.fillStyle = gGrad
-      ctx.fill()
-      ctx.restore()
-    }
-
-    // Gilded hieroglyph-inspired bevel lettering
-    ctx.font = `900 ${fontSize}px Georgia, "Palatino Linotype", serif`
-    ctx.save()
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.88)'
-    ctx.shadowBlur = 12
-    ctx.shadowOffsetY = 7
-    ctx.lineJoin = 'round'
-    ctx.lineWidth = 13
-    ctx.strokeStyle = isArcane ? '#120521' : '#1a0d04'
-    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
-    ctx.restore()
-
-    ctx.lineJoin = 'round'
-    ctx.lineWidth = 5
-    ctx.strokeStyle = gemCore
-    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
-
-    const giltGrad = ctx.createLinearGradient(0, 62, 0, 196)
-    giltGrad.addColorStop(0, '#ffffff')
-    giltGrad.addColorStop(0.26, '#fef3c7')
-    giltGrad.addColorStop(0.55, isArcane ? '#e9d5ff' : '#f59e0b')
-    giltGrad.addColorStop(0.82, isArcane ? '#a855f7' : '#b45309')
-    giltGrad.addColorStop(1, '#fde68a')
-    ctx.fillStyle = giltGrad
-    ctx.fillText(label, glyphX, glyphY, maxGlyphW)
-  } else if (styleFamily === 'candy-pillow') {
-    // 5. CANDY / ARCADE: Glossy rounded sugar-glazed pillow gem with curved top specular candy highlight,
-    // pastel neon double-rim & juicy glossy inflated lettering
-    const isArcade = cabinetTheme === 'arcade-coop'
+  } else if (family === 'candy-pillow') {
     const neonInner = isArcade ? '#ffd166' : '#65e7ff'
-
     ctx.save()
     ctx.shadowColor = 'rgba(0, 0, 0, 0.58)'
     ctx.shadowBlur = 14
     ctx.shadowOffsetY = 6
     ctx.beginPath()
-    ctx.roundRect(16, 16, 224, 224, 58)
-    const candyGrad = ctx.createRadialGradient(128, 92, 14, 128, 134, 142)
+    ctx.roundRect(14, 14, 228, 228, 56)
+    const pillowGrad = ctx.createRadialGradient(124, 92, 16, 128, 132, 146)
     if (isArcade) {
-      candyGrad.addColorStop(0, '#ffe48c')
-      candyGrad.addColorStop(0.45, '#f59e0b')
-      candyGrad.addColorStop(0.82, '#b45309')
-      candyGrad.addColorStop(1, '#451a03')
+      pillowGrad.addColorStop(0, '#593310')
+      pillowGrad.addColorStop(0.65, '#2b1506')
+      pillowGrad.addColorStop(1, '#140903')
     } else {
-      candyGrad.addColorStop(0, '#ff9be0')
-      candyGrad.addColorStop(0.46, '#ec4899')
-      candyGrad.addColorStop(0.82, '#86198f')
-      candyGrad.addColorStop(1, '#3b0764')
+      pillowGrad.addColorStop(0, '#581c6b')
+      pillowGrad.addColorStop(0.62, '#2d0c42')
+      pillowGrad.addColorStop(1, '#160524')
     }
-    ctx.fillStyle = candyGrad
+    ctx.fillStyle = pillowGrad
     ctx.fill()
     ctx.restore()
 
-    // Clipped curved top specular candy highlight + bottom jelly bounce
-    ctx.save()
     ctx.beginPath()
-    ctx.roundRect(16, 16, 224, 224, 58)
-    ctx.clip()
-
-    const topGlaze = ctx.createLinearGradient(0, 20, 0, 106)
-    topGlaze.addColorStop(0, 'rgba(255, 255, 255, 0.62)')
-    topGlaze.addColorStop(0.65, 'rgba(255, 255, 255, 0.14)')
-    topGlaze.addColorStop(1, 'rgba(255, 255, 255, 0)')
-    ctx.beginPath()
-    ctx.ellipse(128, 56, 92, 42, 0, 0, Math.PI * 2)
-    ctx.fillStyle = topGlaze
-    ctx.fill()
-
-    // Crisp glossy upper-left jelly bean specular dot
-    ctx.save()
-    ctx.translate(64, 56)
-    ctx.rotate(-0.45)
-    ctx.beginPath()
-    ctx.ellipse(0, 0, 16, 7.5, 0, 0, Math.PI * 2)
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)'
-    ctx.fill()
-    ctx.restore()
-
-    // Soft bottom candy bounce rim
-    ctx.beginPath()
-    ctx.ellipse(128, 222, 82, 22, 0, 0, Math.PI * 2)
-    ctx.fillStyle = isArcade ? 'rgba(255, 232, 148, 0.24)' : 'rgba(101, 231, 255, 0.24)'
-    ctx.fill()
-    ctx.restore()
-
-    // Pastel neon double-rim
-    ctx.beginPath()
-    ctx.roundRect(16, 16, 224, 224, 58)
-    ctx.lineWidth = 7
+    ctx.roundRect(14, 14, 228, 228, 56)
+    ctx.lineWidth = 6.5
     ctx.strokeStyle = '#fff5fc'
     ctx.stroke()
 
-    ctx.save()
-    ctx.shadowColor = neonInner
-    ctx.shadowBlur = 10
     ctx.beginPath()
-    ctx.roundRect(25, 25, 206, 206, 49)
-    ctx.lineWidth = 3.8
+    ctx.roundRect(23, 23, 210, 210, 48)
+    ctx.lineWidth = 3.2
     ctx.strokeStyle = neonInner
     ctx.stroke()
-    ctx.restore()
-
-    // Playful sugar-glaze sparkles
-    drawFourPointSpark(194, 56, 10, '#ffffff')
-    drawFourPointSpark(56, 198, 8, '#fff7cc')
-
-    // Juicy glossy inflated lettering
-    ctx.font = `900 ${fontSize}px "Arial Rounded MT Bold", "Trebuchet MS", "Arial Black", sans-serif`
-    ctx.save()
-    ctx.shadowColor = isArcade ? 'rgba(69, 26, 3, 0.85)' : 'rgba(59, 7, 100, 0.85)'
-    ctx.shadowBlur = 12
-    ctx.shadowOffsetY = 7
-    ctx.lineJoin = 'round'
-    ctx.lineWidth = 15
-    ctx.strokeStyle = isArcade ? '#3a1504' : '#32064a'
-    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
-    ctx.restore()
-
-    ctx.lineJoin = 'round'
-    ctx.lineWidth = 6.5
-    ctx.strokeStyle = '#ffffff'
-    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
-
-    const juicyGrad = ctx.createLinearGradient(0, 62, 0, 198)
-    juicyGrad.addColorStop(0, '#ffffff')
-    juicyGrad.addColorStop(0.28, hiHex)
-    juicyGrad.addColorStop(0.62, trimHex)
-    juicyGrad.addColorStop(1, accentHex)
-    ctx.fillStyle = juicyGrad
-    ctx.fillText(label, glyphX, glyphY, maxGlyphW)
-
-    // Upper bubble sheen across letters
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(36, 46, 184, 72)
-    ctx.clip()
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)'
-    ctx.fillText(label, glyphX, glyphY - 3, maxGlyphW)
-    ctx.restore()
   } else {
-    // 6. WESTERN / BAYOU / FLAME / FORGE / GOTHIC / ROCK: Forged hammered-iron & molten-gold frontier crest
-    // with corner notched spurs, warm inner ember glow & bold double-beveled display lettering
+    // forged-frontier
     ctx.save()
     ctx.shadowColor = 'rgba(0, 0, 0, 0.82)'
     ctx.shadowBlur = 14
     ctx.shadowOffsetY = 6
-    traceFrontierCrest(16, 22)
-    const ironGrad = ctx.createLinearGradient(0, 16, 0, 240)
-    ironGrad.addColorStop(0, '#362a26')
-    ironGrad.addColorStop(0.48, deepHex)
-    ironGrad.addColorStop(1, '#0b0706')
+    traceFrontierCrest(14, 20)
+    const ironGrad = ctx.createLinearGradient(0, 14, 0, 242)
+    ironGrad.addColorStop(0, '#33241e')
+    ironGrad.addColorStop(0.52, deepHex)
+    ironGrad.addColorStop(1, '#090504')
     ctx.fillStyle = ironGrad
     ctx.fill()
     ctx.restore()
 
-    // Clipped hammered-iron dimples & warm inner ember glow
     ctx.save()
-    traceFrontierCrest(16, 22)
+    traceFrontierCrest(14, 20)
     ctx.clip()
-
-    const emberGlow = ctx.createRadialGradient(128, 174, 14, 128, 148, 114)
-    emberGlow.addColorStop(0, `${rimHex}70`)
-    emberGlow.addColorStop(0.5, `${glowHex}32`)
-    emberGlow.addColorStop(1, 'rgba(0, 0, 0, 0)')
-    ctx.fillStyle = emberGlow
+    const emberHalo = ctx.createRadialGradient(124, 132, 14, 124, 128, 108)
+    emberHalo.addColorStop(0, `${rimHex}44`)
+    emberHalo.addColorStop(0.65, `${glowHex}18`)
+    emberHalo.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = emberHalo
     ctx.fillRect(0, 0, size, size)
-
-    for (let d = 0; d < 12; d += 1) {
-      const ux = deterministicUnit(d * 17.3 + 4.1)
-      const uy = deterministicUnit(d * 29.7 + 9.3)
-      const dx = 36 + ux * 184
-      const dy = 36 + uy * 184
-      const dr = 8 + (d % 3) * 4
-      ctx.beginPath()
-      ctx.moveTo(dx + dr, dy)
-      ctx.arc(dx, dy, dr, 0, Math.PI * 2)
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.14)'
-      ctx.fill()
-      const dimpleR = dr * 0.82
-      ctx.beginPath()
-      ctx.moveTo(dx + Math.cos(0.15) * dimpleR, dy + 1.5 + Math.sin(0.15) * dimpleR)
-      ctx.arc(dx, dy + 1.5, dimpleR, 0.15, Math.PI - 0.15)
-      ctx.strokeStyle = 'rgba(255, 224, 168, 0.11)'
-      ctx.lineWidth = 1.2
-      ctx.stroke()
-    }
     ctx.restore()
 
-    // Forged molten-gold outer border + recessed ember inner bevel
-    traceFrontierCrest(16, 22)
-    const forgeRim = ctx.createLinearGradient(16, 16, 240, 240)
+    traceFrontierCrest(14, 20)
+    const forgeRim = ctx.createLinearGradient(14, 14, 242, 242)
     forgeRim.addColorStop(0, '#fff4cc')
     forgeRim.addColorStop(0.32, trimHex)
-    forgeRim.addColorStop(0.58, '#6e2e10')
-    forgeRim.addColorStop(0.84, rimHex)
+    forgeRim.addColorStop(0.64, '#6e2e10')
     forgeRim.addColorStop(1, '#ffe49e')
-    ctx.lineWidth = 7
+    ctx.lineWidth = 6.5
     ctx.strokeStyle = forgeRim
     ctx.stroke()
 
-    traceFrontierCrest(26, 17)
-    ctx.lineWidth = 2
-    ctx.strokeStyle = `${hiHex}80`
+    traceFrontierCrest(23, 16)
+    ctx.lineWidth = 1.8
+    ctx.strokeStyle = `${hiHex}77`
     ctx.stroke()
+  }
 
-    // Corner forged spur studs + side wrought-iron bolts
-    const spurStuds: Array<[number, number]> = [
-      [33, 33],
-      [223, 33],
-      [33, 223],
-      [223, 223],
-    ]
-    for (const [sx, sy] of spurStuds) {
-      drawDiamond(sx, sy, 6.5, 6.5, '#fff3bf', '#3b1808')
-    }
-    for (const bx of [26, 230]) {
+  // ── LAYER 2: BESPOKE 3D-SHADED ILLUSTRATED THEME ARTIFACT / CHARM (85% OF TILE) ──
+  const cx = 123
+  const cy = 121
+
+  ctx.save()
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.72)'
+  ctx.shadowBlur = 16
+  ctx.shadowOffsetY = 7
+
+  if (family === 'shrine-katana') {
+    if (rank === '10') {
+      // 10 = Sakura Petal Blossom (5 notched translucent cherry blossom petals + golden stamen burst)
+      const pTop = isCyber ? '#7dd3fc' : '#ffe4f0'
+      const pMid = isCyber ? '#38bdf8' : '#ff8db4'
+      const pBot = isCyber ? '#0369a1' : '#be185d'
+      for (let i = 0; i < 5; i += 1) {
+        const ang = -Math.PI / 2 + (i * Math.PI * 2) / 5
+        ctx.save()
+        ctx.translate(cx, cy)
+        ctx.rotate(ang)
+        ctx.beginPath()
+        ctx.moveTo(0, -10)
+        ctx.bezierCurveTo(28, -22, 40, -60, 14, -78)
+        ctx.lineTo(0, -64)
+        ctx.lineTo(-14, -78)
+        ctx.bezierCurveTo(-40, -60, -28, -22, 0, -10)
+        ctx.closePath()
+        const pg = ctx.createRadialGradient(0, -48, 4, 0, -34, 62)
+        pg.addColorStop(0, '#ffffff')
+        pg.addColorStop(0.28, pTop)
+        pg.addColorStop(0.68, pMid)
+        pg.addColorStop(1, pBot)
+        ctx.fillStyle = pg
+        ctx.fill()
+        ctx.lineWidth = 2.6
+        ctx.strokeStyle = '#fff5fa'
+        ctx.stroke()
+        ctx.restore()
+      }
+      // Golden stamen filaments + luminous blossom heart
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      for (let s = 0; s < 10; s += 1) {
+        const a = (s * Math.PI * 2) / 10
+        ctx.beginPath()
+        ctx.moveTo(cx, cy)
+        ctx.lineTo(cx + Math.cos(a) * 28, cy + Math.sin(a) * 28)
+        ctx.strokeStyle = '#fde68a'
+        ctx.lineWidth = 2.2
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.moveTo(cx + Math.cos(a) * 28 + 3.8, cy + Math.sin(a) * 28)
+        ctx.arc(cx + Math.cos(a) * 28, cy + Math.sin(a) * 28, 3.8, 0, Math.PI * 2)
+        ctx.fillStyle = '#fffbeb'
+        ctx.fill()
+      }
+      const coreG = ctx.createRadialGradient(cx - 3, cy - 3, 2, cx, cy, 16)
+      coreG.addColorStop(0, '#ffffff')
+      coreG.addColorStop(0.5, '#fbbf24')
+      coreG.addColorStop(1, '#b45309')
       ctx.beginPath()
-      ctx.moveTo(bx + 5.5, 128)
-      ctx.arc(bx, 128, 5.5, 0, Math.PI * 2)
-      ctx.fillStyle = trimHex
+      ctx.moveTo(cx + 15, cy)
+      ctx.arc(cx, cy, 15, 0, Math.PI * 2)
+      ctx.fillStyle = coreG
       ctx.fill()
+    } else if (rank === 'J') {
+      // J = Jade Omamori Charm (tapered jade brocade talisman pouch + crimson-gold knot & emblem)
+      // Top braided cord loop
+      ctx.beginPath()
+      ctx.moveTo(cx - 12, cy - 52)
+      ctx.bezierCurveTo(cx - 24, cy - 86, cx + 24, cy - 86, cx + 12, cy - 52)
+      ctx.lineWidth = 6.5
+      ctx.strokeStyle = '#f59e0b'
+      ctx.stroke()
+      ctx.lineWidth = 2.5
+      ctx.strokeStyle = '#fef3c7'
+      ctx.stroke()
+
+      // Tapered brocade charm body
+      ctx.beginPath()
+      ctx.moveTo(cx - 34, cy - 52)
+      ctx.lineTo(cx + 34, cy - 52)
+      ctx.lineTo(cx + 54, cy - 22)
+      ctx.lineTo(cx + 50, cy + 68)
+      ctx.quadraticCurveTo(cx, cy + 78, cx - 50, cy + 68)
+      ctx.lineTo(cx - 54, cy - 22)
+      ctx.closePath()
+      const jadeGrad = ctx.createLinearGradient(cx - 54, cy - 50, cx + 54, cy + 72)
+      jadeGrad.addColorStop(0, '#a7f3d0')
+      jadeGrad.addColorStop(0.32, '#10b981')
+      jadeGrad.addColorStop(0.72, '#047857')
+      jadeGrad.addColorStop(1, '#022c22')
+      ctx.fillStyle = jadeGrad
+      ctx.fill()
+      ctx.lineWidth = 4
+      ctx.strokeStyle = '#fcd34d'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Inner gold embroidered panel
+      ctx.beginPath()
+      ctx.roundRect(cx - 28, cy - 14, 56, 66, 8)
+      ctx.fillStyle = 'rgba(255, 251, 235, 0.92)'
+      ctx.fill()
+      ctx.lineWidth = 2.4
+      ctx.strokeStyle = '#d97706'
+      ctx.stroke()
+      drawDiamond(cx, cy + 19, 16, 22, '#059669', '#fbbf24')
+      drawDiamond(cx, cy + 19, 7, 10, '#fef08a')
+
+      // Crimson-gold omamori bow across neck
+      ctx.beginPath()
+      ctx.roundRect(cx - 42, cy - 34, 84, 12, 6)
+      ctx.fillStyle = '#e11d48'
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = '#fde68a'
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(cx + 11, cy - 28)
+      ctx.arc(cx, cy - 28, 11, 0, Math.PI * 2)
+      ctx.fillStyle = '#fbbf24'
+      ctx.fill()
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+    } else if (rank === 'Q') {
+      // Q = Golden Kitsune Bell (burnished gold suzu shrine bell + crimson silk knot)
+      // Crimson braided ribbon loops above bell
+      ctx.beginPath()
+      ctx.ellipse(cx - 26, cy - 52, 24, 13, -0.35, 0, Math.PI * 2)
+      ctx.ellipse(cx + 26, cy - 52, 24, 13, 0.35, 0, Math.PI * 2)
+      ctx.fillStyle = '#e11d48'
+      ctx.fill()
+      ctx.lineWidth = 3
+      ctx.strokeStyle = '#fda4af'
+      ctx.stroke()
+
+      // Plump spherical golden shrine bell
+      const bellG = ctx.createRadialGradient(cx - 22, cy - 22, 10, cx, cy + 8, 72)
+      bellG.addColorStop(0, '#ffffff')
+      bellG.addColorStop(0.22, '#fef08a')
+      bellG.addColorStop(0.58, '#f59e0b')
+      bellG.addColorStop(0.88, '#92400e')
+      bellG.addColorStop(1, '#451a03')
+      ctx.beginPath()
+      ctx.moveTo(cx + 62, cy + 8)
+      ctx.arc(cx, cy + 8, 62, 0, Math.PI * 2)
+      ctx.fillStyle = bellG
+      ctx.fill()
+      ctx.lineWidth = 4
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Embossed equatorial gold band
+      ctx.beginPath()
+      ctx.roundRect(cx - 64, cy + 2, 128, 12, 6)
+      const bandG = ctx.createLinearGradient(cx - 64, cy, cx + 64, cy)
+      bandG.addColorStop(0, '#78350f')
+      bandG.addColorStop(0.35, '#fef08a')
+      bandG.addColorStop(0.55, '#ffffff')
+      bandG.addColorStop(0.85, '#d97706')
+      bandG.addColorStop(1, '#451a03')
+      ctx.fillStyle = bandG
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = '#451a03'
+      ctx.stroke()
+
+      // Classic bell sound slit & dark keyhole bottom
+      ctx.beginPath()
+      ctx.moveTo(cx - 32, cy + 40)
+      ctx.quadraticCurveTo(cx, cy + 52, cx + 32, cy + 40)
+      ctx.lineWidth = 7.5
+      ctx.lineCap = 'round'
+      ctx.strokeStyle = '#290d02'
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(cx + 12, cy + 44)
+      ctx.arc(cx, cy + 44, 12, 0, Math.PI * 2)
+      ctx.fillStyle = '#290d02'
+      ctx.fill()
+      // Top loop eyelet
+      ctx.beginPath()
+      ctx.moveTo(cx + 14, cy - 52)
+      ctx.arc(cx, cy - 52, 14, 0, Math.PI * 2)
+      ctx.fillStyle = '#fbbf24'
+      ctx.fill()
+      ctx.lineWidth = 3
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+    } else if (rank === 'K') {
+      // K = Crimson Folding Fan (open semicircular pleated Japanese Sensu with golden rising sun)
+      const pivotX = cx
+      const pivotY = cy + 62
+      const fanR = 104
+      const startA = -Math.PI * 0.87
+      const endA = -Math.PI * 0.13
+      const pleats = 7
+
+      ctx.beginPath()
+      ctx.moveTo(pivotX, pivotY)
+      ctx.arc(pivotX, pivotY, fanR, startA, endA)
+      ctx.closePath()
+      const fanG = ctx.createRadialGradient(pivotX, pivotY - 46, 12, pivotX, pivotY - 30, fanR)
+      fanG.addColorStop(0, '#fff7ed')
+      fanG.addColorStop(0.24, '#f59e0b')
+      fanG.addColorStop(0.55, '#dc2626')
+      fanG.addColorStop(0.92, '#7f1d1d')
+      fanG.addColorStop(1, '#450a0a')
+      ctx.fillStyle = fanG
+      ctx.fill()
+      ctx.lineWidth = 4.5
+      ctx.strokeStyle = '#fde68a'
+      ctx.stroke()
+
+      ctx.save()
+      ctx.beginPath()
+      ctx.moveTo(pivotX, pivotY)
+      ctx.arc(pivotX, pivotY, fanR - 3, startA, endA)
+      ctx.closePath()
+      ctx.clip()
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Golden sun motif on fan paper
+      const sunG = ctx.createRadialGradient(pivotX, pivotY - 56, 4, pivotX, pivotY - 56, 36)
+      sunG.addColorStop(0, '#ffffff')
+      sunG.addColorStop(0.5, '#fde047')
+      sunG.addColorStop(1, 'rgba(245,158,11,0)')
+      ctx.fillStyle = sunG
+      ctx.beginPath()
+      ctx.moveTo(pivotX + 36, pivotY - 56)
+      ctx.arc(pivotX, pivotY - 56, 36, 0, Math.PI * 2)
+      ctx.fill()
+
+      // Pleat ribs
+      for (let p = 1; p < pleats; p += 1) {
+        const a = startA + ((endA - startA) * p) / pleats
+        ctx.beginPath()
+        ctx.moveTo(pivotX, pivotY)
+        ctx.lineTo(pivotX + Math.cos(a) * fanR, pivotY + Math.sin(a) * fanR)
+        ctx.strokeStyle = p % 2 === 0 ? 'rgba(254, 240, 138, 0.75)' : 'rgba(69, 10, 10, 0.55)'
+        ctx.lineWidth = 2.6
+        ctx.stroke()
+      }
+      // Inner wooden sticks arc
+      ctx.beginPath()
+      ctx.moveTo(pivotX, pivotY)
+      ctx.arc(pivotX, pivotY, 44, startA, endA)
+      ctx.closePath()
+      ctx.fillStyle = '#451a03'
+      ctx.fill()
+      ctx.strokeStyle = '#fbbf24'
+      ctx.lineWidth = 2.2
+      ctx.stroke()
+      ctx.restore()
+
+      // Gold pivot rivet + dangling tassel
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      ctx.beginPath()
+      ctx.moveTo(pivotX + 10, pivotY)
+      ctx.arc(pivotX, pivotY, 10, 0, Math.PI * 2)
+      ctx.fillStyle = '#fef08a'
+      ctx.fill()
+      ctx.lineWidth = 2.5
+      ctx.strokeStyle = '#78350f'
+      ctx.stroke()
+    } else {
+      // A = Gilded Torii Crest (vermilion & gold curved Japanese shrine gate before radiant moon halo)
+      const moonG = ctx.createRadialGradient(cx, cy - 4, 8, cx, cy - 4, 72)
+      moonG.addColorStop(0, '#fffbeb')
+      moonG.addColorStop(0.55, isCyber ? 'rgba(56,189,248,0.45)' : 'rgba(253,224,71,0.48)')
+      moonG.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.fillStyle = moonG
+      ctx.beginPath()
+      ctx.moveTo(cx + 72, cy - 4)
+      ctx.arc(cx, cy - 4, 72, 0, Math.PI * 2)
+      ctx.fill()
+
+      const toriiFill = ctx.createLinearGradient(cx - 70, cy - 68, cx + 70, cy + 68)
+      toriiFill.addColorStop(0, '#ff6b6b')
+      toriiFill.addColorStop(0.45, '#dc2626')
+      toriiFill.addColorStop(1, '#7f1d1d')
+
+      // Twin grounded pillars
+      for (const px of [cx - 42, cx + 42]) {
+        ctx.beginPath()
+        ctx.roundRect(px - 9, cy - 48, 18, 118, 4)
+        ctx.fillStyle = toriiFill
+        ctx.fill()
+        ctx.lineWidth = 2.6
+        ctx.strokeStyle = '#fde68a'
+        ctx.stroke()
+        // Obsidian plinth foot
+        ctx.beginPath()
+        ctx.roundRect(px - 13, cy + 54, 26, 16, 4)
+        ctx.fillStyle = '#1e1b2e'
+        ctx.fill()
+        ctx.strokeStyle = '#fbbf24'
+        ctx.stroke()
+      }
+
+      // Lower tie-beam (Nuki)
+      ctx.beginPath()
+      ctx.roundRect(cx - 64, cy - 26, 128, 14, 5)
+      ctx.fillStyle = toriiFill
+      ctx.fill()
+      ctx.lineWidth = 2.6
+      ctx.strokeStyle = '#fde68a'
+      ctx.stroke()
+
+      // Curved upper Kasagi roof beam with gilded upturned tips
+      ctx.beginPath()
+      ctx.moveTo(cx - 78, cy - 66)
+      ctx.quadraticCurveTo(cx, cy - 44, cx + 78, cy - 66)
+      ctx.lineTo(cx + 72, cy - 44)
+      ctx.quadraticCurveTo(cx, cy - 28, cx - 72, cy - 44)
+      ctx.closePath()
+      const roofG = ctx.createLinearGradient(cx, cy - 68, cx, cy - 34)
+      roofG.addColorStop(0, '#fef08a')
+      roofG.addColorStop(0.38, '#f59e0b')
+      roofG.addColorStop(0.7, '#dc2626')
+      roofG.addColorStop(1, '#7f1d1d')
+      ctx.fillStyle = roofG
+      ctx.fill()
+      ctx.lineWidth = 3
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+
+      // Center golden shrine plaque
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      ctx.beginPath()
+      ctx.roundRect(cx - 12, cy - 42, 24, 26, 4)
+      ctx.fillStyle = '#1e1b2e'
+      ctx.fill()
+      ctx.lineWidth = 2.5
+      ctx.strokeStyle = '#fef08a'
+      ctx.stroke()
+      drawDiamond(cx, cy - 29, 6, 8, '#fde047')
+    }
+  } else if (family === 'rock-equalizer') {
+    if (rank === '10') {
+      // 10 = Neon Soundwave Prism (3D crystal diamond prism enclosing glowing neon EQ bars)
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - 78)
+      ctx.lineTo(cx + 72, cy)
+      ctx.lineTo(cx, cy + 78)
+      ctx.lineTo(cx - 72, cy)
+      ctx.closePath()
+      const prismG = ctx.createLinearGradient(cx - 66, cy - 68, cx + 66, cy + 68)
+      prismG.addColorStop(0, '#67e8f9')
+      prismG.addColorStop(0.35, '#2563eb')
+      prismG.addColorStop(0.7, '#a21caf')
+      prismG.addColorStop(1, '#ff5fb7')
+      ctx.fillStyle = prismG
+      ctx.fill()
+      ctx.lineWidth = 4
+      ctx.strokeStyle = '#e0f2fe'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Inner facet bevel
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - 58)
+      ctx.lineTo(cx + 52, cy)
+      ctx.lineTo(cx, cy + 58)
+      ctx.lineTo(cx - 52, cy)
+      ctx.closePath()
+      ctx.fillStyle = 'rgba(11, 6, 26, 0.72)'
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)'
+      ctx.stroke()
+
+      // 5 glowing neon equalizer bars inside the prism
+      const barH = [26, 48, 66, 44, 28]
+      const barColors = ['#4cc9f0', '#38bdf8', '#fde047', '#ff5fb7', '#f472b6']
+      for (let b = 0; b < 5; b += 1) {
+        const bx = cx - 34 + b * 17
+        const bh = barH[b]
+        ctx.beginPath()
+        ctx.roundRect(bx - 5.5, cy - bh / 2, 11, bh, 4)
+        ctx.fillStyle = barColors[b]
+        ctx.fill()
+        ctx.strokeStyle = '#ffffff'
+        ctx.lineWidth = 1.2
+        ctx.stroke()
+      }
+    } else if (rank === 'J') {
+      // J = Cyber Cassette (retro-futuristic neon cyber tape deck shell with glowing cyan dual reels)
+      ctx.save()
+      ctx.translate(cx, cy)
+      ctx.rotate(-0.08)
+      ctx.beginPath()
+      ctx.roundRect(-72, -48, 144, 96, 14)
+      const shellG = ctx.createLinearGradient(-72, -48, 72, 48)
+      shellG.addColorStop(0, '#4c1d95')
+      shellG.addColorStop(0.5, '#1e1b4b')
+      shellG.addColorStop(1, '#0f172a')
+      ctx.fillStyle = shellG
+      ctx.fill()
+      ctx.lineWidth = 4
+      ctx.strokeStyle = '#ff5fb7'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Bright neon top stripe label
+      ctx.beginPath()
+      ctx.roundRect(-60, -37, 120, 52, 8)
+      const lblG = ctx.createLinearGradient(-60, -37, 60, 15)
+      lblG.addColorStop(0, '#ff5fb7')
+      lblG.addColorStop(0.5, '#c084fc')
+      lblG.addColorStop(1, '#4cc9f0')
+      ctx.fillStyle = lblG
+      ctx.fill()
+      // Inner transparent tape window
+      ctx.beginPath()
+      ctx.roundRect(-48, -22, 96, 30, 8)
+      ctx.fillStyle = '#09071a'
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = '#e0f2fe'
+      ctx.stroke()
+
+      // Twin glowing cyan tape reels
+      for (const rx of [-24, 24]) {
+        ctx.beginPath()
+        ctx.moveTo(rx + 12, -7)
+        ctx.arc(rx, -7, 12, 0, Math.PI * 2)
+        ctx.fillStyle = '#38bdf8'
+        ctx.fill()
+        ctx.beginPath()
+        ctx.moveTo(rx + 5, -7)
+        ctx.arc(rx, -7, 5, 0, Math.PI * 2)
+        ctx.fillStyle = '#0f172a'
+        ctx.fill()
+        ctx.strokeStyle = '#ffffff'
+        ctx.lineWidth = 1.6
+        ctx.stroke()
+      }
+
+      // Bottom beveled deck trapezoid
+      ctx.beginPath()
+      ctx.moveTo(-44, 48)
+      ctx.lineTo(-34, 26)
+      ctx.lineTo(34, 26)
+      ctx.lineTo(44, 48)
+      ctx.closePath()
+      ctx.fillStyle = '#312e81'
+      ctx.fill()
+      ctx.lineWidth = 2.4
+      ctx.strokeStyle = '#67e8f9'
+      ctx.stroke()
+      ctx.restore()
+    } else if (rank === 'Q') {
+      // Q = Glowing Vinyl Disc (3D obsidian LP record with iridescent micro-grooves & neon magenta label)
+      const discR = 74
+      const discG = ctx.createRadialGradient(cx - 22, cy - 22, 8, cx, cy, discR)
+      discG.addColorStop(0, '#334155')
+      discG.addColorStop(0.38, '#0f172a')
+      discG.addColorStop(0.75, '#020617')
+      discG.addColorStop(1, '#1e293b')
+      ctx.beginPath()
+      ctx.moveTo(cx + discR, cy)
+      ctx.arc(cx, cy, discR, 0, Math.PI * 2)
+      ctx.fillStyle = discG
+      ctx.fill()
+      ctx.lineWidth = 4
+      ctx.strokeStyle = '#4cc9f0'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Iridescent specular light wedges across the vinyl
+      ctx.save()
+      ctx.beginPath()
+      ctx.moveTo(cx + discR - 2, cy)
+      ctx.arc(cx, cy, discR - 2, 0, Math.PI * 2)
+      ctx.clip()
+      for (const baseA of [-0.7, 2.4]) {
+        ctx.beginPath()
+        ctx.moveTo(cx, cy)
+        ctx.arc(cx, cy, discR, baseA, baseA + 0.52)
+        ctx.closePath()
+        ctx.fillStyle = baseA < 0 ? 'rgba(103, 232, 249, 0.28)' : 'rgba(255, 95, 183, 0.28)'
+        ctx.fill()
+      }
+      // Concentric neon vinyl grooves
+      for (let gr = 34; gr <= 66; gr += 7) {
+        ctx.beginPath()
+        ctx.moveTo(cx + gr, cy)
+        ctx.arc(cx, cy, gr, 0, Math.PI * 2)
+        ctx.strokeStyle = gr % 14 === 0 ? 'rgba(76,201,240,0.42)' : 'rgba(255,255,255,0.16)'
+        ctx.lineWidth = 1.3
+        ctx.stroke()
+      }
+      ctx.restore()
+
+      // Vibrant hot-pink & gold center record label
+      const lblG = ctx.createRadialGradient(cx - 6, cy - 6, 3, cx, cy, 27)
+      lblG.addColorStop(0, '#fff5fa')
+      lblG.addColorStop(0.35, '#ff5fb7')
+      lblG.addColorStop(0.8, '#be185d')
+      lblG.addColorStop(1, '#500724')
+      ctx.beginPath()
+      ctx.moveTo(cx + 27, cy)
+      ctx.arc(cx, cy, 27, 0, Math.PI * 2)
+      ctx.fillStyle = lblG
+      ctx.fill()
+      ctx.lineWidth = 2.6
+      ctx.strokeStyle = '#fde047'
+      ctx.stroke()
+
+      // Spindle center hole
+      ctx.beginPath()
+      ctx.moveTo(cx + 6.5, cy)
+      ctx.arc(cx, cy, 6.5, 0, Math.PI * 2)
+      ctx.fillStyle = '#090512'
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = '#ffffff'
+      ctx.stroke()
+    } else if (rank === 'K') {
+      // K = Cat-Ear Holo Headphones (cyber DJ over-ear headphones with neon cat ears & cyan LED rings)
+      // Glowing triangular cat ears mounted on top arch
+      for (const side of [-1, 1]) {
+        ctx.beginPath()
+        ctx.moveTo(cx + side * 20, cy - 42)
+        ctx.lineTo(cx + side * 50, cy - 78)
+        ctx.lineTo(cx + side * 56, cy - 28)
+        ctx.closePath()
+        ctx.fillStyle = '#1e1b4b'
+        ctx.fill()
+        ctx.lineWidth = 3.5
+        ctx.strokeStyle = '#ff5fb7'
+        ctx.stroke()
+
+        // Inner neon pink cat-ear triangle glow
+        ctx.beginPath()
+        ctx.moveTo(cx + side * 28, cy - 44)
+        ctx.lineTo(cx + side * 46, cy - 66)
+        ctx.lineTo(cx + side * 50, cy - 36)
+        ctx.closePath()
+        ctx.fillStyle = '#ff7ad9'
+        ctx.fill()
+      }
+
+      // Metallic headband arch
+      ctx.beginPath()
+      ctx.moveTo(cx - 60, cy + 12)
+      ctx.arc(cx, cy + 12, 60, Math.PI, 0)
+      ctx.lineWidth = 14
+      ctx.lineCap = 'round'
+      ctx.strokeStyle = '#334155'
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(cx - 60, cy + 12)
+      ctx.arc(cx, cy + 12, 60, Math.PI, 0)
+      ctx.lineWidth = 5
+      ctx.strokeStyle = '#67e8f9'
+      ctx.stroke()
+
+      // Left & right cushioned glowing earcups
+      for (const side of [-1, 1]) {
+        const ex = cx + side * 54
+        const ey = cy + 28
+        ctx.beginPath()
+        ctx.roundRect(ex - 16, ey - 30, 32, 60, 14)
+        const cupG = ctx.createLinearGradient(ex - 16, ey - 30, ex + 16, ey + 30)
+        cupG.addColorStop(0, '#4cc9f0')
+        cupG.addColorStop(0.5, '#1e1b4b')
+        cupG.addColorStop(1, '#ff5fb7')
+        ctx.fillStyle = cupG
+        ctx.fill()
+        ctx.lineWidth = 3.2
+        ctx.strokeStyle = '#ffffff'
+        ctx.stroke()
+
+        ctx.shadowBlur = 0
+        ctx.shadowOffsetY = 0
+        ctx.beginPath()
+        ctx.roundRect(ex - 7, ey - 17, 14, 34, 7)
+        ctx.fillStyle = '#ff5fb7'
+        ctx.fill()
+      }
+      // Soundwave line between earcups
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      ctx.beginPath()
+      ctx.moveTo(cx - 32, cy + 28)
+      ctx.lineTo(cx - 20, cy + 12)
+      ctx.lineTo(cx - 8, cy + 44)
+      ctx.lineTo(cx + 6, cy + 8)
+      ctx.lineTo(cx + 20, cy + 40)
+      ctx.lineTo(cx + 32, cy + 28)
+      ctx.lineWidth = 3.5
+      ctx.strokeStyle = '#fde047'
+      ctx.stroke()
+    } else {
+      // A = Golden Stage Mic (vintage-cyber chrome & gold studio mic with glowing grille & yoke stand)
+      // Pedestal base & yoke cradle
+      ctx.beginPath()
+      ctx.moveTo(cx - 36, cy + 72)
+      ctx.quadraticCurveTo(cx, cy + 56, cx + 36, cy + 72)
+      ctx.closePath()
+      ctx.fillStyle = '#f59e0b'
+      ctx.fill()
+      ctx.lineWidth = 2.6
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+
+      ctx.beginPath()
+      ctx.roundRect(cx - 6, cy + 38, 12, 26, 4)
+      ctx.fillStyle = '#fbbf24'
+      ctx.fill()
+
+      ctx.beginPath()
+      ctx.moveTo(cx - 46, cy + 2)
+      ctx.arc(cx, cy + 2, 46, Math.PI, 0, true)
+      ctx.lineWidth = 7.5
+      ctx.lineCap = 'round'
+      ctx.strokeStyle = '#fcd34d'
+      ctx.stroke()
+
+      // Metallic golden capsule head
+      ctx.beginPath()
+      ctx.roundRect(cx - 33, cy - 72, 66, 94, 33)
+      const micG = ctx.createLinearGradient(cx - 33, cy - 72, cx + 33, cy + 22)
+      micG.addColorStop(0, '#ffffff')
+      micG.addColorStop(0.28, '#fef08a')
+      micG.addColorStop(0.58, '#f59e0b')
+      micG.addColorStop(0.85, '#b45309')
+      micG.addColorStop(1, '#ffe484')
+      ctx.fillStyle = micG
+      ctx.fill()
+      ctx.lineWidth = 3.5
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Slotted neon-backlit capsule ribs
+      for (let ry = cy - 52; ry <= cy + 6; ry += 12) {
+        const halfW = Math.abs(ry - (cy - 24)) > 22 ? 20 : 27
+        ctx.beginPath()
+        ctx.roundRect(cx - halfW, ry - 3, halfW * 2, 6, 3)
+        ctx.fillStyle = ry === cy - 28 || ry === cy - 16 ? '#ff5fb7' : '#1e1b4b'
+        ctx.fill()
+      }
+      // Center vertical chrome rib
+      ctx.beginPath()
+      ctx.roundRect(cx - 4.5, cy - 70, 9, 90, 4)
+      ctx.fillStyle = '#fffbeb'
+      ctx.fill()
+    }
+  } else if (family === 'olympus-marble') {
+    if (rank === '10') {
+      // 10 = Sapphire Crystal (triple faceted royal-sapphire crystal spire cluster)
+      const drawCrystal = (ox: number, oy: number, w: number, h: number, rot: number) => {
+        ctx.save()
+        ctx.translate(ox, oy)
+        ctx.rotate(rot)
+        ctx.beginPath()
+        ctx.moveTo(0, -h * 0.56)
+        ctx.lineTo(w * 0.5, -h * 0.18)
+        ctx.lineTo(w * 0.36, h * 0.5)
+        ctx.lineTo(-w * 0.36, h * 0.5)
+        ctx.lineTo(-w * 0.5, -h * 0.18)
+        ctx.closePath()
+        const cg = ctx.createLinearGradient(-w * 0.5, -h * 0.5, w * 0.5, h * 0.5)
+        cg.addColorStop(0, '#e0f2fe')
+        cg.addColorStop(0.28, '#38bdf8')
+        cg.addColorStop(0.68, '#1d4ed8')
+        cg.addColorStop(1, '#172554')
+        ctx.fillStyle = cg
+        ctx.fill()
+        ctx.lineWidth = 3
+        ctx.strokeStyle = '#bae6fd'
+        ctx.stroke()
+
+        // Bright center facet highlight
+        ctx.beginPath()
+        ctx.moveTo(0, -h * 0.54)
+        ctx.lineTo(w * 0.18, -h * 0.14)
+        ctx.lineTo(0, h * 0.44)
+        ctx.lineTo(-w * 0.24, -h * 0.14)
+        ctx.closePath()
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)'
+        ctx.fill()
+        ctx.restore()
+      }
+      drawCrystal(cx - 38, cy + 16, 40, 88, -0.34)
+      drawCrystal(cx + 38, cy + 18, 38, 84, 0.32)
+      drawCrystal(cx, cy - 2, 62, 138, 0)
+    } else if (rank === 'J') {
+      // J = Emerald Ring (sculpted gold signet ring topped with gleaming faceted emerald stone)
+      ctx.beginPath()
+      ctx.ellipse(cx, cy + 16, 56, 46, 0, 0, Math.PI * 2)
+      ctx.lineWidth = 18
+      const ringG = ctx.createLinearGradient(cx - 60, cy - 30, cx + 60, cy + 66)
+      ringG.addColorStop(0, '#fff9db')
+      ringG.addColorStop(0.3, '#f5c84b')
+      ringG.addColorStop(0.68, '#b45309')
+      ringG.addColorStop(1, '#fde68a')
+      ctx.strokeStyle = ringG
+      ctx.stroke()
+      ctx.lineWidth = 2.4
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+
+      // Step-cut rectangular emerald crown jewel set at top of ring
+      const gx = cx
+      const gy = cy - 34
+      ctx.beginPath()
+      ctx.moveTo(gx - 28, gy - 26)
+      ctx.lineTo(gx + 28, gy - 26)
+      ctx.lineTo(gx + 38, gy - 14)
+      ctx.lineTo(gx + 38, gy + 14)
+      ctx.lineTo(gx + 28, gy + 26)
+      ctx.lineTo(gx - 28, gy + 26)
+      ctx.lineTo(gx - 38, gy + 14)
+      ctx.lineTo(gx - 38, gy - 14)
+      ctx.closePath()
+      const emG = ctx.createLinearGradient(gx - 36, gy - 26, gx + 36, gy + 26)
+      emG.addColorStop(0, '#d1fae5')
+      emG.addColorStop(0.3, '#34d399')
+      emG.addColorStop(0.7, '#059669')
+      emG.addColorStop(1, '#064e3b')
+      ctx.fillStyle = emG
+      ctx.fill()
+      ctx.lineWidth = 3.5
+      ctx.strokeStyle = '#fef08a'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      ctx.beginPath()
+      ctx.roundRect(gx - 20, gy - 13, 40, 26, 4)
+      ctx.fillStyle = 'rgba(209, 250, 229, 0.42)'
+      ctx.fill()
+      ctx.strokeStyle = '#ffffff'
       ctx.lineWidth = 1.6
-      ctx.strokeStyle = '#140904'
+      ctx.stroke()
+    } else if (rank === 'Q') {
+      // Q = Ruby Winged Heart (faceted crimson ruby heart flanked by golden-ivory Pegasus wings)
+      for (const side of [-1, 1]) {
+        ctx.save()
+        ctx.translate(cx, cy)
+        ctx.scale(side, 1)
+        for (let f = 0; f < 3; f += 1) {
+          ctx.beginPath()
+          ctx.moveTo(22, -16 + f * 12)
+          ctx.quadraticCurveTo(68 - f * 6, -48 + f * 18, 84 - f * 12, -26 + f * 24)
+          ctx.quadraticCurveTo(60 - f * 8, -8 + f * 22, 20, 6 + f * 10)
+          ctx.closePath()
+          const wg = ctx.createLinearGradient(20, -40, 82, 20)
+          wg.addColorStop(0, '#fffbeb')
+          wg.addColorStop(0.55, '#fde68a')
+          wg.addColorStop(1, '#d97706')
+          ctx.fillStyle = wg
+          ctx.fill()
+          ctx.lineWidth = 2.2
+          ctx.strokeStyle = '#78350f'
+          ctx.stroke()
+        }
+        ctx.restore()
+      }
+      // Faceted ruby heart centerpiece
+      drawHeartPath(cx, cy + 6, 52)
+      const rubyG = ctx.createRadialGradient(cx - 14, cy - 12, 6, cx, cy + 6, 56)
+      rubyG.addColorStop(0, '#ffe4e6')
+      rubyG.addColorStop(0.28, '#fb7185')
+      rubyG.addColorStop(0.66, '#e11d48')
+      rubyG.addColorStop(1, '#881337')
+      ctx.fillStyle = rubyG
+      ctx.fill()
+      ctx.lineWidth = 3.8
+      ctx.strokeStyle = '#fef08a'
+      ctx.stroke()
+    } else if (rank === 'K') {
+      // K = Golden Hourglass (twin gilded temple columns + glowing celestial turquoise sand)
+      // Top & bottom curved glass bulbs
+      ctx.beginPath()
+      ctx.moveTo(cx - 38, cy - 56)
+      ctx.quadraticCurveTo(cx - 40, cy - 12, cx - 6, cy)
+      ctx.quadraticCurveTo(cx - 40, cy + 12, cx - 38, cy + 56)
+      ctx.lineTo(cx + 38, cy + 56)
+      ctx.quadraticCurveTo(cx + 40, cy + 12, cx + 6, cy)
+      ctx.quadraticCurveTo(cx + 40, cy - 12, cx + 38, cy - 56)
+      ctx.closePath()
+      const glassG = ctx.createLinearGradient(cx - 40, cy, cx + 40, cy)
+      glassG.addColorStop(0, 'rgba(186, 230, 253, 0.55)')
+      glassG.addColorStop(0.5, 'rgba(15, 23, 42, 0.72)')
+      glassG.addColorStop(1, 'rgba(186, 230, 253, 0.45)')
+      ctx.fillStyle = glassG
+      ctx.fill()
+      ctx.lineWidth = 3
+      ctx.strokeStyle = '#e0f2fe'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Luminous golden celestial sand in top & bottom chambers + stream
+      ctx.beginPath()
+      ctx.moveTo(cx - 26, cy - 30)
+      ctx.lineTo(cx + 26, cy - 30)
+      ctx.lineTo(cx, cy - 4)
+      ctx.closePath()
+      ctx.fillStyle = '#fde047'
+      ctx.fill()
+
+      ctx.beginPath()
+      ctx.moveTo(cx, cy + 20)
+      ctx.lineTo(cx + 32, cy + 54)
+      ctx.lineTo(cx - 32, cy + 54)
+      ctx.closePath()
+      ctx.fillStyle = '#fbbf24'
+      ctx.fill()
+
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - 4)
+      ctx.lineTo(cx, cy + 26)
+      ctx.strokeStyle = '#fef9c3'
+      ctx.lineWidth = 3.2
+      ctx.stroke()
+
+      // Twin golden flanking pillars + top/bottom sculpted endplates
+      for (const px of [cx - 46, cx + 46]) {
+        ctx.beginPath()
+        ctx.roundRect(px - 4.5, cy - 58, 9, 116, 4)
+        ctx.fillStyle = '#f5c84b'
+        ctx.fill()
+        ctx.strokeStyle = '#78350f'
+        ctx.lineWidth = 1.6
+        ctx.stroke()
+      }
+      for (const py of [cy - 68, cy + 54]) {
+        ctx.beginPath()
+        ctx.roundRect(cx - 56, py, 112, 14, 7)
+        const plateG = ctx.createLinearGradient(cx - 56, py, cx + 56, py)
+        plateG.addColorStop(0, '#b45309')
+        plateG.addColorStop(0.5, '#fef08a')
+        plateG.addColorStop(1, '#92400e')
+        ctx.fillStyle = plateG
+        ctx.fill()
+        ctx.strokeStyle = '#fffbeb'
+        ctx.lineWidth = 2.2
+        ctx.stroke()
+      }
+    } else {
+      // A = Starlight Crown (regal 5-point Olympian diadem crown + blazing starlight jewel)
+      ctx.beginPath()
+      ctx.moveTo(cx - 60, cy + 44)
+      ctx.lineTo(cx - 72, cy - 28)
+      ctx.lineTo(cx - 34, cy + 2)
+      ctx.lineTo(cx, cy - 54)
+      ctx.lineTo(cx + 34, cy + 2)
+      ctx.lineTo(cx + 72, cy - 28)
+      ctx.lineTo(cx + 60, cy + 44)
+      ctx.closePath()
+      const crownG = ctx.createLinearGradient(cx, cy - 54, cx, cy + 48)
+      crownG.addColorStop(0, '#ffffff')
+      crownG.addColorStop(0.28, '#fef08a')
+      crownG.addColorStop(0.65, '#f59e0b')
+      crownG.addColorStop(1, '#92400e')
+      ctx.fillStyle = crownG
+      ctx.fill()
+      ctx.lineWidth = 3.8
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Embossed crown base band + royal jewels
+      ctx.beginPath()
+      ctx.roundRect(cx - 62, cy + 32, 124, 22, 9)
+      ctx.fillStyle = '#b45309'
+      ctx.fill()
+      ctx.lineWidth = 3
+      ctx.strokeStyle = '#fef08a'
+      ctx.stroke()
+
+      drawDiamond(cx, cy + 43, 10, 7, '#38bdf8', '#ffffff')
+      drawDiamond(cx - 34, cy + 43, 8, 6, '#fb7185', '#fef08a')
+      drawDiamond(cx + 34, cy + 43, 8, 6, '#34d399', '#fef08a')
+      drawFourPointSpark(cx, cy - 60, 22, '#fffbeb')
+      drawFourPointSpark(cx, cy - 60, 12, '#38bdf8')
+    }
+  } else if (family === 'deco-shield') {
+    if (rank === '10') {
+      // 10 = Emerald Gem (step-cut octagonal luxury Art-Deco emerald jewel)
+      const drawOct = (r: number) => {
+        const k = r * 0.44
+        ctx.beginPath()
+        ctx.moveTo(cx - r + k, cy - r)
+        ctx.lineTo(cx + r - k, cy - r)
+        ctx.lineTo(cx + r, cy - r + k)
+        ctx.lineTo(cx + r, cy + r - k)
+        ctx.lineTo(cx + r - k, cy + r)
+        ctx.lineTo(cx - r + k, cy + r)
+        ctx.lineTo(cx - r, cy + r - k)
+        ctx.lineTo(cx - r, cy - r + k)
+        ctx.closePath()
+      }
+      drawOct(68)
+      const emOuter = ctx.createLinearGradient(cx - 68, cy - 68, cx + 68, cy + 68)
+      emOuter.addColorStop(0, '#d1fae5')
+      emOuter.addColorStop(0.32, '#10b981')
+      emOuter.addColorStop(0.68, '#047857')
+      emOuter.addColorStop(1, '#022c22')
+      ctx.fillStyle = emOuter
+      ctx.fill()
+      ctx.lineWidth = 4
+      ctx.strokeStyle = '#a7f3d0'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      drawOct(46)
+      const emInner = ctx.createLinearGradient(cx - 46, cy - 46, cx + 46, cy + 46)
+      emInner.addColorStop(0, '#ecfdf5')
+      emInner.addColorStop(0.42, '#34d399')
+      emInner.addColorStop(1, '#059669')
+      ctx.fillStyle = emInner
+      ctx.fill()
+      ctx.lineWidth = 2.4
+      ctx.strokeStyle = '#ffffff'
+      ctx.stroke()
+
+      // Facet bridge lines
+      for (const [sx, sy] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ]) {
+        ctx.beginPath()
+        ctx.moveTo(cx + sx * 46 * 0.72, cy + sy * 46 * 0.72)
+        ctx.lineTo(cx + sx * 68 * 0.72, cy + sy * 68 * 0.72)
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)'
+        ctx.lineWidth = 2
+        ctx.stroke()
+      }
+    } else if (rank === 'J') {
+      // J = Sapphire Keycard (beveled tilted metallic VIP vault access card with gold chip)
+      ctx.save()
+      ctx.translate(cx, cy)
+      ctx.rotate(-0.14)
+      ctx.beginPath()
+      ctx.roundRect(-72, -46, 144, 92, 14)
+      const cardG = ctx.createLinearGradient(-72, -46, 72, 46)
+      cardG.addColorStop(0, '#60a5fa')
+      cardG.addColorStop(0.35, '#1d4ed8')
+      cardG.addColorStop(0.75, '#1e3a8a')
+      cardG.addColorStop(1, '#0f172a')
+      ctx.fillStyle = cardG
+      ctx.fill()
+      ctx.lineWidth = 4
+      ctx.strokeStyle = '#fde68a'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Metallic top security strip
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.78)'
+      ctx.fillRect(-70, -28, 140, 16)
+      // Gold EMV security chip
+      ctx.beginPath()
+      ctx.roundRect(-52, 0, 32, 26, 5)
+      const chipG = ctx.createLinearGradient(-52, 0, -20, 26)
+      chipG.addColorStop(0, '#fffbeb')
+      chipG.addColorStop(0.5, '#f5c84b')
+      chipG.addColorStop(1, '#b45309')
+      ctx.fillStyle = chipG
+      ctx.fill()
+      ctx.strokeStyle = '#78350f'
+      ctx.lineWidth = 1.6
+      ctx.stroke()
+      // Keycard vault emblem on right
+      drawDiamond(34, 14, 18, 18, '#38bdf8', '#fffbeb')
+      drawDiamond(34, 14, 8, 8, '#ffffff')
+      ctx.restore()
+    } else if (rank === 'Q') {
+      // Q = Gold Bullion Bar (3D isometric solid-gold ingot bar with stamped luster)
+      ctx.save()
+      ctx.translate(cx, cy + 4)
+      ctx.rotate(-0.12)
+      // Lower beveled gold base
+      ctx.beginPath()
+      ctx.moveTo(-74, 30)
+      ctx.lineTo(-54, -36)
+      ctx.lineTo(54, -36)
+      ctx.lineTo(74, 30)
+      ctx.closePath()
+      const sideG = ctx.createLinearGradient(-74, -36, 74, 30)
+      sideG.addColorStop(0, '#fef08a')
+      sideG.addColorStop(0.45, '#d97706')
+      sideG.addColorStop(1, '#78350f')
+      ctx.fillStyle = sideG
+      ctx.fill()
+      ctx.lineWidth = 3.6
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Gleaming top flat ingot face
+      ctx.beginPath()
+      ctx.moveTo(-54, 12)
+      ctx.lineTo(-40, -28)
+      ctx.lineTo(40, -28)
+      ctx.lineTo(54, 12)
+      ctx.closePath()
+      const topG = ctx.createLinearGradient(-44, -28, 44, 12)
+      topG.addColorStop(0, '#ffffff')
+      topG.addColorStop(0.32, '#fef08a')
+      topG.addColorStop(0.66, '#f59e0b')
+      topG.addColorStop(1, '#fde68a')
+      ctx.fillStyle = topG
+      ctx.fill()
+      ctx.lineWidth = 2.4
+      ctx.strokeStyle = '#b45309'
+      ctx.stroke()
+
+      // Stamped purity bars
+      ctx.fillStyle = 'rgba(120, 53, 15, 0.72)'
+      ctx.fillRect(-26, -13, 52, 5)
+      ctx.fillRect(-18, -3, 36, 4)
+      ctx.restore()
+    } else if (rank === 'K') {
+      // K = Ruby Crown Crest (faceted crimson shield crest crowned by sharp Art-Deco gold coronet)
+      ctx.beginPath()
+      ctx.moveTo(cx - 48, cy - 20)
+      ctx.lineTo(cx + 48, cy - 20)
+      ctx.lineTo(cx + 42, cy + 28)
+      ctx.lineTo(cx, cy + 72)
+      ctx.lineTo(cx - 42, cy + 28)
+      ctx.closePath()
+      const shieldG = ctx.createLinearGradient(cx - 48, cy - 20, cx + 48, cy + 72)
+      shieldG.addColorStop(0, '#fda4af')
+      shieldG.addColorStop(0.35, '#e11d48')
+      shieldG.addColorStop(0.75, '#9f1239')
+      shieldG.addColorStop(1, '#4c0519')
+      ctx.fillStyle = shieldG
+      ctx.fill()
+      ctx.lineWidth = 4.2
+      ctx.strokeStyle = '#fef08a'
+      ctx.stroke()
+
+      // Golden coronet perched atop shield
+      ctx.beginPath()
+      ctx.moveTo(cx - 42, cy - 26)
+      ctx.lineTo(cx - 50, cy - 62)
+      ctx.lineTo(cx - 20, cy - 42)
+      ctx.lineTo(cx, cy - 76)
+      ctx.lineTo(cx + 20, cy - 42)
+      ctx.lineTo(cx + 50, cy - 62)
+      ctx.lineTo(cx + 42, cy - 26)
+      ctx.closePath()
+      const corG = ctx.createLinearGradient(cx, cy - 76, cx, cy - 26)
+      corG.addColorStop(0, '#ffffff')
+      corG.addColorStop(0.45, '#fde047')
+      corG.addColorStop(1, '#b45309')
+      ctx.fillStyle = corG
+      ctx.fill()
+      ctx.lineWidth = 2.8
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      drawDiamond(cx, cy + 16, 20, 28, '#ff4d6d', '#fffbeb')
+    } else {
+      // A = Diamond Vault Emblem (brilliant-cut ice diamond framed inside a precision gold vault wheel)
+      // Outer rotary gold vault ring with 6 spokes
+      ctx.beginPath()
+      ctx.moveTo(cx + 72, cy)
+      ctx.arc(cx, cy, 72, 0, Math.PI * 2)
+      ctx.lineWidth = 10
+      ctx.strokeStyle = '#f5c84b'
+      ctx.stroke()
+      ctx.lineWidth = 2.4
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+      for (let s = 0; s < 6; s += 1) {
+        const a = (s * Math.PI) / 3
+        ctx.beginPath()
+        ctx.moveTo(cx + Math.cos(a) * 32, cy + Math.sin(a) * 32)
+        ctx.lineTo(cx + Math.cos(a) * 70, cy + Math.sin(a) * 70)
+        ctx.strokeStyle = '#fde68a'
+        ctx.lineWidth = 5.5
+        ctx.stroke()
+      }
+      // Brilliant-cut diamond centerpiece
+      ctx.beginPath()
+      ctx.moveTo(cx - 34, cy - 42)
+      ctx.lineTo(cx + 34, cy - 42)
+      ctx.lineTo(cx + 54, cy - 12)
+      ctx.lineTo(cx, cy + 54)
+      ctx.lineTo(cx - 54, cy - 12)
+      ctx.closePath()
+      const diaG = ctx.createLinearGradient(cx - 50, cy - 42, cx + 50, cy + 54)
+      diaG.addColorStop(0, '#ffffff')
+      diaG.addColorStop(0.32, '#bae6fd')
+      diaG.addColorStop(0.68, '#38bdf8')
+      diaG.addColorStop(1, '#1d4ed8')
+      ctx.fillStyle = diaG
+      ctx.fill()
+      ctx.lineWidth = 3.2
+      ctx.strokeStyle = '#ffffff'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      ctx.beginPath()
+      ctx.moveTo(cx - 52, cy - 12)
+      ctx.lineTo(cx + 52, cy - 12)
+      ctx.moveTo(cx - 22, cy - 42)
+      ctx.lineTo(cx - 18, cy - 12)
+      ctx.lineTo(cx, cy + 52)
+      ctx.lineTo(cx + 18, cy - 12)
+      ctx.lineTo(cx + 22, cy - 42)
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+      ctx.lineWidth = 2.2
       ctx.stroke()
     }
+  } else if (family === 'carved-cartouche') {
+    if (rank === '10') {
+      // 10 = Turquoise Scarab (sacred winged scarab beetle holding a radiant gold sun orb)
+      // Golden sun orb clutched at top
+      ctx.beginPath()
+      ctx.moveTo(cx + 16, cy - 58)
+      ctx.arc(cx, cy - 58, 16, 0, Math.PI * 2)
+      ctx.fillStyle = '#fde047'
+      ctx.fill()
+      ctx.lineWidth = 2.5
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
 
-    // Bold double-beveled display lettering
-    ctx.font = `900 ${fontSize}px Impact, "Arial Black", Arial, sans-serif`
-    ctx.save()
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.90)'
-    ctx.shadowBlur = 14
-    ctx.shadowOffsetY = 8
-    ctx.lineJoin = 'round'
-    ctx.lineWidth = 15
-    ctx.strokeStyle = '#0e0704'
-    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
-    ctx.restore()
+      // Curved gold scarab legs
+      ctx.lineWidth = 5
+      ctx.lineCap = 'round'
+      ctx.strokeStyle = '#f59e0b'
+      for (const side of [-1, 1]) {
+        ctx.beginPath()
+        ctx.moveTo(cx + side * 24, cy - 28)
+        ctx.quadraticCurveTo(cx + side * 56, cy - 42, cx + side * 36, cy - 60)
+        ctx.moveTo(cx + side * 38, cy + 4)
+        ctx.lineTo(cx + side * 64, cy + 8)
+        ctx.moveTo(cx + side * 32, cy + 36)
+        ctx.quadraticCurveTo(cx + side * 58, cy + 52, cx + side * 44, cy + 68)
+        ctx.stroke()
+      }
 
-    ctx.lineJoin = 'round'
-    ctx.lineWidth = 6.5
-    ctx.strokeStyle = trimHex
-    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
+      // Sculpted luminous turquoise scarab shell
+      ctx.beginPath()
+      ctx.ellipse(cx, cy + 12, 42, 54, 0, 0, Math.PI * 2)
+      const scarabG = ctx.createRadialGradient(cx - 14, cy - 8, 6, cx, cy + 12, 58)
+      scarabG.addColorStop(0, '#ccfbf1')
+      scarabG.addColorStop(0.35, '#2dd4bf')
+      scarabG.addColorStop(0.75, '#0f766e')
+      scarabG.addColorStop(1, '#042f2e')
+      ctx.fillStyle = scarabG
+      ctx.fill()
+      ctx.lineWidth = 4
+      ctx.strokeStyle = '#fde68a'
+      ctx.stroke()
 
-    const moltenText = ctx.createLinearGradient(0, 62, 0, 198)
-    moltenText.addColorStop(0, '#ffffff')
-    moltenText.addColorStop(0.24, '#fff3bf')
-    moltenText.addColorStop(0.54, trimHex)
-    moltenText.addColorStop(0.80, glowHex)
-    moltenText.addColorStop(1, hiHex)
-    ctx.fillStyle = moltenText
-    ctx.fillText(label, glyphX, glyphY, maxGlyphW)
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      ctx.beginPath()
+      ctx.moveTo(cx - 38, cy - 10)
+      ctx.quadraticCurveTo(cx, cy - 2, cx + 38, cy - 10)
+      ctx.moveTo(cx, cy - 5)
+      ctx.lineTo(cx, cy + 64)
+      ctx.strokeStyle = '#fef08a'
+      ctx.lineWidth = 3.2
+      ctx.stroke()
+    } else if (rank === 'J') {
+      // J = Golden Ankh (ornate 3D beveled temple-gold Key of Life with turquoise inlay)
+      const ankhG = ctx.createLinearGradient(cx - 46, cy - 72, cx + 46, cy + 74)
+      ankhG.addColorStop(0, '#ffffff')
+      ankhG.addColorStop(0.26, '#fef08a')
+      ankhG.addColorStop(0.62, '#f59e0b')
+      ankhG.addColorStop(1, '#92400e')
 
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(34, 42, 188, 86)
-    ctx.clip()
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)'
-    ctx.fillText(label, glyphX, glyphY - 2, maxGlyphW)
-    ctx.restore()
+      // Vertical shaft + horizontal crossbar
+      ctx.beginPath()
+      ctx.roundRect(cx - 13, cy - 6, 26, 80, 7)
+      ctx.roundRect(cx - 52, cy - 10, 104, 22, 8)
+      ctx.fillStyle = ankhG
+      ctx.fill()
+      ctx.lineWidth = 3.5
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+
+      // Teardrop upper loop
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - 8)
+      ctx.bezierCurveTo(cx - 46, cy - 26, cx - 38, cy - 78, cx, cy - 78)
+      ctx.bezierCurveTo(cx + 38, cy - 78, cx + 46, cy - 26, cx, cy - 8)
+      ctx.closePath()
+      ctx.lineWidth = 17
+      ctx.strokeStyle = ankhG
+      ctx.stroke()
+      ctx.lineWidth = 2.8
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Center turquoise / amethyst temple gem inlay
+      drawDiamond(cx, cy + 1, 12, 12, isArcane ? '#e879f9' : '#2dd4bf', '#ffffff')
+    } else if (rank === 'Q') {
+      // Q = Eye of Horus (gilded Wedjat eye with bold lapis arch, glowing turquoise iris & spiral curl)
+      // Bold arching lapis eyebrow
+      ctx.beginPath()
+      ctx.moveTo(cx - 70, cy - 22)
+      ctx.quadraticCurveTo(cx - 8, cy - 66, cx + 70, cy - 26)
+      ctx.lineWidth = 12
+      ctx.lineCap = 'round'
+      ctx.strokeStyle = isArcane ? '#c084fc' : '#38bdf8'
+      ctx.stroke()
+      ctx.lineWidth = 3
+      ctx.strokeStyle = '#fef08a'
+      ctx.stroke()
+
+      // Almond eye sclera + golden kohl liner tail
+      ctx.beginPath()
+      ctx.moveTo(cx - 64, cy)
+      ctx.quadraticCurveTo(cx - 4, cy - 42, cx + 56, cy)
+      ctx.quadraticCurveTo(cx - 4, cy + 34, cx - 64, cy)
+      ctx.closePath()
+      ctx.fillStyle = '#fffbeb'
+      ctx.fill()
+      ctx.lineWidth = 5.5
+      ctx.strokeStyle = '#f59e0b'
+      ctx.stroke()
+
+      // Extending tail + falcon drop + spiral cheek curl
+      ctx.beginPath()
+      ctx.moveTo(cx + 50, cy)
+      ctx.lineTo(cx + 78, cy - 4)
+      ctx.moveTo(cx - 6, cy + 18)
+      ctx.lineTo(cx - 12, cy + 68)
+      ctx.moveTo(cx + 6, cy + 18)
+      ctx.quadraticCurveTo(cx + 38, cy + 44, cx + 52, cy + 66)
+      ctx.quadraticCurveTo(cx + 66, cy + 52, cx + 44, cy + 42)
+      ctx.lineWidth = 6.5
+      ctx.strokeStyle = '#fde047'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Luminous turquoise iris + golden pupil
+      const irisG = ctx.createRadialGradient(cx - 4, cy - 4, 3, cx, cy, 20)
+      irisG.addColorStop(0, '#ffffff')
+      irisG.addColorStop(0.35, isArcane ? '#e879f9' : '#2dd4bf')
+      irisG.addColorStop(0.85, isArcane ? '#7e22ce' : '#0f766e')
+      irisG.addColorStop(1, '#042f2e')
+      ctx.beginPath()
+      ctx.moveTo(cx + 19, cy)
+      ctx.arc(cx, cy, 19, 0, Math.PI * 2)
+      ctx.fillStyle = irisG
+      ctx.fill()
+      ctx.beginPath()
+      ctx.moveTo(cx + 7, cy)
+      ctx.arc(cx, cy, 7, 0, Math.PI * 2)
+      ctx.fillStyle = '#0f172a'
+      ctx.fill()
+    } else if (rank === 'K') {
+      // K = Amethyst Lotus (blooming sacred multi-petal radiant amethyst lotus flower)
+      const drawPetal = (ang: number, w: number, h: number, light: string, dark: string) => {
+        ctx.save()
+        ctx.translate(cx, cy + 44)
+        ctx.rotate(ang)
+        ctx.beginPath()
+        ctx.moveTo(0, 0)
+        ctx.bezierCurveTo(w, -h * 0.35, w * 0.85, -h * 0.8, 0, -h)
+        ctx.bezierCurveTo(-w * 0.85, -h * 0.8, -w, -h * 0.35, 0, 0)
+        ctx.closePath()
+        const pg = ctx.createLinearGradient(0, -h, 0, 0)
+        pg.addColorStop(0, '#fdf4ff')
+        pg.addColorStop(0.35, light)
+        pg.addColorStop(1, dark)
+        ctx.fillStyle = pg
+        ctx.fill()
+        ctx.lineWidth = 2.6
+        ctx.strokeStyle = '#fef08a'
+        ctx.stroke()
+        ctx.restore()
+      }
+      drawPetal(-0.92, 24, 92, '#c084fc', '#581c87')
+      drawPetal(0.92, 24, 92, '#c084fc', '#581c87')
+      drawPetal(-0.48, 28, 108, '#e879f9', '#6b21a8')
+      drawPetal(0.48, 28, 108, '#e879f9', '#6b21a8')
+      drawPetal(0, 34, 122, '#f5d0fe', '#9333ea')
+      // Golden lotus heart chalice
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      ctx.beginPath()
+      ctx.ellipse(cx, cy + 46, 36, 12, 0, 0, Math.PI * 2)
+      ctx.fillStyle = '#fbbf24'
+      ctx.fill()
+      ctx.strokeStyle = '#fffbeb'
+      ctx.lineWidth = 2.4
+      ctx.stroke()
+    } else {
+      // A = Pharaoh Sun Disc (blazing molten-gold solar disc with twin winged rays)
+      // Radiant sunbeams
+      drawStarPath(cx, cy, 12, 76, 50)
+      const rayG = ctx.createRadialGradient(cx, cy, 14, cx, cy, 76)
+      rayG.addColorStop(0, '#fffbeb')
+      rayG.addColorStop(0.55, '#fbbf24')
+      rayG.addColorStop(1, '#b45309')
+      ctx.fillStyle = rayG
+      ctx.fill()
+      ctx.lineWidth = 2.8
+      ctx.strokeStyle = '#fef08a'
+      ctx.stroke()
+
+      // Twin royal golden wings spreading across the disc
+      for (const side of [-1, 1]) {
+        ctx.beginPath()
+        ctx.moveTo(cx + side * 26, cy - 10)
+        ctx.quadraticCurveTo(cx + side * 66, cy - 30, cx + side * 80, cy - 4)
+        ctx.quadraticCurveTo(cx + side * 56, cy + 20, cx + side * 24, cy + 16)
+        ctx.closePath()
+        ctx.fillStyle = isArcane ? '#c084fc' : '#2dd4bf'
+        ctx.fill()
+        ctx.lineWidth = 2.8
+        ctx.strokeStyle = '#fef08a'
+        ctx.stroke()
+      }
+
+      // Blazing molten gold sun sphere
+      const sunG = ctx.createRadialGradient(cx - 12, cy - 12, 6, cx, cy, 38)
+      sunG.addColorStop(0, '#ffffff')
+      sunG.addColorStop(0.35, '#fef08a')
+      sunG.addColorStop(0.75, '#f59e0b')
+      sunG.addColorStop(1, '#b45309')
+      ctx.beginPath()
+      ctx.moveTo(cx + 38, cy)
+      ctx.arc(cx, cy, 38, 0, Math.PI * 2)
+      ctx.fillStyle = sunG
+      ctx.fill()
+      ctx.lineWidth = 3.5
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+    }
+  } else if (family === 'candy-pillow') {
+    if (rank === '10') {
+      // 10 = Peach Jelly Heart (plump translucent 3D sugar-glazed peach gummy heart)
+      drawHeartPath(cx, cy + 4, 68)
+      const peachG = ctx.createRadialGradient(cx - 18, cy - 18, 8, cx, cy + 6, 76)
+      peachG.addColorStop(0, '#fff7ed')
+      peachG.addColorStop(0.28, '#fdba74')
+      peachG.addColorStop(0.65, '#fb7185')
+      peachG.addColorStop(1, '#be123c')
+      ctx.fillStyle = peachG
+      ctx.fill()
+      ctx.lineWidth = 4.5
+      ctx.strokeStyle = '#fff1f2'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Glossy jelly bean specular highlight
+      ctx.save()
+      ctx.translate(cx - 26, cy - 22)
+      ctx.rotate(-0.55)
+      ctx.beginPath()
+      ctx.ellipse(0, 0, 18, 9, 0, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)'
+      ctx.fill()
+      ctx.restore()
+    } else if (rank === 'J') {
+      // J = Mint Star Drop (puffy rounded 5-point frosted mint-aqua candy star)
+      ctx.lineJoin = 'round'
+      drawStarPath(cx, cy + 2, 5, 72, 37)
+      const mintG = ctx.createRadialGradient(cx - 16, cy - 18, 8, cx, cy + 4, 74)
+      mintG.addColorStop(0, '#ffffff')
+      mintG.addColorStop(0.32, '#99f6e4')
+      mintG.addColorStop(0.68, '#14b8a6')
+      mintG.addColorStop(1, '#0f766e')
+      ctx.fillStyle = mintG
+      ctx.fill()
+      ctx.lineWidth = 5
+      ctx.strokeStyle = '#f0fdfa'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      drawStarPath(cx, cy + 2, 5, 44, 22)
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)'
+      ctx.fill()
+    } else if (rank === 'Q') {
+      // Q = Berry Swirl Lollipop (spiral berry-and-cream candy disc on striped stick)
+      // Candy stick angled down-left
+      ctx.beginPath()
+      ctx.moveTo(cx - 10, cy + 28)
+      ctx.lineTo(cx - 46, cy + 78)
+      ctx.lineWidth = 11
+      ctx.lineCap = 'round'
+      ctx.strokeStyle = '#fff5f8'
+      ctx.stroke()
+      ctx.lineWidth = 4
+      ctx.strokeStyle = '#ff66c4'
+      ctx.stroke()
+
+      const lcX = cx + 8
+      const lcY = cy - 12
+      const lr = 56
+      const lolliG = ctx.createRadialGradient(lcX - 16, lcY - 16, 6, lcX, lcY, lr)
+      lolliG.addColorStop(0, '#ffe4f5')
+      lolliG.addColorStop(0.45, '#ec4899')
+      lolliG.addColorStop(1, '#831843')
+      ctx.beginPath()
+      ctx.moveTo(lcX + lr, lcY)
+      ctx.arc(lcX, lcY, lr, 0, Math.PI * 2)
+      ctx.fillStyle = lolliG
+      ctx.fill()
+      ctx.lineWidth = 4.5
+      ctx.strokeStyle = '#ffffff'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Glossy spiral swirl arms
+      ctx.beginPath()
+      for (let step = 0; step <= 44; step += 1) {
+        const t = step / 44
+        const ang = t * Math.PI * 5.2
+        const rad = t * (lr - 8)
+        const sx = lcX + Math.cos(ang) * rad
+        const sy = lcY + Math.sin(ang) * rad
+        if (step === 0) ctx.moveTo(sx, sy)
+        else ctx.lineTo(sx, sy)
+      }
+      ctx.strokeStyle = '#fffbeb'
+      ctx.lineWidth = 7.5
+      ctx.lineCap = 'round'
+      ctx.stroke()
+    } else if (rank === 'K') {
+      // K = Glazed Sugar Gem (cushion-cut cotton-candy bonbon crystal)
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - 72)
+      ctx.quadraticCurveTo(cx + 68, cy - 48, cx + 68, cy)
+      ctx.quadraticCurveTo(cx + 68, cy + 48, cx, cy + 72)
+      ctx.quadraticCurveTo(cx - 68, cy + 48, cx - 68, cy)
+      ctx.quadraticCurveTo(cx - 68, cy - 48, cx, cy - 72)
+      ctx.closePath()
+      const sugarG = ctx.createLinearGradient(cx - 64, cy - 68, cx + 64, cy + 68)
+      sugarG.addColorStop(0, '#67e8f9')
+      sugarG.addColorStop(0.45, '#c084fc')
+      sugarG.addColorStop(0.78, '#ec4899')
+      sugarG.addColorStop(1, '#701a75')
+      ctx.fillStyle = sugarG
+      ctx.fill()
+      ctx.lineWidth = 4.5
+      ctx.strokeStyle = '#ffffff'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      drawDiamond(cx, cy, 42, 46, 'rgba(255,255,255,0.30)', '#ffffff')
+      drawFourPointSpark(cx - 24, cy - 26, 12, '#ffffff')
+    } else {
+      // A = Golden Gummy Crown (glossy honey-gold jelly royal crown with candy drop tips)
+      ctx.lineJoin = 'round'
+      ctx.beginPath()
+      ctx.moveTo(cx - 58, cy + 46)
+      ctx.lineTo(cx - 68, cy - 24)
+      ctx.lineTo(cx - 30, cy + 6)
+      ctx.lineTo(cx, cy - 48)
+      ctx.lineTo(cx + 30, cy + 6)
+      ctx.lineTo(cx + 68, cy - 24)
+      ctx.lineTo(cx + 58, cy + 46)
+      ctx.closePath()
+      const gumG = ctx.createLinearGradient(cx, cy - 50, cx, cy + 50)
+      gumG.addColorStop(0, '#fffbeb')
+      gumG.addColorStop(0.32, '#fde047')
+      gumG.addColorStop(0.72, '#f59e0b')
+      gumG.addColorStop(1, '#c2410c')
+      ctx.fillStyle = gumG
+      ctx.fill()
+      ctx.lineWidth = 4.5
+      ctx.strokeStyle = '#ffffff'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Round candy pearls on crown peaks
+      for (const [bx, by, col] of [
+        [cx - 68, cy - 30, '#ff66c4'],
+        [cx, cy - 54, '#65e7ff'],
+        [cx + 68, cy - 30, '#ff66c4'],
+      ] as Array<[number, number, string]>) {
+        ctx.beginPath()
+        ctx.moveTo(bx + 11, by)
+        ctx.arc(bx, by, 11, 0, Math.PI * 2)
+        ctx.fillStyle = col
+        ctx.fill()
+        ctx.lineWidth = 2.6
+        ctx.strokeStyle = '#ffffff'
+        ctx.stroke()
+      }
+      ctx.beginPath()
+      ctx.roundRect(cx - 58, cy + 32, 116, 20, 10)
+      ctx.fillStyle = '#ea580c'
+      ctx.fill()
+      ctx.strokeStyle = '#fef08a'
+      ctx.lineWidth = 3
+      ctx.stroke()
+    }
+  } else {
+    // forged-frontier
+    if (rank === '10') {
+      // 10 = Iron Spur (forged gunmetal & brass cowboy spur with 8-point spinning rowel wheel)
+      // 8-point rowel wheel
+      drawStarPath(cx + 34, cy - 26, 8, 36, 17)
+      const rowelG = ctx.createRadialGradient(cx + 30, cy - 30, 4, cx + 34, cy - 26, 36)
+      rowelG.addColorStop(0, '#ffffff')
+      rowelG.addColorStop(0.45, '#fde047')
+      rowelG.addColorStop(1, '#92400e')
+      ctx.fillStyle = rowelG
+      ctx.fill()
+      ctx.lineWidth = 2.8
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+
+      // Curved forged iron heel yoke + shank
+      ctx.beginPath()
+      ctx.moveTo(cx + 12, cy - 10)
+      ctx.lineTo(cx - 10, cy + 8)
+      ctx.lineWidth = 14
+      ctx.lineCap = 'round'
+      ctx.strokeStyle = '#cbd5e1'
+      ctx.stroke()
+
+      ctx.beginPath()
+      ctx.moveTo(cx - 58, cy - 26)
+      ctx.bezierCurveTo(cx - 66, cy + 44, cx + 10, cy + 68, cx + 44, cy + 30)
+      ctx.lineWidth = 18
+      ctx.lineCap = 'round'
+      const ironYoke = ctx.createLinearGradient(cx - 60, cy - 20, cx + 46, cy + 56)
+      ironYoke.addColorStop(0, '#94a3b8')
+      ironYoke.addColorStop(0.5, '#475569')
+      ironYoke.addColorStop(1, '#1e293b')
+      ctx.strokeStyle = ironYoke
+      ctx.stroke()
+      ctx.lineWidth = 3.2
+      ctx.strokeStyle = '#f5c84b'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      for (const [rx, ry] of [
+        [cx - 58, cy - 26],
+        [cx + 44, cy + 30],
+        [cx + 34, cy - 26],
+      ]) {
+        ctx.beginPath()
+        ctx.moveTo(rx + 8, ry)
+        ctx.arc(rx, ry, 8, 0, Math.PI * 2)
+        ctx.fillStyle = '#fbbf24'
+        ctx.fill()
+        ctx.strokeStyle = '#fffbeb'
+        ctx.lineWidth = 2
+        ctx.stroke()
+      }
+    } else if (rank === 'J') {
+      // J = Brass Compass (polished antique brass pocket compass with crimson/ivory needle)
+      // Top bail loop
+      ctx.beginPath()
+      ctx.moveTo(cx + 15, cy - 64)
+      ctx.arc(cx, cy - 64, 15, 0, Math.PI * 2)
+      ctx.lineWidth = 6
+      ctx.strokeStyle = '#fde68a'
+      ctx.stroke()
+
+      // Outer brass casing
+      ctx.beginPath()
+      ctx.moveTo(cx + 62, cy + 8)
+      ctx.arc(cx, cy + 8, 62, 0, Math.PI * 2)
+      const brassG = ctx.createLinearGradient(cx - 62, cy - 54, cx + 62, cy + 70)
+      brassG.addColorStop(0, '#fffbeb')
+      brassG.addColorStop(0.35, '#f59e0b')
+      brassG.addColorStop(0.72, '#92400e')
+      brassG.addColorStop(1, '#fde68a')
+      ctx.fillStyle = brassG
+      ctx.fill()
+      ctx.lineWidth = 3.5
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Midnight compass face
+      ctx.beginPath()
+      ctx.moveTo(cx + 47, cy + 8)
+      ctx.arc(cx, cy + 8, 47, 0, Math.PI * 2)
+      ctx.fillStyle = '#0f172a'
+      ctx.fill()
+      ctx.lineWidth = 2.2
+      ctx.strokeStyle = '#fde68a'
+      ctx.stroke()
+
+      // Cardinal ticks
+      for (let t = 0; t < 8; t += 1) {
+        const a = (t * Math.PI) / 4
+        const r0 = t % 2 === 0 ? 32 : 38
+        ctx.beginPath()
+        ctx.moveTo(cx + Math.cos(a) * r0, cy + 8 + Math.sin(a) * r0)
+        ctx.lineTo(cx + Math.cos(a) * 44, cy + 8 + Math.sin(a) * 44)
+        ctx.strokeStyle = '#fde68a'
+        ctx.lineWidth = t % 2 === 0 ? 3 : 1.6
+        ctx.stroke()
+      }
+
+      // Red-North / Ivory-South double compass needle
+      ctx.save()
+      ctx.translate(cx, cy + 8)
+      ctx.rotate(0.55)
+      ctx.beginPath()
+      ctx.moveTo(0, -38)
+      ctx.lineTo(10, 0)
+      ctx.lineTo(-10, 0)
+      ctx.closePath()
+      ctx.fillStyle = '#ef4444'
+      ctx.fill()
+      ctx.beginPath()
+      ctx.moveTo(0, 38)
+      ctx.lineTo(10, 0)
+      ctx.lineTo(-10, 0)
+      ctx.closePath()
+      ctx.fillStyle = '#e2e8f0'
+      ctx.fill()
+      ctx.beginPath()
+      ctx.moveTo(6, 0)
+      ctx.arc(0, 0, 6, 0, Math.PI * 2)
+      ctx.fillStyle = '#fde047'
+      ctx.fill()
+      ctx.restore()
+    } else if (rank === 'Q') {
+      // Q = Molten Horseshoe (glowing forged iron-to-molten-gold lucky horseshoe with nail slots)
+      ctx.beginPath()
+      ctx.moveTo(cx - 46, cy - 54)
+      ctx.bezierCurveTo(cx - 72, cy + 44, cx - 34, cy + 68, cx, cy + 68)
+      ctx.bezierCurveTo(cx + 34, cy + 68, cx + 72, cy + 44, cx + 46, cy - 54)
+      ctx.lineWidth = 26
+      ctx.lineCap = 'round'
+      const shoeG = ctx.createLinearGradient(cx, cy - 58, cx, cy + 72)
+      shoeG.addColorStop(0, '#fff7ed')
+      shoeG.addColorStop(0.28, '#fbbf24')
+      shoeG.addColorStop(0.65, '#f97316')
+      shoeG.addColorStop(1, '#dc2626')
+      ctx.strokeStyle = shoeG
+      ctx.stroke()
+
+      ctx.lineWidth = 4
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Stamped nail slots along horseshoe curve
+      const nails: Array<[number, number]> = [
+        [cx - 48, cy - 22],
+        [cx - 46, cy + 12],
+        [cx - 28, cy + 44],
+        [cx + 28, cy + 44],
+        [cx + 46, cy + 12],
+        [cx + 48, cy - 22],
+      ]
+      for (const [nx, ny] of nails) {
+        ctx.beginPath()
+        ctx.moveTo(nx + 4.5, ny)
+        ctx.arc(nx, ny, 4.5, 0, Math.PI * 2)
+        ctx.fillStyle = '#451a03'
+        ctx.fill()
+      }
+    } else if (rank === 'K') {
+      // K = Crimson Ace Seal (scalloped wax sovereign seal with embossed gold spade/ace crest)
+      drawStarPath(cx, cy, 14, 72, 60)
+      const waxG = ctx.createRadialGradient(cx - 18, cy - 18, 10, cx, cy, 74)
+      waxG.addColorStop(0, '#fb7185')
+      waxG.addColorStop(0.45, '#dc2626')
+      waxG.addColorStop(0.85, '#7f1d1d')
+      waxG.addColorStop(1, '#450a0a')
+      ctx.fillStyle = waxG
+      ctx.fill()
+      ctx.lineWidth = 3.5
+      ctx.strokeStyle = '#fde68a'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      ctx.beginPath()
+      ctx.moveTo(cx + 48, cy)
+      ctx.arc(cx, cy, 48, 0, Math.PI * 2)
+      ctx.strokeStyle = '#fbbf24'
+      ctx.lineWidth = 3
+      ctx.stroke()
+
+      // Embossed gilded Ace Spade emblem in seal center
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - 36)
+      ctx.bezierCurveTo(cx + 38, cy - 2, cx + 34, cy + 24, cx + 10, cy + 18)
+      ctx.lineTo(cx + 16, cy + 34)
+      ctx.lineTo(cx - 16, cy + 34)
+      ctx.lineTo(cx - 10, cy + 18)
+      ctx.bezierCurveTo(cx - 34, cy + 24, cx - 38, cy - 2, cx, cy - 36)
+      ctx.closePath()
+      const spadeG = ctx.createLinearGradient(cx, cy - 36, cx, cy + 34)
+      spadeG.addColorStop(0, '#ffffff')
+      spadeG.addColorStop(0.4, '#fde047')
+      spadeG.addColorStop(1, '#b45309')
+      ctx.fillStyle = spadeG
+      ctx.fill()
+      ctx.lineWidth = 2.2
+      ctx.strokeStyle = '#450a0a'
+      ctx.stroke()
+    } else {
+      // A = Golden Sheriff Star (gleaming 6-point ball-tipped beveled marshal star badge)
+      drawStarPath(cx, cy, 6, 72, 34, -Math.PI / 2)
+      const starG = ctx.createRadialGradient(cx - 18, cy - 18, 6, cx, cy, 74)
+      starG.addColorStop(0, '#ffffff')
+      starG.addColorStop(0.3, '#fef08a')
+      starG.addColorStop(0.68, '#f59e0b')
+      starG.addColorStop(1, '#92400e')
+      ctx.fillStyle = starG
+      ctx.fill()
+      ctx.lineWidth = 3.5
+      ctx.strokeStyle = '#fffbeb'
+      ctx.stroke()
+
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+      // Ball-tips at all 6 star vertices
+      for (let i = 0; i < 6; i += 1) {
+        const ang = -Math.PI / 2 + (i * Math.PI) / 3
+        const tx = cx + Math.cos(ang) * 72
+        const ty = cy + Math.sin(ang) * 72
+        ctx.beginPath()
+        ctx.moveTo(tx + 7.5, ty)
+        ctx.arc(tx, ty, 7.5, 0, Math.PI * 2)
+        ctx.fillStyle = '#fef08a'
+        ctx.fill()
+        ctx.lineWidth = 2
+        ctx.strokeStyle = '#78350f'
+        ctx.stroke()
+      }
+      // Engraved inner marshal medallion
+      ctx.beginPath()
+      ctx.moveTo(cx + 22, cy)
+      ctx.arc(cx, cy, 22, 0, Math.PI * 2)
+      ctx.fillStyle = '#b45309'
+      ctx.fill()
+      ctx.lineWidth = 2.8
+      ctx.strokeStyle = '#fef08a'
+      ctx.stroke()
+      drawDiamond(cx, cy, 9, 9, '#fffbeb')
+    }
   }
+  ctx.restore()
+
+  // Crisp upper specular star sparkles accentuating the artifact
+  drawFourPointSpark(60, 56, 11, '#ffffff')
+  drawFourPointSpark(194, 62, 8.5, hiHex)
+
+  // ── LAYER 3: COMPACT METALLIC MICRO-BADGE (`10`/`J`/`Q`/`K`/`A`) IN BOTTOM-RIGHT CORNER ──
+  const badgeW = label.length >= 2 ? 62 : 48
+  const badgeH = 44
+  const badgeX = size - badgeW - 14
+  const badgeY = size - badgeH - 14
+  const badgeCx = badgeX + badgeW * 0.5
+  const badgeCy = badgeY + badgeH * 0.5
+
+  ctx.save()
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
+  ctx.shadowBlur = 10
+  ctx.shadowOffsetY = 3
+  ctx.beginPath()
+  ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 12)
+  const badgeBg = ctx.createLinearGradient(badgeX, badgeY, badgeX, badgeY + badgeH)
+  badgeBg.addColorStop(0, '#1e293b')
+  badgeBg.addColorStop(0.5, '#0b1020')
+  badgeBg.addColorStop(1, '#040711')
+  ctx.fillStyle = badgeBg
+  ctx.fill()
+  const badgeRim = ctx.createLinearGradient(badgeX, badgeY, badgeX + badgeW, badgeY + badgeH)
+  badgeRim.addColorStop(0, '#fffbeb')
+  badgeRim.addColorStop(0.45, trimHex)
+  badgeRim.addColorStop(1, rimHex)
+  ctx.lineWidth = 3.2
+  ctx.strokeStyle = badgeRim
+  ctx.stroke()
+  ctx.restore()
+
+  // Upper glass bevel highlight inside micro-badge
+  ctx.beginPath()
+  ctx.roundRect(badgeX + 4, badgeY + 3, badgeW - 8, badgeH * 0.38, 7)
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)'
+  ctx.fill()
+
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = `900 ${label.length >= 2 ? 27 : 30}px "Arial Black", Impact, Arial, sans-serif`
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = 5
+  ctx.strokeStyle = '#050812'
+  ctx.strokeText(label, badgeCx, badgeCy + 1.5, badgeW - 10)
+  const microGrad = ctx.createLinearGradient(badgeCx, badgeY + 6, badgeCx, badgeY + badgeH - 6)
+  microGrad.addColorStop(0, '#ffffff')
+  microGrad.addColorStop(0.55, '#fef08a')
+  microGrad.addColorStop(1, trimHex)
+  ctx.fillStyle = microGrad
+  ctx.fillText(label, badgeCx, badgeCy + 1.5, badgeW - 10)
 
   return Texture.from(canvas)
 }
@@ -1766,18 +3183,32 @@ function drawCell(
   rimColor: number,
   expandedWild = false,
   cascadeGlow = false,
+  specialGlowColor?: number,
 ) {
   view.panel.clear()
   // Translucent dark-glass cell so the vivid widescreen world glows cleanly right behind the reels
   view.panel.roundRect(0, 0, width, height, 10)
   view.panel.fill({
-    color: cascadeGlow ? 0x3b2a08 : expandedWild ? 0x2a1f09 : highlighted ? 0x261d0b : 0x070d18,
-    alpha: cascadeGlow ? 0.62 : expandedWild ? 0.56 : highlighted ? 0.52 : 0.36,
+    color: cascadeGlow
+      ? 0x3b2a08
+      : expandedWild
+        ? 0x2a1f09
+        : highlighted
+          ? 0x261d0b
+          : specialGlowColor !== undefined
+            ? 0x101728
+            : 0x070d18,
+    alpha: cascadeGlow ? 0.62 : expandedWild ? 0.56 : highlighted ? 0.52 : specialGlowColor !== undefined ? 0.50 : 0.36,
   })
+  const strokeCol = cascadeGlow
+    ? 0xfff3b0
+    : specialGlowColor !== undefined && !expandedWild
+      ? specialGlowColor
+      : rimColor
   view.panel.stroke({
-    color: cascadeGlow ? 0xfff3b0 : expandedWild || highlighted ? rimColor : rimColor,
-    width: cascadeGlow ? 3 : expandedWild ? 2.4 : highlighted ? 2.2 : 1.05,
-    alpha: cascadeGlow ? 0.98 : expandedWild || highlighted ? 0.94 : 0.28,
+    color: strokeCol,
+    width: cascadeGlow ? 3 : expandedWild ? 2.4 : highlighted ? 2.2 : specialGlowColor !== undefined ? 1.9 : 1.05,
+    alpha: cascadeGlow ? 0.98 : expandedWild || highlighted ? 0.94 : specialGlowColor !== undefined ? 0.85 : 0.28,
   })
 
   // Subtle top-edge inner glass specular highlight
@@ -1787,7 +3218,7 @@ function drawCell(
     view.panel.stroke({
       color: 0xffffff,
       width: 1.2,
-      alpha: highlighted || cascadeGlow ? 0.32 : 0.12,
+      alpha: highlighted || cascadeGlow || specialGlowColor !== undefined ? 0.32 : 0.12,
     })
   }
 
@@ -1796,6 +3227,36 @@ function drawCell(
   view.mask.fill(0xffffff)
   view.label.style.fill = color
   view.label.style.fontSize = Math.min(26, Math.max(11, height * 0.3))
+}
+
+function drawSpecialSymbolBadge(
+  cell: CellView,
+  badgeText: string | undefined,
+  glowColor: number,
+  cellW: number,
+  cellH: number,
+) {
+  if (!badgeText || cellW < 36 || cellH < 36) {
+    cell.badgeContainer.visible = false
+    return
+  }
+  cell.badgeContainer.visible = true
+  const fontSize = Math.max(7.5, Math.min(10.5, cellW * 0.105))
+  cell.badgeText.style.fontSize = fontSize
+  cell.badgeText.text = badgeText
+  const pillW = Math.min(cellW - 8, Math.max(36, Math.ceil(cell.badgeText.width + 12)))
+  const pillH = Math.max(14, Math.min(18, cellH * 0.2))
+  const cx = cellW * 0.5
+  const cy = cellH - pillH * 0.5 - 3
+  cell.badgeContainer.position.set(cx, cy)
+
+  cell.badgeBg.clear()
+  cell.badgeBg.roundRect(-pillW / 2, -pillH / 2 + 1, pillW, pillH, pillH / 2)
+  cell.badgeBg.fill({ color: 0x02050c, alpha: 0.72 })
+  cell.badgeBg.roundRect(-pillW / 2, -pillH / 2, pillW, pillH, pillH / 2)
+  cell.badgeBg.fill({ color: 0x0a1020, alpha: 0.94 })
+  cell.badgeBg.stroke({ color: glowColor, width: 1.5, alpha: 0.96 })
+  cell.badgeText.position.set(0, 0.5)
 }
 
 function isLivingSymbol(symbol: SlotSymbolDefinition): boolean {
@@ -1839,6 +3300,23 @@ function createCell(width: number, height: number, rimColor: number): CellView {
   label.anchor.set(0.5)
   label.visible = false
 
+  const badgeContainer = new Container()
+  badgeContainer.visible = false
+  const badgeBg = new Graphics()
+  const badgeText = new Text({
+    text: '',
+    style: new TextStyle({
+      fontFamily: '"Arial Black", Arial, sans-serif',
+      fontSize: 9.5,
+      fontWeight: '900',
+      fill: 0xfff8dc,
+      letterSpacing: 0.5,
+      align: 'center',
+    }),
+  })
+  badgeText.anchor.set(0.5)
+  badgeContainer.addChild(badgeBg, badgeText)
+
   const coinContainer = new Container()
   coinContainer.visible = false
   const coinBg = new Graphics()
@@ -1856,12 +3334,15 @@ function createCell(width: number, height: number, rimColor: number): CellView {
   coinText.anchor.set(0.5)
   coinContainer.addChild(coinBg, coinText, coinFlash)
 
-  container.addChild(panelGraphic, maskGraphic, art, label, coinContainer)
+  container.addChild(panelGraphic, maskGraphic, art, label, badgeContainer, coinContainer)
   const view: CellView = {
     container,
     panel: panelGraphic,
     mask: maskGraphic,
     label,
+    badgeContainer,
+    badgeBg,
+    badgeText,
     coinContainer,
     coinBg,
     coinFlash,
@@ -2515,9 +3996,139 @@ function strokeAttackLightning(
 }
 
 /**
+ * Computes the exact rendered mascot hand / turntable / weapon chest-side anchor
+ * matching the right-wing DOM box + PixiLive2DMascot bottom-anchored fit, so magic
+ * beams NEVER originate from empty air above the mascot's head on any viewport size.
+ */
+function computeMascotBeamOrigin(
+  stageW: number,
+  stageH: number,
+  mascotTexAspect = 0.74,
+): { originX: number; originY: number } {
+  const safeAspect = Math.max(0.45, Math.min(1.4, mascotTexAspect))
+  if (stageW < 768) {
+    const cameoW = 96
+    const cameoH = 112
+    const boxLeft = Math.max(0, stageW - cameoW - 4)
+    const boxTop = Math.max(0, stageH - cameoH - 4)
+    return {
+      originX: boxLeft + cameoW * 0.24,
+      originY: boxTop + cameoH * 0.44,
+    }
+  }
+  const wingW = Math.max(140, Math.min(240, stageW * 0.21))
+  const boxW = Math.max(48, wingW - 8)
+  const boxH = Math.max(48, (stageH - 8) * 0.88)
+  const boxLeft = stageW - wingW
+  const boxTop = stageH - 8 - boxH
+
+  // Match PixiLive2DMascot layoutPlane exact portrait bounds inside the right-wing button
+  const padX = Math.max(6, boxW * 0.08)
+  const padTop = Math.max(8, boxH * 0.1)
+  const padBottom = Math.max(3, boxH * 0.025)
+  const availW = Math.max(24, boxW - padX * 2)
+  const availH = Math.max(24, boxH - padTop - padBottom)
+  const drawH = Math.min(availH, availW / safeAspect)
+  const drawW = drawH * safeAspect
+  const spriteLeft = boxLeft + (boxW - drawW) * 0.5
+  const spriteTop = boxTop + boxH - padBottom - drawH
+
+  return {
+    originX: spriteLeft + drawW * 0.24,
+    originY: spriteTop + drawH * 0.44,
+  }
+}
+
+function drawAttackStarSpark(
+  g: Graphics,
+  cx: number,
+  cy: number,
+  r: number,
+  color: number,
+  alpha: number,
+) {
+  if (alpha <= 0.02 || r <= 0.4) return
+  const inner = r * 0.3
+  g.poly([
+    cx, cy - r,
+    cx + inner, cy - inner,
+    cx + r, cy,
+    cx + inner, cy + inner,
+    cx, cy + r,
+    cx - inner, cy + inner,
+    cx - r, cy,
+    cx - inner, cy - inner,
+  ])
+  g.fill({ color, alpha })
+}
+
+/**
+ * Draws a silky curved quadratic Bezier glowing magic arc with soft outer bloom
+ * and twinkling 4-point star sparks drifting along the curve.
+ */
+function drawCurvedMagicArc(
+  g: Graphics,
+  x0: number,
+  y0: number,
+  cpx: number,
+  cpy: number,
+  x1: number,
+  y1: number,
+  travel: number,
+  outerColor: number,
+  midColor: number,
+  coreColor: number,
+  fade: number,
+  age: number,
+  seed: number,
+  widthScale = 1,
+) {
+  const steps = 18
+  const maxStep = Math.max(1, Math.floor(steps * travel))
+  const strokeCurve = (color: number, width: number, alpha: number) => {
+    g.moveTo(x0, y0)
+    for (let s = 1; s <= maxStep; s += 1) {
+      const t = (s / steps) * travel
+      const omt = 1 - t
+      const px = omt * omt * x0 + 2 * omt * t * cpx + t * t * x1
+      const py = omt * omt * y0 + 2 * omt * t * cpy + t * t * y1
+      g.lineTo(px, py)
+    }
+    g.stroke({ color, width: width * widthScale, alpha, cap: 'round', join: 'round' })
+  }
+
+  // Soft atmospheric outer bloom -> luminous mid arc -> silky white-hot core
+  strokeCurve(outerColor, 14 * fade, 0.16 * fade)
+  strokeCurve(outerColor, 7.6 * fade, 0.32 * fade)
+  strokeCurve(midColor, 3.6 * fade, 0.84 * fade)
+  strokeCurve(coreColor, 1.5 * fade, 0.96 * fade)
+
+  // Subtle 4-point star sparks sparkling gently along the Bezier ribbon
+  for (let m = 0; m < 5; m += 1) {
+    const mt = ((m + 0.35) / 5) * travel
+    if (mt <= 0.04) continue
+    const omt = 1 - mt
+    const bx = omt * omt * x0 + 2 * omt * mt * cpx + mt * mt * x1
+    const by = omt * omt * y0 + 2 * omt * mt * cpy + mt * mt * y1
+    const drift = Math.sin(age * 11 + seed + m * 2.1) * 7.5
+    const twinkle = 0.55 + 0.45 * Math.sin(age * 16 + m * 1.9 + seed)
+    const sr = (3.4 + (m % 2) * 1.7) * fade * twinkle
+    drawAttackStarSpark(
+      g,
+      bx + Math.cos(m * 1.7 + seed) * 5,
+      by + drift,
+      sr,
+      m % 2 === 0 ? coreColor : midColor,
+      0.88 * fade * twinkle,
+    )
+  }
+}
+
+/**
  * Zero-GC-churn Cinema Slot Mascot-to-Reel Attack Choreography renderer.
- * Fires from the right-wing mascot origin (stageW * 0.86, stageH * 0.44) directly
- * onto active signature feature cells / columns or top winning cells.
+ * Fires from the calibrated mascot hand / turntable / weapon chest-side anchor
+ * along silky curved quadratic Bezier glowing magic arcs rendered strictly
+ * underneath floating `+X GC` win popups.
  */
 function drawMascotAttackFx(
   g: Graphics,
@@ -2525,13 +4136,13 @@ function drawMascotAttackFx(
   stageW: number,
   stageH: number,
   clock: number,
+  mascotTexAspect = 0.74,
 ) {
   g.clear()
   if (attack.targets.length === 0) return
 
   const u = Math.max(0, Math.min(1, attack.age / Math.max(0.1, attack.duration)))
-  const originX = stageW * 0.86
-  const originY = stageH * 0.44
+  const { originX, originY } = computeMascotBeamOrigin(stageW, stageH, mascotTexAspect)
   const fade = u < 0.66 ? 1 : Math.max(0, 1 - (u - 0.66) / 0.34)
   const travelRaw = Math.min(1, u / 0.42)
   const travel = 1 - Math.pow(1 - travelRaw, 3)
@@ -2540,16 +4151,17 @@ function drawMascotAttackFx(
   const tickSeed = attack.seed + Math.floor(attack.age * 26)
   const mech = attack.mechanic
 
-  // 1. BRANCHING SKY-TO-REEL ZEUS LIGHTNING BOLTS (orb-accumulator / gates-ascent)
-  if (mech === 'orb-accumulator') {
-    const originGlow = Math.max(0, 1 - u * 1.35)
-    if (originGlow > 0.02) {
-      g.circle(originX, originY, 16 + (1 - originGlow) * 26)
-      g.fill({ color: 0xa855f7, alpha: originGlow * 0.35 })
-      g.circle(originX, originY, 9)
-      g.fill({ color: 0xfef08a, alpha: originGlow * 0.92 })
-    }
+  // Soft magical bloom + sparkle burst anchored right at the mascot's hand / weapon
+  if (fade > 0.04) {
+    g.circle(originX, originY, 18 + pulse * 6)
+    g.fill({ color: attack.primaryColor, alpha: 0.22 * fade })
+    g.circle(originX, originY, 8 + pulse * 2.5)
+    g.fill({ color: attack.secondaryColor, alpha: 0.45 * fade })
+    drawAttackStarSpark(g, originX, originY, (10 + pulse * 4) * fade, 0xffffff, 0.92 * fade)
+  }
 
+  // 1. ZEUS LIGHTNING + CURVED ARCANE HAND CHANNEL (orb-accumulator / gates-ascent)
+  if (mech === 'orb-accumulator') {
     for (let idx = 0; idx < attack.targets.length; idx += 1) {
       const target = attack.targets[idx]
       const skyOffset = Math.sin(attack.seed * 0.7 + idx * 5.7) * 38
@@ -2558,15 +4170,13 @@ function drawMascotAttackFx(
       const skyTipX = skyX + (target.x - skyX) * travel
       const skyTipY = skyY + (target.y - skyY) * travel
 
-      // Storm-cloud crown flash at top of stage above each targeted orb
       if (fade > 0.05) {
         g.ellipse(skyX, 6, 46 + pulse * 14, 15 + pulse * 5)
-        g.fill({ color: 0xa855f7, alpha: fade * 0.38 })
+        g.fill({ color: 0xa855f7, alpha: fade * 0.34 })
         g.ellipse(skyX, 4, 24 + pulse * 8, 8)
-        g.fill({ color: 0xfef08a, alpha: fade * 0.65 })
+        g.fill({ color: 0xfef08a, alpha: fade * 0.6 })
       }
 
-      // Primary sky-to-reel branching Zeus bolt striking directly down onto the Multiplier Orb
       strokeAttackLightning(
         g,
         skyX,
@@ -2580,29 +4190,30 @@ function drawMascotAttackFx(
         0xfbcd5b,
         0xffffff,
         fade,
-        1.18,
+        1.08,
       )
 
-      // Secondary Zeus hand-to-orb channel arc connecting the right-wing hero into the strike
-      const tipX = originX + (target.x - originX) * travel
-      const tipY = originY + (target.y - originY) * travel
-      strokeAttackLightning(
+      // Silky curved quadratic Bezier glowing channel arc from Zeus's hand into each Multiplier Orb
+      const cpx = (originX + target.x) * 0.5
+      const cpy = Math.min(originY, target.y) - 56 - (idx % 3) * 18
+      drawCurvedMagicArc(
         g,
         originX,
         originY,
-        tipX,
-        tipY,
-        tickSeed + idx * 17,
-        9,
-        14,
+        cpx,
+        cpy,
+        target.x,
+        target.y,
+        travel,
         0xa855f7,
         0x38bdf8,
         0xfffbe6,
-        fade * 0.82,
-        0.78,
+        fade * 0.88,
+        attack.age,
+        attack.seed + idx * 17,
+        0.92,
       )
 
-      // Deterministic branching lightning offshoots splitting from the sky-to-reel bolt
       for (let b = 0; b < 3; b += 1) {
         const frac = b === 0 ? 0.28 : b === 1 ? 0.54 : 0.76
         if (travel < frac + 0.06) continue
@@ -2611,7 +4222,7 @@ function drawMascotAttackFx(
         const baseAngle = Math.atan2(target.y - skyY, target.x - skyX)
         const sideSign = b % 2 === 0 ? -1 : 1
         const forkAngle = baseAngle + sideSign * (0.48 + b * 0.08) + Math.sin(tickSeed + idx * 7 + b * 11) * 0.16
-        const forkLen = (38 + (idx % 3) * 14 + b * 6) * Math.min(1, (travel - frac) * 3.4)
+        const forkLen = (36 + (idx % 3) * 12 + b * 6) * Math.min(1, (travel - frac) * 3.4)
         const bx2 = bx1 + Math.cos(forkAngle) * forkLen
         const by2 = by1 + Math.sin(forkAngle) * forkLen
         strokeAttackLightning(
@@ -2626,316 +4237,222 @@ function drawMascotAttackFx(
           0xc084fc,
           0xfde047,
           0xffffff,
-          fade * 0.88,
-          0.56,
+          fade * 0.82,
+          0.54,
         )
       }
 
-      // Impact electric shock ring + radial corona around each Multiplier Orb cell
       if (impactU > 0) {
-        const ringAlpha = (1 - impactU) * 0.96
-        const ringR = Math.min(target.w, target.h) * (0.30 + impactU * 0.64)
+        const ringAlpha = (1 - impactU) * 0.94
+        const ringR = Math.min(target.w, target.h) * (0.3 + impactU * 0.62)
         g.circle(target.x, target.y, ringR)
-        g.stroke({ color: 0xa855f7, width: 6.5 * (1 - impactU) + 1.5, alpha: ringAlpha * 0.6 })
+        g.stroke({ color: 0xa855f7, width: 6 * (1 - impactU) + 1.5, alpha: ringAlpha * 0.58 })
         g.circle(target.x, target.y, ringR * 0.82)
-        g.stroke({ color: 0xfef08a, width: 2.8, alpha: ringAlpha })
-        g.circle(target.x, target.y, Math.min(target.w, target.h) * 0.28 * (1 - impactU))
-        g.fill({ color: 0xffffff, alpha: ringAlpha * 0.85 })
-        for (let s = 0; s < 8; s += 1) {
-          const sa = (s / 8) * Math.PI * 2 + attack.age * 8 + idx
-          const r0 = ringR * 0.68
-          const r1 = ringR * 1.28
-          g.moveTo(target.x + Math.cos(sa) * r0, target.y + Math.sin(sa) * r0)
-          g.lineTo(target.x + Math.cos(sa) * r1, target.y + Math.sin(sa) * r1)
-          g.stroke({ color: s % 2 === 0 ? 0xfffbe6 : 0xc084fc, width: 1.8, alpha: ringAlpha * 0.92 })
-        }
+        g.stroke({ color: 0xfef08a, width: 2.6, alpha: ringAlpha })
+        drawAttackStarSpark(g, target.x, target.y, ringR * 0.45, 0xffffff, ringAlpha * 0.9)
       }
     }
     return
   }
 
-  // 2. FULL-FRAME DIAGONAL KATANA SLASH BEAMS + CYAN/VIOLET AFTER-IMAGES (katana-xsplit / blue-samurai, ghostblade-strike)
+  // 2. CURVED KATANA ENERGY ARC + CRESCENT SLASHES (katana-xsplit / blue-samurai, ghostblade-strike)
   if (mech === 'katana-xsplit') {
     const slashProgress = Math.min(1, u / 0.56)
     const slashEase = 1 - Math.pow(1 - slashProgress, 3)
 
-    // Blade-draw flash at Samurai's katana origin
-    if (u < 0.34) {
-      const f = 1 - u / 0.34
-      g.moveTo(originX - 32 * f, originY + 20 * f)
-      g.lineTo(originX + 26 * f, originY - 20 * f)
-      g.stroke({ color: 0xc084fc, width: 9 * f, alpha: 0.55 * f, cap: 'round' })
-      g.moveTo(originX - 28 * f, originY + 18 * f)
-      g.lineTo(originX + 22 * f, originY - 18 * f)
-      g.stroke({ color: 0x38bdf8, width: 6 * f, alpha: 0.85 * f, cap: 'round' })
-      g.circle(originX, originY, 11 * f)
-      g.fill({ color: 0xffffff, alpha: 0.95 * f })
-    }
-
     for (let idx = 0; idx < attack.targets.length; idx += 1) {
       const target = attack.targets[idx]
-      const endX = Math.max(24, target.x - target.w * 0.85)
-      const headX = originX + (endX - originX) * slashEase
-      const headY = originY + (target.y - originY) * slashEase
-      const arcSpan = Math.max(38, target.h * 0.65)
+      const cpx = (originX + target.x) * 0.5
+      const cpy = (originY + target.y) * 0.5 - 46 + (idx % 2 === 0 ? -16 : 20)
+      const omtS = 1 - slashEase
+      const headX = omtS * omtS * originX + 2 * omtS * slashEase * cpx + slashEase * slashEase * target.x
+      const headY = omtS * omtS * originY + 2 * omtS * slashEase * cpy + slashEase * slashEase * target.y
+      const arcSpan = Math.max(36, target.h * 0.62)
 
-      // Full-frame diagonal katana slash beam slicing edge-to-edge through the target xSplit cell
-      const diagSlope = idx % 2 === 0 ? -0.34 : -0.26
-      const fullX1 = Math.max(12, target.x - stageW * 0.44)
-      const fullY1 = target.y - (target.x - fullX1) * diagSlope
-      const fullX2 = Math.min(stageW - 12, target.x + stageW * 0.44)
-      const fullY2 = target.y + (fullX2 - target.x) * diagSlope
-      const curSlashX = fullX2 + (fullX1 - fullX2) * slashEase
-      const curSlashY = fullY2 + (fullY1 - fullY2) * slashEase
+      // Silky curved cyan-violet katana energy arc from hand into target cell
+      drawCurvedMagicArc(
+        g,
+        originX,
+        originY,
+        cpx,
+        cpy,
+        target.x,
+        target.y,
+        slashEase,
+        0xc084fc,
+        0x38bdf8,
+        0xffffff,
+        fade * 0.9,
+        attack.age,
+        attack.seed + idx * 13,
+        0.95,
+      )
 
-      // Cyan & violet spectral after-image echo beams offset parallel to the blade path
-      for (const echo of [
-        { dy: -9, color: 0xc084fc, width: 11, alpha: 0.34 },
-        { dy: 8, color: 0x38bdf8, width: 10, alpha: 0.38 },
-      ]) {
-        g.moveTo(fullX2, fullY2 + echo.dy)
-        g.lineTo(curSlashX, curSlashY + echo.dy)
-        g.stroke({ color: echo.color, width: echo.width * fade, alpha: echo.alpha * fade, cap: 'round' })
-      }
-      // Razor primary katana slash beam
-      g.moveTo(fullX2, fullY2)
-      g.lineTo(curSlashX, curSlashY)
-      g.stroke({ color: 0x38bdf8, width: 8 * fade, alpha: 0.68 * fade, cap: 'round' })
-      g.moveTo(fullX2, fullY2)
-      g.lineTo(curSlashX, curSlashY)
-      g.stroke({ color: 0xffffff, width: 2.8 * fade, alpha: 0.98 * fade, cap: 'round' })
+      // Glowing electric-cyan + violet dual crescent slash blades sweeping along the curve
+      g.moveTo(headX + 24, headY - arcSpan * 0.92)
+      g.quadraticCurveTo(headX - 22, headY, headX + 24, headY + arcSpan * 0.92)
+      g.quadraticCurveTo(headX + 2, headY, headX + 24, headY - arcSpan * 0.92)
+      g.fill({ color: 0xc084fc, alpha: 0.38 * fade })
 
-      // Glowing electric-cyan + violet dual crescent slash blades flying right-to-left
-      g.moveTo(headX + 26, headY - arcSpan * 0.95)
-      g.quadraticCurveTo(headX - 22, headY, headX + 26, headY + arcSpan * 0.95)
-      g.quadraticCurveTo(headX + 2, headY, headX + 26, headY - arcSpan * 0.95)
-      g.fill({ color: 0xc084fc, alpha: 0.42 * fade })
+      g.moveTo(headX + 16, headY - arcSpan)
+      g.quadraticCurveTo(headX - 28, headY, headX + 16, headY + arcSpan)
+      g.quadraticCurveTo(headX - 6, headY, headX + 16, headY - arcSpan)
+      g.fill({ color: 0x38bdf8, alpha: 0.54 * fade })
 
-      g.moveTo(headX + 18, headY - arcSpan)
-      g.quadraticCurveTo(headX - 30, headY, headX + 18, headY + arcSpan)
-      g.quadraticCurveTo(headX - 6, headY, headX + 18, headY - arcSpan)
-      g.fill({ color: 0x38bdf8, alpha: 0.58 * fade })
+      g.moveTo(headX + 13, headY - arcSpan * 0.9)
+      g.quadraticCurveTo(headX - 22, headY, headX + 13, headY + arcSpan * 0.9)
+      g.stroke({ color: 0xffffff, width: 3.1, alpha: 0.96 * fade, cap: 'round' })
 
-      g.moveTo(headX + 15, headY - arcSpan * 0.92)
-      g.quadraticCurveTo(headX - 24, headY, headX + 15, headY + arcSpan * 0.92)
-      g.stroke({ color: 0xffffff, width: 3.4, alpha: 0.98 * fade, cap: 'round' })
-
-      // Deterministic cyan/violet spark trail behind crescent
-      for (let s = 0; s < 6; s += 1) {
-        const sp = 0.14 + s * 0.13
-        const sx = headX + (originX - headX) * sp * 0.55
-        const sy = headY + (originY - headY) * sp * 0.55 + Math.sin(attack.seed + s * 9.3 + idx * 5) * 18
-        const sr = (2.4 + (s % 3) * 1.1) * fade
-        g.poly([sx, sy - sr * 1.4, sx + sr, sy, sx, sy + sr * 1.4, sx - sr, sy])
-        g.fill({ color: s % 3 === 0 ? 0xffffff : s % 2 === 0 ? 0x7dd3fc : 0xd8b4fe, alpha: 0.9 * fade })
-      }
-
-      // Impact cross-cut glint right across the sliced cell
       if (impactU > 0) {
-        const gAlpha = (1 - impactU) * 0.96
-        const spanX = target.w * (0.56 + impactU * 0.44)
-        const spanY = target.h * (0.38 + impactU * 0.24)
-        g.moveTo(target.x - spanX, target.y + spanY + 5)
-        g.lineTo(target.x + spanX, target.y - spanY + 5)
-        g.stroke({ color: 0xc084fc, width: 6 * gAlpha + 1, alpha: gAlpha * 0.48, cap: 'round' })
+        const gAlpha = (1 - impactU) * 0.94
+        const spanX = target.w * (0.52 + impactU * 0.4)
+        const spanY = target.h * (0.36 + impactU * 0.22)
         g.moveTo(target.x - spanX, target.y + spanY)
-        g.lineTo(target.x + spanX, target.y - spanY)
-        g.stroke({ color: 0x38bdf8, width: 7.5 * gAlpha + 1, alpha: gAlpha * 0.62, cap: 'round' })
+        g.quadraticCurveTo(target.x, target.y - 10, target.x + spanX, target.y - spanY)
+        g.stroke({ color: 0x38bdf8, width: 7 * gAlpha + 1, alpha: gAlpha * 0.56, cap: 'round' })
         g.moveTo(target.x - spanX, target.y + spanY)
-        g.lineTo(target.x + spanX, target.y - spanY)
-        g.stroke({ color: 0xffffff, width: 2.4, alpha: gAlpha, cap: 'round' })
+        g.quadraticCurveTo(target.x, target.y - 10, target.x + spanX, target.y - spanY)
+        g.stroke({ color: 0xffffff, width: 2.2, alpha: gAlpha, cap: 'round' })
+        drawAttackStarSpark(g, target.x, target.y, 12 * gAlpha, 0xe0f2fe, gAlpha)
       }
     }
     return
   }
 
-  // 3. REVOLVER MUZZLE BLASTS / KO PUNCH IMPACT SHOCKWAVES (duel-vs / wanted-revelation, iron-fist)
+  // 3. REVOLVER / KO SHOWDOWN CURVED BLAZING ARCS & SHOCKWAVES (duel-vs / wanted-revelation, iron-fist)
   if (mech === 'duel-vs') {
-    // Blazing muzzle flash burst at right wing
     if (u < 0.48) {
       const mf = 1 - u / 0.48
-      const spikes = 10
-      for (let i = 0; i < spikes; i += 1) {
-        const a = (i / spikes) * Math.PI * 2 + 0.25
-        const r = (i % 2 === 0 ? 38 : 20) * (0.5 + mf * 0.72)
-        g.moveTo(originX, originY)
-        g.lineTo(originX + Math.cos(a) * r, originY + Math.sin(a) * r)
-        g.stroke({ color: i % 2 === 0 ? 0xfef08a : 0xf97316, width: 4.8 * mf + 1, alpha: 0.92 * mf, cap: 'round' })
-      }
-      g.circle(originX, originY, 17 * mf)
-      g.fill({ color: 0xffffff, alpha: 0.96 * mf })
+      drawAttackStarSpark(g, originX, originY, 26 * mf, 0xf97316, 0.72 * mf)
+      drawAttackStarSpark(g, originX, originY, 15 * mf, 0xfffbeb, 0.96 * mf)
     }
 
     for (let idx = 0; idx < attack.targets.length; idx += 1) {
       const target = attack.targets[idx]
-      // Twin blazing amber-gold tracer shots / KO shock blasts staggered onto each expanding VS column
       for (let shot = 0; shot < 2; shot += 1) {
         const delay = shot * 0.09
         const su = Math.max(0, Math.min(1, (u - delay) / 0.56))
         if (su <= 0) continue
         const sTravel = 1 - Math.pow(1 - Math.min(1, su / 0.36), 3)
         const sFade = su < 0.62 ? 1 : Math.max(0, 1 - (su - 0.62) / 0.38)
-        const ty = target.y + (shot === 0 ? -target.colH * 0.17 : target.colH * 0.17)
-        const oy = originY + (shot === 0 ? -10 : 12)
-        const hx = originX + (target.x - originX) * sTravel
-        const hy = oy + (ty - oy) * sTravel
-        const tx = originX + (hx - originX) * Math.max(0, sTravel - 0.55)
-        const tyTail = oy + (hy - oy) * Math.max(0, sTravel - 0.55)
+        const ty = target.y + (shot === 0 ? -target.colH * 0.16 : target.colH * 0.16)
+        const oy = originY + (shot === 0 ? -8 : 10)
+        const cpx = (originX + target.x) * 0.5
+        const cpy = (oy + ty) * 0.5 + (shot === 0 ? -36 : 30)
 
-        // Blazing tracer streak
-        g.moveTo(tx, tyTail)
-        g.lineTo(hx, hy)
-        g.stroke({ color: 0xf97316, width: 10 * sFade, alpha: 0.44 * sFade, cap: 'round' })
-        g.moveTo(tx, tyTail)
-        g.lineTo(hx, hy)
-        g.stroke({ color: 0xfcd34d, width: 4.5 * sFade, alpha: 0.94 * sFade, cap: 'round' })
-        g.moveTo(tx, tyTail)
-        g.lineTo(hx, hy)
-        g.stroke({ color: 0xffffff, width: 1.9 * sFade, alpha: 0.98 * sFade, cap: 'round' })
+        drawCurvedMagicArc(
+          g,
+          originX,
+          oy,
+          cpx,
+          cpy,
+          target.x,
+          ty,
+          sTravel,
+          0xf97316,
+          0xfcd34d,
+          0xffffff,
+          sFade,
+          attack.age,
+          attack.seed + idx * 19 + shot * 7,
+          0.95,
+        )
 
-        // Double concussive shockwave + flying brass/ember streaks on VS column impact
         if (su >= 0.28) {
           const imp = Math.min(1, (su - 0.28) / 0.72)
-          const ia = (1 - imp) * 0.96
-          const ringR = 16 + imp * 54
+          const ia = (1 - imp) * 0.94
+          const ringR = 16 + imp * 50
           g.circle(target.x, ty, ringR)
-          g.stroke({ color: 0xf97316, width: 5.2 * ia + 1, alpha: ia * 0.85 })
+          g.stroke({ color: 0xf97316, width: 4.8 * ia + 1, alpha: ia * 0.8 })
           g.circle(target.x, ty, ringR * 0.68)
-          g.stroke({ color: 0xfef08a, width: 3.0 * ia + 0.6, alpha: ia * 0.95 })
-          g.circle(target.x, ty, 14 * ia)
-          g.fill({ color: 0xfffbeb, alpha: ia * 0.92 })
-          for (let ray = 0; ray < 10; ray += 1) {
-            const ra = (ray / 10) * Math.PI * 2 + shot * 0.35
-            const rStart = 8 + imp * 10
-            const rEnd = 20 + imp * 46 + (ray % 2) * 10
-            g.moveTo(target.x + Math.cos(ra) * rStart, ty + Math.sin(ra) * rStart)
-            g.lineTo(target.x + Math.cos(ra) * rEnd, ty + Math.sin(ra) * rEnd)
-            g.stroke({ color: ray % 2 === 0 ? 0xfef08a : 0xf97316, width: 2.4 * ia + 0.5, alpha: ia, cap: 'round' })
-          }
+          g.stroke({ color: 0xfef08a, width: 2.6 * ia + 0.6, alpha: ia * 0.94 })
+          drawAttackStarSpark(g, target.x, ty, 15 * ia, 0xfffbeb, ia)
         }
       }
     }
     return
   }
 
-  // 4. FOCUSED EMERALD SAFE-CRACKER LASER BEAM (hold-and-win / vault-rush)
+  // 4. CURVED EMERALD VAULT MAGIC ARC + SCANNING LOCK RETICLE (hold-and-win / vault-rush)
   if (mech === 'hold-and-win') {
-    g.circle(originX, originY, 13 + pulse * 5)
-    g.fill({ color: 0x10b981, alpha: 0.36 * fade })
-    g.circle(originX, originY, 6)
-    g.fill({ color: 0xd1fae5, alpha: 0.96 * fade })
-
     for (let idx = 0; idx < attack.targets.length; idx += 1) {
       const target = attack.targets[idx]
-      const tipX = originX + (target.x - originX) * travel
-      const tipY = originY + (target.y - originY) * travel
+      const cpx = (originX + target.x) * 0.5
+      const cpy = Math.min(originY, target.y) - 42 - (idx % 3) * 18
 
-      // Pulsing bright emerald laser beam
-      g.moveTo(originX, originY)
-      g.lineTo(tipX, tipY)
-      g.stroke({ color: 0x10b981, width: (9 + pulse * 3.5) * fade, alpha: 0.30 * fade, cap: 'round' })
-      g.moveTo(originX, originY)
-      g.lineTo(tipX, tipY)
-      g.stroke({ color: 0x34d399, width: 3.6 * fade, alpha: 0.88 * fade, cap: 'round' })
-      g.moveTo(originX, originY)
-      g.lineTo(tipX, tipY)
-      g.stroke({ color: 0xecfdf5, width: 1.5 * fade, alpha: 0.98 * fade, cap: 'round' })
+      drawCurvedMagicArc(
+        g,
+        originX,
+        originY,
+        cpx,
+        cpy,
+        target.x,
+        target.y,
+        travel,
+        0x10b981,
+        0x34d399,
+        0xecfdf5,
+        fade,
+        attack.age,
+        attack.seed + idx * 23,
+        0.92,
+      )
 
-      // Deterministic photon beads racing along the laser
-      for (let p = 0; p < 2; p += 1) {
-        const pt = (attack.age * 3.2 + p * 0.5 + idx * 0.17) % 1
-        if (pt > travel) continue
-        const px = originX + (target.x - originX) * pt
-        const py = originY + (target.y - originY) * pt
-        g.circle(px, py, 4.2 * fade)
-        g.fill({ color: 0xd1fae5, alpha: 0.92 * fade })
-      }
-
-      // Scanning reticle locking onto the vault coin cell
       if (impactU > 0) {
         const lockEase = 1 - Math.pow(1 - Math.min(1, impactU * 1.8), 3)
-        const boxW = target.w * (1.18 - lockEase * 0.24)
-        const boxH = target.h * (1.18 - lockEase * 0.24)
+        const boxW = target.w * (1.16 - lockEase * 0.22)
+        const boxH = target.h * (1.16 - lockEase * 0.22)
         const rx = target.x - boxW / 2
         const ry = target.y - boxH / 2
         const corner = Math.min(14, boxW * 0.24)
-        const rAlpha = fade * 0.96
+        const rAlpha = fade * 0.94
 
-        // 4 corner lock-on brackets
         g.moveTo(rx, ry + corner).lineTo(rx, ry).lineTo(rx + corner, ry)
         g.moveTo(rx + boxW - corner, ry).lineTo(rx + boxW, ry).lineTo(rx + boxW, ry + corner)
         g.moveTo(rx + boxW, ry + boxH - corner).lineTo(rx + boxW, ry + boxH).lineTo(rx + boxW - corner, ry + boxH)
         g.moveTo(rx + corner, ry + boxH).lineTo(rx, ry + boxH).lineTo(rx, ry + boxH - corner)
-        g.stroke({ color: 0x34d399, width: 2.8, alpha: rAlpha, cap: 'round', join: 'round' })
+        g.stroke({ color: 0x34d399, width: 2.6, alpha: rAlpha, cap: 'round', join: 'round' })
 
-        // Center circular scanning reticle
-        const retR = Math.min(target.w, target.h) * (0.34 - lockEase * 0.06)
+        const retR = Math.min(target.w, target.h) * (0.32 - lockEase * 0.05)
         g.circle(target.x, target.y, retR)
         g.stroke({ color: 0x6ee7b7, width: 1.8, alpha: rAlpha * 0.85 })
-        g.moveTo(target.x - retR - 5, target.y).lineTo(target.x - retR + 4, target.y)
-        g.moveTo(target.x + retR - 4, target.y).lineTo(target.x + retR + 5, target.y)
-        g.moveTo(target.x, target.y - retR - 5).lineTo(target.x, target.y - retR + 4)
-        g.moveTo(target.x, target.y + retR - 4).lineTo(target.x, target.y + retR + 5)
-        g.stroke({ color: 0xecfdf5, width: 1.6, alpha: rAlpha })
       }
     }
     return
   }
 
-  // 5. ARCANE GOLDEN RUNE BEAM (book-expand / scarab-spin, tome-of-life)
+  // 5. ARCANE GOLDEN RUNE ARC (book-expand / scarab-spin, tome-of-life)
   if (mech === 'book-expand') {
-    const sigilR = 16 + pulse * 6
-    g.circle(originX, originY, sigilR)
-    g.stroke({ color: attack.primaryColor, width: 2.2, alpha: 0.72 * fade })
-    g.poly([originX, originY - sigilR, originX + sigilR, originY, originX, originY + sigilR, originX - sigilR, originY])
-    g.stroke({ color: attack.secondaryColor, width: 1.5, alpha: 0.82 * fade })
-
     for (let idx = 0; idx < attack.targets.length; idx += 1) {
       const target = attack.targets[idx]
       const cpx = (originX + target.x) * 0.5
       const cpy = Math.min(originY, target.y) - 68 - (idx % 2) * 24
 
-      // Shimmering gold/emerald magical arc sampled deterministically up to `travel`
-      const steps = 14
-      const maxStep = Math.max(1, Math.floor(steps * travel))
-      const drawArcPass = (color: number, width: number, passAlpha: number) => {
-        g.moveTo(originX, originY)
-        for (let s = 1; s <= maxStep; s += 1) {
-          const t = (s / steps) * travel
-          const omt = 1 - t
-          const px = omt * omt * originX + 2 * omt * t * cpx + t * t * target.x
-          const py = omt * omt * originY + 2 * omt * t * cpy + t * t * target.y
-          g.lineTo(px, py)
-        }
-        g.stroke({ color, width, alpha: passAlpha, cap: 'round', join: 'round' })
-      }
-      drawArcPass(attack.secondaryColor, 10 * fade, 0.28 * fade)
-      drawArcPass(attack.primaryColor, 4.4 * fade, 0.88 * fade)
-      drawArcPass(0xfffbeb, 1.8 * fade, 0.98 * fade)
+      drawCurvedMagicArc(
+        g,
+        originX,
+        originY,
+        cpx,
+        cpy,
+        target.x,
+        target.y,
+        travel,
+        attack.secondaryColor,
+        attack.primaryColor,
+        0xfffbeb,
+        fade,
+        attack.age,
+        attack.seed + idx * 11,
+        1.0,
+      )
 
-      // Orbiting diamond runes flying along the arcane beam
-      for (let r = 0; r < 5; r += 1) {
-        const rt = ((r + 0.5) / 5) * travel
-        const omt = 1 - rt
-        const bx = omt * omt * originX + 2 * omt * rt * cpx + rt * rt * target.x
-        const by = omt * omt * originY + 2 * omt * rt * cpy + rt * rt * target.y
-        const orbitPhase = attack.age * 14 + r * 1.4 + idx
-        const rx = bx + Math.cos(orbitPhase) * 11
-        const ry = by + Math.sin(orbitPhase) * 11
-        const rs = 4.6 * fade
-        g.poly([rx, ry - rs, rx + rs * 0.8, ry, rx, ry + rs, rx - rs * 0.8, ry])
-        g.fill({ color: r % 2 === 0 ? attack.primaryColor : attack.secondaryColor, alpha: 0.94 * fade })
-        g.stroke({ color: 0xffffff, width: 1, alpha: 0.9 * fade })
-      }
-
-      // Expanding column rune aura on arrival
       if (impactU > 0) {
-        const ia = (1 - impactU) * 0.95
+        const ia = (1 - impactU) * 0.94
         g.roundRect(target.colX - 3, target.colTopY - 3, target.w + 6, target.colH + 6, 13)
-        g.stroke({ color: attack.primaryColor, width: 4.5 * ia + 1, alpha: ia * 0.85 })
-        const haloR = 18 + impactU * 38
+        g.stroke({ color: attack.primaryColor, width: 4.2 * ia + 1, alpha: ia * 0.82 })
+        const haloR = 18 + impactU * 36
         g.circle(target.x, target.y, haloR)
-        g.stroke({ color: attack.secondaryColor, width: 2.2, alpha: ia * 0.9 })
+        g.stroke({ color: attack.secondaryColor, width: 2.2, alpha: ia * 0.88 })
       }
     }
     return
@@ -2946,145 +4463,88 @@ function drawMascotAttackFx(
     for (let idx = 0; idx < attack.targets.length; idx += 1) {
       const target = attack.targets[idx]
       const cpx = (originX + target.x) * 0.5
-      const cpy = Math.max(22, Math.min(originY, target.y) - 108 - (idx % 3) * 18)
+      const cpy = Math.max(22, Math.min(originY, target.y) - 104 - (idx % 3) * 18)
 
-      const steps = 16
-      const maxStep = Math.max(1, Math.floor(steps * travel))
-      const drawCastPass = (color: number, width: number, passAlpha: number) => {
-        g.moveTo(originX, originY)
-        for (let s = 1; s <= maxStep; s += 1) {
-          const t = (s / steps) * travel
-          const omt = 1 - t
-          const px = omt * omt * originX + 2 * omt * t * cpx + t * t * target.x
-          const py = omt * omt * originY + 2 * omt * t * cpy + t * t * target.y
-          g.lineTo(px, py)
-        }
-        g.stroke({ color, width, alpha: passAlpha, cap: 'round', join: 'round' })
-      }
-      drawCastPass(0x2dd4bf, 7.5 * fade, 0.30 * fade)
-      drawCastPass(0xffd24d, 3.0 * fade, 0.92 * fade)
-      drawCastPass(0xffffff, 1.3 * fade, 0.95 * fade)
+      drawCurvedMagicArc(
+        g,
+        originX,
+        originY,
+        cpx,
+        cpy,
+        target.x,
+        target.y,
+        travel,
+        0x2dd4bf,
+        0xffd24d,
+        0xffffff,
+        fade,
+        attack.age,
+        attack.seed + idx * 15,
+        0.86,
+      )
 
-      // Golden lure bobber at cast tip
       const omtTip = 1 - travel
       const tipX = omtTip * omtTip * originX + 2 * omtTip * travel * cpx + travel * travel * target.x
       const tipY = omtTip * omtTip * originY + 2 * omtTip * travel * cpy + travel * travel * target.y
-      g.circle(tipX, tipY, 6 * fade)
-      g.fill({ color: 0xffd24d, alpha: 0.96 * fade })
-      g.stroke({ color: 0xffffff, width: 1.5, alpha: 0.95 * fade })
+      g.circle(tipX, tipY, 5.5 * fade)
+      g.fill({ color: 0xffd24d, alpha: 0.95 * fade })
+      g.stroke({ color: 0xffffff, width: 1.4, alpha: 0.95 * fade })
 
-      // Turquoise splash rings & water droplets hooking each bonus-fish cell
       if (impactU > 0) {
-        const ia = (1 - impactU) * 0.95
-        const rx = 14 + impactU * 38
+        const ia = (1 - impactU) * 0.94
+        const rx = 14 + impactU * 36
         const ry = 8 + impactU * 18
         g.ellipse(target.x, target.y + 8, rx, ry)
-        g.stroke({ color: 0x2dd4bf, width: 3.2 * ia + 0.8, alpha: ia })
+        g.stroke({ color: 0x2dd4bf, width: 3 * ia + 0.8, alpha: ia })
         g.ellipse(target.x, target.y + 8, rx * 0.62, ry * 0.62)
-        g.stroke({ color: 0xccfbf1, width: 2 * ia + 0.5, alpha: ia * 0.9 })
-        for (let d = 0; d < 5; d += 1) {
-          const spread = (d - 2) * 14
-          const dx = target.x + spread * (0.4 + impactU * 0.9)
-          const dy = target.y - Math.sin(impactU * Math.PI) * (22 + (d % 2) * 12) + impactU * 10
-          g.circle(dx, dy, 2.8 * ia + 0.7)
-          g.fill({ color: d % 2 === 0 ? 0x99f6e4 : 0xffd24d, alpha: ia })
-        }
+        g.stroke({ color: 0xccfbf1, width: 1.8 * ia + 0.5, alpha: ia * 0.9 })
       }
     }
     return
   }
 
-  // 7. REMAINING MECHANICS: themed energy lance / ember wave / star burst / spirit wisp
-  const isThunder = mech === 'thunder-sync'
-  const isStarBurst = mech === 'vegas-wheel' || mech === 'multiplier-spots'
+  // 7. ALL REMAINING MECHANICS (charge-meter / bassline-bonus, roaming-lanterns / miko-spirit,
+  // thunder-sync, multiplier-spots, vegas-wheel, megaways-tracker, sandstorm-chain, xnudge-express):
+  // Silky curved quadratic Bezier glowing magic arcs with soft outer bloom + subtle star sparks!
   const isWisp = mech === 'roaming-lanterns'
   const isEmberWave = mech === 'megaways-tracker' || mech === 'sandstorm-chain'
 
-  g.circle(originX, originY, 12 + pulse * 5)
-  g.fill({ color: attack.primaryColor, alpha: 0.32 * fade })
-  g.circle(originX, originY, 5.5)
-  g.fill({ color: 0xffffff, alpha: 0.92 * fade })
-
   for (let idx = 0; idx < attack.targets.length; idx += 1) {
     const target = attack.targets[idx]
-    if (isThunder) {
-      const tipX = originX + (target.x - originX) * travel
-      const tipY = originY + (target.y - originY) * travel
-      strokeAttackLightning(
-        g,
-        originX,
-        originY,
-        tipX,
-        tipY,
-        tickSeed + idx * 23,
-        9,
-        13,
-        attack.primaryColor,
-        attack.secondaryColor,
-        0xffffff,
-        fade,
-        0.95,
-      )
-    } else {
-      const cpx = (originX + target.x) * 0.5
-      const bow = isWisp
-        ? Math.sin(attack.age * 11 + idx * 2.1) * 52
-        : isEmberWave
-          ? -44 + (idx % 2 === 0 ? -18 : 22)
-          : -34 - (idx % 3) * 16
-      const cpy = (originY + target.y) * 0.5 + bow
-      const steps = 14
-      const maxStep = Math.max(1, Math.floor(steps * travel))
+    const cpx = (originX + target.x) * 0.5
+    const bow = isWisp
+      ? Math.sin(attack.age * 9 + idx * 2.1) * 48 - 22
+      : isEmberWave
+        ? -48 + (idx % 2 === 0 ? -18 : 22)
+        : -44 - (idx % 3) * 18
+    const cpy = Math.max(24, (originY + target.y) * 0.5 + bow)
 
-      const drawRibbon = (color: number, width: number, passAlpha: number) => {
-        g.moveTo(originX, originY)
-        for (let s = 1; s <= maxStep; s += 1) {
-          const t = (s / steps) * travel
-          const omt = 1 - t
-          const px = omt * omt * originX + 2 * omt * t * cpx + t * t * target.x
-          const py = omt * omt * originY + 2 * omt * t * cpy + t * t * target.y
-          g.lineTo(px, py)
-        }
-        g.stroke({ color, width, alpha: passAlpha, cap: 'round', join: 'round' })
-      }
-      drawRibbon(attack.primaryColor, (isEmberWave ? 11 : 8.5) * fade, 0.34 * fade)
-      drawRibbon(attack.secondaryColor, 3.8 * fade, 0.88 * fade)
-      drawRibbon(0xffffff, 1.6 * fade, 0.96 * fade)
+    drawCurvedMagicArc(
+      g,
+      originX,
+      originY,
+      cpx,
+      cpy,
+      target.x,
+      target.y,
+      travel,
+      attack.primaryColor,
+      attack.secondaryColor,
+      0xffffff,
+      fade,
+      attack.age,
+      attack.seed + idx * 23,
+      isEmberWave ? 1.06 : 0.94,
+    )
 
-      // Trailing themed motes (stars for star burst, spirit wisps, or ember flecks / chevrons)
-      for (let m = 0; m < 4; m += 1) {
-        const mt = Math.max(0.08, travel - m * 0.14)
-        const omt = 1 - mt
-        const mx = omt * omt * originX + 2 * omt * mt * cpx + mt * mt * target.x
-        const my = omt * omt * originY + 2 * omt * mt * cpy + mt * mt * target.y
-        const ms = (5.4 - m * 0.8) * fade
-        if (isStarBurst) {
-          g.poly([
-            mx, my - ms * 1.4,
-            mx + ms * 0.45, my - ms * 0.45,
-            mx + ms * 1.4, my,
-            mx + ms * 0.45, my + ms * 0.45,
-            mx, my + ms * 1.4,
-            mx - ms * 0.45, my + ms * 0.45,
-            mx - ms * 1.4, my,
-            mx - ms * 0.45, my - ms * 0.45,
-          ])
-          g.fill({ color: m % 2 === 0 ? 0xffffff : attack.primaryColor, alpha: 0.95 * fade })
-        } else {
-          g.circle(mx, my, ms)
-          g.fill({ color: m % 2 === 0 ? attack.secondaryColor : attack.primaryColor, alpha: 0.86 * fade })
-        }
-      }
-    }
-
-    // Target impact burst ring
     if (impactU > 0) {
-      const ia = (1 - impactU) * 0.95
-      const ringR = 14 + impactU * 38
+      const ia = (1 - impactU) * 0.94
+      const ringR = 14 + impactU * 36
       g.circle(target.x, target.y, ringR)
-      g.stroke({ color: attack.primaryColor, width: 4.4 * ia + 1, alpha: ia * 0.85 })
+      g.stroke({ color: attack.primaryColor, width: 4 * ia + 1, alpha: ia * 0.82 })
       g.circle(target.x, target.y, ringR * 0.62)
       g.stroke({ color: attack.secondaryColor, width: 2 * ia + 0.6, alpha: ia })
+      drawAttackStarSpark(g, target.x, target.y, 11 * ia, 0xffffff, ia * 0.95)
     }
   }
 }
@@ -3138,6 +4598,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   roamingWilds = null,
   winStreak = 0,
   freeSpinLevelProgress = null,
+  activeUniqueEvent = null,
   onSpinComplete,
   onWinCountUp,
   onMilestoneWin,
@@ -3176,9 +4637,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const attackStateRef = useRef<MascotAttackState | null>(null)
 
   const template = getSlotTemplate(templateId)
+  const extTemplate = template as ExtendedSlotTemplate
   const themeSpec = CABINET_THEME_STYLES[template.cabinetTheme] ?? CABINET_THEME_STYLES['vault-steel']
   const backdropUrl = withAssetVersion(`/assets/games/slots/backdrops/${template.id}.webp`)
   const mascotUrl = withAssetVersion(`/assets/games/slots/mascots/${template.id}.webp`)
+  const mascotWinUrl = extTemplate.mascotWinAsset ? withAssetVersion(extTemplate.mascotWinAsset) : undefined
   const isHoldAndWinActive = Boolean(holdAndWinState?.active || holdAndWinState?.triggered)
   const isBonusMode = freeSpins > 0 || isHoldAndWinActive
 
@@ -3822,10 +5285,14 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     reelLayer.mask = reelClipMask
     const overlayLayer = new Container()
     const signatureLayer = new Container()
-    const fxLayer = new Container()
-    const particles = new Container()
     const attackLayer = new Graphics()
-    stage.addChild(ambientLayer, cabinet, reelClipMask, reelLayer, overlayLayer, signatureLayer, fxLayer, particles, attackLayer)
+    const particles = new Container()
+    const fxLayer = new Container()
+    // Render mascot magic beams strictly underneath floating `+X GC` win popups (fxLayer)
+    attackLayer.zIndex = 60
+    particles.zIndex = 70
+    fxLayer.zIndex = 90
+    stage.addChild(ambientLayer, cabinet, reelClipMask, reelLayer, overlayLayer, signatureLayer, attackLayer, particles, fxLayer)
 
     const columnViews: CellView[][] = []
     const columnContainers: Container[] = []
@@ -4038,9 +5505,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     const loadedTextures = new Map<string, Texture>()
     const proceduralTextures: Texture[] = []
     const mascotTextureUrl = withAssetVersion(`/assets/games/slots/mascots/${template.id}.webp`)
+    const rawExpandedWildAsset = (template as ExtendedSlotTemplate).expandedWildAsset
+    const expandedWildTextureUrl = rawExpandedWildAsset ? withAssetVersion(rawExpandedWildAsset) : null
 
     const getSymbolTextureKey = (symbol: (typeof template.symbols)[number]) =>
-      symbol.proceduralRank ? `procedural:${template.id}:${symbol.id}` : withAssetVersion(symbol.asset)
+      shouldUseProceduralRankCharm(symbol)
+        ? `procedural:${template.id}:${symbol.id}`
+        : withAssetVersion(symbol.asset)
 
     const getHeroBannerTexture = (): Texture | null => {
       const mascotTex = loadedTextures.get(mascotTextureUrl)
@@ -4050,6 +5521,14 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         return loadedTextures.get(getSymbolTextureKey(heroSym)) ?? null
       }
       return null
+    }
+
+    const getExpandedWildBannerTexture = (): { tex: Texture | null; isDedicatedSplash: boolean } => {
+      if (expandedWildTextureUrl) {
+        const dedicated = loadedTextures.get(expandedWildTextureUrl)
+        if (dedicated) return { tex: dedicated, isDedicatedSplash: true }
+      }
+      return { tex: getHeroBannerTexture(), isDedicatedSplash: false }
     }
 
     const getColumnCellHeight = (colIndex: number, heights: number[]) => {
@@ -4448,7 +5927,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const popT = Math.min(1, animAge / 0.26)
       const peakScale = multiplier >= 10 ? 1.56 : multiplier >= 5 ? 1.48 : 1.42
       const scale = popT < 1 ? peakScale - (peakScale - 1) * easeOutBackSubtle(popT) : 1 + (multiplier >= 5 ? pulse * 0.045 : 0)
-      cascadeBadgeContainer.position.set(frameX + frameW / 2, frameY + 26)
+      cascadeBadgeContainer.position.set(frameX + frameW / 2, Math.max(20, plaqueY))
       cascadeBadgeContainer.scale.set(scale)
       cascadeBadgeContainer.alpha = alphaOverride
     }
@@ -5193,7 +6672,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const pulse = 0.5 + 0.5 * Math.sin(breathTime * 6)
       const sig = template.signatureMechanic
       const tplId = template.id
-      const heroTex = getHeroBannerTexture()
+      const expandedBannerArt = getExpandedWildBannerTexture()
+      const heroTex = expandedBannerArt.tex
+      const hasDedicatedSplash = expandedBannerArt.isDedicatedSplash
       const bookSymId = bookSpecialPropRef.current ?? result.bookSpecialSymbolId ?? null
       const bookSym = bookSymId ? template.symbols.find((s) => s.id === bookSymId) : null
       const bookTex = bookSym ? loadedTextures.get(getSymbolTextureKey(bookSym)) ?? null : null
@@ -5470,41 +6951,80 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           clashFx.mask = clipMask
           banner.addChild(clashFx)
         } else {
-          // ALL NON-DUEL EXPANDING WILDS (Miko Spirit, Ghostblade Strike, Blue Samurai, Dust Rail,
-          // Storm Banner, Book Expand, etc.): Clean, single full-height framed Hero Wild Banner
-          // with theme-accented luminous aura, subtle foil shimmer & unobstructed centered hero art
+          // ALL NON-DUEL EXPANDING WILDS:
+          // - When template.expandedWildAsset is available, render that dedicated tall dramatic close-up
+          //   portrait with clean cover-fit framing masked inside the beveled golden reel window.
+          // - Otherwise, frame a dramatic 1.45x anime cut-in portrait close-up on upper torso/face with
+          //   glowing emblem vignette & dynamic speedlines so it NEVER looks like a shrunken side-mascot copy!
           const heroBackdrop = new Graphics()
-          // Rich vertical sanctuary/spotlight glow behind hero artwork
           heroBackdrop.roundRect(colX + 4, curY + 4, cellW - 8, curH - 8, 9)
-          heroBackdrop.fill({ color: atm.surface, alpha: 0.52 })
-          heroBackdrop.roundRect(colX + cellW * 0.14, curY + 8, cellW * 0.72, curH - 16, 10)
-          heroBackdrop.fill({ color: rimPrimary, alpha: 0.17 + pulse * 0.08 })
-          heroBackdrop.roundRect(colX + cellW * 0.28, curY + 22, cellW * 0.44, curH - 48, 8)
-          heroBackdrop.fill({ color: atm.highlight, alpha: 0.10 + pulse * 0.06 })
+          heroBackdrop.fill({ color: atm.surfaceDeep, alpha: 0.74 })
+          heroBackdrop.roundRect(colX + cellW * 0.1, curY + 8, cellW * 0.8, curH - 16, 10)
+          heroBackdrop.fill({ color: rimPrimary, alpha: 0.22 + pulse * 0.1 })
+
+          // Dynamic anime cut-in speedlines + radiant emblem halo behind fallback portraits
+          if (!isBookCol && !hasDedicatedSplash) {
+            const emblemCx = colX + cellW * 0.5
+            const emblemCy = curY + curH * 0.38
+            const emblemR = Math.min(cellW * 0.44, 48)
+            heroBackdrop.circle(emblemCx, emblemCy, emblemR * 1.15)
+            heroBackdrop.fill({ color: atm.glow, alpha: 0.18 + pulse * 0.08 })
+            heroBackdrop.circle(emblemCx, emblemCy, emblemR * 0.82)
+            heroBackdrop.stroke({ color: 0xfff3bf, width: 1.6, alpha: 0.42 + pulse * 0.22 })
+
+            // Angled anime cut-in speedlines streaming diagonally behind the heroine
+            for (let sl = 0; sl < 9; sl += 1) {
+              const frac = sl / 8
+              const sy = curY + 12 + frac * (curH - 24)
+              const slant = 28 + (sl % 3) * 14
+              heroBackdrop.moveTo(colX - 8, sy + slant)
+              heroBackdrop.lineTo(colX + cellW + 8, sy - slant)
+              heroBackdrop.stroke({
+                color: sl % 2 === 0 ? 0xffffff : rimPrimary,
+                width: sl % 3 === 0 ? 2.1 : 1.1,
+                alpha: 0.12 + (sl % 2) * 0.08 + pulse * 0.06,
+              })
+            }
+          }
           heroBackdrop.mask = clipMask
           banner.addChild(heroBackdrop)
 
-          // Single centered full-height hero artwork (zero diagonal clash cut, natural colors)
           const artTex = isBookCol ? (bookTex ?? heroTex) : heroTex
           if (artTex) {
             const sp = new Sprite(artTex)
-            const isPortraitHero = !isBookCol && artTex.height > artTex.width * 1.12
+            const isPortraitHero = !isBookCol && artTex.height > artTex.width * 1.08
             const heroBreath = reducedMotionRef.current ? 0 : Math.sin(colPhase * 0.85)
-            const fitScale = isPortraitHero
-              ? Math.min((cellW * 1.56) / Math.max(1, artTex.width), (curH * 0.84) / Math.max(1, artTex.height))
-              : Math.min((cellW * 0.90) / Math.max(1, artTex.width), (curH * 0.66) / Math.max(1, artTex.height))
-            sp.anchor.set(0.5, isPortraitHero ? 0.46 : 0.5)
-            sp.scale.set(fitScale * (1 + heroBreath * 0.022))
-            sp.position.set(
-              colX + cellW / 2,
-              curY + curH * 0.47 + heroBreath * 1.8,
-            )
+            const texW = Math.max(1, artTex.width)
+            const texH = Math.max(1, artTex.height)
+            if (!isBookCol && hasDedicatedSplash) {
+              // Dedicated tall dramatic close-up portrait splash with clean cover-fit framing
+              const coverScale = Math.max(cellW / texW, curH / texH)
+              sp.anchor.set(0.5, 0.46)
+              sp.scale.set(coverScale * (1 + heroBreath * 0.018))
+              sp.position.set(colX + cellW * 0.5, curY + curH * 0.48 + heroBreath * 1.4)
+            } else if (!isBookCol && isPortraitHero) {
+              // Fallback anime cut-in close-up: 1.45x cover crop-zoom framed tightly on upper torso/face
+              const baseCover = Math.max(cellW / texW, curH / texH)
+              const cutInScale = baseCover * 1.45
+              sp.anchor.set(0.5, 0.27)
+              sp.scale.set(cutInScale * (1 + heroBreath * 0.02))
+              sp.position.set(colX + cellW * 0.5, curY + curH * 0.44 + heroBreath * 1.5)
+            } else {
+              const fitScale = Math.min((cellW * 0.92) / texW, (curH * 0.68) / texH)
+              sp.anchor.set(0.5, 0.5)
+              sp.scale.set(fitScale * (1 + heroBreath * 0.022))
+              sp.position.set(colX + cellW * 0.5, curY + curH * 0.47 + heroBreath * 1.6)
+            }
             sp.mask = clipMask
             banner.addChild(sp)
           }
 
-          // Subtle luxury foil shimmer & gentle theme ambient motes (never cutting across the portrait face)
+          // Subtle glowing perimeter vignette & foil shimmer framing the portrait cleanly
           const sheenGfx = new Graphics()
+          if (!isBookCol && !hasDedicatedSplash) {
+            sheenGfx.roundRect(colX + 2, curY + 2, cellW - 4, curH - 4, 10)
+            sheenGfx.stroke({ color: rimPrimary, width: 9, alpha: 0.22 + pulse * 0.08 })
+          }
           const shimmerProgress = (breathTime * 0.42 + col * 0.27) % 1
           const sheenY = curY - 40 + shimmerProgress * (curH + 80)
           sheenGfx.poly([
@@ -5515,7 +7035,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           ])
           sheenGfx.fill({ color: 0xffffff, alpha: 0.08 + pulse * 0.04 })
 
-          // Gentle floating outer-margin sparkles matching theme atmosphere
           for (let m = 0; m < 6; m += 1) {
             const u1 = deterministicUnit(m * 13.7 + col * 4.9)
             const life = (breathTime * (0.45 + u1 * 0.35) + deterministicUnit(m * 23.1)) % 1
@@ -5981,7 +7500,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             }),
           })
           badge.anchor.set(0.5)
-          badge.position.set(frameX + frameW / 2, frameY + 26)
+          badge.position.set(frameX + frameW / 2, Math.max(18, frameY - 14))
           signatureCards.addChild(badge)
         }
       }
@@ -6295,7 +7814,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             }),
           })
           st.anchor.set(0.5)
-          st.position.set(frameX + frameW / 2, frameY + 24)
+          st.position.set(frameX + frameW / 2, Math.max(18, frameY - 14))
           signatureCards.addChild(st)
         }
       }
@@ -6376,6 +7895,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           const highlight = !isSpinning && stopped.every(Boolean) && showSettledWinPulse && winSet.has(cellKey)
           const isExpandedCol = expandedSet.has(columnIndex)
 
+          const specialGlow = symbol.kind !== 'regular' ? (symbol.glowColor ?? symbol.color) : undefined
           cell.label.text = symbol.label
           drawCell(
             cell,
@@ -6386,6 +7906,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             atm.rim,
             isExpandedCol,
             isPulseCell,
+            specialGlow,
           )
           cell.art.position.set(cellW / 2, dynamicCellH / 2)
           cell.label.position.set(cellW / 2, dynamicCellH / 2)
@@ -6393,9 +7914,17 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
           const collectedItem = collectorMap.get(cellKey)
           if (collectedItem !== undefined) {
+            cell.badgeContainer.visible = false
             drawStickyCoinMedallion(cell, collectedItem.value, cellW, dynamicCellH, coinLockProgress, collectedItem.modifier)
           } else {
             cell.coinContainer.visible = false
+            drawSpecialSymbolBadge(
+              cell,
+              symbol.kind !== 'regular' ? symbol.badgeText : undefined,
+              specialGlow ?? atm.rim,
+              cellW,
+              dynamicCellH,
+            )
           }
         }
       }
@@ -6599,7 +8128,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const isWidescreenCinema = cinemaModeRef.current && width >= 768
       const isMobilePortrait = cinemaModeRef.current && width < 640
       const topTrackerSpace = hasTopTracker ? 38 : 0
-      const topReserve = (isWidescreenCinema ? 62 : isMobilePortrait ? 64 : 52) + topTrackerSpace
+      const topReserve = (isWidescreenCinema ? 68 : isMobilePortrait ? 64 : 56) + topTrackerSpace
       // On narrow mobile portraits, reserve bottom corner space so the compact Live2D cameo (w-24 h-28) NEVER obscures any reel cell
       const bottomReserve = isMobilePortrait ? 116 : 34
       const availW = isWidescreenCinema
@@ -6765,7 +8294,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       }
 
       for (const sym of template.symbols) {
-        if (sym.proceduralRank) {
+        if (shouldUseProceduralRankCharm(sym)) {
           const key = getSymbolTextureKey(sym)
           if (!loadedTextures.has(key)) {
             const tex = createProceduralRankTexture(sym.label, atm, template.cabinetTheme)
@@ -6777,8 +8306,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
       const uniqueUrls = Array.from(
         new Set([
-          ...template.symbols.filter((sym) => !sym.proceduralRank).map((sym) => withAssetVersion(sym.asset)),
+          ...template.symbols
+            .filter((sym) => !shouldUseProceduralRankCharm(sym))
+            .map((sym) => withAssetVersion(sym.asset)),
           mascotTextureUrl,
+          ...(expandedWildTextureUrl ? [expandedWildTextureUrl] : []),
         ]),
       )
       await Promise.allSettled(
@@ -7085,7 +8617,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           winCounter.scale.set(1)
         }
 
-        // Update dedicated zero-GC-churn Mascot-to-Reel Attack FX layer
+        // Update dedicated zero-GC-churn Mascot-to-Reel Attack FX layer (rendered strictly below floating win popups)
         const liveAttack = attackStateRef.current
         if (liveAttack) {
           liveAttack.age += dt
@@ -7094,7 +8626,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             attackLayer.clear()
             attackLayerDirty = false
           } else {
-            drawMascotAttackFx(attackLayer, liveAttack, width, height, idleClock)
+            const mTex = loadedTextures.get(mascotTextureUrl)
+            const mascotAspect = mTex && mTex.height > 0 ? mTex.width / mTex.height : 0.74
+            drawMascotAttackFx(attackLayer, liveAttack, width, height, idleClock, mascotAspect)
             attackLayerDirty = true
           }
         } else if (attackLayerDirty) {
@@ -7298,7 +8832,15 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 cell.landedAt = -1
                 cell.label.text = symbol.label
                 cell.coinContainer.visible = false
-                drawCell(cell, symbolColor(cycle + row), false, cellW, dynH, atm.rim)
+                const spinSpecialGlow = symbol.kind !== 'regular' ? (symbol.glowColor ?? symbol.color) : undefined
+                drawCell(cell, symbolColor(cycle + row), false, cellW, dynH, atm.rim, false, false, spinSpecialGlow)
+                drawSpecialSymbolBadge(
+                  cell,
+                  symbol.kind !== 'regular' ? symbol.badgeText : undefined,
+                  spinSpecialGlow ?? atm.rim,
+                  cellW,
+                  dynH,
+                )
                 setArtwork(cell, getSymbolTextureKey(symbol), cellW, dynH)
               }
             }
@@ -7974,8 +9516,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               pushMascotMood('near-miss', 1100)
             } else if (finishedRatio >= 5 || finishedResult.bonusTriggered || finishedResult.freeSpinsAwarded > 0) {
               pushMascotMood('celebrate', 1650)
-            } else if (active.anticipationMoodSent) {
-              pushMascotMood('idle')
+            } else {
+              pushMascotMood('win', 1450)
             }
           } else {
             playSound('lose')
@@ -8263,9 +9805,15 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     }
     return 0
   })()
+  const mascotLiveMood: MascotChoreographyState =
+    mascotRigState === 'celebrate' && (mascotStreakLevel >= 3 || hudTelemetry.chargeStage >= 4)
+      ? 'overdrive'
+      : mascotRigState
+  const isMascotWinMood =
+    mascotLiveMood === 'celebrate' || mascotLiveMood === 'win' || mascotLiveMood === 'overdrive'
   const mascotBubbleText =
     mascotHypeCallout ??
-    (mascotRigState === 'celebrate'
+    (isMascotWinMood
       ? getMascotCelebrateCallout(template.signatureMechanic)
       : mascotRigState === 'near-miss'
         ? 'SO CLOSE!'
@@ -8681,11 +10229,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           100% { transform: scale(1); opacity: 1; }
         }
         @keyframes gampoCalloutStamp {
-          0% { transform: scale(1.42) translateY(-10px) rotate(-2deg); opacity: 0; }
-          16% { transform: scale(0.96) translateY(0px) rotate(-1deg); opacity: 1; }
-          26% { transform: scale(1.03) translateY(0px) rotate(-1deg); opacity: 1; }
-          78% { transform: scale(1) translateY(0px) rotate(-1deg); opacity: 1; }
-          100% { transform: scale(0.92) translateY(-14px) rotate(-1deg); opacity: 0; }
+          0% { transform: scale(1.1) translateY(-6px); opacity: 0; }
+          16% { transform: scale(0.98) translateY(0px); opacity: 1; }
+          26% { transform: scale(1.02) translateY(0px); opacity: 1; }
+          80% { transform: scale(1) translateY(0px); opacity: 1; }
+          100% { transform: scale(0.96) translateY(-6px); opacity: 0; }
         }
       `}</style>
 
@@ -8727,7 +10275,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
       {/* Live Glowing Bonus Marquee Pill + Optional Free Spins Level-Up Progress Bar */}
       {isBonusMode && (
-        <div className="pointer-events-none absolute inset-x-0 top-1.5 z-20 flex flex-col items-center gap-1 px-2">
+        <div
+          className={`pointer-events-none absolute inset-x-0 top-1.5 z-20 flex flex-col items-center gap-1 px-2 transition-opacity duration-150 ${
+            calloutStamp && !celebration ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
           <div
             className="flex items-center gap-2 rounded-full border px-4 py-1 text-[11px] font-black uppercase tracking-[0.16em] text-amber-100 shadow-2xl backdrop-blur-md"
             style={{
@@ -8887,8 +10439,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           >
             <PixiLive2DMascot
               src={mascotUrl}
+              winPoseAsset={mascotWinUrl}
               alt={`${template.title} hero mascot`}
-              mood={mascotRigState}
+              mood={mascotLiveMood}
               streakLevel={mascotStreakLevel}
               accentHex={accentHex}
               secondaryHex={mascotSecondaryHex}
@@ -8904,9 +10457,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         </div>
       )}
 
-      {/* LEFT WING (~19% stage width on widescreen): Feature Buy Crest + Live Signature Mechanic HUD Tower */}
+      {/* LEFT WING (~19% stage width on widescreen): Feature Buy Crest + Live Signature Mechanic HUD Tower + Docked Mechanic Toast */}
       {cinemaMode && (
-        <div className="pointer-events-none absolute inset-y-0 left-0 z-20 hidden w-[19.5%] max-w-[210px] min-w-[144px] flex-col justify-between p-3 md:flex">
+        <div className="pointer-events-none absolute inset-y-0 left-0 z-20 hidden w-[19%] max-w-[204px] min-w-[144px] flex-col justify-between p-3 md:flex">
           {/* Top: Glowing Themed FEATURE BUY Button/Crest */}
           <div className="space-y-2">
             <button
@@ -8959,27 +10512,63 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             )}
           </div>
 
-          {/* Middle/Bottom: Compact Live Signature Mechanic HUD Tower */}
-          <div
-            className={`rounded-2xl border p-2.5 shadow-xl backdrop-blur-md transition-all duration-300 ${
-              summitTowerPulsing && template.signatureMechanic === 'orb-accumulator' ? 'scale-[1.06]' : ''
-            }`}
-            style={{
-              borderColor:
-                summitTowerPulsing && template.signatureMechanic === 'orb-accumulator'
-                  ? '#fef08a'
-                  : `${accentHex}55`,
-              background:
-                summitTowerPulsing && template.signatureMechanic === 'orb-accumulator'
-                  ? 'rgba(34, 14, 58, 0.88)'
-                  : 'rgba(6, 10, 20, 0.76)',
-              boxShadow:
-                summitTowerPulsing && template.signatureMechanic === 'orb-accumulator'
-                  ? '0 0 34px rgba(251,205,91,0.75), 0 0 52px rgba(168,85,247,0.55), inset 0 1px 0 rgba(255,255,255,0.36)'
-                  : 'inset 0 1px 0 rgba(255,255,255,0.12), 0 8px 24px rgba(0,0,0,0.45)',
-            }}
-          >
-            {renderLeftWingMechanicTower()}
+          {/* Middle/Bottom: Compact Live Signature Mechanic HUD Tower + Docked Left-Wing Event Toast */}
+          <div className="space-y-2">
+            <div
+              className={`rounded-2xl border p-2.5 shadow-xl backdrop-blur-md transition-all duration-300 ${
+                summitTowerPulsing && template.signatureMechanic === 'orb-accumulator' ? 'scale-[1.06]' : ''
+              }`}
+              style={{
+                borderColor:
+                  summitTowerPulsing && template.signatureMechanic === 'orb-accumulator'
+                    ? '#fef08a'
+                    : `${accentHex}55`,
+                background:
+                  summitTowerPulsing && template.signatureMechanic === 'orb-accumulator'
+                    ? 'rgba(34, 14, 58, 0.88)'
+                    : 'rgba(6, 10, 20, 0.76)',
+                boxShadow:
+                  summitTowerPulsing && template.signatureMechanic === 'orb-accumulator'
+                    ? '0 0 34px rgba(251,205,91,0.75), 0 0 52px rgba(168,85,247,0.55), inset 0 1px 0 rgba(255,255,255,0.36)'
+                    : 'inset 0 1px 0 rgba(255,255,255,0.12), 0 8px 24px rgba(0,0,0,0.45)',
+              }}
+            >
+              {renderLeftWingMechanicTower()}
+            </div>
+
+            {activeUniqueEvent && !celebration && (
+              <div
+                data-left-wing-mechanic-toast="true"
+                role="status"
+                aria-live="polite"
+                className="w-full max-w-[200px] rounded-xl border bg-[#070b16]/90 px-2.5 py-1.5 shadow-xl backdrop-blur-md"
+                style={{
+                  borderColor: `${activeUniqueEvent.accentHex ?? accentHex}88`,
+                  boxShadow: `0 0 18px ${activeUniqueEvent.accentHex ?? accentHex}30`,
+                }}
+              >
+                <div className="flex items-center gap-1.5">
+                  <Sparkles
+                    className="h-3 w-3 shrink-0"
+                    style={{ color: activeUniqueEvent.accentHex ?? accentHex }}
+                  />
+                  <span
+                    className="truncate text-[9.5px] font-black uppercase tracking-wider"
+                    style={{ color: activeUniqueEvent.accentHex ?? accentHex }}
+                  >
+                    {activeUniqueEvent.headline}
+                  </span>
+                  {activeUniqueEvent.bonusMultiplier && activeUniqueEvent.bonusMultiplier > 1 && (
+                    <span className="ml-auto shrink-0 rounded-full bg-amber-400 px-1.5 py-0.5 text-[8.5px] font-black text-slate-950 tabular-nums">
+                      {activeUniqueEvent.bonusMultiplier}×
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 line-clamp-2 text-[9px] leading-snug text-slate-200">
+                  {activeUniqueEvent.detail}
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Subtle bottom-left practice-credit & max-win chip */}
@@ -9013,7 +10602,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                   ? `radial-gradient(circle, rgba(255,255,255,0.48) 0%, ${accentHex}bb 44%, transparent 74%)`
                   : mascotRigState === 'tease'
                     ? `radial-gradient(circle, rgba(255,212,59,0.75) 0%, ${accentHex}66 52%, transparent 76%)`
-                    : mascotRigState === 'celebrate'
+                    : isMascotWinMood
                       ? `radial-gradient(circle, rgba(255,212,59,0.72) 0%, ${accentHex}66 52%, transparent 76%)`
                       : mascotRigState === 'near-miss'
                         ? 'radial-gradient(circle, rgba(248,113,113,0.45) 0%, rgba(148,163,184,0.22) 55%, transparent 76%)'
@@ -9022,7 +10611,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               transform:
                 mascotRigState === 'attack'
                   ? 'scale(1.36) translateX(-12px)'
-                  : mascotRigState === 'tease' || mascotRigState === 'celebrate'
+                  : mascotRigState === 'tease' || isMascotWinMood
                     ? 'scale(1.24)'
                     : 'scale(1)',
             }}
@@ -9036,7 +10625,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               borderColor:
                 mascotRigState === 'tease'
                   ? 'rgba(255, 212, 59, 0.85)'
-                  : mascotRigState === 'celebrate'
+                  : isMascotWinMood
                     ? '#ffd43b'
                     : mascotRigState === 'near-miss'
                       ? 'rgba(248, 113, 113, 0.55)'
@@ -9044,11 +10633,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               boxShadow:
                 mascotRigState === 'tease'
                   ? `0 0 28px rgba(255, 212, 59, 0.72), inset 0 0 18px ${accentHex}66`
-                  : mascotRigState === 'celebrate'
+                  : isMascotWinMood
                     ? `0 0 30px rgba(255, 212, 59, 0.68), inset 0 0 18px ${accentHex}55`
                     : `0 0 16px ${accentHex}30`,
-              opacity: mascotRigState === 'tease' || mascotRigState === 'celebrate' ? 0.95 : 0.42,
-              transform: mascotRigState === 'tease' ? 'scale(1.14)' : mascotRigState === 'celebrate' ? 'scale(1.18)' : 'scale(1)',
+              opacity: mascotRigState === 'tease' || isMascotWinMood ? 0.95 : 0.42,
+              transform: mascotRigState === 'tease' ? 'scale(1.14)' : isMascotWinMood ? 'scale(1.18)' : 'scale(1)',
             }}
           />
 
@@ -9063,25 +10652,25 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                   bottom: `${spark.bottomPct}%`,
                   width: `${spark.size}px`,
                   height: `${spark.size}px`,
-                  background: mascotRigState === 'celebrate' || mascotRigState === 'tease' ? '#ffd43b' : accentHex,
-                  boxShadow: `0 0 10px ${mascotRigState === 'celebrate' ? '#ffd43b' : accentHex}`,
+                  background: isMascotWinMood || mascotRigState === 'tease' ? '#ffd43b' : accentHex,
+                  boxShadow: `0 0 10px ${isMascotWinMood ? '#ffd43b' : accentHex}`,
                   animation: `gampo-spark-rise ${spark.durationSec}s ease-out ${spark.delaySec}s infinite`,
                 }}
               />
             ))}
           </div>
 
-          {/* Celebratory radial flash burst on attack / celebrate */}
-          {(mascotRigState === 'attack' || mascotRigState === 'celebrate') && (
+          {/* Celebratory radial flash burst on attack / win / celebrate / overdrive */}
+          {(mascotRigState === 'attack' || isMascotWinMood) && (
             <div
               aria-hidden="true"
               className="absolute bottom-20 h-32 w-32 animate-ping rounded-full opacity-35"
-              style={{ background: mascotRigState === 'celebrate' ? '#ffd43b' : accentHex }}
+              style={{ background: isMascotWinMood ? '#ffd43b' : accentHex }}
             />
           )}
 
-          {/* Golden Floor Spotlight Ellipse during Celebrate (or subtle contact shadow otherwise) */}
-          {mascotRigState === 'celebrate' ? (
+          {/* Golden Floor Spotlight Ellipse during Win / Celebrate / Overdrive (or subtle contact shadow otherwise) */}
+          {isMascotWinMood ? (
             <div
               aria-hidden="true"
               className="absolute bottom-0.5 h-6 w-[84%] rounded-full blur-[3px]"
@@ -9150,8 +10739,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           >
             <PixiLive2DMascot
               src={mascotUrl}
+              winPoseAsset={mascotWinUrl}
               alt={`${template.title} hero mascot`}
-              mood={mascotRigState}
+              mood={mascotLiveMood}
               streakLevel={mascotStreakLevel}
               accentHex={accentHex}
               secondaryHex={mascotSecondaryHex}
@@ -9166,37 +10756,39 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         </div>
       )}
 
-      {/* PUNCHY NON-BLOCKING ARCADE MECHANIC CALLOUT STAMP (~950ms, auto-clears, never stacks, sits cleanly below Logo Plaque) */}
+      {/* SLIM FLOATING TOP MARQUEE EVENT PILL (docked strictly ABOVE frameY / top: 6px, max-h: 38px — NEVER obscures Row 0 symbols!) */}
       {calloutStamp && !celebration && (
         <div
           key={calloutStamp.id}
+          data-event-marquee="true"
           aria-live="polite"
-          className="pointer-events-none absolute inset-x-0 top-[7%] z-[22] flex justify-center px-4"
+          className="pointer-events-none absolute inset-x-0 top-[6px] z-[24] flex justify-center px-3"
         >
           <div
-            className="relative flex flex-col items-center rounded-2xl border-2 px-5 py-2 text-center shadow-2xl backdrop-blur-sm"
+            className="inline-flex max-h-[38px] max-w-[92%] items-center gap-2 overflow-hidden rounded-full border px-3.5 py-1 text-center shadow-2xl backdrop-blur-md"
             style={{
               borderColor: calloutStamp.primaryHex,
-              background: `linear-gradient(150deg, rgba(6, 10, 20, 0.92) 0%, rgba(15, 23, 42, 0.88) 55%, ${calloutStamp.primaryHex}30 100%)`,
-              boxShadow: `0 0 34px ${calloutStamp.primaryHex}88, 0 10px 26px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.35)`,
+              background: `linear-gradient(150deg, rgba(6, 10, 20, 0.94) 0%, rgba(15, 23, 42, 0.92) 55%, ${calloutStamp.primaryHex}34 100%)`,
+              boxShadow: `0 0 24px ${calloutStamp.primaryHex}77, 0 6px 18px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.32)`,
               animation: 'gampoCalloutStamp 950ms cubic-bezier(0.22, 1.35, 0.36, 1) forwards',
             }}
           >
+            <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: calloutStamp.primaryHex }} />
             <span
-              className="bg-clip-text text-xl font-black italic tracking-[0.08em] text-transparent sm:text-2xl"
+              className="shrink-0 whitespace-nowrap bg-clip-text text-xs font-black italic leading-none tracking-[0.08em] text-transparent sm:text-sm"
               style={{
                 backgroundImage: `linear-gradient(180deg, #ffffff 0%, ${calloutStamp.secondaryHex} 45%, ${calloutStamp.primaryHex} 100%)`,
-                filter: `drop-shadow(0 2px 10px ${calloutStamp.primaryHex}bb)`,
+                filter: `drop-shadow(0 1px 6px ${calloutStamp.primaryHex}aa)`,
               }}
             >
               {calloutStamp.label}
             </span>
             {calloutStamp.detail && (
               <span
-                className="mt-0.5 rounded-full border px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-[0.18em] text-white"
+                className="truncate rounded-full border px-2 py-0.5 text-[9px] font-black uppercase leading-none tracking-[0.12em] text-white sm:max-w-[260px]"
                 style={{
-                  borderColor: `${calloutStamp.secondaryHex}88`,
-                  background: 'rgba(5, 8, 16, 0.72)',
+                  borderColor: `${calloutStamp.secondaryHex}77`,
+                  background: 'rgba(5, 8, 16, 0.78)',
                 }}
               >
                 {calloutStamp.detail}

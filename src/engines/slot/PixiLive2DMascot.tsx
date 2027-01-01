@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from 'react'
 
 export interface PixiLive2DMascotProps {
   src: string
+  /** Optional expressive Win / Celebrate reaction pose sprite preloaded alongside idle src. */
+  winPoseAsset?: string
   alt: string
-  mood: 'idle' | 'tease' | 'attack' | 'celebrate' | 'near-miss'
+  mood: 'idle' | 'tease' | 'attack' | 'celebrate' | 'near-miss' | 'win' | 'overdrive'
   accentHex: string
   secondaryHex?: string
   lookTargetX?: number
@@ -130,17 +132,50 @@ function strokeCleanArc(
   g.stroke(style)
 }
 
+function isWinCelebrateMood(mood: PixiLive2DMascotProps['mood']): boolean {
+  return mood === 'win' || mood === 'celebrate' || mood === 'overdrive'
+}
+
+function drawSakuraPetal(
+  g: Graphics,
+  cx: number,
+  cy: number,
+  size: number,
+  angle: number,
+  color: number,
+  alpha: number,
+) {
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
+  const pts: Array<[number, number]> = [
+    [0, -size * 1.05],
+    [size * 0.62, -size * 0.42],
+    [size * 0.48, size * 0.68],
+    [0, size * 0.42],
+    [-size * 0.48, size * 0.68],
+    [-size * 0.62, -size * 0.42],
+  ]
+  const poly: number[] = []
+  for (let i = 0; i < pts.length; i += 1) {
+    const [px, py] = pts[i]
+    poly.push(cx + px * cos - py * sin, cy + px * sin + py * cos)
+  }
+  g.poly(poly)
+  g.fill({ color, alpha })
+}
+
 function fallbackRigClass(mood: PixiLive2DMascotProps['mood'], allowMotion: boolean): string {
   if (!allowMotion) return ''
   if (mood === 'tease') return 'gampo-mascot-tease'
   if (mood === 'attack') return 'gampo-mascot-attack'
-  if (mood === 'celebrate') return 'gampo-mascot-celebrate'
+  if (isWinCelebrateMood(mood)) return 'gampo-mascot-celebrate'
   if (mood === 'near-miss') return 'gampo-mascot-nearmiss'
   return 'gampo-mascot-idle'
 }
 
 export function PixiLive2DMascot({
   src,
+  winPoseAsset,
   alt,
   mood,
   accentHex,
@@ -157,6 +192,7 @@ export function PixiLive2DMascot({
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [fallback, setFallback] = useState(false)
   const [meshReady, setMeshReady] = useState(false)
+  const [winPoseFailed, setWinPoseFailed] = useState(false)
 
   const safeStreak = Number.isFinite(streakLevel) ? Math.max(0, streakLevel) : 0
   const streakTier = Math.floor(Math.min(4, safeStreak))
@@ -195,6 +231,10 @@ export function PixiLive2DMascot({
     setFallback(false)
     setMeshReady(false)
   }, [src])
+
+  useEffect(() => {
+    setWinPoseFailed(false)
+  }, [winPoseAsset])
 
   // Keep Pixi lifecycle bound to hardFallback/src so soft WebGL context-loss fallback
   // keeps app.canvas mounted and listening for `webglcontextrestored`.
@@ -315,6 +355,17 @@ export function PixiLive2DMascot({
         const frontFx = new Graphics()
         app.stage.addChild(backFx, plane, frontFx)
 
+        // Optional expressive Win/Celebrate/Overdrive reaction pose MeshPlane (preloaded non-blocking)
+        let winPlane: MeshPlane | null = null
+        let winBasePositions: Float32Array | null = null
+        let winTexW = texW
+        let winTexH = texH
+        let winFitScale = 1
+        let winBasePlaneX = 0
+        let winBasePlaneY = 0
+        let winDrawW = initW
+        let winDrawH = initH
+
         canvasEl.style.width = '100%'
         canvasEl.style.height = '100%'
         canvasEl.style.display = 'block'
@@ -326,8 +377,25 @@ export function PixiLive2DMascot({
         let stageH = initH
         let basePlaneX = 0
         let basePlaneY = 0
+        let baseFitScale = 1
         let drawW = initW
         let drawH = initH
+
+        const layoutWinPlane = () => {
+          if (!winPlane) return
+          const padX = Math.max(6, stageW * (compactCameo ? 0.06 : 0.08))
+          const padTop = Math.max(8, stageH * (compactCameo ? 0.07 : 0.1))
+          const padBottom = Math.max(3, stageH * 0.025)
+          const availW = Math.max(24, stageW - padX * 2)
+          const availH = Math.max(24, stageH - padTop - padBottom)
+          winFitScale = Math.min(availW / winTexW, availH / winTexH)
+          winDrawW = winTexW * winFitScale
+          winDrawH = winTexH * winFitScale
+          winBasePlaneX = (stageW - winDrawW) * 0.5
+          winBasePlaneY = stageH - padBottom - winDrawH
+          winPlane.scale.set(winFitScale)
+          winPlane.position.set(winBasePlaneX, winBasePlaneY)
+        }
 
         const layoutPlane = (w: number, h: number) => {
           stageW = Math.max(48, Math.floor(w))
@@ -337,16 +405,47 @@ export function PixiLive2DMascot({
           const padBottom = Math.max(3, stageH * 0.025)
           const availW = Math.max(24, stageW - padX * 2)
           const availH = Math.max(24, stageH - padTop - padBottom)
-          const fitScale = Math.min(availW / texW, availH / texH)
-          drawW = texW * fitScale
-          drawH = texH * fitScale
+          baseFitScale = Math.min(availW / texW, availH / texH)
+          drawW = texW * baseFitScale
+          drawH = texH * baseFitScale
           basePlaneX = (stageW - drawW) * 0.5
           basePlaneY = stageH - padBottom - drawH
-          plane.scale.set(fitScale)
+          plane.scale.set(baseFitScale)
           plane.position.set(basePlaneX, basePlaneY)
+          layoutWinPlane()
         }
 
         layoutPlane(initW, initH)
+
+        // Preload optional expressive win/celebrate pose texture alongside idle pose (gracefully ignored if unavailable)
+        if (winPoseAsset && winPoseAsset !== src) {
+          void loadDecodedMascotImage(winPoseAsset)
+            .then((winImg) => {
+              if (cancelled || !appInited) return
+              const nw = winImg.naturalWidth || winImg.width
+              const nh = winImg.naturalHeight || winImg.height
+              if (nw <= 0 || nh <= 0) return
+              const winTex = Texture.from(winImg)
+              const nextWinPlane = new MeshPlane({
+                texture: winTex,
+                verticesX: VERTS_X,
+                verticesY: VERTS_Y,
+              })
+              nextWinPlane.autoResize = false
+              nextWinPlane.alpha = 0
+              nextWinPlane.visible = false
+              winBasePositions = new Float32Array(nextWinPlane.geometry.positions)
+              winTexW = Math.max(1, winTex.width || nw)
+              winTexH = Math.max(1, winTex.height || nh)
+              winPlane = nextWinPlane
+              const planeIdx = app.stage.getChildIndex(plane)
+              app.stage.addChildAt(nextWinPlane, Math.max(0, planeIdx + 1))
+              layoutWinPlane()
+            })
+            .catch(() => {
+              // Optional win pose asset unavailable — seamlessly stay on idle Live2D rig
+            })
+        }
 
         if (typeof ResizeObserver !== 'undefined') {
           observer = new ResizeObserver((entries) => {
@@ -371,10 +470,156 @@ export function PixiLive2DMascot({
         let smoothLookY = lookTargetRef.current.y
         let lookVelX = 0
         let lookVelY = 0
+        let winPoseBlend = isWinCelebrateMood(moodRef.current) ? 1 : 0
 
         const baseEmberCount = compactCameo ? 8 : 14
         const baseRuneCount = compactCameo ? 5 : 8
         const confettiCount = compactCameo ? 10 : 16
+        const sakuraHaloCount = compactCameo ? 8 : 14
+
+        const deformMascotMesh = (
+          targetPlane: MeshPlane,
+          basePos: Float32Array,
+          mTexW: number,
+          mTexH: number,
+          t: number,
+          curMood: PixiLive2DMascotProps['mood'],
+          isWinMood: boolean,
+          moodAge: number,
+          breathCycle: number,
+          microNod: number,
+          blinkEnv: number,
+          waveGain: number,
+          teaseWingCoil: number,
+          attackLunge: number,
+          attackWingSnap: number,
+          celebrateHop: number,
+          nearMissRecoil: number,
+          hypeActive: boolean,
+          hypeEnv: number,
+          hypeFlex: number,
+        ) => {
+          const parallaxUnitX = smoothLookX * mTexW * 0.052
+          const parallaxUnitY = smoothLookY * mTexH * 0.03
+          const positions = targetPlane.geometry.positions
+          for (let row = 0; row < VERTS_Y; row += 1) {
+            const v = row / (VERTS_Y - 1)
+            const grounded = v >= 0.86
+            const groundMask = grounded ? 0 : Math.min(1, (0.86 - v) / 0.14)
+            const breathBell =
+              !grounded && v >= 0.24 && v <= 0.62 ? Math.sin(((v - 0.24) / 0.38) * Math.PI) : 0
+            const headWeight = v < 0.32 ? Math.pow(Math.max(0, 1 - v / 0.32), 1.25) : 0
+            const headBlend = clamp((0.34 - v) / 0.14, 0, 1)
+            const coreParallaxGain = (0.48 + (1.0 - 0.48) * headBlend) * groundMask
+            const eyeBandWeight =
+              blinkEnv > 0.001 && v >= 0.14 && v <= 0.24 ? Math.sin(((v - 0.14) / 0.1) * Math.PI) : 0
+            const eyeCompressDir = (0.19 - v) / 0.05
+            const wingVWeight =
+              !grounded && v >= 0.3 && v <= 0.72 ? Math.sin(((v - 0.3) / 0.42) * Math.PI) : 0
+            const upperBias = Math.pow(Math.max(0, 1 - v), 1.08) * groundMask
+
+            for (let col = 0; col < VERTS_X; col += 1) {
+              const u = col / (VERTS_X - 1)
+              const idx = (row * VERTS_X + col) * 2
+              const bx = basePos[idx]
+              const by = basePos[idx + 1]
+
+              if (grounded) {
+                positions[idx] = bx
+                positions[idx + 1] = by
+                continue
+              }
+
+              let dx = 0
+              let dy = 0
+              const uFromCenter = u - 0.5
+              const absSide = Math.abs(uFromCenter)
+
+              if (breathBell > 0) {
+                dx += uFromCenter * breathBell * breathCycle * mTexW * 0.038
+                dy -= breathBell * (0.5 + 0.5 * breathCycle) * mTexH * 0.012
+              }
+              dx += Math.sin(t * 1.15) * upperBias * mTexW * 0.011
+
+              const outerMask = absSide > 0.2 ? clamp((absSide - 0.2) / 0.24, 0, 1) : 0
+              const parallaxGain = coreParallaxGain * (1 - outerMask) + 1.38 * outerMask * groundMask
+              dx += parallaxUnitX * parallaxGain
+              dy += parallaxUnitY * parallaxGain
+
+              if (headWeight > 0) {
+                dy +=
+                  uFromCenter * smoothLookX * headWeight * mTexH * 0.028 +
+                  microNod * headWeight * mTexH
+              }
+
+              if (eyeBandWeight > 0) {
+                const eyeFaceMask = Math.max(0, 1 - absSide / 0.32)
+                if (eyeFaceMask > 0) {
+                  dy += blinkEnv * eyeBandWeight * eyeFaceMask * eyeCompressDir * mTexH * 0.015
+                }
+              }
+
+              if (absSide > 0.16) {
+                const sideNorm = (absSide - 0.16) / 0.34
+                const clothFactor = sideNorm * sideNorm * groundMask
+                const wave = Math.sin(t * 3.4 - v * 6.0) + 0.45 * Math.sin(t * 5.7 + u * 4.2)
+                dx += wave * clothFactor * waveGain * mTexW * 0.018
+                dy += Math.cos(t * 3.1 - v * 5.2) * clothFactor * waveGain * mTexH * 0.007
+              }
+
+              if (wingVWeight > 0 && (u < 0.25 || u > 0.75)) {
+                const isLeadWing = u < 0.25
+                const wingHoriz = isLeadWing ? (0.25 - u) / 0.25 : (u - 0.75) / 0.25
+                const wingWeight = wingHoriz * wingVWeight * groundMask
+
+                if (teaseWingCoil > 0) {
+                  const coilX = isLeadWing ? 0.052 : 0.036
+                  const coilY = isLeadWing ? -0.022 : 0.016
+                  dx += teaseWingCoil * wingWeight * mTexW * coilX
+                  dy += teaseWingCoil * wingWeight * mTexH * coilY
+                }
+                if (attackWingSnap !== 0) {
+                  if (isLeadWing) {
+                    dx -= attackWingSnap * wingWeight * mTexW * 0.138
+                    dy -= attackWingSnap * wingWeight * mTexH * 0.034
+                  } else {
+                    dx += attackWingSnap * wingWeight * mTexW * 0.088
+                    dy += attackWingSnap * wingWeight * mTexH * 0.022
+                  }
+                }
+              }
+
+              if (curMood === 'tease') {
+                dy += upperBias * mTexH * 0.032
+                dx += uFromCenter * groundMask * mTexW * 0.026
+                dx += Math.sin(t * 44 + v * 9) * groundMask * mTexW * 0.0075
+              } else if (curMood === 'attack') {
+                dx -= attackLunge * upperBias * mTexW * 0.14
+                dy -= attackLunge * Math.sin(v * Math.PI) * groundMask * mTexH * 0.026
+                dx += uFromCenter * attackLunge * upperBias * mTexW * 0.042
+              } else if (isWinMood) {
+                const bounceGain = curMood === 'overdrive' ? 0.044 : 0.038
+                const stretch = (celebrateHop - 0.34) * bounceGain
+                dy -= stretch * upperBias * mTexH
+                dx -= uFromCenter * stretch * 0.85 * groundMask * mTexW
+              } else if (curMood === 'near-miss') {
+                if (headWeight > 0) {
+                  dx += nearMissRecoil * headWeight * mTexW * 0.095
+                }
+                dy += Math.exp(-moodAge * 2.6) * upperBias * mTexH * 0.018
+              }
+
+              if (hypeActive) {
+                dx += uFromCenter * (hypeEnv * 0.09 + hypeFlex * 0.032) * groundMask * mTexW
+                dy -= hypeEnv * upperBias * mTexH * 0.045
+              }
+
+              positions[idx] = bx + dx
+              positions[idx + 1] = by + dy
+            }
+          }
+          targetPlane.geometry.getBuffer('aPosition').update()
+        }
 
         tickerFn = (ticker) => {
           if (cancelled || isContextLost) return
@@ -383,6 +628,7 @@ export function PixiLive2DMascot({
           const t = clock
 
           const curMood = moodRef.current
+          const isWinMood = isWinCelebrateMood(curMood)
           if (curMood !== prevMood) {
             prevMood = curMood
             moodEnteredAt = t
@@ -400,6 +646,17 @@ export function PixiLive2DMascot({
           const streakIntensity = Math.min(3, streak)
           const streakWhole = Math.floor(streakIntensity)
 
+          // Smooth 180ms alpha crossfade between idle pose and expressive Win/Celebrate/Overdrive pose
+          const targetWinPose = winPlane && isWinMood ? 1 : 0
+          const crossfadeStep = dt / 0.18
+          if (winPoseBlend < targetWinPose) {
+            winPoseBlend = Math.min(1, winPoseBlend + crossfadeStep)
+          } else if (winPoseBlend > targetWinPose) {
+            winPoseBlend = Math.max(0, winPoseBlend - crossfadeStep)
+          }
+          const easedWinAlpha = winPoseBlend * winPoseBlend * (3 - 2 * winPoseBlend)
+          const swapPop = 1 + Math.sin(easedWinAlpha * Math.PI) * 0.032
+
           // Spring-damped head look-tracking toward cursor / active winning reel
           const targetX = lookTargetRef.current.x
           const targetY = lookTargetRef.current.y
@@ -410,11 +667,11 @@ export function PixiLive2DMascot({
           smoothLookX = clamp(smoothLookX + lookVelX * dt, -1.15, 1.15)
           smoothLookY = clamp(smoothLookY + lookVelY * dt, -1.15, 1.15)
 
-          // Cloth / hair wave surge multiplier (2.4x during tease, attack, celebrate, or hype, boosted by streak)
+          // Cloth / hair wave surge multiplier
           let waveGain = 1.0
           if (curMood === 'tease') waveGain = 2.4
           else if (curMood === 'attack') waveGain = 2.55
-          else if (curMood === 'celebrate') waveGain = 2.42
+          else if (isWinMood) waveGain = curMood === 'overdrive' ? 2.62 : 2.42
           else if (curMood === 'near-miss') waveGain = 1.25
           if (hypeActive) {
             const hypeBoost = 1.0 + 1.45 * Math.sin((hypeAge / 0.72) * Math.PI)
@@ -424,7 +681,7 @@ export function PixiLive2DMascot({
 
           // State-specific envelopes computed once per frame
           const breathSpeed =
-            (curMood === 'tease' ? 3.4 : curMood === 'celebrate' ? 2.85 : 2.15) + streakIntensity * 0.25
+            (curMood === 'tease' ? 3.4 : isWinMood ? 2.95 : 2.15) + streakIntensity * 0.25
           const breathCycle = Math.sin(t * breathSpeed)
           const microNod = Math.sin(t * 1.85 + 0.6) * 0.009 + Math.sin(t * 3.1) * 0.003
 
@@ -449,7 +706,6 @@ export function PixiLive2DMascot({
                 ? Math.sin((phase / 0.24) * Math.PI * 0.5)
                 : Math.cos(((phase - 0.24) / 0.76) * Math.PI * 0.5) * Math.exp(-(phase - 0.24) * 2.4)
 
-            // Asymmetric weapon/hand pre-coil (0..65ms) -> explosive forward snap -> spring-damped recoil
             if (moodAge < 0.065) {
               attackWingSnap = -0.36 * Math.sin((moodAge / 0.065) * Math.PI)
             } else {
@@ -460,7 +716,9 @@ export function PixiLive2DMascot({
             }
           }
 
-          const celebrateHop = curMood === 'celebrate' ? Math.abs(Math.sin(t * 5.6)) : 0
+          const celebrateHop = isWinMood
+            ? Math.abs(Math.sin(t * (curMood === 'overdrive' ? 6.4 : 5.7)))
+            : 0
           const nearMissRecoil =
             curMood === 'near-miss' ? Math.sin(moodAge * 28) * Math.exp(-moodAge * 5) : 0
 
@@ -471,157 +729,83 @@ export function PixiLive2DMascot({
             hypeFlex = Math.sin(hypeAge * 18) * Math.exp(-hypeAge * 5.2)
           }
 
-          // Base multi-layer depth parallax displacements (head 1.0x, torso 0.48x, outer cloak/hair/wings 1.38x)
-          const parallaxUnitX = smoothLookX * texW * 0.052
-          const parallaxUnitY = smoothLookY * texH * 0.03
+          // Crossfade visibility & deform active MeshPlane(s) cleanly
+          const showIdlePlane = !winPlane || easedWinAlpha < 0.998
+          const showWinPlane = Boolean(winPlane && winBasePositions && easedWinAlpha > 0.002)
 
-          // Deform 10x14 MeshPlane vertices in place
-          const positions = plane.geometry.positions
-          for (let row = 0; row < VERTS_Y; row += 1) {
-            const v = row / (VERTS_Y - 1)
-            // Zone 1: Grounded feet (v >= 0.86) remain strictly anchored (dx = 0, dy = 0)
-            const grounded = v >= 0.86
-            const groundMask = grounded ? 0 : Math.min(1, (0.86 - v) / 0.14)
+          plane.visible = showIdlePlane
+          plane.alpha = showIdlePlane ? (winPlane ? 1 - easedWinAlpha : 1) : 0
+          if (showIdlePlane) {
+            deformMascotMesh(
+              plane,
+              basePositions,
+              texW,
+              texH,
+              t,
+              curMood,
+              isWinMood,
+              moodAge,
+              breathCycle,
+              microNod,
+              blinkEnv,
+              waveGain,
+              teaseWingCoil,
+              attackLunge,
+              attackWingSnap,
+              celebrateHop,
+              nearMissRecoil,
+              hypeActive,
+              hypeEnv,
+              hypeFlex,
+            )
+          }
 
-            // Zone 2: Ribcage breathing bell (v: 0.24..0.62)
-            const breathBell =
-              !grounded && v >= 0.24 && v <= 0.62 ? Math.sin(((v - 0.24) / 0.38) * Math.PI) : 0
-
-            // Zone 3: Head tilt, multi-layer parallax blend & eye-blink band (v: 0.14..0.24)
-            const headWeight = v < 0.32 ? Math.pow(Math.max(0, 1 - v / 0.32), 1.25) : 0
-            const headBlend = clamp((0.34 - v) / 0.14, 0, 1)
-            const coreParallaxGain = (0.48 + (1.0 - 0.48) * headBlend) * groundMask
-
-            const eyeBandWeight =
-              blinkEnv > 0.001 && v >= 0.14 && v <= 0.24 ? Math.sin(((v - 0.14) / 0.1) * Math.PI) : 0
-            const eyeCompressDir = (0.19 - v) / 0.05
-
-            // Zone 4: Weapon / hand outer-wing vertical envelope (v: 0.30..0.72)
-            const wingVWeight =
-              !grounded && v >= 0.3 && v <= 0.72 ? Math.sin(((v - 0.3) / 0.42) * Math.PI) : 0
-
-            const upperBias = Math.pow(Math.max(0, 1 - v), 1.08) * groundMask
-
-            for (let col = 0; col < VERTS_X; col += 1) {
-              const u = col / (VERTS_X - 1)
-              const idx = (row * VERTS_X + col) * 2
-              const bx = basePositions[idx]
-              const by = basePositions[idx + 1]
-
-              if (grounded) {
-                positions[idx] = bx
-                positions[idx + 1] = by
-                continue
-              }
-
-              let dx = 0
-              let dy = 0
-              const uFromCenter = u - 0.5
-              const absSide = Math.abs(uFromCenter)
-
-              // 2. Ribcage breathing (organic chest inflation + gentle shoulder rise + subtle torso sway)
-              if (breathBell > 0) {
-                dx += uFromCenter * breathBell * breathCycle * texW * 0.038
-                dy -= breathBell * (0.5 + 0.5 * breathCycle) * texH * 0.012
-              }
-              dx += Math.sin(t * 1.15) * upperBias * texW * 0.011
-
-              // 3. Multi-Layer Depth Parallax (head 1.0x, torso 0.48x, outer cloak/hair/wings 1.38x)
-              const outerMask = absSide > 0.2 ? clamp((absSide - 0.2) / 0.24, 0, 1) : 0
-              const parallaxGain = coreParallaxGain * (1 - outerMask) + 1.38 * outerMask * groundMask
-              dx += parallaxUnitX * parallaxGain
-              dy += parallaxUnitY * parallaxGain
-
-              // Head tilt roll & natural micro-nod
-              if (headWeight > 0) {
-                dy +=
-                  uFromCenter * smoothLookX * headWeight * texH * 0.028 +
-                  microNod * headWeight * texH
-              }
-
-              // Periodic 140ms Eye-Blink upper-head micro-compression (v: 0.14..0.24)
-              if (eyeBandWeight > 0) {
-                const eyeFaceMask = Math.max(0, 1 - absSide / 0.32)
-                if (eyeFaceMask > 0) {
-                  dy += blinkEnv * eyeBandWeight * eyeFaceMask * eyeCompressDir * texH * 0.015
-                }
-              }
-
-              // 4. Cloth / hair / cloak wave physics (|u - 0.5| > 0.16)
-              if (absSide > 0.16) {
-                const sideNorm = (absSide - 0.16) / 0.34
-                const clothFactor = sideNorm * sideNorm * groundMask
-                const wave = Math.sin(t * 3.4 - v * 6.0) + 0.45 * Math.sin(t * 5.7 + u * 4.2)
-                dx += wave * clothFactor * waveGain * texW * 0.018
-                dy += Math.cos(t * 3.1 - v * 5.2) * clothFactor * waveGain * texH * 0.007
-              }
-
-              // 5. Asymmetric Weapon / Hand Anticipation Wind-Up & Recoil (u < 0.25 || u > 0.75, v: 0.30..0.72)
-              if (wingVWeight > 0 && (u < 0.25 || u > 0.75)) {
-                const isLeadWing = u < 0.25
-                const wingHoriz = isLeadWing ? (0.25 - u) / 0.25 : (u - 0.75) / 0.25
-                const wingWeight = wingHoriz * wingVWeight * groundMask
-
-                if (teaseWingCoil > 0) {
-                  // Coil back slightly away from reels on tease, asymmetric leverage across arms
-                  const coilX = isLeadWing ? 0.052 : 0.036
-                  const coilY = isLeadWing ? -0.022 : 0.016
-                  dx += teaseWingCoil * wingWeight * texW * coilX
-                  dy += teaseWingCoil * wingWeight * texH * coilY
-                }
-                if (attackWingSnap !== 0) {
-                  // Explosive forward weapon snap on lead wing + counter-swing + spring recoil
-                  if (isLeadWing) {
-                    dx -= attackWingSnap * wingWeight * texW * 0.138
-                    dy -= attackWingSnap * wingWeight * texH * 0.034
-                  } else {
-                    dx += attackWingSnap * wingWeight * texW * 0.088
-                    dy += attackWingSnap * wingWeight * texH * 0.022
-                  }
-                }
-              }
-
-              // 6. Expressive state deformations
-              if (curMood === 'tease') {
-                // Coiled anticipation crouch + rapid energy quiver
-                dy += upperBias * texH * 0.032
-                dx += uFromCenter * groundMask * texW * 0.026
-                dx += Math.sin(t * 44 + v * 9) * groundMask * texW * 0.0075
-              } else if (curMood === 'attack') {
-                // Forward arm/weapon lunge toward reels (dx < 0) + squash/stretch + spring recoil
-                dx -= attackLunge * upperBias * texW * 0.14
-                dy -= attackLunge * Math.sin(v * Math.PI) * groundMask * texH * 0.026
-                dx += uFromCenter * attackLunge * upperBias * texW * 0.042
-              } else if (curMood === 'celebrate') {
-                // Victory squash & stretch synchronized with energetic hop-bounce
-                const stretch = (celebrateHop - 0.35) * 0.036
-                dy -= stretch * upperBias * texH
-                dx -= uFromCenter * stretch * 0.85 * groundMask * texW
-              } else if (curMood === 'near-miss') {
-                // Quick horizontal head-shake recoil + subtle shoulder droop
-                if (headWeight > 0) {
-                  dx += nearMissRecoil * headWeight * texW * 0.095
-                }
-                dy += Math.exp(-moodAge * 2.6) * upperBias * texH * 0.018
-              }
-
-              // Click-to-hype crisp flex swell
-              if (hypeActive) {
-                dx += uFromCenter * (hypeEnv * 0.09 + hypeFlex * 0.032) * groundMask * texW
-                dy -= hypeEnv * upperBias * texH * 0.045
-              }
-
-              positions[idx] = bx + dx
-              positions[idx + 1] = by + dy
+          if (winPlane && winBasePositions) {
+            winPlane.visible = showWinPlane
+            winPlane.alpha = showWinPlane ? easedWinAlpha : 0
+            if (showWinPlane) {
+              deformMascotMesh(
+                winPlane,
+                winBasePositions,
+                winTexW,
+                winTexH,
+                t,
+                curMood,
+                isWinMood,
+                moodAge,
+                breathCycle,
+                microNod,
+                blinkEnv,
+                waveGain,
+                teaseWingCoil,
+                attackLunge,
+                attackWingSnap,
+                celebrateHop,
+                nearMissRecoil,
+                hypeActive,
+                hypeEnv,
+                hypeFlex,
+              )
             }
           }
 
-          plane.geometry.getBuffer('aPosition').update()
-
-          // Whole-plane hop offset during celebrate (feet stay grounded in all other states)
-          const hopPx = curMood === 'celebrate' ? celebrateHop * stageH * (compactCameo ? 0.055 : 0.068) : 0
+          // Whole-plane buoyant bounce during win/celebrate/overdrive (feet stay grounded in all other states)
+          const hopAmp = compactCameo ? 0.058 : curMood === 'overdrive' ? 0.076 : 0.068
+          const hopPx = isWinMood ? celebrateHop * stageH * hopAmp : 0
           const lungeOffsetPx = curMood === 'attack' ? -attackLunge * stageW * 0.055 : 0
-          plane.position.set(basePlaneX + lungeOffsetPx, basePlaneY - hopPx)
+          const popScaleX = baseFitScale * swapPop
+          const popDx = (drawW * (swapPop - 1)) * 0.5
+          const popDy = drawH * (swapPop - 1)
+          plane.scale.set(popScaleX)
+          plane.position.set(basePlaneX - popDx + lungeOffsetPx, basePlaneY - popDy - hopPx)
+
+          if (winPlane) {
+            const winPopScale = winFitScale * swapPop
+            const winPopDx = (winDrawW * (swapPop - 1)) * 0.5
+            const winPopDy = winDrawH * (swapPop - 1)
+            winPlane.scale.set(winPopScale)
+            winPlane.position.set(winBasePlaneX - winPopDx + lungeOffsetPx, winBasePlaneY - winPopDy - hopPx)
+          }
 
           // 7. Layered WebGL Aura VFX (behind & over mesh — 100% deterministic trig/index formulas)
           const accentNum = accentNumRef.current
@@ -629,17 +813,21 @@ export function PixiLive2DMascot({
           const cx = stageW * 0.5
           const cy = stageH * 0.56
           const minDim = Math.min(stageW, stageH)
-          const headAnchorX = basePlaneX + drawW * 0.5 + lungeOffsetPx + smoothLookX * drawW * 0.052
-          const headAnchorY = basePlaneY + drawH * 0.195 - hopPx + smoothLookY * drawH * 0.03
+          const activeBaseX = showWinPlane && easedWinAlpha > 0.5 ? winBasePlaneX : basePlaneX
+          const activeBaseY = showWinPlane && easedWinAlpha > 0.5 ? winBasePlaneY : basePlaneY
+          const activeDrawW = showWinPlane && easedWinAlpha > 0.5 ? winDrawW : drawW
+          const activeDrawH = showWinPlane && easedWinAlpha > 0.5 ? winDrawH : drawH
+          const headAnchorX = activeBaseX + activeDrawW * 0.5 + lungeOffsetPx + smoothLookX * activeDrawW * 0.052
+          const headAnchorY = activeBaseY + activeDrawH * 0.195 - hopPx + smoothLookY * activeDrawH * 0.03
 
           backFx.clear()
           frontFx.clear()
 
           // Soft concentric WebGL aura backdrop behind character (evolves with streakLevel)
-          const isOverdrive = streak >= 3
+          const isOverdrive = streak >= 3 || curMood === 'overdrive'
           const isElectric = streak >= 2
           const auraColor =
-            curMood === 'celebrate' || isOverdrive
+            isWinMood || isOverdrive
               ? GOLD_NUM
               : curMood === 'near-miss'
                 ? NEARMISS_NUM
@@ -652,23 +840,23 @@ export function PixiLive2DMascot({
           const streakAlphaBoost = streakIntensity * 0.055
           const auraBaseR =
             minDim *
-            (curMood === 'attack' ? 0.44 : curMood === 'celebrate' ? 0.42 : 0.36) *
+            (curMood === 'attack' ? 0.44 : isWinMood ? 0.43 : 0.36) *
             auraPulse *
             streakScaleBoost
 
           backFx.circle(cx, cy, auraBaseR)
           backFx.fill({
             color: auraColor,
-            alpha: Math.min(0.42, (curMood === 'idle' ? 0.11 : 0.2) + streakAlphaBoost),
+            alpha: Math.min(0.42, (curMood === 'idle' ? 0.11 : 0.21) + streakAlphaBoost),
           })
           backFx.circle(cx, cy, auraBaseR * 0.66)
           backFx.fill({
-            color: curMood === 'celebrate' || isOverdrive ? CREAM_NUM : secondaryNum,
-            alpha: Math.min(0.36, (curMood === 'idle' ? 0.09 : 0.16) + streakAlphaBoost * 0.8),
+            color: isWinMood || isOverdrive ? CREAM_NUM : secondaryNum,
+            alpha: Math.min(0.36, (curMood === 'idle' ? 0.09 : 0.17) + streakAlphaBoost * 0.8),
           })
 
           // Streak-Evolving Overdrive Rings & Corona (1 = heated, 2 = electric, 3+ = blazing golden overdrive)
-          if (streak >= 1) {
+          if (streak >= 1 || curMood === 'overdrive') {
             const heatedRingR = minDim * (0.31 + 0.03 * Math.sin(t * 4.2))
             backFx.circle(cx, cy, heatedRingR)
             backFx.stroke({
@@ -677,8 +865,7 @@ export function PixiLive2DMascot({
               alpha: 0.34 + 0.14 * Math.sin(t * 5.0),
             })
 
-            if (isElectric) {
-              // Electric arc pulses orbiting the character silhouette
+            if (isElectric || curMood === 'overdrive') {
               const arcCount = isOverdrive ? 6 : 4
               for (let a = 0; a < arcCount; a += 1) {
                 const baseAngle = t * (isOverdrive ? 2.4 : 1.75) + (a / arcCount) * Math.PI * 2
@@ -693,7 +880,6 @@ export function PixiLive2DMascot({
             }
 
             if (isOverdrive) {
-              // Blazing golden overdrive radiant corona rays
               const rayCount = compactCameo ? 8 : 12
               for (let k = 0; k < rayCount; k += 1) {
                 const angle = (k / rayCount) * Math.PI * 2 + t * 0.42
@@ -710,18 +896,16 @@ export function PixiLive2DMascot({
             }
           }
 
-          // Golden Crown Arc Halo behind the head when streakLevel >= 2 or mood === 'celebrate'
-          if (streak >= 2 || curMood === 'celebrate') {
-            const haloIntensity = isOverdrive || curMood === 'celebrate' ? 1.0 : 0.78
-            const haloR = Math.max(16, drawW * (compactCameo ? 0.34 : 0.36))
+          // Golden Crown Arc Halo behind the head when streakLevel >= 2 or Win/Celebrate/Overdrive
+          if (streak >= 2 || isWinMood) {
+            const haloIntensity = isOverdrive || isWinMood ? 1.0 : 0.78
+            const haloR = Math.max(16, activeDrawW * (compactCameo ? 0.34 : 0.36))
             const haloPulse = 0.94 + 0.06 * Math.sin(t * 4.4)
             const rMain = haloR * haloPulse
 
-            // Soft golden backlight behind head
             backFx.circle(headAnchorX, headAnchorY, rMain * 0.95)
             backFx.fill({ color: GOLD_NUM, alpha: 0.16 * haloIntensity })
 
-            // Primary golden crown arc + crisp cream inner rim
             strokeCleanArc(backFx, headAnchorX, headAnchorY, rMain, Math.PI * 1.08, Math.PI * 1.92, {
               color: GOLD_NUM,
               width: compactCameo ? 2.4 : 3.2,
@@ -733,7 +917,6 @@ export function PixiLive2DMascot({
               alpha: 0.72 * haloIntensity,
             })
 
-            // Radiant crown spikes along upper arc
             const spikeCount = compactCameo ? 5 : 7
             for (let s = 0; s < spikeCount; s += 1) {
               const frac = spikeCount > 1 ? s / (spikeCount - 1) : 0.5
@@ -755,7 +938,6 @@ export function PixiLive2DMascot({
               })
             }
 
-            // Crown apex diamond jewel
             drawDiamond(
               backFx,
               headAnchorX,
@@ -767,12 +949,12 @@ export function PixiLive2DMascot({
             )
           }
 
-          // Celebrate: Soft inset golden spotlight cone (translucent fill only, no stroke) + glowing floor disc
-          if (curMood === 'celebrate') {
+          // Win / Celebrate / Overdrive: Soft inset golden spotlight cone + glowing floor disc
+          if (isWinMood) {
             const coneTopY = Math.max(4, stageH * 0.04)
             const coneBotY = stageH * 0.94
-            const outerTopHalf = Math.min(stageW * 0.11, drawW * 0.22)
-            const outerBotHalf = Math.min(stageW * 0.38, drawW * 0.48)
+            const outerTopHalf = Math.min(stageW * 0.11, activeDrawW * 0.22)
+            const outerBotHalf = Math.min(stageW * 0.38, activeDrawW * 0.48)
             const innerTopHalf = outerTopHalf * 0.56
             const innerBotHalf = outerBotHalf * 0.62
 
@@ -806,7 +988,7 @@ export function PixiLive2DMascot({
             backFx.ellipse(
               cx,
               stageH * 0.95,
-              Math.min(drawW * 0.4, stageW * 0.4),
+              Math.min(activeDrawW * 0.4, stageW * 0.4),
               Math.max(4, stageH * 0.024),
             )
             backFx.fill({ color: GOLD_NUM, alpha: 0.38 })
@@ -846,12 +1028,12 @@ export function PixiLive2DMascot({
             }
           }
 
-          // Deterministic rising theme embers / sparks behind character (density & speed scale with streakLevel)
+          // Deterministic rising theme embers / sparks behind character
           const activeEmberCount = baseEmberCount + streakWhole * (compactCameo ? 3 : 5)
           const emberColor =
             curMood === 'near-miss'
               ? NEARMISS_NUM
-              : curMood === 'celebrate' || isOverdrive
+              : isWinMood || isOverdrive
                 ? GOLD_NUM
                 : isElectric
                   ? ELECTRIC_NUM
@@ -873,7 +1055,7 @@ export function PixiLive2DMascot({
             backFx.fill({ color: i % 4 === 0 ? CREAM_NUM : emberColor, alpha })
           }
 
-          // Orbiting rune diamond glints over/around hero (speed & count scale with streakLevel)
+          // Orbiting rune diamond glints over/around hero
           const activeRuneCount = baseRuneCount + Math.min(3, streakWhole) * (compactCameo ? 1 : 2)
           const runeSpeedBase = 0.78 + streakIntensity * 0.42
           const orbitRx = Math.min(stageW * 0.36, compactCameo ? 46 : 74)
@@ -889,14 +1071,14 @@ export function PixiLive2DMascot({
             drawDiamond(targetGfx, ox, oy, sz * 0.75, sz * 1.15, runeCol, pulse)
           }
 
-          // Twin Eye / Visor Specular Glint Flash (periodic 3.8s blink pulse + intensified glow on hype states/streak >= 2)
+          // Twin Eye / Visor Specular Glint Flash + Subtle Win Eye-Sparkle Gleam
           const highIntensityEye =
-            curMood === 'tease' || curMood === 'attack' || curMood === 'celebrate' || streak >= 2
-          const eyeSpread = Math.max(5, drawW * 0.072)
+            curMood === 'tease' || curMood === 'attack' || isWinMood || streak >= 2
+          const eyeSpread = Math.max(5, activeDrawW * 0.072)
           const leftEyeX = headAnchorX - eyeSpread
           const rightEyeX = headAnchorX + eyeSpread
           const eyeColor =
-            curMood === 'celebrate' || isOverdrive
+            isWinMood || isOverdrive
               ? GOLD_NUM
               : isElectric
                 ? ELECTRIC_NUM
@@ -904,7 +1086,7 @@ export function PixiLive2DMascot({
 
           if (highIntensityEye) {
             const steadyGlow =
-              (curMood === 'attack' || curMood === 'celebrate' || isOverdrive ? 0.42 : 0.28) +
+              (curMood === 'attack' || isWinMood || isOverdrive ? 0.42 : 0.28) +
               0.16 * Math.sin(t * 5.8)
             const eyeDotR = compactCameo ? 2.2 : 3.1
             frontFx.circle(leftEyeX, headAnchorY, eyeDotR * 2.2)
@@ -915,6 +1097,14 @@ export function PixiLive2DMascot({
             frontFx.fill({ color: CREAM_NUM, alpha: steadyGlow })
             frontFx.circle(rightEyeX, headAnchorY, eyeDotR * 0.85)
             frontFx.fill({ color: CREAM_NUM, alpha: steadyGlow })
+
+            // Subtle twinkling twin eye-sparkle star gleam during Win / Celebrate / Overdrive
+            if (isWinMood) {
+              const gleamPulse = 0.45 + 0.55 * Math.sin(t * 8.6)
+              const starR = (compactCameo ? 3.2 : 5.2) * (0.65 + 0.35 * gleamPulse)
+              drawFourPointStar(frontFx, leftEyeX, headAnchorY, starR, CREAM_NUM, 0.52 + 0.36 * gleamPulse)
+              drawFourPointStar(frontFx, rightEyeX, headAnchorY, starR, CREAM_NUM, 0.52 + 0.36 * gleamPulse)
+            }
           }
 
           if (blinkEnv > 0.02) {
@@ -922,7 +1112,6 @@ export function PixiLive2DMascot({
             const glintR = (compactCameo ? 4.4 : 6.8) * blinkEnv * flashBoost
             const glintAlpha = Math.min(0.98, blinkEnv * (highIntensityEye ? 0.96 : 0.72))
 
-            // Horizontal twin visor specular streak
             const streakHalf = eyeSpread * (1.55 + 0.35 * blinkEnv)
             frontFx.moveTo(headAnchorX - streakHalf, headAnchorY)
             frontFx.lineTo(headAnchorX + streakHalf, headAnchorY)
@@ -945,20 +1134,57 @@ export function PixiLive2DMascot({
           if (glintCycle < 0.32) {
             const gNorm = glintCycle / 0.32
             const gAlpha = Math.sin(gNorm * Math.PI) * (curMood === 'idle' ? 0.58 : 0.85)
-            const headY = basePlaneY + drawH * 0.23 - hopPx
-            const glintX = basePlaneX + drawW * (0.32 + gNorm * 0.36) + smoothLookX * drawW * 0.04
+            const headY = activeBaseY + activeDrawH * 0.23 - hopPx
+            const glintX = activeBaseX + activeDrawW * (0.32 + gNorm * 0.36) + smoothLookX * activeDrawW * 0.04
             drawFourPointStar(
               frontFx,
               glintX,
-              headY + smoothLookY * drawH * 0.02,
+              headY + smoothLookY * activeDrawH * 0.02,
               (compactCameo ? 4.5 : 7) * Math.sin(gNorm * Math.PI),
               CREAM_NUM,
               gAlpha,
             )
           }
 
-          // Celebrate: Rising golden sparkle confetti over character
-          if (curMood === 'celebrate') {
+          // Win / Celebrate / Overdrive: Swirling sakura-petal, star & sparkle halo particles + rising gold confetti
+          if (isWinMood) {
+            const swirlRx = Math.min(stageW * 0.42, activeDrawW * 0.54)
+            const swirlRy = Math.min(stageH * 0.14, activeDrawH * 0.16)
+            for (let s = 0; s < sakuraHaloCount; s += 1) {
+              const phase = (s / sakuraHaloCount) * Math.PI * 2
+              const life = (t * 0.46 + deterministicUnit(s * 14.3 + 2.7)) % 1
+              const orbitAng = t * 2.25 + phase + life * 2.4
+              const sx = cx + Math.cos(orbitAng) * swirlRx * (0.78 + 0.24 * Math.sin(life * Math.PI))
+              const sy = stageH * (0.86 - life * 0.74) + Math.sin(orbitAng) * swirlRy
+              const depthFront = Math.sin(orbitAng) >= 0
+              const targetGfx = depthFront ? frontFx : backFx
+              const sAlpha = Math.sin(life * Math.PI) * (depthFront ? 0.94 : 0.55)
+              const pSize = (compactCameo ? 2.6 : 4.1) + (s % 3) * 0.95
+              if (s % 3 === 0) {
+                drawSakuraPetal(
+                  targetGfx,
+                  sx,
+                  sy,
+                  pSize,
+                  t * 3.1 + s * 1.3,
+                  s % 2 === 0 ? 0xffb3d1 : accentNum,
+                  sAlpha,
+                )
+              } else if (s % 3 === 1) {
+                drawFourPointStar(
+                  targetGfx,
+                  sx,
+                  sy,
+                  pSize * 1.25,
+                  s % 2 === 0 ? CREAM_NUM : GOLD_NUM,
+                  sAlpha,
+                )
+              } else {
+                targetGfx.circle(sx, sy, pSize * 0.52)
+                targetGfx.fill({ color: secondaryNum, alpha: sAlpha * 0.88 })
+              }
+            }
+
             for (let i = 0; i < confettiCount; i += 1) {
               const u1 = deterministicUnit(i * 17.3 + 3.1)
               const u2 = deterministicUnit(i * 29.7 + 9.4)
@@ -1086,11 +1312,13 @@ export function PixiLive2DMascot({
         }
       }
     }
-  }, [compactCameo, hardFallback, src])
+  }, [compactCameo, hardFallback, src, winPoseAsset])
 
-  const showCrownHalo = safeStreak >= 2 || mood === 'celebrate'
+  const winMoodActive = isWinCelebrateMood(mood)
+  const hasFallbackWinPose = Boolean(winPoseAsset && winPoseAsset !== src && !winPoseFailed)
+  const showCrownHalo = safeStreak >= 2 || winMoodActive
   const fallbackAuraHex =
-    mood === 'celebrate' || safeStreak >= 3
+    winMoodActive || safeStreak >= 3
       ? '#ffd43b'
       : mood === 'near-miss'
         ? '#f87171'
@@ -1099,7 +1327,7 @@ export function PixiLive2DMascot({
           : accentHex
   const fallbackGlowOpacity = Math.min(0.82, (mood === 'idle' ? 0.34 : 0.56) + Math.min(3, safeStreak) * 0.1)
   const fallbackFilter =
-    mood === 'celebrate' || safeStreak >= 3
+    winMoodActive || safeStreak >= 3
       ? `drop-shadow(0 0 22px rgba(255, 212, 59, 0.88)) drop-shadow(0 0 12px ${accentHex})`
       : mood === 'attack'
         ? `drop-shadow(0 0 24px ${accentHex}) brightness(1.15)`
@@ -1160,8 +1388,26 @@ export function PixiLive2DMascot({
         alt={alt}
         onError={onError}
         className={`relative z-10 max-h-full max-w-full object-contain object-bottom ${fallbackRigClass(mood, !motionDisabled)}`}
-        style={{ filter: fallbackFilter }}
+        style={{
+          filter: fallbackFilter,
+          opacity: hasFallbackWinPose && winMoodActive ? 0 : 1,
+          transition: 'opacity 180ms ease-out',
+        }}
       />
+      {hasFallbackWinPose && winPoseAsset && (
+        <img
+          src={winPoseAsset}
+          alt=""
+          aria-hidden="true"
+          onError={() => setWinPoseFailed(true)}
+          className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 mx-auto max-h-full max-w-full object-contain object-bottom ${fallbackRigClass(mood, !motionDisabled)}`}
+          style={{
+            filter: fallbackFilter,
+            opacity: winMoodActive ? 1 : 0,
+            transition: 'opacity 180ms ease-out',
+          }}
+        />
+      )}
     </div>
   )
 

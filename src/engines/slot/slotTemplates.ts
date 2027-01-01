@@ -93,6 +93,14 @@ export interface FeatureBuyTier {
 
 export type SlotVolatility = 'Low' | 'Medium' | 'Med-High' | 'High' | 'Very High'
 
+export type SlotEngineStyle =
+  | 'standard-5x3'
+  | 'slasher-5x4'
+  | 'megaways-6r'
+  | 'fortune-3x3'
+  | 'tumble-6x5'
+  | 'trinity-5x5'
+
 export type SlotSymbolKind = 'regular' | 'wild' | 'scatter' | 'bonus' | 'multiplier'
 
 export interface SlotSymbolDefinition {
@@ -105,6 +113,12 @@ export interface SlotSymbolDefinition {
   payouts: Record<number, number>
   /** When true, render a crisp procedural metallic badge in Pixi/UI instead of a clipped rank bitmap. */
   proceduralRank?: boolean
+  /** Distinct badge text stamped on special symbols (wild/scatter/bonus/multiplier) so they never look like plain premium copies. */
+  badgeText?: string
+  /** Dedicated glow accent color (0xRRGGBB) distinguishing special symbols from regular illustrated premiums. */
+  glowColor?: number
+  /** Dedicated CSS hex glow accent color for UI badges/halos on special symbols. */
+  glowHex?: string
 }
 
 export interface SlotAtmosphere {
@@ -179,6 +193,18 @@ export interface SlotTemplate {
   collectorValues?: readonly number[]
   atmosphere: SlotAtmosphere
   symbols: readonly SlotSymbolDefinition[]
+  /** Dedicated full-reel vertical Expanded Wild splash art asset URL, when available. */
+  expandedWildAsset?: string
+  /** Dedicated expressive Win/Celebrate mascot sprite URL, when available. */
+  mascotWinAsset?: string
+  /** Explicit mechanical archetype tag differentiating GamPo slot engine families. */
+  engineStyle?: SlotEngineStyle
+  /** Optional mascot character name and stage role metadata. */
+  mascotName?: string
+  mascotTitle?: string
+  /** Optional bespoke mascot hype/win dialogue callouts. */
+  mascotDialogue?: readonly string[]
+  mascotCelebrateCallout?: string
   /** A direct, user-facing disclosure suitable for the simulator UI. */
   rtpDisclosure: string
 }
@@ -193,6 +219,13 @@ interface TemplateConfig {
   mechanicFamily: SlotMechanicFamily
   mechanicLabel: string
   signatureMechanic: SlotSignatureMechanic
+  engineStyle?: SlotEngineStyle
+  expandedWildAsset?: string
+  mascotWinAsset?: string
+  mascotName?: string
+  mascotTitle?: string
+  mascotDialogue?: readonly string[]
+  mascotCelebrateCallout?: string
   cabinetTheme: SlotCabinetTheme
   ambientParticle: SlotAmbientParticle
   mechanicBadge: string
@@ -272,6 +305,30 @@ const SLOT_MECHANIC_SHORT_BADGES: Record<SlotTemplateId, string> = {
   'tome-of-life': 'BOOK EXPAND',
 }
 
+const SLOT_ENGINE_STYLES: Record<SlotTemplateId, SlotEngineStyle> = {
+  'vault-rush': 'fortune-3x3',
+  'river-catcher': 'standard-5x3',
+  'dust-rail': 'slasher-5x4',
+  'storm-banner': 'slasher-5x4',
+  'bassline-bonus': 'slasher-5x4',
+  'scarab-spin': 'standard-5x3',
+  bars: 'standard-5x3',
+  'blue-samurai': 'slasher-5x4',
+  'wanted-revelation': 'trinity-5x5',
+  'gates-ascent': 'megaways-6r',
+  'bass-bayou': 'standard-5x3',
+  'mummy-cascade': 'slasher-5x4',
+  'phoenix-megaways': 'megaways-6r',
+  'mansion-megaways': 'megaways-6r',
+  'ghostblade-strike': 'slasher-5x4',
+  'iron-fist': 'slasher-5x4',
+  'coop-cluck': 'fortune-3x3',
+  'miko-spirit': 'slasher-5x4',
+  'forge-anvil': 'slasher-5x4',
+  'gummy-drops': 'tumble-6x5',
+  'tome-of-life': 'standard-5x3',
+}
+
 const SLOT_UNIQUE_TWISTS: Record<
   SlotTemplateId,
   { id: SlotUniqueTwistId; badge: string; desc: string }
@@ -279,7 +336,7 @@ const SLOT_UNIQUE_TWISTS: Record<
   'vault-rush': {
     id: 'vault-door-pick',
     badge: 'VAULT DOOR PICK',
-    desc: 'Crack 1 of 3 Armored Steel Vault Doors before Hold & Win Respin 1 to pre-lock a Collector, Doubler ×2, or 50× Gold Coin.',
+    desc: 'Crack 1 of 3 Armored Steel Vault Doors before Hold & Win Respin 1 to pre-lock a Collector, Doubler ×2, or 50× Gold Coin — fill or match all center 3×3 positions for a 10× Full-Board Fortune Bonus!',
   },
   'river-catcher': {
     id: 'river-golden-net',
@@ -299,7 +356,7 @@ const SLOT_UNIQUE_TWISTS: Record<
   'bassline-bonus': {
     id: 'amp-overdrive',
     badge: 'AMP OVERDRIVE',
-    desc: 'Cascading beats charge the 4-stage amp equalizer into Random Wilds, Symbol Upgrades, Mega 3×3 blocks, and 5× Overdrive.',
+    desc: 'Cyber-Idol DJ Nova charges the 4-stage neon synth equalizer on every beat cascade — dropping Random Wilds, Symbol Upgrades, Mega 3×3 blocks, and Stage Overdrive 5×!',
   },
   'scarab-spin': {
     id: 'pharaoh-expanding-book',
@@ -359,7 +416,7 @@ const SLOT_UNIQUE_TWISTS: Record<
   'coop-cluck': {
     id: 'golden-egg-nest',
     badge: 'GOLDEN EGG NEST',
-    desc: 'Winning barnyard clusters gild nest cells from 2× up to 128× and keep every Golden Egg spot sticky throughout Free Spins.',
+    desc: 'Winning barnyard clusters gild nest cells from 2× up to 128× and keep every Golden Egg spot sticky throughout Free Spins — match or gild the entire center nest for a 10× Full-Board Fortune Bonus!',
   },
   'miko-spirit': {
     id: 'lantern-merge-mult',
@@ -383,32 +440,133 @@ const SLOT_UNIQUE_TWISTS: Record<
   },
 }
 
+function specialVisualSpec(cfg: TemplateConfig): {
+  wild: { badgeText: string; glowColor: number; glowHex: string }
+  scatter: { badgeText: string; glowColor: number; glowHex: string }
+  bonus: { badgeText: string; glowColor: number; glowHex: string }
+  multiplier: { badgeText: string; glowColor: number; glowHex: string }
+} {
+  const wildSpec =
+    cfg.signatureMechanic === 'duel-vs'
+      ? { badgeText: 'VS WILD', glowColor: 0xff8a00, glowHex: '#ff8a00' }
+      : cfg.signatureMechanic === 'katana-xsplit'
+        ? { badgeText: 'xSPLIT WILD', glowColor: 0x38bdf8, glowHex: '#38bdf8' }
+        : cfg.signatureMechanic === 'xnudge-express'
+          ? { badgeText: 'xNUDGE WILD', glowColor: 0xfbbf24, glowHex: '#fbbf24' }
+          : cfg.signatureMechanic === 'roaming-lanterns'
+            ? { badgeText: 'SPIRIT WILD', glowColor: 0xff6bb5, glowHex: '#ff6bb5' }
+            : cfg.signatureMechanic === 'collector-trail'
+              ? { badgeText: 'COLLECT WILD', glowColor: 0x2dd4bf, glowHex: '#2dd4bf' }
+              : { badgeText: 'WILD', glowColor: 0xffd700, glowHex: '#ffd700' }
+
+  const scatterSpec =
+    cfg.signatureMechanic === 'book-expand'
+      ? { badgeText: 'BOOK SCATTER', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
+      : cfg.signatureMechanic === 'orb-accumulator'
+        ? { badgeText: 'ZEUS SCATTER', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
+        : { badgeText: 'SCATTER', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
+
+  const bonusSpec =
+    cfg.signatureMechanic === 'hold-and-win'
+      ? { badgeText: 'VAULT COIN', glowColor: 0x10b981, glowHex: '#10b981' }
+      : cfg.id === 'mansion-megaways'
+        ? { badgeText: 'MYSTERY', glowColor: 0x10b981, glowHex: '#10b981' }
+        : cfg.id === 'coop-cluck'
+          ? { badgeText: 'GOLD EGG', glowColor: 0x10b981, glowHex: '#10b981' }
+          : cfg.signatureMechanic === 'collector-trail'
+            ? { badgeText: 'TROPHY COIN', glowColor: 0x10b981, glowHex: '#10b981' }
+            : { badgeText: 'BONUS', glowColor: 0x10b981, glowHex: '#10b981' }
+
+  const multiplierSpec =
+    cfg.signatureMechanic === 'orb-accumulator'
+      ? { badgeText: 'ORB MULT', glowColor: 0xa855f7, glowHex: '#a855f7' }
+      : cfg.signatureMechanic === 'multiplier-spots'
+        ? { badgeText: 'SPOT MULT', glowColor: 0xa855f7, glowHex: '#a855f7' }
+        : { badgeText: 'MULT ×', glowColor: 0xa855f7, glowHex: '#a855f7' }
+
+  return {
+    wild: wildSpec,
+    scatter: scatterSpec,
+    bonus: bonusSpec,
+    multiplier: multiplierSpec,
+  }
+}
+
 function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
   const { directory, prefix, atmosphere } = cfg
   const [heroLabel, mid1Label, mid2Label] = cfg.premiumLabels ?? ['HERO', 'RELIC', 'CREST']
+  const specialSpecs = specialVisualSpec(cfg)
 
   // Keep the 5 rank symbols first so existing deterministic tests that destructure
   // the first 5 regular symbols remain 100% stable across all templates.
+  // Rebalanced weights (v2.9.15): ranks = 87.5 (~58.6% share vs prior 76.9%),
+  // illustrated premiums = 54.0 (~36.2% share vs prior 18.4%), specials = 7.75 (~5.2% share).
   const ranks: SlotSymbolDefinition[] = [
-    { id: `${prefix}-A`, label: 'A', kind: 'regular', color: atmosphere.rim, weight: 18, asset: asset(`${directory}/slot-rank-${prefix}-A.webp`), payouts: { 3: 0.45, 4: 1.15, 5: 2.8, 6: 5.5 } },
-    { id: `${prefix}-K`, label: 'K', kind: 'regular', color: 0xe9c46a, weight: 21, asset: asset(`${directory}/slot-rank-${prefix}-K.webp`), payouts: { 3: 0.35, 4: 0.9, 5: 2.2, 6: 4.4 } },
-    { id: `${prefix}-Q`, label: 'Q', kind: 'regular', color: 0x7dd3fc, weight: 23, asset: asset(`${directory}/slot-rank-${prefix}-Q.webp`), payouts: { 3: 0.25, 4: 0.65, 5: 1.7, 6: 3.4 } },
-    { id: `${prefix}-J`, label: 'J', kind: 'regular', color: 0xc4b5fd, weight: 25, asset: asset(`${directory}/slot-rank-${prefix}-J.webp`), payouts: { 3: 0.2, 4: 0.5, 5: 1.3, 6: 2.6 } },
-    { id: `${prefix}-10`, label: '10', kind: 'regular', color: 0xfda4af, weight: 28, asset: asset(`${directory}/slot-rank-${prefix}-10.webp`), payouts: { 3: 0.15, 4: 0.4, 5: 1.0, 6: 2.0 }, proceduralRank: CLIPPED_TEN_PREFIXES.has(prefix) },
+    { id: `${prefix}-A`, label: 'A', kind: 'regular', color: atmosphere.rim, weight: 15, asset: asset(`${directory}/slot-rank-${prefix}-A.webp`), payouts: { 3: 0.4, 4: 1.0, 5: 2.4, 6: 4.8 } },
+    { id: `${prefix}-K`, label: 'K', kind: 'regular', color: 0xe9c46a, weight: 16.5, asset: asset(`${directory}/slot-rank-${prefix}-K.webp`), payouts: { 3: 0.3, 4: 0.8, 5: 1.9, 6: 3.8 } },
+    { id: `${prefix}-Q`, label: 'Q', kind: 'regular', color: 0x7dd3fc, weight: 17.5, asset: asset(`${directory}/slot-rank-${prefix}-Q.webp`), payouts: { 3: 0.25, 4: 0.6, 5: 1.5, 6: 3.0 } },
+    { id: `${prefix}-J`, label: 'J', kind: 'regular', color: 0xc4b5fd, weight: 18.5, asset: asset(`${directory}/slot-rank-${prefix}-J.webp`), payouts: { 3: 0.2, 4: 0.48, 5: 1.2, 6: 2.4 } },
+    { id: `${prefix}-10`, label: '10', kind: 'regular', color: 0xfda4af, weight: 20, asset: asset(`${directory}/slot-rank-${prefix}-10.webp`), payouts: { 3: 0.15, 4: 0.38, 5: 0.95, 6: 1.9 }, proceduralRank: CLIPPED_TEN_PREFIXES.has(prefix) },
   ]
 
   const premiums: SlotSymbolDefinition[] = [
-    { id: `${prefix}-mid1`, label: mid1Label, kind: 'regular', color: atmosphere.glow, weight: 9.5, asset: asset(`${directory}/${prefix}-mid1.webp`), payouts: { 3: 0.7, 4: 1.9, 5: 5.0, 6: 10.0 } },
-    { id: `${prefix}-mid2`, label: mid2Label, kind: 'regular', color: atmosphere.highlight, weight: 11.5, asset: asset(`${directory}/${prefix}-mid2.webp`), payouts: { 3: 0.5, 4: 1.4, 5: 3.6, 6: 7.5 } },
-    { id: `${prefix}-hero`, label: heroLabel, kind: 'regular', color: atmosphere.rim, weight: 6.5, asset: asset(`${directory}/${prefix}-hero.webp`), payouts: { 3: 1.1, 4: 3.2, 5: 10.0, 6: 20.0 } },
+    { id: `${prefix}-mid1`, label: mid1Label, kind: 'regular', color: atmosphere.glow, weight: 18.5, asset: asset(`${directory}/${prefix}-mid1.webp`), payouts: { 3: 0.55, 4: 1.5, 5: 3.8, 6: 7.8 } },
+    { id: `${prefix}-mid2`, label: mid2Label, kind: 'regular', color: atmosphere.highlight, weight: 22.0, asset: asset(`${directory}/${prefix}-mid2.webp`), payouts: { 3: 0.42, 4: 1.15, 5: 2.9, 6: 6.0 } },
+    { id: `${prefix}-hero`, label: heroLabel, kind: 'regular', color: atmosphere.rim, weight: 13.5, asset: asset(`${directory}/${prefix}-hero.webp`), payouts: { 3: 0.85, 4: 2.5, 5: 8.0, 6: 16.0 } },
   ]
 
   const isFiveRowDuel = cfg.mechanicFamily === 'expanding-wilds' && (cfg.rows ?? 3) >= 5
+  const isExpandingWild = cfg.mechanicFamily === 'expanding-wilds'
+  const wildWeight = isFiveRowDuel ? 1.2 : isExpandingWild ? 1.8 : 2.2
   const specials: SlotSymbolDefinition[] = [
-    { id: `${prefix}-wild`, label: 'WILD', kind: 'wild', color: 0xf6c453, weight: isFiveRowDuel ? 1.35 : 2.0, asset: asset(`${directory}/${prefix}-hero.webp`), payouts: { 3: 1.0, 4: 2.8, 5: 8.5, 6: 18.0 } },
-    { id: `${prefix}-scatter`, label: 'SCATTER', kind: 'scatter', color: 0xf59e0b, weight: 1.7, asset: asset(`${directory}/${prefix}-bonus.webp`), payouts: { 3: 1.5, 4: 5, 5: 15, 6: 30 } },
-    { id: `${prefix}-bonus`, label: 'BONUS', kind: 'bonus', color: 0x34d399, weight: 1.8, asset: asset(`${directory}/${prefix}-mid2.webp`), payouts: { 3: 1.5, 4: 5, 5: 15, 6: 30 } },
-    { id: `${prefix}-multiplier`, label: 'MULT', kind: 'multiplier', color: 0xfef08a, weight: 1.5, asset: asset(`${directory}/${prefix}-mid1.webp`), payouts: { 3: 1.0, 4: 2.5, 5: 6, 6: 12 } },
+    {
+      id: `${prefix}-wild`,
+      label: 'WILD',
+      kind: 'wild',
+      color: specialSpecs.wild.glowColor,
+      weight: wildWeight,
+      asset: asset(`${directory}/${prefix}-hero.webp`),
+      payouts: { 3: 0.9, 4: 2.5, 5: 8.0, 6: 16.0 },
+      badgeText: specialSpecs.wild.badgeText,
+      glowColor: specialSpecs.wild.glowColor,
+      glowHex: specialSpecs.wild.glowHex,
+    },
+    {
+      id: `${prefix}-scatter`,
+      label: 'SCATTER',
+      kind: 'scatter',
+      color: specialSpecs.scatter.glowColor,
+      weight: 1.75,
+      asset: asset(`${directory}/${prefix}-bonus.webp`),
+      payouts: { 3: 1.5, 4: 5, 5: 15, 6: 30 },
+      badgeText: specialSpecs.scatter.badgeText,
+      glowColor: specialSpecs.scatter.glowColor,
+      glowHex: specialSpecs.scatter.glowHex,
+    },
+    {
+      id: `${prefix}-bonus`,
+      label: 'BONUS',
+      kind: 'bonus',
+      color: specialSpecs.bonus.glowColor,
+      weight: 1.95,
+      asset: asset(`${directory}/${prefix}-mid2.webp`),
+      payouts: { 3: 1.5, 4: 5, 5: 15, 6: 30 },
+      badgeText: specialSpecs.bonus.badgeText,
+      glowColor: specialSpecs.bonus.glowColor,
+      glowHex: specialSpecs.bonus.glowHex,
+    },
+    {
+      id: `${prefix}-multiplier`,
+      label: 'MULT',
+      kind: 'multiplier',
+      color: specialSpecs.multiplier.glowColor,
+      weight: 1.85,
+      asset: asset(`${directory}/${prefix}-mid1.webp`),
+      payouts: { 3: 1.0, 4: 2.5, 5: 6, 6: 12 },
+      badgeText: specialSpecs.multiplier.badgeText,
+      glowColor: specialSpecs.multiplier.glowColor,
+      glowHex: specialSpecs.multiplier.glowHex,
+    },
   ]
 
   return [...ranks, ...premiums, ...specials]
@@ -447,6 +605,13 @@ function createTemplate(cfg: TemplateConfig): SlotTemplate {
     collectorValues: cfg.collectorValues,
     atmosphere: cfg.atmosphere,
     symbols: buildSymbols(cfg),
+    engineStyle: cfg.engineStyle ?? SLOT_ENGINE_STYLES[cfg.id],
+    ...(cfg.expandedWildAsset ? { expandedWildAsset: cfg.expandedWildAsset } : {}),
+    ...(cfg.mascotWinAsset ? { mascotWinAsset: cfg.mascotWinAsset } : {}),
+    ...(cfg.mascotName ? { mascotName: cfg.mascotName } : {}),
+    ...(cfg.mascotTitle ? { mascotTitle: cfg.mascotTitle } : {}),
+    ...(cfg.mascotDialogue ? { mascotDialogue: cfg.mascotDialogue } : {}),
+    ...(cfg.mascotCelebrateCallout ? { mascotCelebrateCallout: cfg.mascotCelebrateCallout } : {}),
     rtpDisclosure: `Nominal RTP target ${cfg.nominalRtpPct.toFixed(1)}% for this practice-credit paytable. Realized round results vary.`,
   }
 }
@@ -459,10 +624,11 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'collector',
     mechanicLabel: 'Hold & Win Collector',
     signatureMechanic: 'hold-and-win',
+    engineStyle: 'fortune-3x3',
     cabinetTheme: 'vault-steel',
     ambientParticle: 'gold-dust',
     mechanicBadge: 'HOLD & WIN 3-RESPIN',
-    mechanicDescription: 'Lock 3+ vault coins to enter a 3-respin Hold & Win grid with Collector, Doubler, Payer, and Mini-to-Grand jackpot coins.',
+    mechanicDescription: 'Lock 3+ vault coins to enter a 3-respin Hold & Win grid with Collector, Doubler, Payer, Mini-to-Grand jackpot coins, and a 10× Full-Board Fortune Bonus when all center 3×3 positions match or fill.',
     featureBuyTiers: [
       { id: 'boost', label: 'Vault Ante', subtitle: 'Elevated coin & scatter drop frequency', costMultiplier: 1.5, badge: '1.5× BOOST' },
       { id: 'standard', label: 'Vault Hold & Win', subtitle: 'Guaranteed 3 scatters & vault bonus entry', costMultiplier: 75, guaranteedScatters: 3, badge: '75× BONUS' },
@@ -567,18 +733,29 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
   'bassline-bonus': createTemplate({
     id: 'bassline-bonus',
     title: 'Bassline Bonus',
-    subtitle: 'Cascading Equalizer Multiplier Trail',
+    subtitle: 'Nova Cyber-Idol DJ Equalizer Cascade',
     mechanicFamily: 'tumble',
     mechanicLabel: 'Equalizer Cascade',
     signatureMechanic: 'charge-meter',
+    engineStyle: 'slasher-5x4',
+    expandedWildAsset: '/assets/games/slots/mascots/bassline-bonus-wild-splash.webp',
+    mascotName: 'Nova',
+    mascotTitle: 'Neon Cyber-Idol DJ',
+    mascotDialogue: [
+      'Drop the neon bass!',
+      'Stage Overdrive! Feel the synth!',
+      'Encore Multiplier!',
+      'Crank the synth-wave to 11!',
+    ],
+    mascotCelebrateCallout: 'Stage Overdrive! Feel the synth!',
     cabinetTheme: 'rock-equalizer',
     ambientParticle: 'equalizer-bars',
     mechanicBadge: '4-STAGE AMP METER',
-    mechanicDescription: 'Winning tumble symbols fill the 4-stage amp equalizer, firing Random Wilds, Symbol Upgrades, Mega 3×3 blocks, and Overdrive 5×.',
+    mechanicDescription: 'Cyber-Idol DJ Nova pumps cascading neon beats into the 4-stage synth equalizer, unleashing Random Wilds, Symbol Upgrades, Mega 3×3 blocks, and Stage Overdrive 5×.',
     featureBuyTiers: [
-      { id: 'boost', label: 'Soundcheck Boost', subtitle: 'Elevated scatter & tumble chain chance', costMultiplier: 1.5, badge: '1.5× BOOST' },
-      { id: 'standard', label: 'Encore Free Spins', subtitle: 'Guaranteed 3 scatters + equalizer meter surges', costMultiplier: 75, guaranteedScatters: 3, badge: '75× BONUS' },
-      { id: 'super', label: 'Headliner Overdrive', subtitle: '4 scatters + pre-charged Stage 1 amp meter', costMultiplier: 200, guaranteedScatters: 4, startMultiplier: 2, badge: '200× SUPER' },
+      { id: 'boost', label: 'Soundcheck Boost', subtitle: 'Nova cranks scatter & synth tumble chain odds', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Encore Free Spins', subtitle: 'Guaranteed 3 scatters + Neon DJ equalizer surges', costMultiplier: 75, guaranteedScatters: 3, badge: '75× BONUS' },
+      { id: 'super', label: 'Stage Overdrive', subtitle: '4 scatters + pre-charged Stage 1 synth amp meter', costMultiplier: 200, guaranteedScatters: 4, startMultiplier: 2, badge: '200× SUPER' },
     ],
     volatility: 'High',
     maxWin: '5,000×',
@@ -704,14 +881,15 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
   'gates-ascent': createTemplate({
     id: 'gates-ascent',
     title: 'Gates Ascent',
-    subtitle: 'Pay-Anywhere Tumble + Global Multiplier Orbs',
+    subtitle: 'Dynamic 2–7 Reel Tumble + Zeus Global Orbs',
     mechanicFamily: 'tumble',
     mechanicLabel: 'Pay-Anywhere Tumble',
     signatureMechanic: 'orb-accumulator',
+    engineStyle: 'megaways-6r',
     cabinetTheme: 'olympus-marble',
     ambientParticle: 'lightning-rain',
     mechanicBadge: 'ZEUS ORB ACCUMULATOR',
-    mechanicDescription: 'Land 8+ matching symbols anywhere to tumble while Zeus hurls 2×–500× multiplier orbs into a persistent global Free Spins meter.',
+    mechanicDescription: 'Variable 6-reel heights (2–7 rows, up to 117,649 ways) fuel pay-anywhere tumbles while Zeus hurls 2×–500× multiplier orbs into a persistent global Free Spins meter.',
     featureBuyTiers: [
       { id: 'boost', label: 'Olympus Ante', subtitle: 'Doubled scatter chance for bonus ascent', costMultiplier: 1.5, badge: '1.5× BOOST' },
       { id: 'standard', label: 'Gates Free Spins', subtitle: '4 scatters + persistent global orb multiplier', costMultiplier: 100, guaranteedScatters: 4, badge: '100× BONUS' },
@@ -723,7 +901,9 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     directory: 'olympus',
     prefix: 'gates-ascent',
     reels: 6,
-    rows: 5,
+    rows: 7,
+    minRows: 2,
+    maxRows: 7,
     freeSpinCount: 10,
     premiumLabels: ['ZEUS', 'CROWN', 'CHALICE'],
     atmosphere: { surface: 0x25221a, surfaceDeep: 0x0d0d0b, rim: 0xfbcd5b, glow: 0xd6f0ff, highlight: 0xfff8d4, accentHex: '#fbcd5b' },
@@ -805,9 +985,9 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     directory: 'phoenix',
     prefix: 'phoenix-megaways',
     reels: 6,
-    rows: 6,
+    rows: 7,
     minRows: 2,
-    maxRows: 6,
+    maxRows: 7,
     freeSpinCount: 10,
     premiumLabels: ['PHOENIX', 'PLUME', 'EMBER'],
     atmosphere: { surface: 0x32170e, surfaceDeep: 0x130604, rim: 0xff6b3a, glow: 0xffbd54, highlight: 0xfff0b2, accentHex: '#ff6b3a' },
@@ -815,14 +995,15 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
   'mansion-megaways': createTemplate({
     id: 'mansion-megaways',
     title: 'Mansion Megaways',
-    subtitle: 'Variable Row Megaways + Mystery Symbols',
+    subtitle: 'Variable 2–7 Row Megaways + Mystery Symbols',
     mechanicFamily: 'megaways',
     mechanicLabel: 'Megaways Mystery',
     signatureMechanic: 'megaways-tracker',
+    engineStyle: 'megaways-6r',
     cabinetTheme: 'gothic-manor',
     ambientParticle: 'arcane-runes',
     mechanicBadge: 'MYSTERY TRACKER MEGAWAYS',
-    mechanicDescription: '6 variable-height reels plus a 4-cell top tracker reel where Gothic Mystery symbols morph simultaneously into matching Manor premiums.',
+    mechanicDescription: '6 variable-height reels (2–7 rows, up to 117,649 ways) plus a 4-cell top tracker reel where Gothic Mystery symbols morph simultaneously into matching Manor premiums.',
     featureBuyTiers: [
       { id: 'boost', label: 'Manor Key', subtitle: 'Increased mystery & scatter appearances', costMultiplier: 1.5, badge: '1.5× BOOST' },
       { id: 'standard', label: 'Midnight Free Spins', subtitle: '3 scatters + synchronized mystery reveals', costMultiplier: 85, guaranteedScatters: 3, badge: '85× BONUS' },
@@ -834,9 +1015,9 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     directory: 'mansion',
     prefix: 'mansion-megaways',
     reels: 6,
-    rows: 6,
+    rows: 7,
     minRows: 2,
-    maxRows: 6,
+    maxRows: 7,
     freeSpinCount: 10,
     premiumLabels: ['MANOR', 'CHANDELIER', 'SIGNET'],
     atmosphere: { surface: 0x211931, surfaceDeep: 0x0c0815, rim: 0xa47cff, glow: 0xe28aff, highlight: 0xf4dcff, accentHex: '#a47cff' },
@@ -904,10 +1085,11 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'tumble',
     mechanicLabel: 'Golden Egg Cascade',
     signatureMechanic: 'multiplier-spots',
+    engineStyle: 'fortune-3x3',
     cabinetTheme: 'arcade-coop',
     ambientParticle: 'feathers',
     mechanicBadge: 'EGG SPOTS 128×',
-    mechanicDescription: 'Winning egg clusters mark grid cells at 2× and double them through 4× → 8× → 16× → 32× → 64× → 128× across sticky Free Spins.',
+    mechanicDescription: 'Winning egg clusters mark grid cells at 2× and double them through 4× → 128× across sticky Free Spins — matching or gilding all center nest positions unlocks a 10× Full-Board Fortune Bonus!',
     featureBuyTiers: [
       { id: 'boost', label: 'Lucky Feed', subtitle: 'Higher scatter & golden egg cluster odds', costMultiplier: 1.5, badge: '1.5× BOOST' },
       { id: 'standard', label: 'Coop Free Spins', subtitle: '3 scatters + sticky doubling egg spots', costMultiplier: 75, guaranteedScatters: 3, badge: '75× BONUS' },
@@ -931,6 +1113,17 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'expanding-wilds',
     mechanicLabel: 'Lantern Sticky Wilds',
     signatureMechanic: 'roaming-lanterns',
+    engineStyle: 'slasher-5x4',
+    expandedWildAsset: '/assets/games/slots/mascots/miko-spirit-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/miko-spirit-win.webp',
+    mascotName: 'Miko',
+    mascotTitle: 'Shrine Spirit Priestess',
+    mascotDialogue: [
+      'Lanterns align across the shrine!',
+      'Shrine blessing awakened!',
+      'Spirit multiplier fusion!',
+    ],
+    mascotCelebrateCallout: 'Shrine blessing awakened!',
     cabinetTheme: 'dojo-torii',
     ambientParticle: 'petals',
     mechanicBadge: 'ROAMING LANTERNS',
