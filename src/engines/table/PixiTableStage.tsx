@@ -47,7 +47,7 @@ export const PixiTableStage = forwardRef<PixiTableStageHandle, PixiTableStagePro
     }
     const drawTable = () => {
       if (!showFelt) return
-      const felt = new Graphics().ellipse(0, 0, 430, 255).fill({ color: 0x064b3a, alpha: 0.98 }).ellipse(0, 0, 416, 241).stroke({ width: 5, color: 0x9e6c2e, alpha: 0.95 }).ellipse(0, 0, 398, 224).stroke({ width: 2, color: 0xe8c76a, alpha: 0.46 })
+      const felt = new Graphics().ellipse(0, 0, 430, 255).fill({ color: 0x064b3a, alpha: 0.96 }).ellipse(0, 0, 416, 241).stroke({ width: 5, color: 0x9e6c2e, alpha: 0.92 }).ellipse(0, 0, 398, 224).stroke({ width: 2, color: 0xe8c76a, alpha: 0.44 })
       stage.addChild(felt)
       stage.addChild(new Graphics().ellipse(-65, -65, 190, 80).fill({ color: 0x9ce6c1, alpha: 0.08 }).ellipse(115, 60, 165, 64).fill({ color: 0x230d21, alpha: 0.12 }))
       stage.addChild(new Graphics().circle(0, 0, 110).fill({ color: 0xf8d477, alpha: 0.045 }))
@@ -81,9 +81,15 @@ export const PixiTableStage = forwardRef<PixiTableStageHandle, PixiTableStagePro
     })()
     return () => { disposed = true; observer?.disconnect(); particles.forEach((particle) => particle.node.destroy()); particles.length = 0; app?.destroy(true); app = null }
   }, [activeSeat, onReady, showFelt])
-  return <div ref={hostRef} className={`relative isolate min-h-[320px] overflow-hidden rounded-[2rem] bg-[radial-gradient(circle_at_50%_44%,#11634d_0%,#083d31_48%,#090b13_100%)] ${className ?? ''}`} style={style}>
-    <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_15%,rgba(255,239,176,0.13),transparent_48%)]" aria-hidden="true" />
-    <div className="relative z-10 h-full w-full">{children}</div>
-  </div>
+  return (
+    <div
+      ref={hostRef}
+      className={`relative isolate min-h-[320px] overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(circle_at_50%_44%,#11634d_0%,#083d31_46%,var(--bg-canvas)_100%)] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ${className ?? ''}`}
+      style={style}
+    >
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_15%,rgba(255,239,176,0.12),transparent_48%)]" aria-hidden="true" />
+      <div className="relative z-10 h-full w-full">{children}</div>
+    </div>
+  )
 })
 export default PixiTableStage

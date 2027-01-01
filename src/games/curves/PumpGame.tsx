@@ -51,6 +51,7 @@ export function PumpGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const reducedMotion = useWalletStore((state) => state.reducedMotion)
+  const turboMode = useWalletStore((state) => state.turboMode)
   const [mode, setMode] = useState<PumpMode>('Medium')
   const [pressure, setPressure] = useState(0)
   const [multiplier, setMultiplier] = useState(1)
@@ -130,9 +131,9 @@ export function PumpGame() {
 
   useEffect(() => {
     if (!active) return undefined
-    const timer = window.setInterval(pump, reducedMotion ? 700 : 1100)
+    const timer = window.setInterval(pump, turboMode ? 420 : reducedMotion ? 700 : 1100)
     return () => window.clearInterval(timer)
-  }, [active, pump, reducedMotion])
+  }, [active, pump, reducedMotion, turboMode])
 
   // Smoothly scale the glowing energy orb from 1.0 to 1.38 as pressure rises
   const clampedPressure = Math.min(1, Math.max(0, pressure))
@@ -158,6 +159,8 @@ export function PumpGame() {
       onPlay={startRound}
       activeRound={active}
       onCashOut={active ? () => settle(true) : undefined}
+      supportsAuto={false}
+      expectedMultiplier={active ? round2(multiplier) : round2(1 + 0.5 * MULTIPLIER_SCALE[mode])}
       results={results}
       betDockChildren={
         <label className="block text-xs text-slate-400">

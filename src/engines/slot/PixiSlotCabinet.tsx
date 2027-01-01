@@ -1,5 +1,5 @@
 import { Application, Assets, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js'
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { playSound } from '../../core/audio'
 import { getSlotTemplate, type SlotTemplateId } from './slotTemplates'
 import { spinSlot, type SlotEvaluation, type SpinSlotOptions } from './slotMath'
@@ -52,7 +52,12 @@ type SpinState = {
   settleTime: number
 }
 
-const speedDurations: Record<SlotSpinSpeed, number> = { normal: 1.75, turbo: 0.82, instant: 0 }
+type QueuedSpin = {
+  speed?: SlotSpinSpeed
+  options?: SpinSlotOptions
+}
+
+const speedDurations: Record<SlotSpinSpeed, number> = { normal: 1.75, turbo: 0.72, instant: 0 }
 const panelBg = 0x111827
 const symbolColor = (index: number) => [0xf5c451, 0x63d7c4, 0xf59e0b, 0x93c5fd, 0xc4b5fd, 0xfda4af][index % 6]
 
@@ -93,6 +98,7 @@ function createCell(width: number, height: number, rimColor: number): CellView {
   art.alpha = 0
   art.mask = maskGraphic
 
+  // Keep fallback text hidden by default so textured reels never flash text boxes.
   const label = new Text({
     text: '',
     style: new TextStyle({
@@ -104,7 +110,7 @@ function createCell(width: number, height: number, rimColor: number): CellView {
     }),
   })
   label.anchor.set(0.5)
-  label.visible = true
+  label.visible = false
 
   const badgeBg = new Graphics()
   badgeBg.visible = false
@@ -141,12 +147,15 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 }, ref) {
   const hostRef = useRef<HTMLDivElement>(null)
   const appRef = useRef<Application | null>(null)
+  const readyRef = useRef(false)
+  const queuedSpinRef = useRef<QueuedSpin | null>(null)
   const spinRef = useRef<SpinState | null>(null)
   const onCompleteRef = useRef(onSpinComplete)
   const stakeRef = useRef(stake)
   const speedRef = useRef<SlotSpinSpeed>(spinSpeed)
   const freeSpinsRef = useRef(freeSpins)
   const globalMultRef = useRef(globalMultiplier)
+  const [texturesReady, setTexturesReady] = useState(false)
   const template = getSlotTemplate(templateId)
 
   useEffect(() => { onCompleteRef.current = onSpinComplete }, [onSpinComplete])
@@ -155,12 +164,16 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   useEffect(() => { freeSpinsRef.current = freeSpins }, [freeSpins])
   useEffect(() => { globalMultRef.current = globalMultiplier }, [globalMultiplier])
 
-  const spin = useCallback((requestedSpeed?: SlotSpinSpeed, options?: SpinSlotOptions) => {
+  const startSpinInternal = useCallback((requestedSpeed?: SlotSpinSpeed, options?: SpinSlotOptions) => {
     const app = appRef.current
     if (!app || spinRef.current) return
+    if (!readyRef.current) {
+      queuedSpinRef.current = { speed: requestedSpeed, options }
+      return
+    }
     const speed = requestedSpeed ?? speedRef.current
     const result = spinSlot(template.id, stakeRef.current, options)
-    const anticipationExtra = speed === 'instant' ? 0 : result.anticipationReels.length * (speed === 'turbo' ? 0.22 : 0.42)
+    const anticipationExtra = speed === 'instant' ? 0 : result.anticipationReels.length * (speed === 'turbo' ? 0.18 : 0.42)
     spinRef.current = {
       result,
       elapsed: 0,
@@ -178,12 +191,16 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     }
   }, [template.id, template.reels])
 
-  useImperativeHandle(ref, () => ({ spin }), [spin])
+  useImperativeHandle(ref, () => ({ spin: startSpinInternal }), [startSpinInternal])
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return undefined
     let cancelled = false
+    readyRef.current = false
+    queuedSpinRef.current = null
+    setTexturesReady(false)
+
     const app = new Application()
     appRef.current = app
 
@@ -196,9 +213,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
     const columnViews: CellView[][] = []
     const columnContainers: Container[] = []
+    const winLineOverlay = new Graphics()
     const anticipationOverlay = new Graphics()
     const expandedWildLayer = new Container()
-    overlayLayer.addChild(anticipationOverlay, expandedWildLayer)
+    overlayLayer.addChild(winLineOverlay, anticipationOverlay, expandedWildLayer)
 
     const glow = new Graphics()
     const spotlight = new Graphics()
@@ -282,11 +300,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     const pad = 10
     const gap = 7
     let initialized = false
+    let idleClock = 0
 
     const initialEval = spinSlot(template.id, stakeRef.current)
     let currentGrid: string[][] = initialEval.grid
     let currentReelHeights: number[] = initialEval.reelHeights
     let lastSettledEval: SlotEvaluation | null = initialEval
+    let showSettledWinPulse = false
 
     const assetLoads = new Map<string, Promise<Texture>>()
     const loadedTextures = new Map<string, Texture>()
@@ -294,6 +314,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     const getColumnCellHeight = (colIndex: number, heights: number[]) => {
       const rowsForCol = Math.max(1, heights[colIndex] ?? template.rows)
       return Math.max(28, (frameH - pad * 2 - gap * (rowsForCol - 1)) / rowsForCol)
+    }
+
+    const getCellCenter = (col: number, row: number, heights: number[]) => {
+      const dynH = getColumnCellHeight(col, heights)
+      const cx = frameX + pad + col * (cellW + gap) + cellW / 2
+      const cy = frameY + pad + row * (dynH + gap) + dynH / 2
+      return { cx, cy, dynH }
     }
 
     const fitArt = (cell: CellView, tex: Texture, w: number, h: number) => {
@@ -327,7 +354,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       cell.assetPath = path
       cell.art.visible = false
       cell.art.alpha = 0
-      cell.label.visible = true
+      // Never flash text box while texture is resolving; only reveal text on true load failure.
+      cell.label.visible = false
 
       const load = assetLoads.get(path) ?? Assets.load<Texture>(path)
       assetLoads.set(path, load)
@@ -364,17 +392,149 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       rightBadgeText.position.set(frameX + frameW - 9, 28)
     }
 
+    const drawWinLinePulses = (
+      result: SlotEvaluation | null,
+      heights: number[],
+      pulseTime: number,
+      activeCellsOverride?: Array<[number, number]>,
+    ) => {
+      winLineOverlay.clear()
+      if (!result) return
+
+      const pulse = 0.5 + 0.5 * Math.sin(pulseTime * 6.5)
+      const winsToDraw = result.wins.slice(0, 6)
+
+      // Golden animated connecting payline beams
+      for (const win of winsToDraw) {
+        const byCol = new Map<number, Array<{ cx: number; cy: number }>>()
+        for (const [col, row] of win.cells) {
+          const pt = getCellCenter(col, row, heights)
+          const bucket = byCol.get(col) ?? []
+          bucket.push({ cx: pt.cx, cy: pt.cy })
+          byCol.set(col, bucket)
+        }
+        const orderedCols = Array.from(byCol.keys()).sort((a, b) => a - b)
+        if (orderedCols.length >= 2) {
+          const anchors = orderedCols.map((col) => {
+            const pts = byCol.get(col)!
+            const avgY = pts.reduce((sum, p) => sum + p.cy, 0) / pts.length
+            return { cx: pts[0].cx, cy: avgY }
+          })
+
+          // Soft outer golden glow beam
+          winLineOverlay.moveTo(anchors[0].cx, anchors[0].cy)
+          for (let i = 1; i < anchors.length; i += 1) {
+            winLineOverlay.lineTo(anchors[i].cx, anchors[i].cy)
+          }
+          winLineOverlay.stroke({
+            color: 0xffce00,
+            width: 7.5 + pulse * 2.5,
+            alpha: 0.16 + pulse * 0.16,
+            cap: 'round',
+            join: 'round',
+          })
+
+          // Crisp luminous golden-white core line
+          winLineOverlay.moveTo(anchors[0].cx, anchors[0].cy)
+          for (let i = 1; i < anchors.length; i += 1) {
+            winLineOverlay.lineTo(anchors[i].cx, anchors[i].cy)
+          }
+          winLineOverlay.stroke({
+            color: 0xfff3b0,
+            width: 2.4,
+            alpha: 0.72 + pulse * 0.25,
+            cap: 'round',
+            join: 'round',
+          })
+        }
+      }
+
+      // Pulsing golden perimeter frames and node glints on winning cells
+      const highlightCells = activeCellsOverride ?? result.winningCells
+      const seenCells = new Set<string>()
+      for (const [col, row] of highlightCells) {
+        const key = `${col}:${row}`
+        if (seenCells.has(key)) continue
+        seenCells.add(key)
+        const { cx, cy, dynH } = getCellCenter(col, row, heights)
+        const x = frameX + pad + col * (cellW + gap)
+        const y = frameY + pad + row * (dynH + gap)
+
+        winLineOverlay.roundRect(x - 1.5, y - 1.5, cellW + 3, dynH + 3, 11)
+        winLineOverlay.stroke({
+          color: 0xffce00,
+          width: 2.4 + pulse * 1.4,
+          alpha: 0.48 + pulse * 0.44,
+        })
+
+        winLineOverlay.circle(cx, cy, 4 + pulse * 2.2)
+        winLineOverlay.fill({ color: 0xfff3b0, alpha: 0.22 + pulse * 0.26 })
+      }
+    }
+
+    const drawScatterAnticipation = (
+      activeAnticipationCol: number,
+      grid: string[][],
+      heights: number[],
+      stopped: boolean[],
+      elapsed: number,
+    ) => {
+      anticipationOverlay.clear()
+      const scatterSym = template.symbols.find((s) => s.kind === 'scatter')
+
+      // Highlight already-landed scatter symbols with golden-violet halos during spin
+      if (scatterSym) {
+        const scatterPulse = 0.5 + 0.5 * Math.sin(elapsed * 14)
+        for (let col = 0; col < template.reels; col += 1) {
+          if (!stopped[col]) continue
+          const activeH = Math.min(heights[col] ?? template.rows, grid[col]?.length ?? template.rows)
+          for (let row = 0; row < activeH; row += 1) {
+            if (grid[col]?.[row] === scatterSym.id) {
+              const dynH = getColumnCellHeight(col, heights)
+              const sx = frameX + pad + col * (cellW + gap)
+              const sy = frameY + pad + row * (dynH + gap)
+              anticipationOverlay.roundRect(sx - 2, sy - 2, cellW + 4, dynH + 4, 11)
+              anticipationOverlay.stroke({
+                color: 0xffce00,
+                width: 2.6 + scatterPulse,
+                alpha: 0.55 + scatterPulse * 0.4,
+              })
+            }
+          }
+        }
+      }
+
+      if (activeAnticipationCol < 0) return
+
+      const ax = frameX + pad + activeAnticipationCol * (cellW + gap)
+      const ay = frameY + pad
+      const colH = frameH - pad * 2
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 20)
+
+      // Outer anticipation glow frame
+      anticipationOverlay.roundRect(ax - 5, ay - 5, cellW + 10, colH + 10, 15)
+      anticipationOverlay.stroke({ color: 0xffce00, width: 5, alpha: 0.18 + pulse * 0.24 })
+
+      // Crisp inner anticipation frame glow
+      anticipationOverlay.roundRect(ax - 2.5, ay - 2.5, cellW + 5, colH + 5, 13)
+      anticipationOverlay.stroke({ color: 0x38bdf8, width: 2.8, alpha: 0.65 + pulse * 0.35 })
+      anticipationOverlay.fill({ color: 0x38bdf8, alpha: 0.06 + pulse * 0.07 })
+
+      // Vertical scanner beam sweeping down the anticipating reel
+      const sweepY = ay + ((elapsed * 320) % Math.max(12, colH - 18))
+      anticipationOverlay.roundRect(ax + 2, sweepY, cellW - 4, 14, 7)
+      anticipationOverlay.fill({ color: 0xffce00, alpha: 0.18 + pulse * 0.14 })
+    }
+
     const spawnGoldenBurst = (cells: Array<[number, number]>, heights: number[]) => {
       const seen = new Set<string>()
       for (const [col, row] of cells) {
         const key = `${col}:${row}`
         if (seen.has(key)) continue
         seen.add(key)
-        const h = getColumnCellHeight(col, heights)
-        const cx = frameX + pad + col * (cellW + gap) + cellW / 2
-        const cy = frameY + pad + row * (h + gap) + h / 2
+        const { cx, cy } = getCellCenter(col, row, heights)
         for (let i = 0; i < 6; i++) {
-          const angle = (Math.PI * 2 * i) / 6 + (col * 0.4)
+          const angle = (Math.PI * 2 * i) / 6 + col * 0.4
           const speed = 35 + (i % 3) * 28
           const g = new Graphics()
           g.circle(0, 0, 2 + (i % 3))
@@ -467,7 +627,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
           const symbolId = column[rowIndex]
           const symbol = template.symbols.find((item) => item.id === symbolId) ?? template.symbols[rowIndex % template.symbols.length]
-          const highlight = !isSpinning && stopped.every(Boolean) && winSet.has(`${columnIndex}:${rowIndex}`)
+          const highlight = !isSpinning && stopped.every(Boolean) && showSettledWinPulse && winSet.has(`${columnIndex}:${rowIndex}`)
           const isExpandedCol = expandedSet.has(columnIndex)
 
           cell.label.text = symbol.label
@@ -476,7 +636,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           cell.label.position.set(cellW / 2, dynamicCellH / 2)
           setArtwork(cell, symbol.asset, cellW, dynamicCellH)
 
-          // Collector value pill on money/vault symbols
           const collectedVal = collectorMap.get(`${columnIndex}:${rowIndex}`)
           if (collectedVal !== undefined) {
             cell.badgeText.text = `${collectedVal}×`
@@ -604,10 +763,17 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         Array.from({ length: template.reels }, () => true),
         lastSettledEval,
       )
-      renderExpandedWildOverlays(lastSettledEval, false)
+      renderExpandedWildOverlays(lastSettledEval, showSettledWinPulse)
+      if (showSettledWinPulse && lastSettledEval && lastSettledEval.totalPayout > 0) {
+        drawWinLinePulses(lastSettledEval, currentReelHeights, idleClock)
+      } else {
+        winLineOverlay.clear()
+      }
     }
 
-    const handleResize = () => layout()
+    const handleResize = () => {
+      if (initialized) layout()
+    }
 
     const init = async () => {
       await app.init({
@@ -618,9 +784,27 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         autoDensity: true,
       })
       if (cancelled || !host) {
-        app.destroy(true, { children: true })
+        app.destroy(true, { children: true, texture: false, context: true })
         return
       }
+
+      // CRITICAL: Preload EVERY symbol sprite URL for the active template BEFORE drawing the initial visible reel frame!
+      const uniqueUrls = Array.from(new Set(template.symbols.map((sym) => sym.asset)))
+      await Promise.allSettled(
+        uniqueUrls.map(async (url) => {
+          const load = assetLoads.get(url) ?? Assets.load<Texture>(url)
+          assetLoads.set(url, load)
+          const texture = await load
+          loadedTextures.set(url, texture)
+          return texture
+        }),
+      )
+
+      if (cancelled || !host) {
+        app.destroy(true, { children: true, texture: false, context: true })
+        return
+      }
+
       app.stage.addChild(stage)
       host.appendChild(app.canvas)
       app.canvas.style.display = 'block'
@@ -628,20 +812,20 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       app.canvas.style.height = '100%'
       app.canvas.setAttribute('aria-label', ariaLabel)
 
-      // Preload all template symbol assets upfront
-      template.symbols.forEach((sym) => {
-        if (!assetLoads.has(sym.asset)) {
-          const p = Assets.load<Texture>(sym.asset)
-          assetLoads.set(sym.asset, p)
-          void p.then((tex) => { loadedTextures.set(sym.asset, tex) }).catch(() => undefined)
-        }
-      })
-
       layout()
+      readyRef.current = true
+      setTexturesReady(true)
+
+      if (queuedSpinRef.current) {
+        const queued = queuedSpinRef.current
+        queuedSpinRef.current = null
+        startSpinInternal(queued.speed, queued.options)
+      }
 
       const ticker = (tickerArg: { deltaTime: number }) => {
         if (!initialized) return
         const dt = tickerArg.deltaTime / 60
+        idleClock += dt
 
         // Update golden burst particles
         for (let i = burstPool.length - 1; i >= 0; i--) {
@@ -658,7 +842,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         }
 
         const active = spinRef.current
-        if (!active) return
+        if (!active) {
+          if (showSettledWinPulse && lastSettledEval && lastSettledEval.totalPayout > 0) {
+            drawWinLinePulses(lastSettledEval, currentReelHeights, idleClock)
+            spotlight.alpha = 0.52 + Math.sin(idleClock * 4.5) * 0.22
+          }
+          return
+        }
 
         active.elapsed += dt
         const duration = speedDurations[active.speed]
@@ -668,14 +858,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         let allStopped = true
         let activeAnticipationCol = -1
 
-        // Clear overlays during spin
-        anticipationOverlay.clear()
+        winLineOverlay.clear()
 
         for (let column = 0; column < template.reels; column += 1) {
           const extraWait =
             active.speed === 'instant'
               ? 0
-              : active.result.anticipationReels.filter((c) => c <= column).length * (active.speed === 'turbo' ? 0.2 : 0.38)
+              : active.result.anticipationReels.filter((c) => c <= column).length * (active.speed === 'turbo' ? 0.16 : 0.38)
           const stopAt = active.speed === 'instant' ? 0 : duration * (0.54 + column * 0.095) + extraWait
           if (active.elapsed >= stopAt) active.stopped[column] = true
 
@@ -717,19 +906,17 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           }
         }
 
-        // Draw pulsing anticipation frame around active anticipating reel
-        if (activeAnticipationCol >= 0) {
-          const ax = frameX + pad + activeAnticipationCol * (cellW + gap) - 3
-          const ay = frameY + pad - 3
-          const pulseAlpha = 0.55 + Math.sin(active.elapsed * 22) * 0.35
-          anticipationOverlay.roundRect(ax, ay, cellW + 6, frameH - pad * 2 + 6, 12)
-          anticipationOverlay.stroke({ color: 0x38bdf8, width: 3, alpha: pulseAlpha })
-          anticipationOverlay.fill({ color: 0x38bdf8, alpha: 0.08 })
-        }
+        drawScatterAnticipation(
+          activeAnticipationCol,
+          active.result.grid,
+          heights,
+          active.stopped,
+          active.elapsed,
+        )
 
         currentReelHeights = heights
+        showSettledWinPulse = allStopped
 
-        // Top badge live telemetry
         const waysText =
           template.mechanicFamily === 'megaways'
             ? `${active.result.waysToWin.toLocaleString()} WAYS`
@@ -747,10 +934,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             : `${active.result.effectiveMultiplier.toFixed(active.result.effectiveMultiplier % 1 === 0 ? 0 : 1)}× MULT`
         updateTopBadges(waysText, rightText, allStopped && (active.result.totalPayout > 0 || freeSpinsRef.current > 0))
 
-        // Handle cascade playback once all reels stop
         const hasCascades = active.result.cascades.length > 1 && active.speed !== 'instant'
         if (allStopped && hasCascades) {
-          const stepDur = active.speed === 'turbo' ? 0.36 : 0.58
+          const stepDur = active.speed === 'turbo' ? 0.32 : 0.58
           active.cascadeElapsed += dt
           const targetIdx = Math.min(active.result.cascades.length - 1, Math.floor(active.cascadeElapsed / stepDur))
           if (targetIdx !== active.cascadeIndex || active.cascadeSoundPlayed < 0) {
@@ -769,10 +955,14 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           const dropOffset = active.cascadeIndex > 0 ? Math.max(0, (1 - Math.min(1, localPhase * 3.5)) * 22) : 0
           currentGrid = step.grid
           renderSymbols(step.grid, heights, false, active.stopped, active.result, step.winningCells, dropOffset)
+          drawWinLinePulses(active.result, heights, active.elapsed, step.winningCells)
           renderExpandedWildOverlays(active.result, false)
         } else {
           currentGrid = active.result.grid
           renderSymbols(active.result.grid, heights, !allStopped, active.stopped, active.result)
+          if (allStopped && active.result.totalPayout > 0) {
+            drawWinLinePulses(active.result, heights, active.elapsed)
+          }
           renderExpandedWildOverlays(active.result, allStopped)
           if (allStopped && active.cascadeSoundPlayed < 0 && active.result.winningCells.length > 0 && active.speed !== 'instant') {
             active.cascadeSoundPlayed = 0
@@ -781,7 +971,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         }
 
         const totalCascadeDur = hasCascades
-          ? active.result.cascades.length * (active.speed === 'turbo' ? 0.36 : 0.58)
+          ? active.result.cascades.length * (active.speed === 'turbo' ? 0.32 : 0.58)
           : 0
         const finishAt = active.speed === 'instant' ? 0 : active.settleTime + 0.24 + totalCascadeDur
 
@@ -813,6 +1003,12 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           })
           anticipationOverlay.clear()
           lastSettledEval = active.result
+          showSettledWinPulse = active.result.totalPayout > 0
+          if (showSettledWinPulse) {
+            drawWinLinePulses(active.result, heights, idleClock)
+          } else {
+            winLineOverlay.clear()
+          }
           winCounter.text = `${active.result.totalPayout.toFixed(2)} GC`
           spinRef.current = null
           playSound(active.result.totalPayout > 0 ? 'win' : 'lose')
@@ -829,6 +1025,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     void init()
     return () => {
       cancelled = true
+      readyRef.current = false
+      queuedSpinRef.current = null
       const internal = app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: (ticker: { deltaTime: number }) => void }
       internal.__slotObserver?.disconnect()
       if (internal.__slotTicker) app.ticker.remove(internal.__slotTicker)
@@ -837,11 +1035,50 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       spinRef.current = null
       if (host) host.replaceChildren()
     }
-  }, [ariaLabel, template])
+  }, [ariaLabel, startSpinInternal, template])
+
+  const shimmerCols = template.reels
+  const shimmerRows = Math.min(template.rows, 5)
 
   return (
     <div className={className} style={{ position: 'relative', display: 'flex', flexDirection: 'column', width: '100%', minHeight: 400 }}>
-      <div ref={hostRef} aria-label={ariaLabel} style={{ flex: 1, width: '100%', minHeight: 400 }} />
+      <div
+        ref={hostRef}
+        aria-label={ariaLabel}
+        style={{
+          flex: 1,
+          width: '100%',
+          minHeight: 400,
+          opacity: texturesReady ? 1 : 0,
+          transition: 'opacity 180ms ease-out',
+        }}
+      />
+      {!texturesReady && (
+        <div
+          role="status"
+          aria-label={`Loading ${template.title} cabinet textures`}
+          className="pointer-events-none absolute inset-0 flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-gradient-to-b from-[#0b1320] via-[#09101b] to-[#060a12] p-4"
+        >
+          <div className="flex items-center justify-between">
+            <div className="h-5 w-28 animate-pulse rounded-full bg-slate-800/90" />
+            <div className="h-4 w-36 animate-pulse rounded-full bg-slate-700/80" />
+            <div className="h-5 w-20 animate-pulse rounded-full bg-slate-800/90" />
+          </div>
+          <div
+            className="my-3 grid flex-1 gap-2 rounded-xl border border-slate-700/50 bg-[#0d1624]/90 p-3"
+            style={{ gridTemplateColumns: `repeat(${shimmerCols}, minmax(0, 1fr))` }}
+          >
+            {Array.from({ length: shimmerCols * shimmerRows }, (_, idx) => (
+              <div
+                key={idx}
+                className="animate-pulse rounded-lg border border-slate-700/40 bg-gradient-to-br from-slate-800/85 via-slate-700/50 to-slate-900/90"
+                style={{ animationDelay: `${(idx % shimmerCols) * 90}ms` }}
+              />
+            ))}
+          </div>
+          <div className="mx-auto h-3 w-64 animate-pulse rounded-full bg-slate-800/80" />
+        </div>
+      )}
     </div>
   )
 })

@@ -32,6 +32,7 @@ export function CoinFlipGame() {
 
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const turboMode = useWalletStore((state) => state.turboMode)
 
   const flip = useCallback(() => {
     const nextFace: CoinFace = nextFloat('coinflip:outcome') >= 0.5 ? 'heads' : 'tails'
@@ -182,6 +183,7 @@ export function CoinFlipGame() {
       onAutoTick={onAutoTick}
       activeRound={active}
       onCashOut={canCashOut ? cashOut : undefined}
+      expectedMultiplier={active ? round2(multiplier * 1.85) : 1.85}
       results={results}
     >
       <div className="space-y-4">
@@ -225,7 +227,7 @@ export function CoinFlipGame() {
         </div>
 
         <div className="overflow-hidden rounded-2xl border border-[#2f4553] bg-[#060a0e] shadow-[0_18px_46px_rgba(0,0,0,0.45)]">
-          <PixiCoinFlip key={roundKey} face={face} spinning={spinning} onLand={onLand} />
+          <PixiCoinFlip key={roundKey} face={face} spinning={spinning} durationMs={turboMode ? 360 : 1200} onLand={onLand} />
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-3">

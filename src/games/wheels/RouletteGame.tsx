@@ -79,6 +79,8 @@ export function RouletteGame() {
   const activeBetsRef = useRef<BetMap>({})
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const turboMode = useWalletStore((state) => state.turboMode)
+  const autoResolveRef = useRef<((res: { profit: number; won: boolean }) => void) | null>(null)
   const [message, setMessage] = useState('Select a chip, then choose one or more positions on the felt.')
 
   const totalStake = useMemo(() => Object.values(bets).reduce<number>((sum, amount) => sum + (amount ?? 0), 0), [bets])
@@ -131,18 +133,19 @@ export function RouletteGame() {
     setMessage('All selected positions doubled.')
   }, [bets, spinning])
 
-  const spin = useCallback(() => {
-    if (spinning) return
+  const spin = useCallback((isAuto = false) => {
+    if (spinning) return false
     const autoPlaced = totalStake <= 0
-    const roundBets: BetMap = autoPlaced ? { red: chipValue } : bets
-    const roundStake = autoPlaced ? chipValue : totalStake
+    const fallbackBets: BetMap = isAuto && Object.keys(lastBets).length > 0 ? { ...lastBets } : { red: chipValue }
+    const roundBets: BetMap = autoPlaced ? fallbackBets : bets
+    const roundStake = Object.values(roundBets).reduce<number>((sum, v) => sum + (v ?? 0), 0)
     if (autoPlaced) {
       setBets(roundBets)
     }
     if (!placeStake(roundStake, 'roulette')) {
       setMessage('Your available practice credits do not cover this round.')
       playSound('lose')
-      return
+      return false
     }
     const receipt = nextRoll('roulette')
     const index = Math.min(EUROPEAN_ROULETTE_NUMBERS.length - 1, Math.floor(receipt.roll * EUROPEAN_ROULETTE_NUMBERS.length))
@@ -151,11 +154,22 @@ export function RouletteGame() {
     setTarget(selected)
     setLastBets({ ...roundBets })
     setSpinning(true)
-    setMessage(autoPlaced ? `Placed ${formatCredits(roundStake)} on Red. Wheel in motion…` : 'Wheel in motion…')
+    setMessage(autoPlaced ? `Placed ${formatCredits(roundStake)} on ${Object.keys(roundBets).map(labelForKey).join(', ')}. Wheel in motion…` : 'Wheel in motion…')
     playSound('spin')
     window.setTimeout(() => wheelRef.current?.spin(selected), 60)
     pendingReceiptRef.current = receipt
-  }, [bets, chipValue, placeStake, spinning, totalStake])
+    return true
+  }, [bets, chipValue, lastBets, placeStake, spinning, totalStake])
+
+  const handleAutoTick = useCallback(async () => {
+    return new Promise<{ profit: number; won: boolean }>((resolve) => {
+      if (!spin(true)) {
+        resolve({ profit: 0, won: false })
+        return
+      }
+      autoResolveRef.current = resolve
+    })
+  }, [spin])
 
   const onComplete = useCallback((number: RouletteNumber) => {
     setSpinning(false)
@@ -193,6 +207,11 @@ export function RouletteGame() {
     setBets({})
     activeBetsRef.current = {}
     pendingReceiptRef.current = null
+    const resolve = autoResolveRef.current
+    if (resolve) {
+      autoResolveRef.current = null
+      resolve({ profit: payout - stake, won: payout > 0 })
+    }
   }, [creditReturn])
 
   const betDockChildren = <>
@@ -209,14 +228,22 @@ export function RouletteGame() {
     <div className="flex items-center justify-between rounded-lg bg-black/20 px-3 py-2 text-xs"><span className="text-slate-500">Round total</span><span className="font-semibold text-gold-200">{formatCredits(totalStake > 0 ? totalStake : chipValue)}</span></div>
   </>
 
-  return <GameWorkspace game="roulette" onPlay={() => spin()} activeRound={spinning} results={results} betDockChildren={betDockChildren}>
+  const expectedMultiplier = useMemo(() => {
+    const keys = Object.keys(bets)
+    if (keys.length === 0) return 2
+    if (keys.some((k) => k.startsWith('number:'))) return 36
+    if (keys.some((k) => k.startsWith('dozen:') || k.startsWith('column:'))) return 3
+    return 2
+  }, [bets])
+
+  return <GameWorkspace game="roulette" onPlay={() => spin(false)} supportsAuto onAutoTick={handleAutoTick} expectedMultiplier={expectedMultiplier} activeRound={spinning} results={results} betDockChildren={betDockChildren}>
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><p className="text-[10px] uppercase tracking-[.2em] text-gold-300">European single zero</p><h2 className="text-xl font-semibold text-white">Roulette wheel</h2></div>
         <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-right"><p className="text-[10px] uppercase tracking-widest text-slate-500">Last result</p><p className={`text-lg font-bold ${recent[0] === undefined ? 'text-slate-500' : numberColor(recent[0])}`}>{recent[0] ?? '—'}</p></div>
       </div>
       <div className="grid gap-4 xl:grid-cols-[minmax(260px,0.85fr)_minmax(0,1.15fr)] xl:items-center">
-        <div className="flex items-center justify-center"><PixiRouletteWheel ref={wheelRef} target={target} onComplete={onComplete} size={340} /></div>
+        <div className="flex items-center justify-center"><PixiRouletteWheel ref={wheelRef} target={target} turbo={turboMode} onComplete={onComplete} size={340} /></div>
         <div className="space-y-3">
           <EuropeanFelt selectedNumbers={Object.keys(bets).filter((key) => key.startsWith('number:')).map((key) => Number(key.slice(7)))} placedChips={placedChips} onSelect={(key: FeltBetKey) => chooseBet(key)} onNumberSelect={(number) => chooseBet(`number:${number}`)} showRacetrack racetrackEnabled={racetrackEnabled} onRacetrackToggle={setRacetrackEnabled} />
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/20 px-3 py-2.5"><span className="text-xs text-slate-300">{message}</span><span className="text-[11px] font-semibold text-gold-200">{totalStake > 0 ? `Placed: ${formatCredits(totalStake)}` : `Default Red: ${formatCredits(chipValue)}`}</span></div>

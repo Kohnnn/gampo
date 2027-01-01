@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { motion, useAnimationControls } from 'framer-motion'
 import { nextInt } from '../../core/rng'
+import { useWalletStore } from '../../core/walletStore'
 
 export interface DiceDomeProps {
   values?: [number, number, number]
   onRoll?: (values: [number, number, number]) => void
   disabled?: boolean
+  turbo?: boolean
   className?: string
 }
 
@@ -37,8 +39,11 @@ export function DiceDome({
   values = [1, 4, 6],
   onRoll,
   disabled = false,
+  turbo,
   className,
 }: DiceDomeProps) {
+  const storeTurbo = useWalletStore((s) => s.turboMode)
+  const isTurbo = turbo ?? storeTurbo
   const controls = useAnimationControls()
   const [dice, setDice] = useState<[number, number, number]>(values)
 
@@ -54,10 +59,12 @@ export function DiceDome({
       nextInt('sicbo:dice:3', 6) + 1,
     ]
     await controls.start({
-      rotateX: [0, 360, 720],
-      rotateY: [0, -24, 14, 0],
-      y: [0, -18, 0],
-      transition: { type: 'spring', stiffness: 260, damping: 16, duration: 0.85 },
+      rotateX: isTurbo ? [0, 180, 360] : [0, 360, 720],
+      rotateY: isTurbo ? [0, -10, 0] : [0, -24, 14, 0],
+      y: isTurbo ? [0, -8, 0] : [0, -18, 0],
+      transition: isTurbo
+        ? { duration: 0.16, ease: 'easeOut' }
+        : { type: 'spring', stiffness: 260, damping: 16, duration: 0.85 },
     })
     setDice(next)
     onRoll?.(next)
@@ -67,7 +74,7 @@ export function DiceDome({
     <div className={`relative flex flex-col items-center gap-3 ${className ?? ''}`}>
       <motion.div
         animate={controls}
-        className="relative flex min-h-28 min-w-60 items-end justify-center gap-2 overflow-hidden rounded-[50%] border-2 border-[#d8b96a]/80 bg-[radial-gradient(ellipse_at_50%_20%,rgba(255,255,255,0.32),rgba(110,157,180,0.12)_40%,rgba(24,50,67,0.26)_100%)] px-8 pb-5 pt-8 shadow-[inset_0_0_30px_rgba(190,235,255,0.22),0_12px_30px_rgba(0,0,0,0.32)] backdrop-blur-sm"
+        className="relative flex min-h-28 min-w-60 items-end justify-center gap-2 overflow-hidden rounded-[50%] border-2 border-[var(--accent-gold)]/70 bg-[radial-gradient(ellipse_at_50%_20%,rgba(255,255,255,0.28),rgba(110,157,180,0.12)_40%,rgba(15,33,46,0.45)_100%)] px-8 pb-5 pt-8 shadow-[inset_0_0_30px_rgba(190,235,255,0.18),0_12px_30px_rgba(0,0,0,0.34)] backdrop-blur-sm"
         role="img"
         aria-label={`Dice ${dice.join(', ')}`}
       >
@@ -83,7 +90,7 @@ export function DiceDome({
         type="button"
         onClick={() => void roll()}
         disabled={disabled}
-        className="rounded-full border border-[#d8b96a]/70 bg-[#2b182d] px-4 py-2 text-xs font-semibold tracking-[0.18em] text-[#f5d47f] uppercase transition hover:bg-[#4b2637] disabled:cursor-not-allowed disabled:opacity-50"
+        className="rounded-full border border-[var(--accent-gold)]/60 bg-[var(--bg-panel)] px-4 py-2 text-xs font-bold tracking-[0.18em] text-[var(--accent-gold)] uppercase transition hover:bg-[var(--bg-surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
       >
         Shake dome
       </button>

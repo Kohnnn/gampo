@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion'
 import type { CSSProperties } from 'react'
+import { useWalletStore } from '../../core/walletStore'
 
 export interface PlayingCardProps {
   rank: string
@@ -7,6 +8,7 @@ export interface PlayingCardProps {
   faceUp?: boolean
   winning?: boolean
   dealDelay?: number
+  turbo?: boolean
   className?: string
   style?: CSSProperties
   onClick?: () => void
@@ -58,10 +60,13 @@ export function PlayingCard({
   faceUp = true,
   winning = false,
   dealDelay = 0,
+  turbo,
   className,
   style,
   onClick,
 }: PlayingCardProps) {
+  const storeTurbo = useWalletStore((s) => s.turboMode)
+  const isTurbo = turbo ?? storeTurbo
   const glyph = suitGlyph[suit] ?? suit.slice(0, 1).toUpperCase()
   const color = suitColor[suit] ?? '#10151d'
   const assetPath = getCardAssetPath(rank, suit)
@@ -73,18 +78,26 @@ export function PlayingCard({
       onClick={onClick}
       className={`relative block aspect-[0.714] w-20 [perspective:900px] ${className ?? ''}`}
       style={style}
-      initial={{ opacity: 0, y: -26, rotateZ: -4, scale: 0.82 }}
+      initial={isTurbo ? { opacity: 0, y: -10, scale: 0.94 } : { opacity: 0, y: -26, rotateZ: -4, scale: 0.82 }}
       animate={{ opacity: 1, y: 0, rotateZ: 0, scale: 1 }}
-      transition={{ type: 'spring', stiffness: 280, damping: 20, delay: dealDelay }}
+      transition={
+        isTurbo
+          ? { duration: 0.12, delay: dealDelay * 0.25 }
+          : { type: 'spring', stiffness: 280, damping: 20, delay: dealDelay }
+      }
     >
       <motion.span
         className="absolute inset-0 block [transform-style:preserve-3d]"
         animate={{ rotateY: faceUp ? 0 : 180 }}
-        transition={{ type: 'spring', stiffness: 220, damping: 24 }}
+        transition={
+          isTurbo
+            ? { duration: 0.12 }
+            : { type: 'spring', stiffness: 220, damping: 24 }
+        }
       >
         <span
           className={`absolute inset-0 overflow-hidden rounded-xl border border-[#e7d8ac] bg-[#fcfaf5] shadow-[0_12px_28px_rgba(0,0,0,0.45)] [backface-visibility:hidden] ${
-            winning ? 'ring-2 ring-[#f5c451] shadow-[0_0_26px_rgba(245,196,81,0.75)]' : ''
+            winning ? 'ring-2 ring-[var(--accent-gold)] shadow-[0_0_26px_rgba(255,206,0,0.65)]' : ''
           }`}
           style={{ color }}
         >

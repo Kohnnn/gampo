@@ -57,49 +57,53 @@ export function CategoryPageView({
   }, [baseGames, engine, query, sort])
 
   return (
-    <main className="min-h-screen bg-[#0f212e] px-4 py-6 text-white sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[var(--bg-canvas)] px-4 py-6 text-[var(--text-primary)] sm:px-6 lg:px-8">
       <div className="mx-auto max-w-[1440px]">
         <Link
           to="/"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#2f4553] bg-[#1a2c38] px-3 py-1.5 text-xs font-bold text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs font-bold text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Lobby
         </Link>
 
         {/* Category Banner */}
-        <header className="mt-4 flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-[#2f4553] bg-[radial-gradient(circle_at_88%_18%,rgba(0,231,1,0.16),transparent_42%),#1a2c38] p-6">
+        <header className="mt-4 flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[radial-gradient(circle_at_88%_18%,var(--card-hover-glow),transparent_42%),var(--bg-panel)] p-6">
           <div>
-            <p className="inline-flex items-center gap-1.5 text-[11px] font-extrabold tracking-[0.2em] text-[#00e701] uppercase">
+            <p className="inline-flex items-center gap-1.5 text-[11px] font-extrabold tracking-[0.2em] text-[var(--accent-primary)] uppercase">
               <Sparkles className="h-3.5 w-3.5" />
               {eyebrow}
             </p>
-            <h1 className="mt-1.5 text-3xl font-black tracking-tight text-white">{title}</h1>
-            <p className="mt-1.5 max-w-xl text-sm text-[#b1bad3]">{description}</p>
+            <h1 className="mt-1.5 text-3xl font-black tracking-tight text-[var(--text-primary)]">
+              {title}
+            </h1>
+            <p className="mt-1.5 max-w-xl text-sm text-[var(--text-secondary)]">{description}</p>
           </div>
-          <div className="rounded-xl border border-[#2f4553] bg-[#0f212e] px-4 py-3 text-right">
-            <p className="text-lg font-extrabold text-white tabular-nums">{games.length}</p>
-            <p className="text-[11px] text-[#7f94a8]">Virtual-credit games</p>
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-4 py-3 text-right">
+            <p className="text-lg font-extrabold text-[var(--text-primary)] tabular-nums">
+              {games.length}
+            </p>
+            <p className="text-[11px] text-[var(--text-muted)]">Virtual-credit games</p>
           </div>
         </header>
 
         {/* Search, Engine & Sort Controls */}
-        <div className="mt-5 flex flex-col gap-3 rounded-xl border border-[#2f4553] bg-[#1a2c38] p-3 lg:flex-row lg:items-center">
-          <label className="flex flex-1 items-center gap-2 rounded-lg border border-[#2f4553] bg-[#0f212e] px-3 py-2 focus-within:border-[#1475e1]">
-            <Search className="h-4 w-4 text-[#7f94a8]" />
+        <div className="mt-5 flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-3 lg:flex-row lg:items-center">
+          <label className="flex flex-1 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[var(--accent-secondary)]">
+            <Search className="h-4 w-4 text-[var(--text-muted)]" />
             <input
               type="text"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={`Search ${title.toLowerCase()}…`}
-              className="min-w-0 flex-1 bg-transparent text-xs text-white outline-none placeholder:text-[#7f94a8]"
+              className="min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label="Clear search"
-                className="text-[#7f94a8] hover:text-white"
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -108,7 +112,7 @@ export function CategoryPageView({
 
           {engines.length > 1 && (
             <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
-              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[#7f94a8]" />
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
               {(['all', ...engines] as const).map((item) => (
                 <button
                   key={item}
@@ -116,8 +120,8 @@ export function CategoryPageView({
                   onClick={() => setEngine(item)}
                   className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold capitalize transition ${
                     engine === item
-                      ? 'bg-[#00e701] text-[#013e01]'
-                      : 'bg-[#213743] text-[#b1bad3] hover:bg-[#2f4553] hover:text-white'
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                      : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   {item}
@@ -140,8 +144,8 @@ export function CategoryPageView({
                 onClick={() => setSort(id)}
                 className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
                   sort === id
-                    ? 'bg-[#2f4553] text-white'
-                    : 'bg-[#0f212e] text-[#7f94a8] hover:text-white'
+                    ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)]'
+                    : 'bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {label}
@@ -150,15 +154,15 @@ export function CategoryPageView({
           </div>
         </div>
 
-        {/* 3:4 Portrait Grid */}
+        {/* Clean Full-Bleed 3:4 Portrait Grid */}
         {games.length > 0 ? (
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          <div className="mt-6 grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
             {games.map((game, index) => (
               <GamePortraitCard key={game.slug} game={game} eager={index < 6} />
             ))}
           </div>
         ) : (
-          <div className="mt-10 rounded-2xl border border-dashed border-[#2f4553] bg-[#1a2c38]/50 py-14 text-center text-sm text-[#7f94a8]">
+          <div className="mt-10 rounded-2xl border border-dashed border-[var(--border)] bg-[var(--bg-panel)]/50 py-14 text-center text-sm text-[var(--text-muted)]">
             No simulators match that search.
           </div>
         )}

@@ -142,6 +142,7 @@ export function SnakesGame() {
       activeRound={active}
       onCashOut={position > 0 ? cashOut : undefined}
       supportsAuto={false}
+      expectedMultiplier={MULTIPLIERS[Math.min(MULTIPLIERS.length - 1, position + 1)]}
       results={results}
       betDockChildren={<p className="text-xs text-[#7f94a8]">Roll two dice to advance tiles. Dodge viper hazards and collect anytime.</p>}
     >

@@ -29,6 +29,7 @@ function readDockStake(game: string, fallback: number): number {
 export function KenoGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const turboMode = useWalletStore((state) => state.turboMode)
   const [selected, setSelected] = useState<number[]>([])
   const [risk, setRisk] = useState<KenoRisk>('medium')
   const [inRound, setInRound] = useState(false)
@@ -94,9 +95,9 @@ export function KenoGame() {
         }
         return next
       })
-    }, 180)
+    }, turboMode ? 45 : 175)
     return () => window.clearInterval(timer)
-  }, [balls, creditReturn, drawIndex, inRound, risk, roundStake, selected, results.length])
+  }, [balls, creditReturn, drawIndex, inRound, risk, roundStake, selected, results.length, turboMode])
 
   const cells = useMemo<GridTile[]>(
     () =>
@@ -195,6 +196,8 @@ export function KenoGame() {
     })
   }, [risk, selected.length])
 
+  const expectedMultiplier = payoutLadder[payoutLadder.length - 1]?.mult ?? 2
+
   return (
     <GameWorkspace
       game="keno"
@@ -202,6 +205,7 @@ export function KenoGame() {
       supportsAuto
       onAutoTick={handleAutoTick}
       activeRound={inRound}
+      expectedMultiplier={expectedMultiplier}
       results={results}
       betDockChildren={
         <div className="space-y-2.5">

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Sparkles } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
@@ -53,6 +53,13 @@ function makeShoe(): BaccaratCard[] {
       ),
     ).flat(),
   )
+}
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-baccarat') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
 }
 
 export function computeBaccaratScore(cards: readonly Pick<BaccaratCard, 'value'>[]): number {
@@ -116,12 +123,12 @@ export function buildBigRoad(history: readonly BaccaratCoup[], maxRows = 6): Big
   return cells
 }
 
-const BET_SPECS: ReadonlyArray<{ type: BaccaratBetType; payoutLabel: string; accent: string }> = [
-  { type: 'Player', payoutLabel: '1 : 1', accent: 'border-[#1475e1] bg-[#1475e1]/20 text-[#7cc4ff]' },
-  { type: 'Banker', payoutLabel: '0.95 : 1', accent: 'border-[#ed4163] bg-[#ed4163]/20 text-[#ff8fa3]' },
-  { type: 'Tie', payoutLabel: '8 : 1', accent: 'border-[#00e701] bg-[#00e701]/20 text-[#00e701]' },
-  { type: 'Player Pair', payoutLabel: '11 : 1', accent: 'border-[#1475e1]/70 bg-[#1475e1]/15 text-[#7cc4ff]' },
-  { type: 'Banker Pair', payoutLabel: '11 : 1', accent: 'border-[#ed4163]/70 bg-[#ed4163]/15 text-[#ff8fa3]' },
+const BET_SPECS: ReadonlyArray<{ type: BaccaratBetType; payoutLabel: string; multiplier: number; accent: string }> = [
+  { type: 'Player', payoutLabel: '1 : 1', multiplier: 2, accent: 'border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/20 text-[#7cc4ff]' },
+  { type: 'Banker', payoutLabel: '0.95 : 1', multiplier: 1.95, accent: 'border-[var(--accent-danger)] bg-[var(--accent-danger)]/20 text-[#ff8fa3]' },
+  { type: 'Tie', payoutLabel: '8 : 1', multiplier: 9, accent: 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]' },
+  { type: 'Player Pair', payoutLabel: '11 : 1', multiplier: 12, accent: 'border-[var(--accent-secondary)]/75 bg-[var(--accent-secondary)]/15 text-[#7cc4ff]' },
+  { type: 'Banker Pair', payoutLabel: '11 : 1', multiplier: 12, accent: 'border-[var(--accent-danger)]/75 bg-[var(--accent-danger)]/15 text-[#ff8fa3]' },
 ]
 
 function IdleBaccaratSlots({ label }: { label: string }) {
@@ -130,7 +137,7 @@ function IdleBaccaratSlots({ label }: { label: string }) {
       {[0, 1].map((slot) => (
         <div
           key={slot}
-          className="relative aspect-[0.714] w-20 overflow-hidden rounded-xl border border-[#d2ae58]/70 bg-[#0c1322] shadow-[0_12px_26px_rgba(0,0,0,0.5)]"
+          className="relative aspect-[0.714] w-20 overflow-hidden rounded-xl border border-[#d2ae58]/70 bg-[var(--bg-canvas)] shadow-[0_12px_26px_rgba(0,0,0,0.5)]"
           style={{ transform: slot === 0 ? 'rotate(-2deg)' : 'rotate(2deg)' }}
         >
           <img
@@ -148,7 +155,7 @@ function IdleBaccaratSlots({ label }: { label: string }) {
 
 function ShoeStack({ remaining }: { remaining: number }) {
   return (
-    <div className="hidden items-center gap-2.5 rounded-xl border border-[#2f4553] bg-[#0f212e]/90 px-3 py-1.5 sm:flex">
+    <div className="hidden items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/90 px-3 py-1.5 sm:flex">
       <div className="relative h-10 w-8">
         {[0, 1, 2].map((layer) => (
           <img
@@ -163,8 +170,8 @@ function ShoeStack({ remaining }: { remaining: number }) {
         ))}
       </div>
       <div className="text-left leading-tight">
-        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#7f94a8]">8-Deck Shoe</p>
-        <p className="text-xs font-extrabold tabular-nums text-white">{remaining} cards</p>
+        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--text-muted)]">8-Deck Shoe</p>
+        <p className="text-xs font-extrabold tabular-nums text-[var(--text-primary)]">{remaining} cards</p>
       </div>
     </div>
   )
@@ -175,11 +182,13 @@ function CardRow({
   idleLabel,
   winning,
   dealRound,
+  turbo,
 }: {
   cards: BaccaratCard[]
   idleLabel: string
   winning: boolean
   dealRound: number
+  turbo: boolean
 }) {
   if (cards.length === 0) return <IdleBaccaratSlots label={idleLabel} />
   return (
@@ -187,15 +196,20 @@ function CardRow({
       {cards.map((card, index) => (
         <motion.div
           key={`${dealRound}-${card.rank}-${card.suit}-${index}`}
-          initial={{ opacity: 0, rotateY: 180, y: -24, scale: 0.84 }}
+          initial={turbo ? { opacity: 0, y: -8, scale: 0.94 } : { opacity: 0, rotateY: 180, y: -24, scale: 0.84 }}
           animate={{ opacity: 1, rotateY: 0, y: 0, scale: 1 }}
-          transition={{ type: 'spring', stiffness: 220, damping: 20, delay: index * 0.16 }}
+          transition={
+            turbo
+              ? { duration: 0.1, delay: index * 0.02 }
+              : { type: 'spring', stiffness: 220, damping: 20, delay: index * 0.14 }
+          }
         >
           <PlayingCard
             rank={card.rank}
             suit={card.suit}
             winning={winning}
             dealDelay={0}
+            turbo={turbo}
           />
         </motion.div>
       ))}
@@ -205,23 +219,29 @@ function CardRow({
 
 export function BaccaratGame() {
   const [shoe, setShoe] = useState<BaccaratCard[]>(() => makeShoe())
+  const shoeRef = useRef<BaccaratCard[]>(shoe)
   const [player, setPlayer] = useState<BaccaratCard[]>([])
   const [banker, setBanker] = useState<BaccaratCard[]>([])
   const [selection, setSelection] = useState<BaccaratBetType>('Banker')
   const [coups, setCoups] = useState<BaccaratCoup[]>([])
+  const coupSeqRef = useRef(0)
   const [selectedCoup, setSelectedCoup] = useState<BaccaratCoup | null>(null)
   const [dealCount, setDealCount] = useState(0)
-  const [message, setMessage] = useState('Choose Player, Banker, Tie, or Pairs and place a practice stake')
+  const [message, setMessage] = useState('Banker selected · Click Place Practice Stake to deal')
   const [naturalBanner, setNaturalBanner] = useState<string | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
-  const [stake, setStake] = useState(0)
+  const [stake, setStake] = useState(10)
 
+  const turboMode = useWalletStore((state) => state.turboMode)
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
 
-  const play = (amount: number) => {
-    if (!placeStake(amount, 'baccarat')) return
-    const cards = shoe.length < 24 ? makeShoe() : [...shoe]
+  const activeSpec = BET_SPECS.find((spec) => spec.type === selection) ?? BET_SPECS[1]
+
+  const play = useCallback((amount: number): { profit: number; won: boolean } | null => {
+    const safeStake = round2(Math.max(1, Number.isFinite(amount) ? amount : 10))
+    if (!placeStake(safeStake, 'baccarat')) return null
+    const cards = shoeRef.current.length < 24 ? makeShoe() : [...shoeRef.current]
     const nextPlayer = [cards.shift()!, cards.shift()!]
     const nextBanker = [cards.shift()!, cards.shift()!]
 
@@ -258,14 +278,15 @@ export function BaccaratGame() {
     } else if (selection === outcome) {
       multiplier = outcome === 'Banker' ? 1.95 : 2
     } else if (outcome === 'Tie') {
-      // Standard casino rule: Player / Banker main bets push on Tie
+      // Standard Punto Banco rule: Player / Banker main stakes push on Tie
       multiplier = 1
     }
 
-    const payout = round2(amount * multiplier)
+    const payout = round2(safeStake * multiplier)
     if (payout > 0) creditReturn(payout, 'baccarat', { selection, outcome, natural })
 
-    const coupNumber = coups.length + 1
+    coupSeqRef.current += 1
+    const coupNumber = coupSeqRef.current
     const newCoup: BaccaratCoup = {
       id: `coup-${Date.now()}-${coupNumber}`,
       coupNumber,
@@ -277,29 +298,36 @@ export function BaccaratGame() {
       natural,
     }
 
+    shoeRef.current = cards
     setShoe(cards)
     setPlayer(nextPlayer)
     setBanker(nextBanker)
-    setStake(amount)
+    setStake(safeStake)
     setDealCount((c) => c + 1)
     setCoups((prev) => [...prev, newCoup].slice(-60))
     setSelectedCoup(newCoup)
 
     if (natural) {
-      const winnerSide = playerTotal === bankerTotal ? 'Natural Tie' : playerTotal > bankerTotal ? `Player Natural ${playerTotal}` : `Banker Natural ${bankerTotal}`
+      const winnerSide =
+        playerTotal === bankerTotal
+          ? 'Natural Tie'
+          : playerTotal > bankerTotal
+            ? `Player Natural ${playerTotal}`
+            : `Banker Natural ${bankerTotal}`
       setNaturalBanner(winnerSide)
     } else {
       setNaturalBanner(null)
     }
 
+    const net = round2(payout - safeStake)
     const result: BetResult = {
-      id: `bac-${Date.now()}`,
+      id: `bac-${Date.now()}-${coupNumber}`,
       game: 'baccarat',
-      stake: amount,
+      stake: safeStake,
       payout,
-      net: round2(payout - amount),
+      net,
       multiplier,
-      won: payout > amount,
+      won: payout > safeStake,
       createdAt: Date.now(),
       meta: { outcome, player: playerTotal, banker: bankerTotal, playerPair, bankerPair, natural },
     }
@@ -309,8 +337,15 @@ export function BaccaratGame() {
         ? `Tie (${playerTotal}-${bankerTotal}) · Main stake pushed`
         : `${outcome} wins · Player ${playerTotal} vs Banker ${bankerTotal}`,
     )
-    playSound(payout > amount ? (multiplier >= 9 ? 'bigwin' : 'win') : payout === amount ? 'click' : 'lose')
-  }
+    playSound(payout > safeStake ? (multiplier >= 9 ? 'bigwin' : 'win') : payout === safeStake ? 'click' : 'lose')
+    return { profit: net, won: payout > safeStake }
+  }, [creditReturn, placeStake, selection])
+
+  const handleAutoTick = useCallback(async () => {
+    const tickStake = readDockStake(stake)
+    const res = play(tickStake)
+    return res ?? { profit: 0, won: false }
+  }, [play, stake])
 
   const bigRoadCells = useMemo(() => buildBigRoad(coups, 6), [coups])
   const bigRoadCols = useMemo(() => Math.max(14, ...bigRoadCells.map((c) => c.col + 2)), [bigRoadCells])
@@ -331,12 +366,12 @@ export function BaccaratGame() {
 
   const dock = (
     <div className="space-y-3">
-      <div className="flex items-center justify-between rounded-lg border border-[#2f4553] bg-[#0f212e] px-3 py-2 text-xs">
-        <div className="flex items-center gap-2 text-[#b1bad3]">
+      <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
+        <div className="flex items-center gap-2 text-[var(--text-secondary)]">
           <ChipStack value={25} count={Math.max(1, Math.min(5, Math.ceil(stake / 25)))} />
           <span>Punto Banco</span>
         </div>
-        <span className="font-bold text-[#ffce00]">{selection}</span>
+        <span className="font-bold text-[var(--accent-gold)]">{selection}</span>
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         {BET_SPECS.map(({ type, payoutLabel, accent }) => (
@@ -350,7 +385,7 @@ export function BaccaratGame() {
             className={`flex flex-col items-center rounded-lg border px-2 py-2 text-[11px] font-bold transition ${
               selection === type
                 ? accent
-                : 'border-[#2f4553] bg-[#0f212e] text-[#b1bad3] hover:border-[#405b6d] hover:text-white'
+                : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
             } ${type === 'Tie' ? 'col-span-2' : ''}`}
           >
             <span>{type}</span>
@@ -364,23 +399,28 @@ export function BaccaratGame() {
   return (
     <GameWorkspace
       game="baccarat"
-      onPlay={play}
+      onPlay={(amount) => {
+        play(amount)
+      }}
       results={results}
       betDockChildren={dock}
       supportsAuto
+      onAutoTick={handleAutoTick}
+      expectedMultiplier={activeSpec.multiplier}
+      turboMode={turboMode}
     >
       <PixiTableStage>
         <div className="relative z-10 flex min-h-[500px] flex-col justify-between gap-4 p-5">
           {/* Header */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.26em] text-[#ffce00]">
+              <p className="text-[10px] font-extrabold uppercase tracking-[0.26em] text-[var(--accent-gold)]">
                 Baccarat Pro · Punto Banco
               </p>
-              <h2 className="text-lg font-black text-white">Live Bead Plate &amp; Big Road</h2>
+              <h2 className="text-lg font-black text-[var(--text-primary)]">Live Bead Plate &amp; Big Road</h2>
             </div>
             <div className="flex items-center gap-3">
-              <span className="rounded-full border border-[#2f4553] bg-[#0f212e]/90 px-3.5 py-1.5 text-xs font-bold text-[#ffce00]">
+              <span className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)]/90 px-3.5 py-1.5 text-xs font-bold text-[var(--accent-gold)]">
                 {message}
               </span>
               <ShoeStack remaining={shoe.length} />
@@ -395,7 +435,8 @@ export function BaccaratGame() {
                 initial={{ opacity: 0, scale: 0.9, y: -8 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0 }}
-                className="mx-auto inline-flex items-center gap-2 rounded-full border border-[#ffce00]/70 bg-[#ffce00]/15 px-4 py-1 text-xs font-black uppercase tracking-widest text-[#ffce00] shadow-[0_0_24px_rgba(255,206,0,0.28)]"
+                transition={turboMode ? { duration: 0.1 } : undefined}
+                className="mx-auto inline-flex items-center gap-2 rounded-full border border-[var(--accent-gold)]/70 bg-[var(--accent-gold)]/15 px-4 py-1 text-xs font-black uppercase tracking-widest text-[var(--accent-gold)] shadow-[0_0_24px_rgba(255,206,0,0.28)]"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 {naturalBanner}!
@@ -409,58 +450,70 @@ export function BaccaratGame() {
               onClick={() => setSelection('Player')}
               className={`cursor-pointer rounded-2xl border p-4 backdrop-blur-[2px] transition ${
                 lastOutcome === 'Player'
-                  ? 'border-[#1475e1] bg-[#1475e1]/20 shadow-[0_0_28px_rgba(20,117,225,0.28)]'
+                  ? 'border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/20 shadow-[0_0_28px_rgba(20,117,225,0.28)]'
                   : selection === 'Player' || selection === 'Player Pair'
-                    ? 'border-[#1475e1]/75 bg-[#0f212e]/80'
-                    : 'border-[#2f4553] bg-[#0f212e]/65'
+                    ? 'border-[var(--accent-secondary)]/75 bg-[var(--bg-canvas)]/80'
+                    : 'border-[var(--border)] bg-[var(--bg-canvas)]/65'
               }`}
             >
               <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
                 <span className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#7cc4ff]">Player</span>
-                <strong className="rounded-md border border-[#1475e1]/50 bg-[#0f212e] px-2.5 py-0.5 text-sm font-black tabular-nums text-[#7cc4ff]">
+                <strong className="rounded-md border border-[var(--accent-secondary)]/50 bg-[var(--bg-canvas)] px-2.5 py-0.5 text-sm font-black tabular-nums text-[#7cc4ff]">
                   {player.length ? computeBaccaratScore(player) : '—'}
                 </strong>
               </div>
-              <CardRow cards={player} idleLabel="Player facedown ready cards" winning={lastOutcome === 'Player'} dealRound={dealCount} />
+              <CardRow
+                cards={player}
+                idleLabel="Player facedown ready cards"
+                winning={lastOutcome === 'Player'}
+                dealRound={dealCount}
+                turbo={turboMode}
+              />
             </div>
 
             <div
               onClick={() => setSelection('Banker')}
               className={`cursor-pointer rounded-2xl border p-4 backdrop-blur-[2px] transition ${
                 lastOutcome === 'Banker'
-                  ? 'border-[#ed4163] bg-[#ed4163]/20 shadow-[0_0_28px_rgba(237,65,99,0.28)]'
+                  ? 'border-[var(--accent-danger)] bg-[var(--accent-danger)]/20 shadow-[0_0_28px_rgba(237,65,99,0.28)]'
                   : selection === 'Banker' || selection === 'Banker Pair'
-                    ? 'border-[#ed4163]/75 bg-[#0f212e]/80'
-                    : 'border-[#2f4553] bg-[#0f212e]/65'
+                    ? 'border-[var(--accent-danger)]/75 bg-[var(--bg-canvas)]/80'
+                    : 'border-[var(--border)] bg-[var(--bg-canvas)]/65'
               }`}
             >
               <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
                 <span className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#ff8fa3]">Banker</span>
-                <strong className="rounded-md border border-[#ed4163]/50 bg-[#0f212e] px-2.5 py-0.5 text-sm font-black tabular-nums text-[#ff8fa3]">
+                <strong className="rounded-md border border-[var(--accent-danger)]/50 bg-[var(--bg-canvas)] px-2.5 py-0.5 text-sm font-black tabular-nums text-[#ff8fa3]">
                   {banker.length ? computeBaccaratScore(banker) : '—'}
                 </strong>
               </div>
-              <CardRow cards={banker} idleLabel="Banker facedown ready cards" winning={lastOutcome === 'Banker'} dealRound={dealCount} />
+              <CardRow
+                cards={banker}
+                idleLabel="Banker facedown ready cards"
+                winning={lastOutcome === 'Banker'}
+                dealRound={dealCount}
+                turbo={turboMode}
+              />
             </div>
           </div>
 
           {/* Authentic Interactive Scoreboards: Bead Plate & Big Road */}
-          <div className="space-y-3 rounded-2xl border border-[#2f4553] bg-[#0f212e]/95 p-3.5">
+          <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/95 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-3">
-                <span className="font-extrabold uppercase tracking-wider text-white">Scoreboards</span>
+                <span className="font-extrabold uppercase tracking-wider text-[var(--text-primary)]">Scoreboards</span>
                 <span className="inline-flex items-center gap-1 font-bold text-[#ff8fa3]">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#ed4163]" /> Banker {stats.bankerCount}
+                  <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent-danger)]" /> Banker {stats.bankerCount}
                 </span>
                 <span className="inline-flex items-center gap-1 font-bold text-[#7cc4ff]">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#1475e1]" /> Player {stats.playerCount}
+                  <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent-secondary)]" /> Player {stats.playerCount}
                 </span>
-                <span className="inline-flex items-center gap-1 font-bold text-[#00e701]">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#00e701]" /> Tie {stats.tieCount}
+                <span className="inline-flex items-center gap-1 font-bold text-[var(--accent-primary)]">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent-primary)]" /> Tie {stats.tieCount}
                 </span>
               </div>
               {selectedCoup && (
-                <span className="rounded-md bg-[#1a2c38] px-2.5 py-1 text-[11px] font-semibold text-[#b1bad3] tabular-nums">
+                <span className="rounded-md bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] tabular-nums">
                   Coup #{selectedCoup.coupNumber}: {selectedCoup.outcome} (P {selectedCoup.playerScore} – B {selectedCoup.bankerScore})
                   {selectedCoup.natural ? ' · Natural' : ''}
                 </span>
@@ -469,22 +522,22 @@ export function BaccaratGame() {
 
             <div className="grid gap-3 lg:grid-cols-2">
               {/* Bead Plate (6 rows × 10 cols, column-major fill) */}
-              <div className="rounded-xl border border-[#2f4553] bg-[#1a2c38] p-2.5">
-                <p className="mb-1.5 text-[10px] font-extrabold uppercase tracking-widest text-[#7f94a8]">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-2.5">
+                <p className="mb-1.5 text-[10px] font-extrabold uppercase tracking-widest text-[var(--text-muted)]">
                   Bead Plate
                 </p>
                 <div className="grid grid-flow-col grid-rows-6 gap-1 overflow-x-auto">
                   {Array.from({ length: 60 }, (_, idx) => {
                     const coup = coups[idx]
                     if (!coup) {
-                      return <div key={idx} className="h-6 w-6 rounded border border-[#2f4553]/60 bg-[#0f212e]/60" />
+                      return <div key={idx} className="h-6 w-6 rounded border border-[var(--border)]/60 bg-[var(--bg-canvas)]/60" />
                     }
                     const dotColor =
                       coup.outcome === 'Banker'
-                        ? 'bg-[#ed4163] text-white'
+                        ? 'bg-[var(--accent-danger)] text-white'
                         : coup.outcome === 'Player'
-                          ? 'bg-[#1475e1] text-white'
-                          : 'bg-[#00e701] text-[#0f212e]'
+                          ? 'bg-[var(--accent-secondary)] text-white'
+                          : 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
                     return (
                       <button
                         type="button"
@@ -492,15 +545,15 @@ export function BaccaratGame() {
                         onClick={() => setSelectedCoup(coup)}
                         title={`Coup #${coup.coupNumber}: ${coup.outcome} (${coup.playerScore}-${coup.bankerScore})`}
                         className={`relative grid h-6 w-6 place-items-center rounded-full text-[10px] font-black transition hover:scale-110 ${dotColor} ${
-                          selectedCoup?.id === coup.id ? 'ring-2 ring-[#ffce00]' : ''
+                          selectedCoup?.id === coup.id ? 'ring-2 ring-[var(--accent-gold)]' : ''
                         }`}
                       >
                         {coup.outcome[0]}
                         {coup.bankerPair && (
-                          <span className="absolute -left-0.5 -top-0.5 h-2 w-2 rounded-full border border-[#0f212e] bg-[#ed4163]" />
+                          <span className="absolute -left-0.5 -top-0.5 h-2 w-2 rounded-full border border-[var(--bg-canvas)] bg-[var(--accent-danger)]" />
                         )}
                         {coup.playerPair && (
-                          <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-[#0f212e] bg-[#1475e1]" />
+                          <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-[var(--bg-canvas)] bg-[var(--accent-secondary)]" />
                         )}
                       </button>
                     )
@@ -509,8 +562,8 @@ export function BaccaratGame() {
               </div>
 
               {/* Big Road (6 rows × dynamic streak columns) */}
-              <div className="rounded-xl border border-[#2f4553] bg-[#1a2c38] p-2.5">
-                <p className="mb-1.5 text-[10px] font-extrabold uppercase tracking-widest text-[#7f94a8]">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-2.5">
+                <p className="mb-1.5 text-[10px] font-extrabold uppercase tracking-widest text-[var(--text-muted)]">
                   Big Road (Streaks)
                 </p>
                 <div className="overflow-x-auto">
@@ -525,24 +578,26 @@ export function BaccaratGame() {
                           return (
                             <div
                               key={`${col}:${row}`}
-                              className="h-6 w-6 rounded border border-[#2f4553]/60 bg-[#0f212e]/60"
+                              className="h-6 w-6 rounded border border-[var(--border)]/60 bg-[var(--bg-canvas)]/60"
                             />
                           )
                         }
                         const ringColor =
-                          cell.outcome === 'Banker' ? 'border-[#ed4163] text-[#ff8fa3]' : 'border-[#1475e1] text-[#7cc4ff]'
+                          cell.outcome === 'Banker'
+                            ? 'border-[var(--accent-danger)] text-[#ff8fa3]'
+                            : 'border-[var(--accent-secondary)] text-[#7cc4ff]'
                         return (
                           <button
                             type="button"
                             key={`${col}:${row}`}
                             onClick={() => setSelectedCoup(cell.coup)}
                             title={`Coup #${cell.coup.coupNumber}: ${cell.outcome}${cell.ties ? ` (+${cell.ties} Tie)` : ''}`}
-                            className={`relative grid h-6 w-6 place-items-center rounded-full border-[2.5px] bg-[#0f212e] text-[9px] font-black transition hover:scale-110 ${ringColor} ${
-                              selectedCoup?.id === cell.coup.id ? 'ring-2 ring-[#ffce00]' : ''
+                            className={`relative grid h-6 w-6 place-items-center rounded-full border-[2.5px] bg-[var(--bg-canvas)] text-[9px] font-black transition hover:scale-110 ${ringColor} ${
+                              selectedCoup?.id === cell.coup.id ? 'ring-2 ring-[var(--accent-gold)]' : ''
                             }`}
                           >
                             {cell.ties > 0 ? (
-                              <span className="font-black text-[#00e701]">{cell.ties}</span>
+                              <span className="font-black text-[var(--accent-primary)]">{cell.ties}</span>
                             ) : (
                               cell.coup.natural ? '★' : ''
                             )}
@@ -556,9 +611,9 @@ export function BaccaratGame() {
             </div>
 
             {results.length > 0 && (
-              <div className="flex items-center justify-between text-[11px] text-[#7f94a8]">
-                <span>Last return: <strong className="text-[#00e701]">{formatCredits(results[0].payout)}</strong></span>
-                <span>Active bet: <strong className="text-white">{selection}</strong></span>
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                <span>Last practice payout: <strong className="text-[var(--accent-primary)]">{formatCredits(results[0].payout)}</strong></span>
+                <span>Active selection: <strong className="text-[var(--text-primary)]">{selection}</strong></span>
               </div>
             )}
           </div>

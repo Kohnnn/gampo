@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Gem, Sparkles } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
@@ -102,14 +102,23 @@ export function evaluateDiamondHand(hand: readonly number[]): DiamondHandEvaluat
   }
 }
 
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-diamonds') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
+
 export function DiamondsGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const turboMode = useWalletStore((state) => state.turboMode)
   const [hand, setHand] = useState<number[]>([])
   const [drawId, setDrawId] = useState(0)
   const [roundStake, setRoundStake] = useState(0)
   const [results, setResults] = useState<BetResult[]>([])
   const backdropRef = useRef<PixiGridBackdropHandle>(null)
+  const lastStakeRef = useRef(10)
 
   const evaluation = useMemo(() => evaluateDiamondHand(hand), [hand])
   const matchedIndexSet = useMemo(() => new Set(evaluation.matchedIndices), [evaluation.matchedIndices])
@@ -123,40 +132,54 @@ export function DiamondsGame() {
     })
   }, [drawId, hand])
 
-  const drawHand = (stake: number) => {
-    if (!placeStake(stake, 'diamonds')) return
-    const nextHand = Array.from({ length: 5 }, () => nextInt('diamonds:gem', DIAMOND_GEMS.length))
-    const nextEval = evaluateDiamondHand(nextHand)
-    const payout = round2(stake * nextEval.multiplier)
-    if (payout > 0) {
-      creditReturn(payout, 'diamonds', { tier: nextEval.tier, multiplier: nextEval.multiplier })
-    }
-    setHand(nextHand)
-    setRoundStake(stake)
-    setDrawId((current) => current + 1)
+  const drawHand = useCallback(
+    (stake: number): { profit: number; won: boolean } | null => {
+      if (!placeStake(stake, 'diamonds')) return null
+      lastStakeRef.current = stake
+      const nextHand = Array.from({ length: 5 }, () => nextInt('diamonds:gem', DIAMOND_GEMS.length))
+      const nextEval = evaluateDiamondHand(nextHand)
+      const payout = round2(stake * nextEval.multiplier)
+      const net = round2(payout - stake)
+      if (payout > 0) {
+        creditReturn(payout, 'diamonds', { tier: nextEval.tier, multiplier: nextEval.multiplier })
+      }
+      setHand(nextHand)
+      setRoundStake(stake)
+      setDrawId((current) => current + 1)
 
-    const result: BetResult = {
-      id: `diamonds-${Date.now()}-${drawId + 1}`,
-      game: 'diamonds',
-      stake,
-      payout,
-      net: round2(payout - stake),
-      multiplier: nextEval.multiplier,
-      won: payout >= stake,
-      createdAt: Date.now(),
-      meta: {
-        tier: nextEval.tier,
-        gems: nextHand.map((idx) => DIAMOND_GEMS[idx]?.name ?? 'Diamond'),
-      },
-    }
-    setResults((current) => [result, ...current].slice(0, 8))
-    playSound(nextEval.multiplier >= 5 ? 'bigwin' : payout > 0 ? 'win' : 'lose')
-  }
+      const result: BetResult = {
+        id: `diamonds-${Date.now()}-${nextInt('diamonds:id', 99999)}`,
+        game: 'diamonds',
+        stake,
+        payout,
+        net,
+        multiplier: nextEval.multiplier,
+        won: payout >= stake,
+        createdAt: Date.now(),
+        meta: {
+          tier: nextEval.tier,
+          gems: nextHand.map((idx) => DIAMOND_GEMS[idx]?.name ?? 'Diamond'),
+        },
+      }
+      setResults((current) => [result, ...current].slice(0, 8))
+      playSound(nextEval.multiplier >= 5 ? 'bigwin' : payout > 0 ? 'win' : 'lose')
+      return { profit: net, won: payout >= stake }
+    },
+    [creditReturn, placeStake],
+  )
+
+  const handleAutoTick = useCallback(async () => {
+    const stake = readDockStake(lastStakeRef.current)
+    return drawHand(stake) ?? { profit: 0, won: false }
+  }, [drawHand])
 
   return (
     <GameWorkspace
       game="diamonds"
-      onPlay={drawHand}
+      onPlay={(stake) => drawHand(stake)}
+      supportsAuto
+      onAutoTick={handleAutoTick}
+      expectedMultiplier={50}
       results={results}
       betDockChildren={
         <div className="space-y-2.5">
@@ -248,7 +271,7 @@ export function DiamondsGame() {
                   type: 'spring',
                   stiffness: 300,
                   damping: 20,
-                  delay: hasGem ? slotIndex * 0.055 : 0,
+                  delay: hasGem && !turboMode ? slotIndex * 0.055 : 0,
                 }}
                 className="relative flex aspect-[0.82] flex-col items-center justify-between overflow-hidden rounded-2xl border bg-gradient-to-b from-[#132232]/90 via-[#0d1724]/95 to-[#091019] p-2.5 sm:p-3.5"
                 style={{

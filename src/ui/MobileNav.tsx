@@ -14,7 +14,7 @@ export function MobileNav() {
   return (
     <nav
       aria-label="Mobile navigation"
-      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[#2f4553] bg-[#1a2c38]/95 px-2 py-2 backdrop-blur-lg md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2 py-2 backdrop-blur-lg md:hidden"
     >
       {items.map(({ label, to, icon: Icon }) => {
         const active = to === '/'
@@ -25,7 +25,7 @@ export function MobileNav() {
             key={to}
             to={to}
             className={`flex flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-bold transition ${
-              active ? 'text-[#00e701]' : 'text-[#7f94a8] hover:text-white'
+              active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Icon className="h-4 w-4" />

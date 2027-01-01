@@ -33,6 +33,7 @@ export function DinoGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const reducedMotion = useWalletStore((state) => state.reducedMotion)
+  const turboMode = useWalletStore((state) => state.turboMode)
   const [running, setRunning] = useState(false)
   const [crashed, setCrashed] = useState(false)
   const [jumping, setJumping] = useState(false)
@@ -140,11 +141,11 @@ export function DinoGame() {
   useEffect(() => {
     if (!running) return undefined
     const timer = window.setInterval(() => {
-      setDistance((current) => current + nextRange('dino-distance', 2.4, 4.8))
-      setMultiplier((current) => Math.min(12, current + nextRange('dino-multiplier', 0.012, 0.026)))
-    }, reducedMotion ? 120 : 70)
+      setDistance((current) => current + nextRange('dino-distance', turboMode ? 4.2 : 2.4, turboMode ? 7.2 : 4.8))
+      setMultiplier((current) => Math.min(12, current + nextRange('dino-multiplier', turboMode ? 0.025 : 0.012, turboMode ? 0.05 : 0.026)))
+    }, turboMode ? 45 : reducedMotion ? 120 : 70)
     return () => window.clearInterval(timer)
-  }, [reducedMotion, running])
+  }, [reducedMotion, running, turboMode])
 
   const status = useMemo(
     () =>
@@ -164,6 +165,8 @@ export function DinoGame() {
       onPlay={startRun}
       activeRound={running}
       onCashOut={running ? () => settle(true) : undefined}
+      supportsAuto={false}
+      expectedMultiplier={running ? round2(multiplier) : 2.5}
       results={results}
     >
       <div className="grid gap-5 lg:grid-cols-[1fr_260px]">

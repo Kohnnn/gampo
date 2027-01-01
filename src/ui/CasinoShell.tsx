@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { readStorage, writeStorage } from '../utils/storage.js'
+import { applySkinToDocument, walletStore, type AppSkin } from '../core/walletStore'
 import { Header } from './Header'
 import { Sidebar } from './Sidebar'
 import { ChatDock, type ChatDockTab } from './ChatDock'
@@ -35,11 +36,23 @@ function loadShellPrefs(): ShellPrefs {
   }
 }
 
-export function CasinoShell({ children }: { children: ReactNode }) {
+export interface CasinoShellProps {
+  children: ReactNode
+  skin?: AppSkin
+}
+
+export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
+  const storeSkin = walletStore((s) => s.skin)
+  const activeSkin = skinProp ?? storeSkin
+
   const [prefs, setPrefs] = useState<ShellPrefs>(loadShellPrefs)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [fairnessOpen, setFairnessOpen] = useState(false)
   const [chatUnread, setChatUnread] = useState(0)
+
+  useEffect(() => {
+    applySkinToDocument(activeSkin)
+  }, [activeSkin])
 
   useEffect(() => {
     writeStorage(UI_PREFS_KEY, prefs)
@@ -85,7 +98,7 @@ export function CasinoShell({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <div className="min-h-screen bg-[#0f212e] text-white">
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <div className="flex min-h-screen">
         <Sidebar
           collapsed={prefs.sidebarCollapsed}
@@ -104,14 +117,15 @@ export function CasinoShell({ children }: { children: ReactNode }) {
             onToggleChat={handleToggleChat}
             chatOpen={prefs.chatOpen}
             chatUnread={chatUnread}
+            skin={activeSkin}
           />
-          <div className="border-b border-[#2f4553]/60 bg-[#0f212e]/90 px-4 py-2 md:px-6">
+          <div className="border-b border-[var(--border)]/60 bg-[var(--bg-canvas)]/90 px-4 py-2 md:px-6">
             <LiveWinsTicker />
           </div>
 
           <div className="min-w-0 flex-1 pb-16 md:pb-0">{children}</div>
 
-          <footer className="border-t border-[#2f4553]/70 bg-[#1a2c38]/60 px-6 py-5 text-center text-xs text-[#7f94a8]">
+          <footer className="border-t border-[var(--border)]/70 bg-[var(--bg-panel)]/60 px-6 py-5 text-center text-xs text-[var(--text-muted)]">
             GamPo is a virtual-credit educational simulator. No real money, accounts, or payouts.
           </footer>
         </div>

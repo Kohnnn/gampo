@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Dices, Sparkles } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
 import { ChipStack, DiceDome, PixiTableStage } from '../../engines/table'
@@ -61,6 +61,13 @@ const EXACT_TOTAL_BETS: readonly SicBoBetOption[] = Array.from({ length: 14 }, (
 
 const ALL_BETS: readonly SicBoBetOption[] = [...OUTSIDE_BETS, ...COMBO_BETS, ...EXACT_TOTAL_BETS]
 
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-sicbo') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
+
 function evaluateSicBoBet(bet: SicBoBetOption, dice: [number, number, number]): boolean {
   const total = dice[0] + dice[1] + dice[2]
   const isTriple = dice[0] === dice[1] && dice[1] === dice[2]
@@ -89,10 +96,12 @@ export function SicBoGame() {
   const [activeStake, setActiveStake] = useState(10)
   const [dice, setDice] = useState<[number, number, number]>([1, 4, 6])
   const [rollCount, setRollCount] = useState(0)
+  const rollSeqRef = useRef(0)
   const [outcomeTone, setOutcomeTone] = useState<'idle' | 'win' | 'lose'>('idle')
   const [message, setMessage] = useState('Choose a field on the felt and shake the dome')
   const [results, setResults] = useState<BetResult[]>([])
 
+  const turboMode = useWalletStore((s) => s.turboMode)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
 
@@ -100,11 +109,12 @@ export function SicBoGame() {
   const currentTotal = dice[0] + dice[1] + dice[2]
   const isTriple = dice[0] === dice[1] && dice[1] === dice[2]
 
-  const resolveRoll = (values: [number, number, number], stake = activeStake) => {
-    if (!placeStake(stake, 'sicbo')) return
+  const resolveRoll = useCallback((values: [number, number, number], stake = activeStake): { profit: number; won: boolean } | null => {
+    if (!placeStake(stake, 'sicbo')) return null
 
     setDice(values)
-    setRollCount((current) => current + 1)
+    rollSeqRef.current += 1
+    setRollCount(rollSeqRef.current)
 
     const total = values[0] + values[1] + values[2]
     const won = evaluateSicBoBet(selectedBet, values)
@@ -118,7 +128,7 @@ export function SicBoGame() {
       })
       setOutcomeTone('win')
       setMessage(
-        `${selectedBet.label} hits on ${values.join('-')} (Total ${total}) · ${formatCredits(payout)} return`,
+        `${selectedBet.label} hits on ${values.join('-')} (Total ${total}) · ${formatCredits(payout)} practice payout`,
       )
       playSound(selectedBet.multiplier >= 12 ? 'bigwin' : 'win')
     } else {
@@ -129,48 +139,70 @@ export function SicBoGame() {
       playSound('lose')
     }
 
+    const net = round2(payout - stake)
     const result: BetResult = {
-      id: `sicbo-${Date.now()}-${rollCount + 1}`,
+      id: `sicbo-${Date.now()}-${rollSeqRef.current}`,
       game: 'sicbo',
       stake,
       payout,
-      net: round2(payout - stake),
+      net,
       multiplier: won ? selectedBet.multiplier : 0,
       won,
       createdAt: Date.now(),
       meta: { field: selectedBet.label, dice: values, total },
     }
     setResults((current) => [result, ...current].slice(0, 8))
-  }
+    return { profit: net, won }
+  }, [activeStake, creditReturn, placeStake, selectedBet])
+
+  const handlePlay = useCallback((stake: number) => {
+    setActiveStake(stake)
+    resolveRoll(
+      [
+        nextInt('sicbo:bet:1', 6) + 1,
+        nextInt('sicbo:bet:2', 6) + 1,
+        nextInt('sicbo:bet:3', 6) + 1,
+      ],
+      stake,
+    )
+  }, [resolveRoll])
+
+  const handleAutoTick = useCallback(async () => {
+    const tickStake = readDockStake(activeStake)
+    setActiveStake(tickStake)
+    const outcome = resolveRoll(
+      [
+        nextInt('sicbo:auto:1', 6) + 1,
+        nextInt('sicbo:auto:2', 6) + 1,
+        nextInt('sicbo:auto:3', 6) + 1,
+      ],
+      tickStake,
+    )
+    return outcome ?? { profit: 0, won: false }
+  }, [activeStake, resolveRoll])
 
   return (
     <GameWorkspace
       game="sicbo"
-      onPlay={(stake) => {
-        setActiveStake(stake)
-        resolveRoll(
-          [
-            nextInt('sicbo:bet:1', 6) + 1,
-            nextInt('sicbo:bet:2', 6) + 1,
-            nextInt('sicbo:bet:3', 6) + 1,
-          ],
-          stake,
-        )
-      }}
+      onPlay={handlePlay}
       results={results}
+      supportsAuto
+      onAutoTick={handleAutoTick}
+      expectedMultiplier={selectedBet.multiplier}
+      turboMode={turboMode}
       betDockChildren={
         <div className="space-y-2.5">
-          <div className="rounded-xl border border-gold-400/40 bg-gold-400/10 p-3">
+          <div className="rounded-xl border border-[var(--accent-gold)]/40 bg-[var(--accent-gold)]/10 p-3">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-gold-400">
-                Active Wager
+              <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--accent-gold)]">
+                Active Selection
               </span>
-              <span className="rounded-md bg-gold-400 px-2 py-0.5 text-xs font-black text-obsidian-950">
+              <span className="rounded-md bg-[var(--accent-gold)] px-2 py-0.5 text-xs font-black text-[var(--bg-canvas)]">
                 {selectedBet.multiplier}x
               </span>
             </div>
-            <p className="mt-1 text-base font-black text-white">{selectedBet.label}</p>
-            <p className="text-[11px] text-slate-300">{selectedBet.subtitle}</p>
+            <p className="mt-1 text-base font-black text-[var(--text-primary)]">{selectedBet.label}</p>
+            <p className="text-[11px] text-[var(--text-secondary)]">{selectedBet.subtitle}</p>
           </div>
 
           <div className="grid grid-cols-2 gap-1.5">
@@ -181,12 +213,12 @@ export function SicBoGame() {
                 onClick={() => setSelectedId(bet.id)}
                 className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
                   selectedId === bet.id
-                    ? 'border-gold-400 bg-gold-400/20 text-amber-100'
-                    : 'border-white/10 bg-black/25 text-slate-300 hover:border-white/25'
+                    ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--text-primary)]'
+                    : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'
                 }`}
               >
                 <span>{bet.label}</span>
-                <strong className="text-gold-400">{bet.multiplier}x</strong>
+                <strong className="text-[var(--accent-gold)]">{bet.multiplier}x</strong>
               </button>
             ))}
           </div>
@@ -197,33 +229,33 @@ export function SicBoGame() {
         <div className="relative z-10 flex min-h-[470px] flex-col items-center justify-between gap-5 p-4 sm:p-6">
           {/* Dome + Live Roll Telemetry */}
           <div className="flex w-full max-w-3xl flex-col items-center justify-between gap-4 sm:flex-row">
-            <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-obsidian-950/70 px-4 py-3 backdrop-blur-md">
+            <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-4 py-3 backdrop-blur-md">
               <ChipStack value={25} count={2} />
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
-                  Selected Bet
+                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--text-muted)]">
+                  Selected Field
                 </p>
-                <p className="text-base font-black text-gold-400">
+                <p className="text-base font-black text-[var(--accent-gold)]">
                   {selectedBet.label}{' '}
-                  <span className="text-emerald-300">{selectedBet.multiplier}x</span>
+                  <span className="text-[var(--accent-primary)]">{selectedBet.multiplier}x</span>
                 </p>
-                <p className="text-[11px] text-slate-400">{selectedBet.subtitle}</p>
+                <p className="text-[11px] text-[var(--text-secondary)]">{selectedBet.subtitle}</p>
               </div>
             </div>
 
-            <DiceDome values={dice} onRoll={(values) => resolveRoll(values)} />
+            <DiceDome values={dice} turbo={turboMode} onRoll={(values) => resolveRoll(values)} />
 
-            <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-obsidian-950/70 px-4 py-3 backdrop-blur-md">
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-gold-400/35 bg-gold-400/10 text-gold-400">
+            <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-4 py-3 backdrop-blur-md">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--accent-gold)]/35 bg-[var(--accent-gold)]/10 text-[var(--accent-gold)]">
                 <Dices className="h-5 w-5" />
               </span>
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--text-muted)]">
                   Dice Sum
                 </p>
-                <p className="text-xl font-black text-white">
+                <p className="text-xl font-black text-[var(--text-primary)] tabular-nums">
                   {currentTotal}
-                  <span className="ml-2 text-xs font-semibold text-gold-400">
+                  <span className="ml-2 text-xs font-semibold text-[var(--accent-gold)]">
                     {isTriple ? 'TRIPLE' : currentTotal <= 10 ? 'SMALL' : 'BIG'}
                   </span>
                 </p>
@@ -232,11 +264,10 @@ export function SicBoGame() {
           </div>
 
           {/* Grouped Luxury Sic Bo Betting Board */}
-          <div className="w-full max-w-3xl space-y-3 rounded-2xl border border-gold-400/25 bg-obsidian-950/75 p-3.5 backdrop-blur-md">
-            {/* Group 1 & 2: Outside Bets + Combinations */}
+          <div className="w-full max-w-3xl space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/85 p-3.5 backdrop-blur-md">
             <div>
-              <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.22em] text-slate-400">
-                Outside &amp; Combination Bets
+              <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.22em] text-[var(--text-muted)]">
+                Outside &amp; Combination Fields
               </p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6">
                 {[...OUTSIDE_BETS, ...COMBO_BETS].map((bet) => {
@@ -248,16 +279,16 @@ export function SicBoGame() {
                       onClick={() => setSelectedId(bet.id)}
                       className={`flex flex-col items-center justify-center rounded-xl border px-2.5 py-2.5 text-center transition ${
                         active
-                          ? 'border-gold-400 bg-gold-400/20 text-amber-100 shadow-[0_0_18px_rgba(245,196,81,0.28)]'
-                          : 'border-white/10 bg-black/30 text-slate-300 hover:border-gold-400/45 hover:text-white'
+                          ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--text-primary)] shadow-[0_0_18px_rgba(255,206,0,0.28)]'
+                          : 'border-[var(--border)] bg-[var(--bg-panel)]/80 text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/45 hover:text-[var(--text-primary)]'
                       }`}
                     >
                       <span className="text-xs font-extrabold">{bet.label}</span>
                       <span
                         className={`mt-1 rounded-full px-2 py-0.5 text-[10px] font-black ${
                           active
-                            ? 'bg-gold-400 text-obsidian-950'
-                            : 'bg-white/10 text-gold-400'
+                            ? 'bg-[var(--accent-gold)] text-[var(--bg-canvas)]'
+                            : 'bg-[var(--bg-surface)] text-[var(--accent-gold)]'
                         }`}
                       >
                         {bet.multiplier}x
@@ -268,13 +299,12 @@ export function SicBoGame() {
               </div>
             </div>
 
-            {/* Group 3: Exact Totals 4..17 with authentic multipliers */}
             <div>
               <div className="mb-2 flex items-center justify-between">
-                <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-slate-400">
+                <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[var(--text-muted)]">
                   Exact Three-Dice Totals (4 – 17)
                 </p>
-                <span className="text-[10px] text-slate-500">
+                <span className="text-[10px] text-[var(--text-muted)]">
                   Authentic 60x / 30x / 18x / 12x / 8x / 6x payouts
                 </span>
               </div>
@@ -289,16 +319,16 @@ export function SicBoGame() {
                       onClick={() => setSelectedId(bet.id)}
                       className={`flex flex-col items-center justify-center rounded-xl border py-2 transition ${
                         active
-                          ? 'border-gold-400 bg-gold-400/25 text-amber-100 shadow-[0_0_16px_rgba(245,196,81,0.3)]'
+                          ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/25 text-[var(--text-primary)] shadow-[0_0_16px_rgba(255,206,0,0.3)]'
                           : justHit
-                            ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
-                            : 'border-white/10 bg-black/30 text-slate-200 hover:border-gold-400/45'
+                            ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                            : 'border-[var(--border)] bg-[var(--bg-panel)]/80 text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/45'
                       }`}
                     >
-                      <span className="text-sm font-black leading-none">{bet.targetTotal}</span>
+                      <span className="text-sm font-black leading-none tabular-nums">{bet.targetTotal}</span>
                       <span
                         className={`mt-1 text-[10px] font-bold ${
-                          active ? 'text-amber-200' : 'text-gold-400'
+                          active ? 'text-[var(--text-primary)]' : 'text-[var(--accent-gold)]'
                         }`}
                       >
                         {bet.multiplier}x
@@ -314,13 +344,13 @@ export function SicBoGame() {
           <div
             className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold sm:text-sm ${
               outcomeTone === 'win'
-                ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
                 : outcomeTone === 'lose'
-                  ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
-                  : 'border-white/15 bg-black/35 text-slate-200'
+                  ? 'border-[var(--accent-danger)]/45 bg-[var(--accent-danger)]/15 text-[#ff8fa3]'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)]/75 text-[var(--text-secondary)]'
             }`}
           >
-            <Sparkles className="h-3.5 w-3.5 shrink-0 text-gold-400" />
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold)]" />
             <span>{message}</span>
           </div>
         </div>

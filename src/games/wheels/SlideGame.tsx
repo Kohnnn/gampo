@@ -48,6 +48,7 @@ function readDockStake(game: string, fallback: number): number {
 export function SlideGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const turboMode = useWalletStore((state) => state.turboMode)
   const [target, setTarget] = useState(2)
   const [round, setRound] = useState<ActiveRound | null>(null)
   const [settled, setSettled] = useState<{ won: boolean; multiplier: number } | null>(null)
@@ -134,10 +135,10 @@ export function SlideGame() {
       setRound(active)
       playSound('spin')
       window.setTimeout(() => ribbonRef.current?.slide(active.outcomeIndex), 60)
-      completionTimerRef.current = window.setTimeout(() => settleRound(), 3200)
+      completionTimerRef.current = window.setTimeout(() => settleRound(), turboMode ? 1000 : 3200)
       return true
     },
-    [placeStake, settleRound, target],
+    [placeStake, settleRound, target, turboMode],
   )
 
   const handlePlay = useCallback(
@@ -168,6 +169,7 @@ export function SlideGame() {
       supportsAuto
       onAutoTick={handleAutoTick}
       activeRound={Boolean(round)}
+      expectedMultiplier={target}
       results={results}
     >
       <div className="flex flex-col gap-5">
@@ -227,6 +229,7 @@ export function SlideGame() {
             tiles={TILES}
             selectedIndex={activeIndex}
             sliding={false}
+            turbo={turboMode}
             width="100%"
             height={180}
             onSlideStart={() => playSound('tick')}

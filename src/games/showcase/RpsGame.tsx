@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Flame, ShieldCheck, Swords, Trophy } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
@@ -100,6 +100,13 @@ function ArenaMedallion({
   )
 }
 
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-rps') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
+
 export function RpsGame() {
   const [choice, setChoice] = useState<Choice>('rock')
   const [opponent, setOpponent] = useState<Choice>('scissors')
@@ -108,47 +115,59 @@ export function RpsGame() {
   const [outcome, setOutcome] = useState<Outcome>('idle')
   const [lastPayout, setLastPayout] = useState(0)
   const [results, setResults] = useState<BetResult[]>([])
+  const lastStakeRef = useRef(10)
 
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
 
   const multiplier = useMemo(() => Math.min(8, Number((1.8 + streak * 0.35).toFixed(2))), [streak])
 
-  const onPlay = (stake: number) => {
-    if (!placeStake(stake, GAME)) return
-    const enemy = CHOICES[nextInt('rps:opponent', CHOICES.length)]
-    const nextRound = round + 1
-    setOpponent(enemy)
-    setRound(nextRound)
+  const onPlay = useCallback(
+    (stake: number): { profit: number; won: boolean } | null => {
+      if (!placeStake(stake, GAME)) return null
+      lastStakeRef.current = stake
+      const enemy = CHOICES[nextInt('rps:opponent', CHOICES.length)]
+      const nextRound = round + 1
+      setOpponent(enemy)
+      setRound(nextRound)
 
-    const won = BEATS[choice] === enemy
-    const tied = choice === enemy
-    const nextOutcome: Outcome = won ? 'win' : tied ? 'tie' : 'lose'
-    const payout = Math.round(((won ? stake * multiplier : tied ? stake * 0.25 : 0) + Number.EPSILON) * 100) / 100
+      const won = BEATS[choice] === enemy
+      const tied = choice === enemy
+      const nextOutcome: Outcome = won ? 'win' : tied ? 'tie' : 'lose'
+      const payout = Math.round(((won ? stake * multiplier : tied ? stake * 0.25 : 0) + Number.EPSILON) * 100) / 100
+      const net = Math.round((payout - stake + Number.EPSILON) * 100) / 100
 
-    if (payout > 0) {
-      creditReturn(payout, GAME, { choice, opponent: enemy, streak: won ? streak + 1 : streak })
-    }
+      if (payout > 0) {
+        creditReturn(payout, GAME, { choice, opponent: enemy, streak: won ? streak + 1 : streak })
+      }
 
-    const nextStreak = won ? streak + 1 : 0
-    setStreak(nextStreak)
-    setOutcome(nextOutcome)
-    setLastPayout(payout)
-    playSound(won ? 'win' : tied ? 'click' : 'lose')
+      const nextStreak = won ? streak + 1 : 0
+      setStreak(nextStreak)
+      setOutcome(nextOutcome)
+      setLastPayout(payout)
+      playSound(won ? 'win' : tied ? 'click' : 'lose')
 
-    const result: BetResult = {
-      id: `rps-${Date.now()}-${nextRound}`,
-      game: GAME,
-      stake,
-      payout,
-      net: payout - stake,
-      multiplier: payout ? payout / stake : 0,
-      won,
-      createdAt: Date.now(),
-      meta: { choice, opponent: enemy, tied },
-    }
-    setResults((items) => [result, ...items].slice(0, 8))
-  }
+      const result: BetResult = {
+        id: `rps-${Date.now()}-${nextRound}`,
+        game: GAME,
+        stake,
+        payout,
+        net,
+        multiplier: payout ? payout / stake : 0,
+        won,
+        createdAt: Date.now(),
+        meta: { choice, opponent: enemy, tied },
+      }
+      setResults((items) => [result, ...items].slice(0, 8))
+      return { profit: net, won }
+    },
+    [choice, creditReturn, multiplier, placeStake, round, streak],
+  )
+
+  const handleAutoTick = useCallback(async () => {
+    const stake = readDockStake(lastStakeRef.current)
+    return onPlay(stake) ?? { profit: 0, won: false }
+  }, [onPlay])
 
   const outcomeBanner =
     outcome === 'win'
@@ -169,7 +188,7 @@ export function RpsGame() {
           : 'border-white/10 bg-white/5 text-slate-300'
 
   return (
-    <GameWorkspace game={GAME} onPlay={onPlay} results={results}>
+    <GameWorkspace game={GAME} onPlay={(stake) => onPlay(stake)} supportsAuto onAutoTick={handleAutoTick} expectedMultiplier={multiplier} results={results}>
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-2 sm:p-4">
         {/* Outcome Banner */}
         <div className={`flex items-center justify-between rounded-2xl border px-4 py-3 ${bannerTone}`}>

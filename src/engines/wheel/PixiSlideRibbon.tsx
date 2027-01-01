@@ -16,6 +16,7 @@ export interface PixiSlideRibbonProps {
   multipliers?: readonly number[]
   selectedIndex?: number
   sliding?: boolean
+  turbo?: boolean
   onComplete?: (tile: SlideRibbonTile, index: number) => void
   onSlideStart?: () => void
   width?: number | string
@@ -53,6 +54,7 @@ export const PixiSlideRibbon = forwardRef<PixiSlideRibbonHandle, PixiSlideRibbon
   multipliers = [1.1, 1.25, 1.5, 2, 3, 5, 10],
   selectedIndex,
   sliding = false,
+  turbo = false,
   onComplete,
   onSlideStart,
   width = 720,
@@ -62,12 +64,14 @@ export const PixiSlideRibbon = forwardRef<PixiSlideRibbonHandle, PixiSlideRibbon
   children,
 }, ref) {
   const hostRef = useRef<HTMLDivElement>(null)
-  const spinRef = useRef<{ start: number; from: number; to: number; index: number } | null>(null)
+  const spinRef = useRef<{ start: number; duration: number; from: number; to: number; index: number } | null>(null)
   const visualRef = useRef<RibbonVisual | null>(null)
   const completeRef = useRef(onComplete)
   const startRef = useRef(onSlideStart)
+  const turboRef = useRef(turbo)
   completeRef.current = onComplete
   startRef.current = onSlideStart
+  turboRef.current = turbo
 
   const normalizedTiles: readonly SlideRibbonTile[] = useMemo(
     () => tiles ?? multipliers.map((multiplier) => ({ label: `${multiplier}x`, multiplier })),
@@ -88,7 +92,7 @@ export const PixiSlideRibbon = forwardRef<PixiSlideRibbonHandle, PixiSlideRibbon
     const loops = 3 + nextInt('slide-ribbon:loops', 2)
     const targetTileIndex = (visual.padLoops + loops) * count + index
     const target = visual.centerX - (targetTileIndex + 0.5) * visual.tileWidth
-    spinRef.current = { start: performance.now(), from: normalizedFrom, to: target, index }
+    spinRef.current = { start: performance.now(), duration: turboRef.current ? 620 : 2400, from: normalizedFrom, to: target, index }
     startRef.current?.()
   }
 
@@ -235,7 +239,7 @@ export const PixiSlideRibbon = forwardRef<PixiSlideRibbonHandle, PixiSlideRibbon
           if (!visual) return
           const spin = spinRef.current
           if (spin) {
-            const progress = Math.min(1, (performance.now() - spin.start) / 2400)
+            const progress = Math.min(1, (performance.now() - spin.start) / spin.duration)
             const eased = 1 - Math.pow(1 - progress, 4)
             const offset = spin.from + (spin.to - spin.from) * eased
             visual.ribbon.x = offset

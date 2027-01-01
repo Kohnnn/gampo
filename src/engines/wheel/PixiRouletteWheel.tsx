@@ -17,6 +17,7 @@ export interface PixiRouletteWheelHandle {
 export interface PixiRouletteWheelProps {
   target?: RouletteNumber
   spinning?: boolean
+  turbo?: boolean
   onComplete?: (number: RouletteNumber) => void
   onSpinStart?: () => void
   size?: number | string
@@ -219,6 +220,7 @@ type RouletteVisualState = {
 export const PixiRouletteWheel = forwardRef<PixiRouletteWheelHandle, PixiRouletteWheelProps>(function PixiRouletteWheel({
   target,
   spinning = false,
+  turbo = false,
   onComplete,
   onSpinStart,
   size = 340,
@@ -232,8 +234,10 @@ export const PixiRouletteWheel = forwardRef<PixiRouletteWheelHandle, PixiRoulett
   const visualRef = useRef<RouletteVisualState | null>(null)
   const completeRef = useRef(onComplete)
   const startRef = useRef(onSpinStart)
+  const turboRef = useRef(turbo)
   completeRef.current = onComplete
   startRef.current = onSpinStart
+  turboRef.current = turbo
 
   const beginSpin = (requested?: RouletteNumber) => {
     const visual = visualRef.current
@@ -253,7 +257,7 @@ export const PixiRouletteWheel = forwardRef<PixiRouletteWheelHandle, PixiRoulett
     visual.ball = cleared.ball
     visual.turret = cleared.turret
     visual.center = cleared.center
-    spinRef.current = { start: performance.now(), duration: 3000, target: chosen, from: current, to: current + delta }
+    spinRef.current = { start: performance.now(), duration: turboRef.current ? 750 : 3000, target: chosen, from: current, to: current + delta }
     startRef.current?.()
   }
 

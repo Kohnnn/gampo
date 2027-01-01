@@ -182,7 +182,7 @@ function EquityCurveChart({ rounds }: { rounds: RoundSummary[] }) {
   const zeroY = padY + ((maxVal - 0) / span) * (height - padY * 2)
   const lastVal = points[points.length - 1] ?? 0
   const isPositive = lastVal >= 0
-  const strokeColor = isPositive ? '#00e701' : '#ed4163'
+  const strokeColor = isPositive ? 'var(--accent-primary)' : 'var(--accent-danger)'
 
   const linePath = coords
     .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
@@ -195,10 +195,10 @@ function EquityCurveChart({ rounds }: { rounds: RoundSummary[] }) {
   const activePoint = hoverIdx !== null ? coords[hoverIdx] : coords[coords.length - 1]
 
   return (
-    <div className="rounded-xl border border-[#2f4553] bg-[#0f212e] p-3">
+    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
       <div className="mb-2 flex items-center justify-between text-[11px]">
-        <span className="font-semibold text-[#7f94a8]">Session Equity Curve</span>
-        <span className={`font-bold tabular-nums ${activePoint && activePoint.value >= 0 ? 'text-[#00e701]' : 'text-[#ed4163]'}`}>
+        <span className="font-semibold text-[var(--text-muted)]">Session Equity Curve</span>
+        <span className={`font-bold tabular-nums ${activePoint && activePoint.value >= 0 ? 'text-[var(--accent-primary)]' : 'text-[var(--accent-danger)]'}`}>
           {activePoint ? `${activePoint.value >= 0 ? '+' : ''}${formatCredits(activePoint.value)}` : '0 GC'}
           {activePoint && activePoint.idx > 0 ? ` · R${activePoint.idx}` : ''}
         </span>
@@ -212,12 +212,12 @@ function EquityCurveChart({ rounds }: { rounds: RoundSummary[] }) {
       >
         <defs>
           <linearGradient id="pnl-fill-pos" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#00e701" stopOpacity="0.32" />
-            <stop offset="100%" stopColor="#00e701" stopOpacity="0.02" />
+            <stop offset="0%" stopColor="var(--accent-primary)" stopOpacity="0.32" />
+            <stop offset="100%" stopColor="var(--accent-primary)" stopOpacity="0.02" />
           </linearGradient>
           <linearGradient id="pnl-fill-neg" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#ed4163" stopOpacity="0.04" />
-            <stop offset="100%" stopColor="#ed4163" stopOpacity="0.32" />
+            <stop offset="0%" stopColor="var(--accent-danger)" stopOpacity="0.04" />
+            <stop offset="100%" stopColor="var(--accent-danger)" stopOpacity="0.32" />
           </linearGradient>
         </defs>
 
@@ -227,7 +227,7 @@ function EquityCurveChart({ rounds }: { rounds: RoundSummary[] }) {
           y1={zeroY}
           x2={width - padX}
           y2={zeroY}
-          stroke="#2f4553"
+          stroke="var(--border)"
           strokeDasharray="4 4"
           strokeWidth="1"
         />
@@ -487,18 +487,18 @@ export function ChatDock({
   return (
     <aside
       aria-label="Community Chat, Live Stats, and Milestones"
-      className="fixed inset-y-0 right-0 z-40 flex w-[min(340px,100vw)] flex-col border-l border-[#2f4553] bg-[#1a2c38] shadow-2xl xl:sticky xl:top-0 xl:z-20 xl:h-screen xl:w-[340px] xl:shrink-0 xl:shadow-none"
+      className="fixed inset-y-0 right-0 z-40 flex w-[min(340px,100vw)] flex-col border-l border-[var(--border)] bg-[var(--bg-panel)] shadow-2xl xl:sticky xl:top-0 xl:z-20 xl:h-screen xl:w-[340px] xl:shrink-0 xl:shadow-none"
     >
       {/* Header & Tabs */}
-      <div className="flex items-center justify-between gap-2 border-b border-[#2f4553] px-3 py-3">
-        <div className="grid flex-1 grid-cols-3 rounded-lg bg-[#0f212e] p-1">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-3">
+        <div className="grid flex-1 grid-cols-3 rounded-lg bg-[var(--bg-canvas)] p-1">
           <button
             type="button"
             onClick={() => onTabChange('chat')}
             className={`flex items-center justify-center gap-1 rounded-md py-1.5 text-[11px] font-bold transition ${
               tab === 'chat'
-                ? 'bg-[#2f4553] text-white'
-                : 'text-[#7f94a8] hover:text-white'
+                ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             <MessageSquare className="h-3.5 w-3.5" />
@@ -509,8 +509,8 @@ export function ChatDock({
             onClick={() => onTabChange('stats')}
             className={`flex items-center justify-center gap-1 rounded-md py-1.5 text-[11px] font-bold transition ${
               tab === 'stats'
-                ? 'bg-[#2f4553] text-white'
-                : 'text-[#7f94a8] hover:text-white'
+                ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             <BarChart3 className="h-3.5 w-3.5" />
@@ -521,14 +521,14 @@ export function ChatDock({
             onClick={() => onTabChange('milestones')}
             className={`relative flex items-center justify-center gap-1 rounded-md py-1.5 text-[11px] font-bold transition ${
               tab === 'milestones'
-                ? 'bg-[#2f4553] text-white'
-                : 'text-[#7f94a8] hover:text-white'
+                ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Award className="h-3.5 w-3.5" />
             Goals
             {claimableCount > 0 && (
-              <span className="h-1.5 w-1.5 rounded-full bg-[#00e701]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)]" />
             )}
           </button>
         </div>
@@ -537,7 +537,7 @@ export function ChatDock({
           type="button"
           onClick={onClose}
           aria-label="Close dock"
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
         >
           <X className="h-4 w-4" />
         </button>
@@ -546,7 +546,7 @@ export function ChatDock({
       {/* Tab 1: Chat */}
       {tab === 'chat' && (
         <>
-          <div className="border-b border-[#2f4553]/70 bg-[#0f212e]/60 px-3.5 py-2 text-[11px] text-[#7f94a8]">
+          <div className="border-b border-[var(--border)]/70 bg-[var(--bg-canvas)]/60 px-3.5 py-2 text-[11px] text-[var(--text-muted)]">
             Simulated community room · Practice credits only
           </div>
           <div
@@ -559,38 +559,38 @@ export function ChatDock({
                 key={msg.id}
                 className={`rounded-xl border p-2.5 text-xs leading-5 ${
                   msg.tone === 'bigwin'
-                    ? 'border-[#00e701]/40 bg-[#00e701]/10'
+                    ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10'
                     : msg.tone === 'user'
-                      ? 'border-[#1475e1]/40 bg-[#1475e1]/12'
-                      : 'border-[#2f4553]/80 bg-[#213743]/70'
+                      ? 'border-[var(--accent-secondary)]/40 bg-[var(--accent-secondary)]/12'
+                      : 'border-[var(--border)]/80 bg-[var(--bg-surface)]/70'
                 }`}
               >
                 <div className="mb-1 flex items-center gap-1.5">
-                  {msg.tone === 'bigwin' && <Sparkles className="h-3.5 w-3.5 text-[#00e701]" />}
+                  {msg.tone === 'bigwin' && <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary)]" />}
                   <span
                     className={`font-bold ${
                       msg.tone === 'bigwin'
-                        ? 'text-[#00e701]'
+                        ? 'text-[var(--accent-primary)]'
                         : msg.tone === 'user'
-                          ? 'text-[#60a5fa]'
-                          : 'text-white'
+                          ? 'text-[var(--accent-secondary-hover)]'
+                          : 'text-[var(--text-primary)]'
                     }`}
                   >
                     {msg.user}
                   </span>
                   {msg.badge && (
-                    <span className="rounded bg-[#0f212e] px-1.5 py-0.5 text-[9px] font-bold capitalize text-[#ffce00]">
+                    <span className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[9px] font-bold capitalize text-[var(--accent-gold)]">
                       {msg.badge}
                     </span>
                   )}
-                  <span className="ml-auto text-[10px] text-[#7f94a8] tabular-nums">{msg.time}</span>
+                  <span className="ml-auto text-[10px] text-[var(--text-muted)] tabular-nums">{msg.time}</span>
                 </div>
-                <p className="text-[#b1bad3]">{msg.text}</p>
+                <p className="text-[var(--text-secondary)]">{msg.text}</p>
               </div>
             ))}
           </div>
-          <div className="border-t border-[#2f4553] bg-[#1a2c38] p-3">
-            <div className="flex items-center gap-2 rounded-lg border border-[#2f4553] bg-[#0f212e] p-1.5 focus-within:border-[#1475e1]">
+          <div className="border-t border-[var(--border)] bg-[var(--bg-panel)] p-3">
+            <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-1.5 focus-within:border-[var(--accent-secondary)]">
               <input
                 type="text"
                 value={composer}
@@ -600,7 +600,7 @@ export function ChatDock({
                 }}
                 placeholder="Post to practice room…"
                 aria-label="Chat message"
-                className="min-w-0 flex-1 bg-transparent px-2 text-xs text-white outline-none placeholder:text-[#7f94a8]"
+                className="min-w-0 flex-1 bg-transparent px-2 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
               />
               <button
                 type="button"
@@ -620,8 +620,8 @@ export function ChatDock({
         <div className="flex-1 space-y-4 overflow-y-auto p-3.5">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-bold text-white">Live Session Stats</h3>
-              <p className="text-[11px] text-[#7f94a8]">Real-time practice PnL tracker</p>
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">Live Session Stats</h3>
+              <p className="text-[11px] text-[var(--text-muted)]">Real-time practice PnL tracker</p>
             </div>
             <button
               type="button"
@@ -629,7 +629,7 @@ export function ChatDock({
                 playSound('click')
                 resetSessionStats()
               }}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#2f4553] bg-[#213743] px-2.5 py-1.5 text-[11px] font-semibold text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white"
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
             >
               <RotateCcw className="h-3 w-3" />
               Reset
@@ -637,41 +637,41 @@ export function ChatDock({
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
-            <div className="rounded-xl border border-[#2f4553] bg-[#0f212e] p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7f94a8]">Net PnL</p>
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Net PnL</p>
               <p
                 className={`mt-1 text-base font-extrabold tabular-nums ${
-                  stats.netPnl >= 0 ? 'text-[#00e701]' : 'text-[#ed4163]'
+                  stats.netPnl >= 0 ? 'text-[var(--accent-primary)]' : 'text-[var(--accent-danger)]'
                 }`}
               >
                 {stats.netPnl >= 0 ? '+' : ''}
                 {formatCredits(stats.netPnl)}
               </p>
             </div>
-            <div className="rounded-xl border border-[#2f4553] bg-[#0f212e] p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7f94a8]">Best Multiplier</p>
-              <p className="mt-1 text-base font-extrabold text-[#ffce00] tabular-nums">
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Best Multiplier</p>
+              <p className="mt-1 text-base font-extrabold text-[var(--accent-gold)] tabular-nums">
                 {stats.bestMult > 0 ? formatMultiplier(stats.bestMult) : '—'}
               </p>
             </div>
-            <div className="rounded-xl border border-[#2f4553] bg-[#0f212e] p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7f94a8]">Rounds</p>
-              <p className="mt-1 text-base font-extrabold text-white tabular-nums">{stats.rounds}</p>
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Rounds</p>
+              <p className="mt-1 text-base font-extrabold text-[var(--text-primary)] tabular-nums">{stats.rounds}</p>
             </div>
-            <div className="rounded-xl border border-[#2f4553] bg-[#0f212e] p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7f94a8]">Wins / Losses</p>
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Wins / Losses</p>
               <p className="mt-1 text-base font-extrabold tabular-nums">
-                <span className="text-[#00e701]">{stats.wins}</span>
-                <span className="mx-1 text-[#7f94a8]">/</span>
-                <span className="text-[#ed4163]">{stats.losses}</span>
+                <span className="text-[var(--accent-primary)]">{stats.wins}</span>
+                <span className="mx-1 text-[var(--text-muted)]">/</span>
+                <span className="text-[var(--accent-danger)]">{stats.losses}</span>
               </p>
             </div>
           </div>
 
           <EquityCurveChart rounds={sessionRounds} />
 
-          <div className="rounded-xl border border-[#2f4553] bg-[#213743]/60 p-3 text-[11px] leading-5 text-[#b1bad3]">
-            Session stats track your simulated rounds in virtual <strong className="text-white">GC</strong> practice credits. Resetting clears only this session curve.
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)]/60 p-3 text-[11px] leading-5 text-[var(--text-secondary)]">
+            Session stats track your simulated rounds in virtual <strong className="text-[var(--text-primary)]">GC</strong> practice credits. Resetting clears only this session curve.
           </div>
         </div>
       )}
@@ -681,10 +681,10 @@ export function ChatDock({
         <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-bold text-white">Practice Milestones</h3>
-              <p className="text-[11px] text-[#7f94a8]">Unlock bonus virtual GC credits</p>
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">Practice Milestones</h3>
+              <p className="text-[11px] text-[var(--text-muted)]">Unlock bonus virtual GC credits</p>
             </div>
-            <Trophy className="h-4 w-4 text-[#ffce00]" />
+            <Trophy className="h-4 w-4 text-[var(--accent-gold)]" />
           </div>
 
           <div className="space-y-2.5">
@@ -698,35 +698,35 @@ export function ChatDock({
                   key={item.id}
                   className={`rounded-xl border p-3 transition ${
                     ready
-                      ? 'border-[#00e701]/60 bg-[#00e701]/8'
-                      : 'border-[#2f4553] bg-[#0f212e]'
+                      ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/8'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="text-xs font-bold text-white">{item.title}</p>
-                      <p className="mt-0.5 text-[11px] text-[#7f94a8]">{item.description}</p>
+                      <p className="text-xs font-bold text-[var(--text-primary)]">{item.title}</p>
+                      <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{item.description}</p>
                     </div>
-                    <span className="shrink-0 rounded-md bg-[#213743] px-2 py-0.5 text-[11px] font-extrabold text-[#ffce00] tabular-nums">
+                    <span className="shrink-0 rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-extrabold text-[var(--accent-gold)] tabular-nums">
                       +{item.reward} GC
                     </span>
                   </div>
 
-                  <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-[#213743]">
+                  <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-[var(--bg-surface)]">
                     <div
                       className={`h-full rounded-full transition-all duration-300 ${
-                        claimed || ready ? 'bg-[#00e701]' : 'bg-[#1475e1]'
+                        claimed || ready ? 'bg-[var(--accent-primary)]' : 'bg-[var(--accent-secondary)]'
                       }`}
                       style={{ width: `${pct}%` }}
                     />
                   </div>
 
                   <div className="mt-2 flex items-center justify-between text-[11px]">
-                    <span className="text-[#7f94a8] tabular-nums">
+                    <span className="text-[var(--text-muted)] tabular-nums">
                       {item.current} / {item.target}
                     </span>
                     {claimed ? (
-                      <span className="inline-flex items-center gap-1 font-bold text-[#00e701]">
+                      <span className="inline-flex items-center gap-1 font-bold text-[var(--accent-primary)]">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         Claimed
                       </span>
@@ -742,7 +742,7 @@ export function ChatDock({
                         Claim +{item.reward} GC
                       </button>
                     ) : (
-                      <span className="font-semibold text-[#7f94a8]">{pct}%</span>
+                      <span className="font-semibold text-[var(--text-muted)]">{pct}%</span>
                     )}
                   </div>
                 </div>

@@ -17,6 +17,7 @@ export interface PixiPrizeWheelProps {
   segments: readonly PrizeWheelSegment[]
   selectedIndex?: number
   spinning?: boolean
+  turbo?: boolean
   onComplete?: (segment: PrizeWheelSegment, index: number) => void
   onSpinStart?: () => void
   size?: number | string
@@ -64,6 +65,7 @@ export const PixiPrizeWheel = forwardRef<PixiPrizeWheelHandle, PixiPrizeWheelPro
   segments,
   selectedIndex,
   spinning = false,
+  turbo = false,
   onComplete,
   onSpinStart,
   size = 380,
@@ -72,12 +74,14 @@ export const PixiPrizeWheel = forwardRef<PixiPrizeWheelHandle, PixiPrizeWheelPro
   children,
 }, ref) {
   const hostRef = useRef<HTMLDivElement>(null)
-  const spinRef = useRef<{ start: number; from: number; to: number; index: number } | null>(null)
+  const spinRef = useRef<{ start: number; duration: number; from: number; to: number; index: number } | null>(null)
   const visualRef = useRef<PrizeWheelVisual | null>(null)
   const completeRef = useRef(onComplete)
   const startRef = useRef(onSpinStart)
+  const turboRef = useRef(turbo)
   completeRef.current = onComplete
   startRef.current = onSpinStart
+  turboRef.current = turbo
 
   const beginSpin = (requested?: number) => {
     const visual = visualRef.current
@@ -88,7 +92,7 @@ export const PixiPrizeWheel = forwardRef<PixiPrizeWheelHandle, PixiPrizeWheelPro
     const current = visual.rotation
     const delta = 5 * TAU + ((target - current) % TAU + TAU) % TAU
     visual.settled = false
-    spinRef.current = { start: performance.now(), from: current, to: current + delta, index }
+    spinRef.current = { start: performance.now(), duration: turboRef.current ? 680 : 2800, from: current, to: current + delta, index }
     startRef.current?.()
   }
 
@@ -237,7 +241,7 @@ export const PixiPrizeWheel = forwardRef<PixiPrizeWheelHandle, PixiPrizeWheelPro
           if (!visual) return
           const spin = spinRef.current
           if (spin) {
-            const progress = Math.min(1, (performance.now() - spin.start) / 2900)
+            const progress = Math.min(1, (performance.now() - spin.start) / spin.duration)
             const eased = 1 - Math.pow(1 - progress, 3)
             const rotation = spin.from + (spin.to - spin.from) * eased
             visual.wheel.rotation = rotation

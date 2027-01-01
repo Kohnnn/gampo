@@ -19,6 +19,7 @@ import { GameWorkspace } from '../../ui'
 import { PixiTableStage } from '../../engines/table'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
 
@@ -68,10 +69,11 @@ export function TarotGame() {
   const [stake, setStake] = useState(0)
   const [roundActive, setRoundActive] = useState(false)
   const [roundId, setRoundId] = useState(0)
-  const [message, setMessage] = useState('Choose a 3-card or 5-card spread and place a practice bet')
+  const [message, setMessage] = useState('Choose a 3-card or 5-card spread and place a practice stake')
   const [results, setResults] = useState<BetResult[]>([])
   const settledRef = useRef(true)
 
+  const turboMode = useWalletStore((s) => s.turboMode)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
 
@@ -81,13 +83,13 @@ export function TarotGame() {
     setRoundActive(false)
     const radiantHits = spreadCards.filter((card) => card.radiant).length
     const mult = payoutMultiplier(radiantHits, spreadSize)
-    const payout = Math.round((currentStake * mult + Number.EPSILON) * 100) / 100
+    const payout = round2(currentStake * mult)
     if (payout > 0) {
       creditReturn(payout, GAME, { radiantHits, spread: spreadSize, multiplier: mult })
     }
     setMessage(
       mult > 0
-        ? `${radiantHits} Radiant Arcana revealed · ${mult.toFixed(1)}x (${payout.toFixed(2)} cr)`
+        ? `${radiantHits} Radiant Arcana revealed · ${mult.toFixed(1)}x (${formatCredits(payout)} practice payout)`
         : 'No Radiant Arcana in this spread · draw again',
     )
     setResults((items) =>
@@ -97,7 +99,7 @@ export function TarotGame() {
           game: GAME,
           stake: currentStake,
           payout,
-          net: payout - currentStake,
+          net: round2(payout - currentStake),
           multiplier: mult,
           won: mult > 0,
           createdAt: Date.now(),
@@ -152,6 +154,13 @@ export function TarotGame() {
     0,
   )
 
+  const expectedMult =
+    radiantRevealed > 0
+      ? Math.max(payoutMultiplier(radiantRevealed, count), count === 3 ? 2 : 1.4)
+      : count === 3
+        ? 2
+        : 3
+
   const displaySlots: Array<ArcanaCard | null> =
     cards.length > 0 ? cards : Array.from({ length: count }, () => null)
 
@@ -161,9 +170,12 @@ export function TarotGame() {
       onPlay={draw}
       activeRound={roundActive}
       results={results}
+      supportsAuto={false}
+      expectedMultiplier={expectedMult}
+      turboMode={turboMode}
       betDockChildren={
         <div className="space-y-2">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
             Spread Size
           </p>
           <div className="grid grid-cols-2 gap-2">
@@ -179,8 +191,8 @@ export function TarotGame() {
                 }}
                 className={`rounded-xl border px-3 py-2 text-xs font-bold transition disabled:opacity-50 ${
                   count === size
-                    ? 'border-gold-300/60 bg-gold-400/20 text-gold-200'
-                    : 'border-white/10 bg-white/5 text-slate-400 hover:border-white/25'
+                    ? 'border-[var(--accent-gold)]/60 bg-[var(--accent-gold)]/20 text-[var(--accent-gold)]'
+                    : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'
                 }`}
               >
                 {size}-Card Spread
@@ -193,21 +205,21 @@ export function TarotGame() {
       <PixiTableStage>
         <div className="relative z-10 flex min-h-[450px] flex-col items-center justify-between gap-5 p-5 sm:p-6">
           {/* Header telemetry */}
-          <div className="flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-gold-300/20 bg-obsidian-950/65 px-4 py-3 backdrop-blur-md">
+          <div className="flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-4 py-3 backdrop-blur-md">
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-gold-300/90">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[var(--accent-gold)]">
                 Arcana Sanctum · {count}-Card Spread
               </p>
-              <p className="mt-0.5 text-sm font-semibold text-slate-200">{message}</p>
+              <p className="mt-0.5 text-sm font-semibold text-[var(--text-primary)]">{message}</p>
             </div>
             <div className="flex items-center gap-3">
               {cards.length > 0 && (
-                <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-xs">
-                  <span className="text-slate-400">
-                    Revealed <strong className="text-white">{revealedCount}/{count}</strong>
+                <div className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs">
+                  <span className="text-[var(--text-secondary)]">
+                    Revealed <strong className="text-[var(--text-primary)]">{revealedCount}/{count}</strong>
                   </span>
-                  <span className="h-3 w-px bg-white/15" />
-                  <span className="text-gold-300">
+                  <span className="h-3 w-px bg-[var(--border)]" />
+                  <span className="text-[var(--accent-gold)]">
                     Radiant <strong>{radiantRevealed}</strong>
                   </span>
                 </div>
@@ -216,7 +228,7 @@ export function TarotGame() {
                 <button
                   type="button"
                   onClick={revealAll}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-gold-400 to-amber-300 px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider text-obsidian-950 shadow-[0_0_20px_rgba(245,196,81,0.4)] transition hover:brightness-110"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-gold)] px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider text-[var(--bg-canvas)] shadow-[0_0_20px_rgba(255,206,0,0.35)] transition hover:brightness-110"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   Reveal All
@@ -236,9 +248,13 @@ export function TarotGame() {
                   type="button"
                   disabled={!roundActive || isFaceUp}
                   onClick={() => revealCard(index)}
-                  initial={{ opacity: 0, y: 14, scale: 0.94 }}
+                  initial={turboMode ? { opacity: 0, scale: 0.96 } : { opacity: 0, y: 14, scale: 0.94 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ delay: index * 0.06, type: 'spring', stiffness: 260, damping: 22 }}
+                  transition={
+                    turboMode
+                      ? { duration: 0.1 }
+                      : { delay: index * 0.06, type: 'spring', stiffness: 260, damping: 22 }
+                  }
                   whileHover={roundActive && !isFaceUp ? { y: -8, scale: 1.03 } : undefined}
                   aria-label={isFaceUp && card ? `${card.name} (${card.radiant ? 'Radiant' : 'Mystic'})` : `Reveal Tarot Card ${index + 1}`}
                   className="group relative h-48 w-32 [perspective:1000px] disabled:cursor-default sm:h-52 sm:w-36"
@@ -246,26 +262,25 @@ export function TarotGame() {
                   <motion.div
                     className="relative h-full w-full [transform-style:preserve-3d]"
                     animate={{ rotateY: isFaceUp ? 0 : 180 }}
-                    transition={{ type: 'spring', stiffness: 210, damping: 22 }}
+                    transition={turboMode ? { duration: 0.12 } : { type: 'spring', stiffness: 210, damping: 22 }}
                   >
                     {/* Front face: Gold-foil Arcana card */}
                     <div
                       className={`absolute inset-0 flex flex-col items-center justify-between overflow-hidden rounded-2xl border-2 p-3 text-center shadow-[0_14px_34px_rgba(0,0,0,0.55)] [backface-visibility:hidden] ${
                         card?.radiant
-                          ? 'border-gold-300 bg-[radial-gradient(circle_at_top,rgba(251,191,36,0.34),rgba(42,27,12,0.96)_68%)] shadow-[0_0_28px_rgba(245,196,81,0.45)]'
-                          : 'border-slate-500/60 bg-[radial-gradient(circle_at_top,rgba(99,102,241,0.22),rgba(15,20,34,0.96)_70%)]'
+                          ? 'border-[var(--accent-gold)] bg-[radial-gradient(circle_at_top,rgba(255,206,0,0.32),rgba(42,27,12,0.96)_68%)] shadow-[0_0_28px_rgba(255,206,0,0.42)]'
+                          : 'border-[var(--border)] bg-[radial-gradient(circle_at_top,rgba(99,102,241,0.22),rgba(15,20,34,0.96)_70%)]'
                       }`}
                     >
-                      {/* Inner filigree frame */}
                       <div
                         aria-hidden="true"
                         className={`pointer-events-none absolute inset-1.5 rounded-xl border ${
-                          card?.radiant ? 'border-gold-300/45' : 'border-white/10'
+                          card?.radiant ? 'border-[var(--accent-gold)]/45' : 'border-white/10'
                         }`}
                       />
                       <span
                         className={`relative z-10 text-[10px] font-bold tracking-[0.26em] ${
-                          card?.radiant ? 'text-gold-200' : 'text-slate-400'
+                          card?.radiant ? 'text-[var(--accent-gold)]' : 'text-[var(--text-muted)]'
                         }`}
                       >
                         {card?.numeral ?? '—'}
@@ -274,8 +289,8 @@ export function TarotGame() {
                       <div
                         className={`relative z-10 flex h-14 w-14 items-center justify-center rounded-full border ${
                           card?.radiant
-                            ? 'border-gold-300/70 bg-gold-400/20 text-gold-200 shadow-[0_0_20px_rgba(245,196,81,0.45)]'
-                            : 'border-slate-400/30 bg-white/5 text-slate-200'
+                            ? 'border-[var(--accent-gold)]/70 bg-[var(--accent-gold)]/20 text-[var(--accent-gold)] shadow-[0_0_20px_rgba(255,206,0,0.45)]'
+                            : 'border-[var(--border)] bg-white/5 text-[var(--text-primary)]'
                         }`}
                       >
                         <Icon className="h-7 w-7" />
@@ -284,19 +299,19 @@ export function TarotGame() {
                       <div className="relative z-10">
                         <p
                           className={`text-xs font-extrabold tracking-wide ${
-                            card?.radiant ? 'text-gold-100' : 'text-white'
+                            card?.radiant ? 'text-[var(--accent-gold)]' : 'text-[var(--text-primary)]'
                           }`}
                         >
                           {card?.name ?? 'Arcana'}
                         </p>
-                        <p className="mt-0.5 text-[10px] text-slate-400">{card?.epithet ?? ''}</p>
+                        <p className="mt-0.5 text-[10px] text-[var(--text-secondary)]">{card?.epithet ?? ''}</p>
                       </div>
 
                       <span
                         className={`relative z-10 rounded-full px-2.5 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.18em] ${
                           card?.radiant
-                            ? 'bg-gradient-to-r from-gold-400 to-amber-200 text-obsidian-950'
-                            : 'border border-white/15 bg-black/35 text-slate-300'
+                            ? 'bg-[var(--accent-gold)] text-[var(--bg-canvas)]'
+                            : 'border border-white/15 bg-black/35 text-[var(--text-secondary)]'
                         }`}
                       >
                         {card?.radiant ? 'Radiant' : 'Mystic'}
@@ -304,7 +319,7 @@ export function TarotGame() {
                     </div>
 
                     {/* Back face: Ornate luxury card back */}
-                    <div className="absolute inset-0 overflow-hidden rounded-2xl border-2 border-gold-400/70 bg-[#2a1324] shadow-[0_14px_30px_rgba(0,0,0,0.5)] [backface-visibility:hidden] [transform:rotateY(180deg)]">
+                    <div className="absolute inset-0 overflow-hidden rounded-2xl border-2 border-[var(--accent-gold)]/70 bg-[#2a1324] shadow-[0_14px_30px_rgba(0,0,0,0.5)] [backface-visibility:hidden] [transform:rotateY(180deg)]">
                       <img
                         src="/assets/games/cards/card-back-lux.webp"
                         alt="Tarot card back"
@@ -313,7 +328,7 @@ export function TarotGame() {
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/25" />
                       <div className="absolute inset-x-2 bottom-2.5 flex justify-center">
-                        <span className="rounded-full border border-gold-300/50 bg-obsidian-950/85 px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.18em] text-gold-200">
+                        <span className="rounded-full border border-[var(--accent-gold)]/50 bg-[var(--bg-canvas)]/85 px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--accent-gold)]">
                           {roundActive ? 'Tap to Flip' : `Card ${index + 1}`}
                         </span>
                       </div>
@@ -328,32 +343,32 @@ export function TarotGame() {
           <div className="grid w-full max-w-2xl grid-cols-3 gap-2.5 text-center text-xs">
             {count === 3 ? (
               <>
-                <div className="rounded-xl border border-white/10 bg-obsidian-950/60 p-2.5">
-                  <span className="block text-[10px] uppercase tracking-wider text-slate-400">1 Radiant</span>
-                  <strong className="mt-0.5 block text-sm font-black text-gold-300">2.0x</strong>
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-2.5">
+                  <span className="block text-[10px] uppercase tracking-wider text-[var(--text-muted)]">1 Radiant</span>
+                  <strong className="mt-0.5 block text-sm font-black text-[var(--accent-gold)]">2.0x</strong>
                 </div>
-                <div className="rounded-xl border border-gold-300/25 bg-gold-400/10 p-2.5">
-                  <span className="block text-[10px] uppercase tracking-wider text-gold-200/80">2 Radiant</span>
-                  <strong className="mt-0.5 block text-sm font-black text-gold-300">4.0x</strong>
+                <div className="rounded-xl border border-[var(--accent-gold)]/25 bg-[var(--accent-gold)]/10 p-2.5">
+                  <span className="block text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">2 Radiant</span>
+                  <strong className="mt-0.5 block text-sm font-black text-[var(--accent-gold)]">4.0x</strong>
                 </div>
-                <div className="rounded-xl border border-gold-300/45 bg-gold-400/15 p-2.5">
-                  <span className="block text-[10px] uppercase tracking-wider text-gold-200">3 Radiant</span>
-                  <strong className="mt-0.5 block text-sm font-black text-gold-200">8.0x</strong>
+                <div className="rounded-xl border border-[var(--accent-gold)]/45 bg-[var(--accent-gold)]/15 p-2.5">
+                  <span className="block text-[10px] uppercase tracking-wider text-[var(--text-primary)]">3 Radiant</span>
+                  <strong className="mt-0.5 block text-sm font-black text-[var(--accent-gold)]">8.0x</strong>
                 </div>
               </>
             ) : (
               <>
-                <div className="rounded-xl border border-white/10 bg-obsidian-950/60 p-2.5">
-                  <span className="block text-[10px] uppercase tracking-wider text-slate-400">1 Radiant</span>
-                  <strong className="mt-0.5 block text-sm font-black text-gold-300">1.4x</strong>
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-2.5">
+                  <span className="block text-[10px] uppercase tracking-wider text-[var(--text-muted)]">1 Radiant</span>
+                  <strong className="mt-0.5 block text-sm font-black text-[var(--accent-gold)]">1.4x</strong>
                 </div>
-                <div className="rounded-xl border border-gold-300/25 bg-gold-400/10 p-2.5">
-                  <span className="block text-[10px] uppercase tracking-wider text-gold-200/80">2 Radiant</span>
-                  <strong className="mt-0.5 block text-sm font-black text-gold-300">3.0x</strong>
+                <div className="rounded-xl border border-[var(--accent-gold)]/25 bg-[var(--accent-gold)]/10 p-2.5">
+                  <span className="block text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">2 Radiant</span>
+                  <strong className="mt-0.5 block text-sm font-black text-[var(--accent-gold)]">3.0x</strong>
                 </div>
-                <div className="rounded-xl border border-gold-300/45 bg-gold-400/15 p-2.5">
-                  <span className="block text-[10px] uppercase tracking-wider text-gold-200">3+ Radiant</span>
-                  <strong className="mt-0.5 block text-sm font-black text-gold-200">5.0x – 10x</strong>
+                <div className="rounded-xl border border-[var(--accent-gold)]/45 bg-[var(--accent-gold)]/15 p-2.5">
+                  <span className="block text-[10px] uppercase tracking-wider text-[var(--text-primary)]">3+ Radiant</span>
+                  <strong className="mt-0.5 block text-sm font-black text-[var(--accent-gold)]">5.0x – 10x</strong>
                 </div>
               </>
             )}

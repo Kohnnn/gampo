@@ -55,7 +55,9 @@ export function WheelGame() {
 
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const turboMode = useWalletStore((state) => state.turboMode)
   const segments = useMemo(() => makeSegments(segmentCount, risk), [segmentCount, risk])
+  const topMultiplier = useMemo(() => Math.max(...RISK_TABLE[risk]), [risk])
 
   const startSpin = useCallback(
     (stake: number) => {
@@ -135,6 +137,7 @@ export function WheelGame() {
       onPlay={handlePlay}
       supportsAuto
       onAutoTick={handleAutoTick}
+      expectedMultiplier={topMultiplier}
       results={results}
       activeRound={spinning}
     >
@@ -203,6 +206,7 @@ export function WheelGame() {
             segments={segments}
             selectedIndex={selectedIndex}
             spinning={spinning}
+            turbo={turboMode}
             onSpinStart={() => playSound('spin')}
             onComplete={handleComplete}
             size={380}

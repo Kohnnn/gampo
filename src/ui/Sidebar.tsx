@@ -91,15 +91,15 @@ function SidebarContent({
     .filter(Boolean)
 
   return (
-    <div className="flex h-full flex-col bg-[#1a2c38]">
+    <div className="flex h-full flex-col bg-[var(--bg-panel)]">
       {/* Top Collapse Control */}
-      <div className="flex h-14 items-center justify-between border-b border-[#2f4553]/70 px-3">
+      <div className="flex h-14 items-center justify-between border-b border-[var(--border)]/70 px-3">
         {!collapsed && (
           <div className="flex items-center gap-2">
-            <span className="grid h-7 w-7 place-items-center rounded-md bg-[#00e701]/15 text-[#00e701]">
+            <span className="grid h-7 w-7 place-items-center rounded-md bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]">
               <Dices className="h-4 w-4" />
             </span>
-            <span className="text-xs font-extrabold tracking-[0.18em] text-[#b1bad3] uppercase">
+            <span className="text-xs font-extrabold tracking-[0.18em] text-[var(--text-secondary)] uppercase">
               Navigation
             </span>
           </div>
@@ -113,7 +113,7 @@ function SidebarContent({
             }}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className={`grid h-8 w-8 place-items-center rounded-lg text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white ${
+            className={`grid h-8 w-8 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] ${
               collapsed ? 'mx-auto' : ''
             }`}
           >
@@ -128,11 +128,11 @@ function SidebarContent({
         <div>
           {!collapsed && (
             <div className="mb-2 flex items-center justify-between px-2.5">
-              <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-[#7f94a8] uppercase">
-                <Pin className="h-3 w-3 text-[#ffce00]" />
+              <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
+                <Pin className="h-3 w-3 text-[var(--accent-gold)]" />
                 Pinned Games
               </span>
-              <span className="rounded bg-[#0f212e] px-1.5 py-0.5 text-[10px] font-semibold text-[#7f94a8] tabular-nums">
+              <span className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-muted)] tabular-nums">
                 {resolvedPins.length}
               </span>
             </div>
@@ -147,8 +147,8 @@ function SidebarContent({
                     key={game.slug}
                     className={`group flex items-center rounded-lg transition ${
                       active
-                        ? 'bg-[#2f4553] text-white shadow-[inset_3px_0_0_#00e701]'
-                        : 'text-[#b1bad3] hover:bg-[#213743] hover:text-white'
+                        ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)] shadow-[inset_3px_0_0_var(--accent-primary)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     <Link
@@ -175,7 +175,7 @@ function SidebarContent({
                         }}
                         aria-label={`Unpin ${game.title}`}
                         title={`Unpin ${game.title}`}
-                        className="mr-1.5 grid h-6 w-6 shrink-0 place-items-center rounded text-[#ffce00]/80 opacity-0 transition hover:bg-[#0f212e] hover:text-[#ffce00] group-hover:opacity-100 focus:opacity-100"
+                        className="mr-1.5 grid h-6 w-6 shrink-0 place-items-center rounded text-[var(--accent-gold)]/80 opacity-0 transition hover:bg-[var(--bg-canvas)] hover:text-[var(--accent-gold)] group-hover:opacity-100 focus:opacity-100"
                       >
                         <Star className="h-3.5 w-3.5 fill-current" />
                       </button>
@@ -186,7 +186,7 @@ function SidebarContent({
             </div>
           ) : (
             !collapsed && (
-              <p className="rounded-lg border border-dashed border-[#2f4553] bg-[#0f212e]/50 px-3 py-2.5 text-[11px] text-[#7f94a8]">
+              <p className="rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg-canvas)]/50 px-3 py-2.5 text-[11px] text-[var(--text-muted)]">
                 Star any game to pin it here.
               </p>
             )
@@ -197,7 +197,7 @@ function SidebarContent({
         {SECTIONS.map((section) => (
           <div key={section.title}>
             {!collapsed && (
-              <p className="mb-1.5 px-2.5 text-[11px] font-bold tracking-wider text-[#7f94a8] uppercase">
+              <p className="mb-1.5 px-2.5 text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
                 {section.title}
               </p>
             )}
@@ -216,13 +216,13 @@ function SidebarContent({
                       collapsed ? 'justify-center' : ''
                     } ${
                       active
-                        ? 'bg-[#2f4553] text-white shadow-[inset_3px_0_0_#00e701]'
-                        : 'text-[#b1bad3] hover:bg-[#213743] hover:text-white'
+                        ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)] shadow-[inset_3px_0_0_var(--accent-primary)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     <Icon
                       className={`h-4 w-4 shrink-0 transition ${
-                        active ? 'text-[#00e701]' : 'text-[#7f94a8] group-hover:text-white'
+                        active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)] group-hover:text-[var(--text-primary)]'
                       }`}
                     />
                     {!collapsed && <span className="truncate">{label}</span>}
@@ -241,7 +241,7 @@ function SidebarContent({
 
       {/* Bottom Educational Footer */}
       {!collapsed && (
-        <div className="border-t border-[#2f4553]/70 px-4 py-3 text-[10px] leading-4 text-[#7f94a8]">
+        <div className="border-t border-[var(--border)]/70 px-4 py-3 text-[10px] leading-4 text-[var(--text-muted)]">
           Virtual-credit educational simulator. No real money, accounts, or payouts.
         </div>
       )}
@@ -263,7 +263,7 @@ export function Sidebar({
     <>
       {/* Desktop Sticky Sidebar */}
       <aside
-        className={`hidden shrink-0 border-r border-[#2f4553] bg-[#1a2c38] transition-[width] duration-200 md:sticky md:top-0 md:flex md:h-screen md:flex-col ${
+        className={`hidden shrink-0 border-r border-[var(--border)] bg-[var(--bg-panel)] transition-[width] duration-200 md:sticky md:top-0 md:flex md:h-screen md:flex-col ${
           collapsed ? 'w-[72px]' : 'w-[248px]'
         }`}
       >
@@ -277,12 +277,12 @@ export function Sidebar({
             className="fixed inset-0 bg-black/65 backdrop-blur-xs"
             onClick={onCloseMobile}
           />
-          <aside className="relative z-10 flex h-full w-[264px] max-w-[82vw] flex-col border-r border-[#2f4553] bg-[#1a2c38] shadow-2xl">
+          <aside className="relative z-10 flex h-full w-[264px] max-w-[82vw] flex-col border-r border-[var(--border)] bg-[var(--bg-panel)] shadow-2xl">
             <button
               type="button"
               onClick={onCloseMobile}
               aria-label="Close navigation menu"
-              className="absolute right-2.5 top-2.5 z-20 grid h-8 w-8 place-items-center rounded-lg text-[#b1bad3] hover:bg-[#2f4553] hover:text-white"
+              className="absolute right-2.5 top-2.5 z-20 grid h-8 w-8 place-items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
             >
               <X className="h-4 w-4" />
             </button>

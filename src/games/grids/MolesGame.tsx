@@ -107,6 +107,7 @@ export function MolesGame() {
       activeRound={active}
       onCashOut={hits > 0 ? cashOut : undefined}
       supportsAuto={false}
+      expectedMultiplier={STREAK_LADDER[Math.min(STREAK_LADDER.length - 1, hits)]}
       results={results}
       betDockChildren={
         <p className="text-xs text-[#7f94a8]">

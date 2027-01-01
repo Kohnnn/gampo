@@ -18,6 +18,8 @@ function readDockStake(game: string, fallback: number): number {
 export function LimboGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const turboMode = useWalletStore((state) => state.turboMode)
+
   const [target, setTarget] = useState(2)
   const [rolled, setRolled] = useState(1.01)
   const [rollSeq, setRollSeq] = useState(0)
@@ -35,6 +37,7 @@ export function LimboGame() {
       playSound('spin')
       const receipt = nextRoll('limbo')
       const generated = Number((1.01 + Math.pow(Math.max(0.0001, receipt.roll), 2.35) * 9998.99).toFixed(2))
+      const settleDelay = turboMode ? 40 : 240
 
       return new Promise((resolve) => {
         window.setTimeout(() => {
@@ -43,8 +46,8 @@ export function LimboGame() {
           setRolling(false)
           const won = generated >= target
           const chance = Math.max(0.01, Math.min(99, (1 / target) * 97))
-          const multiplier = Number((100 / chance).toFixed(4))
-          const payout = won ? round2(stake * multiplier) : 0
+          const multiplier = Number((97 / chance).toFixed(4))
+          const payout = won ? round2(stake * target) : 0
           const net = round2(payout - stake)
           if (won) {
             creditReturn(payout, 'limbo', { target, chance, roll: receipt.roll })
@@ -68,10 +71,10 @@ export function LimboGame() {
           }
           setResults((current) => [result, ...current].slice(0, 12))
           resolve({ profit: net, won })
-        }, 240)
+        }, settleDelay)
       })
     },
-    [creditReturn, placeStake, rolling, target],
+    [creditReturn, placeStake, rolling, target, turboMode],
   )
 
   const handlePlay = useCallback(
@@ -95,6 +98,7 @@ export function LimboGame() {
       supportsAuto
       onAutoTick={handleAutoTick}
       activeRound={rolling}
+      expectedMultiplier={target}
       results={results}
       betDockChildren={
         <div className="space-y-2">
@@ -107,56 +111,64 @@ export function LimboGame() {
                 onClick={() => setTarget(preset)}
                 className={`rounded-lg border py-1.5 text-xs font-bold transition ${
                   target === preset
-                    ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
-                    : 'border-[#2f4553] bg-[#0f212e] text-[#b1bad3]'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                    : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)]'
                 }`}
               >
                 {preset}×
               </button>
             ))}
           </div>
-          <div className="rounded-xl border border-[#2f4553] bg-[#0f212e] p-2.5 text-[11px] text-[#7f94a8]">
-            Targets from <strong className="text-white">1.01×</strong> to <strong className="text-white">10,000×</strong>. Auto-Bet supports On Win / On Loss strategies.
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-2.5 text-[11px] text-[var(--text-muted)]">
+            Targets from <strong className="text-white">1.01×</strong> to <strong className="text-white">10,000×</strong>.
           </div>
         </div>
       }
     >
-      <div className="mx-auto max-w-3xl space-y-6">
-        <div className="flex items-center justify-between">
+      <div className="mx-auto max-w-3xl space-y-5">
+        {/* Recent Draws Pill Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#7f94a8]">Instant Multiplier Lab</p>
-            <h2 className="mt-1 text-2xl font-black text-white">Set the target, beat the draw</h2>
+            <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[var(--text-muted)]">
+              Instant Multiplier Lab
+            </p>
+            <h2 className="mt-0.5 text-2xl font-black text-white">Set the target, beat the draw</h2>
           </div>
-          <span
-            className={`rounded-full border px-3 py-1 text-xs font-bold ${
-              rolling
-                ? 'border-[#1475e1] bg-[#1475e1]/15 text-[#7cc4ff]'
-                : 'border-[#00e701]/40 bg-[#00e701]/10 text-[#00e701]'
-            }`}
-          >
-            {rolling ? 'Rolling…' : 'Ready'}
-          </span>
+          <div className="flex items-center gap-1.5">
+            {results.slice(0, 7).map((item) => (
+              <span
+                key={item.id}
+                className={`rounded-full px-2.5 py-0.5 text-xs font-black tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {Number(item.meta?.generated ?? 1).toFixed(2)}×
+              </span>
+            ))}
+          </div>
         </div>
 
         <motion.div
           key={rollSeq}
-          initial={rollSeq > 0 ? { scale: 0.985 } : false}
+          initial={rollSeq > 0 && !turboMode ? { scale: 0.985 } : false}
           animate={{ scale: 1 }}
-          className="rounded-3xl border border-[#2f4553] bg-[radial-gradient(circle_at_center,rgba(20,117,225,0.16),transparent_62%),#0f212e] p-6"
+          className="rounded-3xl border border-[var(--border)] bg-[radial-gradient(circle_at_center,var(--bg-stage-glow),transparent_62%),var(--bg-panel)] p-6"
         >
           <OdometerDisplay value={rolled} target={target} min={1.01} max={10000} label="Target multiplier" onTargetChange={setTarget} />
           <div className="mt-6 grid gap-3 sm:grid-cols-3">
-            <div className="rounded-2xl border border-[#2f4553] bg-[#1a2c38] p-4">
-              <p className="text-xs text-[#7f94a8]">Live Win Chance</p>
-              <p className="mt-1 text-2xl font-black text-[#00e701] tabular-nums">{formatPct(winChance)}</p>
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-4">
+              <p className="text-xs text-[var(--text-muted)]">Live Win Chance</p>
+              <p className="mt-1 text-2xl font-black text-[var(--accent-primary)] tabular-nums">{formatPct(winChance)}</p>
             </div>
-            <div className="rounded-2xl border border-[#2f4553] bg-[#1a2c38] p-4">
-              <p className="text-xs text-[#7f94a8]">Target</p>
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-4">
+              <p className="text-xs text-[var(--text-muted)]">Target</p>
               <p className="mt-1 text-2xl font-black text-white tabular-nums">{formatMultiplier(target)}</p>
             </div>
-            <div className="rounded-2xl border border-[#2f4553] bg-[#1a2c38] p-4">
-              <p className="text-xs text-[#7f94a8]">Last Draw</p>
-              <p className={`mt-1 text-2xl font-black tabular-nums ${rolled >= target ? 'text-[#00e701]' : 'text-[#ed4163]'}`}>
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-4">
+              <p className="text-xs text-[var(--text-muted)]">Last Draw</p>
+              <p className={`mt-1 text-2xl font-black tabular-nums ${rolled >= target ? 'text-[var(--accent-primary)]' : 'text-[var(--accent-danger)]'}`}>
                 {formatMultiplier(rolled)}
               </p>
             </div>

@@ -30,19 +30,19 @@ export function FairnessModal({ open, onClose, game = 'gampo', nonce }: Fairness
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-[#2f4553] bg-[#1a2c38] shadow-[0_24px_60px_rgba(0,0,0,0.6)]">
-        <div className="flex items-center justify-between border-b border-[#2f4553] px-5 py-4">
+      <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-[0_24px_60px_rgba(0,0,0,0.6)]">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div>
-            <p className="text-[10px] font-bold tracking-[0.2em] text-[#00e701] uppercase">
+            <p className="text-[10px] font-bold tracking-[0.2em] text-[var(--accent-primary)] uppercase">
               Provably Fair
             </p>
-            <h2 className="mt-0.5 text-lg font-extrabold text-white">Verify Practice Rolls</h2>
+            <h2 className="mt-0.5 text-lg font-extrabold text-[var(--text-primary)]">Verify Practice Rolls</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="grid h-8 w-8 place-items-center rounded-lg text-[#b1bad3] hover:bg-[#2f4553] hover:text-white"
+            className="grid h-8 w-8 place-items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -50,8 +50,8 @@ export function FairnessModal({ open, onClose, game = 'gampo', nonce }: Fairness
 
         <div className="space-y-4 p-5">
           <div>
-            <span className="mb-1 block text-xs font-semibold text-[#b1bad3]">Server Seed Hash</span>
-            <div className="flex items-center gap-2 rounded-lg border border-[#2f4553] bg-[#0f212e] p-3 font-mono text-xs text-[#b1bad3]">
+            <span className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">Server Seed Hash</span>
+            <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-3 font-mono text-xs text-[var(--text-secondary)]">
               <span className="flex-1 truncate">{hash}</span>
               <button
                 type="button"
@@ -61,44 +61,44 @@ export function FairnessModal({ open, onClose, game = 'gampo', nonce }: Fairness
                   window.setTimeout(() => setCopied(false), 1200)
                 }}
                 aria-label="Copy hash"
-                className="text-[#7f94a8] transition hover:text-white"
+                className="text-[var(--text-muted)] transition hover:text-[var(--text-primary)]"
               >
                 <Copy className="h-3.5 w-3.5" />
               </button>
             </div>
-            {copied && <span className="mt-1 block text-[10px] text-[#00e701]">Copied to clipboard</span>}
+            {copied && <span className="mt-1 block text-[10px] text-[var(--accent-primary)]">Copied to clipboard</span>}
           </div>
 
-          <label className="block text-xs font-semibold text-[#b1bad3]">
+          <label className="block text-xs font-semibold text-[var(--text-secondary)]">
             Client Seed
             <input
               value={client}
               onChange={(event) => setClient(event.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#2f4553] bg-[#0f212e] p-3 font-mono text-xs text-white outline-none focus:border-[#1475e1]"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-3 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-secondary)]"
             />
           </label>
 
           <div className="grid grid-cols-2 gap-3">
-            <label className="text-xs font-semibold text-[#b1bad3]">
+            <label className="text-xs font-semibold text-[var(--text-secondary)]">
               Nonce
               <input
                 type="number"
                 min="0"
                 value={n}
                 onChange={(event) => setN(Number(event.target.value))}
-                className="mt-1 w-full rounded-lg border border-[#2f4553] bg-[#0f212e] p-3 font-mono text-xs text-white outline-none focus:border-[#1475e1] tabular-nums"
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-3 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-secondary)] tabular-nums"
               />
             </label>
-            <div className="text-xs font-semibold text-[#b1bad3]">
+            <div className="text-xs font-semibold text-[var(--text-secondary)]">
               Scope
-              <div className="mt-1 rounded-lg border border-[#2f4553] bg-[#0f212e] p-3 font-mono text-xs text-[#00e701]">
+              <div className="mt-1 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-3 font-mono text-xs text-[var(--accent-primary)]">
                 {game}
               </div>
             </div>
           </div>
 
           {result !== null && (
-            <div className="flex items-center gap-2 rounded-lg border border-[#00e701]/40 bg-[#00e701]/10 p-3 text-sm font-bold text-[#00e701] tabular-nums">
+            <div className="flex items-center gap-2 rounded-lg border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 p-3 text-sm font-bold text-[var(--accent-primary)] tabular-nums">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               Deterministic Roll: {result.toFixed(8)}
             </div>
@@ -122,7 +122,7 @@ export function FairnessModal({ open, onClose, game = 'gampo', nonce }: Fairness
                 setN(0)
                 setResult(null)
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#2f4553] bg-[#213743] px-4 text-sm font-bold text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-4 text-sm font-bold text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
             >
               <RefreshCw className="h-4 w-4" />
               Rotate

@@ -1,43 +1,44 @@
 @import "tailwindcss";
 
-@theme {
-  /* Stake.com Slate-Navy core palette (mapped onto both stake-* and legacy obsidian-* tokens) */
-  --color-stake-canvas: #0f212e;
-  --color-stake-panel: #1a2c38;
-  --color-stake-surface: #213743;
-  --color-stake-hover: #2f4553;
-  --color-stake-border: #2f4553;
-  --color-stake-green: #00e701;
-  --color-stake-green-hover: #1fff20;
-  --color-stake-green-ink: #013e01;
-  --color-stake-blue: #1475e1;
-  --color-stake-blue-hover: #1f86f5;
-  --color-stake-text: #ffffff;
-  --color-stake-secondary: #b1bad3;
-  --color-stake-muted: #7f94a8;
-  --color-stake-danger: #ed4163;
-  --color-stake-gold: #ffce00;
+@theme inline {
+  /* Dynamic dual-skin theme tokens mapped cleanly to active skin variables */
+  --color-stake-canvas: var(--bg-canvas);
+  --color-stake-panel: var(--bg-panel);
+  --color-stake-surface: var(--bg-surface);
+  --color-stake-hover: var(--bg-surface-hover);
+  --color-stake-border: var(--border);
+  --color-stake-green: var(--accent-primary);
+  --color-stake-green-hover: var(--accent-primary-hover);
+  --color-stake-green-ink: var(--accent-primary-ink);
+  --color-stake-blue: var(--accent-secondary);
+  --color-stake-blue-hover: var(--accent-secondary-hover);
+  --color-stake-text: var(--text-primary);
+  --color-stake-secondary: var(--text-secondary);
+  --color-stake-muted: var(--text-muted);
+  --color-stake-danger: var(--accent-danger);
+  --color-stake-gold: var(--accent-gold);
 
-  /* Backwards-compatible aliases so all existing pages inherit Stake Slate-Navy */
-  --color-obsidian-950: #0f212e;
-  --color-obsidian-900: #1a2c38;
-  --color-obsidian-800: #213743;
+  /* Backwards-compatible aliases so existing pages inherit the active skin */
+  --color-obsidian-950: var(--bg-canvas);
+  --color-obsidian-900: var(--bg-panel);
+  --color-obsidian-800: var(--bg-surface);
   --color-gold-300: #fde047;
-  --color-gold-400: #ffce00;
+  --color-gold-400: var(--accent-gold);
   --color-gold-500: #d49b27;
-  --color-emerald-400: #1fff20;
-  --color-emerald-500: #00e701;
+  --color-emerald-400: var(--accent-primary-hover);
+  --color-emerald-500: var(--accent-primary);
   --color-emerald-600: #00c701;
-  --color-crimson-500: #ed4163;
+  --color-crimson-500: var(--accent-danger);
 
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-:root {
+/* Default Skin: Stake Slate-Navy */
+:root,
+:root[data-skin="stake"] {
   color-scheme: dark;
 
-  /* Exact Stake.com Slate-Navy design tokens */
   --bg-canvas: #0f212e;
   --bg-panel: #1a2c38;
   --bg-surface: #213743;
@@ -51,6 +52,7 @@
   --accent-primary-ink: #013e01;
   --accent-secondary: #1475e1;
   --accent-secondary-hover: #1f86f5;
+  --accent-highlight: #1475e1;
   --accent-danger: #ed4163;
   --accent-gold: #ffce00;
 
@@ -58,11 +60,19 @@
   --text-secondary: #b1bad3;
   --text-muted: #7f94a8;
 
+  --bg-glow: rgba(20, 117, 225, 0.11);
+  --bg-stage-glow: rgba(20, 117, 225, 0.13);
+  --card-hover-ring: rgba(0, 231, 1, 0.45);
+  --card-hover-glow: rgba(0, 231, 1, 0.16);
+  --flash-gain: rgba(0, 231, 1, 0.55);
+  --flash-loss: rgba(237, 65, 99, 0.55);
+
   /* Elevation & layout tokens */
   --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.25);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.34);
   --shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.48);
   --shadow-cta: 0 6px 20px rgba(0, 231, 1, 0.22);
+  --shadow-cta-hover: 0 8px 26px rgba(0, 231, 1, 0.34);
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -94,6 +104,42 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Alternate Skin: Rainbet Midnight-Indigo */
+:root[data-skin="rainbet"] {
+  color-scheme: dark;
+
+  --bg-canvas: #0b0f1a;
+  --bg-panel: #131a2a;
+  --bg-surface: #1b253a;
+  --bg-surface-hover: #283552;
+  --bg-input: #0b0f1a;
+  --border: #283552;
+  --border-subtle: rgba(148, 163, 184, 0.12);
+
+  --accent-primary: #22c55e;
+  --accent-primary-hover: #4ade80;
+  --accent-primary-ink: #022c14;
+  --accent-secondary: #3b82f6;
+  --accent-secondary-hover: #60a5fa;
+  --accent-highlight: #7c3aed;
+  --accent-danger: #f43f5e;
+  --accent-gold: #f5c451;
+
+  --text-primary: #f8fafc;
+  --text-secondary: #c4d0e6;
+  --text-muted: #7f91b3;
+
+  --bg-glow: rgba(124, 58, 237, 0.16);
+  --bg-stage-glow: rgba(59, 130, 246, 0.15);
+  --card-hover-ring: rgba(124, 58, 237, 0.65);
+  --card-hover-glow: rgba(59, 130, 246, 0.22);
+  --flash-gain: rgba(34, 197, 94, 0.55);
+  --flash-loss: rgba(244, 63, 94, 0.55);
+
+  --shadow-cta: 0 6px 20px rgba(34, 197, 94, 0.24);
+  --shadow-cta-hover: 0 8px 28px rgba(34, 197, 94, 0.38);
+}
+
 html,
 body,
 #root {
@@ -101,13 +147,14 @@ body,
   margin: 0;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
+  transition: background-color 180ms ease, color 180ms ease;
 }
 
 body {
   min-width: 320px;
   overflow-x: hidden;
   background:
-    radial-gradient(ellipse 80% 45% at 50% -18%, rgba(20, 117, 225, 0.11), transparent 65%),
+    radial-gradient(ellipse 80% 45% at 50% -18%, var(--bg-glow), transparent 65%),
     var(--bg-canvas);
 }
 
@@ -120,7 +167,7 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
-/* Smooth hover lift & Stake portrait card elevation */
+/* Smooth hover lift & portrait card elevation */
 .stake-card-lift {
   transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
     border-color 200ms ease,
@@ -128,11 +175,12 @@ a {
 }
 
 .stake-card-lift:hover {
-  transform: translateY(-6px);
-  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(0, 231, 1, 0.35);
+  transform: translateY(-5px);
+  border-color: var(--card-hover-ring);
+  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.44), 0 0 0 1px var(--card-hover-ring), 0 0 22px var(--card-hover-glow);
 }
 
-/* Stake neon-green CTA button */
+/* Primary emerald/neon-green CTA button */
 .stake-cta-primary {
   background: var(--accent-primary);
   color: var(--accent-primary-ink);
@@ -143,7 +191,7 @@ a {
 
 .stake-cta-primary:hover:not(:disabled) {
   background: var(--accent-primary-hover);
-  box-shadow: 0 8px 26px rgba(0, 231, 1, 0.34);
+  box-shadow: var(--shadow-cta-hover);
 }
 
 .stake-cta-primary:active:not(:disabled) {
@@ -159,23 +207,23 @@ a {
 /* Balance flash keyframes */
 @keyframes stakeFlashGain {
   0% {
-    box-shadow: 0 0 0 0 rgba(0, 231, 1, 0.55);
-    border-color: #00e701;
+    box-shadow: 0 0 0 0 var(--flash-gain);
+    border-color: var(--accent-primary);
   }
   100% {
     box-shadow: 0 0 0 8px rgba(0, 231, 1, 0);
-    border-color: #2f4553;
+    border-color: var(--border);
   }
 }
 
 @keyframes stakeFlashLoss {
   0% {
-    box-shadow: 0 0 0 0 rgba(237, 65, 99, 0.55);
-    border-color: #ed4163;
+    box-shadow: 0 0 0 0 var(--flash-loss);
+    border-color: var(--accent-danger);
   }
   100% {
     box-shadow: 0 0 0 8px rgba(237, 65, 99, 0);
-    border-color: #2f4553;
+    border-color: var(--border);
   }
 }
 
@@ -190,7 +238,7 @@ a {
 /* Subtle custom scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2f4553 #0f212e;
+  scrollbar-color: var(--border) var(--bg-canvas);
 }
 
 *::-webkit-scrollbar {
@@ -199,17 +247,17 @@ a {
 }
 
 *::-webkit-scrollbar-track {
-  background: #0f212e;
+  background: var(--bg-canvas);
 }
 
 *::-webkit-scrollbar-thumb {
-  border: 2px solid #0f212e;
+  border: 2px solid var(--bg-canvas);
   border-radius: 999px;
-  background: #2f4553;
+  background: var(--border);
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: #405b6d;
+  background: var(--bg-surface-hover);
 }
 
 /* Hide scrollbars cleanly for horizontal carousels */

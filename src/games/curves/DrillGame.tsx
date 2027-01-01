@@ -48,6 +48,7 @@ export function DrillGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const reducedMotion = useWalletStore((state) => state.reducedMotion)
+  const turboMode = useWalletStore((state) => state.turboMode)
   const [depthTarget, setDepthTarget] = useState(700)
   const [depth, setDepth] = useState(0)
   const [pressure, setPressure] = useState(0)
@@ -146,9 +147,9 @@ export function DrillGame() {
 
   useEffect(() => {
     if (!active) return undefined
-    const timer = window.setInterval(drill, reducedMotion ? 700 : 1100)
+    const timer = window.setInterval(drill, turboMode ? 420 : reducedMotion ? 700 : 1100)
     return () => window.clearInterval(timer)
-  }, [active, drill, reducedMotion])
+  }, [active, drill, reducedMotion, turboMode])
 
   const depthProgress = Math.min(1, Math.max(0, depth / Math.max(1, depthTarget)))
   const stratum = useMemo(() => getStratum(depthProgress), [depthProgress])
@@ -174,6 +175,8 @@ export function DrillGame() {
       onPlay={startRound}
       activeRound={active}
       onCashOut={active ? () => settle(true) : undefined}
+      supportsAuto={false}
+      expectedMultiplier={active ? round2(multiplier) : 3.9}
       results={results}
       betDockChildren={
         <label className="block text-xs text-slate-400">

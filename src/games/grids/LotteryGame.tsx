@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Sparkles } from 'lucide-react'
 import confetti from 'canvas-confetti'
@@ -19,6 +19,13 @@ const TIERS = [
   ['Bonus only', '1.50×'],
 ]
 
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-lottery') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
+
 export function LotteryGame() {
   const [stake, setStake] = useState(10)
   const [ticket, setTicket] = useState<number[]>([])
@@ -35,6 +42,10 @@ export function LotteryGame() {
   const balance = useWalletStore((state) => state.balance)
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const turboMode = useWalletStore((state) => state.turboMode)
+  const lastStakeRef = useRef(10)
+  const autoResolveRef = useRef<((res: { profit: number; won: boolean }) => void) | null>(null)
+  const activeTicketRef = useRef<{ ticket: number[]; bonus: number | null }>({ ticket: [], bonus: null })
   const drawn = drawNumbers.slice(0, revealedCount)
 
   const cells = useMemo<GridTile[]>(
@@ -55,43 +66,54 @@ export function LotteryGame() {
     [bonus, drawn, ticket],
   )
 
-  const finish = (winning: number[]) => {
-    const drawnMain = winning.slice(0, 6)
-    const winningBonus = winning[6]
-    const matches = ticket.filter((number) => drawnMain.includes(number)).length
-    const bonusHit = bonus !== null && bonus === winningBonus
-    const multiplier =
-      matches >= 6 ? 25 : matches === 5 ? 5 : matches === 4 ? 2 : matches === 3 ? 1 : bonusHit ? 1.5 : 0
-    const payout = round2(stake * multiplier)
-    if (payout > 0) {
-      creditReturn(payout, 'lottery', { matches, bonusHit, multiplier })
-      setWinBurst(`${matches} Match${matches === 1 ? '' : 'es'}${bonusHit ? ' + Bonus' : ''} · +${formatCredits(payout)}`)
-      confetti({ particleCount: 90, spread: 75, origin: { y: 0.55 } })
-    } else {
-      setWinBurst(null)
-    }
-    const result: BetResult = {
-      id: `lottery-${Date.now()}`,
-      game: 'lottery',
-      stake,
-      payout,
-      net: round2(payout - stake),
-      multiplier,
-      won: payout > 0,
-      nonce: nextRoll('lottery:result').nonce,
-      createdAt: Date.now(),
-      meta: { matches, bonusHit, winningBonus },
-    }
-    setResults((previous) => [result, ...previous].slice(0, 10))
-    setActive(false)
-    setDrawing(false)
-    setMessage(
-      payout > 0
-        ? `${matches} matches${bonusHit ? ' plus the bonus ball' : ''}! ${formatCredits(payout)} returned.`
-        : 'Draw complete. Build a new ticket for the next practice draw.',
-    )
-    playSound(payout > 0 ? (multiplier >= 5 ? 'bigwin' : 'win') : 'lose')
-  }
+  const finish = useCallback(
+    (winning: number[]) => {
+      const drawnMain = winning.slice(0, 6)
+      const winningBonus = winning[6]
+      const currentTicket = activeTicketRef.current.ticket.length === 6 ? activeTicketRef.current.ticket : ticket
+      const currentBonus = activeTicketRef.current.bonus ?? bonus
+      const matches = currentTicket.filter((number) => drawnMain.includes(number)).length
+      const bonusHit = currentBonus !== null && currentBonus === winningBonus
+      const multiplier =
+        matches >= 6 ? 25 : matches === 5 ? 5 : matches === 4 ? 2 : matches === 3 ? 1 : bonusHit ? 1.5 : 0
+      const payout = round2(stake * multiplier)
+      const net = round2(payout - stake)
+      if (payout > 0) {
+        creditReturn(payout, 'lottery', { matches, bonusHit, multiplier })
+        setWinBurst(`${matches} Match${matches === 1 ? '' : 'es'}${bonusHit ? ' + Bonus' : ''} · +${formatCredits(payout)}`)
+        confetti({ particleCount: 90, spread: 75, origin: { y: 0.55 } })
+      } else {
+        setWinBurst(null)
+      }
+      const result: BetResult = {
+        id: `lottery-${Date.now()}`,
+        game: 'lottery',
+        stake,
+        payout,
+        net,
+        multiplier,
+        won: payout > 0,
+        nonce: nextRoll('lottery:result').nonce,
+        createdAt: Date.now(),
+        meta: { matches, bonusHit, winningBonus },
+      }
+      setResults((previous) => [result, ...previous].slice(0, 10))
+      setActive(false)
+      setDrawing(false)
+      setMessage(
+        payout > 0
+          ? `${matches} matches${bonusHit ? ' plus the bonus ball' : ''}! ${formatCredits(payout)} returned.`
+          : 'Draw complete. Build a new ticket for the next practice draw.',
+      )
+      playSound(payout > 0 ? (multiplier >= 5 ? 'bigwin' : 'win') : 'lose')
+      const resolve = autoResolveRef.current
+      if (resolve) {
+        autoResolveRef.current = null
+        resolve({ profit: net, won: payout >= stake })
+      }
+    },
+    [bonus, creditReturn, stake, ticket],
+  )
 
   useEffect(() => {
     if (!drawing || drawNumbers.length < 7) return
@@ -100,9 +122,9 @@ export function LotteryGame() {
       setRevealedCount(nextCount)
       playSound('tick')
       if (nextCount >= 7) finish(drawNumbers)
-    }, 280)
+    }, turboMode ? 55 : 260)
     return () => window.clearTimeout(timer)
-  }, [drawNumbers, drawing, revealedCount])
+  }, [drawNumbers, drawing, finish, revealedCount, turboMode])
 
   const toggleNumber = (number: number) => {
     if (active || drawing) return
@@ -133,30 +155,55 @@ export function LotteryGame() {
     playSound('click')
   }
 
-  const start = (amount: number) => {
-    if (ticket.length !== 6 || bonus === null) {
-      setMessage('Select six numbers and a bonus ball (or click Quick Pick) before starting.')
-      playSound('click')
-      return
-    }
-    const safeStake = Math.max(1, Math.min(amount, balance))
-    if (!placeStake(safeStake, 'lottery')) return
-    setWinBurst(null)
-    setStake(safeStake)
-    setDrawNumbers(shuffle('lottery:draw', NUMBERS).slice(0, 7))
-    setRevealedCount(0)
-    setActive(true)
-    setDrawing(true)
-    setMessage('Crystal draw in progress — balls revealing one by one.')
-    playSound('spin')
-  }
+  const start = useCallback(
+    (amount: number) => {
+      if (active || drawing) return false
+      let currentTicket = ticket
+      let currentBonus = bonus
+      if (currentTicket.length !== 6 || currentBonus === null) {
+        const picks = shuffle('lottery:auto-pick', NUMBERS)
+        currentTicket = picks.slice(0, 6).sort((a, b) => a - b)
+        currentBonus = picks[6]
+        setTicket(currentTicket)
+        setBonus(currentBonus)
+        setBonusMode(false)
+      }
+      const safeStake = Math.max(1, Math.min(amount, balance))
+      if (!placeStake(safeStake, 'lottery')) return false
+      lastStakeRef.current = safeStake
+      activeTicketRef.current = { ticket: currentTicket, bonus: currentBonus }
+      setWinBurst(null)
+      setStake(safeStake)
+      setDrawNumbers(shuffle('lottery:draw', NUMBERS).slice(0, 7))
+      setRevealedCount(0)
+      setActive(true)
+      setDrawing(true)
+      setMessage('Crystal draw in progress — balls revealing one by one.')
+      playSound('spin')
+      return true
+    },
+    [active, balance, bonus, drawing, placeStake, ticket],
+  )
+
+  const handleAutoTick = useCallback(async () => {
+    const amount = readDockStake(lastStakeRef.current)
+    return new Promise<{ profit: number; won: boolean }>((resolve) => {
+      if (!start(amount)) {
+        resolve({ profit: 0, won: false })
+        return
+      }
+      autoResolveRef.current = resolve
+    })
+  }, [start])
 
   return (
     <GameWorkspace
       game="lottery"
-      onPlay={start}
+      onPlay={(amount) => start(amount)}
       activeRound={active}
-      supportsAuto={false}
+      supportsAuto
+      onAutoTick={handleAutoTick}
+      expectedMultiplier={25}
       results={results}
       betDockChildren={
         <p className="text-xs text-[#7f94a8]">

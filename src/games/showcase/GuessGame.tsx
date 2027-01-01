@@ -1,4 +1,4 @@
-import { useMemo, useState, type MouseEvent } from 'react'
+import { useCallback, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { motion } from 'framer-motion'
 import { Crosshair, Flame, Snowflake, Target } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
@@ -68,12 +68,20 @@ function proximityFor(guess: number, target: number | null, range: number): Prox
   }
 }
 
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-guess') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
+
 export function GuessGame() {
   const [range, setRange] = useState(50)
   const [guess, setGuess] = useState(25)
   const [target, setTarget] = useState<number | null>(null)
   const [hint, setHint] = useState('Click the range bar or enter a number, then lock your guess')
   const [results, setResults] = useState<BetResult[]>([])
+  const lastStakeRef = useRef(10)
 
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
@@ -88,34 +96,45 @@ export function GuessGame() {
   const targetPct = target !== null && range > 1 ? ((target - 1) / (range - 1)) * 100 : null
   const proximity = useMemo(() => proximityFor(guess, target, range), [guess, target, range])
 
-  const onPlay = (stake: number) => {
-    if (!placeStake(stake, GAME)) return
-    const hidden = nextInt(`guess:${range}:target`, range) + 1
-    const won = hidden === guess
-    const payout = won ? Math.round((stake * multiplier + Number.EPSILON) * 100) / 100 : 0
-    if (payout > 0) creditReturn(payout, GAME, { range, guess, hidden })
-    setTarget(hidden)
-    setHint(
-      won
-        ? `Bullseye! Exact match on ${hidden} · ${multiplier.toFixed(2)}x (${payout.toFixed(2)} cr)`
-        : hidden > guess
-          ? `Hidden target was ${hidden} — ${hidden - guess} higher than your pin`
-          : `Hidden target was ${hidden} — ${guess - hidden} lower than your pin`,
-    )
-    playSound(won ? 'win' : 'lose')
-    const result: BetResult = {
-      id: `guess-${Date.now()}`,
-      game: GAME,
-      stake,
-      payout,
-      net: payout - stake,
-      multiplier: won ? multiplier : 0,
-      won,
-      createdAt: Date.now(),
-      meta: { range, guess, hidden },
-    }
-    setResults((items) => [result, ...items].slice(0, 8))
-  }
+  const onPlay = useCallback(
+    (stake: number): { profit: number; won: boolean } | null => {
+      if (!placeStake(stake, GAME)) return null
+      lastStakeRef.current = stake
+      const hidden = nextInt(`guess:${range}:target`, range) + 1
+      const won = hidden === guess
+      const payout = won ? Math.round((stake * multiplier + Number.EPSILON) * 100) / 100 : 0
+      const net = Math.round((payout - stake + Number.EPSILON) * 100) / 100
+      if (payout > 0) creditReturn(payout, GAME, { range, guess, hidden })
+      setTarget(hidden)
+      setHint(
+        won
+          ? `Bullseye! Exact match on ${hidden} · ${multiplier.toFixed(2)}× (${payout.toFixed(2)} GC)`
+          : hidden > guess
+            ? `Hidden target was ${hidden} — ${hidden - guess} higher than your pin`
+            : `Hidden target was ${hidden} — ${guess - hidden} lower than your pin`,
+      )
+      playSound(won ? 'win' : 'lose')
+      const result: BetResult = {
+        id: `guess-${Date.now()}-${nextInt('guess:id', 9999)}`,
+        game: GAME,
+        stake,
+        payout,
+        net,
+        multiplier: won ? multiplier : 0,
+        won,
+        createdAt: Date.now(),
+        meta: { range, guess, hidden },
+      }
+      setResults((items) => [result, ...items].slice(0, 8))
+      return { profit: net, won }
+    },
+    [creditReturn, guess, multiplier, placeStake, range],
+  )
+
+  const handleAutoTick = useCallback(async () => {
+    const stake = readDockStake(lastStakeRef.current)
+    return onPlay(stake) ?? { profit: 0, won: false }
+  }, [onPlay])
 
   const changeRange = (value: number) => {
     const safe = Math.min(100, Math.max(10, Math.floor(value)))
@@ -138,7 +157,7 @@ export function GuessGame() {
   const deltaWidth = targetPct !== null ? Math.abs(targetPct - guessPct) : 0
 
   return (
-    <GameWorkspace game={GAME} onPlay={onPlay} results={results}>
+    <GameWorkspace game={GAME} onPlay={(stake) => onPlay(stake)} supportsAuto onAutoTick={handleAutoTick} expectedMultiplier={multiplier} results={results}>
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-2 sm:p-4">
         {/* Top Hero Readout with Dynamic Proximity Glow */}
         <div

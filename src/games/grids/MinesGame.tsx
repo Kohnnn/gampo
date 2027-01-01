@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
 import { GameWorkspace } from '../../ui'
 import { PixiGridBackdrop, type PixiGridBackdropHandle } from '../../engines/grid'
 import { shuffle } from '../../core/rng'
@@ -41,6 +42,7 @@ function minesMultiplier(picks: number, mineCount: number): number {
 export function MinesGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const turboMode = useWalletStore((state) => state.turboMode)
   const [bombCount, setBombCount] = useState<MinePreset>(3)
   const [inRound, setInRound] = useState(false)
   const [picks, setPicks] = useState(0)
@@ -155,6 +157,8 @@ export function MinesGame() {
       onPlay={startRound}
       activeRound={inRound}
       onCashOut={canCashOut ? () => cashOut() : undefined}
+      supportsAuto={false}
+      expectedMultiplier={inRound ? nextTileMultiplier : minesMultiplier(1, bombCount)}
       results={results}
       betDockChildren={
         <div className="space-y-3">
@@ -231,12 +235,20 @@ export function MinesGame() {
               const clickable = inRound && !tile.revealed
 
               return (
-                <button
+                <motion.button
                   key={tile.id}
                   type="button"
                   disabled={!clickable}
                   onClick={() => onTileClick(index)}
                   aria-label={`Vault tile ${index + 1}`}
+                  initial={false}
+                  animate={
+                    tile.revealed
+                      ? { rotateY: [turboMode ? 0 : 90, 0], scale: tile.detonated ? [1.12, 1] : [1.06, 1] }
+                      : { rotateY: 0, scale: 1 }
+                  }
+                  transition={{ duration: turboMode ? 0.08 : 0.24, ease: 'easeOut' }}
+                  whileTap={clickable ? { scale: 0.94 } : undefined}
                   className={`group relative flex aspect-square items-center justify-center overflow-hidden rounded-xl border transition-all duration-150 ${
                     isGem
                       ? tile.missed
@@ -300,7 +312,7 @@ export function MinesGame() {
                       />
                     </>
                   )}
-                </button>
+                </motion.button>
               )
             })}
           </div>

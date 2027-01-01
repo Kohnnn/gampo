@@ -225,6 +225,8 @@ export function TowerGame() {
       onPlay={startRound}
       activeRound={inRound}
       onCashOut={canCashOut ? cashOut : undefined}
+      supportsAuto={false}
+      expectedMultiplier={nextMultiplier}
       results={results}
       betDockChildren={
         <div className="space-y-3">

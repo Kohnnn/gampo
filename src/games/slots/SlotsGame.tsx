@@ -23,16 +23,25 @@ export interface SlotsGameProps {
 }
 
 const studioTemplateIds: readonly StandaloneSlotId[] = STANDALONE_SLOT_IDS
-const autoOptions = [10, 25, 50] as const
-type AutoCount = (typeof autoOptions)[number]
+
+type AutoOutcome = { profit: number; won: boolean }
 
 type PendingSpin = {
   stake: number
-  autoRemaining: number
+  roundDebit: number
+  roundPayout: number
   freeRemaining: number
   featureTrigger: boolean
   globalMultiplier: number
   stickyWildReels: number[]
+  onSettled?: (outcome: AutoOutcome) => void
+}
+
+function readDockStake(game: string, fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById(`stake-${game}`) as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
 }
 
 function makeResult(
@@ -93,9 +102,14 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const resolvedInitial: SlotTemplateId =
     initialTemplateId && slotTemplates[initialTemplateId] ? initialTemplateId : 'vault-rush'
 
+  const turboMode = useWalletStore((state) => state.turboMode)
+  const setTurboMode = useWalletStore((state) => state.setTurboMode)
+  const balance = useWalletStore((state) => state.balance)
+  const placeStake = useWalletStore((state) => state.placeStake)
+  const creditReturn = useWalletStore((state) => state.creditReturn)
+
   const [templateId, setTemplateId] = useState<SlotTemplateId>(resolvedInitial)
-  const [speed, setSpeed] = useState<SlotSpinSpeed>('normal')
-  const [autoCount, setAutoCount] = useState<AutoCount>(10)
+  const [instantMode, setInstantMode] = useState(false)
   const [ante, setAnte] = useState(false)
   const [busy, setBusy] = useState(false)
   const [cabinetStake, setCabinetStake] = useState(10)
@@ -106,9 +120,25 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [lastEvaluation, setLastEvaluation] = useState<SlotEvaluation | null>(null)
 
-  const balance = useWalletStore((state) => state.balance)
-  const placeStake = useWalletStore((state) => state.placeStake)
-  const creditReturn = useWalletStore((state) => state.creditReturn)
+  const speed: SlotSpinSpeed = instantMode ? 'instant' : turboMode ? 'turbo' : 'normal'
+  const speedRef = useRef<SlotSpinSpeed>(speed)
+  useEffect(() => {
+    speedRef.current = speed
+  }, [speed])
+
+  const selectSpeed = useCallback((option: SlotSpinSpeed) => {
+    playSound('click')
+    if (option === 'instant') {
+      setInstantMode(true)
+      setTurboMode(true)
+    } else if (option === 'turbo') {
+      setInstantMode(false)
+      setTurboMode(true)
+    } else {
+      setInstantMode(false)
+      setTurboMode(false)
+    }
+  }, [setTurboMode])
 
   useEffect(() => {
     if (initialTemplateId && slotTemplates[initialTemplateId]) {
@@ -121,6 +151,10 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
 
   useEffect(() => () => {
     if (timerRef.current) clearTimeout(timerRef.current)
+    if (pendingRef.current?.onSettled) {
+      pendingRef.current.onSettled({ profit: 0, won: false })
+      pendingRef.current = null
+    }
   }, [])
 
   const template = slotTemplates[templateId]
@@ -131,26 +165,27 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     entry.id = `slots-${Date.now().toString(36)}-${sequenceRef.current++}`
     setResults((current) => [entry, ...current].slice(0, 8))
     setLastEvaluation(result)
-    if (result.totalPayout >= stake * 10) {
-      setBigWin({ amount: round2(result.totalPayout), multiplier: stake > 0 ? result.totalPayout / stake : 0 })
+    if (result.totalPayout >= stake * 10 && stake > 0) {
+      setBigWin({ amount: round2(result.totalPayout), multiplier: result.totalPayout / stake })
       playSound('bigwin')
     }
   }, [templateId, workspaceGame])
 
   const queue = useCallback((action: () => void) => {
     if (timerRef.current) clearTimeout(timerRef.current)
-    timerRef.current = setTimeout(action, speed === 'instant' ? 90 : 240)
-  }, [speed])
+    const activeSpeed = speedRef.current
+    timerRef.current = setTimeout(action, activeSpeed === 'instant' ? 60 : activeSpeed === 'turbo' ? 120 : 240)
+  }, [])
 
   const startFreeSpin = useCallback(() => {
     const pending = pendingRef.current
     if (!pending || pending.freeRemaining <= 0) return
-    cabinetRef.current?.spin(speed, {
+    cabinetRef.current?.spin(speedRef.current, {
       freeSpin: true,
       persistentMultiplier: pending.globalMultiplier,
       stickyWildReels: pending.stickyWildReels,
     })
-  }, [speed])
+  }, [])
 
   const finishOrContinue = useCallback((pending: PendingSpin) => {
     if (pending.freeRemaining > 0) {
@@ -161,37 +196,20 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     }
     setFreeSpins(0)
     setGlobalMult(1)
+    const resolver = pending.onSettled
+    const profit = round2(pending.roundPayout - pending.roundDebit)
     pendingRef.current = null
     setBusy(false)
-    if (pending.autoRemaining > 0) {
-      queue(() => {
-        const stake = pending.stake
-        const nextAuto = pending.autoRemaining - 1
-        if (!placeStake(stake, workspaceGame)) {
-          pendingRef.current = null
-          setBusy(false)
-          return
-        }
-        pendingRef.current = {
-          stake,
-          autoRemaining: nextAuto,
-          freeRemaining: 0,
-          featureTrigger: false,
-          globalMultiplier: 1,
-          stickyWildReels: [],
-        }
-        setCabinetStake(stake)
-        setBusy(true)
-        cabinetRef.current?.spin(speed)
-      })
-    }
-  }, [placeStake, queue, speed, startFreeSpin, workspaceGame])
+    resolver?.({ profit, won: profit > 0 })
+  }, [queue, startFreeSpin])
 
   const handleSpinComplete = useCallback((evaluation: SlotEvaluation) => {
     const pending = pendingRef.current
     if (!pending) return
     const freeSpin = pending.freeRemaining > 0
     const payout = round2(evaluation.totalPayout)
+    const updatedPayout = round2(pending.roundPayout + payout)
+
     creditReturn(payout, workspaceGame, {
       templateId,
       multiplier: evaluation.effectiveMultiplier,
@@ -210,6 +228,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       const remaining = pending.freeRemaining - 1 + evaluation.freeSpinsAwarded
       const nextPending: PendingSpin = {
         ...pending,
+        roundPayout: updatedPayout,
         freeRemaining: remaining,
         globalMultiplier: nextMult,
         stickyWildReels: nextSticky,
@@ -225,6 +244,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     if (newlyAwarded > 0) {
       const nextPending: PendingSpin = {
         ...pending,
+        roundPayout: updatedPayout,
         freeRemaining: newlyAwarded,
         featureTrigger: false,
         globalMultiplier: 2,
@@ -237,42 +257,61 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       return
     }
 
-    finishOrContinue(pending)
+    finishOrContinue({ ...pending, roundPayout: updatedPayout })
   }, [addResult, creditReturn, finishOrContinue, queue, startFreeSpin, template.freeSpinCount, templateId, workspaceGame])
 
-  const startPaidSpin = useCallback((stake: number, autoRemaining = 0, featureTrigger = false) => {
-    if (busy || !cabinetRef.current) return
+  const startPaidSpin = useCallback((
+    stake: number,
+    featureTrigger = false,
+    onSettled?: (outcome: AutoOutcome) => void,
+  ): boolean => {
+    if (busy || pendingRef.current || !cabinetRef.current) {
+      onSettled?.({ profit: 0, won: false })
+      return false
+    }
     const adjustedStake = round2(stake * (ante ? 1.25 : 1))
     const debit = featureTrigger ? round2(adjustedStake * 50) : adjustedStake
     if (!placeStake(debit, workspaceGame)) {
       playSound('lose')
-      return
+      onSettled?.({ profit: 0, won: false })
+      return false
     }
     playSound('chip')
     pendingRef.current = {
       stake: adjustedStake,
-      autoRemaining,
+      roundDebit: debit,
+      roundPayout: 0,
       freeRemaining: 0,
       featureTrigger,
       globalMultiplier: 1,
       stickyWildReels: [],
+      onSettled,
     }
     setCabinetStake(adjustedStake)
     setBusy(true)
     queue(() =>
-      cabinetRef.current?.spin(speed, {
+      cabinetRef.current?.spin(speedRef.current, {
         guaranteedScatters: featureTrigger ? 3 : 0,
       }),
     )
-  }, [ante, busy, placeStake, queue, speed, workspaceGame])
+    return true
+  }, [ante, busy, placeStake, queue, workspaceGame])
 
-  const handlePlay = useCallback((stake: number, mode: 'manual' | 'auto') => {
-    startPaidSpin(stake, mode === 'auto' ? autoCount - 1 : 0, false)
-  }, [autoCount, startPaidSpin])
+  const handlePlay = useCallback((stake: number) => {
+    startPaidSpin(stake, false)
+  }, [startPaidSpin])
+
+  const handleAutoTick = useCallback(async (): Promise<AutoOutcome> => {
+    const stake = readDockStake(workspaceGame, cabinetStake)
+    return new Promise<AutoOutcome>((resolve) => {
+      startPaidSpin(stake, false, resolve)
+    })
+  }, [cabinetStake, startPaidSpin, workspaceGame])
 
   const handleFeatureTrigger = useCallback(() => {
-    startPaidSpin(cabinetStake, 0, true)
-  }, [cabinetStake, startPaidSpin])
+    const stake = readDockStake(workspaceGame, cabinetStake)
+    startPaidSpin(stake, true)
+  }, [cabinetStake, startPaidSpin, workspaceGame])
 
   const speedLabel = speed === 'normal' ? 'Normal' : speed === 'turbo' ? 'Turbo' : 'Instant'
   const featureCostMultiplier = useMemo(() => round2(50 * (ante ? 1.25 : 1)), [ante])
@@ -322,28 +361,31 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         onPlay={handlePlay}
         results={results}
         activeRound={busy}
+        supportsAuto
+        onAutoTick={handleAutoTick}
+        turboMode={turboMode}
         betDockChildren={(
           <>
             {standalone ? (
-              <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/25 p-2.5">
+              <div className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-2.5">
                 <img
                   src={template.cover}
                   alt={`${template.title} cover`}
                   className="h-14 w-11 shrink-0 rounded-lg object-cover ring-1 ring-white/15"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-bold text-white">{template.title}</p>
-                  <p className="truncate text-[11px] text-slate-400">{template.mechanicLabel}</p>
+                  <p className="truncate text-xs font-bold text-[var(--text-primary)]">{template.title}</p>
+                  <p className="truncate text-[11px] text-[var(--text-secondary)]">{template.mechanicLabel}</p>
                   <div className="mt-1 flex items-center gap-1.5 text-[10px]">
-                    <span className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">{template.volatility}</span>
+                    <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--text-secondary)]">{template.volatility}</span>
                     <span className="font-semibold" style={{ color: template.atmosphere.accentHex }}>Max {template.maxWin}</span>
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-                <p className="text-[10px] uppercase tracking-[.18em] text-slate-500">Slot Studio Selector</p>
-                <label className="mt-2 block text-xs text-slate-400" htmlFor="slot-template">Cabinet ({studioTemplateIds.length} titles)</label>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-3">
+                <p className="text-[10px] uppercase tracking-[.18em] text-[var(--text-muted)]">Slot Studio Selector</p>
+                <label className="mt-2 block text-xs text-[var(--text-secondary)]" htmlFor="slot-template">Cabinet ({studioTemplateIds.length} titles)</label>
                 <select
                   id="slot-template"
                   disabled={busy}
@@ -352,7 +394,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                     setTemplateId(event.target.value as SlotTemplateId)
                     setLastEvaluation(null)
                   }}
-                  className="mt-1 w-full rounded-lg border border-white/10 bg-obsidian-950 px-2 py-2 text-xs text-white disabled:opacity-40"
+                  className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2 py-2 text-xs text-[var(--text-primary)] disabled:opacity-40"
                 >
                   {studioTemplateIds.map((id) => (
                     <option key={id} value={id}>
@@ -368,11 +410,11 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                 <button
                   key={option}
                   type="button"
-                  onClick={() => setSpeed(option)}
+                  onClick={() => selectSpeed(option)}
                   className={`rounded-lg border px-2 py-2 text-[10px] font-semibold capitalize transition ${
                     speed === option
-                      ? 'border-gold-300/70 bg-gold-300/15 text-gold-200'
-                      : 'border-white/10 text-slate-400 hover:border-white/25 hover:text-white'
+                      ? 'border-[var(--accent-gold)]/70 bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)]/50 text-[var(--text-secondary)] hover:border-white/25 hover:text-[var(--text-primary)]'
                   }`}
                   aria-pressed={speed === option}
                 >
@@ -381,38 +423,17 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               ))}
             </div>
 
-            <div className="flex items-center justify-between rounded-lg border border-white/10 px-3 py-2">
-              <span className="text-xs text-slate-300">Ante Boost 1.25×</span>
+            <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/40 px-3 py-2">
+              <span className="text-xs text-[var(--text-secondary)]">Ante Boost 1.25×</span>
               <button
                 type="button"
                 onClick={() => setAnte((value) => !value)}
                 aria-pressed={ante}
                 aria-label="Toggle ante boost"
-                className={`h-5 w-9 rounded-full p-0.5 transition ${ante ? 'bg-gold-400' : 'bg-slate-700'}`}
+                className={`h-5 w-9 rounded-full p-0.5 transition ${ante ? 'bg-[var(--accent-gold)]' : 'bg-[var(--bg-surface-hover)]'}`}
               >
                 <span className={`block h-4 w-4 rounded-full bg-white transition ${ante ? 'translate-x-4' : ''}`} />
               </button>
-            </div>
-
-            <div>
-              <p className="mb-1 text-xs text-slate-500">Autoplay spins</p>
-              <div className="grid grid-cols-3 gap-1.5">
-                {autoOptions.map((count) => (
-                  <button
-                    key={count}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setAutoCount(count)}
-                    className={`rounded-lg border px-2 py-2 text-[10px] font-semibold ${
-                      autoCount === count
-                        ? 'border-emerald-300/60 bg-emerald-400/10 text-emerald-200'
-                        : 'border-white/10 text-slate-500'
-                    } disabled:opacity-40`}
-                  >
-                    {count}
-                  </button>
-                ))}
-              </div>
             </div>
 
             <button
@@ -427,13 +448,13 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
 
             <Link
               to="/slots-lobby"
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[.03] px-3 py-2 text-xs text-slate-300 transition hover:border-gold-300/40 hover:text-gold-200"
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/40 px-3 py-2 text-xs text-[var(--text-secondary)] transition hover:border-[var(--accent-gold)]/50 hover:text-[var(--accent-gold)]"
             >
               <Grid3X3 className="h-3.5 w-3.5" />
               Browse All 21 Slots
             </Link>
 
-            <p className="text-[10px] leading-4 text-slate-500">
+            <p className="text-[10px] leading-4 text-[var(--text-muted)]">
               {busy ? 'Reels are running. Controls unlock when the round settles.' : `Ready · ${speedLabel} speed · practice credits only`}
             </p>
           </>
@@ -441,7 +462,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       >
         <div className="space-y-3">
           <div
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-black/25 px-4 py-3"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-[var(--bg-panel)]/80 px-4 py-3"
             style={{ borderColor: `${template.atmosphere.accentHex}38` }}
           >
             <div className="min-w-0">
@@ -452,15 +473,15 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                 >
                   {template.mechanicLabel}
                 </p>
-                <span className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                <span className="rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
                   {template.volatility}
                 </span>
-                <span className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-gold-200">
+                <span className="rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-gold)]">
                   Max {template.maxWin}
                 </span>
               </div>
-              <h2 className="mt-1 text-xl font-black text-white">{template.title}</h2>
-              <p className="text-xs text-slate-400">
+              <h2 className="mt-1 text-xl font-black text-[var(--text-primary)]">{template.title}</h2>
+              <p className="text-xs text-[var(--text-secondary)]">
                 {template.subtitle} · {template.mechanicFamily === 'megaways' ? `${template.reels} reels (2–6 rows)` : `${template.reels}×${template.rows} reels`}
               </p>
             </div>
@@ -474,20 +495,20 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               )}
               <button
                 type="button"
-                onClick={() => setSpeed((s) => (s === 'turbo' ? 'normal' : 'turbo'))}
+                onClick={() => selectSpeed(speed === 'turbo' ? 'normal' : 'turbo')}
                 className={`inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
-                  speed === 'turbo'
-                    ? 'border-gold-300/60 bg-gold-300/15 text-gold-200'
-                    : 'border-white/10 text-slate-300 hover:border-white/30'
+                  speed === 'turbo' || speed === 'instant'
+                    ? 'border-[var(--accent-gold)]/60 bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                    : 'border-[var(--border)] text-[var(--text-secondary)] hover:border-white/30 hover:text-[var(--text-primary)]'
                 }`}
               >
                 <Zap className="h-3.5 w-3.5" />
-                {speed === 'turbo' ? 'Turbo On' : 'Turbo'}
+                {speed === 'instant' ? 'Instant' : speed === 'turbo' ? 'Turbo On' : 'Turbo'}
               </button>
               <button
                 type="button"
                 onClick={() => { setPaytableOpen(true); playSound('click') }}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:border-gold-300/40 hover:text-gold-200"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/40 hover:text-[var(--accent-gold)]"
               >
                 <HelpCircle className="h-3.5 w-3.5" />
                 Paytable
@@ -517,9 +538,9 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {telemetryCards.map(([label, value]) => (
-              <div key={label} className="rounded-xl border border-white/10 bg-black/20 px-3 py-2">
-                <p className="text-[10px] uppercase tracking-wider text-slate-500">{label}</p>
-                <p className="mt-1 text-sm font-semibold text-white">{value}</p>
+              <div key={label} className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/70 px-3 py-2">
+                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">{label}</p>
+                <p className="mt-1 text-sm font-semibold text-[var(--text-primary)] tabular-nums">{value}</p>
               </div>
             ))}
           </div>
@@ -540,12 +561,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
           aria-modal="true"
           aria-label={`${template.title} paytable`}
         >
-          <div className="max-h-[85vh] w-full max-w-2xl overflow-auto rounded-3xl border border-gold-300/30 bg-obsidian-900 p-5 shadow-2xl">
+          <div className="max-h-[85vh] w-full max-w-2xl overflow-auto rounded-3xl border border-[var(--accent-gold)]/30 bg-[var(--bg-panel)] p-5 shadow-2xl">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[.2em] text-gold-300">Paytable & Mechanics</p>
-                <h3 className="mt-1 text-xl font-bold text-white">{template.title}</h3>
-                <p className="mt-0.5 text-xs text-slate-400">
+                <p className="text-[10px] font-bold uppercase tracking-[.2em] text-[var(--accent-gold)]">Paytable & Mechanics</p>
+                <h3 className="mt-1 text-xl font-bold text-[var(--text-primary)]">{template.title}</h3>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                   {template.mechanicLabel} · {template.nominalRtpPct.toFixed(1)}% Nominal RTP · {template.volatility} Volatility
                 </p>
               </div>
@@ -553,14 +574,14 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                 type="button"
                 onClick={() => setPaytableOpen(false)}
                 aria-label="Close paytable"
-                className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white"
+                className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mt-4 rounded-xl border border-white/10 bg-black/25 p-3 text-xs leading-5 text-slate-300">
-              <Layers className="mr-1.5 inline h-3.5 w-3.5 text-gold-300" />
+            <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-3 text-xs leading-5 text-[var(--text-secondary)]">
+              <Layers className="mr-1.5 inline h-3.5 w-3.5 text-[var(--accent-gold)]" />
               {mechanicSummaryText(template.mechanicFamily, template.title)}
             </div>
 
@@ -568,7 +589,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               {template.symbols.map((symbol) => (
                 <div
                   key={symbol.id}
-                  className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5"
+                  className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/65 px-3 py-2.5"
                 >
                   <img
                     src={symbol.asset}
@@ -583,11 +604,11 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                       >
                         {symbol.label}
                       </span>
-                      <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-slate-300">
+                      <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-[var(--text-secondary)]">
                         {symbol.kind}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-400">
+                    <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
                       3× {symbol.payouts[3] ?? 0} · 4× {symbol.payouts[4] ?? 0} · 5× {symbol.payouts[5] ?? 0}
                       {template.reels >= 6 && symbol.payouts[6] ? ` · 6× ${symbol.payouts[6]}` : ''}
                     </p>
@@ -596,8 +617,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               ))}
             </div>
 
-            <div className="mt-4 rounded-xl border border-emerald-300/20 bg-emerald-400/5 p-3 text-xs leading-5 text-slate-300">
-              <Zap className="mr-1 inline h-3.5 w-3.5 text-emerald-300" />
+            <div className="mt-4 rounded-xl border border-[var(--accent-primary)]/25 bg-[var(--accent-primary)]/5 p-3 text-xs leading-5 text-[var(--text-secondary)]">
+              <Zap className="mr-1 inline h-3.5 w-3.5 text-[var(--accent-primary)]" />
               Landing 3+ Scatter symbols awards {template.freeSpinCount} Free Spins with a persistent global multiplier.
               Practice Feature Trigger lets you jump straight into the Free Spins simulation for 50× practice stake.
               All outcomes use deterministic virtual practice credits only.

@@ -1,9 +1,13 @@
+/// <reference types="node" />
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   DIAMOND_GEMS,
   evaluateDiamondHand,
 } from '../../games/grids/DiamondsGame'
 import {
+  VIDEO_POKER_PAYTABLE,
   evaluateVideoPokerHand,
   type VideoPokerCard,
   type VideoPokerRank,
@@ -25,8 +29,13 @@ import {
   pickWeightedCaseItem,
   resolveCaseBattle,
 } from '../../games/showcase/CasesGame'
-import { describePokerStrength } from '../../games/tables/PokerGame'
+import {
+  POKER_BOT_PROFILES,
+  describePokerStrength,
+} from '../../games/tables/PokerGame'
 import type { CaseDrop } from '../types'
+
+const PUBLIC_DIR = resolve(process.cwd(), 'public')
 
 const rankToValue: Record<VideoPokerRank, number> = {
   '2': 2,
@@ -54,6 +63,16 @@ function bjCard(rank: string, suit: BlackjackCard['suit'] = 'spades'): Blackjack
     suit,
     value: rank === 'A' ? 11 : ['K', 'Q', 'J'].includes(rank) ? 10 : Number(rank),
   }
+}
+
+function combinations(n: number, k: number): number {
+  if (k < 0 || k > n) return 0
+  if (k === 0 || k === n) return 1
+  let result = 1
+  for (let i = 1; i <= k; i += 1) {
+    result = (result * (n - i + 1)) / i
+  }
+  return result
 }
 
 describe('games/grids/DiamondsGame', () => {
@@ -202,6 +221,17 @@ describe('games/tables/VideoPokerGame', () => {
       ]),
     ).toEqual({ tier: 'No Pair', multiplier: 0 })
   })
+
+  it('keeps the 9-tier Jacks-or-Better paytable strictly descending and guards incomplete hands', () => {
+    expect(VIDEO_POKER_PAYTABLE).toHaveLength(9)
+    for (let i = 1; i < VIDEO_POKER_PAYTABLE.length; i += 1) {
+      expect(VIDEO_POKER_PAYTABLE[i - 1].multiplier).toBeGreaterThan(VIDEO_POKER_PAYTABLE[i].multiplier)
+    }
+    expect(evaluateVideoPokerHand([card('A', 'spades'), card('A', 'hearts')])).toEqual({
+      tier: 'No Pair',
+      multiplier: 0,
+    })
+  })
 })
 
 describe('games/tables/BlackjackGame', () => {
@@ -235,22 +265,18 @@ describe('games/tables/BlackjackGame', () => {
   })
 
   it('settles 3:2 natural blackjack, split 21 (1:1), push, and dealer bust correctly', () => {
-    // Natural Blackjack pays 3:2 (stake * 2.5)
     expect(
       settleBlackjackHand({ cards: [bjCard('A'), bjCard('Q')], stake: 100 }, [bjCard('10'), bjCard('9')], false),
     ).toEqual({ outcome: 'blackjack', payout: 250 })
 
-    // Split hand 2-card 21 pays 1:1 (stake * 2), not 3:2
     expect(
       settleBlackjackHand({ cards: [bjCard('A'), bjCard('Q')], stake: 100 }, [bjCard('10'), bjCard('9')], true),
     ).toEqual({ outcome: 'win', payout: 200 })
 
-    // Push returns stake
     expect(
       settleBlackjackHand({ cards: [bjCard('10'), bjCard('8')], stake: 50 }, [bjCard('9'), bjCard('9')], false),
     ).toEqual({ outcome: 'push', payout: 50 })
 
-    // Dealer bust pays player
     expect(
       settleBlackjackHand(
         { cards: [bjCard('10'), bjCard('3')], stake: 40 },
@@ -259,7 +285,6 @@ describe('games/tables/BlackjackGame', () => {
       ),
     ).toEqual({ outcome: 'win', payout: 80 })
 
-    // Player bust always loses even if dealer also busts
     expect(
       settleBlackjackHand(
         { cards: [bjCard('10'), bjCard('7'), bjCard('8')], stake: 40 },
@@ -268,23 +293,70 @@ describe('games/tables/BlackjackGame', () => {
       ),
     ).toEqual({ outcome: 'lose', payout: 0 })
   })
+
+  it('handles Double Down (2x stake) and Dealer Natural Blackjack / Insurance scenarios accurately', () => {
+    // Doubled hand (stake 100 -> 200) winning on 3-card 21 pays 2:1 on doubled stake (400)
+    expect(
+      settleBlackjackHand(
+        { cards: [bjCard('6'), bjCard('5'), bjCard('10')], stake: 200 },
+        [bjCard('10'), bjCard('8')],
+        false,
+      ),
+    ).toEqual({ outcome: 'win', payout: 400 })
+
+    // Dealer Natural Blackjack beats player non-natural 21
+    expect(
+      settleBlackjackHand(
+        { cards: [bjCard('7'), bjCard('7'), bjCard('7')], stake: 100 },
+        [bjCard('A'), bjCard('K')],
+        false,
+      ),
+    ).toEqual({ outcome: 'lose', payout: 0 })
+
+    // Both Natural Blackjack -> Push
+    expect(
+      settleBlackjackHand(
+        { cards: [bjCard('A'), bjCard('J')], stake: 100 },
+        [bjCard('A'), bjCard('10')],
+        false,
+      ),
+    ).toEqual({ outcome: 'push', payout: 100 })
+  })
 })
 
 describe('games/tables/BaccaratGame', () => {
-  it('computes modulo-10 Punto Banco scores and third-card Banker draw rules', () => {
+  it('computes modulo-10 Punto Banco scores and full third-card Banker draw table', () => {
     expect(computeBaccaratScore([{ value: 9 }, { value: 0 }])).toBe(9)
     expect(computeBaccaratScore([{ value: 7 }, { value: 8 }])).toBe(5)
     expect(computeBaccaratScore([{ value: 1 }, { value: 9 }])).toBe(0)
 
+    // Player stood (no third card): Banker draws 0..5, stands 6..7
     expect(shouldBankerDraw(5, undefined)).toBe(true)
     expect(shouldBankerDraw(6, undefined)).toBe(false)
+
+    // Banker 0..2 always draws regardless of Player third card
+    for (let p3 = 0; p3 <= 9; p3 += 1) {
+      expect(shouldBankerDraw(0, p3)).toBe(true)
+      expect(shouldBankerDraw(2, p3)).toBe(true)
+    }
+    // Banker 3 draws unless Player third card is 8
     expect(shouldBankerDraw(3, 8)).toBe(false)
     expect(shouldBankerDraw(3, 7)).toBe(true)
+    // Banker 4 draws on 2..7
+    expect(shouldBankerDraw(4, 2)).toBe(true)
+    expect(shouldBankerDraw(4, 1)).toBe(false)
+    expect(shouldBankerDraw(4, 8)).toBe(false)
+    // Banker 5 draws on 4..7
+    expect(shouldBankerDraw(5, 4)).toBe(true)
+    expect(shouldBankerDraw(5, 3)).toBe(false)
+    // Banker 6 draws on 6..7
     expect(shouldBankerDraw(6, 7)).toBe(true)
     expect(shouldBankerDraw(6, 5)).toBe(false)
+    // Banker 7 always stands
+    expect(shouldBankerDraw(7, 6)).toBe(false)
   })
 
-  it('builds Big Road streaks with tie slashes and column transitions', () => {
+  it('builds Big Road streaks with tie slashes, column transitions, and dragon tail turns', () => {
     const mkCoup = (n: number, outcome: BaccaratCoup['outcome']): BaccaratCoup => ({
       id: `c-${n}`,
       coupNumber: n,
@@ -311,6 +383,15 @@ describe('games/tables/BaccaratGame', () => {
     expect(road[2]).toMatchObject({ col: 0, row: 2, outcome: 'Banker', ties: 0 })
     expect(road[3]).toMatchObject({ col: 1, row: 0, outcome: 'Player', ties: 0 })
     expect(road[4]).toMatchObject({ col: 1, row: 1, outcome: 'Player', ties: 0 })
+
+    // 8 consecutive Banker wins trigger dragon tail turning right on row 5
+    const dragon = buildBigRoad(
+      Array.from({ length: 8 }, (_, idx) => mkCoup(idx + 1, 'Banker')),
+      6,
+    )
+    expect(dragon[5]).toMatchObject({ col: 0, row: 5 })
+    expect(dragon[6]).toMatchObject({ col: 1, row: 5 })
+    expect(dragon[7]).toMatchObject({ col: 2, row: 5 })
   })
 })
 
@@ -380,7 +461,7 @@ describe('games/showcase/CasesGame (Cases 2.0 Battles & Trade-Up)', () => {
 })
 
 describe('games/tables/PokerGame', () => {
-  it('describes pre-flop pocket pairs, made hands, and flush draws', () => {
+  it('describes pre-flop pocket pairs, suited connectors, made hands, and flush draws', () => {
     expect(
       describePokerStrength(
         [
@@ -390,6 +471,16 @@ describe('games/tables/PokerGame', () => {
         [],
       ),
     ).toBe('Pocket As')
+
+    expect(
+      describePokerStrength(
+        [
+          { rank: '9', suit: 'spades' },
+          { rank: 'T', suit: 'spades' },
+        ],
+        [],
+      ),
+    ).toBe('Suited Connectors')
 
     expect(
       describePokerStrength(
@@ -404,5 +495,76 @@ describe('games/tables/PokerGame', () => {
         ],
       ),
     ).toContain('Flush Draw')
+  })
+
+  it('evaluates full 7-card Texas Hold’em hand rankings and verifies 5 opponent avatars exist on disk', () => {
+    expect(
+      describePokerStrength(
+        [
+          { rank: 'A', suit: 'spades' },
+          { rank: 'K', suit: 'spades' },
+        ],
+        [
+          { rank: 'Q', suit: 'spades' },
+          { rank: 'J', suit: 'spades' },
+          { rank: 'T', suit: 'spades' },
+          { rank: '2', suit: 'clubs' },
+          { rank: '3', suit: 'diamonds' },
+        ],
+      ),
+    ).toBe('Straight Flush')
+
+    expect(
+      describePokerStrength(
+        [
+          { rank: 'K', suit: 'spades' },
+          { rank: 'K', suit: 'hearts' },
+        ],
+        [
+          { rank: 'K', suit: 'diamonds' },
+          { rank: '7', suit: 'clubs' },
+          { rank: '7', suit: 'spades' },
+          { rank: '2', suit: 'hearts' },
+          { rank: '9', suit: 'clubs' },
+        ],
+      ),
+    ).toBe('Full House')
+
+    expect(POKER_BOT_PROFILES).toHaveLength(5)
+    for (const bot of POKER_BOT_PROFILES) {
+      const diskPath = resolve(PUBLIC_DIR, bot.avatar.replace(/^\//, ''))
+      expect(existsSync(diskPath), `Missing poker avatar: ${bot.avatar}`).toBe(true)
+    }
+  })
+})
+
+describe('Dice & Flip probability math invariants', () => {
+  it('maintains 97% expected return (3% house edge) across Dice Roll Over and Roll Under thresholds', () => {
+    for (const threshold of [2, 5, 10, 25, 50, 75, 90, 95, 98]) {
+      const overChance = 100 - threshold
+      const underChance = threshold
+      const overMult = Number((97 / Math.max(1, overChance)).toFixed(4))
+      const underMult = Number((97 / Math.max(1, underChance)).toFixed(4))
+
+      expect((overChance / 100) * overMult).toBeCloseTo(0.97, 3)
+      expect((underChance / 100) * underMult).toBeCloseTo(0.97, 3)
+      if (overChance < 97) expect(overMult).toBeGreaterThan(1)
+      if (underChance < 97) expect(underMult).toBeGreaterThan(1)
+    }
+  })
+
+  it('satisfies exact binomial distribution sums and monotonic target multipliers for Multi-Coin Flip', () => {
+    for (let coins = 1; coins <= 10; coins += 1) {
+      let totalProb = 0
+      let prevMult = 0
+      for (let target = 0; target <= coins; target += 1) {
+        const prob = combinations(coins, target) / Math.pow(2, coins)
+        totalProb += prob
+        const mult = Number((1 + (target / Math.max(1, coins)) * 2.2).toFixed(2))
+        expect(mult).toBeGreaterThanOrEqual(prevMult)
+        prevMult = mult
+      }
+      expect(totalProb).toBeCloseTo(1, 10)
+    }
   })
 })

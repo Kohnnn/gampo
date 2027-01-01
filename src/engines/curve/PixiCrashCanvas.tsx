@@ -344,10 +344,13 @@ export function PixiCrashCanvas({
           })
           line.moveTo(points[0].x, points[0].y)
           points.slice(1).forEach((pt) => line.lineTo(pt.x, pt.y))
-          line.stroke({ color, alpha: 0.24, width: 10, cap: 'round', join: 'round' })
+          line.stroke({ color, alpha: 0.14, width: 18, cap: 'round', join: 'round' })
           line.moveTo(points[0].x, points[0].y)
           points.slice(1).forEach((pt) => line.lineTo(pt.x, pt.y))
-          line.stroke({ fill: lineGrad, width: 3.2, cap: 'round', join: 'round' })
+          line.stroke({ color, alpha: 0.34, width: 9, cap: 'round', join: 'round' })
+          line.moveTo(points[0].x, points[0].y)
+          points.slice(1).forEach((pt) => line.lineTo(pt.x, pt.y))
+          line.stroke({ fill: lineGrad, width: 3.6, cap: 'round', join: 'round' })
         }
 
         // Position & orient rocket at leading edge (or poised on launch pad)

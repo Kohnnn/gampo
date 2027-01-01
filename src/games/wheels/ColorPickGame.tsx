@@ -1,111 +1,362 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { Sparkles } from 'lucide-react'
+import confetti from 'canvas-confetti'
 import { GameWorkspace } from '../../ui'
-import { PixiPrizeWheel, type PrizeWheelSegment } from '../../engines/wheel'
 import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
 type ColorChoice = 'Emerald' | 'Sapphire' | 'Ruby' | 'Gold'
-type Round = { stake: number; predicted: ColorChoice; index: number; roll: number; nonce: number }
 
-const COLORS: Record<ColorChoice, { multiplier: number; hex: string }> = {
-  Emerald: { multiplier: 2, hex: '#149b76' },
-  Sapphire: { multiplier: 3, hex: '#2773bd' },
-  Ruby: { multiplier: 5, hex: '#bd3d52' },
-  Gold: { multiplier: 14, hex: '#d29a31' },
+const COLORS: Record<
+  ColorChoice,
+  { multiplier: number; hex: string; glow: string; bg: string; short: string }
+> = {
+  Emerald: { multiplier: 2, hex: '#00e701', glow: 'rgba(0,231,1,0.45)', bg: 'from-emerald-500 to-emerald-700', short: 'EM' },
+  Sapphire: { multiplier: 2, hex: '#1475e1', glow: 'rgba(20,117,225,0.45)', bg: 'from-blue-500 to-blue-700', short: 'SA' },
+  Ruby: { multiplier: 5, hex: '#ed4163', glow: 'rgba(237,65,99,0.5)', bg: 'from-rose-500 to-rose-700', short: 'RU' },
+  Gold: { multiplier: 14, hex: '#ffce00', glow: 'rgba(255,206,0,0.55)', bg: 'from-amber-400 to-amber-600', short: 'AU' },
 }
-const ORDER: ColorChoice[] = ['Emerald', 'Sapphire', 'Ruby', 'Gold']
 
-const segments: PrizeWheelSegment[] = Array.from({ length: 16 }, (_, index) => {
-  const choice = ORDER[index % ORDER.length]
-  return { label: `${COLORS[choice].multiplier}×`, value: choice, color: COLORS[choice].hex }
-})
+const CHOICE_ORDER: ColorChoice[] = ['Emerald', 'Sapphire', 'Ruby', 'Gold']
 
-function resultId() {
-  return `color-${Date.now().toString(36)}-${Math.trunc(performance.now())}`
+// 15-tile classic wheel strip: 6 Emerald (2x), 6 Sapphire (2x), 2 Ruby (5x), 1 Gold (14x)
+const PATTERN: ColorChoice[] = [
+  'Gold',
+  'Emerald', 'Sapphire', 'Emerald', 'Sapphire', 'Ruby',
+  'Emerald', 'Sapphire', 'Emerald', 'Sapphire', 'Ruby',
+  'Emerald', 'Sapphire', 'Emerald', 'Sapphire',
+]
+
+const TILE_W = 84
+const TILE_GAP = 8
+const STRIDE = TILE_W + TILE_GAP
+const BASE_LOOPS = 6
+const STRIP_TILES: ColorChoice[] = Array.from(
+  { length: PATTERN.length * BASE_LOOPS },
+  (_, idx) => PATTERN[idx % PATTERN.length],
+)
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-color') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
 }
 
 export function ColorPickGame() {
-  const [predicted, setPredicted] = useState<ColorChoice>('Emerald')
-  const [selectedIndex, setSelectedIndex] = useState<number | undefined>()
-  const [spinning, setSpinning] = useState(false)
-  const [lastColor, setLastColor] = useState<ColorChoice | null>(null)
-  const [lastReturn, setLastReturn] = useState<number | null>(null)
-  const [results, setResults] = useState<BetResult[]>([])
-  const roundRef = useRef<Round | null>(null)
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const turboMode = useWalletStore((state) => state.turboMode)
+
+  const [predicted, setPredicted] = useState<ColorChoice>('Emerald')
+  const [spinning, setSpinning] = useState(false)
+  const [trackOffset, setTrackOffset] = useState(PATTERN.length * STRIDE)
+  const [spinDurationSec, setSpinDurationSec] = useState(2.2)
+  const [lastLanded, setLastLanded] = useState<{ color: ColorChoice; won: boolean; payout: number } | null>(null)
+  const [history, setHistory] = useState<ColorChoice[]>(['Emerald', 'Sapphire', 'Ruby', 'Emerald', 'Sapphire'])
+  const [results, setResults] = useState<BetResult[]>([])
+
+  const lastStakeRef = useRef(10)
+  const timerRef = useRef<number | null>(null)
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const autoResolveRef = useRef<((res: { profit: number; won: boolean }) => void) | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    }
+  }, [])
+
   const currentChoice = useMemo(() => COLORS[predicted], [predicted])
 
-  const handlePlay = (stake: number) => {
-    if (spinning) return
-    if (!placeStake(stake, 'color')) return
-    const receipt = nextRoll('color')
-    const index = Math.min(segments.length - 1, Math.floor(receipt.roll * segments.length))
-    roundRef.current = { stake, predicted, index, roll: receipt.roll, nonce: receipt.nonce }
-    setSelectedIndex(index)
-    setLastColor(null)
-    setLastReturn(null)
-    setSpinning(true)
-    playSound('click')
-  }
+  const startSpin = useCallback(
+    (stake: number) => {
+      if (spinning || !placeStake(stake, 'color')) return false
+      lastStakeRef.current = stake
 
-  const handleComplete = (segment: PrizeWheelSegment, index: number) => {
-    const round = roundRef.current
-    if (!round) return
-    const landed = String(segment.value) as ColorChoice
-    const match = landed === round.predicted
-    const multiplier = COLORS[landed]?.multiplier ?? 0
-    const payout = match ? round.stake * multiplier : 0
-    creditReturn(payout, 'color', { color: landed, multiplier, segment: index, nonce: round.nonce })
-    if (payout > 0) {
-      playSound(multiplier >= 5 ? 'bigwin' : 'win')
-    } else {
-      playSound('lose')
-    }
-    const result: BetResult = {
-      id: resultId(), game: 'color', stake: round.stake, payout, net: payout - round.stake,
-      multiplier: match ? multiplier : 0, won: match, nonce: round.nonce, roll: round.roll, createdAt: Date.now(),
-      meta: { predicted: round.predicted, landed },
-    }
-    setResults((current) => [result, ...current].slice(0, 12))
-    setLastColor(landed)
-    setLastReturn(payout)
-    setSpinning(false)
-    roundRef.current = null
-  }
+      const receipt = nextRoll('color')
+      const landedIdx = Math.min(PATTERN.length - 1, Math.floor(receipt.roll * PATTERN.length))
+      const landedColor = PATTERN[landedIdx]
+      const won = landedColor === predicted
+      const mult = COLORS[landedColor].multiplier
+      const payout = won ? round2(stake * mult) : 0
+      const net = round2(payout - stake)
 
-  return <GameWorkspace game="color" onPlay={handlePlay} results={results} activeRound={spinning}>
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xs uppercase tracking-[.22em] text-emerald-300">Color pick</p>
-          <h2 className="mt-1 text-xl font-semibold text-white">Pick a color before the wheel turns</h2>
+      const viewWidth = viewportRef.current?.clientWidth || 640
+      const centerOffset = viewWidth / 2 - TILE_W / 2
+      const startTileIndex = PATTERN.length + (landedIdx % PATTERN.length)
+      const targetTileIndex = PATTERN.length * (turboMode ? 2 : 4) + landedIdx
+
+      // Reset seamlessly to start band first, then animate smoothly to targetTileIndex
+      const startX = centerOffset - startTileIndex * STRIDE
+      const endX = centerOffset - targetTileIndex * STRIDE
+      const durationSec = turboMode ? 0.42 : 2.2
+
+      setSpinning(true)
+      setLastLanded(null)
+      setSpinDurationSec(0)
+      setTrackOffset(startX)
+      playSound('spin')
+
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          setSpinDurationSec(durationSec)
+          setTrackOffset(endX)
+        })
+      })
+
+      timerRef.current = window.setTimeout(() => {
+        setSpinning(false)
+        setLastLanded({ color: landedColor, won, payout })
+        setHistory((prev) => [landedColor, ...prev].slice(0, 14))
+        if (won && payout > 0) {
+          creditReturn(payout, 'color', { color: landedColor, multiplier: mult, nonce: receipt.nonce })
+          playSound(mult >= 5 ? 'bigwin' : 'win')
+          if (mult >= 5) {
+            confetti({ particleCount: 95, spread: 75, origin: { y: 0.52 } })
+          }
+        } else {
+          playSound('lose')
+        }
+
+        const result: BetResult = {
+          id: `color-${Date.now()}-${receipt.nonce}`,
+          game: 'color',
+          stake,
+          payout,
+          net,
+          multiplier: won ? mult : 0,
+          won,
+          nonce: receipt.nonce,
+          roll: receipt.roll,
+          fairness: receipt,
+          createdAt: Date.now(),
+          meta: { predicted, landed: landedColor },
+        }
+        setResults((prev) => [result, ...prev].slice(0, 12))
+
+        const resolve = autoResolveRef.current
+        if (resolve) {
+          autoResolveRef.current = null
+          resolve({ profit: net, won })
+        }
+      }, Math.round(durationSec * 1000) + 60)
+
+      return true
+    },
+    [creditReturn, placeStake, predicted, spinning, turboMode],
+  )
+
+  const handlePlay = useCallback(
+    (stake: number) => {
+      startSpin(stake)
+    },
+    [startSpin],
+  )
+
+  const handleAutoTick = useCallback(async () => {
+    const stake = readDockStake(lastStakeRef.current)
+    return new Promise<{ profit: number; won: boolean }>((resolve) => {
+      if (!startSpin(stake)) {
+        resolve({ profit: 0, won: false })
+        return
+      }
+      autoResolveRef.current = resolve
+    })
+  }, [startSpin])
+
+  return (
+    <GameWorkspace
+      game="color"
+      onPlay={handlePlay}
+      supportsAuto
+      onAutoTick={handleAutoTick}
+      activeRound={spinning}
+      expectedMultiplier={currentChoice.multiplier}
+      results={results}
+      betDockChildren={
+        <div className="space-y-2">
+          <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">Quick Color Pick</span>
+          <div className="grid grid-cols-2 gap-1.5">
+            {CHOICE_ORDER.map((choice) => {
+              const cfg = COLORS[choice]
+              return (
+                <button
+                  key={choice}
+                  type="button"
+                  disabled={spinning}
+                  onClick={() => {
+                    setPredicted(choice)
+                    playSound('click')
+                  }}
+                  className={`flex items-center justify-between rounded-lg border px-2.5 py-2 text-xs font-extrabold transition ${
+                    predicted === choice
+                      ? 'text-white ring-1 ring-white/70'
+                      : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-white'
+                  } disabled:opacity-45`}
+                  style={
+                    predicted === choice
+                      ? { borderColor: cfg.hex, backgroundColor: `${cfg.hex}2a` }
+                      : undefined
+                  }
+                >
+                  <span>{choice}</span>
+                  <span style={{ color: cfg.hex }}>{cfg.multiplier}×</span>
+                </button>
+              )
+            })}
+          </div>
         </div>
-        <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-right text-xs text-slate-400">
-          <span className="block text-[10px] uppercase tracking-[.16em] text-slate-500">Latest result</span>
-          <strong className="text-lg" style={{ color: lastColor ? COLORS[lastColor].hex : '#f6d77d' }}>{lastColor ?? '—'}</strong>
-          <span className="ml-2 text-slate-500">{lastReturn == null ? '' : `${lastReturn.toFixed(2)} GC`}</span>
+      }
+    >
+      <div className="mx-auto flex max-w-4xl flex-col gap-5">
+        {/* Streak History Pill Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-[var(--accent-primary)]">
+              Kinetic Neon Carousel
+            </p>
+            <h2 className="mt-0.5 text-xl font-black text-white">Pick your color tier and launch the spin</h2>
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-hidden">
+            {history.slice(0, 10).map((item, idx) => (
+              <span
+                key={`${item}-${idx}`}
+                title={item}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[10px] font-black text-slate-950 shadow-md"
+                style={{
+                  backgroundColor: COLORS[item].hex,
+                  opacity: idx === 0 ? 1 : Math.max(0.45, 1 - idx * 0.06),
+                }}
+              >
+                {COLORS[item].multiplier}×
+              </span>
+            ))}
+          </div>
         </div>
+
+        {/* Kinetic Neon Tile Carousel with Center Glowing Laser Pointer */}
+        <div className="relative overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--bg-canvas)] py-8 shadow-[inset_0_4px_24px_rgba(0,0,0,0.65)]">
+          {/* Side Vignette Masks */}
+          <div className="pointer-events-none absolute inset-y-0 left-0 z-20 w-20 bg-gradient-to-r from-[var(--bg-canvas)] to-transparent" />
+          <div className="pointer-events-none absolute inset-y-0 right-0 z-20 w-20 bg-gradient-to-l from-[var(--bg-canvas)] to-transparent" />
+
+          {/* Glowing Vertical Center Laser Pointer */}
+          <div className="pointer-events-none absolute inset-y-2 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center justify-between">
+            <div className="h-0 w-0 border-x-[9px] border-t-[13px] border-x-transparent border-t-[var(--accent-gold)] drop-shadow-[0_0_10px_rgba(255,206,0,0.95)]" />
+            <div className="h-full w-[2.5px] bg-gradient-to-b from-[var(--accent-gold)] via-white to-[var(--accent-gold)] shadow-[0_0_14px_rgba(255,206,0,0.9)]" />
+            <div className="h-0 w-0 border-x-[9px] border-b-[13px] border-x-transparent border-b-[var(--accent-gold)] drop-shadow-[0_0_10px_rgba(255,206,0,0.95)]" />
+          </div>
+
+          {/* Sliding Tile Strip */}
+          <div ref={viewportRef} className="relative h-[96px] w-full overflow-hidden">
+            <div
+              className="flex items-center"
+              style={{
+                gap: `${TILE_GAP}px`,
+                transform: `translate3d(${trackOffset}px, 0, 0)`,
+                transition:
+                  spinDurationSec > 0
+                    ? `transform ${spinDurationSec}s cubic-bezier(0.08, 0.85, 0.14, 1)`
+                    : 'none',
+              }}
+            >
+              {STRIP_TILES.map((color, idx) => {
+                const cfg = COLORS[color]
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      width: TILE_W,
+                      minWidth: TILE_W,
+                      height: 88,
+                      boxShadow: `0 6px 20px ${cfg.glow}, inset 0 1px 0 rgba(255,255,255,0.35)`,
+                    }}
+                    className={`flex flex-col items-center justify-center rounded-2xl border border-white/25 bg-gradient-to-b ${cfg.bg} text-white`}
+                  >
+                    <span className="text-lg font-black drop-shadow">{cfg.multiplier}×</span>
+                    <span className="text-[10px] font-extrabold uppercase tracking-widest opacity-90">
+                      {cfg.short}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Interactive Color Tier Selector Cards */}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {CHOICE_ORDER.map((choice) => {
+            const cfg = COLORS[choice]
+            const active = predicted === choice
+            return (
+              <button
+                key={choice}
+                type="button"
+                disabled={spinning}
+                onClick={() => {
+                  setPredicted(choice)
+                  playSound('click')
+                }}
+                aria-pressed={active}
+                className={`relative overflow-hidden rounded-2xl border p-3.5 text-left transition ${
+                  active ? 'scale-[1.02] ring-2 ring-white/80' : 'opacity-80 hover:opacity-100'
+                } disabled:cursor-not-allowed disabled:opacity-45`}
+                style={{
+                  borderColor: active ? cfg.hex : 'var(--border)',
+                  background: active ? `${cfg.hex}24` : 'var(--bg-panel)',
+                  boxShadow: active ? `0 0 22px ${cfg.glow}` : undefined,
+                }}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-black text-white">{choice}</span>
+                  <span
+                    className="rounded-md px-2 py-0.5 text-xs font-black text-slate-950"
+                    style={{ backgroundColor: cfg.hex }}
+                  >
+                    {cfg.multiplier}×
+                  </span>
+                </div>
+                <p className="mt-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+                  {choice === 'Gold' ? '1 / 15 jackpot slot' : choice === 'Ruby' ? '2 / 15 ruby slots' : '6 / 15 core slots'}
+                </p>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Result Toast Banner */}
+        <AnimatePresence>
+          {lastLanded && !spinning && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-bold ${
+                lastLanded.won
+                  ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                  : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2">
+                <Sparkles className="h-4 w-4" />
+                Landed on <strong style={{ color: COLORS[lastLanded.color].hex }}>{lastLanded.color} ({COLORS[lastLanded.color].multiplier}×)</strong>
+              </span>
+              <span className="font-black tabular-nums">
+                {lastLanded.won ? `+${formatCredits(lastLanded.payout)}` : 'No Match'}
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {ORDER.map((choice) => {
-          const config = COLORS[choice]
-          return <button key={choice} type="button" disabled={spinning} onClick={() => { setPredicted(choice); playSound('click') }} aria-pressed={predicted === choice} className={`rounded-2xl border p-3 text-left transition ${predicted === choice ? 'ring-2 ring-white/70' : 'border-white/10 opacity-80 hover:opacity-100'} disabled:cursor-not-allowed disabled:opacity-45`} style={{ borderColor: `${config.hex}99`, background: `${config.hex}22` }}>
-            <span className="block text-sm font-semibold text-white">{choice}</span>
-            <span className="mt-1 block text-xs" style={{ color: config.hex }}>{config.multiplier}× return tier</span>
-          </button>
-        })}
-      </div>
-      <div className="flex min-h-[390px] items-center justify-center rounded-2xl border border-emerald-300/20 bg-[radial-gradient(circle_at_center,rgba(16,185,129,.18),transparent_56%),#10151d] p-4">
-        <PixiPrizeWheel segments={segments} selectedIndex={selectedIndex} spinning={spinning} onSpinStart={() => playSound('spin')} onComplete={handleComplete} size={380}>
-          <div className="absolute inset-0 grid place-items-center"><span className="rounded-full border border-white/20 bg-black/55 px-3 py-1 text-xs font-semibold text-white backdrop-blur">{predicted} · {currentChoice.multiplier}×</span></div>
-        </PixiPrizeWheel>
-      </div>
-      <p className="text-center text-xs text-slate-500">The highlighted swatch is your prediction. Four equal color groups fill the wheel.</p>
-    </div>
-  </GameWorkspace>
+    </GameWorkspace>
+  )
 }
 
 export default ColorPickGame

@@ -1,10 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowUpRight, Coins, Crown, Flame, Package, Repeat, Sparkles, Swords, Trash2 } from 'lucide-react'
+import {
+  ArrowUpRight,
+  Coins,
+  Crown,
+  Flame,
+  Package,
+  Repeat,
+  RotateCw,
+  Sparkles,
+  Swords,
+  Trash2,
+  TrendingUp,
+  Users,
+  Zap,
+} from 'lucide-react'
 import confetti from 'canvas-confetti'
 import { GameWorkspace } from '../../ui'
 import { CaseArt, PixiCaseReel, type CaseReelItem } from '../../engines/showcase'
-import { nextFloat, nextInt, nextRange } from '../../core/rng'
+import { nextFloat, nextInt, nextRange, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
@@ -35,6 +49,7 @@ export type CaseBattleSeat = {
   id: string
   name: string
   isHuman: boolean
+  team?: 'A' | 'B'
   drops: CaseDrop[]
   totalValue: number
 }
@@ -46,6 +61,8 @@ export type CaseBattleResolution = {
   payoutPerWinner: number
   humanWon: boolean
   humanPayout: number
+  crazyMode?: boolean
+  winningTeam?: 'A' | 'B' | 'tie'
 }
 
 export type TradeUpResolution = {
@@ -87,6 +104,7 @@ const fallbackCases: ManifestCase[] = [
 
 const game: GameSlug = 'cases'
 const BOT_NAMES = ['KestrelBot', 'ViperBot', 'ApexBot'] as const
+const UPGRADE_TIERS = [1.5, 2, 5, 10] as const
 
 const RARITY_ORDER: readonly RarityKey[] = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic']
 
@@ -136,13 +154,42 @@ export function pickWeightedCaseItem(items: readonly ManifestItem[], scope: stri
 }
 
 export function resolveCaseBattle(
-  seats: ReadonlyArray<Pick<CaseBattleSeat, 'id' | 'name' | 'isHuman' | 'totalValue'>>,
+  seats: ReadonlyArray<Pick<CaseBattleSeat, 'id' | 'name' | 'isHuman' | 'totalValue' | 'team'>>,
+  options?: { crazyMode?: boolean; teamBattle?: boolean },
 ): CaseBattleResolution {
   if (!seats.length) {
     return { winnerIds: [], winningScore: 0, totalPot: 0, payoutPerWinner: 0, humanWon: false, humanPayout: 0 }
   }
+  const crazy = Boolean(options?.crazyMode)
   const totalPot = round2(seats.reduce((sum, s) => sum + Math.max(0, s.totalValue), 0))
-  const winningScore = round2(Math.max(...seats.map((s) => s.totalValue)))
+
+  // 2v2 Team Battle (Team A = seats 0,1 vs Team B = seats 2,3)
+  if (options?.teamBattle && seats.length === 4) {
+    const teamA = seats.slice(0, 2)
+    const teamB = seats.slice(2, 4)
+    const scoreA = round2(teamA.reduce((sum, s) => sum + s.totalValue, 0))
+    const scoreB = round2(teamB.reduce((sum, s) => sum + s.totalValue, 0))
+    const tie = Math.abs(scoreA - scoreB) < 0.005
+    const teamAWins = !tie && (crazy ? scoreA < scoreB : scoreA > scoreB)
+    const winners = tie ? seats : teamAWins ? teamA : teamB
+    const winnerIds = winners.map((w) => w.id)
+    const payoutPerWinner = winners.length ? round2(totalPot / winners.length) : 0
+    const humanWon = winners.some((w) => w.isHuman)
+    return {
+      winnerIds,
+      winningScore: tie ? scoreA : teamAWins ? scoreA : scoreB,
+      totalPot,
+      payoutPerWinner,
+      humanWon,
+      humanPayout: humanWon ? payoutPerWinner : 0,
+      crazyMode: crazy,
+      winningTeam: tie ? 'tie' : teamAWins ? 'A' : 'B',
+    }
+  }
+
+  const winningScore = round2(
+    crazy ? Math.min(...seats.map((s) => s.totalValue)) : Math.max(...seats.map((s) => s.totalValue)),
+  )
   const winners = seats.filter((s) => Math.abs(s.totalValue - winningScore) < 0.005)
   const winnerIds = winners.map((s) => s.id)
   const payoutPerWinner = winners.length ? round2(totalPot / winners.length) : 0
@@ -154,17 +201,30 @@ export function resolveCaseBattle(
     payoutPerWinner,
     humanWon,
     humanPayout: humanWon ? payoutPerWinner : 0,
+    crazyMode: crazy,
   }
 }
 
 export function evaluateTradeUpContract(items: readonly CaseDrop[]): TradeUpResolution {
   if (items.length !== 5) {
-    return { valid: false, reason: 'Select exactly 5 items to forge a Trade-Up Contract.', targetTier: 1, targetRarity: 'common', estimatedValue: 0 }
+    return {
+      valid: false,
+      reason: 'Select exactly 5 items to forge a Trade-Up Contract.',
+      targetTier: 1,
+      targetRarity: 'common',
+      estimatedValue: 0,
+    }
   }
   const tiers = items.map((item) => Number(item.meta?.rarityTier ?? rarityTier(item.rarity)))
   const maxTier = Math.max(...tiers)
   if (maxTier >= 6) {
-    return { valid: false, reason: 'Mythic / Covert items are already top tier and cannot be traded up.', targetTier: 6, targetRarity: 'mythic', estimatedValue: 0 }
+    return {
+      valid: false,
+      reason: 'Mythic / Covert items are already top tier and cannot be traded up.',
+      targetTier: 6,
+      targetRarity: 'mythic',
+      estimatedValue: 0,
+    }
   }
   const targetTier = Math.min(6, maxTier + 1)
   const targetRarity = RARITY_ORDER[targetTier - 1]
@@ -175,7 +235,6 @@ export function evaluateTradeUpContract(items: readonly CaseDrop[]): TradeUpReso
 
 function itemPracticeValue(item: ManifestItem, unitStake: number): number {
   const baseMult = Number(item.multiplier ?? item.valueGc ?? 1)
-  // Scale value cleanly with unitStake so both default open prices and custom BetDock stakes feel accurate
   const raw = unitStake * Math.max(0.25, baseMult * 0.28)
   return round2(Math.max(0.5, raw))
 }
@@ -187,22 +246,37 @@ function parseHexColor(color?: string, rarity?: RarityKey): number {
   return Number.isFinite(parsed) ? parsed : 0x4b69ff
 }
 
+function readDockStake(fallback = 10): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-cases') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
+
 export function CasesGame() {
   const [manifest, setManifest] = useState<ManifestCase[]>(fallbackCases)
   const [selectedCase, setSelectedCase] = useState(fallbackCases[0].id)
-  const [tab, setTab] = useState<'open' | 'battles' | 'inventory' | 'trade'>('open')
+  const [tab, setTab] = useState<'open' | 'battles' | 'upgrade' | 'inventory' | 'trade'>('open')
+
+  const globalTurbo = useWalletStore((state) => state.turboMode)
+  const inventory = useWalletStore((state) => state.caseInventory)
+  const placeStake = useWalletStore((state) => state.placeStake)
+  const creditReturn = useWalletStore((state) => state.creditReturn)
+  const addCaseDrop = useWalletStore((state) => state.addCaseDrop)
+  const updateCaseInventory = useWalletStore((state) => state.updateCaseInventory)
 
   // Open Cases state
   const [quantity, setQuantity] = useState<1 | 3 | 5>(1)
-  const [quick, setQuick] = useState(false)
+  const [quickLocal, setQuickLocal] = useState(false)
   const [spinning, setSpinning] = useState(false)
   const [reveal, setReveal] = useState<Array<{ drop: CaseDrop; reelIndex: number }>>([])
   const [rollUpValue, setRollUpValue] = useState(0)
   const [revealSold, setRevealSold] = useState(false)
   const [spinNonce, setSpinNonce] = useState(0)
 
-  // Case Battles state
-  const [battleFormat, setBattleFormat] = useState<'1v1' | '4way'>('1v1')
+  // Case Battles state (1v1, 2v2 team, 4way + Rainbet Crazy Mode!)
+  const [battleFormat, setBattleFormat] = useState<'1v1' | '2v2' | '4way'>('1v1')
+  const [crazyMode, setCrazyMode] = useState(false)
   const [battleRounds, setBattleRounds] = useState<1 | 2 | 3 | 4 | 5>(3)
   const [battleActive, setBattleActive] = useState(false)
   const [battleRoundIndex, setBattleRoundIndex] = useState(0)
@@ -210,6 +284,20 @@ export function CasesGame() {
   const [battleCurrentReelIndices, setBattleCurrentReelIndices] = useState<number[]>([])
   const [battleResolution, setBattleResolution] = useState<CaseBattleResolution | null>(null)
   const [battleSpinKey, setBattleSpinKey] = useState(0)
+
+  // Case Upgrade Wheel state (Rainbet Upgrader)
+  const [upgradeMultiplier, setUpgradeMultiplier] = useState<1.5 | 2 | 5 | 10>(2)
+  const [upgradeSourceItemId, setUpgradeSourceItemId] = useState<string | null>(null)
+  const [upgradeRollUnder, setUpgradeRollUnder] = useState(true)
+  const [upgradeSpinning, setUpgradeSpinning] = useState(false)
+  const [upgradeAngle, setUpgradeAngle] = useState(0)
+  const [upgradeResult, setUpgradeResult] = useState<{
+    won: boolean
+    rollPct: number
+    targetItem: ManifestItem
+    awardValue: number
+    sourceLabel: string
+  } | null>(null)
 
   // Inventory state
   const [filter, setFilter] = useState('all')
@@ -226,11 +314,7 @@ export function CasesGame() {
   const [results, setResults] = useState<BetResult[]>([])
   const timersRef = useRef<number[]>([])
 
-  const inventory = useWalletStore((state) => state.caseInventory)
-  const placeStake = useWalletStore((state) => state.placeStake)
-  const creditReturn = useWalletStore((state) => state.creditReturn)
-  const addCaseDrop = useWalletStore((state) => state.addCaseDrop)
-  const updateCaseInventory = useWalletStore((state) => state.updateCaseInventory)
+  const quick = quickLocal || globalTurbo
 
   useEffect(() => {
     let cancelled = false
@@ -261,6 +345,29 @@ export function CasesGame() {
 
   const activeCase = manifest.find((item) => item.id === selectedCase) ?? manifest[0]
   const caseItems = activeCase?.items?.length ? activeCase.items : fallbackCases[0].items ?? []
+
+  // Target skin catalog for Upgrader
+  const upgradeTargetCatalog = useMemo(() => {
+    const all = manifest.flatMap((c) => c.items ?? [])
+    const highTier = all.filter((i) => rarityTier(i.rarity) >= 4)
+    return highTier.length ? highTier : caseItems
+  }, [caseItems, manifest])
+
+  const upgradeSourceItem = useMemo(
+    () => inventory.find((d) => d.id === upgradeSourceItemId) ?? null,
+    [inventory, upgradeSourceItemId],
+  )
+
+  const upgradeTargetSkin = useMemo(() => {
+    const desiredTier = upgradeMultiplier >= 10 ? 6 : upgradeMultiplier >= 5 ? 5 : upgradeMultiplier >= 2 ? 4 : 3
+    const match =
+      upgradeTargetCatalog.find((i) => rarityTier(i.rarity) >= desiredTier) ??
+      upgradeTargetCatalog[upgradeTargetCatalog.length - 1] ??
+      caseItems[caseItems.length - 1]
+    return match
+  }, [caseItems, upgradeMultiplier, upgradeTargetCatalog])
+
+  const upgradeWinChance = useMemo(() => Number((96 / upgradeMultiplier).toFixed(2)), [upgradeMultiplier])
 
   const reelItems = useMemo<CaseReelItem[]>(
     () =>
@@ -298,12 +405,11 @@ export function CasesGame() {
     }
   }
 
-  // Animated roll-up counter when reveal lands
   useEffect(() => {
     if (spinning || reveal.length === 0) return
     const target = round2(reveal.reduce((sum, entry) => sum + Number(entry.drop.value ?? 0), 0))
     let frame = 0
-    const steps = 18
+    const steps = quick ? 4 : 18
     const timer = window.setInterval(() => {
       frame += 1
       const progress = Math.min(1, frame / steps)
@@ -311,12 +417,12 @@ export function CasesGame() {
       if (progress >= 1) window.clearInterval(timer)
     }, 24)
     return () => window.clearInterval(timer)
-  }, [spinning, reveal])
+  }, [spinning, reveal, quick])
 
   // Open Cases (1x, 3x, 5x simultaneous reels)
   const openCases = (stake: number) => {
     const totalStake = round2(stake * quantity)
-    if (spinning || battleActive || !activeCase || !placeStake(totalStake, game)) return
+    if (spinning || battleActive || upgradeSpinning || !activeCase || !placeStake(totalStake, game)) return
 
     const picks = Array.from({ length: quantity }, (_, index) => {
       const picked = pickWeightedCaseItem(caseItems, `cases:open:${activeCase.id}:${index}:${Date.now()}`)
@@ -331,7 +437,7 @@ export function CasesGame() {
     setSpinning(true)
     playSound('spin')
 
-    const spinDuration = quick ? 480 : 2500
+    const spinDuration = quick ? 420 : 2300
     scheduleTimer(() => {
       setSpinning(false)
       picks.forEach((p) => addCaseDrop(p.drop))
@@ -371,24 +477,38 @@ export function CasesGame() {
     playSound('cashout')
   }
 
-  // Case Battles (1v1 or 4-Way vs named practice bots)
+  // Case Battles (1v1, 2v2 Team Battle, 4-Way + Crazy Mode!)
   const startCaseBattle = (stakePerRound: number) => {
-    if (battleActive || spinning || !activeCase) return
+    if (battleActive || spinning || upgradeSpinning || !activeCase) return
     const totalEntry = round2(stakePerRound * battleRounds)
     if (!placeStake(totalEntry, game)) return
 
-    const seatCount = battleFormat === '1v1' ? 2 : 4
-    const initialSeats: CaseBattleSeat[] = [
-      { id: 'human', name: 'You', isHuman: true, drops: [], totalValue: 0 },
-      ...BOT_NAMES.slice(0, seatCount - 1).map((botName, i) => ({
-        id: `bot-${i}`,
-        name: botName,
-        isHuman: false,
-        drops: [],
-        totalValue: 0,
-      })),
-    ]
+    const isTeam = battleFormat === '2v2'
+    const initialSeats: CaseBattleSeat[] =
+      battleFormat === '1v1'
+        ? [
+            { id: 'human', name: 'You', isHuman: true, drops: [], totalValue: 0 },
+            { id: 'bot-0', name: BOT_NAMES[0], isHuman: false, drops: [], totalValue: 0 },
+          ]
+        : isTeam
+          ? [
+              { id: 'human', name: 'You', isHuman: true, team: 'A', drops: [], totalValue: 0 },
+              { id: 'ally-0', name: 'NovaAlly', isHuman: false, team: 'A', drops: [], totalValue: 0 },
+              { id: 'bot-1', name: BOT_NAMES[1], isHuman: false, team: 'B', drops: [], totalValue: 0 },
+              { id: 'bot-2', name: BOT_NAMES[2], isHuman: false, team: 'B', drops: [], totalValue: 0 },
+            ]
+          : [
+              { id: 'human', name: 'You', isHuman: true, drops: [], totalValue: 0 },
+              ...BOT_NAMES.map((botName, i) => ({
+                id: `bot-${i}`,
+                name: botName,
+                isHuman: false,
+                drops: [],
+                totalValue: 0,
+              })),
+            ]
 
+    const activeCrazy = crazyMode
     setBattleResolution(null)
     setBattleSeats(initialSeats)
     setBattleRoundIndex(0)
@@ -409,7 +529,7 @@ export function CasesGame() {
       setBattleSpinKey((k) => k + 1)
       playSound('spin')
 
-      const spinDuration = quick ? 560 : 2100
+      const spinDuration = quick ? 480 : 1950
       scheduleTimer(() => {
         const updatedSeats = runningSeats.map((seat, seatIdx) => {
           const newDrop = roundPicks[seatIdx].drop
@@ -423,15 +543,19 @@ export function CasesGame() {
         playSound('drop')
 
         if (roundIdx + 1 < battleRounds) {
-          scheduleTimer(() => runRound(roundIdx + 1, updatedSeats), quick ? 350 : 650)
+          scheduleTimer(() => runRound(roundIdx + 1, updatedSeats), quick ? 260 : 580)
         } else {
-          const resolution = resolveCaseBattle(updatedSeats)
+          const resolution = resolveCaseBattle(updatedSeats, {
+            crazyMode: activeCrazy,
+            teamBattle: isTeam,
+          })
           setBattleResolution(resolution)
           setBattleActive(false)
           if (resolution.humanWon && resolution.humanPayout > 0) {
             creditReturn(resolution.humanPayout, game, {
               mode: 'battle',
               format: battleFormat,
+              crazyMode: activeCrazy,
               rounds: battleRounds,
               pot: resolution.totalPot,
             })
@@ -453,6 +577,7 @@ export function CasesGame() {
             meta: {
               mode: 'battle',
               format: battleFormat,
+              crazyMode: activeCrazy,
               rounds: battleRounds,
               pot: resolution.totalPot,
             },
@@ -465,9 +590,102 @@ export function CasesGame() {
     runRound(0, initialSeats)
   }
 
+  // Case Upgrade Wheel (Rainbet Upgrader)
+  const spinUpgradeWheel = (stakeFromDock?: number) => {
+    if (upgradeSpinning || spinning || battleActive) return
+
+    const usingItem = Boolean(upgradeSourceItem)
+    const baseValue = usingItem
+      ? round2(Number(upgradeSourceItem?.value ?? 1))
+      : round2(stakeFromDock ?? readDockStake(10))
+
+    if (baseValue <= 0) return
+
+    if (usingItem && upgradeSourceItem) {
+      updateCaseInventory((items) => items.filter((item) => item.id !== upgradeSourceItem.id))
+      setUpgradeSourceItemId(null)
+    } else {
+      if (!placeStake(baseValue, game)) return
+    }
+
+    const receipt = nextRoll('cases:upgrade')
+    const rollPct = Number((receipt.roll * 100).toFixed(2))
+    const won = upgradeRollUnder ? rollPct <= upgradeWinChance : rollPct >= 100 - upgradeWinChance
+
+    // Convert rollPct (0..100) into wheel degrees (0..360) plus 4 full rotations
+    const targetDeg = (rollPct / 100) * 360
+    const nextAngle = Math.ceil(upgradeAngle / 360) * 360 + (quick ? 720 : 1440) + targetDeg
+
+    const targetItem = upgradeTargetSkin
+    const awardValue = round2(baseValue * upgradeMultiplier)
+    const sourceLabel = usingItem && upgradeSourceItem ? (upgradeSourceItem.label ?? 'Inventory Item') : `${formatCredits(baseValue)} Stake`
+
+    setUpgradeResult(null)
+    setUpgradeSpinning(true)
+    setUpgradeAngle(nextAngle)
+    playSound('spin')
+
+    const spinMs = quick ? 480 : 2100
+    scheduleTimer(() => {
+      setUpgradeSpinning(false)
+      setUpgradeResult({ won, rollPct, targetItem, awardValue, sourceLabel })
+
+      if (won) {
+        if (usingItem) {
+          const upgradedDrop: CaseDrop = {
+            id: `upgrade-${Date.now()}-${nextInt('cases:upgrade:id', 99999)}`,
+            caseId: 'case-upgrader',
+            rarity: targetItem.rarity ?? 'Covert',
+            label: targetItem.name,
+            value: awardValue,
+            opened: true,
+            createdAt: Date.now(),
+            meta: {
+              image: targetItem.image,
+              wear: Number(nextRange('cases:upgrade:wear', 0.01, 0.22).toFixed(4)),
+              color: targetItem.color ?? '#00e701',
+              rarityTier: rarityTier(targetItem.rarity),
+              upgraded: true,
+            },
+          }
+          addCaseDrop(upgradedDrop)
+        } else {
+          creditReturn(awardValue, game, {
+            mode: 'upgrader',
+            multiplier: upgradeMultiplier,
+            rollPct,
+            targetItem: targetItem.name,
+          })
+        }
+        playSound(upgradeMultiplier >= 5 ? 'bigwin' : 'win')
+        confetti({ particleCount: upgradeMultiplier >= 5 ? 120 : 70, spread: 75, origin: { y: 0.55 } })
+      } else {
+        playSound('lose')
+      }
+
+      const result: BetResult = {
+        id: `upgrade-${Date.now()}-${receipt.nonce}`,
+        game,
+        stake: baseValue,
+        payout: won ? awardValue : 0,
+        net: round2((won ? awardValue : 0) - baseValue),
+        multiplier: won ? upgradeMultiplier : 0,
+        won,
+        nonce: receipt.nonce,
+        roll: receipt.roll,
+        fairness: receipt,
+        createdAt: Date.now(),
+        meta: { mode: 'upgrader', targetMultiplier: upgradeMultiplier, rollPct, targetItem: targetItem.name },
+      }
+      setResults((prev) => [result, ...prev].slice(0, 10))
+    }, spinMs)
+  }
+
   const handleWorkspacePlay = (stake: number) => {
     if (tab === 'battles') {
       startCaseBattle(stake)
+    } else if (tab === 'upgrade') {
+      spinUpgradeWheel(stake)
     } else {
       if (tab !== 'open') setTab('open')
       openCases(stake)
@@ -498,6 +716,7 @@ export function CasesGame() {
     const val = round2(Number(drop.value ?? 0))
     updateCaseInventory((items) => items.filter((item) => item.id !== drop.id))
     setTradeSelected((prev) => prev.filter((id) => id !== drop.id))
+    if (upgradeSourceItemId === drop.id) setUpgradeSourceItemId(null)
     if (val > 0) creditReturn(val, game, { action: 'sell-single', item: drop.label })
     playSound('cashout')
   }
@@ -509,13 +728,16 @@ export function CasesGame() {
     const totalCredit = round2(sellable.reduce((sum, d) => sum + Number(d.value ?? 0), 0))
     updateCaseInventory((items) => items.filter((item) => !sellIds.has(item.id)))
     setTradeSelected((prev) => prev.filter((id) => !sellIds.has(id)))
+    if (upgradeSourceItemId && sellIds.has(upgradeSourceItemId)) setUpgradeSourceItemId(null)
     if (totalCredit > 0) creditReturn(totalCredit, game, { action: 'sell-all', count: sellable.length })
     playSound('cashout')
   }
 
   const toggleMeta = (drop: CaseDrop, key: 'favorite' | 'archived') => {
     updateCaseInventory((items) =>
-      items.map((item) => (item.id === drop.id ? { ...item, meta: { ...item.meta, [key]: !Boolean(item.meta?.[key]) } } : item)),
+      items.map((item) =>
+        item.id === drop.id ? { ...item, meta: { ...item.meta, [key]: !Boolean(item.meta?.[key]) } } : item,
+      ),
     )
     playSound('click')
   }
@@ -530,17 +752,15 @@ export function CasesGame() {
     URL.revokeObjectURL(url)
   }
 
-  // Trade-Up Contract (5 items -> upgraded higher-rarity item with suspense reveal)
+  // Trade-Up Contract
   const tradeEligible = useMemo(
     () => inventory.filter((drop) => !drop.meta?.archived && rarityTier(drop.rarity) < 6),
     [inventory],
   )
-
   const selectedTradeDrops = useMemo(
     () => inventory.filter((drop) => tradeSelected.includes(drop.id)),
     [inventory, tradeSelected],
   )
-
   const tradeEvaluation = useMemo(() => evaluateTradeUpContract(selectedTradeDrops), [selectedTradeDrops])
 
   const toggleTrade = (id: string) => {
@@ -600,7 +820,7 @@ export function CasesGame() {
       setTradeReveal(forged)
       playSound('bigwin')
       confetti({ particleCount: 120, spread: 80, origin: { y: 0.5 } })
-    }, 1100)
+    }, quick ? 350 : 1000)
   }
 
   const totalInventoryValue = useMemo(
@@ -612,56 +832,117 @@ export function CasesGame() {
     [visibleInventory],
   )
 
-  const leaderScore = useMemo(
-    () => (battleSeats.length ? Math.max(...battleSeats.map((s) => s.totalValue)) : 0),
+  const leaderScore = useMemo(() => {
+    if (!battleSeats.length) return 0
+    return crazyMode
+      ? Math.min(...battleSeats.map((s) => s.totalValue))
+      : Math.max(...battleSeats.map((s) => s.totalValue))
+  }, [battleSeats, crazyMode])
+
+  const teamATotal = useMemo(
+    () => round2(battleSeats.filter((s) => s.team === 'A').reduce((sum, s) => sum + s.totalValue, 0)),
+    [battleSeats],
+  )
+  const teamBTotal = useMemo(
+    () => round2(battleSeats.filter((s) => s.team === 'B').reduce((sum, s) => sum + s.totalValue, 0)),
     [battleSeats],
   )
 
+  const expectedMultiplier =
+    tab === 'upgrade'
+      ? upgradeMultiplier
+      : tab === 'battles'
+        ? battleFormat === '4way'
+          ? 4
+          : 2
+        : 1.5
+
+  // SVG Upgrader Wheel Geometry
+  const WHEEL_SIZE = 288
+  const WHEEL_CENTER = WHEEL_SIZE / 2
+  const WHEEL_RADIUS = 116
+  const WHEEL_CIRC = 2 * Math.PI * WHEEL_RADIUS
+  const winArcLength = (upgradeWinChance / 100) * WHEEL_CIRC
+
   const dockChildren = (
     <div className="space-y-3">
-      <div>
-        <label htmlFor="case-select-dock" className="mb-1 block text-[11px] font-semibold text-[#b1bad3]">
-          Crate Selection
-        </label>
-        <select
-          id="case-select-dock"
-          disabled={spinning || battleActive}
-          value={selectedCase}
-          onChange={(event) => setSelectedCase(event.target.value)}
-          className="w-full rounded-lg border border-[#2f4553] bg-[#0f212e] px-2.5 py-2 text-xs font-semibold text-white outline-none focus:border-[#1475e1] disabled:opacity-50"
-        >
-          {manifest.slice(0, 32).map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
-      </div>
+      {tab !== 'upgrade' && (
+        <div>
+          <label htmlFor="case-select-dock" className="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">
+            Crate Selection
+          </label>
+          <select
+            id="case-select-dock"
+            disabled={spinning || battleActive}
+            value={selectedCase}
+            onChange={(event) => setSelectedCase(event.target.value)}
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2.5 py-2 text-xs font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--accent-secondary)] disabled:opacity-50"
+          >
+            {manifest.slice(0, 32).map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {tab === 'battles' ? (
         <>
           <div>
-            <span className="mb-1 block text-[11px] font-semibold text-[#b1bad3]">Battle Format</span>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(['1v1', '4way'] as const).map((fmt) => (
+            <span className="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">Battle Format</span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: '1v1', label: '1v1' },
+                  { id: '2v2', label: '2v2 Team' },
+                  { id: '4way', label: '4-Way' },
+                ] as const
+              ).map((fmt) => (
                 <button
-                  key={fmt}
+                  key={fmt.id}
                   type="button"
                   disabled={battleActive}
-                  onClick={() => setBattleFormat(fmt)}
+                  onClick={() => setBattleFormat(fmt.id)}
                   className={`rounded-lg border py-2 text-xs font-bold transition ${
-                    battleFormat === fmt
-                      ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
-                      : 'border-[#2f4553] bg-[#0f212e] text-[#b1bad3] hover:text-white'
+                    battleFormat === fmt.id
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                      : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   } disabled:opacity-40`}
                 >
-                  {fmt === '1v1' ? '1v1 Duel' : '4-Way Pot'}
+                  {fmt.label}
                 </button>
               ))}
             </div>
           </div>
+
+          {/* Rainbet Crazy Mode Toggle */}
+          <button
+            type="button"
+            disabled={battleActive}
+            onClick={() => {
+              playSound('click')
+              setCrazyMode((c) => !c)
+            }}
+            className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-xs font-extrabold transition ${
+              crazyMode
+                ? 'border-fuchsia-400/70 bg-fuchsia-500/15 text-fuchsia-300 shadow-[0_0_16px_rgba(217,70,239,0.22)]'
+                : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            } disabled:opacity-40`}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Zap className="h-3.5 w-3.5" />
+              Crazy Mode (Lowest Wins)
+            </span>
+            <span className="rounded px-1.5 py-0.5 text-[10px] uppercase">
+              {crazyMode ? 'ON' : 'OFF'}
+            </span>
+          </button>
+
           <div>
-            <span className="mb-1 block text-[11px] font-semibold text-[#b1bad3]">Battle Rounds ({battleRounds})</span>
+            <span className="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">
+              Battle Rounds ({battleRounds})
+            </span>
             <div className="grid grid-cols-5 gap-1">
               {([1, 2, 3, 4, 5] as const).map((r) => (
                 <button
@@ -671,8 +952,8 @@ export function CasesGame() {
                   onClick={() => setBattleRounds(r)}
                   className={`rounded-lg border py-1.5 text-xs font-bold transition ${
                     battleRounds === r
-                      ? 'border-[#1475e1] bg-[#1475e1]/20 text-white'
-                      : 'border-[#2f4553] bg-[#0f212e] text-[#7f94a8] hover:text-white'
+                      ? 'border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/20 text-[var(--text-primary)]'
+                      : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   } disabled:opacity-40`}
                 >
                   {r}
@@ -681,9 +962,43 @@ export function CasesGame() {
             </div>
           </div>
         </>
+      ) : tab === 'upgrade' ? (
+        <div className="space-y-2.5">
+          <div>
+            <span className="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">
+              Target Upgrade Multiplier
+            </span>
+            <div className="grid grid-cols-4 gap-1.5">
+              {UPGRADE_TIERS.map((tier) => (
+                <button
+                  key={tier}
+                  type="button"
+                  disabled={upgradeSpinning}
+                  onClick={() => {
+                    playSound('click')
+                    setUpgradeMultiplier(tier)
+                  }}
+                  className={`rounded-lg border py-2 text-xs font-extrabold tabular-nums transition ${
+                    upgradeMultiplier === tier
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                      : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  } disabled:opacity-40`}
+                >
+                  {tier}×
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 text-[11px] text-[var(--text-muted)]">
+            Win Chance: <strong className="text-[var(--accent-primary)] tabular-nums">{upgradeWinChance}%</strong> ·
+            {upgradeSourceItem
+              ? ` Upgrading "${upgradeSourceItem.label}"`
+              : ' Using Practice Stake directly'}
+          </div>
+        </div>
       ) : (
         <div>
-          <span className="mb-1 block text-[11px] font-semibold text-[#b1bad3]">Simultaneous Reels</span>
+          <span className="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">Simultaneous Reels</span>
           <div className="grid grid-cols-3 gap-1.5">
             {([1, 3, 5] as const).map((value) => (
               <button
@@ -693,8 +1008,8 @@ export function CasesGame() {
                 onClick={() => setQuantity(value)}
                 className={`rounded-lg border py-2 text-xs font-bold transition ${
                   quantity === value
-                    ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
-                    : 'border-[#2f4553] bg-[#0f212e] text-[#b1bad3] hover:text-white'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                    : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 } disabled:opacity-40`}
               >
                 {value}×
@@ -704,21 +1019,15 @@ export function CasesGame() {
         </div>
       )}
 
-      <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[#2f4553] bg-[#0f212e] px-3 py-2 text-xs text-[#b1bad3]">
-        <span>Turbo Spin</span>
+      <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+        <span>Fast Spin {globalTurbo ? '(Turbo On)' : ''}</span>
         <input
           type="checkbox"
           checked={quick}
-          onChange={(event) => setQuick(event.target.checked)}
-          className="h-4 w-4 accent-[#00e701]"
+          onChange={(event) => setQuickLocal(event.target.checked)}
+          className="h-4 w-4 accent-[var(--accent-primary)]"
         />
       </label>
-
-      <div className="rounded-lg border border-[#2f4553] bg-[#1a2c38] px-3 py-2 text-[11px] text-[#7f94a8]">
-        {tab === 'battles'
-          ? `Entry = stake × ${battleRounds} round${battleRounds > 1 ? 's' : ''}. Winner claims the full battle pot.`
-          : `Opens ${quantity}× ${activeCase?.name ?? 'crate'} simultaneously. Keep or sell drops in Inventory.`}
-      </div>
     </div>
   )
 
@@ -727,17 +1036,19 @@ export function CasesGame() {
       game={game}
       onPlay={handleWorkspacePlay}
       results={results}
-      activeRound={spinning || battleActive}
+      activeRound={spinning || battleActive || upgradeSpinning}
       supportsAuto={false}
+      expectedMultiplier={expectedMultiplier}
       betDockChildren={dockChildren}
     >
       <div className="space-y-4">
-        {/* 4-Tab Navigation Bar */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-[#2f4553] pb-3">
+        {/* 5 Flagship Navigation Tabs */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-3">
           {(
             [
               { id: 'open', label: 'Open Cases', icon: Package },
               { id: 'battles', label: 'Case Battles', icon: Swords },
+              { id: 'upgrade', label: 'Case Upgrade', icon: TrendingUp },
               { id: 'inventory', label: `Inventory (${inventory.length})`, icon: Coins },
               { id: 'trade', label: 'Trade-Up Contract', icon: Repeat },
             ] as const
@@ -749,10 +1060,10 @@ export function CasesGame() {
                 playSound('click')
                 setTab(id)
               }}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold tracking-wide transition ${
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold tracking-wide transition ${
                 tab === id
-                  ? 'bg-[#00e701] text-[#0f212e] shadow-[0_6px_18px_rgba(0,231,1,0.28)]'
-                  : 'border border-[#2f4553] bg-[#0f212e] text-[#b1bad3] hover:bg-[#213743] hover:text-white'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)] shadow-[0_6px_18px_rgba(0,231,1,0.28)]'
+                  : 'border border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]'
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
@@ -764,35 +1075,35 @@ export function CasesGame() {
         {/* TAB 1: OPEN CASES */}
         {tab === 'open' && (
           <div className="space-y-4">
-            <div className="grid gap-4 rounded-2xl border border-[#2f4553] bg-[#0f212e]/85 p-4 md:grid-cols-[150px_1fr]">
+            <div className="grid gap-4 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/90 p-4 md:grid-cols-[150px_1fr]">
               <CaseArt src={activeCase?.image} alt={activeCase?.name} rarity={rarityName(activeCase?.tier)} size={142} loading="eager" />
               <div className="flex flex-col justify-between">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-md bg-[#213743] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#00e701]">
+                    <span className="rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent-primary)]">
                       Cases 2.0
                     </span>
-                    <span className="rounded-md bg-[#213743] px-2 py-0.5 text-[10px] font-semibold text-[#b1bad3]">
+                    <span className="rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
                       {caseItems.length} finishes
                     </span>
-                    <span className="rounded-md bg-[#1475e1]/20 px-2 py-0.5 text-[10px] font-bold text-[#7cc4ff]">
+                    <span className="rounded-md bg-[var(--accent-secondary)]/20 px-2 py-0.5 text-[10px] font-bold text-[#7cc4ff]">
                       {quantity}× Reels Active
                     </span>
                   </div>
-                  <h2 className="mt-2 text-2xl font-black text-white">{activeCase?.name}</h2>
-                  <p className="mt-1 text-xs leading-relaxed text-[#b1bad3]">
+                  <h2 className="mt-2 text-2xl font-black text-[var(--text-primary)]">{activeCase?.name}</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                     {activeCase?.description ?? 'Simultaneous rarity-weighted reel pulls with live practice value roll-ups.'}
                   </p>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
-                  <span className="rounded-lg border border-[#2f4553] bg-[#1a2c38] px-3 py-1.5 font-semibold text-[#ffce00]">
+                  <span className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-1.5 font-semibold text-[var(--accent-gold)]">
                     Guide Price: {Number(activeCase?.openPriceGc ?? 10).toFixed(2)} GC
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {(['rare', 'epic', 'legendary', 'mythic'] as RarityKey[]).map((rk) => (
                       <span
                         key={rk}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#2f4553] bg-[#1a2c38] px-2 py-1 text-[10px] font-bold text-[#b1bad3]"
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-1 text-[10px] font-bold text-[var(--text-secondary)]"
                       >
                         <span className="h-2 w-2 rounded-full" style={{ backgroundColor: RARITY_STYLES[rk].hex }} />
                         {RARITY_STYLES[rk].label}
@@ -803,17 +1114,16 @@ export function CasesGame() {
               </div>
             </div>
 
-            {/* 1x, 3x, or 5x Simultaneous Animated Reels */}
-            <div className={`grid gap-3 ${quantity === 1 ? 'grid-cols-1' : 'grid-cols-1'}`}>
+            <div className="grid grid-cols-1 gap-3">
               {Array.from({ length: quantity }, (_, slotIndex) => {
                 const slotPick = reveal[slotIndex]
                 return (
                   <div
                     key={`open-slot-${slotIndex}-${activeCase?.id}-${spinNonce}`}
-                    className="relative overflow-hidden rounded-2xl border border-[#2f4553] bg-[#0f212e] p-1.5"
+                    className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)] p-1.5"
                   >
                     {quantity > 1 && (
-                      <span className="pointer-events-none absolute left-3 top-2.5 z-10 rounded-md bg-[#0f212e]/90 px-2 py-0.5 text-[10px] font-extrabold text-[#b1bad3]">
+                      <span className="pointer-events-none absolute left-3 top-2.5 z-10 rounded-md bg-[var(--bg-canvas)]/90 px-2 py-0.5 text-[10px] font-extrabold text-[var(--text-secondary)]">
                         Reel #{slotIndex + 1}
                       </span>
                     )}
@@ -821,7 +1131,7 @@ export function CasesGame() {
                       items={reelItems}
                       spinning={spinning}
                       selectedIndex={slotPick?.reelIndex}
-                      durationMs={quick ? 450 : 2200 + slotIndex * 110}
+                      durationMs={quick ? 380 : 2100 + slotIndex * 110}
                       compact={quantity >= 3}
                     />
                   </div>
@@ -829,23 +1139,22 @@ export function CasesGame() {
               })}
             </div>
 
-            {/* Total Win Celebration + Unboxed Cards */}
             <AnimatePresence>
               {!spinning && reveal.length > 0 && (
                 <motion.div
                   initial={{ opacity: 0, y: 12, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0 }}
-                  className="space-y-3 rounded-2xl border border-[#00e701]/40 bg-[radial-gradient(circle_at_top,rgba(0,231,1,0.14),transparent_60%),#0f212e] p-4"
+                  className="space-y-3 rounded-2xl border border-[var(--accent-primary)]/40 bg-[radial-gradient(circle_at_top,rgba(0,231,1,0.14),transparent_60%),var(--bg-panel)] p-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <Sparkles className="h-5 w-5 text-[#00e701]" />
+                      <Sparkles className="h-5 w-5 text-[var(--accent-primary)]" />
                       <div>
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#b1bad3]">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                           Unboxed Practice Value ({reveal.length} {reveal.length === 1 ? 'item' : 'items'})
                         </p>
-                        <p className="text-2xl font-black text-[#00e701] tabular-nums">
+                        <p className="text-2xl font-black text-[var(--accent-primary)] tabular-nums">
                           {formatCredits(rollUpValue)}
                         </p>
                       </div>
@@ -855,17 +1164,28 @@ export function CasesGame() {
                         type="button"
                         disabled={revealSold}
                         onClick={quickSellReveal}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#00e701] px-4 py-2 text-xs font-extrabold text-[#0f212e] transition hover:brightness-110 disabled:opacity-40"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-extrabold text-[var(--accent-primary-ink)] transition hover:brightness-110 disabled:opacity-40"
                       >
                         <Coins className="h-3.5 w-3.5" />
                         {revealSold ? 'Sold to Practice Wallet' : `Quick Sell (+${formatCredits(rollUpValue)})`}
                       </button>
                       <button
                         type="button"
-                        onClick={() => setTab('inventory')}
-                        className="inline-flex items-center gap-1 rounded-xl border border-[#2f4553] bg-[#213743] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#2f4553]"
+                        onClick={() => {
+                          if (reveal[0]?.drop.id) setUpgradeSourceItemId(reveal[0].drop.id)
+                          setTab('upgrade')
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[var(--accent-secondary)]/50 bg-[var(--accent-secondary)]/15 px-3.5 py-2 text-xs font-bold text-[#7cc4ff] transition hover:bg-[var(--accent-secondary)]/25"
                       >
-                        View Inventory
+                        <TrendingUp className="h-3.5 w-3.5" />
+                        Upgrade Drop
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab('inventory')}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)]"
+                      >
+                        Inventory
                         <ArrowUpRight className="h-3.5 w-3.5" />
                       </button>
                     </div>
@@ -889,10 +1209,10 @@ export function CasesGame() {
                               {drop.rarity}
                             </p>
                             <div className="mt-1 flex items-center justify-between text-xs">
-                              <span className="font-extrabold text-[#00e701] tabular-nums">
+                              <span className="font-extrabold text-[var(--accent-primary)] tabular-nums">
                                 {formatCredits(Number(drop.value ?? 0))}
                               </span>
-                              <span className="text-[10px] text-[#7f94a8] tabular-nums">
+                              <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
                                 Wear {Number(drop.meta?.wear ?? 0).toFixed(4)}
                               </span>
                             </div>
@@ -907,97 +1227,133 @@ export function CasesGame() {
           </div>
         )}
 
-        {/* TAB 2: CASE BATTLES */}
+        {/* TAB 2: CASE BATTLES (1v1, 2v2 Team, 4-Way + Crazy Mode) */}
         {tab === 'battles' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2f4553] bg-[#0f212e]/90 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/95 p-4">
               <div className="flex items-center gap-3">
                 <CaseArt src={activeCase?.image} alt={activeCase?.name} rarity={rarityName(activeCase?.tier)} size={72} loading="eager" />
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-md bg-[#1475e1]/20 px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#7cc4ff]">
-                      <Swords className="h-3 w-3" /> {battleFormat === '1v1' ? '1v1 Battle' : '4-Way Battle'}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-secondary)]/20 px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#7cc4ff]">
+                      {battleFormat === '2v2' ? <Users className="h-3 w-3" /> : <Swords className="h-3 w-3" />}
+                      {battleFormat === '1v1' ? '1v1 Duel' : battleFormat === '2v2' ? '2v2 Team Battle' : '4-Way Pot'}
                     </span>
-                    <span className="rounded-md bg-[#213743] px-2 py-0.5 text-[10px] font-bold text-[#ffce00]">
+                    {crazyMode && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-fuchsia-400/50 bg-fuchsia-500/20 px-2 py-0.5 text-[10px] font-extrabold uppercase text-fuchsia-300">
+                        <Zap className="h-3 w-3" /> Crazy Mode · Lowest Wins
+                      </span>
+                    )}
+                    <span className="rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-gold)]">
                       {battleActive
                         ? `Round ${battleRoundIndex} / ${battleRounds}`
                         : `${battleRounds} Round${battleRounds > 1 ? 's' : ''} Ready`}
                     </span>
                   </div>
-                  <h2 className="mt-1 text-xl font-black text-white">{activeCase?.name} Arena</h2>
-                  <p className="text-xs text-[#b1bad3]">
-                    Synced reel pulls vs {battleFormat === '1v1' ? 'KestrelBot' : 'KestrelBot, ViperBot & ApexBot'}. Highest total claims the entire pot.
+                  <h2 className="mt-1 text-xl font-black text-[var(--text-primary)]">{activeCase?.name} Arena</h2>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {battleFormat === '2v2'
+                      ? `Team Alpha (You + NovaAlly) vs Team Bravo. ${crazyMode ? 'Lowest combined team score splits the pot!' : 'Highest combined team score splits the pot!'}`
+                      : `Synced reels vs practice bots. ${crazyMode ? 'Crazy Mode active: LOWEST total value wins the entire pot!' : 'Highest total value claims the entire pot.'}`}
                   </p>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#2f4553] bg-[#1a2c38] px-4 py-2.5 text-right">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#7f94a8]">Live Battle Pot</p>
-                <p className="text-xl font-black text-[#00e701] tabular-nums">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-4 py-2.5 text-right">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Live Battle Pot</p>
+                <p className="text-xl font-black text-[var(--accent-primary)] tabular-nums">
                   {formatCredits(round2(battleSeats.reduce((sum, s) => sum + s.totalValue, 0)))}
                 </p>
               </div>
             </div>
 
-            {/* Battle Winner Banner */}
+            {/* 2v2 Team Scoreboard */}
+            {battleFormat === '2v2' && battleSeats.length === 4 && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="flex items-center justify-between rounded-xl border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 px-4 py-2.5">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--accent-primary)]">
+                    Team Alpha (You + NovaAlly)
+                  </span>
+                  <span className="text-base font-black text-white tabular-nums">{formatCredits(teamATotal)}</span>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-rose-400/40 bg-rose-500/10 px-4 py-2.5">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-rose-300">
+                    Team Bravo (ViperBot + ApexBot)
+                  </span>
+                  <span className="text-base font-black text-white tabular-nums">{formatCredits(teamBTotal)}</span>
+                </div>
+              </div>
+            )}
+
             {battleResolution && !battleActive && (
               <motion.div
                 initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
                 className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${
                   battleResolution.humanWon
-                    ? 'border-[#00e701]/60 bg-[#00e701]/12'
-                    : 'border-[#ed4163]/50 bg-[#ed4163]/10'
+                    ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/12'
+                    : 'border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/10'
                 }`}
               >
                 <div className="flex items-center gap-2.5">
-                  <Crown className={`h-6 w-6 ${battleResolution.humanWon ? 'text-[#ffce00]' : 'text-[#ed4163]'}`} />
+                  <Crown className={`h-6 w-6 ${battleResolution.humanWon ? 'text-[var(--accent-gold)]' : 'text-[var(--accent-danger)]'}`} />
                   <div>
                     <p className="text-base font-black text-white">
                       {battleResolution.humanWon
-                        ? `Victory! You won the ${formatCredits(battleResolution.humanPayout)} pot!`
+                        ? `Victory${battleResolution.crazyMode ? ' (Crazy Mode!)' : ''}! You claimed ${formatCredits(battleResolution.humanPayout)}!`
                         : `${battleSeats
                             .filter((s) => battleResolution.winnerIds.includes(s.id))
                             .map((s) => s.name)
-                            .join(' & ')} claimed the ${formatCredits(battleResolution.totalPot)} pot.`}
+                            .join(' & ')} won the ${formatCredits(battleResolution.totalPot)} pot.`}
                     </p>
-                    <p className="text-xs text-[#b1bad3]">
-                      Winning tally: {formatCredits(battleResolution.winningScore)} across {battleRounds} round{battleRounds > 1 ? 's' : ''}.
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {battleResolution.crazyMode ? 'Lowest' : 'Winning'} score: {formatCredits(battleResolution.winningScore)} across {battleRounds} round{battleRounds > 1 ? 's' : ''}.
                     </p>
                   </div>
                 </div>
-                <span className="rounded-lg bg-[#0f212e] px-3 py-1.5 text-xs font-extrabold text-[#00e701] tabular-nums">
+                <span className="rounded-lg bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-extrabold text-[var(--accent-primary)] tabular-nums">
                   Pot: {formatCredits(battleResolution.totalPot)}
                 </span>
               </motion.div>
             )}
 
-            {/* Battle Seat Grid */}
-            <div className={`grid gap-3 ${battleFormat === '1v1' ? 'md:grid-cols-2' : 'md:grid-cols-2'}`}>
+            <div className="grid gap-3 md:grid-cols-2">
               {(battleSeats.length
                 ? battleSeats
-                : [
-                    { id: 'human', name: 'You', isHuman: true, drops: [], totalValue: 0 },
-                    ...BOT_NAMES.slice(0, battleFormat === '1v1' ? 1 : 3).map((name, i) => ({
-                      id: `bot-${i}`,
-                      name,
-                      isHuman: false,
-                      drops: [],
-                      totalValue: 0,
-                    })),
-                  ]
+                : battleFormat === '1v1'
+                  ? [
+                      { id: 'human', name: 'You', isHuman: true, drops: [], totalValue: 0 },
+                      { id: 'bot-0', name: BOT_NAMES[0], isHuman: false, drops: [], totalValue: 0 },
+                    ]
+                  : battleFormat === '2v2'
+                    ? [
+                        { id: 'human', name: 'You', isHuman: true, team: 'A' as const, drops: [], totalValue: 0 },
+                        { id: 'ally-0', name: 'NovaAlly', isHuman: false, team: 'A' as const, drops: [], totalValue: 0 },
+                        { id: 'bot-1', name: BOT_NAMES[1], isHuman: false, team: 'B' as const, drops: [], totalValue: 0 },
+                        { id: 'bot-2', name: BOT_NAMES[2], isHuman: false, team: 'B' as const, drops: [], totalValue: 0 },
+                      ]
+                    : [
+                        { id: 'human', name: 'You', isHuman: true, drops: [], totalValue: 0 },
+                        ...BOT_NAMES.map((name, i) => ({
+                          id: `bot-${i}`,
+                          name,
+                          isHuman: false,
+                          drops: [],
+                          totalValue: 0,
+                        })),
+                      ]
               ).map((seat, seatIdx) => {
                 const isWinner = battleResolution?.winnerIds.includes(seat.id)
-                const isLeader = leaderScore > 0 && Math.abs(seat.totalValue - leaderScore) < 0.005
+                const isLeader = battleSeats.length > 0 && Math.abs(seat.totalValue - leaderScore) < 0.005
                 return (
                   <div
                     key={seat.id}
                     className={`space-y-2.5 rounded-2xl border p-3 transition ${
                       isWinner
-                        ? 'border-[#00e701] bg-[#00e701]/10 shadow-[0_0_24px_rgba(0,231,1,0.18)]'
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 shadow-[0_0_24px_rgba(0,231,1,0.18)]'
                         : isLeader
-                          ? 'border-[#ffce00]/60 bg-[#0f212e]'
-                          : 'border-[#2f4553] bg-[#0f212e]/90'
+                          ? 'border-[var(--accent-gold)]/60 bg-[var(--bg-panel)]'
+                          : 'border-[var(--border)] bg-[var(--bg-panel)]/90'
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -1005,25 +1361,38 @@ export function CasesGame() {
                         <span
                           className={`grid h-7 w-7 place-items-center rounded-full text-xs font-black ${
                             seat.isHuman
-                              ? 'bg-[#00e701] text-[#0f212e]'
-                              : 'bg-[#213743] text-[#b1bad3]'
+                              ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                              : seat.team === 'A'
+                                ? 'bg-[var(--accent-secondary)] text-white'
+                                : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                           }`}
                         >
                           {seat.name[0]}
                         </span>
                         <div>
-                          <p className="flex items-center gap-1.5 text-sm font-extrabold text-white">
+                          <p className="flex items-center gap-1.5 text-sm font-extrabold text-[var(--text-primary)]">
                             {seat.name}
-                            {(isWinner || isLeader) && <Crown className="h-3.5 w-3.5 text-[#ffce00]" />}
+                            {seat.team && (
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                                  seat.team === 'A'
+                                    ? 'bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                                    : 'bg-rose-500/15 text-rose-300'
+                                }`}
+                              >
+                                Team {seat.team}
+                              </span>
+                            )}
+                            {(isWinner || isLeader) && <Crown className="h-3.5 w-3.5 text-[var(--accent-gold)]" />}
                           </p>
-                          <p className="text-[10px] text-[#7f94a8]">
-                            {seat.isHuman ? 'Player Seat' : 'Practice Bot'}
+                          <p className="text-[10px] text-[var(--text-muted)]">
+                            {seat.isHuman ? 'Player Seat' : seat.team === 'A' ? 'Ally Bot' : 'Rival Bot'}
                           </p>
                         </div>
                       </div>
                       <div className="text-right">
-                        <p className="text-[10px] uppercase tracking-wider text-[#7f94a8]">Total</p>
-                        <p className="text-base font-black text-[#00e701] tabular-nums">
+                        <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Total</p>
+                        <p className="text-base font-black text-[var(--accent-primary)] tabular-nums">
                           {formatCredits(seat.totalValue)}
                         </p>
                       </div>
@@ -1034,13 +1403,12 @@ export function CasesGame() {
                       items={reelItems}
                       spinning={battleActive}
                       selectedIndex={battleCurrentReelIndices[seatIdx]}
-                      durationMs={quick ? 520 : 1950}
+                      durationMs={quick ? 440 : 1850}
                       compact
                       height={120}
                       seatLabel={seat.name}
                     />
 
-                    {/* Seat round-by-round drop log */}
                     {seat.drops.length > 0 && (
                       <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                         {seat.drops.map((d, rIdx) => {
@@ -1053,7 +1421,7 @@ export function CasesGame() {
                               <p className="truncate text-[10px] font-bold text-white">
                                 R{rIdx + 1}: {d.label}
                               </p>
-                              <p className="text-[10px] font-extrabold text-[#00e701] tabular-nums">
+                              <p className="text-[10px] font-extrabold text-[var(--accent-primary)] tabular-nums">
                                 {formatCredits(Number(d.value ?? 0))}
                               </p>
                             </div>
@@ -1068,14 +1436,305 @@ export function CasesGame() {
           </div>
         )}
 
-        {/* TAB 3: INVENTORY */}
+        {/* TAB 3: CASE UPGRADE WHEEL (NEW Rainbet Upgrader!) */}
+        {tab === 'upgrade' && (
+          <div className="space-y-4">
+            <div className="grid gap-4 lg:grid-cols-[1fr_320px_1fr] lg:items-center">
+              {/* Left Card: Source Stake or Inventory Item */}
+              <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[var(--text-muted)]">
+                    Your Input
+                  </span>
+                  {upgradeSourceItem && (
+                    <button
+                      type="button"
+                      disabled={upgradeSpinning}
+                      onClick={() => setUpgradeSourceItemId(null)}
+                      className="text-[10px] font-bold text-[var(--accent-secondary)] hover:underline"
+                    >
+                      Use Stake Instead
+                    </button>
+                  )}
+                </div>
+
+                {upgradeSourceItem ? (
+                  <div className="flex items-center gap-3 rounded-xl border border-[var(--accent-primary)]/40 bg-[var(--bg-canvas)] p-3">
+                    <CaseArt
+                      src={String(upgradeSourceItem.meta?.image ?? '')}
+                      alt={upgradeSourceItem.label}
+                      rarity={rarityName(upgradeSourceItem.rarity)}
+                      size={66}
+                      loading="eager"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-extrabold text-white">{upgradeSourceItem.label}</p>
+                      <p className="text-[11px] font-bold text-[var(--accent-primary)] tabular-nums">
+                        {formatCredits(Number(upgradeSourceItem.value ?? 0))}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-canvas)]/70 p-5 text-center">
+                    <Coins className="h-7 w-7 text-[var(--accent-gold)]" />
+                    <p className="mt-2 text-xs font-extrabold text-white">Practice Stake Mode</p>
+                    <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      Uses BetDock stake directly, or select an item from Inventory below.
+                    </p>
+                  </div>
+                )}
+
+                {inventory.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Or Pick Inventory Skin
+                    </p>
+                    <div className="grid max-h-36 grid-cols-2 gap-1.5 overflow-y-auto pr-1">
+                      {inventory.slice(0, 8).map((drop) => (
+                        <button
+                          key={drop.id}
+                          type="button"
+                          disabled={upgradeSpinning}
+                          onClick={() => {
+                            playSound('click')
+                            setUpgradeSourceItemId(drop.id === upgradeSourceItemId ? null : drop.id)
+                          }}
+                          className={`flex items-center gap-2 rounded-lg border p-1.5 text-left transition ${
+                            upgradeSourceItemId === drop.id
+                              ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15'
+                              : 'border-[var(--border)] bg-[var(--bg-canvas)] hover:border-[var(--text-muted)]'
+                          }`}
+                        >
+                          <CaseArt src={String(drop.meta?.image ?? '')} alt={drop.label} rarity={rarityName(drop.rarity)} size={32} />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[10px] font-bold text-white">{drop.label}</p>
+                            <p className="text-[10px] font-extrabold text-[var(--accent-primary)] tabular-nums">
+                              {formatCredits(Number(drop.value ?? 0))}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Center: Sleek Circular Probability Upgrade Wheel with Glowing Green Arc & Animated Needle */}
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--border)] bg-[radial-gradient(circle_at_center,rgba(0,231,1,0.1),transparent_62%),var(--bg-panel)] p-4">
+                <div className="relative flex h-[288px] w-[288px] items-center justify-center">
+                  <svg viewBox={`0 0 ${WHEEL_SIZE} ${WHEEL_SIZE}`} className="h-full w-full overflow-visible">
+                    {/* Outer dark metallic ring */}
+                    <circle
+                      cx={WHEEL_CENTER}
+                      cy={WHEEL_CENTER}
+                      r={132}
+                      fill="var(--bg-canvas)"
+                      stroke="var(--border)"
+                      strokeWidth={3}
+                    />
+                    {/* Base loss track */}
+                    <circle
+                      cx={WHEEL_CENTER}
+                      cy={WHEEL_CENTER}
+                      r={WHEEL_RADIUS}
+                      fill="none"
+                      stroke="var(--bg-surface)"
+                      strokeWidth={18}
+                    />
+                    {/* Glowing Emerald Win Probability Arc */}
+                    <circle
+                      cx={WHEEL_CENTER}
+                      cy={WHEEL_CENTER}
+                      r={WHEEL_RADIUS}
+                      fill="none"
+                      stroke={upgradeResult && !upgradeResult.won ? 'var(--accent-danger)' : 'var(--accent-primary)'}
+                      strokeWidth={18}
+                      strokeLinecap="round"
+                      strokeDasharray={`${winArcLength} ${WHEEL_CIRC}`}
+                      transform={
+                        upgradeRollUnder
+                          ? `rotate(-90 ${WHEEL_CENTER} ${WHEEL_CENTER})`
+                          : `rotate(${-90 + (100 - upgradeWinChance) * 3.6} ${WHEEL_CENTER} ${WHEEL_CENTER})`
+                      }
+                      style={{
+                        transition: 'stroke-dasharray 300ms ease-out',
+                        filter: 'drop-shadow(0 0 12px rgba(0, 231, 1, 0.55))',
+                      }}
+                    />
+                    {/* Tick Marks */}
+                    {Array.from({ length: 24 }, (_, idx) => {
+                      const a = (idx / 24) * Math.PI * 2 - Math.PI / 2
+                      const x1 = WHEEL_CENTER + Math.cos(a) * 96
+                      const y1 = WHEEL_CENTER + Math.sin(a) * 96
+                      const x2 = WHEEL_CENTER + Math.cos(a) * 102
+                      const y2 = WHEEL_CENTER + Math.sin(a) * 102
+                      return (
+                        <line
+                          key={idx}
+                          x1={x1}
+                          y1={y1}
+                          x2={x2}
+                          y2={y2}
+                          stroke="var(--text-muted)"
+                          strokeOpacity={idx % 6 === 0 ? 0.7 : 0.28}
+                          strokeWidth={idx % 6 === 0 ? 2 : 1}
+                        />
+                      )
+                    })}
+                  </svg>
+
+                  {/* Animated Rotating Pointer Needle */}
+                  <motion.div
+                    className="pointer-events-none absolute inset-0"
+                    animate={{ rotate: upgradeAngle }}
+                    transition={{
+                      duration: upgradeSpinning ? (quick ? 0.45 : 2.05) : 0.25,
+                      ease: [0.12, 0.88, 0.16, 1],
+                    }}
+                  >
+                    <div className="absolute left-1/2 top-2 -translate-x-1/2">
+                      <div className="h-0 w-0 border-x-[9px] border-t-[18px] border-x-transparent border-t-[var(--accent-gold)] drop-shadow-[0_0_10px_rgba(255,206,0,0.9)]" />
+                    </div>
+                  </motion.div>
+
+                  {/* Center Readout Hub */}
+                  <div className="pointer-events-none absolute flex flex-col items-center justify-center text-center">
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[var(--text-muted)]">
+                      {upgradeRollUnder ? 'Roll Under' : 'Roll Over'}
+                    </span>
+                    <span className="mt-0.5 text-3xl font-black text-[var(--accent-primary)] tabular-nums">
+                      {upgradeWinChance.toFixed(1)}%
+                    </span>
+                    <span className="mt-1 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-xs font-extrabold text-[var(--accent-gold)] tabular-nums">
+                      {upgradeMultiplier}× Target
+                    </span>
+                  </div>
+                </div>
+
+                {/* Flip Arc + Direct Spin Controls */}
+                <div className="mt-3 flex w-full items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={upgradeSpinning}
+                    onClick={() => {
+                      playSound('click')
+                      setUpgradeRollUnder((v) => !v)
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-bold text-[var(--text-secondary)] hover:text-white disabled:opacity-40"
+                  >
+                    <RotateCw className="h-3.5 w-3.5" />
+                    Flip Arc
+                  </button>
+                  <button
+                    type="button"
+                    disabled={upgradeSpinning}
+                    onClick={() => spinUpgradeWheel()}
+                    className="stake-cta-primary flex-1 rounded-xl px-4 py-2 text-xs font-extrabold"
+                  >
+                    {upgradeSpinning ? 'Spinning Wheel…' : `Spin ${upgradeMultiplier}× Upgrade`}
+                  </button>
+                </div>
+              </div>
+
+              {/* Right Card: Target Higher-Tier Skin */}
+              <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[var(--accent-gold)]">
+                    Target Finish ({upgradeMultiplier}×)
+                  </span>
+                  <span className="text-[10px] font-bold uppercase text-[var(--accent-primary)]">
+                    {upgradeWinChance}% Chance
+                  </span>
+                </div>
+
+                {upgradeTargetSkin && (
+                  <div className="flex flex-col items-center rounded-xl border border-[var(--accent-gold)]/35 bg-[radial-gradient(circle_at_top,rgba(255,206,0,0.12),transparent_65%),var(--bg-canvas)] p-4 text-center">
+                    <CaseArt
+                      src={upgradeTargetSkin.image}
+                      alt={upgradeTargetSkin.name}
+                      rarity={rarityName(upgradeTargetSkin.rarity)}
+                      size={88}
+                      loading="eager"
+                    />
+                    <p className="mt-2.5 text-sm font-black text-white">{upgradeTargetSkin.name}</p>
+                    <p
+                      className="text-[11px] font-bold uppercase"
+                      style={{ color: RARITY_STYLES[rarityName(upgradeTargetSkin.rarity)].hex }}
+                    >
+                      {upgradeTargetSkin.rarity ?? 'Covert'}
+                    </p>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-4 gap-1.5">
+                  {UPGRADE_TIERS.map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      disabled={upgradeSpinning}
+                      onClick={() => {
+                        playSound('click')
+                        setUpgradeMultiplier(tier)
+                      }}
+                      className={`rounded-lg border py-1.5 text-xs font-extrabold tabular-nums transition ${
+                        upgradeMultiplier === tier
+                          ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                          : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-white'
+                      }`}
+                    >
+                      {tier}×
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Upgrade Result Banner */}
+            <AnimatePresence>
+              {upgradeResult && !upgradeSpinning && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${
+                    upgradeResult.won
+                      ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/12'
+                      : 'border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/10'
+                  }`}
+                >
+                  <div>
+                    <p className="text-sm font-black text-white">
+                      {upgradeResult.won
+                        ? `UPGRADE HIT! ${upgradeResult.targetItem.name} (+${formatCredits(upgradeResult.awardValue)})`
+                        : `Upgrade missed at roll ${upgradeResult.rollPct.toFixed(2)}%`}
+                    </p>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Input: {upgradeResult.sourceLabel} · Landed {upgradeResult.rollPct.toFixed(2)}% ({upgradeRollUnder ? `needed ≤ ${upgradeWinChance}%` : `needed ≥ ${(100 - upgradeWinChance).toFixed(2)}%`})
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-lg px-3 py-1 text-xs font-black tabular-nums ${
+                      upgradeResult.won
+                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                        : 'bg-[var(--accent-danger)] text-white'
+                    }`}
+                  >
+                    {upgradeResult.won ? `+${formatCredits(upgradeResult.awardValue)}` : 'MISS'}
+                  </span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
+
+        {/* TAB 4: INVENTORY */}
         {tab === 'inventory' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2f4553] bg-[#0f212e] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#7f94a8]">Practice Armory</p>
-                <p className="text-xl font-black text-white tabular-nums">
-                  {visibleInventory.length} items · <span className="text-[#00e701]">{formatCredits(totalInventoryValue)}</span>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Practice Armory</p>
+                <p className="text-xl font-black text-[var(--text-primary)] tabular-nums">
+                  {visibleInventory.length} items · <span className="text-[var(--accent-primary)]">{formatCredits(totalInventoryValue)}</span>
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1083,7 +1742,7 @@ export function CasesGame() {
                   type="button"
                   disabled={sellableVisibleValue <= 0}
                   onClick={sellAllVisible}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#00e701] px-4 py-2 text-xs font-extrabold text-[#0f212e] transition hover:brightness-110 disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-extrabold text-[var(--accent-primary-ink)] transition hover:brightness-110 disabled:opacity-40"
                 >
                   <Coins className="h-3.5 w-3.5" />
                   Sell All ({formatCredits(sellableVisibleValue)})
@@ -1091,7 +1750,7 @@ export function CasesGame() {
                 <button
                   type="button"
                   onClick={exportInventory}
-                  className="rounded-xl border border-[#2f4553] bg-[#213743] px-3 py-2 text-xs font-bold text-[#b1bad3] hover:text-white"
+                  className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-bold text-[var(--text-secondary)] hover:text-white"
                 >
                   Export JSON
                 </button>
@@ -1103,13 +1762,13 @@ export function CasesGame() {
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search finishes…"
-                className="min-w-[180px] flex-1 rounded-xl border border-[#2f4553] bg-[#0f212e] px-3 py-2 text-xs text-white outline-none focus:border-[#1475e1]"
+                className="min-w-[180px] flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-xs text-white outline-none focus:border-[var(--accent-secondary)]"
               />
               <select
                 value={sortBy}
                 onChange={(event) => setSortBy(event.target.value as 'value' | 'rarity' | 'recent')}
                 aria-label="Sort inventory"
-                className="rounded-xl border border-[#2f4553] bg-[#0f212e] px-3 py-2 text-xs font-semibold text-white"
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-xs font-semibold text-white"
               >
                 <option value="value">Sort: Highest Value</option>
                 <option value="rarity">Sort: Rarity Tier</option>
@@ -1119,7 +1778,7 @@ export function CasesGame() {
                 value={filter}
                 onChange={(event) => setFilter(event.target.value)}
                 aria-label="Filter rarity"
-                className="rounded-xl border border-[#2f4553] bg-[#0f212e] px-3 py-2 text-xs font-semibold text-white"
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-xs font-semibold text-white"
               >
                 <option value="all">All rarities</option>
                 <option value="favorite">Favorites (Protected)</option>
@@ -1133,9 +1792,11 @@ export function CasesGame() {
             </div>
 
             {visibleInventory.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#2f4553] bg-[#0f212e]/60 p-8 text-center">
+              <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--bg-panel)]/60 p-8 text-center">
                 <p className="text-sm font-bold text-white">No items in your practice inventory yet</p>
-                <p className="mt-1 text-xs text-[#7f94a8]">Open a case to collect finishes, sell for practice credits, or forge Trade-Up Contracts.</p>
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  Open a case to collect finishes, upgrade them on the Wheel, or forge Trade-Up Contracts.
+                </p>
               </div>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1143,7 +1804,7 @@ export function CasesGame() {
                   const rk = rarityName(drop.rarity)
                   const style = RARITY_STYLES[rk]
                   return (
-                    <div key={drop.id} className={`flex flex-col justify-between rounded-2xl border ${style.border} bg-[#0f212e] p-3`}>
+                    <div key={drop.id} className={`flex flex-col justify-between rounded-2xl border ${style.border} bg-[var(--bg-panel)] p-3`}>
                       <div className="flex items-center gap-3">
                         <CaseArt src={String(drop.meta?.image ?? '')} alt={drop.label} rarity={rk} size={74} loading="eager" />
                         <div className="min-w-0 flex-1">
@@ -1151,30 +1812,42 @@ export function CasesGame() {
                           <p className="text-[11px] font-bold uppercase" style={{ color: style.hex }}>
                             {drop.rarity}
                           </p>
-                          <p className="mt-1 text-sm font-black text-[#00e701] tabular-nums">
+                          <p className="mt-1 text-sm font-black text-[var(--accent-primary)] tabular-nums">
                             {formatCredits(Number(drop.value ?? 0))}
                           </p>
-                          <p className="text-[10px] text-[#7f94a8] tabular-nums">
+                          <p className="text-[10px] text-[var(--text-muted)] tabular-nums">
                             Wear {Number(drop.meta?.wear ?? 0).toFixed(4)}
                           </p>
                         </div>
                       </div>
-                      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#2f4553] pt-2.5">
+                      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[var(--border)] pt-2.5">
                         <button
                           type="button"
                           onClick={() => sellSingle(drop)}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#00e701]/15 px-2.5 py-1.5 text-xs font-extrabold text-[#00e701] transition hover:bg-[#00e701] hover:text-[#0f212e]"
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[var(--accent-primary)]/15 px-2.5 py-1.5 text-xs font-extrabold text-[var(--accent-primary)] transition hover:bg-[var(--accent-primary)] hover:text-[var(--accent-primary-ink)]"
                         >
                           <Coins className="h-3 w-3" />
                           Sell {formatCredits(Number(drop.value ?? 0))}
                         </button>
                         <button
                           type="button"
+                          onClick={() => {
+                            setUpgradeSourceItemId(drop.id)
+                            setTab('upgrade')
+                            playSound('click')
+                          }}
+                          className="rounded-lg border border-[var(--accent-secondary)]/50 bg-[var(--accent-secondary)]/15 px-2 py-1.5 text-xs font-bold text-[#7cc4ff]"
+                          title="Send to Upgrade Wheel"
+                        >
+                          <TrendingUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => toggleMeta(drop, 'favorite')}
                           className={`rounded-lg border px-2 py-1.5 text-xs font-bold ${
                             drop.meta?.favorite
-                              ? 'border-[#ffce00]/60 bg-[#ffce00]/15 text-[#ffce00]'
-                              : 'border-[#2f4553] text-[#b1bad3]'
+                              ? 'border-[var(--accent-gold)]/60 bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                              : 'border-[var(--border)] text-[var(--text-secondary)]'
                           }`}
                           title="Favorites are protected from Sell All"
                         >
@@ -1183,7 +1856,7 @@ export function CasesGame() {
                         <button
                           type="button"
                           onClick={() => toggleMeta(drop, 'archived')}
-                          className="rounded-lg border border-[#2f4553] px-2 py-1.5 text-xs text-[#7f94a8] hover:text-white"
+                          className="rounded-lg border border-[var(--border)] px-2 py-1.5 text-xs text-[var(--text-muted)] hover:text-white"
                           title={drop.meta?.archived ? 'Unarchive' : 'Archive'}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1197,9 +1870,9 @@ export function CasesGame() {
 
             <details
               onToggle={(event) => setCatalogOpen(event.currentTarget.open)}
-              className="rounded-2xl border border-[#2f4553] bg-[#0f212e]/70 p-4"
+              className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/70 p-4"
             >
-              <summary className="cursor-pointer text-xs font-bold text-[#b1bad3]">
+              <summary className="cursor-pointer text-xs font-bold text-[var(--text-secondary)]">
                 Browse Full Crate Catalog ({manifest.length} crates) · {catalogOpen ? 'Hide' : 'Expand'}
               </summary>
               {catalogOpen && (
@@ -1214,11 +1887,13 @@ export function CasesGame() {
                           setTab('open')
                           playSound('click')
                         }}
-                        className="rounded-xl border border-[#2f4553] bg-[#1a2c38] p-2 text-left transition hover:border-[#00e701]"
+                        className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-2 text-left transition hover:border-[var(--accent-primary)]"
                       >
                         <CaseArt src={item.image} alt={item.name} rarity={rarityName(item.tier)} size={72} loading="eager" />
                         <p className="mt-1.5 truncate text-xs font-bold text-white">{item.name}</p>
-                        <p className="text-[10px] text-[#00e701] tabular-nums">{Number(item.openPriceGc ?? 10).toFixed(2)} GC</p>
+                        <p className="text-[10px] text-[var(--accent-primary)] tabular-nums">
+                          {Number(item.openPriceGc ?? 10).toFixed(2)} GC
+                        </p>
                       </button>
                     ))}
                   </div>
@@ -1227,18 +1902,18 @@ export function CasesGame() {
                       type="button"
                       disabled={catalogPage === 0}
                       onClick={() => setCatalogPage((page) => Math.max(0, page - 1))}
-                      className="rounded-lg border border-[#2f4553] px-3 py-1.5 text-xs text-[#b1bad3] disabled:opacity-40"
+                      className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--text-secondary)] disabled:opacity-40"
                     >
                       Previous
                     </button>
-                    <span className="text-xs text-[#7f94a8]">
+                    <span className="text-xs text-[var(--text-muted)]">
                       Page {catalogPage + 1} / {Math.max(1, Math.ceil(manifest.length / 12))}
                     </span>
                     <button
                       type="button"
                       disabled={(catalogPage + 1) * 12 >= manifest.length}
                       onClick={() => setCatalogPage((page) => page + 1)}
-                      className="rounded-lg border border-[#2f4553] px-3 py-1.5 text-xs text-[#b1bad3] disabled:opacity-40"
+                      className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--text-secondary)] disabled:opacity-40"
                     >
                       Next
                     </button>
@@ -1249,18 +1924,18 @@ export function CasesGame() {
           </div>
         )}
 
-        {/* TAB 4: TRADE-UP CONTRACT (5 items -> upgraded rarity with suspense reveal) */}
+        {/* TAB 5: TRADE-UP CONTRACT */}
         {tab === 'trade' && (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-[#1475e1]/45 bg-[radial-gradient(circle_at_top,rgba(20,117,225,0.16),transparent_60%),#0f212e] p-4">
+            <div className="rounded-2xl border border-[var(--accent-secondary)]/45 bg-[radial-gradient(circle_at_top,rgba(20,117,225,0.16),transparent_60%),var(--bg-panel)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#7cc4ff]">
-                    <Flame className="h-4 w-4 text-[#ffce00]" />
+                    <Flame className="h-4 w-4 text-[var(--accent-gold)]" />
                     Trade-Up Contract (5 → 1 Upgrade)
                   </p>
-                  <p className="mt-1 text-xs text-[#b1bad3]">
-                    Select 5 non-Covert items of the same or lower rarity tier to forge 1 upgraded higher-rarity finish.
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                    Select 5 non-Covert items to forge 1 upgraded higher-rarity finish.
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1268,7 +1943,7 @@ export function CasesGame() {
                     type="button"
                     disabled={tradeForging || tradeEligible.length < 5}
                     onClick={autoFillTrade}
-                    className="rounded-lg border border-[#2f4553] bg-[#213743] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#2f4553] disabled:opacity-40"
+                    className="rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-bold text-white transition hover:bg-[var(--bg-surface-hover)] disabled:opacity-40"
                   >
                     Auto-Fill 5
                   </button>
@@ -1276,14 +1951,13 @@ export function CasesGame() {
                     type="button"
                     disabled={tradeForging || !tradeEvaluation.valid}
                     onClick={forgeTradeUp}
-                    className="rounded-xl bg-[#00e701] px-4 py-2 text-xs font-extrabold text-[#0f212e] shadow-[0_6px_18px_rgba(0,231,1,0.25)] transition hover:brightness-110 disabled:opacity-40"
+                    className="rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-extrabold text-[var(--accent-primary-ink)] shadow-[0_6px_18px_rgba(0,231,1,0.25)] transition hover:brightness-110 disabled:opacity-40"
                   >
                     {tradeForging ? 'Forging Contract…' : `Forge (${tradeSelected.length}/5)`}
                   </button>
                 </div>
               </div>
 
-              {/* 5 Contract Slots */}
               <div className="mt-4 grid grid-cols-5 gap-2">
                 {Array.from({ length: 5 }, (_, slotIdx) => {
                   const chosen = selectedTradeDrops[slotIdx]
@@ -1294,7 +1968,7 @@ export function CasesGame() {
                       className={`flex min-h-[82px] flex-col items-center justify-center rounded-xl border p-2 text-center ${
                         chosen
                           ? `${RARITY_STYLES[rk].border} ${RARITY_STYLES[rk].bg}`
-                          : 'border-dashed border-[#2f4553] bg-[#1a2c38]/60'
+                          : 'border-dashed border-[var(--border)] bg-[var(--bg-canvas)]/60'
                       }`}
                     >
                       {chosen ? (
@@ -1303,7 +1977,7 @@ export function CasesGame() {
                           <p className="mt-1 w-full truncate text-[10px] font-bold text-white">{chosen.label}</p>
                         </>
                       ) : (
-                        <span className="text-[11px] font-bold text-[#7f94a8]">Slot {slotIdx + 1}</span>
+                        <span className="text-[11px] font-bold text-[var(--text-muted)]">Slot {slotIdx + 1}</span>
                       )}
                     </div>
                   )
@@ -1311,37 +1985,36 @@ export function CasesGame() {
               </div>
 
               {tradeSelected.length === 5 && tradeEvaluation.valid && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#2f4553] bg-[#1a2c38] px-3 py-2 text-xs">
-                  <span className="text-[#b1bad3]">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
+                  <span className="text-[var(--text-secondary)]">
                     Upgraded Tier:{' '}
                     <strong style={{ color: RARITY_STYLES[tradeEvaluation.targetRarity].hex }}>
                       {RARITY_STYLES[tradeEvaluation.targetRarity].label}
                     </strong>
                   </span>
-                  <span className="font-bold text-[#00e701] tabular-nums">
+                  <span className="font-bold text-[var(--accent-primary)] tabular-nums">
                     Est. Return ~{formatCredits(tradeEvaluation.estimatedValue)}
                   </span>
                 </div>
               )}
             </div>
 
-            {/* Suspense Forging Animation & Reveal */}
             <AnimatePresence>
               {tradeForging && (
                 <motion.div
                   initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0 }}
-                  className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-[#ffce00]/50 bg-[#0f212e] p-8 text-center"
+                  className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-[var(--accent-gold)]/50 bg-[var(--bg-panel)] p-8 text-center"
                 >
                   <motion.div
                     animate={{ rotate: 360, scale: [1, 1.15, 1] }}
                     transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}
-                    className="grid h-14 w-14 place-items-center rounded-full border-2 border-[#00e701] bg-[#00e701]/15 text-[#00e701]"
+                    className="grid h-14 w-14 place-items-center rounded-full border-2 border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]"
                   >
                     <Repeat className="h-6 w-6" />
                   </motion.div>
-                  <p className="text-sm font-black uppercase tracking-widest text-[#ffce00]">
+                  <p className="text-sm font-black uppercase tracking-widest text-[var(--accent-gold)]">
                     Forging Upgraded Finish…
                   </p>
                 </motion.div>
@@ -1351,7 +2024,7 @@ export function CasesGame() {
                 <motion.div
                   initial={{ opacity: 0, y: 14, scale: 0.92 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#ffce00]/60 bg-[radial-gradient(circle_at_left,rgba(255,206,0,0.18),transparent_55%),#0f212e] p-4"
+                  className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--accent-gold)]/60 bg-[radial-gradient(circle_at_left,rgba(255,206,0,0.18),transparent_55%),var(--bg-panel)] p-4"
                 >
                   <div className="flex items-center gap-4">
                     <CaseArt
@@ -1362,14 +2035,14 @@ export function CasesGame() {
                       loading="eager"
                     />
                     <div>
-                      <p className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-[#ffce00]">
+                      <p className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-[var(--accent-gold)]">
                         Trade-Up Forged Reveal
                       </p>
                       <h3 className="mt-1 text-xl font-black text-white">{tradeReveal.label}</h3>
                       <p className="text-xs font-bold" style={{ color: RARITY_STYLES[rarityName(tradeReveal.rarity)].hex }}>
                         {tradeReveal.rarity} · Wear {Number(tradeReveal.meta?.wear ?? 0).toFixed(4)}
                       </p>
-                      <p className="mt-1 text-base font-black text-[#00e701] tabular-nums">
+                      <p className="mt-1 text-base font-black text-[var(--accent-primary)] tabular-nums">
                         {formatCredits(Number(tradeReveal.value ?? 0))}
                       </p>
                     </div>
@@ -1380,7 +2053,7 @@ export function CasesGame() {
                       sellSingle(tradeReveal)
                       setTradeReveal(null)
                     }}
-                    className="rounded-xl bg-[#00e701] px-4 py-2 text-xs font-extrabold text-[#0f212e]"
+                    className="rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-extrabold text-[var(--accent-primary-ink)]"
                   >
                     Sell Forged Item
                   </button>
@@ -1388,7 +2061,6 @@ export function CasesGame() {
               )}
             </AnimatePresence>
 
-            {/* Selectable Inventory Items for Trade-Up */}
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {tradeEligible.map((drop) => {
                 const selected = tradeSelected.includes(drop.id)
@@ -1400,8 +2072,8 @@ export function CasesGame() {
                     onClick={() => toggleTrade(drop.id)}
                     className={`flex items-center gap-3 rounded-xl border p-2.5 text-left transition ${
                       selected
-                        ? 'border-[#00e701] bg-[#00e701]/15 shadow-[0_0_16px_rgba(0,231,1,0.16)]'
-                        : 'border-[#2f4553] bg-[#0f212e] hover:border-[#405b6d]'
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 shadow-[0_0_16px_rgba(0,231,1,0.16)]'
+                        : 'border-[var(--border)] bg-[var(--bg-panel)] hover:border-[var(--text-muted)]'
                     }`}
                   >
                     <CaseArt src={String(drop.meta?.image ?? '')} alt={drop.label} rarity={rk} size={54} loading="eager" />
@@ -1410,7 +2082,7 @@ export function CasesGame() {
                       <p className="text-[10px] font-bold uppercase" style={{ color: RARITY_STYLES[rk].hex }}>
                         {drop.rarity}
                       </p>
-                      <p className="text-xs font-extrabold text-[#00e701] tabular-nums">
+                      <p className="text-xs font-extrabold text-[var(--accent-primary)] tabular-nums">
                         {formatCredits(Number(drop.value ?? 0))}
                       </p>
                     </div>

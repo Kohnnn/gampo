@@ -39,7 +39,9 @@ export function PlinkoGame() {
 
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const turboMode = useWalletStore((state) => state.turboMode)
   const multipliers = ladders[risk]
+  const maxMultiplier = Math.max(...multipliers)
 
   const startDrop = useCallback(
     (amount: number) => {
@@ -124,6 +126,7 @@ export function PlinkoGame() {
       onPlay={onPlay}
       supportsAuto
       onAutoTick={onAutoTick}
+      expectedMultiplier={maxMultiplier}
       results={results}
       activeRound={running}
     >
@@ -189,6 +192,7 @@ export function PlinkoGame() {
           risk={risk}
           targetBucket={targetBucket}
           running={running}
+          turbo={turboMode}
           onBucket={onBucket}
         />
       </div>

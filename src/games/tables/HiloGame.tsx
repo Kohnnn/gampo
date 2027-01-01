@@ -5,6 +5,7 @@ import { GameWorkspace } from '../../ui'
 import { CardDeckView, PixiTableStage } from '../../engines/table'
 import { nextInt } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
 
@@ -55,10 +56,11 @@ export function HiloGame() {
   const [streak, setStreak] = useState(0)
   const [active, setActive] = useState(false)
   const [stake, setStake] = useState(0)
-  const [status, setStatus] = useState('Place a practice bet to deal your opening card')
+  const [status, setStatus] = useState('Place a practice stake to deal your opening card')
   const [outcomeTone, setOutcomeTone] = useState<'idle' | 'win' | 'bust' | 'cashout'>('idle')
   const [results, setResults] = useState<BetResult[]>([])
 
+  const turboMode = useWalletStore((s) => s.turboMode)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
 
@@ -81,7 +83,8 @@ export function HiloGame() {
     }
   }, [current.value])
 
-  const livePayout = Math.round((stake * multiplier + Number.EPSILON) * 100) / 100
+  const livePayout = round2(stake * multiplier)
+  const expectedMult = active && streak > 0 ? multiplier : round2(Math.max(odds.higherMult, odds.lowerMult))
 
   const start = (amount: number) => {
     if (!placeStake(amount, GAME)) return
@@ -139,7 +142,7 @@ export function HiloGame() {
       return
     }
 
-    const nextMult = Math.round((multiplier * stepMult + Number.EPSILON) * 100) / 100
+    const nextMult = round2(multiplier * stepMult)
     const nextStreak = streak + 1
     setMultiplier(nextMult)
     setStreak(nextStreak)
@@ -151,11 +154,11 @@ export function HiloGame() {
 
   const cashOut = () => {
     if (!active || streak === 0) return
-    const payout = Math.round((stake * multiplier + Number.EPSILON) * 100) / 100
+    const payout = round2(stake * multiplier)
     creditReturn(payout, GAME, { multiplier, streak })
     setActive(false)
     setOutcomeTone('cashout')
-    setStatus(`Cashed out ${payout.toFixed(2)} credits at ${multiplier.toFixed(2)}x (${streak} streak)`)
+    setStatus(`Collected ${formatCredits(payout)} at ${multiplier.toFixed(2)}x (${streak} streak)`)
     setResults((items) =>
       [
         {
@@ -163,7 +166,7 @@ export function HiloGame() {
           game: GAME,
           stake,
           payout,
-          net: payout - stake,
+          net: round2(payout - stake),
           multiplier,
           won: true,
           createdAt: Date.now(),
@@ -182,22 +185,25 @@ export function HiloGame() {
       activeRound={active}
       onCashOut={streak > 0 ? cashOut : undefined}
       results={results}
+      supportsAuto={false}
+      expectedMultiplier={expectedMult}
+      turboMode={turboMode}
     >
       <PixiTableStage>
         <div className="relative z-10 flex min-h-[450px] flex-col items-center justify-between gap-5 p-5 sm:p-6">
           {/* Top telemetry bar */}
-          <div className="flex w-full max-w-2xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-gold-300/20 bg-obsidian-950/65 px-4 py-3 backdrop-blur-md">
+          <div className="flex w-full max-w-2xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-4 py-3 backdrop-blur-md">
             <div className="flex items-center gap-3">
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-gold-400/30 bg-gold-400/10 text-gold-300">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--accent-gold)]/30 bg-[var(--accent-gold)]/10 text-[var(--accent-gold)]">
                 <Flame className="h-4 w-4" />
               </span>
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--text-muted)]">
                   Streak Multiplier
                 </p>
-                <p className="text-xl font-black text-gold-300">
+                <p className="text-xl font-black text-[var(--accent-gold)] tabular-nums">
                   {multiplier.toFixed(2)}x
-                  <span className="ml-2 text-xs font-medium text-slate-400">
+                  <span className="ml-2 text-xs font-medium text-[var(--text-secondary)]">
                     ({streak} {streak === 1 ? 'hit' : 'hits'})
                   </span>
                 </p>
@@ -206,21 +212,21 @@ export function HiloGame() {
 
             <div className="flex items-center gap-3">
               <div className="text-right">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
-                  Cash Out Value
+                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--text-muted)]">
+                  Practice Payout
                 </p>
-                <p className="text-lg font-extrabold text-emerald-300">
-                  {active ? `${livePayout.toFixed(2)} cr` : '—'}
+                <p className="text-lg font-extrabold text-[var(--accent-primary)] tabular-nums">
+                  {active ? formatCredits(livePayout) : '—'}
                 </p>
               </div>
               {active && streak > 0 && (
                 <button
                   type="button"
                   onClick={cashOut}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-emerald-300 px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider text-obsidian-950 shadow-[0_0_20px_rgba(16,185,129,0.45)] transition hover:brightness-110"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider text-[var(--accent-primary-ink)] shadow-[0_0_20px_rgba(0,231,1,0.35)] transition hover:brightness-110"
                 >
                   <Coins className="h-3.5 w-3.5" />
-                  Cash Out
+                  Collect
                 </button>
               )}
             </div>
@@ -229,28 +235,28 @@ export function HiloGame() {
           {/* Center Card Pedestal & Higher/Lower Decision Controls */}
           <div className="flex w-full max-w-2xl flex-col items-center gap-5 sm:flex-row sm:justify-center sm:gap-8">
             <div className="relative flex items-center justify-center">
-              {/* Decorative deck stack shadow behind active card */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -left-2.5 top-2 h-full w-full rounded-xl border border-gold-300/25 bg-[#471925]/70 shadow-lg"
+                className="pointer-events-none absolute -left-2.5 top-2 h-full w-full rounded-xl border border-[var(--accent-gold)]/25 bg-[#471925]/70 shadow-lg"
               />
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -left-1 top-1 h-full w-full rounded-xl border border-gold-300/35 bg-[#5a1f2d]/85 shadow-lg"
+                className="pointer-events-none absolute -left-1 top-1 h-full w-full rounded-xl border border-[var(--accent-gold)]/35 bg-[#5a1f2d]/85 shadow-lg"
               />
               <AnimatePresence mode="wait">
                 <motion.div
                   key={current.id}
-                  initial={{ opacity: 0, y: -16, rotateY: -35, scale: 0.9 }}
+                  initial={turboMode ? { opacity: 0, scale: 0.94 } : { opacity: 0, y: -16, rotateY: -35, scale: 0.9 }}
                   animate={{ opacity: 1, y: 0, rotateY: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 12, scale: 0.92 }}
-                  transition={{ type: 'spring', stiffness: 300, damping: 22 }}
+                  transition={turboMode ? { duration: 0.1 } : { type: 'spring', stiffness: 300, damping: 22 }}
                   className="relative"
                 >
                   <CardDeckView
                     rank={current.rank}
                     suit={current.suit}
                     winning={outcomeTone === 'win' || outcomeTone === 'cashout'}
+                    turbo={turboMode}
                     className="w-28 sm:w-32"
                   />
                 </motion.div>
@@ -262,27 +268,27 @@ export function HiloGame() {
                 type="button"
                 disabled={!active}
                 onClick={() => guess('higher')}
-                className="group flex items-center justify-between rounded-2xl border border-gold-300/40 bg-gradient-to-r from-gold-400/20 via-gold-400/10 to-obsidian-950/60 px-4 py-3.5 text-left transition hover:border-gold-300/80 hover:bg-gold-400/25 disabled:cursor-not-allowed disabled:opacity-45"
+                className="group flex items-center justify-between rounded-2xl border border-[var(--accent-gold)]/40 bg-[var(--bg-panel)]/85 px-4 py-3.5 text-left transition hover:border-[var(--accent-gold)]/80 hover:bg-[var(--bg-surface)] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gold-400/20 text-gold-200 transition group-hover:scale-105">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-gold)]/15 text-[var(--accent-gold)] transition group-hover:scale-105">
                     <ArrowUp className="h-5 w-5" />
                   </span>
                   <div>
-                    <p className="text-sm font-extrabold uppercase tracking-wider text-gold-100">
+                    <p className="text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
                       {odds.higherLabel}
                     </p>
-                    <p className="text-[11px] text-slate-300">
+                    <p className="text-[11px] text-[var(--text-secondary)]">
                       {(odds.higherProb * 100).toFixed(1)}% chance
                     </p>
                   </div>
                 </div>
                 <div className="text-right">
-                  <span className="inline-block rounded-lg border border-gold-300/35 bg-black/40 px-2.5 py-1 text-sm font-black text-gold-300">
+                  <span className="inline-block rounded-lg border border-[var(--accent-gold)]/35 bg-[var(--bg-canvas)] px-2.5 py-1 text-sm font-black text-[var(--accent-gold)] tabular-nums">
                     {odds.higherMult.toFixed(2)}x
                   </span>
                   {active && (
-                    <span className="mt-1 block text-[10px] text-slate-400">
+                    <span className="mt-1 block text-[10px] text-[var(--text-muted)] tabular-nums">
                       → {(multiplier * odds.higherMult).toFixed(2)}x
                     </span>
                   )}
@@ -293,27 +299,27 @@ export function HiloGame() {
                 type="button"
                 disabled={!active}
                 onClick={() => guess('lower')}
-                className="group flex items-center justify-between rounded-2xl border border-emerald-300/40 bg-gradient-to-r from-emerald-400/20 via-emerald-400/10 to-obsidian-950/60 px-4 py-3.5 text-left transition hover:border-emerald-300/80 hover:bg-emerald-400/25 disabled:cursor-not-allowed disabled:opacity-45"
+                className="group flex items-center justify-between rounded-2xl border border-[var(--accent-primary)]/40 bg-[var(--bg-panel)]/85 px-4 py-3.5 text-left transition hover:border-[var(--accent-primary)]/80 hover:bg-[var(--bg-surface)] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-400/20 text-emerald-200 transition group-hover:scale-105">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] transition group-hover:scale-105">
                     <ArrowDown className="h-5 w-5" />
                   </span>
                   <div>
-                    <p className="text-sm font-extrabold uppercase tracking-wider text-emerald-100">
+                    <p className="text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
                       {odds.lowerLabel}
                     </p>
-                    <p className="text-[11px] text-slate-300">
+                    <p className="text-[11px] text-[var(--text-secondary)]">
                       {(odds.lowerProb * 100).toFixed(1)}% chance
                     </p>
                   </div>
                 </div>
                 <div className="text-right">
-                  <span className="inline-block rounded-lg border border-emerald-300/35 bg-black/40 px-2.5 py-1 text-sm font-black text-emerald-300">
+                  <span className="inline-block rounded-lg border border-[var(--accent-primary)]/35 bg-[var(--bg-canvas)] px-2.5 py-1 text-sm font-black text-[var(--accent-primary)] tabular-nums">
                     {odds.lowerMult.toFixed(2)}x
                   </span>
                   {active && (
-                    <span className="mt-1 block text-[10px] text-slate-400">
+                    <span className="mt-1 block text-[10px] text-[var(--text-muted)] tabular-nums">
                       → {(multiplier * odds.lowerMult).toFixed(2)}x
                     </span>
                   )}
@@ -326,23 +332,23 @@ export function HiloGame() {
           <div
             className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold tracking-wide ${
               outcomeTone === 'bust'
-                ? 'border-rose-400/40 bg-rose-500/15 text-rose-200'
+                ? 'border-[var(--accent-danger)]/45 bg-[var(--accent-danger)]/15 text-[#ff8fa3]'
                 : outcomeTone === 'cashout' || outcomeTone === 'win'
-                  ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
-                  : 'border-white/15 bg-black/35 text-slate-200'
+                  ? 'border-[var(--accent-primary)]/45 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)]/75 text-[var(--text-secondary)]'
             }`}
           >
-            <Sparkles className="h-3.5 w-3.5 text-gold-300" />
+            <Sparkles className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
             <span>{status}</span>
           </div>
 
           {/* Horizontal Streak Card-History Trail */}
-          <div className="w-full max-w-2xl rounded-2xl border border-white/10 bg-obsidian-950/60 p-3 backdrop-blur-sm">
+          <div className="w-full max-w-2xl rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-3 backdrop-blur-sm">
             <div className="mb-2 flex items-center justify-between px-1">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-400">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[var(--text-muted)]">
                 Streak Card Trail
               </span>
-              <span className="text-[10px] text-slate-500">
+              <span className="text-[10px] text-[var(--text-muted)]">
                 A low (1) → K high (13)
               </span>
             </div>
@@ -353,17 +359,18 @@ export function HiloGame() {
                     rank={entry.card.rank}
                     suit={entry.card.suit}
                     winning={entry.tag === 'higher' || entry.tag === 'lower'}
-                    className={`w-12 sm:w-14 ${entry.tag === 'bust' ? 'opacity-70 ring-2 ring-rose-400/80 rounded-xl' : ''}`}
+                    turbo={turboMode}
+                    className={`w-12 sm:w-14 ${entry.tag === 'bust' ? 'opacity-70 ring-2 ring-[var(--accent-danger)]/80 rounded-xl' : ''}`}
                   />
                   <span
                     className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
                       entry.tag === 'start'
-                        ? 'bg-white/10 text-slate-300'
+                        ? 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                         : entry.tag === 'bust'
-                          ? 'bg-rose-500/25 text-rose-200'
+                          ? 'bg-[var(--accent-danger)]/25 text-[#ff8fa3]'
                           : entry.tag === 'higher'
-                            ? 'bg-gold-400/20 text-gold-200'
-                            : 'bg-emerald-400/20 text-emerald-200'
+                            ? 'bg-[var(--accent-gold)]/20 text-[var(--accent-gold)]'
+                            : 'bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]'
                     }`}
                   >
                     {entry.tag === 'start'

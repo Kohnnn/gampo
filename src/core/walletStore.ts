@@ -18,6 +18,8 @@ export const STARTING_BALANCE = 1000
 export const DEFAULT_PINNED_GAMES: GameSlug[] = ['crash', 'mines', 'plinko', 'blackjack']
 const MAX_HISTORY_ENTRIES = 500
 
+export type AppSkin = 'stake' | 'rainbet'
+
 type AudioPrefs = Pick<WalletState, 'soundMuted' | 'bgmMuted' | 'volume' | 'reducedMotion'>
 
 export interface WalletState {
@@ -35,6 +37,8 @@ export interface WalletState {
     bgmMuted: boolean
     volume: number
     reducedMotion: boolean
+    skin: AppSkin
+    turboMode: boolean
     favorites: GameSlug[]
     pinnedGames: GameSlug[]
     claimedMilestones: string[]
@@ -51,6 +55,10 @@ export interface WalletState {
     claimMilestone: (milestoneId: string, reward: number, title?: string) => boolean
     resetSessionStats: () => void
     setAudioPrefs: (prefs: Partial<AudioPrefs>) => void
+    setSkin: (skin: AppSkin) => void
+    toggleSkin: () => void
+    setTurboMode: (enabled: boolean) => void
+    toggleTurboMode: () => void
     addCaseDrop: (drop: CaseDrop) => void
     updateCaseInventory: (
         update: CaseDrop[] | CaseDrop | ((inventory: CaseDrop[]) => CaseDrop[]),
@@ -69,6 +77,10 @@ type PersistedWallet = Omit<WalletState,
     | 'claimMilestone'
     | 'resetSessionStats'
     | 'setAudioPrefs'
+    | 'setSkin'
+    | 'toggleSkin'
+    | 'setTurboMode'
+    | 'toggleTurboMode'
     | 'addCaseDrop'
     | 'updateCaseInventory'
 >
@@ -88,11 +100,19 @@ const defaultWallet: PersistedWallet = {
     bgmMuted: false,
     volume: 0.65,
     reducedMotion: false,
+    skin: 'stake',
+    turboMode: false,
     favorites: [],
     pinnedGames: [...DEFAULT_PINNED_GAMES],
     claimedMilestones: [],
     sessionStatsStartedAt: 0,
     caseInventory: [],
+}
+
+export function applySkinToDocument(skin: AppSkin): void {
+    if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.dataset.skin = skin
+    }
 }
 
 function finiteNonNegative(value: number) {
@@ -161,6 +181,8 @@ function loadWallet(): PersistedWallet {
         soundMuted: typeof stored.soundMuted === 'boolean' ? stored.soundMuted : defaultWallet.soundMuted,
         bgmMuted: typeof stored.bgmMuted === 'boolean' ? stored.bgmMuted : defaultWallet.bgmMuted,
         reducedMotion: typeof stored.reducedMotion === 'boolean' ? stored.reducedMotion : defaultWallet.reducedMotion,
+        skin: stored.skin === 'rainbet' ? 'rainbet' : 'stake',
+        turboMode: typeof stored.turboMode === 'boolean' ? stored.turboMode : defaultWallet.turboMode,
         history: Array.isArray(stored.history) ? stored.history.slice(-MAX_HISTORY_ENTRIES) : [],
         toasts: Array.isArray(stored.toasts) ? stored.toasts : [],
         missions: Array.isArray(stored.missions) ? stored.missions : [],
@@ -175,8 +197,11 @@ function loadWallet(): PersistedWallet {
     }
 }
 
+const initialWallet = loadWallet()
+applySkinToDocument(initialWallet.skin)
+
 export const walletStore = create<WalletState>((set, get) => ({
-    ...loadWallet(),
+    ...initialWallet,
 
     placeStake(amount, game) {
         if (!finitePositive(amount)) return false
@@ -297,6 +322,26 @@ export const walletStore = create<WalletState>((set, get) => ({
         }))
     },
 
+    setSkin(skin) {
+        const nextSkin: AppSkin = skin === 'rainbet' ? 'rainbet' : 'stake'
+        applySkinToDocument(nextSkin)
+        set({ skin: nextSkin })
+    },
+
+    toggleSkin() {
+        const nextSkin: AppSkin = get().skin === 'stake' ? 'rainbet' : 'stake'
+        applySkinToDocument(nextSkin)
+        set({ skin: nextSkin })
+    },
+
+    setTurboMode(enabled) {
+        set({ turboMode: Boolean(enabled) })
+    },
+
+    toggleTurboMode() {
+        set((state) => ({ turboMode: !state.turboMode }))
+    },
+
     addCaseDrop(drop) {
         set((state) => ({ caseInventory: [...state.caseInventory, drop] }))
     },
@@ -325,6 +370,10 @@ walletStore.subscribe((state) => {
         claimMilestone: _claimMilestone,
         resetSessionStats: _resetSessionStats,
         setAudioPrefs: _setAudioPrefs,
+        setSkin: _setSkin,
+        toggleSkin: _toggleSkin,
+        setTurboMode: _setTurboMode,
+        toggleTurboMode: _toggleTurboMode,
         addCaseDrop: _addCaseDrop,
         updateCaseInventory: _updateCaseInventory,
         ...persisted
@@ -340,8 +389,13 @@ walletStore.subscribe((state) => {
     void _claimMilestone
     void _resetSessionStats
     void _setAudioPrefs
+    void _setSkin
+    void _toggleSkin
+    void _setTurboMode
+    void _toggleTurboMode
     void _addCaseDrop
     void _updateCaseInventory
+    applySkinToDocument(persisted.skin)
     writeStorage(WALLET_STORAGE_KEY, persisted)
 })
 

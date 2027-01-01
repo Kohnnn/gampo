@@ -185,9 +185,10 @@ export function VideoPokerGame() {
   const [held, setHeld] = useState<boolean[]>([false, false, false, false, false])
   const [stake, setStake] = useState(0)
   const [roundId, setRoundId] = useState(0)
-  const [status, setStatus] = useState('Place a practice bet to deal five cards')
+  const [status, setStatus] = useState('Place a practice stake to deal five cards')
   const [results, setResults] = useState<BetResult[]>([])
 
+  const turboMode = useWalletStore((s) => s.turboMode)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
 
@@ -243,8 +244,8 @@ export function VideoPokerGame() {
     setPhase('settled')
     setStatus(
       evaluation.multiplier > 0
-        ? `${evaluation.tier} · ${evaluation.multiplier}x (${formatCredits(payout)} return)`
-        : 'No qualifying pair · place a new bet to deal again',
+        ? `${evaluation.tier} · ${evaluation.multiplier}x (${formatCredits(payout)} practice payout)`
+        : 'No qualifying pair · place a new practice stake to deal again',
     )
 
     const result: BetResult = {
@@ -263,6 +264,7 @@ export function VideoPokerGame() {
   }
 
   const heldCount = held.filter(Boolean).length
+  const expectedMult = phase === 'holding' && currentEvaluation.multiplier > 0 ? currentEvaluation.multiplier : 2
 
   return (
     <GameWorkspace
@@ -270,23 +272,26 @@ export function VideoPokerGame() {
       onPlay={dealNewHand}
       activeRound={phase === 'holding'}
       results={results}
+      supportsAuto={false}
+      expectedMultiplier={expectedMult}
+      turboMode={turboMode}
       betDockChildren={
         <div className="space-y-2 text-xs">
-          <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/25 px-3 py-2">
-            <span className="text-slate-400">Phase</span>
+          <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2">
+            <span className="text-[var(--text-muted)]">Phase</span>
             <span
               className={`font-bold uppercase tracking-wider ${
                 phase === 'holding'
-                  ? 'text-gold-400'
+                  ? 'text-[var(--accent-gold)]'
                   : phase === 'settled'
-                    ? 'text-emerald-300'
-                    : 'text-slate-300'
+                    ? 'text-[var(--accent-primary)]'
+                    : 'text-[var(--text-secondary)]'
               }`}
             >
               {phase === 'holding' ? 'Hold & Draw' : phase === 'settled' ? 'Settled' : 'Ready'}
             </span>
           </div>
-          <p className="text-[11px] leading-relaxed text-slate-400">
+          <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
             Jacks or Better pays from a pair of Jacks (1x) up to a Royal Flush (250x). Unheld cards
             are drawn from the remaining 47-card deck.
           </p>
@@ -296,12 +301,12 @@ export function VideoPokerGame() {
       <PixiTableStage>
         <div className="relative z-10 flex min-h-[460px] flex-col items-center justify-between gap-5 p-4 sm:p-6">
           {/* Full 9-tier Jacks-or-Better Paytable */}
-          <div className="w-full max-w-3xl rounded-2xl border border-gold-400/30 bg-obsidian-950/75 p-3 backdrop-blur-md">
+          <div className="w-full max-w-3xl rounded-2xl border border-[var(--accent-gold)]/30 bg-[var(--bg-canvas)]/80 p-3 backdrop-blur-md">
             <div className="mb-2 flex items-center justify-between px-1">
-              <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-gold-400">
+              <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-[var(--accent-gold)]">
                 Jacks or Better Paytable
               </span>
-              <span className="text-[10px] text-slate-400">
+              <span className="text-[10px] text-[var(--text-secondary)]">
                 {phase === 'holding'
                   ? `Active stake: ${formatCredits(stake)} · ${heldCount} held`
                   : phase === 'settled'
@@ -309,7 +314,7 @@ export function VideoPokerGame() {
                     : '9 paying hands'}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-3">
+            <div className="grid grid-cols-3 gap-1.5">
               {VIDEO_POKER_PAYTABLE.map((row) => {
                 const isWinner = activeWinningTier === row.tier
                 const isCurrentHint = previewHoldingTier === row.tier
@@ -318,16 +323,16 @@ export function VideoPokerGame() {
                     key={row.tier}
                     className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] transition ${
                       isWinner
-                        ? 'border-gold-400 bg-gold-400/25 text-amber-100 shadow-[0_0_18px_rgba(245,196,81,0.35)]'
+                        ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--text-primary)] shadow-[0_0_18px_rgba(255,206,0,0.35)]'
                         : isCurrentHint
-                          ? 'border-emerald-300/60 bg-emerald-400/15 text-emerald-100'
-                          : 'border-white/10 bg-black/25 text-slate-300'
+                          ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/15 text-[var(--text-primary)]'
+                          : 'border-[var(--border)] bg-[var(--bg-panel)]/70 text-[var(--text-secondary)]'
                     }`}
                   >
                     <span className="truncate font-semibold">{row.tier}</span>
                     <strong
-                      className={`ml-2 shrink-0 font-black ${
-                        isWinner ? 'text-amber-200' : 'text-gold-400'
+                      className={`ml-2 shrink-0 font-black tabular-nums ${
+                        isWinner ? 'text-[var(--accent-gold)]' : 'text-[var(--accent-gold)]'
                       }`}
                     >
                       {row.multiplier}x
@@ -341,8 +346,8 @@ export function VideoPokerGame() {
           {/* 5-Card Interactive Felt Stage */}
           <div className="flex w-full max-w-3xl flex-col items-center gap-4">
             {phase === 'idle' && (
-              <span className="rounded-full border border-gold-400/40 bg-gold-400/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-gold-400">
-                Showcase Hand · Place Practice Bet to Deal
+              <span className="rounded-full border border-[var(--accent-gold)]/40 bg-[var(--accent-gold)]/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--accent-gold)]">
+                Showcase Hand · Place Practice Stake to Deal
               </span>
             )}
 
@@ -357,18 +362,18 @@ export function VideoPokerGame() {
                     key={`${roundId}-${index}-${card.rank}-${card.suit}`}
                     animate={{ y: isHeld ? -10 : 0 }}
                     whileHover={isInteractive ? { y: isHeld ? -13 : -6 } : undefined}
-                    transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+                    transition={turboMode ? { duration: 0.1 } : { type: 'spring', stiffness: 360, damping: 24 }}
                     className="relative flex flex-col items-center"
                   >
                     {/* Crisp Gold HOLD badge overlay */}
                     <div className="mb-1.5 flex h-5 items-center justify-center">
                       {isHeld ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-gold-400 to-amber-300 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.18em] text-obsidian-950 shadow-[0_0_16px_rgba(245,196,81,0.65)]">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-gold)] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.18em] text-[var(--bg-canvas)] shadow-[0_0_16px_rgba(255,206,0,0.6)]">
                           <Shield className="h-2.5 w-2.5" />
                           HOLD
                         </span>
                       ) : (
-                        <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
                           {isInteractive ? 'TAP' : phase === 'settled' ? 'FINAL' : 'READY'}
                         </span>
                       )}
@@ -379,20 +384,21 @@ export function VideoPokerGame() {
                         rank={card.rank}
                         suit={card.suit}
                         winning={isWinningCard || isHeld}
-                        dealDelay={index * 0.04}
+                        dealDelay={turboMode ? 0 : index * 0.04}
+                        turbo={turboMode}
                         onClick={isInteractive ? () => toggleHold(index) : undefined}
                         className={`w-16 transition sm:w-24 md:w-28 ${
                           isInteractive ? 'cursor-pointer' : 'cursor-default'
                         } ${
                           isHeld
-                            ? 'rounded-xl ring-2 ring-gold-400 shadow-[0_0_24px_rgba(245,196,81,0.5)]'
+                            ? 'rounded-xl ring-2 ring-[var(--accent-gold)] shadow-[0_0_24px_rgba(255,206,0,0.5)]'
                             : ''
                         }`}
                       />
                       {isHeld && (
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute inset-x-1 bottom-2 rounded-md border border-gold-400/90 bg-obsidian-950/95 py-0.5 text-center text-[10px] font-black uppercase tracking-[0.22em] text-gold-400 shadow-lg"
+                          className="pointer-events-none absolute inset-x-1 bottom-2 rounded-md border border-[var(--accent-gold)]/90 bg-[var(--bg-canvas)]/95 py-0.5 text-center text-[10px] font-black uppercase tracking-[0.22em] text-[var(--accent-gold)] shadow-lg"
                         >
                           HOLD
                         </span>
@@ -410,7 +416,7 @@ export function VideoPokerGame() {
               type="button"
               disabled={phase !== 'holding'}
               onClick={drawCards}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-400 to-emerald-300 px-8 py-3 text-sm font-black uppercase tracking-[0.16em] text-obsidian-950 shadow-[0_0_24px_rgba(16,185,129,0.4)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+              className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-primary)] px-8 py-3 text-sm font-black uppercase tracking-[0.16em] text-[var(--accent-primary-ink)] shadow-[0_0_24px_rgba(0,231,1,0.35)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
             >
               <RefreshCw className="h-4 w-4" />
               Draw {phase === 'holding' ? `(${5 - heldCount} ${5 - heldCount === 1 ? 'card' : 'cards'})` : ''}
@@ -419,15 +425,15 @@ export function VideoPokerGame() {
             <div
               className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold ${
                 phase === 'settled' && currentEvaluation.multiplier > 0
-                  ? 'border-gold-400/60 bg-gold-400/15 text-amber-100'
+                  ? 'border-[var(--accent-gold)]/60 bg-[var(--accent-gold)]/15 text-[var(--text-primary)]'
                   : phase === 'settled'
-                    ? 'border-rose-400/40 bg-rose-500/15 text-rose-200'
+                    ? 'border-[var(--accent-danger)]/45 bg-[var(--accent-danger)]/15 text-[#ff8fa3]'
                     : phase === 'holding'
-                      ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
-                      : 'border-white/15 bg-black/35 text-slate-200'
+                      ? 'border-[var(--accent-primary)]/45 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)]/75 text-[var(--text-secondary)]'
               }`}
             >
-              <Sparkles className="h-3.5 w-3.5 text-gold-400" />
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
               <span>{status}</span>
             </div>
           </div>

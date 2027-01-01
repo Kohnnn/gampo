@@ -124,6 +124,7 @@ export function ChickenCrossGame() {
       activeRound={active}
       onCashOut={laneIndex >= 0 ? cashOut : undefined}
       supportsAuto={false}
+      expectedMultiplier={laneMultipliers[Math.min(laneMultipliers.length - 1, laneIndex + 1)]}
       results={results}
       betDockChildren={
         <p className="text-xs text-[#7f94a8]">

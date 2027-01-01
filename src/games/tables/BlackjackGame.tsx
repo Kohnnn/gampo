@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Shield, Sparkles, Split } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
@@ -104,7 +104,7 @@ function IdleCardSlots({ label }: { label: string }) {
       {[0, 1].map((slot) => (
         <div
           key={slot}
-          className="relative aspect-[0.714] w-20 overflow-hidden rounded-xl border border-[#d2ae58]/70 bg-[#0c1322] shadow-[0_12px_26px_rgba(0,0,0,0.5)]"
+          className="relative aspect-[0.714] w-20 overflow-hidden rounded-xl border border-[#d2ae58]/70 bg-[var(--bg-canvas)] shadow-[0_12px_26px_rgba(0,0,0,0.5)]"
           style={{ transform: slot === 0 ? 'rotate(-2.5deg)' : 'rotate(2.5deg)' }}
         >
           <img
@@ -122,7 +122,7 @@ function IdleCardSlots({ label }: { label: string }) {
 
 function ShoeDeckBadge({ remaining }: { remaining: number }) {
   return (
-    <div className="hidden items-center gap-2.5 rounded-xl border border-[#2f4553] bg-[#0f212e]/90 px-3 py-1.5 sm:flex">
+    <div className="hidden items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/90 px-3 py-1.5 sm:flex">
       <div className="relative h-10 w-8">
         {[0, 1, 2].map((layer) => (
           <img
@@ -137,8 +137,8 @@ function ShoeDeckBadge({ remaining }: { remaining: number }) {
         ))}
       </div>
       <div className="text-left leading-tight">
-        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#7f94a8]">6-Deck Shoe</p>
-        <p className="text-xs font-extrabold tabular-nums text-white">{remaining} cards</p>
+        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--text-muted)]">6-Deck Shoe</p>
+        <p className="text-xs font-extrabold tabular-nums text-[var(--text-primary)]">{remaining} cards</p>
       </div>
     </div>
   )
@@ -149,11 +149,13 @@ function FlyingCardRow({
   hiddenHole = false,
   idleLabel,
   winning = false,
+  turbo = false,
 }: {
   cards: BlackjackCard[]
   hiddenHole?: boolean
   idleLabel: string
   winning?: boolean
+  turbo?: boolean
 }) {
   if (cards.length === 0) return <IdleCardSlots label={idleLabel} />
   return (
@@ -161,9 +163,13 @@ function FlyingCardRow({
       {cards.map((card, index) => (
         <motion.div
           key={`${card.rank}-${card.suit}-${index}`}
-          initial={{ opacity: 0, x: 75, y: -48, rotate: 12, scale: 0.72 }}
+          initial={turbo ? { opacity: 0, y: -10, scale: 0.94 } : { opacity: 0, x: 75, y: -48, rotate: 12, scale: 0.72 }}
           animate={{ opacity: 1, x: 0, y: 0, rotate: 0, scale: 1 }}
-          transition={{ type: 'spring', stiffness: 260, damping: 22, delay: index * 0.08 }}
+          transition={
+            turbo
+              ? { duration: 0.1, delay: index * 0.02 }
+              : { type: 'spring', stiffness: 260, damping: 22, delay: index * 0.08 }
+          }
         >
           <PlayingCard
             rank={card.rank}
@@ -171,6 +177,7 @@ function FlyingCardRow({
             faceUp={!(hiddenHole && index === 1)}
             winning={winning}
             dealDelay={0}
+            turbo={turbo}
           />
         </motion.div>
       ))}
@@ -188,10 +195,16 @@ export function BlackjackGame() {
   const [insuranceStake, setInsuranceStake] = useState(0)
   const [message, setMessage] = useState('Place a practice stake to deal from the 6-deck shoe')
   const [results, setResults] = useState<BetResult[]>([])
+  const bjTimerRef = useRef<number | null>(null)
 
   const balance = useWalletStore((s) => s.balance)
+  const turboMode = useWalletStore((s) => s.turboMode)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
+
+  useEffect(() => () => {
+    if (bjTimerRef.current !== null) window.clearTimeout(bjTimerRef.current)
+  }, [])
 
   const settleAllHands = useCallback(
     (
@@ -265,7 +278,7 @@ export function BlackjackGame() {
         setMessage(`You win · Returned ${formatCredits(combinedPayout)} (Dealer ${dealerEval.label})`)
         playSound('win')
       } else if (combinedPayout === totalWager && totalWager > 0) {
-        setMessage(`Push · Stake returned (${dealerEval.label})`)
+        setMessage(`Push · Practice stake returned (${dealerEval.label})`)
         playSound('click')
       } else {
         setMessage(`Dealer wins with ${dealerEval.label}`)
@@ -308,9 +321,10 @@ export function BlackjackGame() {
 
     setInsurancePrompt(false)
     if (playerEval.isBlackjack) {
-      window.setTimeout(() => {
+      if (bjTimerRef.current !== null) window.clearTimeout(bjTimerRef.current)
+      bjTimerRef.current = window.setTimeout(() => {
         settleAllHands([initialHand], dealerCards, deck, 0, false)
-      }, 420)
+      }, turboMode ? 80 : 420)
       setMessage('Natural Blackjack 21!')
     } else {
       setMessage('Your move: Hit, Stand, Double Down, or Split Pairs')
@@ -473,14 +487,14 @@ export function BlackjackGame() {
 
   const dock = (
     <div className="space-y-2.5">
-      <div className="flex items-center justify-between rounded-lg border border-[#2f4553] bg-[#0f212e] px-3 py-2 text-xs">
-        <div className="flex items-center gap-2 text-[#b1bad3]">
+      <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
+        <div className="flex items-center gap-2 text-[var(--text-secondary)]">
           <ChipStack value={25} count={Math.max(1, Math.min(5, Math.ceil(totalActiveStake / 25)))} />
-          <span>Shoe: <strong className="text-white tabular-nums">{shoeCards.length}</strong></span>
+          <span>Shoe: <strong className="text-[var(--text-primary)] tabular-nums">{shoeCards.length}</strong></span>
         </div>
-        <span className="font-bold text-[#00e701]">3:2 BJ</span>
+        <span className="font-bold text-[var(--accent-primary)]">3:2 BJ</span>
       </div>
-      <p className="text-[11px] leading-relaxed text-[#7f94a8]">
+      <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
         Dealer stands on all 17. Split pairs, Double Down on any 2 cards, and Insurance pays 2:1 vs Ace.
       </p>
     </div>
@@ -494,19 +508,21 @@ export function BlackjackGame() {
       betDockChildren={dock}
       activeRound={round}
       supportsAuto={false}
+      expectedMultiplier={2}
+      turboMode={turboMode}
     >
       <PixiTableStage activeSeat={round ? 0 : null}>
         <div className="relative z-10 flex min-h-[480px] flex-col justify-between gap-4 p-5">
           {/* Table Header */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.26em] text-[#00e701]">
+              <p className="text-[10px] font-extrabold uppercase tracking-[0.26em] text-[var(--accent-primary)]">
                 Blackjack Pro · 6-Deck Shoe
               </p>
-              <h2 className="text-lg font-black text-white">Stake Felt Table</h2>
+              <h2 className="text-lg font-black text-[var(--text-primary)]">Practice Felt Table</h2>
             </div>
             <div className="flex items-center gap-3">
-              <span className="rounded-full border border-[#2f4553] bg-[#0f212e]/90 px-3.5 py-1.5 text-xs font-bold text-[#ffce00]">
+              <span className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)]/90 px-3.5 py-1.5 text-xs font-bold text-[var(--accent-gold)]">
                 {message}
               </span>
               <ShoeDeckBadge remaining={shoeCards.length} />
@@ -520,13 +536,14 @@ export function BlackjackGame() {
                 initial={{ opacity: 0, y: -10, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8 }}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#ffce00]/60 bg-[#0f212e]/95 px-4 py-3 shadow-[0_12px_32px_rgba(0,0,0,0.5)]"
+                transition={turboMode ? { duration: 0.1 } : undefined}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--accent-gold)]/60 bg-[var(--bg-canvas)]/95 px-4 py-3 shadow-[0_12px_32px_rgba(0,0,0,0.5)]"
               >
                 <div className="flex items-center gap-2.5">
-                  <Shield className="h-5 w-5 text-[#ffce00]" />
+                  <Shield className="h-5 w-5 text-[var(--accent-gold)]" />
                   <div>
-                    <p className="text-xs font-black uppercase tracking-wider text-[#ffce00]">Insurance Offered</p>
-                    <p className="text-xs text-[#b1bad3]">
+                    <p className="text-xs font-black uppercase tracking-wider text-[var(--accent-gold)]">Insurance Offered</p>
+                    <p className="text-xs text-[var(--text-secondary)]">
                       Dealer shows an Ace. Insure for {formatCredits(round2(hands[0].stake / 2))} (pays 2:1 if Dealer has Blackjack)?
                     </p>
                   </div>
@@ -536,14 +553,14 @@ export function BlackjackGame() {
                     type="button"
                     disabled={balance < round2(hands[0].stake / 2)}
                     onClick={() => handleInsuranceDecision(true)}
-                    className="rounded-lg bg-[#ffce00] px-3.5 py-2 text-xs font-black text-[#0f212e] transition hover:brightness-110 disabled:opacity-40"
+                    className="rounded-lg bg-[var(--accent-gold)] px-3.5 py-2 text-xs font-black text-[var(--bg-canvas)] transition hover:brightness-110 disabled:opacity-40"
                   >
                     Take Insurance ({formatCredits(round2(hands[0].stake / 2))})
                   </button>
                   <button
                     type="button"
                     onClick={() => handleInsuranceDecision(false)}
-                    className="rounded-lg border border-[#2f4553] bg-[#213743] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#2f4553]"
+                    className="rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
                   >
                     No Thanks
                   </button>
@@ -553,22 +570,22 @@ export function BlackjackGame() {
           </AnimatePresence>
 
           {/* Dealer Zone */}
-          <div className="mx-auto w-full max-w-2xl rounded-2xl border border-white/15 bg-[#0f212e]/70 p-4 backdrop-blur-[2px]">
+          <div className="mx-auto w-full max-w-2xl rounded-2xl border border-white/15 bg-[var(--bg-canvas)]/70 p-4 backdrop-blur-[2px]">
             <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
-              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#b1bad3]">Dealer</span>
+              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--text-secondary)]">Dealer</span>
               <span
                 className={`rounded-md border px-2.5 py-0.5 text-xs font-black tabular-nums ${
                   dealerEval && !round && dealerEval.isBust
-                    ? 'border-[#00e701]/50 bg-[#00e701]/15 text-[#00e701]'
+                    ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
                     : dealerEval && !round && dealerEval.isBlackjack
-                      ? 'border-[#ffce00]/60 bg-[#ffce00]/15 text-[#ffce00]'
-                      : 'border-[#2f4553] bg-[#1a2c38] text-white'
+                      ? 'border-[var(--accent-gold)]/60 bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                      : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-primary)]'
                 }`}
               >
                 {dealer.length ? (round ? `${dealer[0]?.rank === 'A' ? '11 (Ace)' : dealer[0]?.value} + ?` : dealerEval?.label) : 'Ready'}
               </span>
             </div>
-            <FlyingCardRow cards={dealer} hiddenHole={round} idleLabel="Dealer facedown ready cards" />
+            <FlyingCardRow cards={dealer} hiddenHole={round} idleLabel="Dealer facedown ready cards" turbo={turboMode} />
           </div>
 
           {/* Player Hands Zone (supports 1 or 2 split hands cleanly) */}
@@ -580,14 +597,14 @@ export function BlackjackGame() {
                 const evalRes = hand.cards.length ? evaluateBlackjackHand(hand.cards, !isSplit) : null
                 const badgeStyle =
                   hand.outcome === 'blackjack'
-                    ? 'border-[#ffce00] bg-[#ffce00]/20 text-[#ffce00]'
+                    ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)]'
                     : hand.outcome === 'win'
-                      ? 'border-[#00e701] bg-[#00e701]/20 text-[#00e701]'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]'
                       : hand.outcome === 'lose' || evalRes?.isBust
-                        ? 'border-[#ed4163] bg-[#ed4163]/20 text-[#ed4163]'
+                        ? 'border-[var(--accent-danger)] bg-[var(--accent-danger)]/20 text-[var(--accent-danger)]'
                         : hand.outcome === 'push'
-                          ? 'border-[#1475e1] bg-[#1475e1]/20 text-[#7cc4ff]'
-                          : 'border-[#ffce00]/40 bg-[#1a2c38] text-[#ffce00]'
+                          ? 'border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/20 text-[#7cc4ff]'
+                          : 'border-[var(--accent-gold)]/40 bg-[var(--bg-panel)] text-[var(--accent-gold)]'
 
                 return (
                   <motion.div
@@ -595,31 +612,31 @@ export function BlackjackGame() {
                     layout
                     className={`relative rounded-2xl border p-4 backdrop-blur-[2px] transition ${
                       isActive
-                        ? 'border-[#00e701] bg-[#0f212e]/85 shadow-[0_0_28px_rgba(0,231,1,0.22)]'
+                        ? 'border-[var(--accent-primary)] bg-[var(--bg-canvas)]/85 shadow-[0_0_28px_rgba(0,231,1,0.22)]'
                         : hand.outcome === 'win' || hand.outcome === 'blackjack'
-                          ? 'border-[#00e701]/60 bg-[#0f212e]/80'
-                          : 'border-[#2f4553] bg-[#0f212e]/70'
+                          ? 'border-[var(--accent-primary)]/60 bg-[var(--bg-canvas)]/80'
+                          : 'border-[var(--border)] bg-[var(--bg-canvas)]/70'
                     }`}
                   >
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
                       <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#ffce00]">
+                        <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent-gold)]">
                           {isSplit ? `Hand ${idx + 1}` : 'Player'}
                         </span>
                         {isActive && isSplit && (
-                          <span className="rounded-full bg-[#00e701] px-2 py-0.5 text-[10px] font-black text-[#0f212e]">
+                          <span className="rounded-full bg-[var(--accent-primary)] px-2 py-0.5 text-[10px] font-black text-[var(--accent-primary-ink)]">
                             ACTIVE
                           </span>
                         )}
                         {hand.doubled && (
-                          <span className="rounded bg-[#1475e1]/25 px-1.5 py-0.5 text-[10px] font-extrabold text-[#7cc4ff]">
+                          <span className="rounded bg-[var(--accent-secondary)]/25 px-1.5 py-0.5 text-[10px] font-extrabold text-[#7cc4ff]">
                             2× DOUBLED
                           </span>
                         )}
                       </div>
                       <div className="flex items-center gap-2">
                         {hand.stake > 0 && (
-                          <span className="text-[11px] font-bold text-[#b1bad3] tabular-nums">
+                          <span className="text-[11px] font-bold text-[var(--text-secondary)] tabular-nums">
                             {formatCredits(hand.stake)}
                           </span>
                         )}
@@ -633,22 +650,23 @@ export function BlackjackGame() {
                       cards={hand.cards}
                       idleLabel="Player facedown ready cards"
                       winning={hand.outcome === 'win' || hand.outcome === 'blackjack'}
+                      turbo={turboMode}
                     />
 
                     {hand.outcome && (
                       <div className="mt-2.5 flex items-center justify-center gap-1.5 text-xs font-extrabold uppercase tracking-wider">
                         {hand.outcome === 'blackjack' && (
-                          <span className="inline-flex items-center gap-1 text-[#ffce00]">
+                          <span className="inline-flex items-center gap-1 text-[var(--accent-gold)]">
                             <Sparkles className="h-3.5 w-3.5" /> Blackjack · +{formatCredits(hand.payout ?? 0)}
                           </span>
                         )}
                         {hand.outcome === 'win' && (
-                          <span className="text-[#00e701]">Won · +{formatCredits(hand.payout ?? 0)}</span>
+                          <span className="text-[var(--accent-primary)]">Won · +{formatCredits(hand.payout ?? 0)}</span>
                         )}
                         {hand.outcome === 'push' && (
                           <span className="text-[#7cc4ff]">Push · {formatCredits(hand.payout ?? 0)} Returned</span>
                         )}
-                        {hand.outcome === 'lose' && <span className="text-[#ed4163]">Dealer Wins</span>}
+                        {hand.outcome === 'lose' && <span className="text-[var(--accent-danger)]">Dealer Wins</span>}
                       </div>
                     )}
                   </motion.div>
@@ -663,7 +681,7 @@ export function BlackjackGame() {
               type="button"
               onClick={hit}
               disabled={!round || insurancePrompt}
-              className="rounded-xl bg-[#00e701] px-6 py-2.5 text-sm font-black text-[#0f212e] shadow-[0_6px_20px_rgba(0,231,1,0.28)] transition hover:brightness-110 disabled:opacity-35"
+              className="rounded-xl bg-[var(--accent-primary)] px-6 py-2.5 text-sm font-black text-[var(--accent-primary-ink)] shadow-[0_6px_20px_rgba(0,231,1,0.28)] transition hover:brightness-110 disabled:opacity-35"
             >
               Hit
             </button>
@@ -671,7 +689,7 @@ export function BlackjackGame() {
               type="button"
               onClick={stand}
               disabled={!round || insurancePrompt}
-              className="rounded-xl bg-[#1475e1] px-6 py-2.5 text-sm font-extrabold text-white shadow-[0_6px_18px_rgba(20,117,225,0.28)] transition hover:brightness-110 disabled:opacity-35"
+              className="rounded-xl bg-[var(--accent-secondary)] px-6 py-2.5 text-sm font-extrabold text-white shadow-[0_6px_18px_rgba(20,117,225,0.28)] transition hover:brightness-110 disabled:opacity-35"
             >
               Stand
             </button>
@@ -679,7 +697,7 @@ export function BlackjackGame() {
               type="button"
               onClick={doubleDown}
               disabled={!canDouble}
-              className="rounded-xl border border-[#ffce00]/55 bg-[#ffce00]/15 px-5 py-2.5 text-sm font-extrabold text-[#ffce00] transition hover:bg-[#ffce00]/25 disabled:opacity-35"
+              className="rounded-xl border border-[var(--accent-gold)]/55 bg-[var(--accent-gold)]/15 px-5 py-2.5 text-sm font-extrabold text-[var(--accent-gold)] transition hover:bg-[var(--accent-gold)]/25 disabled:opacity-35"
             >
               Double Down
             </button>
@@ -687,7 +705,7 @@ export function BlackjackGame() {
               type="button"
               onClick={splitPair}
               disabled={!canSplit}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#2f4553] bg-[#213743] px-5 py-2.5 text-sm font-extrabold text-white transition hover:bg-[#2f4553] disabled:opacity-35"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-5 py-2.5 text-sm font-extrabold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)] disabled:opacity-35"
             >
               <Split className="h-4 w-4" />
               Split
@@ -696,7 +714,7 @@ export function BlackjackGame() {
               <button
                 type="button"
                 onClick={() => handleInsuranceDecision(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#ffce00] bg-[#ffce00]/20 px-4 py-2.5 text-sm font-extrabold text-[#ffce00]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 px-4 py-2.5 text-sm font-extrabold text-[var(--accent-gold)]"
               >
                 <Shield className="h-4 w-4" />
                 Insure

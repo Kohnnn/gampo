@@ -1,62 +1,178 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { Target } from 'lucide-react'
+import confetti from 'canvas-confetti'
 import { GameWorkspace } from '../../ui'
 import { PixiDartboard } from '../../engines/showcase'
 import { nextFloat } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
 
 const game: GameSlug = 'darts'
 const tiers = [
-  { id: 'easy', label: 'Easy', multiplier: 1.25, chance: 0.82 },
-  { id: 'med', label: 'Med', multiplier: 2.1, chance: 0.58 },
-  { id: 'hard', label: 'Hard', multiplier: 4.2, chance: 0.31 },
-  { id: 'expert', label: 'Expert', multiplier: 8.5, chance: 0.14 },
+  { id: 'easy', label: 'Easy', multiplier: 1.25, chance: 0.78 },
+  { id: 'med', label: 'Medium', multiplier: 2.1, chance: 0.46 },
+  { id: 'hard', label: 'Hard', multiplier: 4.2, chance: 0.23 },
+  { id: 'expert', label: 'Expert', multiplier: 8.5, chance: 0.11 },
 ] as const
 
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-darts') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
+
 export function DartsGame() {
+  const placeStake = useWalletStore((state) => state.placeStake)
+  const creditReturn = useWalletStore((state) => state.creditReturn)
+  const turboMode = useWalletStore((state) => state.turboMode)
+
   const [tierId, setTierId] = useState<(typeof tiers)[number]['id']>('med')
   const [throwing, setThrowing] = useState(false)
   const [hit, setHit] = useState<number | null>(null)
   const [hitOutcome, setHitOutcome] = useState<boolean | null>(null)
   const [throwKey, setThrowKey] = useState(0)
+  const [lastPayout, setLastPayout] = useState(0)
   const [results, setResults] = useState<BetResult[]>([])
-  const placeStake = useWalletStore((state) => state.placeStake)
-  const creditReturn = useWalletStore((state) => state.creditReturn)
+
+  const lastStakeRef = useRef(10)
+  const timerRef = useRef<number | null>(null)
   const tier = tiers.find((item) => item.id === tierId) ?? tiers[1]
 
-  const onPlay = (stake: number) => {
-    if (throwing || !placeStake(stake, game)) return
-    const success = nextFloat(`darts:${tier.id}:hit`) < tier.chance
-    setHit(null)
-    setHitOutcome(success)
-    setThrowKey((k) => k + 1)
-    setThrowing(true)
-    playSound('deal')
-    window.setTimeout(() => {
-      setThrowing(false)
-      const payout = success ? stake * tier.multiplier : 0
-      if (payout > 0) creditReturn(payout, game, { tier: tier.id })
-      setHit(success ? tier.multiplier : 0)
-      playSound(success ? (tier.id === 'expert' ? 'bigwin' : 'win') : 'lose')
-      const result: BetResult = {
-        id: `darts-${Date.now()}`,
-        game,
-        stake,
-        payout,
-        net: payout - stake,
-        multiplier: success ? tier.multiplier : 0,
-        won: success,
-        createdAt: Date.now(),
-        meta: { tier: tier.id, chance: tier.chance },
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    }
+  }, [])
+
+  const executeThrow = useCallback(
+    (stake: number): Promise<{ profit: number; won: boolean }> => {
+      if (throwing || !placeStake(stake, game)) {
+        return Promise.resolve({ profit: 0, won: false })
       }
-      setResults((items) => [result, ...items].slice(0, 8))
-    }, 820)
-  }
+      lastStakeRef.current = stake
+      const success = nextFloat(`darts:${tier.id}:hit:${Date.now()}`) < tier.chance
+      setHit(null)
+      setHitOutcome(success)
+      setThrowKey((k) => k + 1)
+      setThrowing(true)
+      playSound('deal')
+
+      const flightMs = turboMode ? 240 : 720
+      return new Promise((resolve) => {
+        timerRef.current = window.setTimeout(() => {
+          setThrowing(false)
+          const payout = success ? round2(stake * tier.multiplier) : 0
+          const net = round2(payout - stake)
+          if (payout > 0) creditReturn(payout, game, { tier: tier.id, multiplier: tier.multiplier })
+          setHit(success ? tier.multiplier : 0)
+          setLastPayout(payout)
+          playSound(success ? (tier.id === 'expert' || tier.id === 'hard' ? 'bigwin' : 'win') : 'lose')
+          if (success && tier.multiplier >= 4) {
+            confetti({ particleCount: 80, spread: 70, origin: { y: 0.55 } })
+          }
+          const result: BetResult = {
+            id: `darts-${Date.now()}`,
+            game,
+            stake,
+            payout,
+            net,
+            multiplier: success ? tier.multiplier : 0,
+            won: success,
+            createdAt: Date.now(),
+            meta: { tier: tier.id, chance: tier.chance },
+          }
+          setResults((items) => [result, ...items].slice(0, 12))
+          resolve({ profit: net, won: success })
+        }, flightMs)
+      })
+    },
+    [creditReturn, placeStake, throwing, tier, turboMode],
+  )
+
+  const onPlay = useCallback(
+    (stake: number) => {
+      void executeThrow(stake)
+    },
+    [executeThrow],
+  )
+
+  const onAutoTick = useCallback(async () => {
+    const stake = readDockStake(lastStakeRef.current)
+    return executeThrow(stake)
+  }, [executeThrow])
 
   return (
-    <GameWorkspace game={game} onPlay={onPlay} activeRound={throwing} results={results}>
-      <div className="space-y-4">
+    <GameWorkspace
+      game={game}
+      onPlay={onPlay}
+      supportsAuto
+      onAutoTick={onAutoTick}
+      activeRound={throwing}
+      expectedMultiplier={tier.multiplier}
+      results={results}
+      betDockChildren={
+        <div className="space-y-2">
+          <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">Target Ring Difficulty</span>
+          <div className="grid grid-cols-2 gap-1.5">
+            {tiers.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                disabled={throwing}
+                onClick={() => {
+                  setTierId(item.id)
+                  setHit(null)
+                  setHitOutcome(null)
+                  playSound('click')
+                }}
+                className={`rounded-lg border px-2.5 py-2 text-left text-xs font-bold transition ${
+                  tier.id === item.id
+                    ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                    : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-white'
+                } disabled:opacity-45`}
+              >
+                <div className="flex items-center justify-between">
+                  <span>{item.label}</span>
+                  <span className="tabular-nums">{item.multiplier}×</span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      }
+    >
+      <div className="mx-auto max-w-3xl space-y-4">
+        {/* Recent Throws Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.22em] text-[var(--accent-gold)]">
+              <Target className="h-3.5 w-3.5" /> Precision Target Board
+            </p>
+            <h2 className="mt-0.5 text-xl font-black text-white">
+              {tier.label} Ring · {tier.multiplier.toFixed(2)}× Return
+            </h2>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {results.slice(0, 7).map((r) => (
+              <span
+                key={r.id}
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-black tabular-nums ${
+                  r.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-muted)]'
+                }`}
+              >
+                {r.won ? `${r.multiplier.toFixed(2)}×` : '0×'}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Difficulty Tier Selector Cards */}
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
           {tiers.map((item) => (
             <button
@@ -72,18 +188,21 @@ export function DartsGame() {
               }}
               className={`rounded-xl border p-3 text-left transition ${
                 tier.id === item.id
-                  ? 'border-gold-300 bg-gold-400/15 shadow-[0_0_18px_rgba(245,196,81,0.18)]'
-                  : 'border-white/10 bg-black/20 hover:border-white/25'
+                  ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 shadow-[0_0_18px_rgba(255,206,0,0.18)]'
+                  : 'border-[var(--border)] bg-[var(--bg-panel)] hover:border-[var(--text-muted)]'
               }`}
             >
-              <div className="text-sm font-bold text-white">{item.label}</div>
-              <div className="mt-1 text-xs text-slate-400">{Math.round(item.chance * 100)}% target</div>
-              <div className="mt-1 text-lg font-black tabular-nums text-gold-300">{item.multiplier.toFixed(2)}x</div>
+              <div className="text-sm font-extrabold text-white">{item.label}</div>
+              <div className="mt-0.5 text-xs text-[var(--text-secondary)]">{Math.round(item.chance * 100)}% zone</div>
+              <div className="mt-1 text-lg font-black text-[var(--accent-gold)] tabular-nums">
+                {item.multiplier.toFixed(2)}×
+              </div>
             </button>
           ))}
         </div>
 
-        <div className="flex items-center justify-center rounded-2xl border border-gold-400/15 bg-[radial-gradient(circle_at_50%_45%,rgba(245,196,81,0.08),rgba(6,10,16,0.92)_68%)] p-4">
+        {/* Luxury PixiJS Dartboard Stage */}
+        <div className="flex items-center justify-center rounded-2xl border border-[var(--border)] bg-[radial-gradient(circle_at_50%_45%,rgba(255,206,0,0.08),rgba(6,10,16,0.92)_68%)] p-4">
           <PixiDartboard
             key={throwKey}
             throwing={throwing}
@@ -91,22 +210,37 @@ export function DartsGame() {
             chance={tier.chance}
             hitOutcome={hitOutcome}
             tierLabel={tier.label}
+            turbo={turboMode}
             onHit={() => undefined}
           />
         </div>
 
-        <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm">
-          <span className="text-slate-300">
-            {throwing
-              ? 'Dart in flight…'
-              : hit === null
-                ? `Selected ${tier.label} (${Math.round(tier.chance * 100)}% zone) — throw from the dock`
-                : hit > 0
-                  ? `Target struck! ${hit.toFixed(2)}x return`
-                  : 'Missed the glowing target ring'}
-          </span>
-          <span className="font-bold text-emerald-300">{Math.round(tier.chance * 100)}% zone</span>
-        </div>
+        {/* Live Telemetry Bar */}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={`${throwing}-${hit}`}
+            initial={{ opacity: 0.7 }}
+            animate={{ opacity: 1 }}
+            className={`flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${
+              hit && hit > 0
+                ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+            }`}
+          >
+            <span className="font-bold">
+              {throwing
+                ? 'Dart in flight toward target ring…'
+                : hit === null
+                  ? `${tier.label} zone armed (${Math.round(tier.chance * 100)}%) — throw from the dock`
+                  : hit > 0
+                    ? `Target Struck! ${hit.toFixed(2)}× (+${formatCredits(lastPayout)})`
+                    : 'Dart landed outside the target zone'}
+            </span>
+            <span className="font-extrabold text-[var(--accent-gold)] tabular-nums">
+              {Math.round(tier.chance * 100)}% zone
+            </span>
+          </motion.div>
+        </AnimatePresence>
       </div>
     </GameWorkspace>
   )

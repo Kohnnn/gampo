@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { GAME_CATALOG, catalogBySlug, findGameByRoute, getGame } from '../catalog'
 import { ENGINE_FAMILIES, GAME_SLUGS, type GameCategory } from '../types'
@@ -5,15 +8,16 @@ import { STANDALONE_SLOT_IDS } from '../../engines/slot/slotTemplates'
 
 const VALID_CATEGORIES = new Set<GameCategory>(['originals', 'slots', 'tables', 'arcade'])
 const VALID_ENGINES = new Set<string>(ENGINE_FAMILIES)
+const PUBLIC_DIR = resolve(process.cwd(), 'public')
 
 describe('core/catalog', () => {
-  it('contains all 56+ unique catalog titles covering all 36 core GAME_SLUGS and all 20 standalone slots', () => {
-    expect(GAME_CATALOG.length).toBeGreaterThanOrEqual(56)
+  it('contains all 56 unique catalog titles covering all 36 core GAME_SLUGS and all 20 standalone slots', () => {
+    expect(GAME_CATALOG).toHaveLength(56)
     expect(GAME_SLUGS).toHaveLength(36)
     expect(STANDALONE_SLOT_IDS).toHaveLength(20)
 
     const slugs = GAME_CATALOG.map((entry) => entry.slug)
-    expect(new Set(slugs).size).toBe(GAME_CATALOG.length)
+    expect(new Set(slugs).size).toBe(56)
 
     for (const coreSlug of GAME_SLUGS) {
       expect(catalogBySlug[coreSlug]).toBeDefined()
@@ -61,6 +65,25 @@ describe('core/catalog', () => {
       expect(entry.rtpPct).toBeLessThan(100)
       expect(entry.houseEdgePct).toBeGreaterThan(0)
       expect(Math.round((entry.rtpPct + entry.houseEdgePct) * 10)).toBe(1000)
+    }
+  })
+
+  it('verifies all 24 dedicated PNG covers in catalog.ts exist on disk under public/', () => {
+    const dedicatedEntries = GAME_CATALOG.filter((entry) =>
+      entry.cover.startsWith('/assets/games/covers/'),
+    )
+    expect(dedicatedEntries).toHaveLength(24)
+
+    for (const entry of dedicatedEntries) {
+      const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
+      expect(existsSync(diskPath), `Missing dedicated cover for ${entry.slug}: ${entry.cover}`).toBe(true)
+    }
+  })
+
+  it('verifies every cover across all 56 catalog titles exists on disk under public/', () => {
+    for (const entry of GAME_CATALOG) {
+      const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
+      expect(existsSync(diskPath), `Missing cover for ${entry.slug}: ${entry.cover}`).toBe(true)
     }
   })
 })

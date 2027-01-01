@@ -17,6 +17,9 @@ export interface BetDockProps {
   supportsAuto?: boolean
   onAutoTick?: () => Promise<{ profit: number; won: boolean } | void>
   hotkeyEnabled?: boolean
+  expectedMultiplier?: number
+  turboMode?: boolean
+  embedded?: boolean
 }
 
 type AutoActionMode = 'reset' | 'increase'
@@ -32,9 +35,15 @@ export function BetDock({
   supportsAuto = true,
   onAutoTick,
   hotkeyEnabled = true,
+  expectedMultiplier,
+  turboMode,
+  embedded = false,
 }: BetDockProps) {
   const balance = walletStore((s) => s.balance)
+  const storeTurboMode = walletStore((s) => s.turboMode)
   const reduced = useReducedMotion()
+
+  const effectiveTurbo = turboMode ?? storeTurboMode
 
   const [mode, setMode] = useState<'manual' | 'auto'>('manual')
   const [stake, setStake] = useState(() => Math.max(10, minStake))
@@ -61,15 +70,26 @@ export function BetDock({
   const roundsDoneRef = useRef(0)
   const sessionProfitRef = useRef(0)
   const activeRoundRef = useRef(activeRound)
+  const turboRef = useRef(effectiveTurbo)
 
   useEffect(() => {
     activeRoundRef.current = activeRound
   }, [activeRound])
 
+  useEffect(() => {
+    turboRef.current = effectiveTurbo
+  }, [effectiveTurbo])
+
   const cap = Math.max(minStake, maxStake ?? Math.max(minStake, balance))
   const safeStake = round2(
     Math.min(Math.max(minStake, Number.isFinite(stake) ? stake : minStake), cap),
   )
+
+  const showProfitOnWin =
+    expectedMultiplier !== undefined && Number.isFinite(expectedMultiplier) && expectedMultiplier > 0
+  const profitOnWin = showProfitOnWin
+    ? Math.max(0, safeStake * (expectedMultiplier - 1))
+    : 0
 
   const changeStake = useCallback(
     (nextValue: number) => {
@@ -113,7 +133,7 @@ export function BetDock({
 
         // Wait if the previous round animation is still active
         if (activeRoundRef.current) {
-          scheduleNextTick(180)
+          scheduleNextTick(turboRef.current ? 80 : 180)
           return
         }
 
@@ -194,7 +214,7 @@ export function BetDock({
           return
         }
 
-        scheduleNextTick(520)
+        scheduleNextTick(turboRef.current ? 150 : 520)
       }, delayMs)
     },
     [
@@ -237,7 +257,7 @@ export function BetDock({
     if (mode === 'auto' && supportsAuto) {
       if (autoRunningRef.current) {
         playSound('click')
-        stopAuto('Auto-bet stopped.')
+        stopAuto('Auto rounds stopped.')
       } else {
         startAuto()
       }
@@ -280,23 +300,24 @@ export function BetDock({
   const canPlayManual = safeStake <= balance && !activeRound
   const canStartAuto = supportsAuto && safeStake <= balance
 
+  const containerClass = embedded
+    ? 'flex w-full flex-col gap-3 border-t border-[var(--border)] bg-[var(--bg-surface)] p-4 lg:w-[300px] lg:shrink-0 lg:border-r lg:border-t-0'
+    : 'flex w-full flex-col gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-4 shadow-[0_12px_32px_rgba(0,0,0,0.34)] lg:w-[300px] lg:shrink-0'
+
   return (
-    <section
-      aria-label="Practice stake controls"
-      className="flex w-full flex-col gap-3.5 rounded-2xl border border-[#2f4553] bg-[#213743] p-4 shadow-[0_12px_32px_rgba(0,0,0,0.34)] lg:w-[320px] lg:shrink-0"
-    >
-      {/* Stake Segmented Manual / Auto Toggle */}
-      <div className="grid grid-cols-2 rounded-full bg-[#0f212e] p-1">
+    <section aria-label="Practice stake controls" className={containerClass}>
+      {/* Compact Stake / Rainbet Segmented Manual / Auto Toggle */}
+      <div className="grid grid-cols-2 rounded-full bg-[var(--bg-canvas)] p-1">
         <button
           type="button"
           onClick={() => {
             if (autoRunning) stopAuto('Switched to Manual.')
             setMode('manual')
           }}
-          className={`rounded-full py-2 text-xs font-bold transition ${
+          className={`rounded-full py-1.5 text-xs font-bold transition ${
             mode === 'manual'
-              ? 'bg-[#2f4553] text-white shadow-sm'
-              : 'text-[#b1bad3] hover:text-white'
+              ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)] shadow-sm'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           Manual
@@ -305,10 +326,10 @@ export function BetDock({
           type="button"
           disabled={!supportsAuto}
           onClick={() => setMode('auto')}
-          className={`rounded-full py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+          className={`rounded-full py-1.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
             mode === 'auto'
-              ? 'bg-[#2f4553] text-white shadow-sm'
-              : 'text-[#b1bad3] hover:text-white'
+              ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)] shadow-sm'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           Auto
@@ -317,16 +338,16 @@ export function BetDock({
 
       {/* Practice Stake Input */}
       <div>
-        <div className="mb-1.5 flex items-center justify-between text-xs">
-          <label htmlFor={`stake-${game}`} className="font-semibold text-[#b1bad3]">
+        <div className="mb-1 flex items-center justify-between text-[11px]">
+          <label htmlFor={`stake-${game}`} className="font-semibold text-[var(--text-secondary)]">
             Practice Stake
           </label>
-          <span className="font-semibold text-[#7f94a8] tabular-nums">
-            Available: <strong className="text-white">{formatCredits(balance)}</strong>
+          <span className="font-semibold text-[var(--text-muted)] tabular-nums">
+            <strong className="text-[var(--text-primary)]">{formatCredits(balance)}</strong>
           </span>
         </div>
 
-        <div className="flex items-center overflow-hidden rounded-lg border border-[#2f4553] bg-[#0f212e] focus-within:border-[#1475e1]">
+        <div className="flex items-center overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-input)] focus-within:border-[var(--accent-secondary)]">
           <input
             id={`stake-${game}`}
             type="number"
@@ -336,15 +357,15 @@ export function BetDock({
             disabled={autoRunning}
             value={stake}
             onChange={(event) => changeStake(Number(event.target.value))}
-            className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm font-bold text-white outline-none tabular-nums disabled:opacity-60"
+            className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm font-bold text-[var(--text-primary)] outline-none tabular-nums disabled:opacity-60"
           />
-          <span className="pr-2 text-[11px] font-black text-[#ffce00]">GC</span>
-          <div className="flex border-l border-[#2f4553] bg-[#213743]">
+          <span className="pr-2 text-[11px] font-black text-[var(--accent-gold)]">GC</span>
+          <div className="flex border-l border-[var(--border)] bg-[var(--bg-panel)]">
             <button
               type="button"
               disabled={autoRunning}
               onClick={() => changeStake(Math.max(minStake, round2(safeStake / 2)))}
-              className="px-2.5 py-2.5 text-xs font-bold text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white disabled:opacity-40"
+              className="px-2.5 py-2 text-xs font-bold text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               ½
             </button>
@@ -352,7 +373,7 @@ export function BetDock({
               type="button"
               disabled={autoRunning}
               onClick={() => changeStake(round2(safeStake * 2))}
-              className="border-l border-[#2f4553] px-2.5 py-2.5 text-xs font-bold text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white disabled:opacity-40"
+              className="border-l border-[var(--border)] px-2.5 py-2 text-xs font-bold text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               2×
             </button>
@@ -360,7 +381,7 @@ export function BetDock({
         </div>
 
         {/* Min / Max / Quick chips */}
-        <div className="mt-2 grid grid-cols-4 gap-1.5">
+        <div className="mt-1.5 grid grid-cols-4 gap-1.5">
           {(
             [
               ['½', Math.max(minStake, round2(safeStake / 2))],
@@ -377,7 +398,7 @@ export function BetDock({
                 playSound('chip')
                 changeStake(val)
               }}
-              className="rounded-md border border-[#2f4553] bg-[#1a2c38] py-1.5 text-[11px] font-bold text-[#b1bad3] transition hover:border-[#405b6d] hover:bg-[#2f4553] hover:text-white disabled:opacity-40"
+              className="rounded-md border border-[var(--border)] bg-[var(--bg-panel)] py-1 text-[11px] font-bold text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               {label}
             </button>
@@ -385,16 +406,39 @@ export function BetDock({
         </div>
       </div>
 
+      {/* Profit on Win Read-Only Display (when expectedMultiplier is provided) */}
+      {showProfitOnWin && (
+        <div>
+          <div className="mb-1 flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-[var(--text-secondary)]">Profit on Win</span>
+            <span className="font-bold text-[var(--text-muted)] tabular-nums">
+              {expectedMultiplier.toFixed(2)}×
+            </span>
+          </div>
+          <div
+            aria-label={`Profit on win ${profitOnWin.toFixed(2)} GC`}
+            className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2"
+          >
+            <span className="text-sm font-extrabold text-[var(--accent-primary)] tabular-nums">
+              {profitOnWin.toFixed(2)} GC
+            </span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              Est. Net
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Auto-Bet Engine Controls */}
       {mode === 'auto' && supportsAuto && (
-        <div className="space-y-3 rounded-xl border border-[#2f4553] bg-[#1a2c38] p-3">
+        <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-3">
           {/* Number of Rounds */}
           <div>
             <div className="mb-1 flex items-center justify-between text-[11px]">
-              <label htmlFor={`auto-rounds-${game}`} className="font-semibold text-[#b1bad3]">
+              <label htmlFor={`auto-rounds-${game}`} className="font-semibold text-[var(--text-secondary)]">
                 Number of Rounds
               </label>
-              <span className="inline-flex items-center gap-1 text-[#7f94a8]">
+              <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">
                 {autoRounds === 0 ? (
                   <>
                     <InfinityIcon className="h-3 w-3" /> Unlimited
@@ -413,7 +457,7 @@ export function BetDock({
                 disabled={autoRunning}
                 value={autoRounds}
                 onChange={(event) => setAutoRounds(Math.max(0, Math.floor(Number(event.target.value) || 0)))}
-                className="min-w-0 flex-1 rounded-lg border border-[#2f4553] bg-[#0f212e] px-2.5 py-2 text-xs font-bold text-white outline-none focus:border-[#1475e1] tabular-nums"
+                className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs font-bold text-[var(--text-primary)] outline-none focus:border-[var(--accent-secondary)] tabular-nums"
               />
               {[0, 10, 25, 50].map((preset) => (
                 <button
@@ -421,10 +465,10 @@ export function BetDock({
                   type="button"
                   disabled={autoRunning}
                   onClick={() => setAutoRounds(preset)}
-                  className={`rounded-md px-2 py-2 text-[11px] font-bold transition ${
+                  className={`rounded-md px-2 py-1.5 text-[11px] font-bold transition ${
                     autoRounds === preset
-                      ? 'bg-[#2f4553] text-white'
-                      : 'bg-[#0f212e] text-[#7f94a8] hover:text-white'
+                      ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)]'
+                      : 'bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   {preset === 0 ? '∞' : preset}
@@ -435,15 +479,15 @@ export function BetDock({
 
           {/* On Win */}
           <div>
-            <span className="mb-1 block text-[11px] font-semibold text-[#b1bad3]">On Win</span>
+            <span className="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">On Win</span>
             <div className="flex items-center gap-1.5">
-              <div className="grid shrink-0 grid-cols-2 rounded-lg bg-[#0f212e] p-0.5 text-[11px]">
+              <div className="grid shrink-0 grid-cols-2 rounded-lg bg-[var(--bg-input)] p-0.5 text-[11px]">
                 <button
                   type="button"
                   disabled={autoRunning}
                   onClick={() => setOnWinMode('reset')}
-                  className={`rounded-md px-2 py-1.5 font-bold ${
-                    onWinMode === 'reset' ? 'bg-[#2f4553] text-white' : 'text-[#7f94a8]'
+                  className={`rounded-md px-2 py-1 font-bold ${
+                    onWinMode === 'reset' ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
                   }`}
                 >
                   Reset
@@ -452,14 +496,14 @@ export function BetDock({
                   type="button"
                   disabled={autoRunning}
                   onClick={() => setOnWinMode('increase')}
-                  className={`rounded-md px-2 py-1.5 font-bold ${
-                    onWinMode === 'increase' ? 'bg-[#2f4553] text-white' : 'text-[#7f94a8]'
+                  className={`rounded-md px-2 py-1 font-bold ${
+                    onWinMode === 'increase' ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
                   }`}
                 >
                   Inc %
                 </button>
               </div>
-              <div className="flex flex-1 items-center rounded-lg border border-[#2f4553] bg-[#0f212e] px-2">
+              <div className="flex flex-1 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2">
                 <input
                   type="number"
                   min={0}
@@ -468,24 +512,24 @@ export function BetDock({
                   value={onWinPct}
                   onChange={(event) => setOnWinPct(Math.max(0, Number(event.target.value) || 0))}
                   aria-label="On win increase percentage"
-                  className="w-full bg-transparent py-1.5 text-xs font-bold text-white outline-none tabular-nums disabled:opacity-40"
+                  className="w-full bg-transparent py-1 text-xs font-bold text-[var(--text-primary)] outline-none tabular-nums disabled:opacity-40"
                 />
-                <span className="text-[11px] font-bold text-[#7f94a8]">%</span>
+                <span className="text-[11px] font-bold text-[var(--text-muted)]">%</span>
               </div>
             </div>
           </div>
 
           {/* On Loss */}
           <div>
-            <span className="mb-1 block text-[11px] font-semibold text-[#b1bad3]">On Loss</span>
+            <span className="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">On Loss</span>
             <div className="flex items-center gap-1.5">
-              <div className="grid shrink-0 grid-cols-2 rounded-lg bg-[#0f212e] p-0.5 text-[11px]">
+              <div className="grid shrink-0 grid-cols-2 rounded-lg bg-[var(--bg-input)] p-0.5 text-[11px]">
                 <button
                   type="button"
                   disabled={autoRunning}
                   onClick={() => setOnLossMode('reset')}
-                  className={`rounded-md px-2 py-1.5 font-bold ${
-                    onLossMode === 'reset' ? 'bg-[#2f4553] text-white' : 'text-[#7f94a8]'
+                  className={`rounded-md px-2 py-1 font-bold ${
+                    onLossMode === 'reset' ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
                   }`}
                 >
                   Reset
@@ -494,14 +538,14 @@ export function BetDock({
                   type="button"
                   disabled={autoRunning}
                   onClick={() => setOnLossMode('increase')}
-                  className={`rounded-md px-2 py-1.5 font-bold ${
-                    onLossMode === 'increase' ? 'bg-[#2f4553] text-white' : 'text-[#7f94a8]'
+                  className={`rounded-md px-2 py-1 font-bold ${
+                    onLossMode === 'increase' ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
                   }`}
                 >
                   Inc %
                 </button>
               </div>
-              <div className="flex flex-1 items-center rounded-lg border border-[#2f4553] bg-[#0f212e] px-2">
+              <div className="flex flex-1 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2">
                 <input
                   type="number"
                   min={0}
@@ -510,9 +554,9 @@ export function BetDock({
                   value={onLossPct}
                   onChange={(event) => setOnLossPct(Math.max(0, Number(event.target.value) || 0))}
                   aria-label="On loss increase percentage"
-                  className="w-full bg-transparent py-1.5 text-xs font-bold text-white outline-none tabular-nums disabled:opacity-40"
+                  className="w-full bg-transparent py-1 text-xs font-bold text-[var(--text-primary)] outline-none tabular-nums disabled:opacity-40"
                 />
-                <span className="text-[11px] font-bold text-[#7f94a8]">%</span>
+                <span className="text-[11px] font-bold text-[var(--text-muted)]">%</span>
               </div>
             </div>
           </div>
@@ -520,10 +564,10 @@ export function BetDock({
           {/* Stop on Profit / Stop on Loss */}
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label htmlFor={`stop-profit-${game}`} className="mb-1 block text-[11px] font-semibold text-[#b1bad3]">
+              <label htmlFor={`stop-profit-${game}`} className="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">
                 Stop on Profit
               </label>
-              <div className="flex items-center rounded-lg border border-[#2f4553] bg-[#0f212e] px-2">
+              <div className="flex items-center rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2">
                 <input
                   id={`stop-profit-${game}`}
                   type="number"
@@ -531,16 +575,16 @@ export function BetDock({
                   disabled={autoRunning}
                   value={stopOnProfit}
                   onChange={(event) => setStopOnProfit(Math.max(0, Number(event.target.value) || 0))}
-                  className="w-full bg-transparent py-1.5 text-xs font-bold text-white outline-none tabular-nums"
+                  className="w-full bg-transparent py-1 text-xs font-bold text-[var(--text-primary)] outline-none tabular-nums"
                 />
-                <span className="text-[10px] font-bold text-[#00e701]">GC</span>
+                <span className="text-[10px] font-bold text-[var(--accent-primary)]">GC</span>
               </div>
             </div>
             <div>
-              <label htmlFor={`stop-loss-${game}`} className="mb-1 block text-[11px] font-semibold text-[#b1bad3]">
+              <label htmlFor={`stop-loss-${game}`} className="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">
                 Stop on Loss
               </label>
-              <div className="flex items-center rounded-lg border border-[#2f4553] bg-[#0f212e] px-2">
+              <div className="flex items-center rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2">
                 <input
                   id={`stop-loss-${game}`}
                   type="number"
@@ -548,24 +592,24 @@ export function BetDock({
                   disabled={autoRunning}
                   value={stopOnLoss}
                   onChange={(event) => setStopOnLoss(Math.max(0, Number(event.target.value) || 0))}
-                  className="w-full bg-transparent py-1.5 text-xs font-bold text-white outline-none tabular-nums"
+                  className="w-full bg-transparent py-1 text-xs font-bold text-[var(--text-primary)] outline-none tabular-nums"
                 />
-                <span className="text-[10px] font-bold text-[#ed4163]">GC</span>
+                <span className="text-[10px] font-bold text-[var(--accent-danger)]">GC</span>
               </div>
             </div>
           </div>
 
           {/* Live Auto Status */}
           {(autoRunning || roundsDone > 0 || stopReason) && (
-            <div className="rounded-lg border border-[#2f4553] bg-[#0f212e] px-2.5 py-2 text-[11px]">
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2.5 py-2 text-[11px]">
               <div className="flex items-center justify-between">
-                <span className="text-[#7f94a8] tabular-nums">
-                  Rounds: <strong className="text-white">{roundsDone}</strong>
+                <span className="text-[var(--text-muted)] tabular-nums">
+                  Rounds: <strong className="text-[var(--text-primary)]">{roundsDone}</strong>
                   {autoRounds > 0 ? ` / ${autoRounds}` : ' / ∞'}
                 </span>
                 <span
                   className={`font-bold tabular-nums ${
-                    sessionProfit >= 0 ? 'text-[#00e701]' : 'text-[#ed4163]'
+                    sessionProfit >= 0 ? 'text-[var(--accent-primary)]' : 'text-[var(--accent-danger)]'
                   }`}
                 >
                   {sessionProfit >= 0 ? '+' : ''}
@@ -573,7 +617,7 @@ export function BetDock({
                 </span>
               </div>
               {stopReason && (
-                <p className="mt-1 text-[10px] text-[#b1bad3]">{stopReason}</p>
+                <p className="mt-1 text-[10px] text-[var(--text-secondary)]">{stopReason}</p>
               )}
             </div>
           )}
@@ -582,7 +626,7 @@ export function BetDock({
 
       {/* Game-Specific Controls Slot */}
       {children && (
-        <div className="space-y-2.5 border-t border-[#2f4553] pt-3">{children}</div>
+        <div className="space-y-2.5 border-t border-[var(--border)] pt-2.5">{children}</div>
       )}
 
       {/* Primary CTA Button */}
@@ -590,11 +634,11 @@ export function BetDock({
         <motion.button
           type="button"
           disabled={!autoRunning && !canStartAuto}
-          onClick={() => (autoRunning ? stopAuto('Auto-bet stopped.') : startAuto())}
+          onClick={() => (autoRunning ? stopAuto('Auto rounds stopped.') : startAuto())}
           whileTap={reduced ? undefined : { scale: 0.98 }}
-          className={`flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3.5 text-sm font-extrabold transition ${
+          className={`flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-extrabold transition ${
             autoRunning
-              ? 'bg-[#ed4163] text-white shadow-[0_6px_20px_rgba(237,65,99,0.3)] hover:bg-[#f45373]'
+              ? 'bg-[var(--accent-danger)] text-white shadow-[0_6px_20px_rgba(237,65,99,0.3)] hover:brightness-110'
               : 'stake-cta-primary'
           }`}
         >
@@ -619,7 +663,7 @@ export function BetDock({
             onPlay?.(safeStake, 'manual')
           }}
           whileTap={reduced ? undefined : { scale: 0.98 }}
-          className="stake-cta-primary flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3.5 text-sm font-extrabold"
+          className="stake-cta-primary flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-extrabold"
         >
           <Zap className="h-4 w-4 fill-current" />
           Place Practice Stake
@@ -635,19 +679,26 @@ export function BetDock({
             onCashOut()
           }}
           whileTap={reduced ? undefined : { scale: 0.98 }}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#ffce00]/60 bg-[#ffce00]/15 px-4 py-3 text-sm font-extrabold text-[#ffce00] transition hover:bg-[#ffce00]/25"
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent-gold)]/60 bg-[var(--accent-gold)]/15 px-4 py-2.5 text-sm font-extrabold text-[var(--accent-gold)] transition hover:bg-[var(--accent-gold)]/25"
         >
           Collect Practice Return
         </motion.button>
       )}
 
       {/* Footer note & Space hotkey hint */}
-      <div className="flex items-center justify-between pt-0.5 text-[10px] text-[#7f94a8]">
-        <span>Practice credits only</span>
+      <div className="mt-auto flex items-center justify-between pt-1 text-[10px] text-[var(--text-muted)]">
+        <span className="inline-flex items-center gap-1">
+          {effectiveTurbo && (
+            <span className="rounded bg-[var(--accent-gold)]/15 px-1.5 py-0.5 font-bold text-[var(--accent-gold)]">
+              Turbo
+            </span>
+          )}
+          <span>Practice credits only</span>
+        </span>
         {hotkeyEnabled && (
           <span className="inline-flex items-center gap-1">
             <Keyboard className="h-3 w-3" />
-            Space to play
+            Space
           </span>
         )}
       </div>
