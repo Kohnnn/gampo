@@ -79,6 +79,13 @@ export function GameWorkspace({
   const infoPopoverRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    bgmEngine.setGameTheme(info.slug, 'idle')
+    return () => {
+      bgmEngine.stopBgm()
+    }
+  }, [info.slug])
+
+  useEffect(() => {
     if (!infoOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setInfoOpen(false)

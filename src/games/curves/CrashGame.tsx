@@ -4,7 +4,7 @@ import { GameWorkspace } from '../../ui/GameWorkspace'
 import { PixiCrashCanvas, type CrashPopBadge } from '../../engines/curve/PixiCrashCanvas'
 import { formatMultiplier, round2 } from '../../core/format'
 import { nextRange, nextRoll } from '../../core/rng'
-import { playSound } from '../../core/audio'
+import { bgmEngine, playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
@@ -57,6 +57,7 @@ export function CrashGame() {
   const triggeredBotsRef = useRef<Set<string>>(new Set())
   const badgeTimersRef = useRef<number[]>([])
   const autoResolveRef = useRef<((res: { profit: number; won: boolean }) => void) | null>(null)
+  const bonusBgmActiveRef = useRef(false)
 
   const pushPopBadge = useCallback(
     (badge: CrashPopBadge) => {
@@ -73,6 +74,18 @@ export function CrashGame() {
     badgeTimersRef.current.forEach((id) => window.clearTimeout(id))
     badgeTimersRef.current = []
   }, [])
+
+  // Escalate Crash BGM into high-tension bonus layer past 3.00x and return to idle on crash/cashout
+  useEffect(() => {
+    const shouldBoost = active && !crashed && multiplier >= 3
+    if (shouldBoost && !bonusBgmActiveRef.current) {
+      bonusBgmActiveRef.current = true
+      bgmEngine.setGameTheme('crash', 'bonus')
+    } else if (!shouldBoost && bonusBgmActiveRef.current) {
+      bonusBgmActiveRef.current = false
+      bgmEngine.setGameTheme('crash', 'idle')
+    }
+  }, [active, crashed, multiplier])
 
   // Smooth exponential flight curve driven by elapsed time
   useEffect(() => {
@@ -126,7 +139,7 @@ export function CrashGame() {
 
     pushPopBadge({
       id: `pop-you-${Date.now()}`,
-      name: 'You',
+      name: 'YOU',
       multiplier: exitMultiplier,
       isPlayer: true,
     })

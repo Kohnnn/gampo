@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { RotateCcw, Trash2, Undo2 } from 'lucide-react'
+import { Compass, Flame, RotateCcw, Snowflake, Trash2, Undo2 } from 'lucide-react'
 import type { BetResult } from '../../core/types'
 import { nextRoll } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
@@ -14,18 +14,19 @@ import {
   type PixiRouletteWheelHandle,
   type RouletteNumber,
 } from '../../engines/wheel'
+import { FRENCH_CALL_BETS, getWheelNeighbors } from '../../engines/wheel/EuropeanFelt'
+import { chipDenominationForAmount, type ChipValue } from '../../engines/table/ChipStack'
 
-type ChipValue = 1 | 5 | 25 | 100 | 500
 type BetMap = Partial<Record<FeltBetKey | string, number>>
 
 const RED_NUMBERS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36])
 const CHIP_VALUES: ChipValue[] = [1, 5, 25, 100, 500]
-const CHIP_STYLE: Record<ChipValue, { bg: string; rim: string; text: string }> = {
-  1: { bg: '#e2e8f0', rim: '#64748b', text: '#0f172a' },
-  5: { bg: '#e11d48', rim: '#fda4af', text: '#ffffff' },
-  25: { bg: '#00a84f', rim: '#86efac', text: '#ffffff' },
-  100: { bg: '#1d4ed8', rim: '#93c5fd', text: '#ffffff' },
-  500: { bg: '#7e22ce', rim: '#d8b4fe', text: '#ffffff' },
+const CHIP_STYLE: Record<ChipValue, { body: string; edge: string; stripe: string; inlay: string; text: string; ring: string }> = {
+  1: { body: '#e5e7eb', edge: '#94a3b8', stripe: '#1d4ed8', inlay: '#f8fafc', text: '#0f172a', ring: '#475569' },
+  5: { body: '#c81e3a', edge: '#7f1125', stripe: '#f8fafc', inlay: '#fff5f7', text: '#9f1239', ring: '#fda4af' },
+  25: { body: '#0c8a4b', edge: '#06552e', stripe: '#f5d26a', inlay: '#ecfdf5', text: '#065f46', ring: '#6ee7b7' },
+  100: { body: '#182433', edge: '#090e15', stripe: '#eab308', inlay: '#1e293b', text: '#fde68a', ring: '#facc15' },
+  500: { body: '#6b21a8', edge: '#3b0764', stripe: '#f5d26a', inlay: '#faf5ff', text: '#581c87', ring: '#d8b4fe' },
 }
 
 // Authentic European 3-row x 12-column board order (top row: 3,6..36; mid: 2,5..35; bottom: 1,4..34)
@@ -37,24 +38,16 @@ const BOARD_ROWS: readonly (readonly number[])[] = [
 
 const COLUMN_ROW_KEYS: readonly FeltBetKey[] = ['column:third', 'column:second', 'column:first']
 
-const FRENCH_CALL_BETS: ReadonlyArray<{
-  id: string
-  label: string
-  numbers: readonly number[]
-}> = [
-  { id: 'call:tiers', label: 'Tiers', numbers: [27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33] },
-  { id: 'call:orphelins', label: 'Orphelins', numbers: [1, 20, 14, 31, 9, 17, 34, 6] },
-  {
-    id: 'call:voisins',
-    label: 'Voisins',
-    numbers: [22, 18, 29, 7, 28, 12, 35, 3, 26, 0, 32, 15, 19, 4, 21, 2, 25],
-  },
-  { id: 'call:zero', label: 'Jeu Zéro', numbers: [12, 35, 3, 26, 0, 32, 15] },
-]
-
 function getCoveredNumbers(key: string | null): Set<number> {
   const set = new Set<number>()
   if (!key) return set
+  if (key.startsWith('neighbors:')) {
+    const center = Number(key.slice(10))
+    if (Number.isFinite(center)) {
+      getWheelNeighbors(center, 2).forEach((n) => set.add(n))
+    }
+    return set
+  }
   if (key.startsWith('number:')) {
     const n = Number(key.slice(7))
     if (Number.isFinite(n)) set.add(n)
@@ -119,50 +112,54 @@ function labelForKey(key: string): string {
   )
 }
 
-function chipColorForAmount(amount: number): { bg: string; rim: string; text: string } {
-  if (amount >= 500) return CHIP_STYLE[500]
-  if (amount >= 100) return CHIP_STYLE[100]
-  if (amount >= 25) return CHIP_STYLE[25]
-  if (amount >= 5) return CHIP_STYLE[5]
-  return CHIP_STYLE[1]
-}
-
 function compactChipAmount(amount: number): string {
   if (amount >= 1000) return `${(amount / 1000).toFixed(amount % 1000 === 0 ? 0 : 1)}K`
   return String(Math.round(amount))
 }
 
-function PlacedChipBadge({ amount }: { amount: number }) {
-  const tone = chipColorForAmount(amount)
-  const layers = amount >= 100 ? 3 : amount >= 25 ? 2 : 1
+function PlacedClayChipStack({ amount }: { amount: number }) {
+  const denom = chipDenominationForAmount(amount)
+  const tone = CHIP_STYLE[denom]
+  const layers = amount >= 250 ? 4 : amount >= 100 ? 3 : amount >= 25 ? 2 : 1
   return (
-    <span
-      aria-label={`${amount} GC chip`}
+    <motion.span
+      key={`${denom}-${amount}`}
+      initial={{ scale: 0.72, y: -5, opacity: 0.6 }}
+      animate={{ scale: 1, y: 0, opacity: 1 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+      aria-label={`${amount} GC clay chip stack`}
       className="pointer-events-none absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2"
     >
-      {layers > 1 && (
+      {Array.from({ length: layers - 1 }).map((_, idx) => (
         <span
-          className="absolute inset-0 translate-y-[2.5px] rounded-full opacity-80"
-          style={{ backgroundColor: tone.bg, filter: 'brightness(0.68)' }}
+          key={idx}
+          className="absolute inset-0 rounded-full"
+          style={{
+            transform: `translateY(${(idx + 1) * 2.5}px)`,
+            backgroundColor: tone.edge,
+            opacity: 0.9 - idx * 0.14,
+          }}
         />
-      )}
-      {layers > 2 && (
-        <span
-          className="absolute inset-0 translate-y-[5px] rounded-full opacity-65"
-          style={{ backgroundColor: tone.bg, filter: 'brightness(0.5)' }}
-        />
-      )}
+      ))}
       <span
-        className="relative grid h-[24px] min-w-[24px] place-items-center rounded-full px-1 text-[9.5px] font-black leading-none shadow-[0_4px_10px_rgba(0,0,0,0.6)] tabular-nums"
+        className="relative grid h-[26px] min-w-[26px] place-items-center rounded-full shadow-[0_5px_12px_rgba(0,0,0,0.68)]"
         style={{
-          backgroundColor: tone.bg,
-          color: tone.text,
-          border: `2px dashed ${tone.rim}`,
+          background: `repeating-conic-gradient(from -10deg, ${tone.stripe} 0deg 18deg, ${tone.body} 18deg 60deg)`,
+          border: `1.5px solid ${tone.edge}`,
         }}
       >
-        {compactChipAmount(amount)}
+        <span
+          className="grid h-[18px] min-w-[18px] place-items-center rounded-full px-0.5 text-[8.5px] font-black leading-none tabular-nums"
+          style={{
+            backgroundColor: tone.inlay,
+            color: tone.text,
+            border: `1px dashed ${tone.ring}`,
+          }}
+        >
+          {compactChipAmount(amount)}
+        </span>
       </span>
-    </span>
+    </motion.span>
   )
 }
 
@@ -176,9 +173,10 @@ export function RouletteGame() {
   const [target, setTarget] = useState<RouletteNumber | undefined>()
   const [recent, setRecent] = useState<Array<{ id: string; value: number }>>([])
   const [results, setResults] = useState<BetResult[]>([])
-  const [racetrackEnabled, setRacetrackEnabled] = useState(false)
+  const [racetrackEnabled, setRacetrackEnabled] = useState(true)
+  const [neighborsMode, setNeighborsMode] = useState(true)
   const [hoveredBetKey, setHoveredBetKey] = useState<string | null>(null)
-  const [message, setMessage] = useState('Select a chip and place positions on the board')
+  const [message, setMessage] = useState('Select a clay chip and place positions on the European felt')
 
   const pendingReceiptRef = useRef<ReturnType<typeof nextRoll> | null>(null)
   const activeBetsRef = useRef<BetMap>({})
@@ -194,6 +192,26 @@ export function RouletteGame() {
   )
 
   const coveredOnHover = useMemo(() => getCoveredNumbers(hoveredBetKey), [hoveredBetKey])
+
+  // Hot / Cold Number Radar computed from recent spins
+  const radar = useMemo(() => {
+    const counts = new Map<number, number>()
+    for (const num of EUROPEAN_ROULETTE_NUMBERS) counts.set(num, 0)
+    for (const spin of recent) {
+      counts.set(spin.value, (counts.get(spin.value) ?? 0) + 1)
+    }
+
+    const sortedHot = Array.from(counts.entries())
+      .filter(([, count]) => count > 0)
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+      .slice(0, 4)
+
+    const sortedCold = Array.from(counts.entries())
+      .sort((a, b) => a[1] - b[1] || a[0] - b[0])
+      .slice(0, 4)
+
+    return { hot: sortedHot, cold: sortedCold }
+  }, [recent])
 
   const chooseBet = useCallback(
     (key: string) => {
@@ -335,7 +353,7 @@ export function RouletteGame() {
   const onComplete = useCallback(
     (number: RouletteNumber) => {
       setSpinning(false)
-      setRecent((current) => [{ id: `spin-${Date.now()}-${number}`, value: number }, ...current].slice(0, 14))
+      setRecent((current) => [{ id: `spin-${Date.now()}-${number}`, value: number }, ...current].slice(0, 60))
       const receipt = pendingReceiptRef.current
       const roundBets = activeBetsRef.current
       const stake = Object.values(roundBets).reduce<number>((sum, amount) => sum + (amount ?? 0), 0)
@@ -389,11 +407,11 @@ export function RouletteGame() {
 
   const betDockChildren = (
     <div className="space-y-3">
-      {/* Sleek 5-Chip Tactile Selector */}
+      {/* 5-Denomination Clay Casino Chip Selector */}
       <div>
         <div className="mb-1.5 flex items-center justify-between text-[11px]">
-          <span className="font-semibold text-[var(--text-secondary)]">Chip Value</span>
-          <span className="font-bold text-[var(--text-primary)] tabular-nums">{chipValue} GC</span>
+          <span className="font-semibold text-[var(--text-secondary)]">Clay Chip Value</span>
+          <span className="font-bold text-[#f5cf6b] tabular-nums">{chipValue} GC</span>
         </div>
         <div className="grid grid-cols-5 gap-1.5" role="group" aria-label="Roulette chip denominations">
           {CHIP_VALUES.map((val) => {
@@ -409,26 +427,34 @@ export function RouletteGame() {
                   setChipValue(val)
                   playSound('click')
                 }}
-                className={`relative grid aspect-square place-items-center rounded-full text-[11px] font-black transition tabular-nums disabled:opacity-45 ${
+                className={`relative grid aspect-square place-items-center rounded-full transition tabular-nums disabled:opacity-45 ${
                   active
-                    ? '-translate-y-0.5 scale-105 ring-2 ring-[var(--accent-primary)] ring-offset-2 ring-offset-[var(--bg-surface)]'
+                    ? '-translate-y-0.5 scale-105 ring-2 ring-[#f5cf6b] ring-offset-2 ring-offset-[var(--bg-surface)]'
                     : 'opacity-85 hover:-translate-y-0.5 hover:opacity-100'
                 }`}
                 style={{
-                  backgroundColor: tone.bg,
-                  color: tone.text,
-                  border: `3px dashed ${tone.rim}`,
-                  boxShadow: 'inset 0 1px 2px rgba(255,255,255,0.35), 0 4px 10px rgba(0,0,0,0.4)',
+                  background: `repeating-conic-gradient(from -10deg, ${tone.stripe} 0deg 18deg, ${tone.body} 18deg 60deg)`,
+                  border: `1.5px solid ${tone.edge}`,
+                  boxShadow: `0 3px 0 ${tone.edge}, 0 6px 12px rgba(0,0,0,0.45)`,
                 }}
               >
-                {val}
+                <span
+                  className="grid h-[70%] w-[70%] place-items-center rounded-full text-[10px] font-black leading-none"
+                  style={{
+                    backgroundColor: tone.inlay,
+                    color: tone.text,
+                    border: `1.5px dashed ${tone.ring}`,
+                  }}
+                >
+                  {val}
+                </span>
               </button>
             )
           })}
         </div>
       </div>
 
-      {/* Clean Undo / Clear / Rebet / 2x Grid */}
+      {/* Undo / Clear / Rebet / 2x Grid */}
       <div className="grid grid-cols-4 gap-1.5">
         <button
           type="button"
@@ -491,67 +517,121 @@ export function RouletteGame() {
       results={results}
       betDockChildren={betDockChildren}
     >
-      <div className="flex w-full flex-col gap-4">
-        {/* Top Live Recent-Spins Color-Coded Pill Strip */}
-        <div
-          aria-label="Recent roulette numbers"
-          className="no-scrollbar flex min-h-[34px] items-center justify-between gap-2 overflow-x-auto"
-        >
-          <span className="shrink-0 text-xs font-semibold text-[var(--text-secondary)]">
-            {message}
-          </span>
-          <div className="flex items-center gap-1.5">
-            <AnimatePresence initial={false}>
-              {recent.length === 0 ? (
-                <span className="text-xs font-semibold text-[var(--text-muted)]">
-                  Recent spins appear here
-                </span>
+      <div className="flex w-full flex-col gap-3.5">
+        {/* Top Live Recent-Spins Strip + Hot / Cold Number Radar */}
+        <div className="flex flex-col gap-2 rounded-2xl border border-[#b78f44]/35 bg-[#0b1c17]/90 px-3.5 py-2.5 shadow-inner">
+          <div
+            aria-label="Recent roulette numbers"
+            className="no-scrollbar flex min-h-[30px] items-center justify-between gap-2 overflow-x-auto"
+          >
+            <span className="shrink-0 text-xs font-semibold text-[#d7e5dd]">{message}</span>
+            <div className="flex items-center gap-1.5">
+              <AnimatePresence initial={false}>
+                {recent.length === 0 ? (
+                  <span className="text-xs font-semibold text-[#89a598]">
+                    Recent spins appear here
+                  </span>
+                ) : (
+                  recent.slice(0, 14).map((item, idx) => {
+                    const isZero = item.value === 0
+                    const isRed = RED_NUMBERS.has(item.value)
+                    return (
+                      <motion.span
+                        key={item.id}
+                        initial={turboMode ? { opacity: 1 } : { opacity: 0, x: 14, scale: 0.78 }}
+                        animate={{ opacity: 1, x: 0, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.7 }}
+                        transition={{ duration: turboMode ? 0.05 : 0.18 }}
+                        className={`grid h-7 min-w-[28px] shrink-0 place-items-center rounded-md px-1.5 text-xs font-black tabular-nums ${
+                          isZero
+                            ? 'bg-[#00a84f] text-white'
+                            : isRed
+                              ? 'bg-[#c81e3a] text-white'
+                              : 'border border-[#384d5b] bg-[#16222c] text-slate-100'
+                        } ${idx === 0 ? 'ring-2 ring-[#f5cf6b] ring-offset-1 ring-offset-[#0b1c17]' : ''}`}
+                      >
+                        {item.value}
+                      </motion.span>
+                    )
+                  })
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+
+          {/* Hot / Cold Number Radar Pill Strip */}
+          <div
+            aria-label="Hot and cold number radar"
+            className="flex flex-wrap items-center justify-between gap-2 border-t border-[#d6b25e]/15 pt-2 text-[11px]"
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#f97316]/45 bg-[#f97316]/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#fdba74]">
+                <Flame className="h-3 w-3" />
+                Hot
+              </span>
+              {radar.hot.length === 0 ? (
+                <span className="text-[10px] font-semibold text-[#7d998d]">Spin to populate radar</span>
               ) : (
-                recent.map((item, idx) => {
-                  const isZero = item.value === 0
-                  const isRed = RED_NUMBERS.has(item.value)
-                  return (
-                    <motion.span
-                      key={item.id}
-                      initial={turboMode ? { opacity: 1 } : { opacity: 0, x: 14, scale: 0.78 }}
-                      animate={{ opacity: 1, x: 0, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.7 }}
-                      transition={{ duration: turboMode ? 0.05 : 0.18 }}
-                      className={`grid h-7 min-w-[28px] shrink-0 place-items-center rounded-md px-1.5 text-xs font-black tabular-nums ${
-                        isZero
-                          ? 'bg-[#00a84f] text-white'
-                          : isRed
-                            ? 'bg-[#c81e3a] text-white'
-                            : 'border border-[#334857] bg-[#1b2c38] text-slate-100'
-                      } ${idx === 0 ? 'ring-2 ring-[var(--accent-gold)] ring-offset-1 ring-offset-[var(--bg-canvas)]' : ''}`}
-                    >
-                      {item.value}
-                    </motion.span>
-                  )
-                })
+                radar.hot.map(([num, hits]) => (
+                  <button
+                    key={`hot-${num}`}
+                    type="button"
+                    disabled={spinning}
+                    onMouseEnter={() => setHoveredBetKey(`number:${num}`)}
+                    onMouseLeave={() => setHoveredBetKey(null)}
+                    onClick={() => chooseBet(`number:${num}`)}
+                    title={`Bet ${chipValue} GC on hot #${num} (${hits} hit${hits > 1 ? 's' : ''})`}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#f59e0b]/45 bg-[#2c190c] px-2 py-0.5 text-[10px] font-black text-[#fde68a] tabular-nums transition hover:border-[#fde68a] hover:brightness-115 disabled:opacity-45"
+                  >
+                    <span>{num}</span>
+                    <span className="text-[9px] text-[#fb923c]">×{hits}</span>
+                  </button>
+                ))
               )}
-            </AnimatePresence>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#38bdf8]/45 bg-[#38bdf8]/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#7dd3fc]">
+                <Snowflake className="h-3 w-3" />
+                Cold
+              </span>
+              {radar.cold.map(([num, hits]) => (
+                <button
+                  key={`cold-${num}`}
+                  type="button"
+                  disabled={spinning}
+                  onMouseEnter={() => setHoveredBetKey(`number:${num}`)}
+                  onMouseLeave={() => setHoveredBetKey(null)}
+                  onClick={() => chooseBet(`number:${num}`)}
+                  title={`Bet ${chipValue} GC on cold #${num} (${hits} hit${hits === 1 ? '' : 's'})`}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#38bdf8]/35 bg-[#0e2231] px-2 py-0.5 text-[10px] font-black text-[#bae6fd] tabular-nums transition hover:border-[#7dd3fc] hover:brightness-115 disabled:opacity-45"
+                >
+                  <span>{num}</span>
+                  {hits > 0 && <span className="text-[9px] opacity-75">×{hits}</span>}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        {/* Main Split: Glossy European Wheel centered cleanly above full-width Stake Betting Board (side-by-side on 2xl) */}
-        <div className="grid gap-4 2xl:grid-cols-[272px_minmax(0,1fr)] 2xl:items-center">
-          {/* Wheel Showcase */}
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-[#243947] bg-[radial-gradient(circle_at_50%_45%,#172a38_0%,#0f212e_75%)] p-3 shadow-inner">
+        {/* Main Split: Mahogany European Wheel Showcase + Emerald-Brass Betting Felt */}
+        <div className="grid gap-4 2xl:grid-cols-[276px_minmax(0,1fr)] 2xl:items-center">
+          {/* Mahogany Wheel Showcase */}
+          <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-[#b78f44]/60 bg-[radial-gradient(circle_at_50%_45%,#28150e_0%,#140b08_78%)] p-3 shadow-[0_18px_40px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,232,163,0.28)]">
             <PixiRouletteWheel
               ref={wheelRef}
               target={target}
               turbo={turboMode}
               onComplete={onComplete}
-              size={248}
+              size={252}
             />
           </div>
 
-          {/* Dark-Slate Interactive Stake Betting Board */}
-          <div className="flex flex-col gap-3 rounded-2xl border border-[#243947] bg-[#132430] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] sm:p-4">
-            {/* Board Top Bar: Racetrack Toggle & Last Outcome */}
+          {/* Luxury Emerald-Gold Interactive European Betting Board */}
+          <div className="flex flex-col gap-3 rounded-2xl border-2 border-[#b78f44]/55 bg-[radial-gradient(ellipse_at_50%_20%,#0e4f38_0%,#083223_62%,#051f16_100%)] p-3.5 shadow-[inset_0_0_50px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,238,185,0.2)] sm:p-4">
+            {/* Board Top Bar: French Racetrack & Neighbors ±2 Controls + Last Outcome */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -559,30 +639,45 @@ export function RouletteGame() {
                     setRacetrackEnabled((prev) => !prev)
                   }}
                   aria-pressed={racetrackEnabled}
-                  className={`rounded-lg border px-3 py-1.5 text-[11px] font-extrabold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-extrabold transition ${
                     racetrackEnabled
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
-                      : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-white'
+                      ? 'border-[#f5cf6b] bg-[#f5cf6b]/20 text-[#fde68a]'
+                      : 'border-[#d6b25e]/35 bg-[#07261b] text-[#c7dcd1] hover:text-white'
                   }`}
                 >
-                  French Racetrack
+                  <Compass className="h-3.5 w-3.5" />
+                  <span>French Racetrack</span>
                 </button>
-                <span className="hidden text-[11px] font-semibold text-[var(--text-muted)] sm:inline">
-                  Hover outside bets to highlight covered numbers
-                </span>
+                {racetrackEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSound('click')
+                      setNeighborsMode((prev) => !prev)
+                    }}
+                    aria-pressed={neighborsMode}
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                      neighborsMode
+                        ? 'border-[#10d978] bg-[#10d978]/18 text-[#6ee7b7]'
+                        : 'border-[#d6b25e]/30 bg-[#07261b] text-[#a9c5b8] hover:text-white'
+                    }`}
+                  >
+                    Neighbors ±2: {neighborsMode ? 'ON' : 'OFF'}
+                  </button>
+                )}
               </div>
 
               {results[0] && (
-                <span className="text-[11px] font-bold text-[var(--text-secondary)] tabular-nums">
+                <span className="text-[11px] font-bold text-[#d7e5dd] tabular-nums">
                   Last:{' '}
-                  <strong className={results[0].won ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'}>
+                  <strong className={results[0].won ? 'text-[#6ee7b7]' : 'text-[#9bb8aa]'}>
                     {formatMultiplier(results[0].multiplier)} · {formatCredits(results[0].payout)}
                   </strong>
                 </span>
               )}
             </div>
 
-            {/* Optional French Racetrack Oval Call-Bets Strip */}
+            {/* Interactive French Racetrack & Call Bets Bar */}
             <AnimatePresence>
               {racetrackEnabled && (
                 <motion.div
@@ -591,8 +686,8 @@ export function RouletteGame() {
                   exit={{ opacity: 0, height: 0 }}
                   className="overflow-hidden"
                 >
-                  <div className="space-y-2 rounded-xl border border-[#2b4252] bg-[#0e1d27] p-2.5">
-                    <div className="grid grid-cols-4 gap-1.5">
+                  <div className="space-y-2 rounded-xl border border-[#d6b25e]/40 bg-[#062218]/90 p-2.5 shadow-inner">
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                       {FRENCH_CALL_BETS.map((call) => (
                         <button
                           key={call.id}
@@ -601,11 +696,22 @@ export function RouletteGame() {
                           onMouseEnter={() => setHoveredBetKey(call.id)}
                           onMouseLeave={() => setHoveredBetKey(null)}
                           onClick={() => placeCallBet(call.numbers, call.label)}
-                          className="rounded-lg border border-[#2f4757] bg-[#192d3b] px-2 py-2 text-[11px] font-extrabold text-[var(--text-primary)] transition hover:border-[var(--accent-gold)] hover:bg-[#233c4e] disabled:opacity-45"
+                          className="rounded-lg border border-[#d6b25e]/40 bg-[#0b3426] px-2 py-2 text-[11px] font-extrabold text-[#fcecc2] transition hover:border-[#f5cf6b] hover:bg-[#114835] disabled:opacity-45"
                         >
-                          {call.label}
+                          <span className="block">{call.label}</span>
+                          <span className="text-[9px] font-semibold text-[#c5b37c]">
+                            {call.numbers.length} nums
+                          </span>
                         </button>
                       ))}
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] font-semibold text-[#a5c5b7]">
+                      <span>Wheel Order Racetrack</span>
+                      <span>
+                        {neighborsMode
+                          ? 'Hover or click any pocket to cover ±2 wheel neighbors (5 numbers)'
+                          : 'Click any pocket for a straight-up bet'}
+                      </span>
                     </div>
                     <div className="no-scrollbar flex gap-1 overflow-x-auto pb-0.5">
                       {EUROPEAN_ROULETTE_NUMBERS.map((n) => {
@@ -617,12 +723,24 @@ export function RouletteGame() {
                             key={`rt-${n}`}
                             type="button"
                             disabled={spinning}
-                            onMouseEnter={() => setHoveredBetKey(`number:${n}`)}
+                            onMouseEnter={() =>
+                              setHoveredBetKey(neighborsMode ? `neighbors:${n}` : `number:${n}`)
+                            }
                             onMouseLeave={() => setHoveredBetKey(null)}
-                            onClick={() => chooseBet(`number:${n}`)}
-                            className={`h-7 min-w-[26px] shrink-0 rounded text-[10px] font-extrabold text-white transition ${
-                              isZero ? 'bg-[#00a84f]' : isRed ? 'bg-[#c81e3a]' : 'bg-[#203240]'
-                            } ${isHighlighted ? 'brightness-125 ring-2 ring-[var(--accent-gold)]' : 'hover:brightness-115'}`}
+                            onClick={() => {
+                              if (neighborsMode) {
+                                placeCallBet(getWheelNeighbors(n, 2), `Neighbors ±2 (${n})`)
+                              } else {
+                                chooseBet(`number:${n}`)
+                              }
+                            }}
+                            className={`h-7 min-w-[27px] shrink-0 rounded border border-[#d6b25e]/35 text-[10px] font-black text-white transition ${
+                              isZero ? 'bg-[#00a84f]' : isRed ? 'bg-[#c81e3a]' : 'bg-[#192631]'
+                            } ${
+                              isHighlighted
+                                ? 'brightness-125 ring-2 ring-[#f5cf6b]'
+                                : 'hover:brightness-115'
+                            }`}
                           >
                             {n}
                           </button>
@@ -634,7 +752,7 @@ export function RouletteGame() {
               )}
             </AnimatePresence>
 
-            {/* Primary Dark-Slate Number Grid (0 + 3x12 + 2:1 Columns) */}
+            {/* Primary European Number Grid (0 + 3x12 + 2:1 Columns) */}
             <div className="overflow-x-auto pb-1">
               <div className="min-w-[440px] space-y-1.5">
                 <div className="grid grid-cols-[38px_repeat(12,minmax(0,1fr))_40px] grid-rows-3 gap-1">
@@ -645,12 +763,12 @@ export function RouletteGame() {
                     onClick={() => chooseBet('number:0')}
                     onMouseEnter={() => setHoveredBetKey('number:0')}
                     onMouseLeave={() => setHoveredBetKey(null)}
-                    className={`relative row-span-3 flex items-center justify-center rounded-l-xl rounded-r-md border border-[#19c76a]/55 bg-gradient-to-b from-[#00bc58] to-[#008f43] text-base font-black text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] transition hover:brightness-115 disabled:cursor-not-allowed ${
-                      coveredOnHover.has(0) ? 'brightness-125 ring-2 ring-[var(--accent-gold)]' : ''
-                    } ${lastWinner === 0 ? 'ring-2 ring-[var(--accent-gold)] shadow-[0_0_20px_rgba(0,231,1,0.5)]' : ''}`}
+                    className={`relative row-span-3 flex items-center justify-center rounded-l-xl rounded-r-md border border-[#e3c26f]/70 bg-gradient-to-b from-[#00bc58] to-[#00823d] text-base font-black text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] transition hover:brightness-115 disabled:cursor-not-allowed ${
+                      coveredOnHover.has(0) ? 'brightness-125 ring-2 ring-[#f5cf6b]' : ''
+                    } ${lastWinner === 0 ? 'ring-2 ring-[#f5cf6b] shadow-[0_0_20px_rgba(245,207,107,0.65)]' : ''}`}
                   >
                     0
-                    {bets['number:0'] ? <PlacedChipBadge amount={bets['number:0']!} /> : null}
+                    {bets['number:0'] ? <PlacedClayChipStack amount={bets['number:0']!} /> : null}
                   </button>
 
                   {/* 3 Rows x 12 Columns + Right 2:1 Column Bet Buttons */}
@@ -674,20 +792,20 @@ export function RouletteGame() {
                               onMouseLeave={() => setHoveredBetKey(null)}
                               className={`relative flex h-11 items-center justify-center rounded-md border text-[13px] font-black text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition duration-150 tabular-nums disabled:cursor-not-allowed ${
                                 isRed
-                                  ? 'border-[#e03854]/60 bg-gradient-to-b from-[#d92644] to-[#ab1831]'
-                                  : 'border-[#334b5c] bg-gradient-to-b from-[#263a49] to-[#1a2a36]'
+                                  ? 'border-[#e3c26f]/55 bg-gradient-to-b from-[#d92644] to-[#9f142b]'
+                                  : 'border-[#e3c26f]/45 bg-gradient-to-b from-[#233340] to-[#141e27]'
                               } ${
                                 isLit
-                                  ? '-translate-y-[1px] brightness-125 ring-2 ring-[#ffe066] shadow-[0_0_14px_rgba(255,224,102,0.45)]'
+                                  ? '-translate-y-[1px] brightness-125 ring-2 ring-[#f5cf6b] shadow-[0_0_14px_rgba(245,207,107,0.5)]'
                                   : 'hover:brightness-115'
                               } ${
                                 isWinner
-                                  ? 'ring-2 ring-[var(--accent-primary)] shadow-[0_0_20px_rgba(0,231,1,0.55)]'
+                                  ? 'ring-2 ring-[#10d978] shadow-[0_0_22px_rgba(16,217,120,0.65)]'
                                   : ''
                               }`}
                             >
                               {num}
-                              {placedAmount ? <PlacedChipBadge amount={placedAmount} /> : null}
+                              {placedAmount ? <PlacedClayChipStack amount={placedAmount} /> : null}
                             </button>
                           )
                         })}
@@ -699,21 +817,21 @@ export function RouletteGame() {
                           onClick={() => chooseBet(colKey)}
                           onMouseEnter={() => setHoveredBetKey(colKey)}
                           onMouseLeave={() => setHoveredBetKey(null)}
-                          className={`relative flex h-11 items-center justify-center rounded-md border text-xs font-extrabold text-[var(--text-secondary)] transition hover:border-[var(--accent-gold)]/70 hover:bg-[#233a4a] hover:text-white disabled:cursor-not-allowed ${
+                          className={`relative flex h-11 items-center justify-center rounded-md border text-xs font-extrabold transition disabled:cursor-not-allowed ${
                             hoveredBetKey === colKey
-                              ? 'border-[var(--accent-gold)] bg-[#233a4a] text-white'
-                              : 'border-[#2c4353] bg-[#1a2d3a]'
+                              ? 'border-[#f5cf6b] bg-[#14553e] text-white'
+                              : 'border-[#d6b25e]/45 bg-[#0b3929] text-[#f5e7c1] hover:bg-[#114a36]'
                           }`}
                         >
                           2:1
-                          {bets[colKey] ? <PlacedChipBadge amount={bets[colKey]!} /> : null}
+                          {bets[colKey] ? <PlacedClayChipStack amount={bets[colKey]!} /> : null}
                         </button>
                       </div>
                     )
                   })}
                 </div>
 
-                {/* Dozens Row: 1st 12 · 2nd 12 · 3rd 12 (aligned beneath 12 number columns) */}
+                {/* Dozens Row: 1st 12 · 2nd 12 · 3rd 12 */}
                 <div className="grid grid-cols-[38px_1fr_40px] gap-1">
                   <div />
                   <div className="grid grid-cols-3 gap-1.5">
@@ -733,12 +851,12 @@ export function RouletteGame() {
                         onMouseLeave={() => setHoveredBetKey(null)}
                         className={`relative flex h-10 items-center justify-center rounded-md border text-xs font-extrabold transition disabled:cursor-not-allowed ${
                           hoveredBetKey === key
-                            ? 'border-[var(--accent-gold)] bg-[#253e50] text-white'
-                            : 'border-[#2c4353] bg-[#1a2d3a] text-[var(--text-primary)] hover:bg-[#233a4a]'
+                            ? 'border-[#f5cf6b] bg-[#14553e] text-white'
+                            : 'border-[#d6b25e]/45 bg-[#0b3929] text-[#f7eccb] hover:bg-[#114a36]'
                         }`}
                       >
                         {label}
-                        {bets[key] ? <PlacedChipBadge amount={bets[key]!} /> : null}
+                        {bets[key] ? <PlacedClayChipStack amount={bets[key]!} /> : null}
                       </button>
                     ))}
                   </div>
@@ -751,21 +869,21 @@ export function RouletteGame() {
                   <div className="grid grid-cols-6 gap-1.5">
                     {(
                       [
-                        { key: 'low', label: '1–18', tone: 'slate' },
-                        { key: 'even', label: 'EVEN', tone: 'slate' },
+                        { key: 'low', label: '1–18', tone: 'felt' },
+                        { key: 'even', label: 'EVEN', tone: 'felt' },
                         { key: 'red', label: 'RED', tone: 'red' },
                         { key: 'black', label: 'BLACK', tone: 'black' },
-                        { key: 'odd', label: 'ODD', tone: 'slate' },
-                        { key: 'high', label: '19–36', tone: 'slate' },
+                        { key: 'odd', label: 'ODD', tone: 'felt' },
+                        { key: 'high', label: '19–36', tone: 'felt' },
                       ] as const
                     ).map((item) => {
                       const isHovered = hoveredBetKey === item.key
                       const baseTone =
                         item.tone === 'red'
-                          ? 'border-[#e03854]/60 bg-gradient-to-b from-[#d92644] to-[#ab1831] text-white'
+                          ? 'border-[#e3c26f]/55 bg-gradient-to-b from-[#d92644] to-[#9f142b] text-white'
                           : item.tone === 'black'
-                            ? 'border-[#334b5c] bg-gradient-to-b from-[#203240] to-[#142029] text-white'
-                            : 'border-[#2c4353] bg-[#1a2d3a] text-[var(--text-primary)] hover:bg-[#233a4a]'
+                            ? 'border-[#e3c26f]/45 bg-gradient-to-b from-[#233340] to-[#131d25] text-white'
+                            : 'border-[#d6b25e]/45 bg-[#0b3929] text-[#f7eccb] hover:bg-[#114a36]'
                       return (
                         <button
                           key={item.key}
@@ -775,11 +893,11 @@ export function RouletteGame() {
                           onMouseEnter={() => setHoveredBetKey(item.key)}
                           onMouseLeave={() => setHoveredBetKey(null)}
                           className={`relative flex h-10 items-center justify-center rounded-md border text-[11px] font-black tracking-wide transition disabled:cursor-not-allowed ${baseTone} ${
-                            isHovered ? 'brightness-125 ring-2 ring-[var(--accent-gold)]' : 'hover:brightness-110'
+                            isHovered ? 'brightness-125 ring-2 ring-[#f5cf6b]' : 'hover:brightness-110'
                           }`}
                         >
                           {item.label}
-                          {bets[item.key] ? <PlacedChipBadge amount={bets[item.key]!} /> : null}
+                          {bets[item.key] ? <PlacedClayChipStack amount={bets[item.key]!} /> : null}
                         </button>
                       )
                     })}

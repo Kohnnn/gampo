@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowLeftRight, Percent, X } from 'lucide-react'
+import { ArrowLeftRight, Flame, Percent, Shield, TrendingDown, TrendingUp, X } from 'lucide-react'
 import { GameWorkspace } from '../../ui/GameWorkspace'
 import { round2 } from '../../core/format'
 import { nextRoll } from '../../core/rng'
@@ -9,6 +9,7 @@ import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
 const HOUSE_EDGE_FACTOR = 99 // 99% RTP (1% edge) Dice math
+const HOUSE_EDGE_PCT = 100 - HOUSE_EDGE_FACTOR
 
 function readDockStake(game: string, fallback: number): number {
   if (typeof document === 'undefined') return fallback
@@ -21,6 +22,88 @@ function clamp(v: number, min: number, max: number) {
   return Math.min(max, Math.max(min, v))
 }
 
+function SessionProfitSparkline({ points }: { points: readonly number[] }) {
+  const w = 136
+  const h = 34
+  const padX = 4
+  const padY = 5
+  const latest = points[points.length - 1] ?? 0
+  const positive = latest >= 0
+  const minVal = Math.min(0, ...points)
+  const maxVal = Math.max(0, ...points)
+  const span = Math.max(1, maxVal - minVal)
+
+  const coords = points.map((val, idx) => {
+    const x =
+      points.length <= 1
+        ? w - padX
+        : padX + (idx / (points.length - 1)) * (w - padX * 2)
+    const y = padY + (1 - (val - minVal) / span) * (h - padY * 2)
+    return { x, y }
+  })
+
+  const zeroY = padY + (1 - (0 - minVal) / span) * (h - padY * 2)
+  const linePath = coords.map((pt, idx) => `${idx === 0 ? 'M' : 'L'}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')
+  const areaPath =
+    coords.length >= 2
+      ? `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${zeroY.toFixed(1)} L${coords[0].x.toFixed(1)},${zeroY.toFixed(1)} Z`
+      : ''
+  const lastPt = coords[coords.length - 1] ?? { x: w - padX, y: zeroY }
+  const strokeColor = positive ? '#00e701' : '#ed4163'
+
+  return (
+    <div
+      aria-label={`Live session profit ${latest >= 0 ? '+' : ''}${latest.toFixed(2)} GC`}
+      className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-gradient-to-b from-[#172330]/95 to-[#0d1620]/95 px-3 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+    >
+      <div className="flex flex-col leading-tight">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+          Session Net
+        </span>
+        <span
+          className={`inline-flex items-center gap-1 text-xs font-black tabular-nums ${
+            positive ? 'text-[var(--accent-primary)]' : 'text-[var(--accent-danger)]'
+          }`}
+        >
+          {positive ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+          {latest >= 0 ? '+' : ''}
+          {latest.toFixed(2)} GC
+        </span>
+      </div>
+      <svg viewBox={`0 0 ${w} ${h}`} className="h-[34px] w-[112px] shrink-0 overflow-visible" aria-hidden="true">
+        <defs>
+          <linearGradient id="dice-spark-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.32" />
+            <stop offset="100%" stopColor={strokeColor} stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+        <line
+          x1={padX}
+          y1={zeroY}
+          x2={w - padX}
+          y2={zeroY}
+          stroke="rgba(148, 163, 184, 0.35)"
+          strokeDasharray="2.5 2.5"
+          strokeWidth="1"
+        />
+        {areaPath && <path d={areaPath} fill="url(#dice-spark-fill)" />}
+        {coords.length >= 2 && (
+          <path
+            d={linePath}
+            fill="none"
+            stroke={strokeColor}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+        <circle cx={lastPt.x} cy={lastPt.y} r="3" fill={strokeColor} />
+        <circle cx={lastPt.x} cy={lastPt.y} r="5.5" fill={strokeColor} fillOpacity="0.25" />
+      </svg>
+    </div>
+  )
+}
+
 export function DiceGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
@@ -31,6 +114,8 @@ export function DiceGame() {
   const [roll, setRoll] = useState<number | null>(null)
   const [rollSeq, setRollSeq] = useState(0)
   const [lastWon, setLastWon] = useState<boolean | null>(null)
+  const [winStreak, setWinStreak] = useState(0)
+  const [profitHistory, setProfitHistory] = useState<number[]>([0])
   const [results, setResults] = useState<BetResult[]>([])
   const lastStakeRef = useRef(10)
 
@@ -69,6 +154,7 @@ export function DiceGame() {
     (stake: number): { profit: number; won: boolean } | null => {
       if (!placeStake(stake, 'dice')) return null
       lastStakeRef.current = stake
+      playSound('diceRoll', { volumeScale: 0.55 })
       const receipt = nextRoll('dice')
       const generated = Number((receipt.roll * 100).toFixed(2))
       const won = direction === 'over' ? generated > threshold : generated < threshold
@@ -78,6 +164,11 @@ export function DiceGame() {
       setRoll(generated)
       setLastWon(won)
       setRollSeq((s) => s + 1)
+      setWinStreak((prev) => (won ? prev + 1 : 0))
+      setProfitHistory((prev) => {
+        const lastNet = prev[prev.length - 1] ?? 0
+        return [...prev.slice(-31), round2(lastNet + net)]
+      })
 
       if (won) {
         creditReturn(payout, 'dice', { direction, threshold, roll: generated })
@@ -160,175 +251,246 @@ export function DiceGame() {
         </div>
       }
     >
-      <div className="mx-auto flex w-full max-w-3xl flex-col justify-between gap-8 py-2">
-        {/* Top-Right Horizontal Recent-Roll Pill Strip */}
-        <div
-          aria-label="Recent dice rolls"
-          className="no-scrollbar flex min-h-[34px] items-center justify-end gap-1.5 overflow-x-auto"
-        >
-          <AnimatePresence initial={false}>
-            {results.length === 0 ? (
-              <span className="text-xs font-semibold text-[var(--text-muted)]">
-                Recent rolls will appear here
-              </span>
-            ) : (
-              results.slice(0, 10).map((item) => {
-                const rolledNum = Number(item.meta?.generated ?? 0)
-                return (
-                  <motion.span
-                    key={item.id}
-                    initial={turboMode ? { opacity: 1 } : { opacity: 0, x: 18, scale: 0.8 }}
-                    animate={{ opacity: 1, x: 0, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.7 }}
-                    transition={{ duration: turboMode ? 0.05 : 0.2 }}
-                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-extrabold tabular-nums shadow-sm ${
-                      item.won
-                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)] shadow-[0_0_12px_rgba(0,231,1,0.28)]'
-                        : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {rolledNum.toFixed(2)}
-                  </motion.span>
-                )
-              })
-            )}
-          </AnimatePresence>
+      <div className="mx-auto flex w-full max-w-3xl flex-col justify-between gap-5 py-1">
+        {/* Telemetry Header: Hot-Streak Flame Counter + Live Session Profit Sparkline + Recent Rolls */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Hot-Streak Flame Counter */}
+            <motion.div
+              key={`dice-streak-${winStreak}`}
+              initial={winStreak > 0 && !turboMode ? { scale: 0.85 } : false}
+              animate={{ scale: 1 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 20 }}
+              aria-label={`Win streak ${winStreak}`}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-black tracking-wide tabular-nums transition-all ${
+                winStreak >= 3
+                  ? 'border-amber-400/70 bg-gradient-to-r from-amber-500/25 via-orange-500/25 to-rose-500/25 text-amber-200 shadow-[0_0_22px_rgba(245,158,11,0.38)]'
+                  : winStreak >= 1
+                    ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-300'
+                    : 'border-white/10 bg-[#121d28]/90 text-[var(--text-muted)]'
+              }`}
+            >
+              <Flame
+                className={`h-4 w-4 ${
+                  winStreak >= 3
+                    ? 'animate-pulse fill-amber-400 text-orange-400'
+                    : winStreak >= 1
+                      ? 'text-emerald-400'
+                      : 'text-slate-500'
+                }`}
+              />
+              <span>{winStreak}× STREAK</span>
+            </motion.div>
+
+            {/* Compact SVG Live Session Profit Sparkline */}
+            <SessionProfitSparkline points={profitHistory} />
+          </div>
+
+          {/* Top-Right Horizontal Recent-Roll Pill Strip */}
+          <div
+            aria-label="Recent dice rolls"
+            className="no-scrollbar flex min-h-[34px] max-w-full flex-1 items-center justify-end gap-1.5 overflow-x-auto"
+          >
+            <AnimatePresence initial={false}>
+              {results.length === 0 ? (
+                <span className="text-xs font-semibold text-[var(--text-muted)]">
+                  Recent rolls appear here
+                </span>
+              ) : (
+                results.slice(0, 8).map((item) => {
+                  const rolledNum = Number(item.meta?.generated ?? 0)
+                  return (
+                    <motion.span
+                      key={item.id}
+                      initial={turboMode ? { opacity: 1 } : { opacity: 0, x: 16, scale: 0.8 }}
+                      animate={{ opacity: 1, x: 0, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.7 }}
+                      transition={{ duration: turboMode ? 0.05 : 0.2 }}
+                      className={`shrink-0 rounded-full px-3 py-1 text-xs font-extrabold tabular-nums shadow-sm ${
+                        item.won
+                          ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)] shadow-[0_0_12px_rgba(0,231,1,0.28)]'
+                          : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {rolledNum.toFixed(2)}
+                    </motion.span>
+                  )
+                })
+              )}
+            </AnimatePresence>
+          </div>
         </div>
 
-        {/* Center Stake-Exact Dual Red/Green Slider Stage */}
-        <div className="relative px-2 py-14 sm:px-5 sm:py-16">
+        {/* Live Win Chance / Multiplier / Edge Metallic HUD Cards */}
+        <div className="grid grid-cols-3 gap-2.5">
+          <div className="rounded-xl border border-slate-400/20 bg-gradient-to-b from-[#1e2c3b] via-[#131e2a] to-[#0d1620] px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_6px_16px_rgba(0,0,0,0.3)]">
+            <span className="block text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+              Win Chance
+            </span>
+            <strong className="mt-0.5 block text-lg font-black tracking-tight text-emerald-300 tabular-nums">
+              {chance.toFixed(2)}%
+            </strong>
+          </div>
+          <div className="rounded-xl border border-amber-300/25 bg-gradient-to-b from-[#242b38] via-[#151c27] to-[#0e141d] px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,230,150,0.18),0_6px_16px_rgba(0,0,0,0.3)]">
+            <span className="block text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+              Multiplier
+            </span>
+            <strong className="mt-0.5 block text-lg font-black tracking-tight text-amber-300 tabular-nums">
+              {multiplier.toFixed(4)}×
+            </strong>
+          </div>
+          <div className="rounded-xl border border-sky-300/20 bg-gradient-to-b from-[#1c2a3a] via-[#131d29] to-[#0c141d] px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(186,230,253,0.16),0_6px_16px_rgba(0,0,0,0.3)]">
+            <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+              <Shield className="h-3 w-3 text-sky-400" />
+              Edge
+            </span>
+            <strong className="mt-0.5 block text-lg font-black tracking-tight text-sky-200 tabular-nums">
+              {HOUSE_EDGE_PCT.toFixed(2)}%
+            </strong>
+          </div>
+        </div>
+
+        {/* Center 3D Chrome Telemetry Slider & Animated Rolling Indicator Badge */}
+        <div className="relative px-2 py-12 sm:px-5 sm:py-14">
           {/* Numeric Scale Ticks */}
           <div className="relative mb-6 flex justify-between px-3 text-xs font-extrabold text-[var(--text-secondary)] tabular-nums">
             {[0, 25, 50, 75, 100].map((tick) => (
               <div key={tick} className="flex flex-col items-center gap-1.5">
                 <span>{tick}</span>
-                <span className="h-2 w-0.5 rounded-full bg-[#2f4553]" />
+                <span className="h-2.5 w-0.5 rounded-full bg-gradient-to-b from-slate-300/70 to-slate-600/40" />
               </div>
             ))}
           </div>
 
-          {/* Thick Rounded Dark-Slate Track Housing (#2f4553) */}
-          <div className="relative rounded-full border-[6px] border-[#2f4553] bg-[#0f212e] p-2.5 shadow-[inset_0_4px_12px_rgba(0,0,0,0.6),0_14px_34px_rgba(0,0,0,0.38)]">
-            {/* Spring-Animated Floating Hexagonal Result Cube Sliding Horizontally To Exact Rolled Value */}
-            {roll !== null && (
-              <motion.div
-                initial={false}
-                animate={{ left: `${cubeLeftPct}%` }}
-                transition={
-                  turboMode
-                    ? { duration: 0.06 }
-                    : { type: 'spring', stiffness: 310, damping: 24, mass: 0.85 }
-                }
-                className="pointer-events-none absolute -top-[74px] z-30 -translate-x-1/2"
-              >
+          {/* 3D Brushed-Chrome & Obsidian Telemetry Track Housing */}
+          <div className="relative rounded-full border-2 border-slate-300/30 bg-gradient-to-b from-[#334659] via-[#1c2c3c] to-[#0f1a24] p-[7px] shadow-[0_14px_34px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.32),inset_0_-2px_6px_rgba(0,0,0,0.65)]">
+            <div className="relative rounded-full border border-black/50 bg-[#09151e] p-2.5 shadow-[inset_0_4px_12px_rgba(0,0,0,0.75)]">
+              {/* Spring-Animated Metallic Hexagonal Rolling Indicator Badge */}
+              {roll !== null && (
                 <motion.div
-                  key={`cube-pulse-${rollSeq}`}
-                  initial={turboMode ? { scale: 1 } : { scale: 0.78, y: 6 }}
-                  animate={{ scale: 1, y: 0 }}
+                  initial={false}
+                  animate={{ left: `${cubeLeftPct}%` }}
                   transition={
                     turboMode
-                      ? { duration: 0.04 }
-                      : { type: 'spring', stiffness: 460, damping: 20 }
+                      ? { duration: 0.06 }
+                      : { type: 'spring', stiffness: 310, damping: 24, mass: 0.85 }
                   }
-                  className="relative flex flex-col items-center"
+                  className="pointer-events-none absolute -top-[82px] z-30 -translate-x-1/2"
                 >
-                  <div
-                    className={`relative grid h-[58px] w-[66px] place-items-center transition-colors duration-150 ${
-                      lastWon
-                        ? 'drop-shadow-[0_0_18px_rgba(0,231,1,0.55)]'
-                        : 'drop-shadow-[0_0_18px_rgba(237,65,99,0.52)]'
-                    }`}
+                  <motion.div
+                    key={`cube-pulse-${rollSeq}`}
+                    initial={turboMode ? { scale: 1 } : { scale: 0.74, y: 8 }}
+                    animate={{ scale: 1, y: 0 }}
+                    transition={
+                      turboMode
+                        ? { duration: 0.04 }
+                        : { type: 'spring', stiffness: 460, damping: 19 }
+                    }
+                    className="relative flex flex-col items-center"
                   >
-                    <svg
-                      viewBox="0 0 88 76"
-                      className="absolute inset-0 h-full w-full"
-                      aria-hidden="true"
-                    >
-                      <polygon
-                        points="44,3 83,21 83,55 44,73 5,55 5,21"
-                        fill={lastWon ? '#102920' : '#2a141d'}
-                        stroke={lastWon ? '#00e701' : '#ed4163'}
-                        strokeWidth="3.5"
-                        strokeLinejoin="round"
-                      />
-                      <polygon
-                        points="44,8 78,24 78,52 44,68 10,52 10,24"
-                        fill="none"
-                        stroke={lastWon ? 'rgba(125,255,125,0.28)' : 'rgba(255,155,176,0.28)'}
-                        strokeWidth="1.2"
-                      />
-                    </svg>
-                    <span
-                      className={`relative z-10 text-[13px] font-black tracking-tight tabular-nums ${
-                        lastWon ? 'text-[#5dff5e]' : 'text-[#ff7b96]'
+                    <div
+                      className={`relative grid h-[62px] w-[72px] place-items-center transition-colors duration-150 ${
+                        lastWon
+                          ? 'drop-shadow-[0_0_22px_rgba(0,231,1,0.62)]'
+                          : 'drop-shadow-[0_0_20px_rgba(237,65,99,0.58)]'
                       }`}
                     >
-                      {roll.toFixed(2)}
-                    </span>
-                  </div>
-                  {/* Crisp downward marker tip */}
-                  <span
-                    className={`-mt-1 h-2.5 w-0.5 rounded-full ${
-                      lastWon ? 'bg-[#00e701]' : 'bg-[#ed4163]'
-                    }`}
-                  />
+                      <svg
+                        viewBox="0 0 88 76"
+                        className="absolute inset-0 h-full w-full"
+                        aria-hidden="true"
+                      >
+                        <defs>
+                          <linearGradient id="dice-badge-chrome" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor={lastWon ? '#1b4332' : '#4a1829'} />
+                            <stop offset="100%" stopColor={lastWon ? '#0b1f18' : '#220b13'} />
+                          </linearGradient>
+                        </defs>
+                        <polygon
+                          points="44,3 83,21 83,55 44,73 5,55 5,21"
+                          fill="url(#dice-badge-chrome)"
+                          stroke={lastWon ? '#00e701' : '#ed4163'}
+                          strokeWidth="3.5"
+                          strokeLinejoin="round"
+                        />
+                        <polygon
+                          points="44,8 78,24 78,52 44,68 10,52 10,24"
+                          fill="none"
+                          stroke={lastWon ? 'rgba(167,243,208,0.45)' : 'rgba(253,164,175,0.42)'}
+                          strokeWidth="1.2"
+                        />
+                      </svg>
+                      <span
+                        className={`relative z-10 text-[14px] font-black tracking-tight tabular-nums ${
+                          lastWon ? 'text-[#7dff7e]' : 'text-[#ff8aa1]'
+                        }`}
+                      >
+                        {roll.toFixed(2)}
+                      </span>
+                    </div>
+                    <span
+                      className={`-mt-1 h-3 w-1 rounded-full ${
+                        lastWon ? 'bg-[#00e701] shadow-[0_0_8px_#00e701]' : 'bg-[#ed4163] shadow-[0_0_8px_#ed4163]'
+                      }`}
+                    />
+                  </motion.div>
                 </motion.div>
-              </motion.div>
-            )}
+              )}
 
-            {/* Dual Crimson Loss / Neon-Green Win Track */}
-            <div className="relative h-3.5 w-full overflow-visible rounded-full bg-[#09151e]">
-              {/* Left segment */}
-              <div
-                className="absolute inset-y-0 left-0 rounded-l-full transition-[width] duration-75"
-                style={{
-                  width: `${threshold}%`,
-                  background:
-                    direction === 'over'
-                      ? 'linear-gradient(90deg, #b91c42 0%, #ed4163 100%)'
-                      : 'linear-gradient(90deg, #00b801 0%, #00e701 100%)',
-                  boxShadow:
-                    direction === 'over'
-                      ? '0 0 18px rgba(237, 65, 99, 0.52)'
-                      : '0 0 18px rgba(0, 231, 1, 0.52)',
-                }}
-              />
-              {/* Right segment */}
-              <div
-                className="absolute inset-y-0 right-0 rounded-r-full transition-[width] duration-75"
-                style={{
-                  width: `${100 - threshold}%`,
-                  background:
-                    direction === 'over'
-                      ? 'linear-gradient(90deg, #00e701 0%, #4aff4b 100%)'
-                      : 'linear-gradient(90deg, #ed4163 0%, #ff5e7e 100%)',
-                  boxShadow:
-                    direction === 'over'
-                      ? '0 0 18px rgba(0, 231, 1, 0.52)'
-                      : '0 0 18px rgba(237, 65, 99, 0.52)',
-                }}
-              />
+              {/* Dual Crimson Loss / Neon-Green Win Telemetry LED Track */}
+              <div className="relative h-4 w-full overflow-visible rounded-full bg-[#060f16] shadow-[inset_0_2px_4px_rgba(0,0,0,0.85)]">
+                {/* Left segment */}
+                <div
+                  className="absolute inset-y-0 left-0 rounded-l-full transition-[width] duration-75"
+                  style={{
+                    width: `${threshold}%`,
+                    background:
+                      direction === 'over'
+                        ? 'linear-gradient(90deg, #9f1239 0%, #ed4163 100%)'
+                        : 'linear-gradient(90deg, #00a801 0%, #00e701 100%)',
+                    boxShadow:
+                      direction === 'over'
+                        ? '0 0 18px rgba(237, 65, 99, 0.55), inset 0 1px 0 rgba(255,255,255,0.3)'
+                        : '0 0 18px rgba(0, 231, 1, 0.55), inset 0 1px 0 rgba(255,255,255,0.35)',
+                  }}
+                />
+                {/* Right segment */}
+                <div
+                  className="absolute inset-y-0 right-0 rounded-r-full transition-[width] duration-75"
+                  style={{
+                    width: `${100 - threshold}%`,
+                    background:
+                      direction === 'over'
+                        ? 'linear-gradient(90deg, #00e701 0%, #5dff5e 100%)'
+                        : 'linear-gradient(90deg, #ed4163 0%, #ff6b88 100%)',
+                    boxShadow:
+                      direction === 'over'
+                        ? '0 0 18px rgba(0, 231, 1, 0.55), inset 0 1px 0 rgba(255,255,255,0.35)'
+                        : '0 0 18px rgba(237, 65, 99, 0.55), inset 0 1px 0 rgba(255,255,255,0.3)',
+                  }}
+                />
 
-              {/* Native Accessible Range Input */}
-              <input
-                aria-label="Dice threshold slider"
-                type="range"
-                min={2}
-                max={98}
-                step={0.01}
-                value={threshold}
-                onChange={(event) => setThreshold(Number(event.target.value))}
-                className="absolute -inset-y-4 inset-x-0 z-20 h-11 w-full cursor-pointer opacity-0"
-              />
+                {/* Native Accessible Range Input */}
+                <input
+                  aria-label="Dice threshold slider"
+                  type="range"
+                  min={2}
+                  max={98}
+                  step={0.01}
+                  value={threshold}
+                  onChange={(event) => setThreshold(Number(event.target.value))}
+                  className="absolute -inset-y-4 inset-x-0 z-20 h-12 w-full cursor-pointer opacity-0"
+                />
 
-              {/* Ribbed Blue/White Slider Thumb */}
-              <div
-                className="pointer-events-none absolute top-1/2 z-10 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-[3px] rounded-lg border-2 border-[#a5d8ff] bg-gradient-to-b from-[#4da6ff] via-[#2185f5] to-[#1468cc] shadow-[0_6px_18px_rgba(20,117,225,0.6),inset_0_1px_0_rgba(255,255,255,0.65)] transition-[left] duration-75"
-                style={{ left: `${threshold}%` }}
-              >
-                <span className="h-3.5 w-[2px] rounded-full bg-white/95" />
-                <span className="h-3.5 w-[2px] rounded-full bg-white/95" />
-                <span className="h-3.5 w-[2px] rounded-full bg-white/95" />
+                {/* 3D Machined Chrome & Sapphire Precision Slider Thumb */}
+                <div
+                  className="pointer-events-none absolute top-1/2 z-10 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-[3px] rounded-xl border-2 border-slate-100/90 bg-gradient-to-b from-[#e2e8f0] via-[#38bdf8] to-[#0284c7] shadow-[0_6px_20px_rgba(14,165,233,0.62),inset_0_2px_1px_rgba(255,255,255,0.85),inset_0_-2px_4px_rgba(7,89,133,0.85)] transition-[left] duration-75"
+                  style={{ left: `${threshold}%` }}
+                >
+                  <span className="h-4 w-[2px] rounded-full bg-white/95 shadow-sm" />
+                  <span className="h-4 w-[2px] rounded-full bg-white/95 shadow-sm" />
+                  <span className="h-4 w-[2px] rounded-full bg-white/95 shadow-sm" />
+                </div>
               </div>
             </div>
           </div>
@@ -340,6 +502,9 @@ export function DiceGame() {
                 {redTrackPct.toFixed(2)}%
               </strong>
             </span>
+            <span className="rounded-full border border-white/10 bg-[#121d28]/90 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-300 tabular-nums">
+              {direction === 'over' ? `Over ${threshold.toFixed(2)}` : `Under ${threshold.toFixed(2)}`}
+            </span>
             <span>
               Win Zone:{' '}
               <strong className="text-[var(--accent-primary)] tabular-nums">
@@ -349,7 +514,7 @@ export function DiceGame() {
           </div>
         </div>
 
-        {/* Bottom Synchronized 3-Field Bar (Multiplier | Roll Over/Under ⇄ | Win Chance %) */}
+        {/* Bottom Synchronized 3-Field Bar (Multiplier | Roll Over/Under | Win Chance %) */}
         <div className="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-4 sm:grid-cols-3">
           {/* Field 1: Multiplier */}
           <div>

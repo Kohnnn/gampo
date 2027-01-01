@@ -1,12 +1,14 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Sparkles } from 'lucide-react'
+import { Eye, Sparkles } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
+import { PlayingCard } from '../../engines/table/CardDeckView'
+import { ChipStack, chipDenominationForAmount } from '../../engines/table/ChipStack'
 
 export type BaccaratSuit = 'clubs' | 'diamonds' | 'hearts' | 'spades'
 export interface BaccaratCard {
@@ -36,14 +38,14 @@ export interface BigRoadCell {
   coup: BaccaratCoup
 }
 
+export interface BigEyeBoyCell {
+  col: number
+  row: number
+  tone: 'red' | 'blue'
+}
+
 const SUITS: BaccaratSuit[] = ['clubs', 'diamonds', 'hearts', 'spades']
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
-const SUIT_SYMBOL: Record<BaccaratSuit, string> = {
-  spades: '♠',
-  hearts: '♥',
-  diamonds: '♦',
-  clubs: '♣',
-}
 
 function makeShoe(): BaccaratCard[] {
   return shuffle(
@@ -127,60 +129,82 @@ export function buildBigRoad(history: readonly BaccaratCoup[], maxRows = 6): Big
   return cells
 }
 
-const BET_SPECS: ReadonlyArray<{ type: BaccaratBetType; payoutLabel: string; multiplier: number; accent: string }> = [
-  { type: 'Player', payoutLabel: '1 : 1', multiplier: 2, accent: 'border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/20 text-[#7cc4ff]' },
-  { type: 'Banker', payoutLabel: '0.95 : 1', multiplier: 1.95, accent: 'border-[var(--accent-danger)] bg-[var(--accent-danger)]/20 text-[#ff8fa3]' },
-  { type: 'Tie', payoutLabel: '8 : 1', multiplier: 9, accent: 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]' },
-  { type: 'Player Pair', payoutLabel: '11 : 1', multiplier: 12, accent: 'border-[var(--accent-secondary)]/75 bg-[var(--accent-secondary)]/15 text-[#7cc4ff]' },
-  { type: 'Banker Pair', payoutLabel: '11 : 1', multiplier: 12, accent: 'border-[var(--accent-danger)]/75 bg-[var(--accent-danger)]/15 text-[#ff8fa3]' },
-]
+/**
+ * Authentic Macau Big Eye Boy derived symmetry road.
+ * Red circle = symmetric/repeating shoe rhythm; Blue circle = asymmetric/broken rhythm.
+ */
+export function buildBigEyeBoy(history: readonly BaccaratCoup[], maxRows = 6): BigEyeBoyCell[] {
+  const streakLengths: number[] = []
+  const entries: Array<{ streakIdx: number; depth: number }> = []
+  let lastSide: 'Player' | 'Banker' | null = null
 
-function CrispBaccaratCard({
-  card,
-  winning,
-  index,
-  dealRound,
-  turbo,
-}: {
-  card: BaccaratCard
-  winning: boolean
-  index: number
-  dealRound: number
-  turbo: boolean
-}) {
-  const red = card.suit === 'hearts' || card.suit === 'diamonds'
-  const symbol = SUIT_SYMBOL[card.suit]
-  const toneClass = red ? 'text-[#dc2626]' : 'text-[#0f172a]'
+  for (const coup of history) {
+    if (coup.outcome === 'Tie') continue
+    if (lastSide === null || coup.outcome !== lastSide) {
+      streakLengths.push(1)
+      entries.push({ streakIdx: streakLengths.length - 1, depth: 0 })
+    } else {
+      const idx = streakLengths.length - 1
+      streakLengths[idx] += 1
+      entries.push({ streakIdx: idx, depth: streakLengths[idx] - 1 })
+    }
+    lastSide = coup.outcome
+  }
 
-  return (
-    <motion.div
-      key={`${dealRound}-${card.rank}-${card.suit}-${index}`}
-      initial={turbo ? { opacity: 0, scale: 0.92 } : { opacity: 0, y: -22, rotate: 6, scale: 0.84 }}
-      animate={{ opacity: 1, y: 0, rotate: 0, scale: 1 }}
-      transition={
-        turbo
-          ? { duration: 0.08 }
-          : { type: 'spring', stiffness: 250, damping: 22, delay: index * 0.1 }
+  const tones: Array<'red' | 'blue'> = []
+  for (const { streakIdx: c, depth: r } of entries) {
+    if (c < 1 || (c === 1 && r < 1)) continue
+    if (r === 0) {
+      if (c < 2) continue
+      const symmetric = streakLengths[c - 1] === streakLengths[c - 2]
+      tones.push(symmetric ? 'red' : 'blue')
+    } else {
+      const prevLen = streakLengths[c - 1] ?? 0
+      const symmetric = prevLen > r || prevLen <= r - 1
+      tones.push(symmetric ? 'red' : 'blue')
+    }
+  }
+
+  const cells: BigEyeBoyCell[] = []
+  const occupied = new Set<string>()
+  let lastTone: 'red' | 'blue' | null = null
+  let baseCol = -1
+  let curCol = 0
+  let curRow = 0
+
+  for (const tone of tones) {
+    if (lastTone === null) {
+      baseCol = 0
+      curCol = 0
+      curRow = 0
+    } else if (tone === lastTone) {
+      const nextRow = curRow + 1
+      if (nextRow < maxRows && !occupied.has(`${curCol}:${nextRow}`)) {
+        curRow = nextRow
+      } else {
+        curCol += 1
       }
-      aria-label={`${card.rank} of ${card.suit}`}
-      className={`relative flex h-[116px] w-[82px] shrink-0 select-none flex-col justify-between overflow-hidden rounded-[10px] border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] to-[#f4f7fa] p-2 shadow-[0_12px_24px_rgba(0,0,0,0.45),inset_0_1px_0_#ffffff] sm:h-[124px] sm:w-[88px] ${toneClass} ${
-        winning ? 'ring-2 ring-[#00e701] shadow-[0_0_20px_rgba(0,231,1,0.34)]' : ''
-      }`}
-    >
-      <div className="flex flex-col items-start leading-none">
-        <span className="text-[17px] font-black tracking-tight">{card.rank}</span>
-        <span className="mt-0.5 text-[14px] leading-none">{symbol}</span>
-      </div>
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <span className="text-[38px] leading-none opacity-95">{symbol}</span>
-      </div>
-      <div className="flex rotate-180 flex-col items-start self-end leading-none">
-        <span className="text-[17px] font-black tracking-tight">{card.rank}</span>
-        <span className="mt-0.5 text-[14px] leading-none">{symbol}</span>
-      </div>
-    </motion.div>
-  )
+    } else {
+      baseCol += 1
+      while (occupied.has(`${baseCol}:0`)) baseCol += 1
+      curCol = baseCol
+      curRow = 0
+    }
+    lastTone = tone
+    occupied.add(`${curCol}:${curRow}`)
+    cells.push({ col: curCol, row: curRow, tone })
+  }
+
+  return cells
 }
+
+const BET_SPECS: ReadonlyArray<{ type: BaccaratBetType; shortLabel: string; payoutLabel: string; multiplier: number; accent: string }> = [
+  { type: 'Player', shortLabel: 'PLAYER', payoutLabel: '1 : 1', multiplier: 2, accent: 'border-[#5aa9ff] bg-[#163d70]/80 text-[#a5d2ff]' },
+  { type: 'Banker', shortLabel: 'BANKER', payoutLabel: '0.95 : 1', multiplier: 1.95, accent: 'border-[#f4647f] bg-[#74162d]/85 text-[#ffb3c2]' },
+  { type: 'Tie', shortLabel: 'TIE', payoutLabel: '8 : 1', multiplier: 9, accent: 'border-[#34d399] bg-[#0b4d38]/85 text-[#86efac]' },
+  { type: 'Player Pair', shortLabel: 'P PAIR', payoutLabel: '11 : 1', multiplier: 12, accent: 'border-[#5aa9ff]/80 bg-[#13325c]/80 text-[#a5d2ff]' },
+  { type: 'Banker Pair', shortLabel: 'B PAIR', payoutLabel: '11 : 1', multiplier: 12, accent: 'border-[#f4647f]/80 bg-[#5e1225]/80 text-[#ffb3c2]' },
+]
 
 function IdleCardSlots({ label }: { label: string }) {
   return (
@@ -188,7 +212,7 @@ function IdleCardSlots({ label }: { label: string }) {
       {[0, 1].map((slot) => (
         <div
           key={slot}
-          className="h-[116px] w-[82px] rounded-[10px] border border-dashed border-[var(--border)] bg-[var(--bg-canvas)]/55 sm:h-[124px] sm:w-[88px]"
+          className="h-[116px] w-[82px] rounded-[11px] border border-dashed border-[#e2c06e]/35 bg-[#250711]/55 shadow-inner sm:h-[126px] sm:w-[88px]"
         />
       ))}
     </div>
@@ -205,10 +229,17 @@ export function BaccaratGame() {
   const coupSeqRef = useRef(0)
   const [selectedCoup, setSelectedCoup] = useState<BaccaratCoup | null>(null)
   const [dealCount, setDealCount] = useState(0)
+  const [squeezeMode, setSqueezeMode] = useState(false)
+  const [squeezing, setSqueezing] = useState(false)
+  const [revealedPlayerCount, setRevealedPlayerCount] = useState(0)
+  const [revealedBankerCount, setRevealedBankerCount] = useState(0)
   const [message, setMessage] = useState('Banker selected · Place a practice stake to deal')
   const [naturalBanner, setNaturalBanner] = useState<string | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
   const [stake, setStake] = useState(10)
+
+  const squeezeTimersRef = useRef<number[]>([])
+  const pendingFinalizeRef = useRef<(() => void) | null>(null)
 
   const turboMode = useWalletStore((state) => state.turboMode)
   const placeStake = useWalletStore((state) => state.placeStake)
@@ -216,111 +247,213 @@ export function BaccaratGame() {
 
   const activeSpec = BET_SPECS.find((spec) => spec.type === selection) ?? BET_SPECS[1]
 
-  const play = useCallback((amount: number): { profit: number; won: boolean } | null => {
-    const safeStake = round2(Math.max(1, Number.isFinite(amount) ? amount : 10))
-    if (!placeStake(safeStake, 'baccarat')) return null
-    const cards = shoeRef.current.length < 24 ? makeShoe() : [...shoeRef.current]
-    const nextPlayer = [cards.shift()!, cards.shift()!]
-    const nextBanker = [cards.shift()!, cards.shift()!]
+  const clearSqueezeTimers = useCallback(() => {
+    squeezeTimersRef.current.forEach((id) => window.clearTimeout(id))
+    squeezeTimersRef.current = []
+  }, [])
 
-    const pInit = computeBaccaratScore(nextPlayer)
-    const bInit = computeBaccaratScore(nextBanker)
-    const playerNatural = pInit >= 8
-    const bankerNatural = bInit >= 8
+  useEffect(() => () => clearSqueezeTimers(), [clearSqueezeTimers])
 
-    let playerThird: number | undefined
-    if (!playerNatural && !bankerNatural && pInit <= 5) {
-      const third = cards.shift()!
-      nextPlayer.push(third)
-      playerThird = third.value
-    }
-    if (!playerNatural && !bankerNatural && shouldBankerDraw(bInit, playerThird)) {
-      nextBanker.push(cards.shift()!)
-    }
+  const snapRevealSqueeze = useCallback(() => {
+    if (!squeezing) return
+    clearSqueezeTimers()
+    const finalize = pendingFinalizeRef.current
+    pendingFinalizeRef.current = null
+    finalize?.()
+  }, [clearSqueezeTimers, squeezing])
 
-    const playerTotal = computeBaccaratScore(nextPlayer)
-    const bankerTotal = computeBaccaratScore(nextBanker)
-    const outcome: BaccaratOutcome =
-      playerTotal > bankerTotal ? 'Player' : playerTotal < bankerTotal ? 'Banker' : 'Tie'
-    const playerPair = nextPlayer[0].rank === nextPlayer[1].rank
-    const bankerPair = nextBanker[0].rank === nextBanker[1].rank
-    const natural = playerNatural || bankerNatural
+  const play = useCallback(
+    (amount: number, allowSqueeze = true): { profit: number; won: boolean } | null => {
+      if (squeezing) return null
+      const safeStake = round2(Math.max(1, Number.isFinite(amount) ? amount : 10))
+      if (!placeStake(safeStake, 'baccarat')) return null
 
-    let multiplier = 0
-    if (selection === 'Tie') {
-      multiplier = outcome === 'Tie' ? 9 : 0
-    } else if (selection === 'Player Pair') {
-      multiplier = playerPair ? 12 : 0
-    } else if (selection === 'Banker Pair') {
-      multiplier = bankerPair ? 12 : 0
-    } else if (selection === outcome) {
-      multiplier = outcome === 'Banker' ? 1.95 : 2
-    } else if (outcome === 'Tie') {
-      multiplier = 1
-    }
+      const cards = shoeRef.current.length < 24 ? makeShoe() : [...shoeRef.current]
+      const nextPlayer = [cards.shift()!, cards.shift()!]
+      const nextBanker = [cards.shift()!, cards.shift()!]
 
-    const payout = round2(safeStake * multiplier)
-    if (payout > 0) creditReturn(payout, 'baccarat', { selection, outcome, natural })
+      const pInit = computeBaccaratScore(nextPlayer)
+      const bInit = computeBaccaratScore(nextBanker)
+      const playerNatural = pInit >= 8
+      const bankerNatural = bInit >= 8
 
-    coupSeqRef.current += 1
-    const coupNumber = coupSeqRef.current
-    const newCoup: BaccaratCoup = {
-      id: `coup-${Date.now()}-${coupNumber}`,
-      coupNumber,
-      outcome,
-      playerScore: playerTotal,
-      bankerScore: bankerTotal,
-      playerPair,
-      bankerPair,
-      natural,
-    }
+      let playerThird: number | undefined
+      if (!playerNatural && !bankerNatural && pInit <= 5) {
+        const third = cards.shift()!
+        nextPlayer.push(third)
+        playerThird = third.value
+      }
+      if (!playerNatural && !bankerNatural && shouldBankerDraw(bInit, playerThird)) {
+        nextBanker.push(cards.shift()!)
+      }
 
-    shoeRef.current = cards
-    setShoe(cards)
-    setPlayer(nextPlayer)
-    setBanker(nextBanker)
-    setStake(safeStake)
-    setDealCount((c) => c + 1)
-    setCoups((prev) => [...prev, newCoup].slice(-60))
-    setSelectedCoup(newCoup)
+      const playerTotal = computeBaccaratScore(nextPlayer)
+      const bankerTotal = computeBaccaratScore(nextBanker)
+      const outcome: BaccaratOutcome =
+        playerTotal > bankerTotal ? 'Player' : playerTotal < bankerTotal ? 'Banker' : 'Tie'
+      const playerPair = nextPlayer[0].rank === nextPlayer[1].rank
+      const bankerPair = nextBanker[0].rank === nextBanker[1].rank
+      const natural = playerNatural || bankerNatural
 
-    if (natural) {
-      const winnerSide =
-        playerTotal === bankerTotal
-          ? 'Natural Tie'
-          : playerTotal > bankerTotal
-            ? `Player Natural ${playerTotal}`
-            : `Banker Natural ${bankerTotal}`
-      setNaturalBanner(winnerSide)
-    } else {
-      setNaturalBanner(null)
-    }
+      let multiplier = 0
+      if (selection === 'Tie') {
+        multiplier = outcome === 'Tie' ? 9 : 0
+      } else if (selection === 'Player Pair') {
+        multiplier = playerPair ? 12 : 0
+      } else if (selection === 'Banker Pair') {
+        multiplier = bankerPair ? 12 : 0
+      } else if (selection === outcome) {
+        multiplier = outcome === 'Banker' ? 1.95 : 2
+      } else if (outcome === 'Tie') {
+        multiplier = 1
+      }
 
-    const net = round2(payout - safeStake)
-    const result: BetResult = {
-      id: `bac-${Date.now()}-${coupNumber}`,
-      game: 'baccarat',
-      stake: safeStake,
-      payout,
-      net,
-      multiplier,
-      won: payout > safeStake,
-      createdAt: Date.now(),
-      meta: { outcome, player: playerTotal, banker: bankerTotal, playerPair, bankerPair, natural },
-    }
-    setResults((old) => [result, ...old].slice(0, 10))
-    setMessage(
-      outcome === 'Tie' && (selection === 'Player' || selection === 'Banker')
-        ? `Tie (${playerTotal}–${bankerTotal}) · Main stake pushed`
-        : `${outcome} wins · Player ${playerTotal} vs Banker ${bankerTotal}`,
-    )
-    playSound(payout > safeStake ? (multiplier >= 9 ? 'bigwin' : 'win') : payout === safeStake ? 'click' : 'lose')
-    return { profit: net, won: payout > safeStake }
-  }, [creditReturn, placeStake, selection])
+      const payout = round2(safeStake * multiplier)
+      const net = round2(payout - safeStake)
+
+      shoeRef.current = cards
+      setShoe(cards)
+      setPlayer(nextPlayer)
+      setBanker(nextBanker)
+      setStake(safeStake)
+      setDealCount((c) => c + 1)
+
+      const finalize = () => {
+        if (payout > 0) creditReturn(payout, 'baccarat', { selection, outcome, natural })
+
+        coupSeqRef.current += 1
+        const coupNumber = coupSeqRef.current
+        const newCoup: BaccaratCoup = {
+          id: `coup-${Date.now()}-${coupNumber}`,
+          coupNumber,
+          outcome,
+          playerScore: playerTotal,
+          bankerScore: bankerTotal,
+          playerPair,
+          bankerPair,
+          natural,
+        }
+
+        setRevealedPlayerCount(nextPlayer.length)
+        setRevealedBankerCount(nextBanker.length)
+        setSqueezing(false)
+        setCoups((prev) => [...prev, newCoup].slice(-60))
+        setSelectedCoup(newCoup)
+
+        if (natural) {
+          const winnerSide =
+            playerTotal === bankerTotal
+              ? `Natural ${playerTotal} Tie`
+              : playerTotal > bankerTotal
+                ? `Player Natural ${playerTotal}`
+                : `Banker Natural ${bankerTotal}`
+          setNaturalBanner(winnerSide)
+        } else {
+          setNaturalBanner(null)
+        }
+
+        const result: BetResult = {
+          id: `bac-${Date.now()}-${coupNumber}`,
+          game: 'baccarat',
+          stake: safeStake,
+          payout,
+          net,
+          multiplier,
+          won: payout > safeStake,
+          createdAt: Date.now(),
+          meta: { outcome, player: playerTotal, banker: bankerTotal, playerPair, bankerPair, natural },
+        }
+        setResults((old) => [result, ...old].slice(0, 10))
+        setMessage(
+          outcome === 'Tie' && (selection === 'Player' || selection === 'Banker')
+            ? `Tie (${playerTotal}–${bankerTotal}) · Main stake pushed`
+            : `${outcome} wins · Player ${playerTotal} vs Banker ${bankerTotal}`,
+        )
+        playSound(payout > safeStake ? (multiplier >= 9 ? 'bigwin' : 'win') : payout === safeStake ? 'click' : 'lose')
+      }
+
+      if (squeezeMode && allowSqueeze && !turboMode) {
+        clearSqueezeTimers()
+        setSqueezing(true)
+        setNaturalBanner(null)
+        setRevealedPlayerCount(0)
+        setRevealedBankerCount(0)
+        setMessage('Squeezing cards… peeling Player & Banker hands')
+        playSound('deal')
+        pendingFinalizeRef.current = finalize
+
+        const steps: Array<{ delay: number; fn: () => void }> = [
+          {
+            delay: 320,
+            fn: () => {
+              setRevealedPlayerCount(1)
+              playSound('flip')
+            },
+          },
+          {
+            delay: 640,
+            fn: () => {
+              setRevealedBankerCount(1)
+              playSound('flip')
+            },
+          },
+          {
+            delay: 1020,
+            fn: () => {
+              setRevealedPlayerCount(2)
+              playSound('flip')
+            },
+          },
+          {
+            delay: 1420,
+            fn: () => {
+              setRevealedBankerCount(2)
+              playSound('flip')
+            },
+          },
+        ]
+        let cursor = 1420
+        if (nextPlayer.length === 3) {
+          cursor += 460
+          steps.push({
+            delay: cursor,
+            fn: () => {
+              setRevealedPlayerCount(3)
+              playSound('flip')
+            },
+          })
+        }
+        if (nextBanker.length === 3) {
+          cursor += 460
+          steps.push({
+            delay: cursor,
+            fn: () => {
+              setRevealedBankerCount(3)
+              playSound('flip')
+            },
+          })
+        }
+        steps.push({
+          delay: cursor + 340,
+          fn: () => {
+            pendingFinalizeRef.current = null
+            finalize()
+          },
+        })
+
+        squeezeTimersRef.current = steps.map((step) => window.setTimeout(step.fn, step.delay))
+      } else {
+        finalize()
+      }
+
+      return { profit: net, won: payout > safeStake }
+    },
+    [clearSqueezeTimers, creditReturn, placeStake, selection, squeezeMode, squeezing, turboMode],
+  )
 
   const handleAutoTick = useCallback(async () => {
     const tickStake = readDockStake(stake)
-    const res = play(tickStake)
+    const res = play(tickStake, false)
     return res ?? { profit: 0, won: false }
   }, [play, stake])
 
@@ -332,31 +465,58 @@ export function BaccaratGame() {
     return map
   }, [bigRoadCells])
 
+  const bigEyeCells = useMemo(() => buildBigEyeBoy(coups, 6), [coups])
+  const bigEyeCols = useMemo(() => Math.max(12, ...bigEyeCells.map((c) => c.col + 2)), [bigEyeCells])
+  const bigEyeMap = useMemo(() => {
+    const map = new Map<string, BigEyeBoyCell>()
+    bigEyeCells.forEach((cell) => map.set(`${cell.col}:${cell.row}`, cell))
+    return map
+  }, [bigEyeCells])
+
   const stats = useMemo(() => {
     const bankerCount = coups.filter((c) => c.outcome === 'Banker').length
     const playerCount = coups.filter((c) => c.outcome === 'Player').length
     const tieCount = coups.filter((c) => c.outcome === 'Tie').length
-    return { bankerCount, playerCount, tieCount }
+    const total = coups.length
+    const pct = (n: number) => (total > 0 ? Math.round((n / total) * 100) : 0)
+    return {
+      bankerCount,
+      playerCount,
+      tieCount,
+      bankerPct: pct(bankerCount),
+      playerPct: pct(playerCount),
+      tiePct: pct(tieCount),
+    }
   }, [coups])
 
-  const lastOutcome = coups.length ? coups[coups.length - 1].outcome : null
+  const lastOutcome = !squeezing && coups.length ? coups[coups.length - 1].outcome : null
+  const visiblePlayerScore =
+    player.length > 0 && revealedPlayerCount > 0
+      ? computeBaccaratScore(player.slice(0, revealedPlayerCount))
+      : null
+  const visibleBankerScore =
+    banker.length > 0 && revealedBankerCount > 0
+      ? computeBaccaratScore(banker.slice(0, revealedBankerCount))
+      : null
+  const activeChipValue = chipDenominationForAmount(stake)
 
   const dock = (
     <div className="space-y-2.5">
       <div className="flex items-center justify-between text-[11px]">
-        <span className="font-semibold text-[var(--text-secondary)]">Bet Side</span>
-        <span className="font-bold text-[var(--accent-gold)]">{selection}</span>
+        <span className="font-semibold text-[var(--text-secondary)]">VIP Bet Zone</span>
+        <span className="font-bold text-[#f5cf6b]">{selection}</span>
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         {BET_SPECS.map(({ type, payoutLabel, accent }) => (
           <button
             type="button"
             key={type}
+            disabled={squeezing}
             onClick={() => {
               playSound('chip')
               setSelection(type)
             }}
-            className={`flex flex-col items-center rounded-lg border px-2 py-2 text-[11px] font-bold transition ${
+            className={`flex flex-col items-center rounded-lg border px-2 py-2 text-[11px] font-bold transition disabled:opacity-45 ${
               selection === type
                 ? accent
                 : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
@@ -374,234 +534,452 @@ export function BaccaratGame() {
     <GameWorkspace
       game="baccarat"
       onPlay={(amount) => {
-        play(amount)
+        play(amount, true)
       }}
       results={results}
       betDockChildren={dock}
+      activeRound={squeezing}
       supportsAuto
       onAutoTick={handleAutoTick}
       expectedMultiplier={activeSpec.multiplier}
       turboMode={turboMode}
     >
-      {/* Sleek Dark-Slate Stake Felt */}
-      <div className="relative flex min-h-[500px] w-full flex-col justify-between gap-4 overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_50%_30%,var(--bg-surface)_0%,var(--bg-canvas)_72%)] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_50px_rgba(0,0,0,0.45)]">
-        {/* Top Compact Status Pill & 8-Deck Shoe Counter */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-          <span className="rounded-full border border-[var(--border)] bg-[var(--bg-panel)]/90 px-3.5 py-1.5 text-xs font-bold text-[var(--text-secondary)]">
-            {message}
-          </span>
-          <div className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/90 px-3 py-1.5 text-xs">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">8-Deck</span>
-            <strong className="font-black text-[var(--text-primary)] tabular-nums">{shoe.length}</strong>
-          </div>
-        </div>
-
-        {/* Natural 8 / 9 Callout */}
-        <AnimatePresence>
-          {naturalBanner && (
-            <motion.div
-              key={`${dealCount}-natural`}
-              initial={{ opacity: 0, scale: 0.9, y: -6 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={turboMode ? { duration: 0.08 } : undefined}
-              className="relative z-10 mx-auto inline-flex items-center gap-2 rounded-full border border-[var(--accent-gold)]/70 bg-[var(--accent-gold)]/15 px-4 py-1 text-xs font-black uppercase tracking-widest text-[var(--accent-gold)]"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              {naturalBanner}!
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Player vs Banker Crisp Ivory Card Zones */}
-        <div className="relative z-10 grid items-stretch gap-4 md:grid-cols-2">
+      {/* Luxury Macau Crimson-Gold VIP Baccarat Table */}
+      <div className="relative w-full rounded-[28px] border-[3px] border-[#c8a14d]/80 bg-gradient-to-b from-[#2f1419] via-[#1c0a0e] to-[#110508] p-2.5 shadow-[0_24px_60px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,232,163,0.42)] sm:p-3.5">
+        <div className="relative flex min-h-[540px] w-full flex-col justify-between gap-4 overflow-hidden rounded-[22px] border border-[#e3c26f]/55 bg-[radial-gradient(ellipse_at_50%_24%,#641326_0%,#3a0a16_56%,#1f050c_100%)] p-4 shadow-[inset_0_0_72px_rgba(0,0,0,0.62),inset_0_1px_0_rgba(255,244,205,0.22)] sm:p-6">
+          {/* Gilded oval VIP table inlay & subtle spotlight */}
           <div
-            onClick={() => setSelection('Player')}
-            className={`cursor-pointer rounded-2xl border p-4 transition ${
-              lastOutcome === 'Player'
-                ? 'border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/12 shadow-[0_0_24px_rgba(20,117,225,0.25)]'
-                : selection === 'Player' || selection === 'Player Pair'
-                  ? 'border-[var(--accent-secondary)]/65 bg-[var(--bg-panel)]/75'
-                  : 'border-[var(--border)] bg-[var(--bg-panel)]/55'
-            }`}
-          >
-            <div className="mb-3 flex items-center justify-between border-b border-[var(--border)] pb-2">
-              <span className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#7cc4ff]">Player</span>
-              <strong className="rounded-full border border-[var(--accent-secondary)]/50 bg-[var(--bg-canvas)] px-3 py-0.5 text-sm font-black tabular-nums text-[#7cc4ff]">
-                {player.length ? computeBaccaratScore(player) : '—'}
-              </strong>
-            </div>
-            {player.length === 0 ? (
-              <IdleCardSlots label="Player card slots" />
-            ) : (
-              <div className="flex min-h-[124px] flex-wrap items-center justify-center gap-2.5">
-                {player.map((card, index) => (
-                  <CrispBaccaratCard
-                    key={`${dealCount}-p-${index}`}
-                    card={card}
-                    winning={lastOutcome === 'Player'}
-                    index={index}
-                    dealRound={dealCount}
-                    turbo={turboMode}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-3 rounded-[999px] border border-[#e6c46e]/22"
+          />
           <div
-            onClick={() => setSelection('Banker')}
-            className={`cursor-pointer rounded-2xl border p-4 transition ${
-              lastOutcome === 'Banker'
-                ? 'border-[var(--accent-danger)] bg-[var(--accent-danger)]/12 shadow-[0_0_24px_rgba(237,65,99,0.25)]'
-                : selection === 'Banker' || selection === 'Banker Pair'
-                  ? 'border-[var(--accent-danger)]/65 bg-[var(--bg-panel)]/75'
-                  : 'border-[var(--border)] bg-[var(--bg-panel)]/55'
-            }`}
-          >
-            <div className="mb-3 flex items-center justify-between border-b border-[var(--border)] pb-2">
-              <span className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#ff8fa3]">Banker</span>
-              <strong className="rounded-full border border-[var(--accent-danger)]/50 bg-[var(--bg-canvas)] px-3 py-0.5 text-sm font-black tabular-nums text-[#ff8fa3]">
-                {banker.length ? computeBaccaratScore(banker) : '—'}
-              </strong>
-            </div>
-            {banker.length === 0 ? (
-              <IdleCardSlots label="Banker card slots" />
-            ) : (
-              <div className="flex min-h-[124px] flex-wrap items-center justify-center gap-2.5">
-                {banker.map((card, index) => (
-                  <CrispBaccaratCard
-                    key={`${dealCount}-b-${index}`}
-                    card={card}
-                    winning={lastOutcome === 'Banker'}
-                    index={index}
-                    dealRound={dealCount}
-                    turbo={turboMode}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_20%,rgba(245,207,107,0.11),transparent_56%)]"
+          />
 
-        {/* Sharp Legible Bead Plate + Big Road Scoreboards */}
-        <div className="relative z-10 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/95 p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="inline-flex items-center gap-1.5 font-bold text-[#ff8fa3] tabular-nums">
-                <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent-danger)]" /> Banker {stats.bankerCount}
+          {/* Top Bar: Status Pill + Squeeze Mode Toggle + 8-Deck Shoe */}
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full border border-[#e2c06e]/40 bg-[#1a050b]/90 px-3.5 py-1.5 text-xs font-bold text-[#f3e7d3] shadow-md">
+                {message}
               </span>
-              <span className="inline-flex items-center gap-1.5 font-bold text-[#7cc4ff] tabular-nums">
-                <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent-secondary)]" /> Player {stats.playerCount}
-              </span>
-              <span className="inline-flex items-center gap-1.5 font-bold text-[var(--accent-primary)] tabular-nums">
-                <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent-primary)]" /> Tie {stats.tieCount}
-              </span>
-            </div>
-            {selectedCoup && (
-              <span className="rounded-md bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] tabular-nums">
-                Coup #{selectedCoup.coupNumber}: {selectedCoup.outcome} (P {selectedCoup.playerScore} – B {selectedCoup.bankerScore})
-                {selectedCoup.natural ? ' · Natural' : ''}
-              </span>
-            )}
-          </div>
-
-          <div className="grid gap-3 lg:grid-cols-2">
-            {/* Bead Plate */}
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-2.5">
-              <p className="mb-1.5 text-[10px] font-extrabold uppercase tracking-widest text-[var(--text-muted)]">
-                Bead Plate
-              </p>
-              <div className="grid grid-flow-col grid-rows-6 gap-1 overflow-x-auto">
-                {Array.from({ length: 60 }, (_, idx) => {
-                  const coup = coups[idx]
-                  if (!coup) {
-                    return <div key={idx} className="h-6 w-6 rounded border border-[var(--border)]/50 bg-[var(--bg-panel)]/55" />
-                  }
-                  const dotColor =
-                    coup.outcome === 'Banker'
-                      ? 'bg-[var(--accent-danger)] text-white'
-                      : coup.outcome === 'Player'
-                        ? 'bg-[var(--accent-secondary)] text-white'
-                        : 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
-                  return (
-                    <button
-                      type="button"
-                      key={coup.id}
-                      onClick={() => setSelectedCoup(coup)}
-                      title={`Coup #${coup.coupNumber}: ${coup.outcome} (${coup.playerScore}-${coup.bankerScore})`}
-                      className={`relative grid h-6 w-6 place-items-center rounded-full text-[10px] font-black transition hover:scale-110 ${dotColor} ${
-                        selectedCoup?.id === coup.id ? 'ring-2 ring-[var(--accent-gold)]' : ''
-                      }`}
-                    >
-                      {coup.outcome[0]}
-                      {coup.bankerPair && (
-                        <span className="absolute -left-0.5 -top-0.5 h-2 w-2 rounded-full border border-[var(--bg-canvas)] bg-[var(--accent-danger)]" />
-                      )}
-                      {coup.playerPair && (
-                        <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-[var(--bg-canvas)] bg-[var(--accent-secondary)]" />
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            {/* Big Road */}
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-2.5">
-              <p className="mb-1.5 text-[10px] font-extrabold uppercase tracking-widest text-[var(--text-muted)]">
-                Big Road
-              </p>
-              <div className="overflow-x-auto">
-                <div
-                  className="grid grid-rows-6 gap-1"
-                  style={{ gridTemplateColumns: `repeat(${bigRoadCols}, 24px)` }}
+              <button
+                type="button"
+                aria-pressed={squeezeMode}
+                onClick={() => {
+                  playSound('click')
+                  setSqueezeMode((prev) => !prev)
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-extrabold tracking-wide transition ${
+                  squeezeMode
+                    ? 'border-[#f5cf6b] bg-[#f5cf6b]/20 text-[#fde68a] shadow-[0_0_16px_rgba(245,207,107,0.28)]'
+                    : 'border-[#e2c06e]/30 bg-[#1a050b]/85 text-[#d7bca9] hover:text-white'
+                }`}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>Squeeze Mode: {squeezeMode ? 'ON' : 'OFF'}</span>
+              </button>
+              {squeezing && (
+                <button
+                  type="button"
+                  onClick={snapRevealSqueeze}
+                  className="rounded-full border border-[#fde68a] bg-[#f5cf6b] px-3 py-1 text-[11px] font-black uppercase tracking-wider text-[#1e1204] shadow-md transition hover:brightness-110"
                 >
-                  {Array.from({ length: 6 }, (_, row) =>
-                    Array.from({ length: bigRoadCols }, (__, col) => {
-                      const cell = bigRoadMap.get(`${col}:${row}`)
-                      if (!cell) {
+                  Reveal Now
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2 rounded-xl border border-[#e2c06e]/45 bg-[#1a050b]/90 px-3 py-1.5 text-xs shadow-md">
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#e2c06e]">
+                8-Deck VIP Shoe
+              </span>
+              <strong className="font-black text-white tabular-nums">{shoe.length}</strong>
+            </div>
+          </div>
+
+          {/* Natural 8 / Natural 9 Golden Shimmer Callout */}
+          <AnimatePresence>
+            {naturalBanner && !squeezing && (
+              <motion.div
+                key={`${dealCount}-natural`}
+                initial={{ opacity: 0, scale: 0.78, y: -8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={turboMode ? { duration: 0.08 } : { type: 'spring', stiffness: 340, damping: 20 }}
+                className="relative z-20 mx-auto inline-flex items-center gap-2 rounded-full border-2 border-[#fde68a] bg-gradient-to-r from-[#b8861d] via-[#f8d774] to-[#c49222] px-5 py-1.5 text-xs font-black uppercase tracking-[0.2em] text-[#1c1303] shadow-[0_0_32px_rgba(245,207,107,0.62)]"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{naturalBanner}!</span>
+                <Sparkles className="h-3.5 w-3.5" />
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Player vs Banker VIP Card Presentation Zones */}
+          <div className="relative z-10 grid items-stretch gap-4 md:grid-cols-2">
+            <div
+              className={`rounded-2xl border p-4 transition ${
+                lastOutcome === 'Player'
+                  ? 'border-[#f5cf6b] bg-[#162742]/65 shadow-[0_0_28px_rgba(90,169,255,0.3)]'
+                  : 'border-[#e2c06e]/35 bg-[#20060d]/70'
+              }`}
+            >
+              <div className="mb-3 flex items-center justify-between border-b border-[#e2c06e]/25 pb-2">
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#3b82f6] shadow-[0_0_8px_#3b82f6]" />
+                  <span className="text-xs font-black uppercase tracking-[0.22em] text-[#93c5fd]">
+                    Player
+                  </span>
+                </div>
+                <strong className="rounded-full border border-[#60a5fa]/55 bg-[#0f1d33] px-3 py-0.5 text-sm font-black tabular-nums text-[#93c5fd]">
+                  {visiblePlayerScore !== null ? visiblePlayerScore : '—'}
+                </strong>
+              </div>
+              {player.length === 0 ? (
+                <IdleCardSlots label="Player card slots" />
+              ) : (
+                <div className="flex min-h-[124px] flex-wrap items-center justify-center gap-2.5">
+                  {player.map((card, index) => (
+                    <PlayingCard
+                      key={`${dealCount}-p-${index}`}
+                      rank={card.rank}
+                      suit={card.suit}
+                      faceUp={index < revealedPlayerCount}
+                      winning={lastOutcome === 'Player'}
+                      highlighted={Boolean(naturalBanner && lastOutcome === 'Player')}
+                      dealDelay={index * 0.08}
+                      dealFrom="shoe"
+                      peelReveal={squeezeMode}
+                      turbo={turboMode}
+                      onClick={squeezing ? snapRevealSqueeze : undefined}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div
+              className={`rounded-2xl border p-4 transition ${
+                lastOutcome === 'Banker'
+                  ? 'border-[#f5cf6b] bg-[#4c0e20]/75 shadow-[0_0_28px_rgba(245,207,107,0.3)]'
+                  : 'border-[#e2c06e]/35 bg-[#20060d]/70'
+              }`}
+            >
+              <div className="mb-3 flex items-center justify-between border-b border-[#e2c06e]/25 pb-2">
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#ef4466] shadow-[0_0_8px_#ef4466]" />
+                  <span className="text-xs font-black uppercase tracking-[0.22em] text-[#fda4af]">
+                    Banker
+                  </span>
+                </div>
+                <strong className="rounded-full border border-[#f43f5e]/55 bg-[#320915] px-3 py-0.5 text-sm font-black tabular-nums text-[#fda4af]">
+                  {visibleBankerScore !== null ? visibleBankerScore : '—'}
+                </strong>
+              </div>
+              {banker.length === 0 ? (
+                <IdleCardSlots label="Banker card slots" />
+              ) : (
+                <div className="flex min-h-[124px] flex-wrap items-center justify-center gap-2.5">
+                  {banker.map((card, index) => (
+                    <PlayingCard
+                      key={`${dealCount}-b-${index}`}
+                      rank={card.rank}
+                      suit={card.suit}
+                      faceUp={index < revealedBankerCount}
+                      winning={lastOutcome === 'Banker'}
+                      highlighted={Boolean(naturalBanner && lastOutcome === 'Banker')}
+                      dealDelay={index * 0.08}
+                      dealFrom="shoe"
+                      peelReveal={squeezeMode}
+                      turbo={turboMode}
+                      onClick={squeezing ? snapRevealSqueeze : undefined}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Interactive Oval Gilded Macau Felt Betting Zones */}
+          <div className="relative z-10 space-y-2">
+            <div className="grid grid-cols-3 gap-2.5">
+              {(
+                [
+                  { type: 'Player' as const, label: 'PLAYER', odds: '1 : 1', ring: 'border-[#60a5fa]/65 hover:border-[#93c5fd]' },
+                  { type: 'Tie' as const, label: 'TIE', odds: '8 : 1', ring: 'border-[#34d399]/65 hover:border-[#6ee7b7]' },
+                  { type: 'Banker' as const, label: 'BANKER', odds: '0.95 : 1', ring: 'border-[#fb7185]/65 hover:border-[#fda4af]' },
+                ] as const
+              ).map((zone) => {
+                const isActive = selection === zone.type
+                return (
+                  <button
+                    key={zone.type}
+                    type="button"
+                    disabled={squeezing}
+                    onClick={() => {
+                      playSound('chip')
+                      setSelection(zone.type)
+                    }}
+                    className={`relative flex min-h-[72px] flex-col items-center justify-center rounded-full border-2 px-3 py-2 transition disabled:opacity-50 ${
+                      isActive
+                        ? 'border-[#f5cf6b] bg-gradient-to-b from-[#6e152b]/90 to-[#3e0917]/95 shadow-[0_0_24px_rgba(245,207,107,0.34),inset_0_1px_0_rgba(255,244,205,0.3)]'
+                        : `${zone.ring} bg-[#250711]/70`
+                    }`}
+                  >
+                    <span className="text-xs font-black tracking-[0.2em] text-[#fcecc2]">
+                      {zone.label}
+                    </span>
+                    <span className="mt-0.5 text-[10px] font-bold text-[#e2c06e]">{zone.odds}</span>
+                    {isActive && (
+                      <div className="pointer-events-none absolute -right-1 -top-2">
+                        <ChipStack value={activeChipValue} count={2} size="sm" animateEntry />
+                      </div>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Pair Side-Bet Oval Pills */}
+            <div className="mx-auto grid max-w-md grid-cols-2 gap-2.5">
+              {(
+                [
+                  { type: 'Player Pair' as const, label: 'P PAIR', odds: '11 : 1' },
+                  { type: 'Banker Pair' as const, label: 'B PAIR', odds: '11 : 1' },
+                ] as const
+              ).map((pairZone) => {
+                const isActive = selection === pairZone.type
+                return (
+                  <button
+                    key={pairZone.type}
+                    type="button"
+                    disabled={squeezing}
+                    onClick={() => {
+                      playSound('chip')
+                      setSelection(pairZone.type)
+                    }}
+                    className={`relative flex items-center justify-center gap-2 rounded-full border px-4 py-2 text-[11px] font-black tracking-[0.16em] transition disabled:opacity-50 ${
+                      isActive
+                        ? 'border-[#f5cf6b] bg-[#f5cf6b]/20 text-[#fde68a] shadow-[0_0_18px_rgba(245,207,107,0.28)]'
+                        : 'border-[#e2c06e]/35 bg-[#22060f]/70 text-[#e4ccb6] hover:border-[#e2c06e]/70'
+                    }`}
+                  >
+                    <span>{pairZone.label}</span>
+                    <span className="text-[10px] opacity-80">{pairZone.odds}</span>
+                    {isActive && (
+                      <span className="ml-1 inline-block h-2 w-2 rounded-full bg-[#f5cf6b]" />
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Authentic Live Macau Casino Scoreboards: Bead Plate + Big Road + Big Eye Boy + % Stats */}
+          <div className="relative z-10 space-y-3 rounded-2xl border border-[#e2c06e]/40 bg-[#140509]/92 p-3.5 shadow-inner">
+            {/* Live Percentage Distribution Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="inline-flex items-center gap-1.5 font-bold text-[#fda4af] tabular-nums">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#ef4466]" />
+                  Banker {stats.bankerCount} ({stats.bankerPct}%)
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-bold text-[#93c5fd] tabular-nums">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#3b82f6]" />
+                  Player {stats.playerCount} ({stats.playerPct}%)
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-bold text-[#6ee7b7] tabular-nums">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#10b981]" />
+                  Tie {stats.tieCount} ({stats.tiePct}%)
+                </span>
+              </div>
+              {selectedCoup && (
+                <span className="rounded-md border border-[#e2c06e]/25 bg-[#230710] px-2.5 py-1 text-[11px] font-semibold text-[#ebd7c3] tabular-nums">
+                  Coup #{selectedCoup.coupNumber}: {selectedCoup.outcome} (P {selectedCoup.playerScore} – B {selectedCoup.bankerScore})
+                  {selectedCoup.natural ? ' · Natural' : ''}
+                </span>
+              )}
+            </div>
+
+            {coups.length > 0 && (
+              <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[#2a0c14]">
+                <div
+                  className="h-full bg-[#ef4466] transition-all duration-300"
+                  style={{ width: `${stats.bankerPct}%` }}
+                />
+                <div
+                  className="h-full bg-[#10b981] transition-all duration-300"
+                  style={{ width: `${stats.tiePct}%` }}
+                />
+                <div
+                  className="h-full bg-[#3b82f6] transition-all duration-300"
+                  style={{ width: `${stats.playerPct}%` }}
+                />
+              </div>
+            )}
+
+            <div className="grid gap-3 lg:grid-cols-3">
+              {/* Bead Plate */}
+              <div className="rounded-xl border border-[#e2c06e]/25 bg-[#1d060d] p-2.5">
+                <p className="mb-1.5 text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#e2c06e]">
+                  Bead Plate
+                </p>
+                <div className="grid grid-flow-col grid-rows-6 gap-1 overflow-x-auto">
+                  {Array.from({ length: 48 }, (_, idx) => {
+                    const coup = coups[idx]
+                    if (!coup) {
+                      return (
+                        <div
+                          key={idx}
+                          className="h-5 w-5 rounded border border-[#e2c06e]/15 bg-[#2a0b15]/60"
+                        />
+                      )
+                    }
+                    const dotColor =
+                      coup.outcome === 'Banker'
+                        ? 'bg-[#dc2647] text-white'
+                        : coup.outcome === 'Player'
+                          ? 'bg-[#2563eb] text-white'
+                          : 'bg-[#10b981] text-[#052014]'
+                    return (
+                      <button
+                        type="button"
+                        key={coup.id}
+                        onClick={() => setSelectedCoup(coup)}
+                        title={`Coup #${coup.coupNumber}: ${coup.outcome} (${coup.playerScore}-${coup.bankerScore})`}
+                        className={`relative grid h-5 w-5 place-items-center rounded-full text-[9px] font-black transition hover:scale-110 ${dotColor} ${
+                          selectedCoup?.id === coup.id ? 'ring-2 ring-[#f5cf6b]' : ''
+                        }`}
+                      >
+                        {coup.outcome[0]}
+                        {coup.bankerPair && (
+                          <span className="absolute -left-0.5 -top-0.5 h-1.5 w-1.5 rounded-full border border-[#1d060d] bg-[#ef4466]" />
+                        )}
+                        {coup.playerPair && (
+                          <span className="absolute -bottom-0.5 -right-0.5 h-1.5 w-1.5 rounded-full border border-[#1d060d] bg-[#3b82f6]" />
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Big Road */}
+              <div className="rounded-xl border border-[#e2c06e]/25 bg-[#1d060d] p-2.5">
+                <p className="mb-1.5 text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#e2c06e]">
+                  Big Road
+                </p>
+                <div className="overflow-x-auto">
+                  <div
+                    className="grid grid-rows-6 gap-1"
+                    style={{ gridTemplateColumns: `repeat(${bigRoadCols}, 20px)` }}
+                  >
+                    {Array.from({ length: 6 }, (_, row) =>
+                      Array.from({ length: bigRoadCols }, (__, col) => {
+                        const cell = bigRoadMap.get(`${col}:${row}`)
+                        if (!cell) {
+                          return (
+                            <div
+                              key={`${col}:${row}`}
+                              className="h-5 w-5 rounded border border-[#e2c06e]/15 bg-[#2a0b15]/60"
+                            />
+                          )
+                        }
+                        const ringColor =
+                          cell.outcome === 'Banker'
+                            ? 'border-[#ef4466] text-[#fda4af]'
+                            : 'border-[#3b82f6] text-[#93c5fd]'
+                        return (
+                          <button
+                            type="button"
+                            key={`${col}:${row}`}
+                            onClick={() => setSelectedCoup(cell.coup)}
+                            title={`Coup #${cell.coup.coupNumber}: ${cell.outcome}${cell.ties ? ` (+${cell.ties} Tie)` : ''}`}
+                            className={`relative grid h-5 w-5 place-items-center rounded-full border-[2px] bg-[#17050a] text-[8px] font-black transition hover:scale-110 ${ringColor} ${
+                              selectedCoup?.id === cell.coup.id ? 'ring-2 ring-[#f5cf6b]' : ''
+                            }`}
+                          >
+                            {cell.ties > 0 ? (
+                              <>
+                                <span
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute h-[2px] w-4 -rotate-45 bg-[#10b981]"
+                                />
+                                <span className="relative z-10 font-black text-[#6ee7b7]">{cell.ties}</span>
+                              </>
+                            ) : cell.coup.natural ? (
+                              <span className="text-[#f5cf6b]">★</span>
+                            ) : (
+                              ''
+                            )}
+                          </button>
+                        )
+                      }),
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Big Eye Boy (Derived Symmetry Road) */}
+              <div className="rounded-xl border border-[#e2c06e]/25 bg-[#1d060d] p-2.5">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#e2c06e]">
+                    Big Eye Boy
+                  </p>
+                  <span className="text-[9px] font-semibold text-[#c5a897]">
+                    Red = Symmetry · Blue = Chop
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <div
+                    className="grid grid-rows-6 gap-1"
+                    style={{ gridTemplateColumns: `repeat(${bigEyeCols}, 18px)` }}
+                  >
+                    {Array.from({ length: 6 }, (_, row) =>
+                      Array.from({ length: bigEyeCols }, (__, col) => {
+                        const cell = bigEyeMap.get(`${col}:${row}`)
+                        if (!cell) {
+                          return (
+                            <div
+                              key={`eye-${col}:${row}`}
+                              className="h-[18px] w-[18px] rounded border border-[#e2c06e]/15 bg-[#2a0b15]/60"
+                            />
+                          )
+                        }
                         return (
                           <div
-                            key={`${col}:${row}`}
-                            className="h-6 w-6 rounded border border-[var(--border)]/50 bg-[var(--bg-panel)]/55"
-                          />
+                            key={`eye-${col}:${row}`}
+                            title={cell.tone === 'red' ? 'Symmetric shoe rhythm' : 'Asymmetric / chop rhythm'}
+                            className="grid h-[18px] w-[18px] place-items-center"
+                          >
+                            <span
+                              className={`h-3.5 w-3.5 rounded-full border-[2.5px] ${
+                                cell.tone === 'red'
+                                  ? 'border-[#ef4466] shadow-[0_0_6px_rgba(239,68,102,0.5)]'
+                                  : 'border-[#3b82f6] shadow-[0_0_6px_rgba(59,130,246,0.5)]'
+                              }`}
+                            />
+                          </div>
                         )
-                      }
-                      const ringColor =
-                        cell.outcome === 'Banker'
-                          ? 'border-[var(--accent-danger)] text-[#ff8fa3]'
-                          : 'border-[var(--accent-secondary)] text-[#7cc4ff]'
-                      return (
-                        <button
-                          type="button"
-                          key={`${col}:${row}`}
-                          onClick={() => setSelectedCoup(cell.coup)}
-                          title={`Coup #${cell.coup.coupNumber}: ${cell.outcome}${cell.ties ? ` (+${cell.ties} Tie)` : ''}`}
-                          className={`relative grid h-6 w-6 place-items-center rounded-full border-[2.5px] bg-[var(--bg-panel)] text-[9px] font-black transition hover:scale-110 ${ringColor} ${
-                            selectedCoup?.id === cell.coup.id ? 'ring-2 ring-[var(--accent-gold)]' : ''
-                          }`}
-                        >
-                          {cell.ties > 0 ? (
-                            <span className="font-black text-[var(--accent-primary)]">{cell.ties}</span>
-                          ) : (
-                            cell.coup.natural ? '★' : ''
-                          )}
-                        </button>
-                      )
-                    }),
-                  )}
+                      }),
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          {results.length > 0 && (
-            <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-              <span>Last return: <strong className="text-[var(--accent-primary)] tabular-nums">{formatCredits(results[0].payout)}</strong></span>
-              <span>Active side: <strong className="text-[var(--text-primary)]">{selection}</strong></span>
-            </div>
-          )}
+            {results.length > 0 && (
+              <div className="flex items-center justify-between text-[11px] text-[#cbb0a0]">
+                <span>
+                  Last return:{' '}
+                  <strong className="text-[#6ee7b7] tabular-nums">{formatCredits(results[0].payout)}</strong>
+                </span>
+                <span>
+                  Active side: <strong className="text-[#fde68a]">{selection}</strong>
+                </span>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </GameWorkspace>

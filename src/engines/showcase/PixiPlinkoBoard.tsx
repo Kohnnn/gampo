@@ -1,12 +1,13 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { Container, Graphics, Text } from 'pixi.js'
+import { playSound } from '../../core/audio'
 import { nextFloat } from '../../core/rng'
 import { addTicker, clamp, mountPixiScene } from './pixiShared'
 
 export type PlinkoRisk = 'low' | 'medium' | 'high'
 export type PlinkoRows = 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16
 
-/** Exact Stake.com Plinko multiplier tables (every row R has exactly R + 1 buckets). */
+/** Canonical binomial Plinko multiplier tables (every row R has exactly R + 1 buckets). */
 export const PLINKO_MULTIPLIERS: Record<PlinkoRows, Record<PlinkoRisk, readonly number[]>> = {
   8: {
     low: [5.6, 2.1, 1.1, 1, 0.5, 1, 1.1, 2.1, 5.6],
@@ -125,6 +126,7 @@ export interface PixiPlinkoBoardProps {
   className?: string
   onBucket?: (bucket: number, multiplier: number) => void
   onBallLanded?: (payload: PlinkoDropPayload) => void
+  onPegHit?: (row: number, col: number) => void
 }
 
 type PegNode = {
@@ -140,8 +142,10 @@ type PegNode = {
 type BucketView = {
   container: Container
   glow: Graphics
+  heatFlare: Graphics
   baseY: number
   bounce: number
+  heat: number
   color: number
 }
 
@@ -164,7 +168,13 @@ const riskBallAccent: Record<PlinkoRisk, number> = {
   high: 0xff335c,
 }
 
-/** Multi-ball Stake-grade PixiJS v8 Plinko board with true binomial peg-to-peg physics. */
+const riskRippleAccent: Record<PlinkoRisk, number> = {
+  low: 0x34d399,
+  medium: 0x38bdf8,
+  high: 0xf43f5e,
+}
+
+/** Multi-ball studio PixiJS v8 Plinko board with true binomial peg-to-peg physics, concentric neon ripples, comet trails, and incandescent bucket recoil. */
 export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoardProps>(function PixiPlinkoBoard(
   {
     rows = 12,
@@ -175,18 +185,21 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
     className,
     onBucket,
     onBallLanded,
+    onPegHit,
   },
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null)
   const onBucketRef = useRef(onBucket)
   const onBallLandedRef = useRef(onBallLanded)
+  const onPegHitRef = useRef(onPegHit)
   const turboRef = useRef(turbo)
   const dropFnRef = useRef<((payload: PlinkoDropPayload) => void) | null>(null)
   const pendingQueueRef = useRef<PlinkoDropPayload[]>([])
 
   onBucketRef.current = onBucket
   onBallLandedRef.current = onBallLanded
+  onPegHitRef.current = onPegHit
   turboRef.current = turbo
 
   useImperativeHandle(
@@ -243,11 +256,10 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
         const positions: Array<{ x: number; y: number }> = []
         const pegIndices: Array<{ row: number; col: number } | null> = []
 
-        // Start just above row 0 center peg (row 0 has 3 pegs: col 0, 1, 2 -> center is col 1 at pos 0)
         positions.push({ x: metrics.cx + entryJitter, y: Math.max(8, metrics.topY - metrics.dy * 0.85) })
         pegIndices.push(null)
 
-        let pos = 0 // horizontal offset in units of dx from cx
+        let pos = 0
         for (let r = 0; r < safeRows; r += 1) {
           const pegCol = Math.round(pos + (r + 2) / 2)
           positions.push({
@@ -259,7 +271,6 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
           pos += dir === 1 ? 0.5 : -0.5
         }
 
-        // Final landing inside bucket `payload.bucket` (exact alignment: pos === bucket - safeRows / 2)
         const finalX = metrics.cx + (payload.bucket - safeRows / 2) * metrics.dx
         positions.push({ x: finalX, y: metrics.bucketY + metrics.bucketH * 0.36 })
         pegIndices.push(null)
@@ -274,10 +285,11 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
         const gfx = new Graphics()
         const ballColor = riskBallAccent[risk]
         const r = metrics.ballRadius
-        gfx.circle(0, 0, r * 1.65).fill({ color: ballColor, alpha: 0.24 })
+        gfx.circle(0, 0, r * 1.95).fill({ color: ballColor, alpha: 0.28 })
+        gfx.circle(0, 0, r * 1.25).fill({ color: ballColor, alpha: 0.5 })
         gfx.circle(0, 0, r).fill({ color: 0xffffff, alpha: 1 })
-        gfx.circle(0, 0, r * 0.88).stroke({ color: ballColor, width: 1.5, alpha: 0.9 })
-        gfx.circle(-r * 0.28, -r * 0.28, r * 0.3).fill({ color: 0xffffff, alpha: 0.95 })
+        gfx.circle(0, 0, r * 0.88).stroke({ color: ballColor, width: 1.6, alpha: 0.95 })
+        gfx.circle(-r * 0.28, -r * 0.28, r * 0.34).fill({ color: 0xffffff, alpha: 0.98 })
         gfx.position.set(positions[0].x, positions[0].y)
 
         const trail = new Graphics()
@@ -304,7 +316,7 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
         metrics.h = h
         metrics.cx = w / 2
 
-        const bottomCols = safeRows + 2 // bottom row has safeRows + 2 pegs, creating safeRows + 1 gaps
+        const bottomCols = safeRows + 2
         const horizontalPad = Math.max(16, w * 0.04)
         const maxBoardW = Math.min(w - horizontalPad * 2, 720)
         const dxByW = maxBoardW / Math.max(1, bottomCols - 1)
@@ -314,7 +326,7 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
         const availablePegH = Math.max(160, h - topMargin - bucketAreaH - 18)
         const dyByH = availablePegH / Math.max(1, safeRows)
 
-        // Maintain crisp equilateral-ish Stake pyramid proportions
+        // Crisp equilateral Plinko pyramid proportions
         metrics.dx = clamp(Math.min(dxByW, dyByH * 1.18), 20, 56)
         metrics.dy = clamp(Math.min(dyByH, metrics.dx * 0.9), 18, 46)
 
@@ -327,13 +339,11 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
         metrics.bucketH = clamp(metrics.dx * 0.78, 25, 34)
         metrics.bucketW = Math.max(18, metrics.dx - 4)
 
-        // Subtle translucent radial aura that blends seamlessly into var(--bg-canvas)
         stageBg.clear()
         stageBg
           .roundRect(0, 0, w, h, 16)
           .fill({ color: 0x0f212e, alpha: 0.28 })
 
-        // Rebuild pegs
         pegLayer.removeChildren().forEach((child) => child.destroy({ children: true }))
         bucketLayer.removeChildren().forEach((child) => child.destroy({ children: true }))
         pegs.length = 0
@@ -351,11 +361,11 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
             pegLayer.addChild(ring)
 
             const dot = new Graphics()
-            dot.circle(0, 0, metrics.pegRadius + 1.2).fill({ color: 0x94a3b8, alpha: 0.22 })
+            dot.circle(0, 0, metrics.pegRadius + 1.4).fill({ color: 0x94a3b8, alpha: 0.24 })
             dot.circle(0, 0, metrics.pegRadius).fill({ color: 0xe2e8f0, alpha: 0.96 })
-            dot.circle(-metrics.pegRadius * 0.28, -metrics.pegRadius * 0.28, metrics.pegRadius * 0.32).fill({
+            dot.circle(-metrics.pegRadius * 0.28, -metrics.pegRadius * 0.28, metrics.pegRadius * 0.34).fill({
               color: 0xffffff,
-              alpha: 0.85,
+              alpha: 0.88,
             })
             dot.position.set(x, y)
             pegLayer.addChild(dot)
@@ -366,7 +376,7 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
           }
         }
 
-        // Rebuild heat-gradient rounded Stake multiplier buckets (EXACTLY safeRows + 1 buckets)
+        // Rebuild heat-gradient rounded multiplier buckets (EXACTLY safeRows + 1 buckets)
         const compactLabels = safeRows >= 14
         const fontSize = safeRows >= 15 ? 9.5 : safeRows >= 13 ? 10.5 : safeRows >= 11 ? 11.5 : 12.5
         for (let i = 0; i < bucketCount; i += 1) {
@@ -380,22 +390,35 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
           const container = new Container()
           container.position.set(bx, metrics.bucketY)
 
+          // Outer incandescent heat aura behind bucket
           const glow = new Graphics()
-          glow.roundRect(-bw / 2 - 2, -2, bw + 4, bh + 6, radius + 2).fill({ color: fill, alpha: 0.45 })
+          glow.roundRect(-bw / 2 - 5, -7, bw + 10, bh + 15, radius + 5).fill({ color: fill, alpha: 0.35 })
+          glow.roundRect(-bw / 2 - 2.5, -3, bw + 5, bh + 8, radius + 3).fill({ color: fill, alpha: 0.62 })
           glow.alpha = 0
           container.addChild(glow)
 
           const pill = new Graphics()
           // 3D bottom lip
-          pill.roundRect(-bw / 2, 3, bw, bh, radius).fill({ color: lip, alpha: 0.98 })
+          pill.roundRect(-bw / 2, 3.5, bw, bh, radius).fill({ color: lip, alpha: 0.98 })
           // Main vibrant face
           pill.roundRect(-bw / 2, 0, bw, bh, radius).fill({ color: fill, alpha: 0.98 })
           // Crisp top sheen
           pill.roundRect(-bw / 2 + 1.5, 1, Math.max(4, bw - 3), Math.max(3, bh * 0.26), radius - 1).fill({
             color: 0xffffff,
-            alpha: 0.22,
+            alpha: 0.24,
           })
           container.addChild(pill)
+
+          // White-hot incandescent impact flash rim over the bucket face
+          const heatFlare = new Graphics()
+          heatFlare.roundRect(-bw / 2, 0, bw, bh, radius).fill({ color: 0xffffff, alpha: 0.65 })
+          heatFlare.roundRect(-bw / 2 - 1, -1, bw + 2, bh + 2, radius + 1).stroke({
+            color: 0xffffff,
+            width: 2,
+            alpha: 0.95,
+          })
+          heatFlare.alpha = 0
+          container.addChild(heatFlare)
 
           const label = new Text({
             text: formatBucketLabel(mult, compactLabels),
@@ -412,10 +435,9 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
           container.addChild(label)
 
           bucketLayer.addChild(container)
-          buckets.push({ container, glow, baseY: metrics.bucketY, bounce: 0, color: fill })
+          buckets.push({ container, glow, heatFlare, baseY: metrics.bucketY, bounce: 0, heat: 0, color: fill })
         }
 
-        // Recompute active ball coordinates cleanly on resize
         for (const ball of activeBalls) {
           const rebuilt = buildBallPath(ball.payload, ball.entryJitter)
           ball.positions = rebuilt.positions
@@ -426,17 +448,14 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
       const unsubscribe = subscribeResize(resize)
       resize(width, height)
 
-      // Drain any balls queued before Pixi finished mounting
       if (pendingQueueRef.current.length > 0) {
         const queued = pendingQueueRef.current.splice(0, pendingQueueRef.current.length)
         queued.forEach((p) => spawnBall(p))
       }
 
-      // Legacy prop compatibility: if caller uses `running` + `targetBucket` without ref
       if (running && Number.isFinite(targetBucket)) {
         const clampedBucket = clamp(Math.floor(targetBucket as number), 0, bucketCount - 1)
         const dirs: Array<0 | 1> = Array.from({ length: safeRows }, (_, idx) => (idx < clampedBucket ? 1 : 0))
-        // Deterministic Fisher-Yates shuffle of directions so the path stays organic
         for (let i = dirs.length - 1; i > 0; i -= 1) {
           const j = Math.floor(nextFloat(`plinko:legacy:${i}`) * (i + 1))
           const tmp = dirs[i]
@@ -452,25 +471,59 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
         })
       }
 
+      const rippleAccent = riskRippleAccent[risk]
+      const ballAccent = riskBallAccent[risk]
+
       const removeTicker = addTicker(app, (ticker) => {
         const dtMs = Math.min(48, ticker.deltaMS)
         const stepDurationMs = turboRef.current ? 58 : 118
 
-        // Animate peg hit flashes & expanding cyan/white collision ripple rings
+        // Animate glowing neon concentric ripple waves radiating from every impacted peg
         for (const p of pegs) {
           if (p.flash > 0) {
-            p.flash = Math.max(0, p.flash - dtMs / 280)
+            p.flash = Math.max(0, p.flash - dtMs / 380)
             const progress = 1 - p.flash
-            p.dot.scale.set(1 + p.flash * 0.45)
-            p.dot.tint = p.flash > 0.35 ? 0x38bdf8 : 0xffffff
+            p.dot.scale.set(1 + p.flash * 0.52)
+            p.dot.tint = p.flash > 0.45 ? 0xffffff : rippleAccent
+            p.ring.clear()
+
+            // Luminous impact halo at peg center
             p.ring
-              .clear()
-              .circle(0, 0, metrics.pegRadius * (1.35 + progress * 2.9))
+              .circle(0, 0, metrics.pegRadius * (1.8 + progress * 1.1))
+              .fill({ color: rippleAccent, alpha: p.flash * 0.24 })
+
+            // Wave 1: primary bright expanding concentric neon ring
+            p.ring
+              .circle(0, 0, metrics.pegRadius * (1.35 + progress * 3.8))
               .stroke({
-                color: p.flash > 0.5 ? 0xffffff : 0x38bdf8,
-                alpha: p.flash * 0.85,
-                width: 1.8,
+                color: p.flash > 0.55 ? 0xffffff : rippleAccent,
+                alpha: p.flash * 0.92,
+                width: 2.1 * (0.45 + p.flash * 0.55),
               })
+
+            // Wave 2: trailing staggered concentric plasma ring
+            const wave2 = clamp((progress - 0.16) / 0.84, 0, 1)
+            if (wave2 > 0 && wave2 < 1) {
+              p.ring
+                .circle(0, 0, metrics.pegRadius * (1.2 + wave2 * 5.1))
+                .stroke({
+                  color: ballAccent,
+                  alpha: (1 - wave2) * 0.62,
+                  width: 1.5,
+                })
+            }
+
+            // Wave 3: soft wide outer harmonic ripple
+            const wave3 = clamp((progress - 0.3) / 0.7, 0, 1)
+            if (wave3 > 0 && wave3 < 1) {
+              p.ring
+                .circle(0, 0, metrics.pegRadius * (1.5 + wave3 * 6.4))
+                .stroke({
+                  color: 0x38bdf8,
+                  alpha: (1 - wave3) * 0.36,
+                  width: 1.1,
+                })
+            }
           } else if (p.dot.scale.x !== 1) {
             p.dot.scale.set(1)
             p.dot.tint = 0xffffff
@@ -478,20 +531,26 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
           }
         }
 
-        // Animate physical downward bounce + impact glow on hit buckets
+        // Animate dynamic multiplier bucket recoil + incandescent heat glow
         for (const b of buckets) {
-          if (b.bounce > 0) {
-            b.bounce = Math.max(0, b.bounce - dtMs / 280)
-            const offset = Math.sin(b.bounce * Math.PI) * 7
-            b.container.y = b.baseY + offset
-            b.glow.alpha = b.bounce * 0.9
-          } else if (b.container.y !== b.baseY) {
+          if (b.bounce > 0 || b.heat > 0) {
+            b.bounce = Math.max(0, b.bounce - dtMs / 320)
+            b.heat = Math.max(0, b.heat - dtMs / 540)
+            const recoilCurve = Math.sin(b.bounce * Math.PI)
+            const recoilY = recoilCurve * 9.5
+            b.container.y = b.baseY + recoilY
+            b.container.scale.set(1 + recoilCurve * 0.085, 1 - recoilCurve * 0.075)
+            b.glow.alpha = Math.min(1, b.heat * 1.15)
+            b.heatFlare.alpha = Math.pow(b.bounce, 1.5) * 0.85
+          } else if (b.container.y !== b.baseY || b.container.scale.x !== 1) {
             b.container.y = b.baseY
+            b.container.scale.set(1, 1)
             b.glow.alpha = 0
+            b.heatFlare.alpha = 0
           }
         }
 
-        // Step every active ball simultaneously
+        // Step every active ball simultaneously with luminous fading comet trails
         for (let i = activeBalls.length - 1; i >= 0; i -= 1) {
           const ball = activeBalls[i]
           ball.t += dtMs / stepDurationMs
@@ -500,20 +559,25 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
             ball.t -= 1
             ball.step += 1
 
-            // Trigger peg collision ripple on the peg we just struck
             const pegRef = ball.pegIndices[ball.step]
             if (pegRef) {
               const hitPeg = pegMap.get(`${pegRef.row}:${pegRef.col}`)
               if (hitPeg) {
                 hitPeg.flash = 1
               }
+              const rowCols = pegRef.row + 3
+              const normPan = rowCols > 1 ? ((pegRef.col / (rowCols - 1)) - 0.5) * 0.72 : 0
+              playSound('plinkoPeg', { step: pegRef.row, pan: normPan })
+              onPegHitRef.current?.(pegRef.row, pegRef.col)
             }
           }
 
           if (ball.step >= ball.positions.length - 1) {
-            // Landed cleanly inside target bucket!
             const bucketView = buckets[ball.payload.bucket]
-            if (bucketView) bucketView.bounce = 1
+            if (bucketView) {
+              bucketView.bounce = 1
+              bucketView.heat = 1
+            }
 
             ball.gfx.destroy()
             ball.trail.destroy()
@@ -527,7 +591,6 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
           const from = ball.positions[ball.step]
           const to = ball.positions[ball.step + 1]
           const t = clamp(ball.t, 0, 1)
-          // Parabolic peg bounce: smooth horizontal ease + gravity-accelerated drop with upward hop
           const easeX = t * (2 - t)
           const gravityY = t * t
           const hop = ball.step === 0 ? 0 : Math.sin(t * Math.PI) * -(metrics.dy * 0.24)
@@ -537,17 +600,39 @@ export const PixiPlinkoBoard = forwardRef<PixiPlinkoBoardHandle, PixiPlinkoBoard
           ball.gfx.position.set(x, y)
 
           ball.history.push({ x, y })
-          if (ball.history.length > 7) ball.history.shift()
+          if (ball.history.length > 14) ball.history.shift()
 
           ball.trail.clear()
-          const accent = riskBallAccent[risk]
-          for (let hIdx = 0; hIdx < ball.history.length - 1; hIdx += 1) {
-            const pt = ball.history[hIdx]
-            const frac = (hIdx + 1) / ball.history.length
-            ball.trail.circle(pt.x, pt.y, metrics.ballRadius * (0.35 + frac * 0.45)).fill({
-              color: accent,
-              alpha: frac * 0.28,
-            })
+          const histLen = ball.history.length
+          if (histLen >= 2) {
+            // Outer tapered neon comet glow segments
+            for (let hIdx = 1; hIdx < histLen; hIdx += 1) {
+              const prev = ball.history[hIdx - 1]
+              const curr = ball.history[hIdx]
+              const frac = hIdx / (histLen - 1)
+              const widthOuter = metrics.ballRadius * (0.35 + frac * 1.45)
+              const widthCore = metrics.ballRadius * (0.14 + frac * 0.62)
+
+              ball.trail
+                .moveTo(prev.x, prev.y)
+                .lineTo(curr.x, curr.y)
+                .stroke({ color: ballAccent, alpha: frac * frac * 0.36, width: widthOuter, cap: 'round' })
+
+              ball.trail
+                .moveTo(prev.x, prev.y)
+                .lineTo(curr.x, curr.y)
+                .stroke({ color: 0xffffff, alpha: frac * frac * 0.55, width: widthCore, cap: 'round' })
+            }
+
+            // Luminous comet pearl nodes along the tail
+            for (let hIdx = 0; hIdx < histLen - 1; hIdx += 2) {
+              const pt = ball.history[hIdx]
+              const frac = (hIdx + 1) / histLen
+              ball.trail.circle(pt.x, pt.y, metrics.ballRadius * (0.2 + frac * 0.32)).fill({
+                color: ballAccent,
+                alpha: frac * 0.28,
+              })
+            }
           }
         }
       })

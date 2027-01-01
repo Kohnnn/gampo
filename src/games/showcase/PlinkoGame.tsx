@@ -161,9 +161,16 @@ export function PlinkoGame() {
         multiplier: payload.multiplier,
       })
 
-      playSound(payload.multiplier >= 10 ? 'bigwin' : payload.multiplier >= 2 ? 'win' : 'tick')
-
       const totalBuckets = rows + 1
+      const edgeDist = Math.abs(payload.bucket - (totalBuckets - 1) / 2)
+      const bucketStep = Math.min(8, Math.round(edgeDist))
+      playSound('plinkoBucket', { step: bucketStep })
+      if (payload.multiplier >= 10) {
+        playSound('bigwin')
+      } else if (payload.multiplier >= 2) {
+        playSound('win')
+      }
+
       const colorHex = plinkoHeatHex(payload.bucket, totalBuckets)
 
       setRecentPills((prev) =>

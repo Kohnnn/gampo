@@ -6,6 +6,7 @@ import {
   getSlotTemplate,
   type SlotAtmosphere,
   type SlotCabinetTheme,
+  type SlotSignatureMechanic,
   type SlotTemplate,
   type SlotTemplateId,
 } from './slotTemplates'
@@ -53,6 +54,36 @@ type WinCelebrationState = {
   targetAmount: number
   ratio: number
   targetTier: WinTierId
+}
+
+type CalloutStampState = {
+  id: number
+  label: string
+  detail?: string
+  primaryHex: string
+  secondaryHex: string
+}
+
+type MascotAttackTarget = {
+  x: number
+  y: number
+  col: number
+  row: number
+  colX: number
+  colTopY: number
+  colH: number
+  w: number
+  h: number
+}
+
+type MascotAttackState = {
+  mechanic: SlotSignatureMechanic
+  age: number
+  duration: number
+  seed: number
+  primaryColor: number
+  secondaryColor: number
+  targets: MascotAttackTarget[]
 }
 
 type CinemaHudTelemetry = {
@@ -384,6 +415,110 @@ const WIN_TIER_META: Record<
     border: '#99e9f2',
     glow: 'rgba(153, 233, 242, 0.72)',
     badgeBg: 'rgba(12, 16, 36, 0.94)',
+  },
+}
+
+const MECHANIC_CALLOUT_META: Record<
+  SlotSignatureMechanic,
+  { label: string; primaryHex: string; secondaryHex: string; primaryNum: number; secondaryNum: number }
+> = {
+  'katana-xsplit': {
+    label: 'KATANA xSPLIT!',
+    primaryHex: '#38bdf8',
+    secondaryHex: '#e0f2fe',
+    primaryNum: 0x38bdf8,
+    secondaryNum: 0xe0f2fe,
+  },
+  'orb-accumulator': {
+    label: 'THUNDER ORB!',
+    primaryHex: '#a855f7',
+    secondaryHex: '#fbcd5b',
+    primaryNum: 0xa855f7,
+    secondaryNum: 0xfbcd5b,
+  },
+  'duel-vs': {
+    label: 'VS DUEL!',
+    primaryHex: '#f59e0b',
+    secondaryHex: '#fb7185',
+    primaryNum: 0xf59e0b,
+    secondaryNum: 0xfef08a,
+  },
+  'hold-and-win': {
+    label: 'VAULT LOCKED!',
+    primaryHex: '#34d399',
+    secondaryHex: '#f5c84b',
+    primaryNum: 0x10b981,
+    secondaryNum: 0x6ee7b7,
+  },
+  'book-expand': {
+    label: 'BOOK EXPAND!',
+    primaryHex: '#fbcd5b',
+    secondaryHex: '#34d399',
+    primaryNum: 0xfbcd5b,
+    secondaryNum: 0x34d399,
+  },
+  'megaways-tracker': {
+    label: 'MEGAWAYS MYSTERY!',
+    primaryHex: '#ff8a3d',
+    secondaryHex: '#ffd43b',
+    primaryNum: 0xff6b3a,
+    secondaryNum: 0xffd43b,
+  },
+  'collector-trail': {
+    label: 'BIG CATCH!',
+    primaryHex: '#2dd4bf',
+    secondaryHex: '#ffd24d',
+    primaryNum: 0x2dd4bf,
+    secondaryNum: 0xffd24d,
+  },
+  'xnudge-express': {
+    label: 'xNUDGE EXPRESS!',
+    primaryHex: '#f59e0b',
+    secondaryHex: '#fff3bf',
+    primaryNum: 0xf59e0b,
+    secondaryNum: 0xfff3bf,
+  },
+  'thunder-sync': {
+    label: 'THUNDER SYNC!',
+    primaryHex: '#38bdf8',
+    secondaryHex: '#93c5fd',
+    primaryNum: 0x38bdf8,
+    secondaryNum: 0xe0f2fe,
+  },
+  'charge-meter': {
+    label: 'OVERDRIVE!',
+    primaryHex: '#ff5fb7',
+    secondaryHex: '#4cc9f0',
+    primaryNum: 0xff5fb7,
+    secondaryNum: 0x4cc9f0,
+  },
+  'multiplier-spots': {
+    label: 'CANDY SPOTS!',
+    primaryHex: '#ff66c4',
+    secondaryHex: '#65e7ff',
+    primaryNum: 0xff66c4,
+    secondaryNum: 0x65e7ff,
+  },
+  'roaming-lanterns': {
+    label: 'LANTERN WILD!',
+    primaryHex: '#ff8db4',
+    secondaryHex: '#d59bff',
+    primaryNum: 0xff8db4,
+    secondaryNum: 0xd59bff,
+  },
+  'sandstorm-chain': {
+    label: 'SANDSTORM!',
+    primaryHex: '#f59e0b',
+    secondaryHex: '#fde68a',
+    primaryNum: 0xf59e0b,
+    secondaryNum: 0xfde68a,
+  },
+  'vegas-wheel': {
+    label: 'VEGAS WHEEL!',
+    primaryHex: '#ffd166',
+    secondaryHex: '#ff6b6b',
+    primaryNum: 0xffd166,
+    secondaryNum: 0xff6b6b,
   },
 }
 
@@ -1099,6 +1234,735 @@ function computeActiveMechanicPill(template: SlotTemplate, result: SlotEvaluatio
   return badge
 }
 
+function detectSignatureMechanicActivation(
+  template: SlotTemplate,
+  res: SlotEvaluation,
+  liveHoldAndWinActive: boolean,
+): {
+  triggered: boolean
+  detail?: string
+  targetCells: Array<{ col: number; row: number; fullColumn?: boolean }>
+  specialTargetMode?: 'top-tracker' | 'wheel-center'
+} {
+  const sig = template.signatureMechanic
+  const midRow = Math.floor(template.rows / 2)
+
+  if (sig === 'orb-accumulator' && res.multiplierOrbs && res.multiplierOrbs.length > 0) {
+    const sum = res.multiplierOrbs.reduce((acc, orb) => acc + orb.value, 0)
+    return {
+      triggered: true,
+      detail: `+${sum}× ORB SURGE`,
+      targetCells: res.multiplierOrbs.slice(0, 6).map((orb) => ({ col: orb.col, row: orb.row })),
+    }
+  }
+
+  if (sig === 'katana-xsplit' && res.splitCells && res.splitCells.length > 0) {
+    const peak = Math.max(...res.splitCells.map((sc) => sc.splitFactor))
+    return {
+      triggered: true,
+      detail: `${res.splitCells.length} SLICED · ×${peak}`,
+      targetCells: res.splitCells.slice(0, 6).map((sc) => ({ col: sc.col, row: sc.row })),
+    }
+  }
+
+  if (sig === 'duel-vs' && ((res.duelShowdowns && res.duelShowdowns.length > 0) || res.duelMultipliers.length > 0)) {
+    const cols = Array.from(
+      new Set([
+        ...(res.duelShowdowns?.map((d) => d.column) ?? []),
+        ...res.duelMultipliers.map((d) => d.column),
+      ]),
+    )
+    const peak = res.duelShowdowns?.length
+      ? Math.max(...res.duelShowdowns.map((d) => d.winningMult))
+      : Math.max(...res.duelMultipliers.map((d) => d.value))
+    return {
+      triggered: true,
+      detail: `${cols.length > 1 ? `${cols.length} DUELS · ` : ''}${peak}× SHOWDOWN`,
+      targetCells: cols.slice(0, 4).map((col) => ({ col, row: midRow, fullColumn: true })),
+    }
+  }
+
+  if (
+    sig === 'hold-and-win' &&
+    (res.holdAndWin?.triggered || (liveHoldAndWinActive && res.collectedValues.length > 0))
+  ) {
+    const coins = res.holdAndWin?.lockedCoins?.length
+      ? res.holdAndWin.lockedCoins.map((c) => ({ col: c.col, row: c.row }))
+      : res.collectedValues.map((c) => ({ col: c.column, row: c.row }))
+    return {
+      triggered: true,
+      detail: `${coins.length} VAULT COINS`,
+      targetCells: coins.slice(0, 6),
+    }
+  }
+
+  if (sig === 'book-expand' && res.bookExpandedReels && res.bookExpandedReels.length > 0) {
+    return {
+      triggered: true,
+      detail: `${res.bookExpandedReels.length} EXPANDED REELS`,
+      targetCells: res.bookExpandedReels.slice(0, 5).map((col) => ({ col, row: midRow, fullColumn: true })),
+    }
+  }
+
+  if (
+    sig === 'collector-trail' &&
+    ((res.collectorTotal > 0 && res.collectedValues.length > 0) || Boolean(res.collectorTrail?.rescueTriggered))
+  ) {
+    const targets =
+      res.collectedValues.length > 0
+        ? res.collectedValues.slice(0, 6).map((c) => ({ col: c.column, row: c.row }))
+        : [{ col: Math.floor(template.reels / 2), row: midRow }]
+    const detail = res.collectorTrail?.rescueTriggered
+      ? res.collectorTrail.rescueType === 'dynamite'
+        ? 'DYNAMITE RESCUE'
+        : 'HOOK RESCUE'
+      : `${res.collectedValues.length} FISH HOOKED`
+    return {
+      triggered: true,
+      detail,
+      targetCells: targets,
+    }
+  }
+
+  if (sig === 'xnudge-express' && res.nudgeReels && res.nudgeReels.length > 0) {
+    const topMult = Math.max(...res.nudgeReels.map((n) => n.multiplier))
+    return {
+      triggered: true,
+      detail: `${topMult}× NUDGE WILD`,
+      targetCells: res.nudgeReels.slice(0, 4).map((n) => ({ col: n.column, row: midRow, fullColumn: true })),
+    }
+  }
+
+  if (sig === 'thunder-sync' && res.syncedReels && res.syncedReels.length >= 2) {
+    return {
+      triggered: true,
+      detail: `${res.syncedReels.length} REELS LOCKED`,
+      targetCells: res.syncedReels.slice(0, 4).map((col) => ({ col, row: midRow, fullColumn: true })),
+    }
+  }
+
+  if (sig === 'charge-meter' && res.chargeMeter && res.chargeMeter.stage > 0) {
+    const cells = res.winningCells.slice(0, 4).map(([col, row]) => ({ col, row }))
+    return {
+      triggered: true,
+      detail: `STAGE ${res.chargeMeter.stage}/4`,
+      targetCells: cells.length > 0 ? cells : [{ col: Math.floor(template.reels / 2), row: midRow }],
+    }
+  }
+
+  if (sig === 'vegas-wheel' && res.bonusWheelMultiplier && res.bonusWheelMultiplier > 0) {
+    return {
+      triggered: true,
+      detail: `${res.bonusWheelMultiplier}× BONUS SPIN`,
+      targetCells: [{ col: Math.floor(template.reels / 2), row: midRow }],
+      specialTargetMode: 'wheel-center',
+    }
+  }
+
+  if (sig === 'megaways-tracker' && res.mysteryRevealedSymbolId) {
+    return {
+      triggered: true,
+      detail: `${res.waysToWin.toLocaleString()} WAYS`,
+      targetCells: [1, 2, 3, 4].map((col) => ({ col: Math.min(template.reels - 1, col), row: 0 })),
+      specialTargetMode: 'top-tracker',
+    }
+  }
+
+  if (sig === 'sandstorm-chain' && res.sandstormTriggered) {
+    const cells = res.winningCells.slice(0, 4).map(([col, row]) => ({ col, row }))
+    return {
+      triggered: true,
+      detail: 'CHAIN RESCUE',
+      targetCells:
+        cells.length > 0
+          ? cells
+          : [1, 2, 3].map((col) => ({ col: Math.min(template.reels - 1, col), row: midRow })),
+    }
+  }
+
+  if (sig === 'multiplier-spots' && res.multiplierSpots && Object.keys(res.multiplierSpots).length > 0 && res.totalPayout > 0) {
+    const ranked = Object.entries(res.multiplierSpots)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+    const peak = ranked[0]?.[1] ?? 2
+    const targetCells = ranked
+      .map(([key]) => {
+        const [c, r] = key.split(':').map(Number)
+        return Number.isFinite(c) && Number.isFinite(r) ? { col: c, row: r } : null
+      })
+      .filter((v): v is { col: number; row: number } => v !== null)
+    return {
+      triggered: true,
+      detail: `PEAK ${peak}× HEAT`,
+      targetCells: targetCells.length > 0 ? targetCells : [{ col: Math.floor(template.reels / 2), row: midRow }],
+    }
+  }
+
+  if (sig === 'roaming-lanterns' && res.roamingWilds && res.roamingWilds.length > 0) {
+    const peak = Math.max(...res.roamingWilds.map((w) => w.multiplier))
+    return {
+      triggered: true,
+      detail: `${res.roamingWilds.length} WILD · ${peak}×`,
+      targetCells: res.roamingWilds.slice(0, 4).map((w) => ({ col: w.col, row: w.row })),
+    }
+  }
+
+  return { triggered: false, targetCells: [] }
+}
+
+/**
+ * Draws a deterministic jagged lightning polyline onto a shared Pixi Graphics layer
+ * with zero per-frame object allocation.
+ */
+function strokeAttackLightning(
+  g: Graphics,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  seed: number,
+  segments: number,
+  amplitude: number,
+  outerColor: number,
+  midColor: number,
+  coreColor: number,
+  alpha: number,
+  widthScale = 1,
+) {
+  const dx = x2 - x1
+  const dy = y2 - y1
+  const len = Math.max(1, Math.hypot(dx, dy))
+  const nx = -dy / len
+  const ny = dx / len
+
+  const drawPass = (color: number, width: number, passAlpha: number) => {
+    g.moveTo(x1, y1)
+    for (let i = 1; i < segments; i += 1) {
+      const t = i / segments
+      const taper = Math.sin(t * Math.PI)
+      const offset = Math.sin(seed * 12.9898 + i * 78.233) * amplitude * taper
+      g.lineTo(x1 + dx * t + nx * offset, y1 + dy * t + ny * offset)
+    }
+    g.lineTo(x2, y2)
+    g.stroke({ color, width: width * widthScale, alpha: passAlpha, cap: 'round', join: 'round' })
+  }
+
+  drawPass(outerColor, 9.5, alpha * 0.34)
+  drawPass(midColor, 4.2, alpha * 0.82)
+  drawPass(coreColor, 1.8, alpha * 0.98)
+}
+
+/**
+ * Zero-GC-churn Cinema Slot Mascot-to-Reel Attack Choreography renderer.
+ * Fires from the right-wing mascot origin (stageW * 0.86, stageH * 0.44) directly
+ * onto active signature feature cells / columns or top winning cells.
+ */
+function drawMascotAttackFx(
+  g: Graphics,
+  attack: MascotAttackState,
+  stageW: number,
+  stageH: number,
+  clock: number,
+) {
+  g.clear()
+  if (attack.targets.length === 0) return
+
+  const u = Math.max(0, Math.min(1, attack.age / Math.max(0.1, attack.duration)))
+  const originX = stageW * 0.86
+  const originY = stageH * 0.44
+  const fade = u < 0.66 ? 1 : Math.max(0, 1 - (u - 0.66) / 0.34)
+  const travelRaw = Math.min(1, u / 0.42)
+  const travel = 1 - Math.pow(1 - travelRaw, 3)
+  const impactU = Math.max(0, Math.min(1, (u - 0.28) / 0.72))
+  const pulse = 0.5 + 0.5 * Math.sin(clock * 28)
+  const tickSeed = attack.seed + Math.floor(attack.age * 26)
+  const mech = attack.mechanic
+
+  // 1. BRANCHING ZEUS LIGHTNING BOLT (orb-accumulator / gates-ascent)
+  if (mech === 'orb-accumulator') {
+    const originGlow = Math.max(0, 1 - u * 1.35)
+    if (originGlow > 0.02) {
+      g.circle(originX, originY, 16 + (1 - originGlow) * 26)
+      g.fill({ color: 0xa855f7, alpha: originGlow * 0.35 })
+      g.circle(originX, originY, 9)
+      g.fill({ color: 0xfef08a, alpha: originGlow * 0.92 })
+    }
+
+    for (let idx = 0; idx < attack.targets.length; idx += 1) {
+      const target = attack.targets[idx]
+      const tipX = originX + (target.x - originX) * travel
+      const tipY = originY + (target.y - originY) * travel
+      strokeAttackLightning(
+        g,
+        originX,
+        originY,
+        tipX,
+        tipY,
+        tickSeed + idx * 17,
+        10,
+        17,
+        0xa855f7,
+        0xfbcd5b,
+        0xfffbe6,
+        fade,
+        1.05,
+      )
+
+      // Deterministic branching lightning offshoots
+      for (let b = 0; b < 2; b += 1) {
+        const frac = b === 0 ? 0.36 : 0.64
+        if (travel < frac + 0.08) continue
+        const bx1 = originX + (target.x - originX) * frac
+        const by1 = originY + (target.y - originY) * frac
+        const baseAngle = Math.atan2(target.y - originY, target.x - originX)
+        const forkAngle = baseAngle + (b === 0 ? -0.58 : 0.54) + Math.sin(tickSeed + idx * 7 + b * 11) * 0.16
+        const forkLen = (34 + (idx % 3) * 14) * Math.min(1, (travel - frac) * 3.2)
+        const bx2 = bx1 + Math.cos(forkAngle) * forkLen
+        const by2 = by1 + Math.sin(forkAngle) * forkLen
+        strokeAttackLightning(
+          g,
+          bx1,
+          by1,
+          bx2,
+          by2,
+          tickSeed + idx * 31 + b * 19,
+          4,
+          7,
+          0xc084fc,
+          0xfde047,
+          0xffffff,
+          fade * 0.85,
+          0.56,
+        )
+      }
+
+      // Impact electric ring around each Multiplier Orb cell
+      if (impactU > 0) {
+        const ringAlpha = (1 - impactU) * 0.95
+        const ringR = Math.min(target.w, target.h) * (0.28 + impactU * 0.56)
+        g.circle(target.x, target.y, ringR)
+        g.stroke({ color: 0xa855f7, width: 6 * (1 - impactU) + 1.5, alpha: ringAlpha * 0.55 })
+        g.circle(target.x, target.y, ringR * 0.82)
+        g.stroke({ color: 0xfef08a, width: 2.5, alpha: ringAlpha })
+        for (let s = 0; s < 6; s += 1) {
+          const sa = (s / 6) * Math.PI * 2 + attack.age * 7 + idx
+          const r0 = ringR * 0.72
+          const r1 = ringR * 1.24
+          g.moveTo(target.x + Math.cos(sa) * r0, target.y + Math.sin(sa) * r0)
+          g.lineTo(target.x + Math.cos(sa) * r1, target.y + Math.sin(sa) * r1)
+          g.stroke({ color: 0xfffbe6, width: 1.6, alpha: ringAlpha * 0.9 })
+        }
+      }
+    }
+    return
+  }
+
+  // 2. SWEEPING KATANA CRESCENT ENERGY WAVE (katana-xsplit / blue-samurai, ghostblade-strike)
+  if (mech === 'katana-xsplit') {
+    const slashProgress = Math.min(1, u / 0.56)
+    const slashEase = 1 - Math.pow(1 - slashProgress, 3)
+
+    // Blade-draw flash at Samurai's katana origin
+    if (u < 0.32) {
+      const f = 1 - u / 0.32
+      g.moveTo(originX - 28 * f, originY + 18 * f)
+      g.lineTo(originX + 22 * f, originY - 18 * f)
+      g.stroke({ color: 0x38bdf8, width: 7 * f, alpha: 0.75 * f, cap: 'round' })
+      g.circle(originX, originY, 10 * f)
+      g.fill({ color: 0xffffff, alpha: 0.9 * f })
+    }
+
+    for (let idx = 0; idx < attack.targets.length; idx += 1) {
+      const target = attack.targets[idx]
+      const endX = Math.max(24, target.x - target.w * 0.85)
+      const headX = originX + (endX - originX) * slashEase
+      const headY = originY + (target.y - originY) * slashEase
+      const arcSpan = Math.max(36, target.h * 0.62)
+
+      // Sweeping cyan trail ribbon from origin toward the flying crescent
+      const tailX = originX + (headX - originX) * 0.32
+      const tailY = originY + (headY - originY) * 0.32
+      const ctrlX = (tailX + headX) * 0.5
+      const ctrlY = (tailY + headY) * 0.5 - 16
+      g.moveTo(tailX, tailY)
+      g.quadraticCurveTo(ctrlX, ctrlY, headX, headY)
+      g.stroke({ color: 0x0ea5e9, width: 10 * fade, alpha: 0.28 * fade, cap: 'round' })
+      g.moveTo(tailX, tailY)
+      g.quadraticCurveTo(ctrlX, ctrlY, headX, headY)
+      g.stroke({ color: 0xe0f2fe, width: 2.6 * fade, alpha: 0.86 * fade, cap: 'round' })
+
+      // Glowing electric-cyan curved crescent slash blade flying right-to-left
+      g.moveTo(headX + 18, headY - arcSpan)
+      g.quadraticCurveTo(headX - 30, headY, headX + 18, headY + arcSpan)
+      g.quadraticCurveTo(headX - 6, headY, headX + 18, headY - arcSpan)
+      g.fill({ color: 0x38bdf8, alpha: 0.55 * fade })
+
+      g.moveTo(headX + 15, headY - arcSpan * 0.92)
+      g.quadraticCurveTo(headX - 24, headY, headX + 15, headY + arcSpan * 0.92)
+      g.stroke({ color: 0xffffff, width: 3.4, alpha: 0.98 * fade, cap: 'round' })
+
+      // Deterministic cyan spark trail behind crescent
+      for (let s = 0; s < 6; s += 1) {
+        const sp = 0.14 + s * 0.13
+        const sx = headX + (originX - headX) * sp * 0.55
+        const sy = headY + (originY - headY) * sp * 0.55 + Math.sin(attack.seed + s * 9.3 + idx * 5) * 18
+        const sr = (2.4 + (s % 3) * 1.1) * fade
+        g.poly([sx, sy - sr * 1.4, sx + sr, sy, sx, sy + sr * 1.4, sx - sr, sy])
+        g.fill({ color: s % 2 === 0 ? 0xffffff : 0x7dd3fc, alpha: 0.9 * fade })
+      }
+
+      // Impact cut glint right across the sliced cell
+      if (impactU > 0) {
+        const gAlpha = (1 - impactU) * 0.95
+        const spanX = target.w * (0.48 + impactU * 0.35)
+        const spanY = target.h * (0.34 + impactU * 0.2)
+        g.moveTo(target.x - spanX, target.y + spanY)
+        g.lineTo(target.x + spanX, target.y - spanY)
+        g.stroke({ color: 0x38bdf8, width: 7 * gAlpha + 1, alpha: gAlpha * 0.55, cap: 'round' })
+        g.moveTo(target.x - spanX, target.y + spanY)
+        g.lineTo(target.x + spanX, target.y - spanY)
+        g.stroke({ color: 0xffffff, width: 2.2, alpha: gAlpha, cap: 'round' })
+      }
+    }
+    return
+  }
+
+  // 3. REVOLVER TRACER SHOTS + MUZZLE FLASH (duel-vs / wanted-revelation, iron-fist)
+  if (mech === 'duel-vs') {
+    // Blazing muzzle flash burst at right wing
+    if (u < 0.44) {
+      const mf = 1 - u / 0.44
+      const spikes = 8
+      for (let i = 0; i < spikes; i += 1) {
+        const a = (i / spikes) * Math.PI * 2 + 0.25
+        const r = (i % 2 === 0 ? 34 : 18) * (0.5 + mf * 0.7)
+        g.moveTo(originX, originY)
+        g.lineTo(originX + Math.cos(a) * r, originY + Math.sin(a) * r)
+        g.stroke({ color: i % 2 === 0 ? 0xfef08a : 0xf97316, width: 4.5 * mf + 1, alpha: 0.9 * mf, cap: 'round' })
+      }
+      g.circle(originX, originY, 15 * mf)
+      g.fill({ color: 0xffffff, alpha: 0.95 * mf })
+    }
+
+    for (let idx = 0; idx < attack.targets.length; idx += 1) {
+      const target = attack.targets[idx]
+      // Twin blazing amber-gold tracer shots staggered onto each expanding VS column
+      for (let shot = 0; shot < 2; shot += 1) {
+        const delay = shot * 0.09
+        const su = Math.max(0, Math.min(1, (u - delay) / 0.56))
+        if (su <= 0) continue
+        const sTravel = 1 - Math.pow(1 - Math.min(1, su / 0.36), 3)
+        const sFade = su < 0.62 ? 1 : Math.max(0, 1 - (su - 0.62) / 0.38)
+        const ty = target.y + (shot === 0 ? -target.colH * 0.17 : target.colH * 0.17)
+        const oy = originY + (shot === 0 ? -10 : 12)
+        const hx = originX + (target.x - originX) * sTravel
+        const hy = oy + (ty - oy) * sTravel
+        const tx = originX + (hx - originX) * Math.max(0, sTravel - 0.55)
+        const tyTail = oy + (hy - oy) * Math.max(0, sTravel - 0.55)
+
+        // Blazing tracer streak
+        g.moveTo(tx, tyTail)
+        g.lineTo(hx, hy)
+        g.stroke({ color: 0xf97316, width: 9 * sFade, alpha: 0.42 * sFade, cap: 'round' })
+        g.moveTo(tx, tyTail)
+        g.lineTo(hx, hy)
+        g.stroke({ color: 0xfcd34d, width: 4.2 * sFade, alpha: 0.92 * sFade, cap: 'round' })
+        g.moveTo(tx, tyTail)
+        g.lineTo(hx, hy)
+        g.stroke({ color: 0xffffff, width: 1.8 * sFade, alpha: 0.98 * sFade, cap: 'round' })
+
+        // Radial impact flash on VS column
+        if (su >= 0.28) {
+          const imp = Math.min(1, (su - 0.28) / 0.72)
+          const ia = (1 - imp) * 0.96
+          const ringR = 14 + imp * 42
+          g.circle(target.x, ty, ringR)
+          g.stroke({ color: 0xf59e0b, width: 4.5 * ia + 1, alpha: ia * 0.85 })
+          g.circle(target.x, ty, 12 * ia)
+          g.fill({ color: 0xfffbeb, alpha: ia * 0.9 })
+          for (let ray = 0; ray < 8; ray += 1) {
+            const ra = (ray / 8) * Math.PI * 2 + shot * 0.4
+            g.moveTo(target.x + Math.cos(ra) * 6, ty + Math.sin(ra) * 6)
+            g.lineTo(target.x + Math.cos(ra) * (16 + imp * 34), ty + Math.sin(ra) * (16 + imp * 34))
+            g.stroke({ color: 0xfef08a, width: 2.2 * ia + 0.5, alpha: ia, cap: 'round' })
+          }
+        }
+      }
+    }
+    return
+  }
+
+  // 4. FOCUSED EMERALD SAFE-CRACKER LASER BEAM (hold-and-win / vault-rush)
+  if (mech === 'hold-and-win') {
+    g.circle(originX, originY, 13 + pulse * 5)
+    g.fill({ color: 0x10b981, alpha: 0.36 * fade })
+    g.circle(originX, originY, 6)
+    g.fill({ color: 0xd1fae5, alpha: 0.96 * fade })
+
+    for (let idx = 0; idx < attack.targets.length; idx += 1) {
+      const target = attack.targets[idx]
+      const tipX = originX + (target.x - originX) * travel
+      const tipY = originY + (target.y - originY) * travel
+
+      // Pulsing bright emerald laser beam
+      g.moveTo(originX, originY)
+      g.lineTo(tipX, tipY)
+      g.stroke({ color: 0x10b981, width: (9 + pulse * 3.5) * fade, alpha: 0.30 * fade, cap: 'round' })
+      g.moveTo(originX, originY)
+      g.lineTo(tipX, tipY)
+      g.stroke({ color: 0x34d399, width: 3.6 * fade, alpha: 0.88 * fade, cap: 'round' })
+      g.moveTo(originX, originY)
+      g.lineTo(tipX, tipY)
+      g.stroke({ color: 0xecfdf5, width: 1.5 * fade, alpha: 0.98 * fade, cap: 'round' })
+
+      // Deterministic photon beads racing along the laser
+      for (let p = 0; p < 2; p += 1) {
+        const pt = (attack.age * 3.2 + p * 0.5 + idx * 0.17) % 1
+        if (pt > travel) continue
+        const px = originX + (target.x - originX) * pt
+        const py = originY + (target.y - originY) * pt
+        g.circle(px, py, 4.2 * fade)
+        g.fill({ color: 0xd1fae5, alpha: 0.92 * fade })
+      }
+
+      // Scanning reticle locking onto the vault coin cell
+      if (impactU > 0) {
+        const lockEase = 1 - Math.pow(1 - Math.min(1, impactU * 1.8), 3)
+        const boxW = target.w * (1.18 - lockEase * 0.24)
+        const boxH = target.h * (1.18 - lockEase * 0.24)
+        const rx = target.x - boxW / 2
+        const ry = target.y - boxH / 2
+        const corner = Math.min(14, boxW * 0.24)
+        const rAlpha = fade * 0.96
+
+        // 4 corner lock-on brackets
+        g.moveTo(rx, ry + corner).lineTo(rx, ry).lineTo(rx + corner, ry)
+        g.moveTo(rx + boxW - corner, ry).lineTo(rx + boxW, ry).lineTo(rx + boxW, ry + corner)
+        g.moveTo(rx + boxW, ry + boxH - corner).lineTo(rx + boxW, ry + boxH).lineTo(rx + boxW - corner, ry + boxH)
+        g.moveTo(rx + corner, ry + boxH).lineTo(rx, ry + boxH).lineTo(rx, ry + boxH - corner)
+        g.stroke({ color: 0x34d399, width: 2.8, alpha: rAlpha, cap: 'round', join: 'round' })
+
+        // Center circular scanning reticle
+        const retR = Math.min(target.w, target.h) * (0.34 - lockEase * 0.06)
+        g.circle(target.x, target.y, retR)
+        g.stroke({ color: 0x6ee7b7, width: 1.8, alpha: rAlpha * 0.85 })
+        g.moveTo(target.x - retR - 5, target.y).lineTo(target.x - retR + 4, target.y)
+        g.moveTo(target.x + retR - 4, target.y).lineTo(target.x + retR + 5, target.y)
+        g.moveTo(target.x, target.y - retR - 5).lineTo(target.x, target.y - retR + 4)
+        g.moveTo(target.x, target.y + retR - 4).lineTo(target.x, target.y + retR + 5)
+        g.stroke({ color: 0xecfdf5, width: 1.6, alpha: rAlpha })
+      }
+    }
+    return
+  }
+
+  // 5. ARCANE GOLDEN RUNE BEAM (book-expand / scarab-spin, tome-of-life)
+  if (mech === 'book-expand') {
+    const sigilR = 16 + pulse * 6
+    g.circle(originX, originY, sigilR)
+    g.stroke({ color: attack.primaryColor, width: 2.2, alpha: 0.72 * fade })
+    g.poly([originX, originY - sigilR, originX + sigilR, originY, originX, originY + sigilR, originX - sigilR, originY])
+    g.stroke({ color: attack.secondaryColor, width: 1.5, alpha: 0.82 * fade })
+
+    for (let idx = 0; idx < attack.targets.length; idx += 1) {
+      const target = attack.targets[idx]
+      const cpx = (originX + target.x) * 0.5
+      const cpy = Math.min(originY, target.y) - 68 - (idx % 2) * 24
+
+      // Shimmering gold/emerald magical arc sampled deterministically up to `travel`
+      const steps = 14
+      const maxStep = Math.max(1, Math.floor(steps * travel))
+      const drawArcPass = (color: number, width: number, passAlpha: number) => {
+        g.moveTo(originX, originY)
+        for (let s = 1; s <= maxStep; s += 1) {
+          const t = (s / steps) * travel
+          const omt = 1 - t
+          const px = omt * omt * originX + 2 * omt * t * cpx + t * t * target.x
+          const py = omt * omt * originY + 2 * omt * t * cpy + t * t * target.y
+          g.lineTo(px, py)
+        }
+        g.stroke({ color, width, alpha: passAlpha, cap: 'round', join: 'round' })
+      }
+      drawArcPass(attack.secondaryColor, 10 * fade, 0.28 * fade)
+      drawArcPass(attack.primaryColor, 4.4 * fade, 0.88 * fade)
+      drawArcPass(0xfffbeb, 1.8 * fade, 0.98 * fade)
+
+      // Orbiting diamond runes flying along the arcane beam
+      for (let r = 0; r < 5; r += 1) {
+        const rt = ((r + 0.5) / 5) * travel
+        const omt = 1 - rt
+        const bx = omt * omt * originX + 2 * omt * rt * cpx + rt * rt * target.x
+        const by = omt * omt * originY + 2 * omt * rt * cpy + rt * rt * target.y
+        const orbitPhase = attack.age * 14 + r * 1.4 + idx
+        const rx = bx + Math.cos(orbitPhase) * 11
+        const ry = by + Math.sin(orbitPhase) * 11
+        const rs = 4.6 * fade
+        g.poly([rx, ry - rs, rx + rs * 0.8, ry, rx, ry + rs, rx - rs * 0.8, ry])
+        g.fill({ color: r % 2 === 0 ? attack.primaryColor : attack.secondaryColor, alpha: 0.94 * fade })
+        g.stroke({ color: 0xffffff, width: 1, alpha: 0.9 * fade })
+      }
+
+      // Expanding column rune aura on arrival
+      if (impactU > 0) {
+        const ia = (1 - impactU) * 0.95
+        g.roundRect(target.colX - 3, target.colTopY - 3, target.w + 6, target.colH + 6, 13)
+        g.stroke({ color: attack.primaryColor, width: 4.5 * ia + 1, alpha: ia * 0.85 })
+        const haloR = 18 + impactU * 38
+        g.circle(target.x, target.y, haloR)
+        g.stroke({ color: attack.secondaryColor, width: 2.2, alpha: ia * 0.9 })
+      }
+    }
+    return
+  }
+
+  // 6. GOLDEN CAST LINE & SPLASH ARC (collector-trail / river-catcher, bass-bayou)
+  if (mech === 'collector-trail') {
+    for (let idx = 0; idx < attack.targets.length; idx += 1) {
+      const target = attack.targets[idx]
+      const cpx = (originX + target.x) * 0.5
+      const cpy = Math.max(22, Math.min(originY, target.y) - 108 - (idx % 3) * 18)
+
+      const steps = 16
+      const maxStep = Math.max(1, Math.floor(steps * travel))
+      const drawCastPass = (color: number, width: number, passAlpha: number) => {
+        g.moveTo(originX, originY)
+        for (let s = 1; s <= maxStep; s += 1) {
+          const t = (s / steps) * travel
+          const omt = 1 - t
+          const px = omt * omt * originX + 2 * omt * t * cpx + t * t * target.x
+          const py = omt * omt * originY + 2 * omt * t * cpy + t * t * target.y
+          g.lineTo(px, py)
+        }
+        g.stroke({ color, width, alpha: passAlpha, cap: 'round', join: 'round' })
+      }
+      drawCastPass(0x2dd4bf, 7.5 * fade, 0.30 * fade)
+      drawCastPass(0xffd24d, 3.0 * fade, 0.92 * fade)
+      drawCastPass(0xffffff, 1.3 * fade, 0.95 * fade)
+
+      // Golden lure bobber at cast tip
+      const omtTip = 1 - travel
+      const tipX = omtTip * omtTip * originX + 2 * omtTip * travel * cpx + travel * travel * target.x
+      const tipY = omtTip * omtTip * originY + 2 * omtTip * travel * cpy + travel * travel * target.y
+      g.circle(tipX, tipY, 6 * fade)
+      g.fill({ color: 0xffd24d, alpha: 0.96 * fade })
+      g.stroke({ color: 0xffffff, width: 1.5, alpha: 0.95 * fade })
+
+      // Turquoise splash rings & water droplets hooking each bonus-fish cell
+      if (impactU > 0) {
+        const ia = (1 - impactU) * 0.95
+        const rx = 14 + impactU * 38
+        const ry = 8 + impactU * 18
+        g.ellipse(target.x, target.y + 8, rx, ry)
+        g.stroke({ color: 0x2dd4bf, width: 3.2 * ia + 0.8, alpha: ia })
+        g.ellipse(target.x, target.y + 8, rx * 0.62, ry * 0.62)
+        g.stroke({ color: 0xccfbf1, width: 2 * ia + 0.5, alpha: ia * 0.9 })
+        for (let d = 0; d < 5; d += 1) {
+          const spread = (d - 2) * 14
+          const dx = target.x + spread * (0.4 + impactU * 0.9)
+          const dy = target.y - Math.sin(impactU * Math.PI) * (22 + (d % 2) * 12) + impactU * 10
+          g.circle(dx, dy, 2.8 * ia + 0.7)
+          g.fill({ color: d % 2 === 0 ? 0x99f6e4 : 0xffd24d, alpha: ia })
+        }
+      }
+    }
+    return
+  }
+
+  // 7. REMAINING MECHANICS: themed energy lance / ember wave / star burst / spirit wisp
+  const isThunder = mech === 'thunder-sync'
+  const isStarBurst = mech === 'vegas-wheel' || mech === 'multiplier-spots'
+  const isWisp = mech === 'roaming-lanterns'
+  const isEmberWave = mech === 'megaways-tracker' || mech === 'sandstorm-chain'
+
+  g.circle(originX, originY, 12 + pulse * 5)
+  g.fill({ color: attack.primaryColor, alpha: 0.32 * fade })
+  g.circle(originX, originY, 5.5)
+  g.fill({ color: 0xffffff, alpha: 0.92 * fade })
+
+  for (let idx = 0; idx < attack.targets.length; idx += 1) {
+    const target = attack.targets[idx]
+    if (isThunder) {
+      const tipX = originX + (target.x - originX) * travel
+      const tipY = originY + (target.y - originY) * travel
+      strokeAttackLightning(
+        g,
+        originX,
+        originY,
+        tipX,
+        tipY,
+        tickSeed + idx * 23,
+        9,
+        13,
+        attack.primaryColor,
+        attack.secondaryColor,
+        0xffffff,
+        fade,
+        0.95,
+      )
+    } else {
+      const cpx = (originX + target.x) * 0.5
+      const bow = isWisp
+        ? Math.sin(attack.age * 11 + idx * 2.1) * 52
+        : isEmberWave
+          ? -44 + (idx % 2 === 0 ? -18 : 22)
+          : -34 - (idx % 3) * 16
+      const cpy = (originY + target.y) * 0.5 + bow
+      const steps = 14
+      const maxStep = Math.max(1, Math.floor(steps * travel))
+
+      const drawRibbon = (color: number, width: number, passAlpha: number) => {
+        g.moveTo(originX, originY)
+        for (let s = 1; s <= maxStep; s += 1) {
+          const t = (s / steps) * travel
+          const omt = 1 - t
+          const px = omt * omt * originX + 2 * omt * t * cpx + t * t * target.x
+          const py = omt * omt * originY + 2 * omt * t * cpy + t * t * target.y
+          g.lineTo(px, py)
+        }
+        g.stroke({ color, width, alpha: passAlpha, cap: 'round', join: 'round' })
+      }
+      drawRibbon(attack.primaryColor, (isEmberWave ? 11 : 8.5) * fade, 0.34 * fade)
+      drawRibbon(attack.secondaryColor, 3.8 * fade, 0.88 * fade)
+      drawRibbon(0xffffff, 1.6 * fade, 0.96 * fade)
+
+      // Trailing themed motes (stars for star burst, spirit wisps, or ember flecks / chevrons)
+      for (let m = 0; m < 4; m += 1) {
+        const mt = Math.max(0.08, travel - m * 0.14)
+        const omt = 1 - mt
+        const mx = omt * omt * originX + 2 * omt * mt * cpx + mt * mt * target.x
+        const my = omt * omt * originY + 2 * omt * mt * cpy + mt * mt * target.y
+        const ms = (5.4 - m * 0.8) * fade
+        if (isStarBurst) {
+          g.poly([
+            mx, my - ms * 1.4,
+            mx + ms * 0.45, my - ms * 0.45,
+            mx + ms * 1.4, my,
+            mx + ms * 0.45, my + ms * 0.45,
+            mx, my + ms * 1.4,
+            mx - ms * 0.45, my + ms * 0.45,
+            mx - ms * 1.4, my,
+            mx - ms * 0.45, my - ms * 0.45,
+          ])
+          g.fill({ color: m % 2 === 0 ? 0xffffff : attack.primaryColor, alpha: 0.95 * fade })
+        } else {
+          g.circle(mx, my, ms)
+          g.fill({ color: m % 2 === 0 ? attack.secondaryColor : attack.primaryColor, alpha: 0.86 * fade })
+        }
+      }
+    }
+
+    // Target impact burst ring
+    if (impactU > 0) {
+      const ia = (1 - impactU) * 0.95
+      const ringR = 14 + impactU * 38
+      g.circle(target.x, target.y, ringR)
+      g.stroke({ color: attack.primaryColor, width: 4.4 * ia + 1, alpha: ia * 0.85 })
+      g.circle(target.x, target.y, ringR * 0.62)
+      g.stroke({ color: attack.secondaryColor, width: 2 * ia + 0.6, alpha: ia })
+    }
+  }
+}
+
 function defaultTelemetryForTemplate(template: SlotTemplate): CinemaHudTelemetry {
   return {
     waysToWin: template.mechanicFamily === 'megaways' ? 46656 : 0,
@@ -1170,6 +2034,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const roamingWildsPropRef = useRef<RoamingWild[] | null>(roamingWilds)
   const cinemaModeRef = useRef<boolean>(cinemaMode)
   const celebrationIdRef = useRef(0)
+  const calloutIdRef = useRef(0)
+  const attackStateRef = useRef<MascotAttackState | null>(null)
 
   const template = getSlotTemplate(templateId)
   const themeSpec = CABINET_THEME_STYLES[template.cabinetTheme] ?? CABINET_THEME_STYLES['vault-steel']
@@ -1183,13 +2049,66 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const [backdropFailed, setBackdropFailed] = useState(false)
   const [mascotFailed, setMascotFailed] = useState(false)
   const [mascotMood, setMascotMood] = useState<MascotMood>('idle')
+  const [mascotAttacking, setMascotAttacking] = useState(false)
+  const [calloutStamp, setCalloutStamp] = useState<CalloutStampState | null>(null)
   const [hudTelemetry, setHudTelemetry] = useState<CinemaHudTelemetry>(() => defaultTelemetryForTemplate(template))
   const [celebration, setCelebration] = useState<WinCelebrationState | null>(null)
   const [celebrationDisplay, setCelebrationDisplay] = useState(0)
   const [celebrationSkipped, setCelebrationSkipped] = useState(false)
 
   const mascotResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mascotAttackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const calloutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const celebrationAutoHideRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const clearAttackAndCallout = useCallback(() => {
+    attackStateRef.current = null
+    if (mascotAttackTimerRef.current) {
+      clearTimeout(mascotAttackTimerRef.current)
+      mascotAttackTimerRef.current = null
+    }
+    if (calloutTimerRef.current) {
+      clearTimeout(calloutTimerRef.current)
+      calloutTimerRef.current = null
+    }
+    setMascotAttacking(false)
+    setCalloutStamp(null)
+  }, [])
+
+  const triggerMascotAttackUi = useCallback(
+    (showCallout: boolean, detail?: string, lungeDurationMs = 660) => {
+      if (mascotAttackTimerRef.current) {
+        clearTimeout(mascotAttackTimerRef.current)
+        mascotAttackTimerRef.current = null
+      }
+      setMascotAttacking(true)
+      mascotAttackTimerRef.current = setTimeout(() => {
+        mascotAttackTimerRef.current = null
+        setMascotAttacking(false)
+      }, lungeDurationMs)
+
+      if (showCallout) {
+        if (calloutTimerRef.current) {
+          clearTimeout(calloutTimerRef.current)
+          calloutTimerRef.current = null
+        }
+        const meta = MECHANIC_CALLOUT_META[template.signatureMechanic]
+        calloutIdRef.current += 1
+        setCalloutStamp({
+          id: calloutIdRef.current,
+          label: meta.label,
+          detail,
+          primaryHex: meta.primaryHex,
+          secondaryHex: meta.secondaryHex,
+        })
+        calloutTimerRef.current = setTimeout(() => {
+          calloutTimerRef.current = null
+          setCalloutStamp(null)
+        }, 950)
+      }
+    },
+    [template.signatureMechanic],
+  )
 
   const pushMascotMood = useCallback((mood: MascotMood, revertAfterMs?: number) => {
     if (mascotResetTimerRef.current) {
@@ -1212,7 +2131,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     setHudTelemetry(defaultTelemetryForTemplate(template))
     setCelebration(null)
     setMascotMood('idle')
-  }, [backdropUrl, template])
+    clearAttackAndCallout()
+  }, [backdropUrl, clearAttackAndCallout, template])
 
   useEffect(() => {
     if (isBonusMode) {
@@ -1225,6 +2145,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   useEffect(() => {
     return () => {
       if (mascotResetTimerRef.current) clearTimeout(mascotResetTimerRef.current)
+      if (mascotAttackTimerRef.current) clearTimeout(mascotAttackTimerRef.current)
+      if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current)
       if (celebrationAutoHideRef.current) clearTimeout(celebrationAutoHideRef.current)
     }
   }, [])
@@ -1374,8 +2296,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       queuedSpinRef.current = { speed: requestedSpeed, options }
       return
     }
-    // Never stack win overlays or block consecutive spins
+    // Never stack win overlays, callout stamps, or attack beams across consecutive spins
     setCelebration(null)
+    clearAttackAndCallout()
     const speed = requestedSpeed ?? speedRef.current
     const result = spinSlot(template.id, stakeRef.current, options)
     const anticipationExtra = speed === 'instant' ? 0 : result.anticipationReels.length * (speed === 'turbo' ? 0.18 : 0.42)
@@ -1408,7 +2331,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       anticipationMoodSent: false,
     }
     playSound('slotStart')
-  }, [template.id, template.reels])
+  }, [clearAttackAndCallout, template.id, template.reels])
 
   const slamStopInternal = useCallback(() => {
     const active = spinRef.current
@@ -1458,7 +2381,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     const signatureLayer = new Container()
     const fxLayer = new Container()
     const particles = new Container()
-    stage.addChild(ambientLayer, cabinet, reelClipMask, reelLayer, overlayLayer, signatureLayer, fxLayer, particles)
+    const attackLayer = new Graphics()
+    stage.addChild(ambientLayer, cabinet, reelClipMask, reelLayer, overlayLayer, signatureLayer, fxLayer, particles, attackLayer)
 
     const columnViews: CellView[][] = []
     const columnContainers: Container[] = []
@@ -1583,6 +2507,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     let shakeIntensity = 0
     let lastSignatureKey = ''
     let lastExpandedKey = ''
+    let attackLayerDirty = false
 
     const triggerShake = (intensity: number, duration = 0.26) => {
       shakeIntensity = Math.max(shakeIntensity, intensity)
@@ -1624,6 +2549,90 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const cx = frameX + pad + col * (cellW + gap) + cellW / 2
       const cy = frameY + pad + row * (dynH + gap) + dynH / 2
       return { cx, cy, dynH }
+    }
+
+    const launchMascotAttack = (res: SlotEvaluation, heights: number[], speed: SlotSpinSpeed) => {
+      const liveHwActive = Boolean(holdAndWinPropRef.current?.active || holdAndWinPropRef.current?.triggered)
+      const detection = detectSignatureMechanicActivation(template, res, liveHwActive)
+      const isStrongWin = res.stake > 0 && res.totalPayout >= res.stake * 5
+      if (!detection.triggered && !isStrongWin) return
+
+      const rawTargets: Array<{ col: number; row: number; fullColumn?: boolean }> =
+        detection.targetCells.length > 0
+          ? detection.targetCells
+          : res.winningCells.length > 0
+            ? res.winningCells.slice(0, 3).map(([col, row]) => ({ col, row }))
+            : [{ col: Math.floor(template.reels / 2), row: Math.floor(template.rows / 2) }]
+
+      const resolvedTargets: MascotAttackTarget[] = rawTargets.map((item) => {
+        const clampedCol = Math.max(0, Math.min(template.reels - 1, item.col))
+        const maxRowForCol = Math.max(0, (heights[clampedCol] ?? template.rows) - 1)
+        const clampedRow = Math.max(0, Math.min(maxRowForCol, item.row))
+        const { cx, cy, dynH } = getCellCenter(clampedCol, clampedRow, heights)
+        const colX = frameX + pad + clampedCol * (cellW + gap)
+        const colTopY = frameY + pad
+        const colH = frameH - pad * 2
+
+        if (detection.specialTargetMode === 'wheel-center') {
+          return {
+            x: frameX + frameW / 2,
+            y: frameY + frameH / 2,
+            col: clampedCol,
+            row: clampedRow,
+            colX,
+            colTopY,
+            colH,
+            w: cellW,
+            h: dynH,
+          }
+        }
+        if (detection.specialTargetMode === 'top-tracker') {
+          return {
+            x: cx,
+            y: Math.max(20, frameY - 23),
+            col: clampedCol,
+            row: 0,
+            colX,
+            colTopY,
+            colH,
+            w: cellW,
+            h: 30,
+          }
+        }
+
+        return {
+          x: cx,
+          y: item.fullColumn ? frameY + frameH * 0.5 : cy,
+          col: clampedCol,
+          row: clampedRow,
+          colX,
+          colTopY,
+          colH,
+          w: cellW,
+          h: dynH,
+        }
+      })
+
+      const meta = MECHANIC_CALLOUT_META[template.signatureMechanic]
+      const duration = speed === 'turbo' ? 0.55 : 0.65
+      attackStateRef.current = {
+        mechanic: template.signatureMechanic,
+        age: 0,
+        duration,
+        seed: Math.abs(res.fairness.nonce) + 19,
+        primaryColor:
+          template.signatureMechanic === 'megaways-tracker' || template.signatureMechanic === 'charge-meter'
+            ? atm.rim
+            : meta.primaryNum,
+        secondaryColor:
+          template.signatureMechanic === 'book-expand' && template.id === 'tome-of-life'
+            ? 0xc084fc
+            : template.signatureMechanic === 'megaways-tracker' || template.signatureMechanic === 'charge-meter'
+              ? atm.glow
+              : meta.secondaryNum,
+        targets: resolvedTargets,
+      }
+      triggerMascotAttackUi(detection.triggered, detection.detail, Math.round(duration * 1000) + 30)
     }
 
     // Scale every symbol texture to fill 88-92% of the square cell interior
@@ -3600,6 +4609,23 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           winCounter.scale.set(1)
         }
 
+        // Update dedicated zero-GC-churn Mascot-to-Reel Attack FX layer
+        const liveAttack = attackStateRef.current
+        if (liveAttack) {
+          liveAttack.age += dt
+          if (liveAttack.age >= liveAttack.duration) {
+            attackStateRef.current = null
+            attackLayer.clear()
+            attackLayerDirty = false
+          } else {
+            drawMascotAttackFx(attackLayer, liveAttack, width, height, idleClock)
+            attackLayerDirty = true
+          }
+        } else if (attackLayerDirty) {
+          attackLayer.clear()
+          attackLayerDirty = false
+        }
+
         if (!active) {
           if (settledCascadeBadgeFade > 0) {
             settledCascadeBadgeFade = Math.max(0, settledCascadeBadgeFade - dt * 0.85)
@@ -3889,6 +4915,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               playSound('slotHoldFill', { step: res.holdAndWin.lockedCoins.length })
               signatureFired = true
             }
+            launchMascotAttack(res, heights, active.speed)
             if (signatureFired || res.totalPayout > 0) {
               pushMascotMood('win', 1500)
             }
@@ -4239,12 +5266,14 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       proceduralTextures.forEach((tex) => {
         try { tex.destroy(true) } catch { /* ignore */ }
       })
+      attackStateRef.current = null
+      attackLayer.clear()
       app.destroy(true, { children: true, texture: false, context: true })
       appRef.current = null
       spinRef.current = null
       if (host) host.replaceChildren()
     }
-  }, [ariaLabel, pushMascotMood, startSpinInternal, syncTelemetryFromResult, template, triggerWinCelebration])
+  }, [ariaLabel, pushMascotMood, startSpinInternal, syncTelemetryFromResult, template, triggerMascotAttackUi, triggerWinCelebration])
 
   // Compute live Left Wing Signature HUD values (merging live props + spin telemetry)
   const standardBuyTier =
@@ -4636,6 +5665,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           0% { transform: scale(0.74); opacity: 0; }
           100% { transform: scale(1); opacity: 1; }
         }
+        @keyframes gampoCalloutStamp {
+          0% { transform: scale(1.42) translateY(-10px) rotate(-2deg); opacity: 0; }
+          16% { transform: scale(0.96) translateY(0px) rotate(-1deg); opacity: 1; }
+          26% { transform: scale(1.03) translateY(0px) rotate(-1deg); opacity: 1; }
+          78% { transform: scale(1) translateY(0px) rotate(-1deg); opacity: 1; }
+          100% { transform: scale(0.92) translateY(-14px) rotate(-1deg); opacity: 0; }
+        }
       `}</style>
 
       {/* Full-bleed Vivid Widescreen Backdrop at opacity: 0.90 */}
@@ -4795,21 +5831,27 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           {/* Dynamic Aura Halo behind the Hero Mascot */}
           <div
             aria-hidden="true"
-            className="absolute bottom-8 h-48 w-44 rounded-full blur-2xl transition-all duration-500"
+            className="absolute bottom-8 h-48 w-44 rounded-full blur-2xl transition-all duration-200"
             style={{
               background:
-                mascotMood === 'anticipation' || mascotMood === 'bigwin'
-                  ? `radial-gradient(circle, rgba(255,212,59,0.65) 0%, ${accentHex}44 55%, transparent 75%)`
-                  : mascotMood === 'win' || mascotMood === 'bonus'
-                    ? `radial-gradient(circle, ${accentHex}66 0%, transparent 72%)`
-                    : `radial-gradient(circle, ${accentHex}30 0%, transparent 70%)`,
-              opacity: mascotMood === 'idle' ? 0.55 : 0.95,
-              transform: mascotMood === 'anticipation' || mascotMood === 'bigwin' ? 'scale(1.22)' : 'scale(1)',
+                mascotAttacking
+                  ? `radial-gradient(circle, rgba(255,255,255,0.45) 0%, ${accentHex}aa 42%, transparent 74%)`
+                  : mascotMood === 'anticipation' || mascotMood === 'bigwin'
+                    ? `radial-gradient(circle, rgba(255,212,59,0.65) 0%, ${accentHex}44 55%, transparent 75%)`
+                    : mascotMood === 'win' || mascotMood === 'bonus'
+                      ? `radial-gradient(circle, ${accentHex}66 0%, transparent 72%)`
+                      : `radial-gradient(circle, ${accentHex}30 0%, transparent 70%)`,
+              opacity: mascotAttacking ? 1 : mascotMood === 'idle' ? 0.55 : 0.95,
+              transform: mascotAttacking
+                ? 'scale(1.34) translateX(-10px)'
+                : mascotMood === 'anticipation' || mascotMood === 'bigwin'
+                  ? 'scale(1.22)'
+                  : 'scale(1)',
             }}
           />
 
-          {/* Celebratory radial flash burst on win / mechanic trigger */}
-          {(mascotMood === 'win' || mascotMood === 'bigwin') && (
+          {/* Celebratory radial flash burst on win / mechanic trigger / attack */}
+          {(mascotAttacking || mascotMood === 'win' || mascotMood === 'bigwin') && (
             <div
               aria-hidden="true"
               className="absolute bottom-20 h-32 w-32 animate-ping rounded-full opacity-35"
@@ -4829,22 +5871,70 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               animation: 'gampoMascotFloat 3.8s ease-in-out infinite',
             }}
           >
-            <img
-              src={mascotUrl}
-              alt={`${template.title} hero mascot`}
-              onError={() => setMascotFailed(true)}
-              className="max-h-full max-w-full object-contain object-bottom transition-all duration-300"
+            <div
+              className="flex h-full w-full items-end justify-center transition-transform duration-150 ease-out"
               style={{
-                filter:
-                  mascotMood === 'anticipation'
-                    ? 'drop-shadow(0 0 22px rgba(255, 212, 59, 0.92)) brightness(1.12)'
-                    : mascotMood === 'bigwin' || mascotMood === 'win'
-                      ? `drop-shadow(0 0 26px ${accentHex}) brightness(1.14)`
-                      : isBonusMode
-                        ? `drop-shadow(0 0 18px ${accentHex}cc) drop-shadow(0 12px 18px rgba(0,0,0,0.72))`
-                        : 'drop-shadow(0 14px 20px rgba(0,0,0,0.78))',
+                transform: mascotAttacking ? 'translateX(-18px) scale(1.08)' : 'translateX(0px) scale(1)',
               }}
-            />
+            >
+              <img
+                src={mascotUrl}
+                alt={`${template.title} hero mascot`}
+                onError={() => setMascotFailed(true)}
+                className="max-h-full max-w-full object-contain object-bottom transition-all duration-200"
+                style={{
+                  filter: mascotAttacking
+                    ? `drop-shadow(0 0 32px ${accentHex}) drop-shadow(-10px 0 22px ${accentHex}) brightness(1.22)`
+                    : mascotMood === 'anticipation'
+                      ? 'drop-shadow(0 0 22px rgba(255, 212, 59, 0.92)) brightness(1.12)'
+                      : mascotMood === 'bigwin' || mascotMood === 'win'
+                        ? `drop-shadow(0 0 26px ${accentHex}) brightness(1.14)`
+                        : isBonusMode
+                          ? `drop-shadow(0 0 18px ${accentHex}cc) drop-shadow(0 12px 18px rgba(0,0,0,0.72))`
+                          : 'drop-shadow(0 14px 20px rgba(0,0,0,0.78))',
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PUNCHY NON-BLOCKING ARCADE MECHANIC CALLOUT STAMP (~950ms, auto-clears, never stacks) */}
+      {calloutStamp && !celebration && (
+        <div
+          key={calloutStamp.id}
+          aria-live="polite"
+          className="pointer-events-none absolute inset-x-0 top-[20%] z-[22] flex justify-center px-4"
+        >
+          <div
+            className="relative flex flex-col items-center rounded-2xl border-2 px-5 py-2 text-center shadow-2xl backdrop-blur-sm"
+            style={{
+              borderColor: calloutStamp.primaryHex,
+              background: `linear-gradient(150deg, rgba(6, 10, 20, 0.92) 0%, rgba(15, 23, 42, 0.88) 55%, ${calloutStamp.primaryHex}30 100%)`,
+              boxShadow: `0 0 34px ${calloutStamp.primaryHex}88, 0 10px 26px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.35)`,
+              animation: 'gampoCalloutStamp 950ms cubic-bezier(0.22, 1.35, 0.36, 1) forwards',
+            }}
+          >
+            <span
+              className="bg-clip-text text-xl font-black italic tracking-[0.08em] text-transparent sm:text-2xl"
+              style={{
+                backgroundImage: `linear-gradient(180deg, #ffffff 0%, ${calloutStamp.secondaryHex} 45%, ${calloutStamp.primaryHex} 100%)`,
+                filter: `drop-shadow(0 2px 10px ${calloutStamp.primaryHex}bb)`,
+              }}
+            >
+              {calloutStamp.label}
+            </span>
+            {calloutStamp.detail && (
+              <span
+                className="mt-0.5 rounded-full border px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-[0.18em] text-white"
+                style={{
+                  borderColor: `${calloutStamp.secondaryHex}88`,
+                  background: 'rgba(5, 8, 16, 0.72)',
+                }}
+              >
+                {calloutStamp.detail}
+              </span>
+            )}
           </div>
         </div>
       )}

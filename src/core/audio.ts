@@ -553,6 +553,51 @@ export const SLOT_BGM_THEME_MAP: Readonly<Record<string, string>> = {
     tomeoflife: 'games/tomeoflife',
 }
 
+export const GAME_BGM_FOLDER_MAP: Readonly<Record<string, string>> = {
+    baccarat: 'games/baccarat',
+    blackjack: 'games/blackjack',
+    cases: 'games/cases',
+    chickencross: 'games/chickencross',
+    coinflip: 'games/coinflip',
+    color: 'games/color',
+    crash: 'games/crash',
+    darts: 'games/darts',
+    diamonds: 'games/diamonds',
+    dice: 'games/dice',
+    dino: 'games/dino',
+    drill: 'games/drill',
+    flip: 'games/flip',
+    guess: 'games/guess',
+    hilo: 'games/hilo',
+    keno: 'games/keno',
+    limbo: 'games/limbo',
+    lottery: 'games/lottery',
+    mines: 'games/mines',
+    moles: 'games/moles',
+    packs: 'games/packs',
+    plinko: 'games/plinko',
+    poker: 'games/poker',
+    pump: 'games/pump',
+    roulette: 'games/roulette',
+    rps: 'games/rps',
+    sicbo: 'games/sicbo',
+    slide: 'games/slide',
+    snakes: 'games/snakes',
+    sports: 'games/sports',
+    tarot: 'games/tarot',
+    tomeoflife: 'games/tomeoflife',
+    tower: 'games/tower',
+    videopoker: 'games/videopoker',
+    war: 'games/war',
+    wheel: 'games/wheel',
+    // Extended / arena slug mappings
+    clucknboom: 'games/mines',
+    upgrader: 'games/cases',
+    roll: 'games/roulette',
+    diceduels: 'games/dice',
+    slots: 'classic',
+}
+
 function sanitizeBgmFolder(skinFolder: string): string {
     const segments = String(skinFolder ?? '')
         .trim()
@@ -571,6 +616,15 @@ export function resolveSlotBgmFolder(slotId: string): string {
     return sanitizeBgmFolder(mapped ?? key)
 }
 
+export function resolveGameBgmFolder(slug: string): string {
+    const key = String(slug ?? '').trim().toLowerCase()
+    const mapped = GAME_BGM_FOLDER_MAP[key] ?? SLOT_BGM_THEME_MAP[key]
+    if (mapped) return sanitizeBgmFolder(mapped)
+    const sanitized = sanitizeBgmFolder(key)
+    if (!sanitized || sanitized === 'menu') return 'menu'
+    return sanitized.includes('/') ? sanitized : `games/${sanitized}`
+}
+
 function buildBgmSources(folder: string, mode: BgmMode): string[] {
     // Primary studio assets on disk are `.ogg` (38+ tracks under /audio/bgm/<folder>/{idle,bonus}.ogg),
     // with `.wav` fallback if any pack provides WAV masters.
@@ -583,6 +637,11 @@ function buildBgmSources(folder: string, mode: BgmMode): string[] {
 export const bgmEngine = {
     setSlotTheme(slotId: string, mode: BgmMode = 'idle'): void {
         const folder = resolveSlotBgmFolder(slotId)
+        this.playSlotBgm(folder, mode)
+    },
+
+    setGameTheme(slug: string, mode: BgmMode = 'idle'): void {
+        const folder = resolveGameBgmFolder(slug)
         this.playSlotBgm(folder, mode)
     },
 

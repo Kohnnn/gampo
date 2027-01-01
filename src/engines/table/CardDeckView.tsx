@@ -7,7 +7,12 @@ export interface PlayingCardProps {
   suit: 'clubs' | 'diamonds' | 'hearts' | 'spades' | string
   faceUp?: boolean
   winning?: boolean
+  highlighted?: boolean
+  outcome?: 'blackjack' | 'win' | 'push' | 'lose'
   dealDelay?: number
+  dealFrom?: 'shoe' | 'top'
+  peelReveal?: boolean
+  size?: 'sm' | 'md' | 'lg'
   turbo?: boolean
   className?: string
   style?: CSSProperties
@@ -22,10 +27,10 @@ const suitGlyph: Record<string, string> = {
 }
 
 const suitColor: Record<string, string> = {
-  diamonds: '#b4232e',
-  hearts: '#b4232e',
-  clubs: '#10151d',
-  spades: '#10151d',
+  diamonds: '#c81e3a',
+  hearts: '#c81e3a',
+  clubs: '#0f172a',
+  spades: '#0f172a',
 }
 
 const rankAssetMap: Record<string, string> = {
@@ -54,12 +59,63 @@ export function getCardAssetPath(rank: string, suit: string): string | null {
   return `/assets/cards/deck/${mappedRank}_of_${mappedSuit}.svg`
 }
 
+const SIZE_CLASSES: Record<NonNullable<PlayingCardProps['size']>, string> = {
+  sm: 'h-[104px] w-[74px]',
+  md: 'h-[120px] w-[84px] sm:h-[132px] sm:w-[92px]',
+  lg: 'h-[132px] w-[92px] sm:h-[144px] sm:w-[100px]',
+}
+
+function GoldFiligreeBack({ accent = 'emerald' }: { accent?: 'emerald' | 'crimson' }) {
+  const bg =
+    accent === 'crimson'
+      ? 'from-[#4a1020] via-[#300814] to-[#1d050c]'
+      : 'from-[#163638] via-[#0d2428] to-[#08171b]'
+  const innerBg = accent === 'crimson' ? 'bg-[#380b18]' : 'bg-[#102b2f]'
+
+  return (
+    <span
+      className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-[11px] border border-[#dfc070]/85 bg-gradient-to-br p-1.5 shadow-[0_14px_28px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,244,205,0.45)] ${bg}`}
+    >
+      <span className={`relative flex h-full w-full items-center justify-center rounded-[7px] border border-[#dfc070]/50 ${innerBg}`}>
+        <svg viewBox="0 0 64 92" className="h-full w-full opacity-90" aria-hidden="true">
+          <defs>
+            <pattern id="gampo-card-lattice" width="10" height="10" patternUnits="userSpaceOnUse">
+              <path d="M5 0L10 5L5 10L0 5Z" fill="none" stroke="#e4c36d" strokeWidth="0.65" strokeOpacity="0.45" />
+            </pattern>
+          </defs>
+          <rect x="2" y="2" width="60" height="88" rx="4" fill="url(#gampo-card-lattice)" />
+          <path
+            d="M32 18L47 46L32 74L17 46Z"
+            fill="#0b1a1f"
+            fillOpacity="0.72"
+            stroke="#edd080"
+            strokeWidth="1.5"
+          />
+          <path
+            d="M32 28L41 46L32 64L23 46Z"
+            fill="#e4c36d"
+            fillOpacity="0.22"
+            stroke="#fae4a6"
+            strokeWidth="1"
+          />
+          <circle cx="32" cy="46" r="3.4" fill="#fae4a6" />
+        </svg>
+      </span>
+    </span>
+  )
+}
+
 export function PlayingCard({
   rank,
   suit,
   faceUp = true,
   winning = false,
+  highlighted = false,
+  outcome,
   dealDelay = 0,
+  dealFrom = 'shoe',
+  peelReveal = false,
+  size = 'md',
   turbo,
   className,
   style,
@@ -68,67 +124,111 @@ export function PlayingCard({
   const storeTurbo = useWalletStore((s) => s.turboMode)
   const isTurbo = turbo ?? storeTurbo
   const glyph = suitGlyph[suit] ?? suit.slice(0, 1).toUpperCase()
-  const color = suitColor[suit] ?? '#10151d'
-  const assetPath = getCardAssetPath(rank, suit)
+  const color = suitColor[suit] ?? '#0f172a'
+  const isCourt = ['J', 'Q', 'K', 'A'].includes(String(rank).toUpperCase())
+
+  const ringClass =
+    outcome === 'blackjack' || highlighted
+      ? 'ring-2 ring-[#f5cf6b] shadow-[0_0_28px_rgba(245,207,107,0.62),0_14px_26px_rgba(0,0,0,0.52)]'
+      : winning || outcome === 'win'
+        ? 'ring-2 ring-[#10d978] shadow-[0_0_24px_rgba(16,217,120,0.42),0_14px_26px_rgba(0,0,0,0.5)]'
+        : outcome === 'lose'
+          ? 'ring-2 ring-[#ef4466]/85 shadow-[0_12px_24px_rgba(0,0,0,0.5)]'
+          : outcome === 'push'
+            ? 'ring-2 ring-[#60a5fa]/90 shadow-[0_12px_24px_rgba(0,0,0,0.5)]'
+            : 'shadow-[0_14px_28px_rgba(0,0,0,0.52),0_2px_0_#cbd5e1]'
+
+  const initialMotion = isTurbo
+    ? { opacity: 0, x: 20, y: -14, scale: 0.94 }
+    : dealFrom === 'shoe'
+      ? { opacity: 0, x: 145, y: -108, rotateZ: 14, scale: 0.72 }
+      : { opacity: 0, y: -32, rotateZ: -5, scale: 0.82 }
+
+  const flipTransition = isTurbo
+    ? { duration: 0.1 }
+    : peelReveal
+      ? { duration: 0.56, ease: [0.22, 1, 0.36, 1] as const }
+      : { type: 'spring' as const, stiffness: 220, damping: 23 }
 
   return (
     <motion.button
       type="button"
-      aria-label={`${rank} of ${suit}`}
+      aria-label={faceUp ? `${rank} of ${suit}` : 'Facedown card'}
       onClick={onClick}
-      className={`relative block aspect-[0.714] w-20 [perspective:900px] ${className ?? ''}`}
+      className={`relative block shrink-0 select-none text-left [perspective:1100px] ${SIZE_CLASSES[size]} ${className ?? ''}`}
       style={style}
-      initial={isTurbo ? { opacity: 0, y: -10, scale: 0.94 } : { opacity: 0, y: -26, rotateZ: -4, scale: 0.82 }}
-      animate={{ opacity: 1, y: 0, rotateZ: 0, scale: 1 }}
+      initial={initialMotion}
+      animate={{ opacity: 1, x: 0, y: 0, rotateZ: 0, scale: 1 }}
       transition={
         isTurbo
-          ? { duration: 0.12, delay: dealDelay * 0.25 }
-          : { type: 'spring', stiffness: 280, damping: 20, delay: dealDelay }
+          ? { duration: 0.1, delay: dealDelay * 0.2 }
+          : { type: 'spring', stiffness: 265, damping: 23, delay: dealDelay }
       }
     >
       <motion.span
-        className="absolute inset-0 block [transform-style:preserve-3d]"
-        animate={{ rotateY: faceUp ? 0 : 180 }}
-        transition={
-          isTurbo
-            ? { duration: 0.12 }
-            : { type: 'spring', stiffness: 220, damping: 24 }
-        }
+        className="relative block h-full w-full [transform-style:preserve-3d]"
+        initial={false}
+        animate={{
+          rotateY: faceUp ? 0 : 180,
+          rotateX: peelReveal && !faceUp ? 12 : 0,
+        }}
+        transition={flipTransition}
       >
+        {/* 3D-Shaded Ivory-White Casino Card Front */}
         <span
-          className={`absolute inset-0 overflow-hidden rounded-xl border border-[#e7d8ac] bg-[#fcfaf5] shadow-[0_12px_28px_rgba(0,0,0,0.45)] [backface-visibility:hidden] ${
-            winning ? 'ring-2 ring-[var(--accent-gold)] shadow-[0_0_26px_rgba(255,206,0,0.65)]' : ''
-          }`}
+          className={`absolute inset-0 flex flex-col justify-between overflow-hidden rounded-[11px] border border-[#e6dec8] bg-gradient-to-br from-[#ffffff] via-[#fcfaf4] to-[#efeae0] p-2 [backface-visibility:hidden] ${ringClass}`}
           style={{ color }}
         >
-          {assetPath ? (
-            <img
-              src={assetPath}
-              alt={`${rank} of ${suit}`}
-              className="h-full w-full object-contain p-[3px]"
-              draggable={false}
-            />
-          ) : (
-            <span className="flex h-full w-full flex-col justify-between p-2 text-left">
-              <span className="text-sm font-bold leading-none">
-                {rank}
-                <span className="ml-0.5 text-[0.72em]">{glyph}</span>
-              </span>
-              <span className="self-center text-4xl leading-none">{glyph}</span>
-              <span className="rotate-180 self-end text-sm font-bold leading-none">
-                {rank}
-                <span className="ml-0.5 text-[0.72em]">{glyph}</span>
-              </span>
-            </span>
-          )}
-        </span>
-        <span className="absolute inset-0 overflow-hidden rounded-xl border border-[#d2ae58] bg-[#6c2432] shadow-[0_12px_28px_rgba(0,0,0,0.45)] [backface-visibility:hidden] [transform:rotateY(180deg)]">
-          <img
-            src="/assets/games/cards/card-back-lux.webp"
-            alt=""
-            className="h-full w-full object-cover"
-            draggable={false}
+          {/* Subtle top glossy paper bevel & micro-frame */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-[3px] rounded-[8px] border border-[#d6c9a9]/45"
           />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-1/3 bg-gradient-to-b from-white/70 to-transparent"
+          />
+
+          {/* Top-left rank + suit index */}
+          <span className="relative z-10 flex flex-col items-start leading-none">
+            <span className="text-[17px] font-black tracking-tight sm:text-[19px]">{rank}</span>
+            <span className="mt-0.5 text-[14px] leading-none sm:text-[15px]">{glyph}</span>
+          </span>
+
+          {/* Center pip / court crest */}
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            {isCourt ? (
+              <span className="flex h-12 w-10 flex-col items-center justify-center rounded-lg border border-current/20 bg-current/[0.045]">
+                <span className="text-[30px] leading-none">{glyph}</span>
+              </span>
+            ) : (
+              <span className="text-[40px] leading-none opacity-95 drop-shadow-[0_1px_1px_rgba(0,0,0,0.08)] sm:text-[44px]">
+                {glyph}
+              </span>
+            )}
+          </span>
+
+          {/* Gold shimmer sweep on Blackjack / highlighted win */}
+          {(outcome === 'blackjack' || highlighted) && (
+            <motion.span
+              aria-hidden="true"
+              initial={{ x: '-130%' }}
+              animate={{ x: '150%' }}
+              transition={{ duration: 1.15, repeat: Infinity, repeatDelay: 1.8, ease: 'easeInOut' }}
+              className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-[#fde68a]/45 to-transparent"
+            />
+          )}
+
+          {/* Bottom-right inverted rank + suit index */}
+          <span className="relative z-10 flex rotate-180 flex-col items-start self-end leading-none">
+            <span className="text-[17px] font-black tracking-tight sm:text-[19px]">{rank}</span>
+            <span className="mt-0.5 text-[14px] leading-none sm:text-[15px]">{glyph}</span>
+          </span>
+        </span>
+
+        {/* 3D Gold-Filigree Back Face */}
+        <span className="absolute inset-0 block [backface-visibility:hidden] [transform:rotateY(180deg)]">
+          <GoldFiligreeBack accent={peelReveal ? 'crimson' : 'emerald'} />
         </span>
       </motion.span>
     </motion.button>

@@ -1,16 +1,28 @@
 import { useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Shuffle } from 'lucide-react'
+import { Flame, Shuffle, Sparkles } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
 import { PixiGridBackdrop, type PixiGridBackdropHandle } from '../../engines/grid'
 import { nextInt, shuffle } from '../../core/rng'
-import { useWalletStore, walletStore } from '../../core/walletStore'
+import { useWalletStore } from '../../core/walletStore'
 import { playSound } from '../../core/audio'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import type { BetResult } from '../../core/types'
 
 const TOTAL_TILES = 25
 const MINE_COUNTS = Array.from({ length: 24 }, (_, idx) => idx + 1)
+
+// Deterministic 8-ray sparkle burst geometry for safe gem reveals
+const GEM_SPARKLE_RAYS = [
+  { angle: 0, dist: 30, size: 5.5, color: '#86efac' },
+  { angle: 45, dist: 26, size: 4.5, color: '#fde047' },
+  { angle: 90, dist: 30, size: 5.5, color: '#00e701' },
+  { angle: 135, dist: 26, size: 4.5, color: '#fde047' },
+  { angle: 180, dist: 30, size: 5.5, color: '#86efac' },
+  { angle: 225, dist: 26, size: 4.5, color: '#fde047' },
+  { angle: 270, dist: 30, size: 5.5, color: '#00e701' },
+  { angle: 315, dist: 26, size: 4.5, color: '#fde047' },
+] as const
 
 type TileState = {
   id: number
@@ -26,54 +38,11 @@ type WinBannerState = {
   payout: number
 }
 
-let minesPitchCtx: AudioContext | null = null
-
-/** Escalating musical crystal chime that rises in pitch with each consecutive safe gem hit. */
-function playEscalatingGemChime(step: number) {
-  const { soundMuted, volume } = walletStore.getState()
-  if (soundMuted || volume <= 0 || typeof window === 'undefined') return
-  try {
-    const AudioCtor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtor) {
-      playSound('flip')
-      return
-    }
-    if (!minesPitchCtx) minesPitchCtx = new AudioCtor()
-    if (minesPitchCtx.state === 'suspended') {
-      void minesPitchCtx.resume().catch(() => undefined)
-    }
-    // Semitone-escalating major pentatonic feel (base 440Hz, climbs cleanly per gem)
-    const semitone = Math.min(20, step - 1)
-    const baseFreq = 440 * Math.pow(2, semitone / 12)
-    const now = minesPitchCtx.currentTime
-
-    const osc1 = minesPitchCtx.createOscillator()
-    const osc2 = minesPitchCtx.createOscillator()
-    const gain = minesPitchCtx.createGain()
-
-    osc1.type = 'sine'
-    osc1.frequency.setValueAtTime(baseFreq, now)
-    osc2.type = 'triangle'
-    osc2.frequency.setValueAtTime(baseFreq * 1.5, now)
-
-    const peak = Math.min(0.18, volume * 0.22)
-    gain.gain.setValueAtTime(0.001, now)
-    gain.gain.linearRampToValueAtTime(peak, now + 0.014)
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19)
-
-    osc1.connect(gain)
-    osc2.connect(gain)
-    gain.connect(minesPitchCtx.destination)
-
-    osc1.start(now)
-    osc2.start(now)
-    osc1.stop(now + 0.2)
-    osc2.stop(now + 0.2)
-  } catch {
-    playSound('flip')
-  }
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-mines') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
 }
 
 function makeInitialTiles(): TileState[] {
@@ -94,6 +63,11 @@ function minesMultiplier(picks: number, mineCount: number): number {
   return round2(Math.min(500, 0.97 / survivalProbability))
 }
 
+function formatCompactGc(amount: number): string {
+  const safe = Number.isFinite(amount) ? round2(amount) : 0
+  return Number.isInteger(safe) ? `${safe.toLocaleString()} GC` : `${safe.toFixed(2)} GC`
+}
+
 function EmeraldGemSvg({ dimmed }: { dimmed?: boolean }) {
   return (
     <svg
@@ -101,12 +75,12 @@ function EmeraldGemSvg({ dimmed }: { dimmed?: boolean }) {
       fill="none"
       aria-hidden="true"
       className={`pointer-events-none h-[66%] w-[66%] select-none ${
-        dimmed ? 'opacity-50 saturate-75' : 'drop-shadow-[0_0_14px_rgba(0,231,1,0.72)]'
+        dimmed ? 'opacity-50 saturate-75' : 'drop-shadow-[0_0_16px_rgba(0,231,1,0.82)]'
       }`}
     >
       <defs>
         <linearGradient id="mines-gem-top" x1="18" y1="10" x2="62" y2="56" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#b8ffbe" />
+          <stop offset="0%" stopColor="#d9ffe0" />
           <stop offset="45%" stopColor="#00e701" />
           <stop offset="100%" stopColor="#059669" />
         </linearGradient>
@@ -119,27 +93,55 @@ function EmeraldGemSvg({ dimmed }: { dimmed?: boolean }) {
           <stop offset="100%" stopColor="#022c22" />
         </linearGradient>
       </defs>
-      {/* Outer faceted emerald silhouette */}
       <polygon points="24,12 56,12 70,30 40,70 10,30" fill="url(#mines-gem-top)" />
-      {/* Crown side facets */}
-      <polygon points="24,12 10,30 26,30" fill="#6ee7b7" fillOpacity="0.7" />
+      <polygon points="24,12 10,30 26,30" fill="#6ee7b7" fillOpacity="0.72" />
       <polygon points="56,12 70,30 54,30" fill="#047857" fillOpacity="0.75" />
-      {/* Pavilion facets */}
       <polygon points="10,30 26,30 40,70" fill="url(#mines-gem-left)" />
       <polygon points="70,30 54,30 40,70" fill="url(#mines-gem-right)" />
-      <polygon points="26,30 54,30 40,70" fill="#00e701" fillOpacity="0.55" />
-      {/* Luminous table facet */}
-      <polygon points="28,17 52,17 56,28 24,28" fill="#d9ffe0" fillOpacity="0.65" />
-      {/* Crisp specular edges */}
+      <polygon points="26,30 54,30 40,70" fill="#00e701" fillOpacity="0.58" />
+      <polygon points="28,17 52,17 56,28 24,28" fill="#ecfdf5" fillOpacity="0.72" />
       <polygon
         points="24,12 56,12 70,30 40,70 10,30"
-        stroke="#a7f3d0"
-        strokeOpacity="0.85"
+        stroke="#bbf7d0"
+        strokeOpacity="0.9"
         strokeWidth="1.6"
         strokeLinejoin="round"
       />
-      <path d="M10 30H70M26 30L40 70L54 30M24 12L26 30M56 12L54 30" stroke="#ecfdf5" strokeOpacity="0.38" strokeWidth="1.1" />
+      <path d="M10 30H70M26 30L40 70L54 30M24 12L26 30M56 12L54 30" stroke="#ecfdf5" strokeOpacity="0.42" strokeWidth="1.1" />
     </svg>
+  )
+}
+
+function GemBurstSparkles({ turbo }: { turbo: boolean }) {
+  return (
+    <span aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible">
+      <motion.span
+        initial={{ scale: 0.3, opacity: 0.9 }}
+        animate={{ scale: 1.55, opacity: 0 }}
+        transition={{ duration: turbo ? 0.16 : 0.42, ease: 'easeOut' }}
+        className="absolute inset-2 rounded-full border-2 border-emerald-300/80 shadow-[0_0_16px_rgba(0,231,1,0.7)]"
+      />
+      {GEM_SPARKLE_RAYS.map((ray) => {
+        const rad = (ray.angle * Math.PI) / 180
+        const tx = Math.cos(rad) * ray.dist
+        const ty = Math.sin(rad) * ray.dist
+        return (
+          <motion.span
+            key={ray.angle}
+            initial={{ x: 0, y: 0, scale: 1.1, opacity: 1, rotate: 0 }}
+            animate={{ x: tx, y: ty, scale: 0.15, opacity: 0, rotate: 90 }}
+            transition={{ duration: turbo ? 0.18 : 0.46, ease: 'easeOut' }}
+            style={{
+              width: ray.size,
+              height: ray.size,
+              backgroundColor: ray.color,
+              boxShadow: `0 0 8px ${ray.color}`,
+            }}
+            className="absolute left-1/2 top-1/2 -ml-[2.5px] -mt-[2.5px] rotate-45 rounded-[1px]"
+          />
+        )
+      })}
+    </span>
   )
 }
 
@@ -151,7 +153,7 @@ function NavalMineSvg({ detonated, dimmed }: { detonated?: boolean; dimmed?: boo
       aria-hidden="true"
       className={`pointer-events-none h-[68%] w-[68%] select-none ${
         detonated
-          ? 'drop-shadow-[0_0_18px_rgba(255,48,88,0.95)]'
+          ? 'drop-shadow-[0_0_20px_rgba(255,48,88,0.95)]'
           : dimmed
             ? 'opacity-50 saturate-75'
             : 'drop-shadow-[0_0_10px_rgba(244,63,94,0.65)]'
@@ -169,27 +171,22 @@ function NavalMineSvg({ detonated, dimmed }: { detonated?: boolean; dimmed?: boo
           <stop offset="100%" stopColor="#9f1239" />
         </radialGradient>
       </defs>
-      {/* Fiery blast starburst behind detonated mine */}
       {detonated && (
         <path
           d="M40 3 L47 21 L66 11 L57 29 L77 35 L59 45 L71 64 L50 56 L40 77 L30 56 L9 64 L21 45 L3 35 L23 29 L14 11 L33 21 Z"
           fill="#ff2e55"
-          fillOpacity="0.34"
+          fillOpacity="0.38"
         />
       )}
-      {/* 8 naval mine spikes */}
       {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
         <g key={deg} transform={`rotate(${deg} 40 40)`}>
           <rect x="37" y="9" width="6" height="12" rx="2.5" fill="#334155" stroke="#0f172a" strokeWidth="1" />
           <circle cx="40" cy="11" r="2.2" fill={detonated ? '#fb7185' : '#94a3b8'} />
         </g>
       ))}
-      {/* Main armored sphere */}
       <circle cx="40" cy="40" r="21" fill="url(#mines-bomb-body)" stroke="#475569" strokeWidth="1.6" />
-      {/* Glowing crimson trigger core */}
       <circle cx="40" cy="40" r="8.5" fill="url(#mines-bomb-core)" />
       <circle cx="40" cy="40" r="8.5" stroke="#fda4af" strokeOpacity="0.7" strokeWidth="1.2" />
-      {/* Metallic specular crescent */}
       <path d="M27 32 C29 26, 35 23, 41 23" stroke="#e2e8f0" strokeOpacity="0.45" strokeWidth="2.4" strokeLinecap="round" />
     </svg>
   )
@@ -199,6 +196,7 @@ export function MinesGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const reducedMotion = useWalletStore((state) => state.reducedMotion)
 
   const [bombCount, setBombCount] = useState<number>(3)
   const [inRound, setInRound] = useState(false)
@@ -208,6 +206,8 @@ export function MinesGame() {
   const [roundStake, setRoundStake] = useState(0)
   const [results, setResults] = useState<BetResult[]>([])
   const [winBanner, setWinBanner] = useState<WinBannerState | null>(null)
+  const [detonationSeq, setDetonationSeq] = useState(0)
+  const [detonatedOrigin, setDetonatedOrigin] = useState<{ xPct: number; yPct: number }>({ xPct: 50, yPct: 50 })
   const backdropRef = useRef<PixiGridBackdropHandle>(null)
 
   const safeTotal = TOTAL_TILES - bombCount
@@ -216,8 +216,15 @@ export function MinesGame() {
     () => (picks < safeTotal ? minesMultiplier(picks + 1, bombCount) : multiplier),
     [picks, safeTotal, bombCount, multiplier],
   )
+  const effectivePreviewStake = inRound && roundStake > 0 ? roundStake : readDockStake(10)
+  const nextSafeProfit = round2(effectivePreviewStake * Math.max(0, nextTileMultiplier - 1))
   const profit = round2(roundStake * (multiplier - 1))
   const canCashOut = inRound && picks > 0
+
+  // Escalating ambient danger pulse intensity as safe picks stack up
+  const dangerLevel = inRound
+    ? Math.min(1, (picks / Math.max(1, Math.min(7, safeTotal))) * (0.72 + bombCount / 36))
+    : 0
 
   const finish = (payout: number, won: boolean, meta?: Record<string, unknown>) => {
     const result: BetResult = {
@@ -288,6 +295,8 @@ export function MinesGame() {
 
     if (isBomb) {
       playSound('explode')
+      setDetonatedOrigin({ xPct: nx * 100, yPct: ny * 100 })
+      setDetonationSeq((seq) => seq + 1)
       setCells((current) =>
         current.map((tile, idx) => {
           if (idx === index) {
@@ -310,7 +319,8 @@ export function MinesGame() {
     }
 
     const nextPicks = picks + 1
-    playEscalatingGemChime(nextPicks)
+    // Studio pentatonic pitch-escalating gem reveal chime
+    playSound('minesReveal', { step: Math.max(0, nextPicks - 1) })
 
     const nextCells = cells.map((tile, idx): TileState =>
       idx === index ? { ...tile, revealed: true, kind: 'gem' } : tile,
@@ -332,6 +342,13 @@ export function MinesGame() {
     onTileClick(chosen)
   }
 
+  const dangerBorderClass =
+    dangerLevel >= 0.65
+      ? 'border-rose-500/65 shadow-[0_0_40px_rgba(244,63,94,0.34),inset_0_0_28px_rgba(244,63,94,0.16)]'
+      : dangerLevel >= 0.25
+        ? 'border-amber-400/55 shadow-[0_0_32px_rgba(245,196,81,0.24),inset_0_0_20px_rgba(245,196,81,0.12)]'
+        : 'border-amber-400/20 shadow-[0_14px_36px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,224,130,0.14)]'
+
   return (
     <GameWorkspace
       game="mines"
@@ -343,7 +360,7 @@ export function MinesGame() {
       results={results}
       betDockChildren={
         <div className="space-y-3">
-          {/* Stake 1:1 Mines Dropdown + Read-Only Gems Counter */}
+          {/* Mines Dropdown + Read-Only Gems Counter */}
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label
@@ -411,97 +428,213 @@ export function MinesGame() {
             <button
               type="button"
               onClick={pickRandomTile}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#3a5465] bg-[#2f4553] px-3 py-2.5 text-xs font-extrabold text-white shadow-[0_3px_0_#1e3340] transition hover:bg-[#3a5465] active:translate-y-[2px] active:shadow-[0_1px_0_#1e3340]"
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-amber-400/35 bg-gradient-to-b from-[#232f40] to-[#151d28] px-3 py-2.5 text-xs font-extrabold text-amber-100 shadow-[0_4px_0_#0b1018] transition hover:border-amber-300/60 hover:brightness-110 active:translate-y-[2px] active:shadow-[0_1px_0_#0b1018]"
             >
-              <Shuffle className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+              <Shuffle className="h-3.5 w-3.5 text-amber-300" />
               Pick Random Tile
             </button>
           )}
         </div>
       }
     >
-      <div className="relative mx-auto flex w-full max-w-[520px] items-center justify-center py-2">
-        <PixiGridBackdrop ref={backdropRef} className="pointer-events-none opacity-65" intensity={1.1} />
-
-        {/* 5x5 Authentic Stake 3D Beveled Tile Grid */}
+      <div className="relative mx-auto flex w-full max-w-[520px] flex-col items-center justify-center gap-3 py-1">
+        {/* Prominent Next Tile Payout & Multiplier Preview Pill directly above the board */}
         <div
-          className="relative z-10 grid w-full max-w-[464px] grid-cols-5 gap-2.5 sm:gap-3"
-          role="grid"
-          aria-label="5 by 5 mines vault board"
+          aria-live="polite"
+          className="relative z-20 flex w-full max-w-[476px] flex-wrap items-center justify-between gap-2 rounded-full border border-amber-400/30 bg-gradient-to-r from-[#121925]/95 via-[#182231]/95 to-[#121925]/95 px-4 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,224,130,0.2)]"
         >
-          {cells.map((tile, index) => {
-            const isGem = tile.revealed && tile.kind === 'gem'
-            const isBomb = tile.revealed && tile.kind === 'bomb'
-            const clickable = inRound && !tile.revealed
+          <div className="flex items-center gap-2 text-xs font-extrabold tabular-nums">
+            <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+            <span className="text-[var(--text-secondary)]">Next Safe:</span>
+            <span className="text-amber-300">{formatMultiplier(nextTileMultiplier)}</span>
+            <span className="text-[var(--text-muted)]">·</span>
+            <span className="text-[var(--accent-primary)]">+{formatCompactGc(nextSafeProfit)}</span>
+          </div>
 
-            return (
-              <motion.button
-                key={tile.id}
-                type="button"
-                disabled={!clickable}
-                onClick={() => onTileClick(index)}
-                aria-label={`Vault tile ${index + 1}`}
-                initial={false}
-                animate={
-                  tile.revealed
-                    ? { scale: tile.detonated ? [1.14, 1] : tile.missed ? 1 : [0.88, 1.05, 1] }
-                    : { scale: 1 }
-                }
-                transition={{ duration: turboMode ? 0.08 : 0.22, ease: 'easeOut' }}
-                className={`group relative flex aspect-square items-center justify-center overflow-hidden rounded-xl transition-all duration-150 ${
-                  isGem
-                    ? tile.missed
-                      ? 'border border-[#1e3340] bg-[#071824]/85 opacity-55'
-                      : 'border border-[#00e701]/45 bg-[radial-gradient(circle_at_50%_46%,rgba(0,231,1,0.28),rgba(7,24,36,0.96)_72%)] shadow-[inset_0_2px_10px_rgba(0,0,0,0.65),0_0_20px_rgba(0,231,1,0.22)]'
-                    : isBomb
-                      ? tile.detonated
-                        ? 'border-2 border-rose-500 bg-[radial-gradient(circle_at_50%_50%,rgba(255,46,85,0.48),rgba(38,9,18,0.98)_72%)] shadow-[0_0_28px_rgba(244,63,94,0.62)]'
-                        : 'border border-rose-500/25 bg-[#071824]/85 opacity-55'
-                      : clickable
-                        ? 'cursor-pointer bg-[#2f4553] shadow-[0_5px_0_#1e3340] hover:-translate-y-0.5 hover:bg-[#3a5465] hover:shadow-[0_6px_0_#1e3340] active:translate-y-[3px] active:shadow-[0_2px_0_#1e3340]'
-                        : 'bg-[#2f4553]/85 shadow-[0_5px_0_#1e3340]/85 opacity-90'
+          <div className="flex items-center gap-1.5 text-[11px] font-black tabular-nums">
+            {inRound && picks > 0 ? (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 ${
+                  dangerLevel >= 0.65
+                    ? 'border-rose-400/50 bg-rose-500/20 text-rose-200 animate-pulse'
+                    : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
                 }`}
               >
-                {!tile.revealed && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-1.5 top-1 h-[2px] rounded-full bg-white/10"
-                  />
-                )}
-
-                {isGem && <EmeraldGemSvg dimmed={tile.missed} />}
-                {isBomb && <NavalMineSvg detonated={tile.detonated} dimmed={tile.missed} />}
-              </motion.button>
-            )
-          })}
+                {dangerLevel >= 0.5 && <Flame className="h-3 w-3 text-rose-400" />}
+                {picks}/{safeTotal} Cleared
+              </span>
+            ) : (
+              <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-0.5 text-amber-200/90">
+                {bombCount} Mines · {safeTotal} Gems
+              </span>
+            )}
+          </div>
         </div>
 
-        {/* Centered Floating Win Modal over Grid upon Collecting */}
-        <AnimatePresence>
-          {winBanner && !inRound && (
-            <motion.button
-              type="button"
-              initial={{ opacity: 0, scale: 0.86 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              transition={{ duration: 0.2, ease: 'easeOut' }}
-              onClick={() => setWinBanner(null)}
-              aria-label={`Collected ${formatMultiplier(winBanner.multiplier)} for ${formatCredits(winBanner.payout)}`}
-              className="absolute z-30 flex min-w-[204px] flex-col items-center rounded-2xl border-[3px] border-[#00e701] bg-[#1a2c38]/95 px-7 py-5 text-center shadow-[0_16px_48px_rgba(0,0,0,0.72),0_0_32px_rgba(0,231,1,0.34)] backdrop-blur-sm"
-            >
-              <span className="text-3xl font-black tracking-tight tabular-nums text-[#00e701]">
-                {formatMultiplier(winBanner.multiplier)}
-              </span>
-              <span className="my-2.5 h-px w-16 bg-[#2f4553]" aria-hidden="true" />
-              <span className="text-sm font-extrabold tabular-nums text-white">
-                +{formatCredits(winBanner.profit)}
-              </span>
-              <span className="mt-0.5 text-[11px] font-semibold tabular-nums text-[#b1bad3]">
-                Return {formatCredits(winBanner.payout)}
-              </span>
-            </motion.button>
+        {/* Escalating Ambient Danger-Pulse Obsidian Vault Frame */}
+        <motion.div
+          key={`mines-board-shake-${detonationSeq}`}
+          animate={
+            detonationSeq > 0 && !reducedMotion && !inRound
+              ? { x: [0, -7, 7, -4, 4, 0], y: [0, 3, -3, 2, -1, 0] }
+              : { x: 0, y: 0 }
+          }
+          transition={{ duration: 0.34 }}
+          className={`relative flex w-full max-w-[476px] items-center justify-center overflow-hidden rounded-2xl border bg-gradient-to-b from-[#0d1420]/95 via-[#090e17]/95 to-[#060910]/95 p-3.5 transition-all duration-300 sm:p-4 ${dangerBorderClass}`}
+        >
+          <PixiGridBackdrop ref={backdropRef} className="pointer-events-none opacity-65" intensity={1.15} />
+
+          {/* Escalating Ambient Danger-Pulse Edge Glow Aura */}
+          {inRound && picks > 0 && (
+            <motion.div
+              aria-hidden="true"
+              animate={
+                reducedMotion
+                  ? { opacity: 0.35 + dangerLevel * 0.4 }
+                  : { opacity: [0.22 + dangerLevel * 0.25, 0.55 + dangerLevel * 0.38, 0.22 + dangerLevel * 0.25] }
+              }
+              transition={{ duration: Math.max(0.65, 1.8 - dangerLevel * 0.95), repeat: Infinity, ease: 'easeInOut' }}
+              className="pointer-events-none absolute inset-0 rounded-2xl"
+              style={{
+                boxShadow:
+                  dangerLevel >= 0.65
+                    ? 'inset 0 0 38px rgba(244, 63, 94, 0.55), inset 0 0 14px rgba(251, 191, 36, 0.32)'
+                    : 'inset 0 0 28px rgba(245, 196, 81, 0.36)',
+              }}
+            />
           )}
-        </AnimatePresence>
+
+          {/* Dramatic Crimson Shockwave Ring + Flash on Mine Detonation */}
+          <AnimatePresence>
+            {detonationSeq > 0 && !inRound && !reducedMotion && (
+              <motion.div
+                key={`crimson-shockwave-${detonationSeq}`}
+                aria-hidden="true"
+                initial={{ opacity: 0.95 }}
+                animate={{ opacity: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.65, ease: 'easeOut' }}
+                className="pointer-events-none absolute inset-0 z-30 overflow-hidden rounded-2xl"
+              >
+                <div
+                  className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,46,85,0.28),rgba(190,18,60,0.42)_85%)]"
+                />
+                <motion.span
+                  initial={{ scale: 0.15, opacity: 1 }}
+                  animate={{ scale: 3.4, opacity: 0 }}
+                  transition={{ duration: 0.62, ease: 'easeOut' }}
+                  style={{
+                    left: `${detonatedOrigin.xPct}%`,
+                    top: `${detonatedOrigin.yPct}%`,
+                  }}
+                  className="absolute h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full border-[4px] border-rose-400 shadow-[0_0_32px_rgba(255,46,85,0.95),inset_0_0_24px_rgba(255,46,85,0.5)]"
+                />
+                <motion.span
+                  initial={{ scale: 0.1, opacity: 0.9 }}
+                  animate={{ scale: 4.2, opacity: 0 }}
+                  transition={{ duration: 0.72, delay: 0.06, ease: 'easeOut' }}
+                  style={{
+                    left: `${detonatedOrigin.xPct}%`,
+                    top: `${detonatedOrigin.yPct}%`,
+                  }}
+                  className="absolute h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-amber-300/80"
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* 5x5 3D Beveled Obsidian-and-Gold Tile Grid */}
+          <div
+            className="relative z-10 grid w-full grid-cols-5 gap-2.5 sm:gap-3"
+            role="grid"
+            aria-label="5 by 5 mines vault board"
+          >
+            {cells.map((tile, index) => {
+              const isGem = tile.revealed && tile.kind === 'gem'
+              const isBomb = tile.revealed && tile.kind === 'bomb'
+              const clickable = inRound && !tile.revealed
+
+              return (
+                <motion.button
+                  key={tile.id}
+                  type="button"
+                  disabled={!clickable}
+                  onClick={() => onTileClick(index)}
+                  aria-label={`Vault tile ${index + 1}`}
+                  initial={false}
+                  animate={
+                    tile.revealed
+                      ? { scale: tile.detonated ? [1.16, 0.96, 1] : tile.missed ? 1 : [0.84, 1.07, 1] }
+                      : { scale: 1 }
+                  }
+                  transition={{ duration: turboMode ? 0.08 : 0.24, ease: 'easeOut' }}
+                  className={`group relative flex aspect-square items-center justify-center overflow-visible rounded-xl transition-all duration-150 ${
+                    isGem
+                      ? tile.missed
+                        ? 'border border-[#1e293b] bg-[#09111c]/85 opacity-55'
+                        : 'border border-[#00e701]/60 bg-[radial-gradient(circle_at_50%_46%,rgba(0,231,1,0.34),rgba(7,24,22,0.96)_72%)] shadow-[inset_0_2px_12px_rgba(0,0,0,0.7),0_0_24px_rgba(0,231,1,0.3)]'
+                      : isBomb
+                        ? tile.detonated
+                          ? 'border-2 border-rose-500 bg-[radial-gradient(circle_at_50%_50%,rgba(255,46,85,0.56),rgba(38,9,18,0.98)_72%)] shadow-[0_0_32px_rgba(244,63,94,0.72)]'
+                          : 'border border-rose-500/25 bg-[#09111c]/85 opacity-55'
+                        : clickable
+                          ? 'cursor-pointer border border-amber-400/30 bg-gradient-to-b from-[#232d3f] via-[#151c29] to-[#0d121c] shadow-[0_6px_0_#070a10,0_7px_0_rgba(245,196,81,0.22),inset_0_1px_0_rgba(255,225,140,0.28)] hover:-translate-y-0.5 hover:border-amber-300/65 hover:from-[#2b374d] hover:via-[#1b2434] hover:to-[#111826] hover:shadow-[0_7px_0_#070a10,0_8px_14px_rgba(245,196,81,0.22),inset_0_1px_0_rgba(255,235,165,0.4)] active:translate-y-[4px] active:shadow-[0_2px_0_#070a10,inset_0_2px_6px_rgba(0,0,0,0.65)]'
+                          : 'border border-amber-400/18 bg-gradient-to-b from-[#1e2636]/90 via-[#131925]/90 to-[#0c111a]/90 shadow-[0_5px_0_#070a10,inset_0_1px_0_rgba(255,225,140,0.16)] opacity-90'
+                  }`}
+                >
+                  {/* 3D Obsidian-and-Gold Bevel Sheen + Engraved Diamond Crest on Unrevealed Tiles */}
+                  {!tile.revealed && (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-2 top-1 h-[2px] rounded-full bg-gradient-to-r from-transparent via-amber-200/40 to-transparent"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-[5px] rounded-lg border border-amber-400/10 transition-colors group-hover:border-amber-300/30"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none h-2.5 w-2.5 rotate-45 rounded-[2px] border border-amber-400/30 bg-amber-400/10 transition-all group-hover:scale-110 group-hover:border-amber-300/65 group-hover:bg-amber-300/20"
+                      />
+                    </>
+                  )}
+
+                  {isGem && !tile.missed && !reducedMotion && <GemBurstSparkles turbo={turboMode} />}
+                  {isGem && <EmeraldGemSvg dimmed={tile.missed} />}
+                  {isBomb && <NavalMineSvg detonated={tile.detonated} dimmed={tile.missed} />}
+                </motion.button>
+              )
+            })}
+          </div>
+
+          {/* Centered Floating Win Modal over Grid upon Collecting */}
+          <AnimatePresence>
+            {winBanner && !inRound && (
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, scale: 0.86 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                transition={{ duration: 0.2, ease: 'easeOut' }}
+                onClick={() => setWinBanner(null)}
+                aria-label={`Collected ${formatMultiplier(winBanner.multiplier)} for ${formatCredits(winBanner.payout)}`}
+                className="absolute z-40 flex min-w-[214px] flex-col items-center rounded-2xl border-[3px] border-[#00e701] bg-[#121e28]/96 px-7 py-5 text-center shadow-[0_16px_48px_rgba(0,0,0,0.75),0_0_36px_rgba(0,231,1,0.38)] backdrop-blur-sm"
+              >
+                <span className="text-3xl font-black tracking-tight tabular-nums text-[#00e701]">
+                  {formatMultiplier(winBanner.multiplier)}
+                </span>
+                <span className="my-2.5 h-px w-16 bg-amber-400/35" aria-hidden="true" />
+                <span className="text-sm font-extrabold tabular-nums text-white">
+                  +{formatCredits(winBanner.profit)}
+                </span>
+                <span className="mt-0.5 text-[11px] font-semibold tabular-nums text-[#b1bad3]">
+                  Return {formatCredits(winBanner.payout)}
+                </span>
+              </motion.button>
+            )}
+          </AnimatePresence>
+        </motion.div>
       </div>
     </GameWorkspace>
   )

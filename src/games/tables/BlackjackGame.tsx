@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ChevronsUp, Hand, PlusCircle, Shield, Split } from 'lucide-react'
+import { Brain, ChevronsUp, Hand, PlusCircle, Shield, Sparkles, Split } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
+import { getBlackjackHint, type BlackjackStrategyAction } from '../../core/blackjackStrategy'
 import type { BetResult } from '../../core/types'
+import { PlayingCard } from '../../engines/table/CardDeckView'
+import { ChipStack, chipBreakdown } from '../../engines/table/ChipStack'
 
 export type BlackjackSuit = 'clubs' | 'diamonds' | 'hearts' | 'spades'
 export interface BlackjackCard {
@@ -36,17 +39,6 @@ export interface BlackjackPlayerHand {
 
 const SUITS: BlackjackSuit[] = ['clubs', 'diamonds', 'hearts', 'spades']
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
-
-const SUIT_SYMBOL: Record<BlackjackSuit, string> = {
-  spades: '♠',
-  hearts: '♥',
-  diamonds: '♦',
-  clubs: '♣',
-}
-
-function isRedSuit(suit: BlackjackSuit): boolean {
-  return suit === 'hearts' || suit === 'diamonds'
-}
 
 function createShoe(): BlackjackCard[] {
   return shuffle(
@@ -108,129 +100,6 @@ export function settleBlackjackHand(
   return { outcome: 'lose', payout: 0 }
 }
 
-function CardBackFiligree() {
-  return (
-    <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[10px] border border-[#d6b25e]/75 bg-gradient-to-br from-[#173042] via-[#0f212e] to-[#0a1620] p-1.5 shadow-[0_12px_26px_rgba(0,0,0,0.52)]">
-      <div className="relative flex h-full w-full items-center justify-center rounded-[6px] border border-[#d6b25e]/45 bg-[#122634]">
-        <svg viewBox="0 0 64 92" className="h-full w-full opacity-80" aria-hidden="true">
-          <defs>
-            <pattern id="bj-gold-lattice" width="12" height="12" patternUnits="userSpaceOnUse">
-              <path d="M6 0L12 6L6 12L0 6Z" fill="none" stroke="#d6b25e" strokeWidth="0.7" strokeOpacity="0.45" />
-            </pattern>
-          </defs>
-          <rect x="2" y="2" width="60" height="88" rx="4" fill="url(#bj-gold-lattice)" />
-          <path
-            d="M32 24L45 46L32 68L19 46Z"
-            fill="#0f212e"
-            stroke="#e8c872"
-            strokeWidth="1.4"
-          />
-          <path
-            d="M32 31L40 46L32 61L24 46Z"
-            fill="#d6b25e"
-            fillOpacity="0.18"
-            stroke="#f4dc96"
-            strokeWidth="1"
-          />
-          <circle cx="32" cy="46" r="3" fill="#f4dc96" />
-        </svg>
-      </div>
-    </div>
-  )
-}
-
-function LuxuryPlayingCard({
-  card,
-  faceUp = true,
-  index,
-  outcome,
-  turbo = false,
-}: {
-  card: BlackjackCard
-  faceUp?: boolean
-  index: number
-  outcome?: 'blackjack' | 'win' | 'push' | 'lose'
-  turbo?: boolean
-}) {
-  const red = isRedSuit(card.suit)
-  const symbol = SUIT_SYMBOL[card.suit]
-  const toneClass = red ? 'text-[#dc2626]' : 'text-[#0f172a]'
-
-  const ringClass =
-    outcome === 'blackjack'
-      ? 'ring-2 ring-[var(--accent-gold)] shadow-[0_0_24px_rgba(255,206,0,0.48)]'
-      : outcome === 'win'
-        ? 'ring-2 ring-[var(--accent-primary)] shadow-[0_0_22px_rgba(0,231,1,0.36)]'
-        : outcome === 'lose'
-          ? 'ring-2 ring-[var(--accent-danger)]/85'
-          : outcome === 'push'
-            ? 'ring-2 ring-[#60a5fa]/85'
-            : ''
-
-  return (
-    <motion.div
-      initial={
-        turbo
-          ? { opacity: 0, x: 26, y: -18, scale: 0.92 }
-          : { opacity: 0, x: 150, y: -115, rotate: 14, scale: 0.72 }
-      }
-      animate={{ opacity: 1, x: 0, y: 0, rotate: 0, scale: 1 }}
-      transition={
-        turbo
-          ? { duration: 0.1, delay: index * 0.02 }
-          : { type: 'spring', stiffness: 270, damping: 24, delay: index * 0.075 }
-      }
-      style={{ zIndex: index + 1 }}
-      className={`relative h-[120px] w-[84px] shrink-0 select-none sm:h-[132px] sm:w-[92px] [perspective:1000px] ${
-        index > 0 ? '-ml-6 sm:-ml-5' : ''
-      }`}
-    >
-      <motion.div
-        className="relative h-full w-full [transform-style:preserve-3d]"
-        initial={false}
-        animate={{ rotateY: faceUp ? 0 : 180 }}
-        transition={
-          turbo
-            ? { duration: 0.12 }
-            : { type: 'spring', stiffness: 230, damping: 24 }
-        }
-      >
-        {/* Crisp High-Contrast Ivory-White Front Face */}
-        <div
-          aria-label={faceUp ? `${card.rank} of ${card.suit}` : 'Facedown card'}
-          className={`absolute inset-0 flex flex-col justify-between overflow-hidden rounded-[10px] border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] to-[#f4f7fa] p-2 shadow-[0_14px_28px_rgba(0,0,0,0.48),inset_0_1px_0_#ffffff] [backface-visibility:hidden] ${toneClass} ${ringClass}`}
-        >
-          {/* Top-left rank & suit index */}
-          <div className="flex flex-col items-start leading-none">
-            <span className="text-[17px] font-black tracking-tight sm:text-[19px]">
-              {card.rank}
-            </span>
-            <span className="mt-0.5 text-[14px] leading-none sm:text-[15px]">{symbol}</span>
-          </div>
-
-          {/* Center pip / court emblem */}
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <span className="text-[40px] leading-none opacity-95 sm:text-[44px]">{symbol}</span>
-          </div>
-
-          {/* Bottom-right inverted rank & suit index */}
-          <div className="flex rotate-180 flex-col items-start self-end leading-none">
-            <span className="text-[17px] font-black tracking-tight sm:text-[19px]">
-              {card.rank}
-            </span>
-            <span className="mt-0.5 text-[14px] leading-none sm:text-[15px]">{symbol}</span>
-          </div>
-        </div>
-
-        {/* Luxury Gold-Filigree Back Face */}
-        <div className="absolute inset-0 [backface-visibility:hidden] [transform:rotateY(180deg)]">
-          <CardBackFiligree />
-        </div>
-      </motion.div>
-    </motion.div>
-  )
-}
-
 function IdleCardSlots({ label }: { label: string }) {
   return (
     <div className="flex h-[120px] items-center justify-center sm:h-[132px]" aria-label={label}>
@@ -238,7 +107,7 @@ function IdleCardSlots({ label }: { label: string }) {
         {[0, 1].map((slot) => (
           <div
             key={slot}
-            className={`h-[116px] w-[80px] rounded-[10px] border border-dashed border-[#344f60]/80 bg-[#0b1923]/55 sm:h-[126px] sm:w-[88px] ${
+            className={`h-[116px] w-[80px] rounded-[11px] border border-dashed border-[#d8b460]/35 bg-[#062218]/55 shadow-inner sm:h-[126px] sm:w-[88px] ${
               slot > 0 ? '-ml-5' : ''
             }`}
           />
@@ -248,69 +117,80 @@ function IdleCardSlots({ label }: { label: string }) {
   )
 }
 
-function ShoeBadge({ remaining }: { remaining: number }) {
+function GlowingShoeCorner({ remaining }: { remaining: number }) {
+  const fillPct = Math.max(8, Math.min(100, Math.round((remaining / 312) * 100)))
   return (
     <div
       aria-label={`6-deck shoe: ${remaining} cards remaining`}
-      className="flex items-center gap-2.5 rounded-xl border border-[#2d4554] bg-[#0c1b26]/90 px-3 py-1.5 shadow-lg backdrop-blur-sm"
+      className="flex items-center gap-2.5 rounded-xl border border-[#d6b25e]/45 bg-gradient-to-br from-[#09281d]/95 to-[#051811]/95 px-3 py-1.5 shadow-[0_0_24px_rgba(214,178,94,0.18),inset_0_1px_0_rgba(255,236,179,0.22)] backdrop-blur-sm"
     >
-      <div className="relative h-8 w-7 shrink-0">
+      <div className="relative h-8 w-8 shrink-0">
         {[0, 1, 2].map((layer) => (
           <span
             key={layer}
-            className="absolute block h-8 w-6 rounded-[4px] border border-[#d6b25e]/75 bg-gradient-to-br from-[#1b364a] to-[#0d1c27] shadow-sm"
-            style={{ left: layer * 2, top: -layer }}
+            className="absolute block h-8 w-6 rounded-[4px] border border-[#e3c26f]/80 bg-gradient-to-br from-[#133b32] to-[#081d18] shadow-md"
+            style={{ left: layer * 2.5, top: -layer }}
           />
         ))}
+        <span className="pointer-events-none absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#f5cf6b] shadow-[0_0_8px_#f5cf6b]" />
       </div>
       <div className="text-left leading-tight">
-        <span className="block text-[9px] font-bold uppercase tracking-[0.16em] text-[var(--text-muted)]">
+        <span className="block text-[9px] font-extrabold uppercase tracking-[0.16em] text-[#dfc070]">
           6-Deck Shoe
         </span>
-        <span className="text-xs font-black text-[var(--text-primary)] tabular-nums">
-          {remaining}
-        </span>
+        <div className="mt-0.5 flex items-center gap-1.5">
+          <span className="text-xs font-black text-white tabular-nums">{remaining}</span>
+          <span className="h-1.5 w-10 overflow-hidden rounded-full bg-black/50">
+            <span
+              className="block h-full rounded-full bg-gradient-to-r from-[#d6b25e] to-[#f8df96]"
+              style={{ width: `${fillPct}%` }}
+            />
+          </span>
+        </div>
       </div>
     </div>
   )
 }
 
-function FeltRibbonArc() {
+function EmeraldFeltRibbonArc() {
   return (
-    <div className="pointer-events-none mx-auto flex w-full max-w-[460px] select-none flex-col items-center justify-center py-1">
-      <svg viewBox="0 0 460 88" className="h-auto w-full overflow-visible" aria-hidden="true">
+    <div className="pointer-events-none mx-auto flex w-full max-w-[540px] select-none flex-col items-center justify-center py-0.5">
+      <svg viewBox="0 0 540 94" className="h-auto w-full overflow-visible" aria-hidden="true">
         <defs>
-          <path id="bj-ribbon-top" d="M 32,20 Q 230,72 428,20" fill="none" />
-          <path id="bj-ribbon-sub" d="M 76,46 Q 230,86 384,46" fill="none" />
+          <path id="bj-velvet-arc-top" d="M 24,20 Q 270,84 516,20" fill="none" />
+          <path id="bj-velvet-arc-sub" d="M 92,48 Q 270,96 448,48" fill="none" />
         </defs>
-        {/* Subtle embossed double-curve ribbon */}
+        {/* Subtle inlaid brass curved felt ribbon */}
         <path
-          d="M 24,10 Q 230,66 436,10 L 424,36 Q 230,88 36,36 Z"
-          fill="#0c1b26"
-          fillOpacity="0.48"
-          stroke="#2d4859"
-          strokeWidth="1.2"
+          d="M 16,10 Q 270,76 524,10 L 512,38 Q 270,100 28,38 Z"
+          fill="#052117"
+          fillOpacity="0.42"
+          stroke="#d6b25e"
+          strokeOpacity="0.34"
+          strokeWidth="1.25"
         />
         <text
-          fill="#6f8ba0"
-          fontSize="11.5"
+          fill="#e2c67c"
+          fillOpacity="0.72"
+          fontSize="10.2"
           fontWeight="800"
-          letterSpacing="3.2"
+          letterSpacing="2.4"
           fontFamily="Inter, system-ui, sans-serif"
         >
-          <textPath href="#bj-ribbon-top" startOffset="50%" textAnchor="middle">
-            BLACKJACK PAYS 3 TO 2
+          <textPath href="#bj-velvet-arc-top" startOffset="50%" textAnchor="middle">
+            BLACKJACK PAYS 3 TO 2 · DEALER STANDS ON ALL 17s · PRACTICE GC
           </textPath>
         </text>
         <text
-          fill="#4f6c80"
-          fontSize="9.5"
+          fill="#a9c9b8"
+          fillOpacity="0.58"
+          fontSize="9"
           fontWeight="700"
           letterSpacing="2.6"
           fontFamily="Inter, system-ui, sans-serif"
         >
-          <textPath href="#bj-ribbon-sub" startOffset="50%" textAnchor="middle">
-            INSURANCE PAYS 2 TO 1
+          <textPath href="#bj-velvet-arc-sub" startOffset="50%" textAnchor="middle">
+            INSURANCE PAYS 2 TO 1 · DOUBLE ON ANY TWO CARDS
           </textPath>
         </text>
       </svg>
@@ -326,10 +206,10 @@ function HandPillBadge({
   tone: 'neutral' | 'win' | 'bj' | 'lose' | 'push'
 }) {
   const styles: Record<typeof tone, string> = {
-    neutral: 'border-[#334d5e] bg-[#1a2c38] text-white',
-    win: 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-primary-ink)] shadow-[0_0_16px_rgba(0,231,1,0.38)]',
-    bj: 'border-[var(--accent-gold)] bg-[var(--accent-gold)] text-[#171204] shadow-[0_0_18px_rgba(255,206,0,0.45)]',
-    lose: 'border-[var(--accent-danger)] bg-[var(--accent-danger)] text-white shadow-[0_0_16px_rgba(237,65,99,0.38)]',
+    neutral: 'border-[#d6b25e]/45 bg-[#08241a] text-[#f3efe3]',
+    win: 'border-[#10d978] bg-[#10d978] text-[#052014] shadow-[0_0_16px_rgba(16,217,120,0.42)]',
+    bj: 'border-[#fde07a] bg-gradient-to-r from-[#f5cf6b] via-[#ffe699] to-[#e0aa3e] text-[#1f1604] shadow-[0_0_22px_rgba(245,207,107,0.62)]',
+    lose: 'border-[#ef4466] bg-[#ef4466] text-white shadow-[0_0_16px_rgba(239,68,102,0.42)]',
     push: 'border-[#3b82f6] bg-[#1d4ed8] text-white',
   }
   return (
@@ -338,11 +218,49 @@ function HandPillBadge({
       initial={{ scale: 0.85, opacity: 0.7 }}
       animate={{ scale: 1, opacity: 1 }}
       transition={{ duration: 0.16 }}
-      className={`inline-flex min-w-[44px] items-center justify-center rounded-full border px-3 py-1 text-xs font-black tracking-wide tabular-nums shadow-md ${styles[tone]}`}
+      className={`inline-flex min-w-[46px] items-center justify-center rounded-full border px-3 py-1 text-xs font-black tracking-wide tabular-nums shadow-md ${styles[tone]}`}
     >
       {text}
     </motion.span>
   )
+}
+
+function BettingCircleChips({ stake, active }: { stake: number; active: boolean }) {
+  const breakdown = useMemo(() => (stake > 0 ? chipBreakdown(stake, 4) : []), [stake])
+  return (
+    <div
+      className={`relative flex h-14 min-w-[84px] items-center justify-center rounded-full border-2 border-dashed px-3 transition ${
+        active
+          ? 'border-[#f5cf6b] bg-[#082d20]/75 shadow-[0_0_22px_rgba(245,207,107,0.28)]'
+          : 'border-[#d6b25e]/45 bg-[#062218]/60'
+      }`}
+    >
+      {stake <= 0 ? (
+        <span className="text-[9px] font-extrabold uppercase tracking-[0.2em] text-[#d6b25e]/60">
+          Bet Spot
+        </span>
+      ) : (
+        <div className="flex items-end gap-1">
+          {breakdown.map((entry, i) => (
+            <ChipStack
+              key={`${entry.value}-${i}`}
+              value={entry.value}
+              count={entry.count}
+              size="sm"
+              animateEntry
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const ACTION_BADGE_STYLES: Record<BlackjackStrategyAction, string> = {
+  HIT: 'border-[#10d978]/70 bg-[#10d978]/20 text-[#6ee7b7]',
+  STAND: 'border-[#ef4466]/70 bg-[#ef4466]/20 text-[#fda4af]',
+  DOUBLE: 'border-[#f5cf6b]/80 bg-[#f5cf6b]/20 text-[#fde68a]',
+  SPLIT: 'border-[#38bdf8]/75 bg-[#38bdf8]/20 text-[#7dd3fc]',
 }
 
 export function BlackjackGame() {
@@ -353,6 +271,8 @@ export function BlackjackGame() {
   const [round, setRound] = useState(false)
   const [insurancePrompt, setInsurancePrompt] = useState(false)
   const [insuranceStake, setInsuranceStake] = useState(0)
+  const [coachEnabled, setCoachEnabled] = useState(true)
+  const [bjCelebrationKey, setBjCelebrationKey] = useState(0)
   const [message, setMessage] = useState('Place a practice stake to deal')
   const [results, setResults] = useState<BetResult[]>([])
   const bjTimerRef = useRef<number | null>(null)
@@ -435,6 +355,7 @@ export function BlackjackGame() {
 
       const hasBJ = settledHands.some((h) => h.outcome === 'blackjack')
       if (hasBJ) {
+        setBjCelebrationKey((k) => k + 1)
         setMessage(`Blackjack 3:2 · Returned ${formatCredits(combinedPayout)}`)
         playSound('bigwin')
       } else if (combinedPayout > totalWager) {
@@ -647,8 +568,22 @@ export function BlackjackGame() {
   )
   const dealerEval = dealer.length ? evaluateBlackjackHand(dealer, true) : null
   const insuranceCost = hands[0] ? round2(hands[0].stake / 2) : 0
+  const hasNaturalBlackjackBanner = !round && hands.some((h) => h.outcome === 'blackjack')
 
-  // Stake 1:1 Left BetDock Action Grid + Inline Insurance Prompt
+  const strategyHint = useMemo(() => {
+    if (!coachEnabled || !canAct || !activeHand || activeHand.cards.length === 0 || !dealer[0]) {
+      return null
+    }
+    return getBlackjackHint({
+      playerRanks: activeHand.cards.map((c) => c.rank),
+      dealerUpRank: dealer[0].rank,
+      canDouble,
+      canSplit,
+      rule: 'S17',
+    })
+  }, [activeHand, canAct, canDouble, canSplit, coachEnabled, dealer])
+
+  // Tactile 2×2 Action Grid + Inline Insurance Prompt
   const dock = (
     <div className="space-y-2.5">
       <AnimatePresence>
@@ -657,9 +592,9 @@ export function BlackjackGame() {
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
-            className="space-y-2 rounded-xl border border-[var(--accent-gold)]/55 bg-[var(--bg-panel)] p-2.5"
+            className="space-y-2 rounded-xl border border-[#f5cf6b]/65 bg-[#0a2319] p-2.5 shadow-lg"
           >
-            <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-[var(--accent-gold)]">
+            <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-[#f5cf6b]">
               <Shield className="h-3.5 w-3.5" />
               <span>Insurance · 2:1</span>
             </div>
@@ -672,7 +607,7 @@ export function BlackjackGame() {
                 type="button"
                 disabled={balance < insuranceCost}
                 onClick={() => handleInsuranceDecision(true)}
-                className="rounded-lg bg-[var(--accent-gold)] py-2 text-xs font-black text-[#171204] transition hover:brightness-110 disabled:opacity-40"
+                className="rounded-lg bg-[#f5cf6b] py-2 text-xs font-black text-[#171204] transition hover:brightness-110 disabled:opacity-40"
               >
                 Insure
               </button>
@@ -688,13 +623,17 @@ export function BlackjackGame() {
         )}
       </AnimatePresence>
 
-      {/* Stake Iconic 2×2 Tactile Action Button Grid */}
+      {/* 2×2 Tactile Action Button Grid with Live Coach Highlight */}
       <div className="grid grid-cols-2 gap-2" role="group" aria-label="Blackjack hand actions">
         <button
           type="button"
           onClick={hit}
           disabled={!canAct}
-          className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2.5 text-xs font-extrabold text-[var(--text-primary)] shadow-sm transition hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-surface-hover)] active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-35"
+          className={`flex items-center justify-between rounded-lg border px-3 py-2.5 text-xs font-extrabold text-[var(--text-primary)] shadow-sm transition active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-35 ${
+            strategyHint?.action === 'HIT'
+              ? 'border-[#10d978] bg-[#10d978]/15 ring-1 ring-[#10d978]/60'
+              : 'border-[var(--border)] bg-[var(--bg-panel)] hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-surface-hover)]'
+          }`}
         >
           <span>Hit</span>
           <PlusCircle className="h-4 w-4 text-[var(--accent-primary)]" />
@@ -704,7 +643,11 @@ export function BlackjackGame() {
           type="button"
           onClick={stand}
           disabled={!canAct}
-          className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2.5 text-xs font-extrabold text-[var(--text-primary)] shadow-sm transition hover:border-[var(--accent-danger)]/50 hover:bg-[var(--bg-surface-hover)] active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-35"
+          className={`flex items-center justify-between rounded-lg border px-3 py-2.5 text-xs font-extrabold text-[var(--text-primary)] shadow-sm transition active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-35 ${
+            strategyHint?.action === 'STAND'
+              ? 'border-[#ef4466] bg-[#ef4466]/15 ring-1 ring-[#ef4466]/60'
+              : 'border-[var(--border)] bg-[var(--bg-panel)] hover:border-[var(--accent-danger)]/50 hover:bg-[var(--bg-surface-hover)]'
+          }`}
         >
           <span>Stand</span>
           <Hand className="h-4 w-4 text-[var(--accent-danger)]" />
@@ -714,7 +657,11 @@ export function BlackjackGame() {
           type="button"
           onClick={splitPair}
           disabled={!canSplit}
-          className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2.5 text-xs font-extrabold text-[var(--text-primary)] shadow-sm transition hover:border-[var(--accent-secondary)]/55 hover:bg-[var(--bg-surface-hover)] active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-35"
+          className={`flex items-center justify-between rounded-lg border px-3 py-2.5 text-xs font-extrabold text-[var(--text-primary)] shadow-sm transition active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-35 ${
+            strategyHint?.action === 'SPLIT'
+              ? 'border-[#38bdf8] bg-[#38bdf8]/15 ring-1 ring-[#38bdf8]/60'
+              : 'border-[var(--border)] bg-[var(--bg-panel)] hover:border-[var(--accent-secondary)]/55 hover:bg-[var(--bg-surface-hover)]'
+          }`}
         >
           <span>Split</span>
           <Split className="h-4 w-4 text-[var(--accent-secondary)]" />
@@ -724,7 +671,11 @@ export function BlackjackGame() {
           type="button"
           onClick={doubleDown}
           disabled={!canDouble}
-          className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2.5 text-xs font-extrabold text-[var(--text-primary)] shadow-sm transition hover:border-[var(--accent-gold)]/55 hover:bg-[var(--bg-surface-hover)] active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-35"
+          className={`flex items-center justify-between rounded-lg border px-3 py-2.5 text-xs font-extrabold text-[var(--text-primary)] shadow-sm transition active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-35 ${
+            strategyHint?.action === 'DOUBLE'
+              ? 'border-[#f5cf6b] bg-[#f5cf6b]/18 ring-1 ring-[#f5cf6b]/65'
+              : 'border-[var(--border)] bg-[var(--bg-panel)] hover:border-[var(--accent-gold)]/55 hover:bg-[var(--bg-surface-hover)]'
+          }`}
         >
           <span>Double</span>
           <ChevronsUp className="h-4 w-4 text-[var(--accent-gold)]" />
@@ -762,145 +713,265 @@ export function BlackjackGame() {
       expectedMultiplier={2}
       turboMode={turboMode}
     >
-      {/* Authentic Stake Dark-Slate / Subtle-Emerald Felt Stage */}
-      <div className="relative flex min-h-[500px] w-full flex-col justify-between overflow-hidden rounded-2xl border border-[#243b49] bg-[radial-gradient(ellipse_at_50%_32%,#173440_0%,#0f212e_64%,#0b1721_100%)] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_50px_rgba(0,0,0,0.45)] sm:p-6">
-        {/* Subtle micro-felt emerald radial aura */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(0,231,1,0.035),transparent_58%)]"
-        />
+      {/* Luxury Emerald-Velvet Oval Casino Table with Brushed Antique Brass Rail */}
+      <div className="relative w-full rounded-[28px] border-[3px] border-[#b78f44]/75 bg-gradient-to-b from-[#2f1a10] via-[#1c0f09] to-[#120a06] p-2.5 shadow-[0_24px_60px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,232,163,0.4)] sm:p-3.5">
+        <div className="relative flex min-h-[530px] w-full flex-col justify-between overflow-hidden rounded-[22px] border border-[#dfc070]/50 bg-[radial-gradient(ellipse_at_50%_26%,#136345_0%,#0a3d2a_54%,#052117_100%)] p-4 shadow-[inset_0_0_64px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,244,205,0.22)] sm:p-6">
+          {/* Subtle velvet oval felt outline & radial table spotlight */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-3 rounded-[999px] border border-[#e2c26d]/18"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_22%,rgba(245,207,107,0.08),transparent_58%)]"
+          />
 
-        {/* Top Felt Row: Compact Status Pill + Top-Right 6-Deck Shoe Badge */}
-        <div className="relative z-10 flex items-center justify-between gap-3">
-          <span className="rounded-full border border-[#2a4252] bg-[#0b1822]/85 px-3.5 py-1.5 text-xs font-bold text-[var(--text-secondary)]">
-            {message}
-          </span>
-          <ShoeBadge remaining={shoeCards.length} />
-        </div>
-
-        {/* Dealer Hand Zone */}
-        <div className="relative z-10 my-2 flex flex-col items-center gap-2.5">
-          <div className="flex items-center gap-2.5">
-            <span className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[var(--text-muted)]">
-              Dealer
-            </span>
-            {dealer.length > 0 && <HandPillBadge text={dealerBadgeText} tone={dealerBadgeTone} />}
-          </div>
-
-          {dealer.length === 0 ? (
-            <IdleCardSlots label="Dealer card slots" />
-          ) : (
-            <div className="flex min-h-[120px] items-center justify-center sm:min-h-[132px]">
-              {dealer.map((card, idx) => (
-                <LuxuryPlayingCard
-                  key={`dealer-${card.rank}-${card.suit}-${idx}`}
-                  card={card}
-                  faceUp={!(round && idx === 1)}
-                  index={idx}
-                  turbo={turboMode}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Center Embossed Curved Felt Ribbon */}
-        <div className="relative z-10 my-1">
-          <FeltRibbonArc />
-        </div>
-
-        {/* Player Hand(s) Zone */}
-        <div
-          className={`relative z-10 mx-auto grid w-full max-w-3xl gap-4 ${
-            hands.length > 1 ? 'sm:grid-cols-2' : 'grid-cols-1'
-          }`}
-        >
-          {(hands.length
-            ? hands
-            : [{ id: 'idle', cards: [], stake: 0, doubled: false, stood: false, busted: false }]
-          ).map((hand, idx) => {
-            const isSplit = hands.length > 1
-            const isActiveSplit = round && isSplit && idx === activeHandIndex
-            const evalRes = hand.cards.length ? evaluateBlackjackHand(hand.cards, !isSplit) : null
-
-            let pillText = '0'
-            let pillTone: 'neutral' | 'win' | 'bj' | 'lose' | 'push' = 'neutral'
-            if (evalRes) {
-              if (hand.outcome === 'blackjack') {
-                pillText = 'BJ · 21'
-                pillTone = 'bj'
-              } else if (hand.outcome === 'win') {
-                pillText = `WIN · ${evalRes.total}`
-                pillTone = 'win'
-              } else if (hand.outcome === 'push') {
-                pillText = `PUSH · ${evalRes.total}`
-                pillTone = 'push'
-              } else if (evalRes.isBust) {
-                pillText = `BUST · ${evalRes.total}`
-                pillTone = 'lose'
-              } else if (hand.outcome === 'lose') {
-                pillText = `${evalRes.total}`
-                pillTone = 'lose'
-              } else if (evalRes.soft && evalRes.total < 21) {
-                pillText = `${evalRes.total - 10}/${evalRes.total}`
-                pillTone = 'neutral'
-              } else {
-                pillText = String(evalRes.total)
-                pillTone = evalRes.total === 21 ? 'win' : 'neutral'
-              }
-            }
-
-            return (
-              <motion.div
-                key={hand.id}
-                layout
-                className={`flex flex-col items-center gap-2.5 rounded-2xl p-3 transition ${
-                  isSplit
-                    ? isActiveSplit
-                      ? 'border-2 border-[var(--accent-primary)] bg-[#0f2432]/75 shadow-[0_0_26px_rgba(0,231,1,0.18)]'
-                      : 'border border-[#263d4d] bg-[#0c1b26]/45 opacity-85'
-                    : ''
+          {/* Top Felt Row: Status Pill + Strategy Coach Toggle + Glowing Shoe Corner */}
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full border border-[#d6b25e]/35 bg-[#061e15]/90 px-3.5 py-1.5 text-xs font-bold text-[#e7efe9] shadow-md backdrop-blur-sm">
+                {message}
+              </span>
+              <button
+                type="button"
+                aria-pressed={coachEnabled}
+                onClick={() => {
+                  playSound('click')
+                  setCoachEnabled((v) => !v)
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-extrabold tracking-wide transition ${
+                  coachEnabled
+                    ? 'border-[#f5cf6b]/70 bg-[#f5cf6b]/18 text-[#fde68a] shadow-[0_0_14px_rgba(245,207,107,0.22)]'
+                    : 'border-[#d6b25e]/25 bg-[#061e15]/80 text-[#9db8ab] hover:text-white'
                 }`}
               >
-                {hand.cards.length === 0 ? (
-                  <IdleCardSlots label="Player card slots" />
-                ) : (
-                  <div className="flex min-h-[120px] items-center justify-center sm:min-h-[132px]">
-                    {hand.cards.map((card, cardIdx) => (
-                      <LuxuryPlayingCard
-                        key={`${hand.id}-${card.rank}-${card.suit}-${cardIdx}`}
-                        card={card}
-                        faceUp
-                        index={cardIdx}
-                        outcome={hand.outcome}
-                        turbo={turboMode}
-                      />
-                    ))}
-                  </div>
-                )}
+                <Brain className="h-3.5 w-3.5" />
+                <span>Strategy Coach: {coachEnabled ? 'ON' : 'OFF'}</span>
+              </button>
+              {insuranceStake > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#f5cf6b]/60 bg-[#f5cf6b]/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-[#fde68a]">
+                  <Shield className="h-3 w-3" />
+                  Insured {formatCredits(insuranceStake)}
+                </span>
+              )}
+            </div>
+            <GlowingShoeCorner remaining={shoeCards.length} />
+          </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <span className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[var(--text-muted)]">
-                    {isSplit ? `Hand ${idx + 1}` : 'Player'}
-                  </span>
-
-                  {evalRes && <HandPillBadge text={pillText} tone={pillTone} />}
-
-                  {hand.doubled && (
-                    <span className="rounded-full border border-[var(--accent-gold)]/50 bg-[var(--accent-gold)]/15 px-2 py-0.5 text-[10px] font-black text-[var(--accent-gold)]">
-                      2×
-                    </span>
-                  )}
-
-                  {hand.stake > 0 && (
-                    <span className="rounded-full border border-[#2a4252] bg-[#0b1822]/90 px-2.5 py-0.5 text-[11px] font-bold text-[var(--text-secondary)] tabular-nums">
-                      {formatCredits(hand.stake)}
-                    </span>
-                  )}
-                </div>
+          {/* Celebratory Gold BLACKJACK 3:2 Shimmer Burst */}
+          <AnimatePresence>
+            {hasNaturalBlackjackBanner && (
+              <motion.div
+                key={`bj-burst-${bjCelebrationKey}`}
+                initial={{ opacity: 0, scale: 0.72, y: -10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.85 }}
+                transition={{ type: 'spring', stiffness: 360, damping: 20 }}
+                className="relative z-20 mx-auto my-1 inline-flex items-center gap-2 overflow-hidden rounded-full border-2 border-[#fde68a] bg-gradient-to-r from-[#b8861d] via-[#f8d774] to-[#c49222] px-5 py-1.5 text-xs font-black uppercase tracking-[0.22em] text-[#1c1303] shadow-[0_0_36px_rgba(245,207,107,0.68)]"
+              >
+                <Sparkles className="h-4 w-4" />
+                <span>BLACKJACK 3:2</span>
+                <Sparkles className="h-4 w-4" />
               </motion.div>
-            )
-          })}
+            )}
+          </AnimatePresence>
+
+          {/* Dealer Hand Zone */}
+          <div className="relative z-10 my-2 flex flex-col items-center gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <span className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-[#d6c28e]">
+                Dealer
+              </span>
+              {dealer.length > 0 && <HandPillBadge text={dealerBadgeText} tone={dealerBadgeTone} />}
+            </div>
+
+            {dealer.length === 0 ? (
+              <IdleCardSlots label="Dealer card slots" />
+            ) : (
+              <div className="flex min-h-[120px] items-center justify-center sm:min-h-[132px]">
+                {dealer.map((card, idx) => (
+                  <div key={`dealer-${card.rank}-${card.suit}-${idx}`} className={idx > 0 ? '-ml-6 sm:-ml-5' : ''} style={{ zIndex: idx + 1 }}>
+                    <PlayingCard
+                      rank={card.rank}
+                      suit={card.suit}
+                      faceUp={!(round && idx === 1)}
+                      dealDelay={idx * 0.075}
+                      dealFrom="shoe"
+                      turbo={turboMode}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Center Embossed Curved Felt Imprint */}
+          <div className="relative z-10 my-0.5">
+            <EmeraldFeltRibbonArc />
+          </div>
+
+          {/* Player Hand(s) + Live Strategy Coach Panel */}
+          <div className="relative z-10 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-center">
+            <div
+              className={`grid w-full flex-1 gap-4 ${
+                hands.length > 1 ? 'sm:grid-cols-2' : 'grid-cols-1'
+              }`}
+            >
+              {(hands.length
+                ? hands
+                : [{ id: 'idle', cards: [], stake: 0, doubled: false, stood: false, busted: false }]
+              ).map((hand, idx) => {
+                const isSplit = hands.length > 1
+                const isActiveSplit = round && isSplit && idx === activeHandIndex
+                const evalRes = hand.cards.length ? evaluateBlackjackHand(hand.cards, !isSplit) : null
+
+                let pillText = '0'
+                let pillTone: 'neutral' | 'win' | 'bj' | 'lose' | 'push' = 'neutral'
+                if (evalRes) {
+                  if (hand.outcome === 'blackjack') {
+                    pillText = 'BJ · 21'
+                    pillTone = 'bj'
+                  } else if (hand.outcome === 'win') {
+                    pillText = `WIN · ${evalRes.total}`
+                    pillTone = 'win'
+                  } else if (hand.outcome === 'push') {
+                    pillText = `PUSH · ${evalRes.total}`
+                    pillTone = 'push'
+                  } else if (evalRes.isBust) {
+                    pillText = `BUST · ${evalRes.total}`
+                    pillTone = 'lose'
+                  } else if (hand.outcome === 'lose') {
+                    pillText = `${evalRes.total}`
+                    pillTone = 'lose'
+                  } else if (evalRes.soft && evalRes.total < 21) {
+                    pillText = `${evalRes.total - 10}/${evalRes.total}`
+                    pillTone = 'neutral'
+                  } else {
+                    pillText = String(evalRes.total)
+                    pillTone = evalRes.total === 21 ? 'win' : 'neutral'
+                  }
+                }
+
+                return (
+                  <motion.div
+                    key={hand.id}
+                    layout
+                    className={`flex flex-col items-center gap-2.5 rounded-2xl p-3 transition ${
+                      isSplit
+                        ? isActiveSplit
+                          ? 'border-2 border-[#f5cf6b] bg-[#082d20]/80 shadow-[0_0_28px_rgba(245,207,107,0.28)]'
+                          : 'border border-[#d6b25e]/30 bg-[#051d14]/55 opacity-85'
+                        : ''
+                    }`}
+                  >
+                    {hand.cards.length === 0 ? (
+                      <IdleCardSlots label="Player card slots" />
+                    ) : (
+                      <div className="flex min-h-[120px] items-center justify-center sm:min-h-[132px]">
+                        {hand.cards.map((card, cardIdx) => (
+                          <div
+                            key={`${hand.id}-${card.rank}-${card.suit}-${cardIdx}`}
+                            className={cardIdx > 0 ? '-ml-6 sm:-ml-5' : ''}
+                            style={{ zIndex: cardIdx + 1 }}
+                          >
+                            <PlayingCard
+                              rank={card.rank}
+                              suit={card.suit}
+                              faceUp
+                              dealDelay={cardIdx * 0.075}
+                              dealFrom="shoe"
+                              outcome={hand.outcome}
+                              highlighted={isActiveSplit || hand.outcome === 'blackjack'}
+                              turbo={turboMode}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Clay Chip Stack Betting Circle */}
+                    <BettingCircleChips stake={hand.stake} active={isActiveSplit || (round && !isSplit)} />
+
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <span className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#d6c28e]">
+                        {isSplit ? `Split Hand ${idx + 1}` : 'Player'}
+                      </span>
+
+                      {evalRes && <HandPillBadge text={pillText} tone={pillTone} />}
+
+                      {isSplit && (
+                        <span className="rounded-full border border-[#38bdf8]/55 bg-[#38bdf8]/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#7dd3fc]">
+                          Split
+                        </span>
+                      )}
+
+                      {hand.doubled && (
+                        <span className="rounded-full border border-[#f5cf6b]/60 bg-[#f5cf6b]/18 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#fde68a]">
+                          Double 2×
+                        </span>
+                      )}
+
+                      {hand.stake > 0 && (
+                        <span className="rounded-full border border-[#d6b25e]/35 bg-[#051d14]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#e7efe9] tabular-nums">
+                          {formatCredits(hand.stake)}
+                        </span>
+                      )}
+                    </div>
+                  </motion.div>
+                )
+              })}
+            </div>
+
+            {/* Live 6-Deck S17 Basic Strategy Coach Card */}
+            <AnimatePresence>
+              {coachEnabled && (
+                <motion.aside
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 10 }}
+                  aria-label="Live Basic Strategy Coach"
+                  className="w-full shrink-0 rounded-2xl border border-[#d6b25e]/45 bg-[#061e15]/92 p-3.5 shadow-[0_12px_30px_rgba(0,0,0,0.45)] backdrop-blur-sm lg:w-[258px]"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-[#d6b25e]/20 pb-2">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-[#f5cf6b]">
+                      <Brain className="h-3.5 w-3.5" />
+                      Basic Strategy Coach
+                    </span>
+                    <span className="rounded bg-[#0d3325] px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#9ad9b8]">
+                      6D · S17
+                    </span>
+                  </div>
+
+                  {strategyHint ? (
+                    <div className="mt-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-black tracking-[0.14em] ${ACTION_BADGE_STYLES[strategyHint.action]}`}
+                        >
+                          {strategyHint.action}
+                        </span>
+                        <span className="text-[11px] font-bold capitalize text-[#c7ddd0] tabular-nums">
+                          {strategyHint.handType} {strategyHint.total} vs {dealer[0]?.rank}
+                        </span>
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-[#e2ece6]">
+                        {strategyHint.rationale}
+                      </p>
+                      <p className="rounded-lg border border-[#d6b25e]/20 bg-[#08291d] px-2.5 py-1.5 text-[10px] font-semibold text-[#e6cf8b]">
+                        {strategyHint.evHint}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="mt-2.5 text-[11px] leading-relaxed text-[#9cb8a9]">
+                      {insurancePrompt
+                        ? 'Basic Strategy note: Insurance carries ~7.4% house edge in 6-deck S17 — declining preserves EV.'
+                        : 'Deal a hand to see live mathematically optimal Hit, Stand, Double, or Split advice.'}
+                    </p>
+                  )}
+                </motion.aside>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
       </div>
     </GameWorkspace>
