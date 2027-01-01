@@ -242,7 +242,7 @@ function TitaniumVaultLockSvg({
           return (
             <motion.g
               key={ring.idx}
-              style={{ originX: '180px', originY: '180px' }}
+              style={{ transformBox: 'view-box', transformOrigin: '180px 180px' }}
               animate={{ rotate: angle }}
               transition={{
                 duration: spinning ? 1.05 + ring.idx * 0.25 : 0.45,
@@ -357,7 +357,7 @@ function TopUpWheelSvg({ rotation }: { rotation: number }) {
         <circle cx={cx} cy={cy} r={r + 12} fill="#0b1120" stroke="#f59e0b" strokeWidth="4" />
 
         <motion.g
-          style={{ originX: '150px', originY: '150px' }}
+          style={{ transformBox: 'view-box', transformOrigin: '150px 150px' }}
           animate={{ rotate: rotation }}
           transition={{ duration: 1.4, ease: [0.16, 1, 0.3, 1] }}
         >

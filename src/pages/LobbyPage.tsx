@@ -17,6 +17,7 @@ import {
   Search,
   Sparkles,
   Trophy,
+  Tv,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -29,10 +30,24 @@ import { LiveWinsTicker } from '../ui/LiveWinsTicker'
 import { PracticeJackpotBar } from '../ui/PracticeJackpotBar'
 import type { GameCatalogEntry, LedgerEntry } from '../core/types'
 
-type LobbyFilter = 'all' | 'originals' | 'slots' | 'tables' | 'cases' | 'arcade' | 'showcases'
+type LobbyFilter =
+  | 'all'
+  | 'live-shows'
+  | 'originals'
+  | 'slots'
+  | 'tables'
+  | 'cases'
+  | 'arcade'
+  | 'showcases'
 
-const FILTER_TABS: Array<{ id: LobbyFilter; label: string; icon: LucideIcon }> = [
+const FILTER_TABS: Array<{
+  id: LobbyFilter
+  label: string
+  icon: LucideIcon
+  studioAccent?: boolean
+}> = [
   { id: 'all', label: 'Lobby', icon: LayoutGrid },
+  { id: 'live-shows', label: 'Live Game Shows', icon: Tv, studioAccent: true },
   { id: 'originals', label: 'Originals', icon: Sparkles },
   { id: 'slots', label: 'Slots', icon: Layers3 },
   { id: 'tables', label: 'Live & Tables', icon: Dices },
@@ -89,8 +104,25 @@ const PROMO_CARDS: PromoCardDef[] = [
   },
 ]
 
+const LIVE_GAME_SHOW_SLUGS = [
+  'metropolis-tycoon',
+  'bankers-vault',
+  'funky-disco',
+  'aviator-jetx',
+  'crazy-wheel',
+  'lightning-roulette',
+  'bonus-battles',
+  'leverage-arena',
+] as const
+
+const LIVE_GAME_SHOW_SLUG_SET: ReadonlySet<string> = new Set(LIVE_GAME_SHOW_SLUGS)
+const LIVE_GAME_SHOW_RANK: ReadonlyMap<string, number> = new Map(
+  LIVE_GAME_SHOW_SLUGS.map((slug, idx) => [slug, idx]),
+)
+
 function matchesFilter(game: GameCatalogEntry, filter: LobbyFilter): boolean {
   if (filter === 'all') return true
+  if (filter === 'live-shows') return LIVE_GAME_SHOW_SLUG_SET.has(game.slug)
   if (filter === 'cases') return game.slug === 'cases' || game.slug === 'packs' || game.slug === 'upgrader'
   if (filter === 'showcases') return game.engine === 'showcase'
   return game.category === filter
@@ -202,15 +234,11 @@ interface BigHitEntry {
   tag: string
 }
 
-const LIVE_GAME_SHOW_SLUGS = [
+const NEW_FLAGSHIP_SLUGS = [
   'metropolis-tycoon',
   'bankers-vault',
   'funky-disco',
   'aviator-jetx',
-] as const
-
-const NEW_FLAGSHIP_SLUGS = [
-  ...LIVE_GAME_SHOW_SLUGS,
   'bonus-battles',
   'crazy-wheel',
   'leverage-arena',
@@ -463,11 +491,7 @@ export function LobbyPage() {
 
   const liveGameShows = useMemo(
     () =>
-      ([
-        ...LIVE_GAME_SHOW_SLUGS,
-        'crazy-wheel',
-        'lightning-roulette',
-      ] as const)
+      LIVE_GAME_SHOW_SLUGS
         .map((slug) => catalogBySlug[slug])
         .filter(Boolean),
     [],
@@ -500,19 +524,26 @@ export function LobbyPage() {
 
   const filteredGames = useMemo(() => {
     const term = query.trim().toLowerCase()
-    return GAME_CATALOG.filter((game) => {
+    const matches = GAME_CATALOG.filter((game) => {
       if (!matchesFilter(game, filter)) return false
       if (!term) return true
       return `${game.title} ${game.subtitle} ${game.category} ${game.engine} ${game.aliases.join(' ')}`
         .toLowerCase()
         .includes(term)
     })
+    if (filter === 'live-shows') {
+      return [...matches].sort(
+        (a, b) =>
+          (LIVE_GAME_SHOW_RANK.get(a.slug) ?? 999) - (LIVE_GAME_SHOW_RANK.get(b.slug) ?? 999),
+      )
+    }
+    return matches
   }, [filter, query])
 
   const showCarousels = filter === 'all' && query.trim() === ''
 
   return (
-    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <main className="min-h-screen overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <div className="mx-auto max-w-[1440px] px-4 py-4 sm:px-6 lg:px-8">
         {/* 1. Compact Live Wins Thumbnail Strip */}
         <LiveWinsTicker />
@@ -584,7 +615,7 @@ export function LobbyPage() {
               type="text"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search your game…"
+              placeholder={`Search all ${GAME_CATALOG.length} games…`}
               aria-label="Filter lobby games"
               className="min-w-0 flex-1 bg-transparent text-xs font-medium text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
             />
@@ -601,25 +632,58 @@ export function LobbyPage() {
           </label>
 
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {FILTER_TABS.map(({ id, label, icon: Icon }) => {
+            {FILTER_TABS.map(({ id, label, icon: Icon, studioAccent }) => {
               const active = filter === id
+              const pillCount =
+                id === 'live-shows'
+                  ? liveGameShows.length
+                  : id === 'all'
+                    ? GAME_CATALOG.length
+                    : null
               return (
                 <button
                   key={id}
                   type="button"
+                  aria-pressed={active}
+                  data-testid={`lobby-filter-${id}`}
                   onClick={() => setFilter(id)}
                   className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold transition ${
-                    active
-                      ? 'border-[var(--accent-primary)]/50 bg-[var(--bg-surface-hover)] text-[var(--text-primary)] shadow-sm'
-                      : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]'
+                    studioAccent
+                      ? active
+                        ? 'border-amber-400/75 bg-[linear-gradient(135deg,rgba(245,158,11,0.28),rgba(16,185,129,0.22))] text-amber-100 shadow-[0_0_18px_rgba(245,158,11,0.28)]'
+                        : 'border-amber-400/40 bg-[linear-gradient(135deg,rgba(245,158,11,0.12),rgba(16,185,129,0.08))] text-amber-200 hover:border-amber-300/65 hover:text-white'
+                      : active
+                        ? 'border-[var(--accent-primary)]/50 bg-[var(--bg-surface-hover)] text-[var(--text-primary)] shadow-sm'
+                        : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <Icon
                     className={`h-3.5 w-3.5 shrink-0 ${
-                      active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
+                      studioAccent
+                        ? active
+                          ? 'text-amber-300'
+                          : 'text-amber-400'
+                        : active
+                          ? 'text-[var(--accent-primary)]'
+                          : 'text-[var(--text-muted)]'
                     }`}
                   />
                   <span>{label}</span>
+                  {pillCount !== null && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-black leading-none tabular-nums ${
+                        studioAccent
+                          ? active
+                            ? 'bg-amber-300 text-slate-950'
+                            : 'bg-amber-400/20 text-amber-200'
+                          : active
+                            ? 'bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]'
+                            : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {pillCount}
+                    </span>
+                  )}
                 </button>
               )
             })}

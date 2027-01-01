@@ -59,6 +59,12 @@ export type AudioEvent =
     | 'upgraderTick'
     | 'upgraderHit'
     | 'upgraderMiss'
+    | 'bankerRing'
+    | 'briefcaseOpen'
+    | 'wheelLand'
+    | 'jetTakeoff'
+
+export type SoundName = AudioEvent
 
 export type PlaySoundOptions = {
     step?: number
@@ -74,6 +80,10 @@ export type AmbientThemeId =
     | 'casino'
     | 'vault'
     | 'candy'
+    | 'lounge'
+    | 'noir'
+    | 'disco'
+    | 'space'
 
 export type AudioMixState = {
     muted: boolean
@@ -142,6 +152,10 @@ export const AUDIO_MANIFEST: Record<AudioEvent, string> = {
     upgraderTick: '/audio/cases/upgraderTick.wav',
     upgraderHit: '/audio/cases/upgraderHit.wav',
     upgraderMiss: '/audio/cases/upgraderMiss.wav',
+    bankerRing: '/audio/cases/c4Beep.wav',
+    briefcaseOpen: '/audio/cases/open.wav',
+    wheelLand: '/audio/slots/wheelLand.wav',
+    jetTakeoff: '/audio/slots/orbFly.wav',
 }
 
 function clamp01(value: number): number {
@@ -254,6 +268,10 @@ const LAYERED_FOLEY_EVENTS: ReadonlySet<AudioEvent> = new Set<AudioEvent>([
     'slotKatanaSlash',
     'duel',
     'slotDuelShot',
+    'bankerRing',
+    'briefcaseOpen',
+    'wheelLand',
+    'jetTakeoff',
 ])
 
 const lastTickTimestamp = new Map<AudioEvent, number>()
@@ -593,6 +611,10 @@ const FALLBACK_TONES: Record<AudioEvent, FallbackToneSpec> = {
     upgraderTick: { freq: 932.33, duration: 0.028, type: 'sine', interval: 2.0 },
     upgraderHit: { freq: 659.25, duration: 0.24, type: 'sine', interval: 1.5 },
     upgraderMiss: { freq: 220, duration: 0.15, type: 'sine', interval: 1.25 },
+    bankerRing: { freq: 940, duration: 0.28, type: 'sine', interval: 1.5 },
+    briefcaseOpen: { freq: 392, duration: 0.16, type: 'triangle', interval: 1.5 },
+    wheelLand: { freq: 783.99, duration: 0.22, type: 'sine', interval: 1.5 },
+    jetTakeoff: { freq: 293.66, duration: 0.34, type: 'triangle', interval: 2.0 },
 }
 
 // ---------------------------------------------------------------------------
@@ -1116,6 +1138,190 @@ function playStudioSynth(
                 return
             }
 
+            case 'bankerRing': {
+                // Broadcast game-show studio twin-bell hotline ring
+                const bursts = [0, 0.115]
+                for (let i = 0; i < bursts.length; i += 1) {
+                    const t = now + bursts[i]
+                    scheduleToneLayer(ctx, dest, {
+                        freq: 440 * safeRate,
+                        type: 'sine',
+                        start: t,
+                        duration: 0.095,
+                        peak: 0.12 * g,
+                        detune: -3,
+                        attack: 0.004,
+                    })
+                    scheduleToneLayer(ctx, dest, {
+                        freq: 480 * safeRate,
+                        type: 'sine',
+                        start: t,
+                        duration: 0.095,
+                        peak: 0.11 * g,
+                        detune: 4,
+                        attack: 0.004,
+                    })
+                    scheduleToneLayer(ctx, dest, {
+                        freq: 1320 * safeRate,
+                        type: 'triangle',
+                        start: t,
+                        duration: 0.085,
+                        peak: 0.075 * g,
+                        attack: 0.002,
+                    })
+                    scheduleNoiseBurst(graph, dest, {
+                        color: 'white',
+                        start: t,
+                        duration: 0.022,
+                        peak: 0.08 * g,
+                        filterType: 'bandpass',
+                        freq: 3600 * safeRate,
+                        q: 10,
+                        attack: 0.001,
+                        offset: 0.05 + i * 0.08,
+                    })
+                }
+                return
+            }
+
+            case 'briefcaseOpen': {
+                // Heavy brass clasp snap + hydraulic lid release + reveal shimmer
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'white',
+                    start: now,
+                    duration: 0.022,
+                    peak: 0.18 * g,
+                    filterType: 'bandpass',
+                    freq: 3100 * safeRate,
+                    q: 9,
+                    attack: 0.001,
+                    offset: 0.06,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 245 * safeRate,
+                    endFreq: 135 * safeRate,
+                    type: 'triangle',
+                    start: now,
+                    duration: 0.065,
+                    peak: 0.13 * g,
+                    attack: 0.002,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now + 0.018,
+                    duration: 0.12,
+                    peak: 0.11 * g,
+                    filterType: 'bandpass',
+                    freq: 920 * safeRate,
+                    endFreq: 2650 * safeRate,
+                    q: 2.2,
+                    attack: 0.01,
+                    offset: 0.14,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 587.33 * safeRate,
+                    type: 'sine',
+                    start: now + 0.045,
+                    duration: 0.16,
+                    peak: 0.085 * g,
+                    detune: -4,
+                    attack: 0.006,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 880 * safeRate,
+                    type: 'sine',
+                    start: now + 0.055,
+                    duration: 0.15,
+                    peak: 0.068 * g,
+                    detune: 4,
+                    attack: 0.006,
+                })
+                return
+            }
+
+            case 'wheelLand': {
+                // Weighted studio flapper detent clack + crisp celebratory triad
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'white',
+                    start: now,
+                    duration: 0.02,
+                    peak: 0.17 * g,
+                    filterType: 'bandpass',
+                    freq: 2650 * safeRate,
+                    q: 3.6,
+                    attack: 0.001,
+                    offset: 0.12,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 190 * safeRate,
+                    endFreq: 78,
+                    type: 'triangle',
+                    start: now,
+                    duration: 0.06,
+                    peak: 0.15 * g,
+                    attack: 0.002,
+                })
+                const notes = [783.99, 987.77, 1174.66]
+                for (let i = 0; i < notes.length; i += 1) {
+                    scheduleToneLayer(ctx, dest, {
+                        freq: notes[i] * safeRate,
+                        type: 'sine',
+                        start: now + 0.015 + i * 0.02,
+                        duration: 0.18,
+                        peak: 0.085 * g,
+                        detune: i % 2 === 0 ? -3 : 3,
+                        attack: 0.003,
+                    })
+                }
+                return
+            }
+
+            case 'jetTakeoff': {
+                // Stratospheric jet afterburner sweep + rising turbine-synth shimmer
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now,
+                    duration: 0.36,
+                    peak: 0.18 * g,
+                    filterType: 'lowpass',
+                    freq: 340 * safeRate,
+                    endFreq: 2400 * safeRate,
+                    q: 1.5,
+                    attack: 0.04,
+                    offset: 0.08,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 185 * safeRate,
+                    endFreq: 980 * safeRate,
+                    type: 'triangle',
+                    start: now,
+                    duration: 0.32,
+                    peak: 0.11 * g,
+                    detune: -5,
+                    attack: 0.025,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 277.18 * safeRate,
+                    endFreq: 1480 * safeRate,
+                    type: 'sine',
+                    start: now + 0.02,
+                    duration: 0.30,
+                    peak: 0.08 * g,
+                    detune: 5,
+                    attack: 0.03,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 1760 * safeRate,
+                    endFreq: 2637 * safeRate,
+                    type: 'sine',
+                    start: now + 0.07,
+                    duration: 0.18,
+                    peak: 0.045 * g,
+                    attack: 0.015,
+                })
+                return
+            }
+
             default: {
                 // Warm dual-detuned fundamental voices (-4 / +4 cents) + harmonic fifth/octave voice
                 const spec = FALLBACK_TONES[event]
@@ -1240,6 +1446,50 @@ export const AMBIENT_THEME_PRESETS: Readonly<Record<AmbientThemeId, AmbientTheme
         lfoDepthHz: 50,
         padGain: 0.07,
     },
+    lounge: {
+        // Luxury gold-emerald jazz-lounge vault bed (Ebmaj9: Eb2, Bb2, D3, F3)
+        frequencies: [77.78, 116.54, 146.83, 174.61],
+        waveforms: ['sine', 'triangle', 'sine', 'sine'],
+        detunes: [-4, 5, -3, 4],
+        filterHz: 510,
+        filterQ: 0.95,
+        lfoHz: 0.08,
+        lfoDepthHz: 48,
+        padGain: 0.074,
+    },
+    noir: {
+        // Tense broadcast game-show obsidian pulse (Cm(add9): C2, G2, D3, Eb3)
+        frequencies: [65.41, 98.0, 146.83, 155.56],
+        waveforms: ['triangle', 'sine', 'sine', 'triangle'],
+        detunes: [-6, 3, -4, 5],
+        filterHz: 435,
+        filterQ: 1.35,
+        lfoHz: 0.14,
+        lfoDepthHz: 40,
+        padGain: 0.072,
+    },
+    disco: {
+        // Upbeat retro-cyber synth-disco groove (F#m9: F#2, C#3, E3, G#3)
+        frequencies: [92.5, 138.59, 164.81, 207.65],
+        waveforms: ['triangle', 'sine', 'triangle', 'sine'],
+        detunes: [-5, 6, -3, 4],
+        filterHz: 640,
+        filterQ: 1.15,
+        lfoHz: 0.22,
+        lfoDepthHz: 75,
+        padGain: 0.072,
+    },
+    space: {
+        // Sleek stratospheric turbine-synth radar hum (Dsus2/add9: D2, A2, E3, A3)
+        frequencies: [73.42, 110.0, 164.81, 220.0],
+        waveforms: ['sine', 'sine', 'triangle', 'sine'],
+        detunes: [-4, 4, -2, 6],
+        filterHz: 585,
+        filterQ: 1.05,
+        lfoHz: 0.12,
+        lfoDepthHz: 68,
+        padGain: 0.07,
+    },
 }
 
 const AMBIENT_THEME_ALIASES: Readonly<Record<string, AmbientThemeId>> = {
@@ -1248,6 +1498,7 @@ const AMBIENT_THEME_ALIASES: Readonly<Record<string, AmbientThemeId>> = {
     mythic: 'olympus',
     'storm-banner': 'olympus',
     'phoenix-megaways': 'olympus',
+    'lightning-roulette': 'olympus',
     western: 'western',
     'dust-rail': 'western',
     wanted: 'western',
@@ -1260,6 +1511,7 @@ const AMBIENT_THEME_ALIASES: Readonly<Record<string, AmbientThemeId>> = {
     cyber: 'samurai',
     vault: 'vault',
     'vault-rush': 'vault',
+    'bonus-battles': 'vault',
     forge: 'vault',
     'forge-anvil': 'vault',
     iron: 'vault',
@@ -1270,11 +1522,42 @@ const AMBIENT_THEME_ALIASES: Readonly<Record<string, AmbientThemeId>> = {
     coop: 'candy',
     'coop-cluck': 'candy',
     casino: 'casino',
+    // Wave 6 Live Game Show bespoke studio ambient beds
+    lounge: 'lounge',
+    'metropolis-tycoon': 'lounge',
+    metropolistycoon: 'lounge',
+    'tycoon-wheel': 'lounge',
+    noir: 'noir',
+    'bankers-vault': 'noir',
+    bankersvault: 'noir',
+    'deal-vault': 'noir',
+    disco: 'disco',
+    neon: 'disco',
+    'funky-disco': 'disco',
+    funkydisco: 'disco',
+    'disco-64': 'disco',
+    'crazy-wheel': 'disco',
+    space: 'space',
+    'aviator-jetx': 'space',
+    aviatorjetx: 'space',
+    jetx: 'space',
+    'leverage-arena': 'space',
 }
 
 export function resolveAmbientTheme(themeId: string): AmbientThemeId {
     const key = String(themeId ?? '').trim().toLowerCase()
     return AMBIENT_THEME_ALIASES[key] ?? 'casino'
+}
+
+export function resolveAmbientProfile(themeId: string): {
+    theme: AmbientThemeId
+    preset: AmbientThemePreset
+} {
+    const theme = resolveAmbientTheme(themeId)
+    return {
+        theme,
+        preset: AMBIENT_THEME_PRESETS[theme],
+    }
 }
 
 type AmbientVoiceRig = {
@@ -1808,6 +2091,15 @@ export const GAME_BGM_FOLDER_MAP: Readonly<Record<string, string>> = {
     roll: 'games/roulette',
     diceduels: 'games/dice',
     slots: 'classic',
+    // Live Game Shows & Studio Flagships
+    'metropolis-tycoon': 'mansion',
+    'bankers-vault': 'bank',
+    'funky-disco': 'cyber',
+    'aviator-jetx': 'games/crash',
+    'crazy-wheel': 'games/wheel',
+    'lightning-roulette': 'games/roulette',
+    'bonus-battles': 'classic',
+    'leverage-arena': 'games/crash',
 }
 
 function sanitizeBgmFolder(skinFolder: string): string {

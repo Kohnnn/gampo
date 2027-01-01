@@ -409,6 +409,7 @@ export function SlotCinemaConsole({
     autoOpen && !autoActive ? (
       <div
         role="dialog"
+        aria-modal="true"
         aria-label="Smart auto-spin settings"
         className="fixed inset-x-3 bottom-24 z-50 mx-auto w-[min(320px,calc(100vw-1.5rem))] rounded-2xl border border-white/15 bg-[#0b101e]/98 p-4 shadow-[0_22px_54px_rgba(0,0,0,0.75)] backdrop-blur-xl sm:absolute sm:inset-x-auto sm:bottom-12 sm:right-0 sm:mx-0 sm:w-[min(320px,calc(100vw-2rem))]"
       >
@@ -579,13 +580,13 @@ export function SlotCinemaConsole({
           className="flex flex-col gap-2 sm:hidden"
         >
           {/* Compact utility micro-strip (keeps 100% of secondary features accessible on phones) */}
-          <div className="flex items-center justify-between gap-1">
-            <div className="flex items-center gap-1">
+          <div className="flex min-w-0 items-center justify-between gap-1">
+            <div className="flex min-w-0 items-center gap-1">
               <button
                 type="button"
                 onClick={onOpenPaytable}
                 aria-label="Open rules and paytable"
-                className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[10px] font-bold text-slate-200"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[10px] font-bold text-slate-200"
               >
                 <BookOpen className="h-3.5 w-3.5 text-amber-300" />
                 <span>Info</span>
@@ -597,7 +598,7 @@ export function SlotCinemaConsole({
                   setSwitcherOpen(true)
                 }}
                 aria-label="Open 21 slots quick switcher"
-                className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[10px] font-bold text-slate-200"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[10px] font-bold text-slate-200"
               >
                 <Grid3X3 className="h-3.5 w-3.5 text-sky-300" />
                 <span>21 Slots</span>
@@ -610,18 +611,18 @@ export function SlotCinemaConsole({
                   onToggleAnte()
                 }}
                 aria-pressed={ante}
-                className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[10px] font-extrabold transition disabled:opacity-40 ${
+                className={`inline-flex h-7 min-w-0 items-center gap-1 rounded-lg border px-2 text-[10px] font-extrabold transition disabled:opacity-40 ${
                   ante
                     ? 'border-amber-400/75 bg-amber-400/20 text-amber-200'
                     : 'border-white/10 bg-white/[0.04] text-slate-300'
                 }`}
               >
-                <Flame className={`h-3 w-3 ${ante ? 'text-amber-300' : 'text-slate-400'}`} />
-                <span>{anteLabel}</span>
-                <span className="tabular-nums">{anteMultiplier}×</span>
+                <Flame className={`h-3 w-3 shrink-0 ${ante ? 'text-amber-300' : 'text-slate-400'}`} />
+                <span className="truncate">{anteLabel}</span>
+                <span className="shrink-0 tabular-nums">{anteMultiplier}×</span>
               </button>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 onClick={handleToggleSound}
@@ -866,6 +867,7 @@ export function SlotCinemaConsole({
             {/* Giant Ergonomic Circular Mobile SPIN Button (h-14 w-14 thumb target) */}
             <button
               type="button"
+              data-testid="slot-spin-btn-mobile"
               onClick={handlePrimarySpinClick}
               aria-label={
                 isHoldAndWin
@@ -1181,12 +1183,14 @@ export function SlotCinemaConsole({
                   <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                   <span className="whitespace-nowrap">Feature Buy</span>
                   <span
-                    title={formatCredits(featureBuyCostGc)}
+                    title={
+                      featureBuyTierCount > 1
+                        ? `${featureBuyTierCount} feature tiers from ${formatCredits(featureBuyCostGc)}`
+                        : formatCredits(featureBuyCostGc)
+                    }
                     className="hidden whitespace-nowrap rounded-md bg-black/45 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200 tabular-nums sm:inline"
                   >
-                    {featureBuyTierCount > 1
-                      ? formatCompactCredits(featureBuyCostGc)
-                      : formatCompactCredits(featureBuyCostGc)}
+                    {formatCompactCredits(featureBuyCostGc)}
                   </span>
                 </button>
               </div>
@@ -1298,6 +1302,7 @@ export function SlotCinemaConsole({
             {/* GLOWING CIRCULAR SPIN / STOP / FREE X/Y BUTTON */}
             <button
               type="button"
+              data-testid="slot-spin-btn"
               onClick={handlePrimarySpinClick}
               aria-label={
                 isHoldAndWin
