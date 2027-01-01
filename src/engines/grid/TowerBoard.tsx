@@ -1,5 +1,239 @@
 import React, { useEffect, useRef } from 'react'
-import { Application, Container, Graphics, Text } from 'pixi.js'
-export interface TowerFloor { label?:string; multiplier?:number; status?:'active'|'safe'|'danger'|'locked'; disabled?:boolean }
-export interface TowerBoardProps { floors?:readonly TowerFloor[]; activeFloor?:number; className?:string; style?:React.CSSProperties; onFloorClick?:(index:number,floor:TowerFloor)=>void }
-export function TowerBoard({floors=[{multiplier:1.2},{multiplier:1.5},{multiplier:2},{multiplier:3},{multiplier:5}],activeFloor=0,className,style,onFloorClick}:TowerBoardProps){const hostRef=useRef<HTMLDivElement>(null);useEffect(()=>{const host=hostRef.current;if(!host)return;let dead=false;const app=new Application();const mount=async()=>{await app.init({backgroundAlpha:0,antialias:true,autoDensity:true,resolution:Math.min(2,window.devicePixelRatio||1),resizeTo:host});if(dead){app.destroy(true,{children:true});return}host.appendChild(app.canvas);app.canvas.style.cssText='display:block;width:100%;height:100%';const stage=new Container();app.stage.addChild(stage);const draw=()=>{stage.removeChildren().forEach(n=>n.destroy({children:true}));const w=Math.max(180,host.clientWidth),h=Math.max(220,host.clientHeight),gap=8,bar=Math.min(54,h*.17),floorH=(h-bar-gap*(floors.length+1))/Math.max(1,floors.length);floors.forEach((floor,index)=>{const y=h-bar-gap-(index+1)*floorH-index*gap,active=index===activeFloor,safe=floor.status==='safe',danger=floor.status==='danger',locked=floor.status==='locked',row=new Container();row.addChild(new Graphics().roundRect(gap,y,w-gap*2,floorH,Math.min(13,floorH*.2)).fill({color:danger?0x3e1d27:locked?0x131b1a:0x171f1d,alpha:.98}).stroke({color:active?0xf4c95d:safe?0x38dda0:danger?0xff5967:0x355249,alpha:active?1:.75,width:active?3:1.5}));const icon=new Text({text:danger?'☠':safe?'◆':locked?'•':'◇',style:{fill:danger?0xff6570:safe?0x62f1b5:0xe7d28b,fontSize:Math.max(18,floorH*.34),fontWeight:'800'}});icon.position.set(w*.07,y+floorH*.25);row.addChild(icon);const label=new Text({text:floor.label??`Floor ${index+1}`,style:{fill:0xe9fff5,fontSize:Math.max(13,floorH*.23),fontWeight:active?'800':'600'}});label.position.set(w*.17,y+floorH*.2);row.addChild(label);const mult=new Text({text:`${(floor.multiplier??1).toFixed(2)}x`,style:{fill:active?0xf7d66b:0x9fe6c7,fontSize:Math.max(14,floorH*.25),fontWeight:'800'}});mult.anchor.set(1,0);mult.position.set(w*.92,y+floorH*.2);row.addChild(mult);row.eventMode=floor.disabled?'none':'static';row.cursor=floor.disabled?'default':'pointer';row.on('pointertap',()=>onFloorClick?.(index,floor));stage.addChild(row)});stage.addChild(new Graphics().roundRect(w*.45,0,w*.1,h-bar,5).fill({color:0xb7862d,alpha:.12}));stage.addChild(new Graphics().roundRect(gap,h-bar+gap/2,w-gap*2,bar-gap,12).fill({color:0x087f59,alpha:.98}).stroke({color:0x4ef0ae,width:2}));const cashText=new Text({text:'Cash Out',style:{fill:0xf3fff8,fontSize:Math.max(14,bar*.33),fontWeight:'800'}});cashText.anchor.set(.5);cashText.position.set(w/2,h-bar/2+gap/2);stage.addChild(cashText)};draw();window.addEventListener('resize',draw);return()=>window.removeEventListener('resize',draw)};void mount();return()=>{dead=true;try{app.destroy(true,{children:true,texture:false})}catch{/* best effort */}}},[activeFloor,floors,onFloorClick]);return <div ref={hostRef} className={className} style={{width:'100%',minHeight:280,overflow:'hidden',...style}}/>}
+import { PixiGridBackdrop, type PixiGridBackdropHandle } from './PixiGridBackdrop'
+
+export type TowerTileState = 'hidden' | 'safe' | 'danger' | 'missed-safe' | 'missed-danger'
+
+export interface TowerFloor {
+  label?: string
+  multiplier?: number
+  status?: 'active' | 'safe' | 'danger' | 'locked'
+  disabled?: boolean
+  tiles?: readonly TowerTileState[]
+  pickedTile?: number
+}
+
+export interface TowerBoardProps {
+  floors?: readonly TowerFloor[]
+  activeFloor?: number
+  tilesPerFloor?: number
+  inRound?: boolean
+  className?: string
+  style?: React.CSSProperties
+  onFloorClick?: (index: number, floor: TowerFloor, tileIndex?: number) => void
+}
+
+const DEFAULT_FLOORS: TowerFloor[] = [
+  { label: 'Floor 1', multiplier: 1.28, status: 'locked', disabled: true },
+  { label: 'Floor 2', multiplier: 1.71, status: 'locked', disabled: true },
+  { label: 'Floor 3', multiplier: 2.28, status: 'locked', disabled: true },
+  { label: 'Floor 4', multiplier: 3.03, status: 'locked', disabled: true },
+  { label: 'Floor 5', multiplier: 4.05, status: 'locked', disabled: true },
+  { label: 'Floor 6', multiplier: 5.4, status: 'locked', disabled: true },
+  { label: 'Floor 7', multiplier: 7.19, status: 'locked', disabled: true },
+  { label: 'Floor 8', multiplier: 9.59, status: 'locked', disabled: true },
+]
+
+export function TowerBoard({
+  floors,
+  activeFloor = 0,
+  tilesPerFloor = 4,
+  inRound = false,
+  className,
+  style,
+  onFloorClick,
+}: TowerBoardProps) {
+  const resolvedFloors = floors && floors.length > 0 ? floors : DEFAULT_FLOORS
+  const backdropRef = useRef<PixiGridBackdropHandle>(null)
+  const prevStatusesRef = useRef<string[]>([])
+
+  useEffect(() => {
+    const prev = prevStatusesRef.current
+    const total = resolvedFloors.length
+    resolvedFloors.forEach((floor, index) => {
+      const status = floor.status ?? 'locked'
+      if (prev[index] !== status && (status === 'safe' || status === 'danger')) {
+        const cols = floor.tiles?.length ?? tilesPerFloor
+        const picked = floor.pickedTile ?? Math.floor(cols / 2)
+        const nx = 0.24 + ((picked + 0.5) / Math.max(1, cols)) * 0.68
+        const visualRow = total - 1 - index
+        const ny = (visualRow + 0.5) / Math.max(1, total)
+        if (status === 'danger') {
+          backdropRef.current?.triggerBurst(nx, ny, '#ff5b62', 'bomb')
+        } else {
+          const isSummit = index === total - 1
+          backdropRef.current?.triggerBurst(
+            nx,
+            ny,
+            isSummit ? '#f5c451' : '#36e5a0',
+            isSummit ? 'win' : 'gem',
+          )
+        }
+      }
+    })
+    prevStatusesRef.current = resolvedFloors.map((floor) => floor.status ?? 'locked')
+  }, [resolvedFloors, tilesPerFloor])
+
+  const displayFloors = resolvedFloors
+    .map((floor, index) => ({ floor, index }))
+    .reverse()
+
+  return (
+    <div
+      className={`relative w-full overflow-hidden rounded-2xl border border-gold-400/25 bg-[linear-gradient(180deg,#091217_0%,#070d11_100%)] p-3 shadow-[inset_0_1px_0_rgba(245,196,81,0.16)] sm:p-4 ${className ?? ''}`}
+      style={style}
+      aria-label="Tower climb board"
+    >
+      <PixiGridBackdrop ref={backdropRef} className="pointer-events-none opacity-85" intensity={1.15} />
+
+      <div className="relative z-10 flex flex-col gap-2">
+        {displayFloors.map(({ floor, index }) => {
+          const status = floor.status ?? 'locked'
+          const isActive = inRound && status === 'active' && index === activeFloor
+          const isCleared = status === 'safe'
+          const isDanger = status === 'danger'
+          const tileStates: readonly TowerTileState[] =
+            floor.tiles && floor.tiles.length > 0
+              ? floor.tiles
+              : Array.from({ length: Math.max(2, tilesPerFloor) }, () => 'hidden' as const)
+          const cols = tileStates.length
+          const rowGridClass =
+            cols === 2 ? 'grid-cols-2' : cols === 3 ? 'grid-cols-3' : 'grid-cols-4'
+
+          return (
+            <div
+              key={`${floor.label ?? index}-${index}`}
+              className={`grid grid-cols-[88px_1fr] items-center gap-2 rounded-xl border px-2 py-1.5 transition-all sm:grid-cols-[104px_1fr] sm:gap-3 sm:px-2.5 ${
+                isActive
+                  ? 'border-amber-300/80 bg-amber-400/[0.09] shadow-[0_0_24px_rgba(245,196,81,0.22),inset_0_1px_0_rgba(254,243,199,0.25)]'
+                  : isCleared
+                    ? 'border-emerald-400/35 bg-emerald-500/[0.06]'
+                    : isDanger
+                      ? 'border-rose-400/45 bg-rose-500/[0.08]'
+                      : 'border-white/[0.07] bg-obsidian-950/65'
+              }`}
+            >
+              <div className="flex flex-col items-start justify-center pl-1">
+                <span
+                  className={`text-[10px] font-semibold uppercase tracking-[0.16em] ${
+                    isActive
+                      ? 'text-amber-200'
+                      : isCleared
+                        ? 'text-emerald-300'
+                        : isDanger
+                          ? 'text-rose-300'
+                          : 'text-slate-500'
+                  }`}
+                >
+                  {floor.label ?? `Floor ${index + 1}`}
+                </span>
+                <span
+                  className={`mt-0.5 inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs font-black tabular-nums ${
+                    isActive
+                      ? 'border-amber-300/60 bg-amber-300/20 text-amber-100'
+                      : isCleared
+                        ? 'border-emerald-400/40 bg-emerald-400/15 text-emerald-200'
+                        : isDanger
+                          ? 'border-rose-400/40 bg-rose-400/15 text-rose-200'
+                          : 'border-white/10 bg-black/30 text-slate-300'
+                  }`}
+                >
+                  {(floor.multiplier ?? 1).toFixed(2)}x
+                </span>
+              </div>
+
+              <div className={`grid ${rowGridClass} gap-2`}>
+                {tileStates.map((tileState, tileIndex) => {
+                  const isSafe = tileState === 'safe'
+                  const isBoom = tileState === 'danger'
+                  const isMissedSafe = tileState === 'missed-safe'
+                  const isMissedDanger = tileState === 'missed-danger'
+                  const clickable = isActive && !floor.disabled && tileState === 'hidden'
+
+                  return (
+                    <button
+                      key={tileIndex}
+                      type="button"
+                      disabled={!clickable}
+                      onClick={() => {
+                        if (clickable) onFloorClick?.(index, floor, tileIndex)
+                      }}
+                      aria-label={`${floor.label ?? `Floor ${index + 1}`} tile ${tileIndex + 1}`}
+                      className={`group relative flex h-11 items-center justify-center overflow-hidden rounded-lg border transition-all duration-150 sm:h-12 ${
+                        isSafe
+                          ? 'border-emerald-300/75 bg-[radial-gradient(circle_at_50%_40%,rgba(52,211,153,0.34),rgba(10,33,28,0.95))] shadow-[0_0_18px_rgba(52,211,153,0.3)]'
+                          : isBoom
+                            ? 'border-rose-400/85 bg-[radial-gradient(circle_at_50%_45%,rgba(244,63,94,0.42),rgba(42,13,20,0.96))] shadow-[0_0_20px_rgba(244,63,94,0.4)]'
+                            : isMissedSafe
+                              ? 'border-emerald-400/20 bg-emerald-950/35 opacity-60'
+                              : isMissedDanger
+                                ? 'border-rose-400/25 bg-rose-950/35 opacity-65'
+                                : clickable
+                                  ? 'cursor-pointer border-amber-300/65 bg-[linear-gradient(160deg,#1d292a_0%,#11191d_55%,#0b1014_100%)] shadow-[inset_0_1px_0_rgba(254,243,199,0.28),0_4px_12px_rgba(0,0,0,0.45)] hover:-translate-y-0.5 hover:border-amber-200 hover:shadow-[0_0_18px_rgba(245,196,81,0.38)] active:translate-y-0'
+                                  : 'border-white/[0.08] bg-[linear-gradient(160deg,#151e22_0%,#0d1418_60%,#090e12_100%)] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                      }`}
+                    >
+                      {tileState === 'hidden' && (
+                        <>
+                          <span
+                            className={`pointer-events-none absolute inset-[3px] rounded-[5px] border ${
+                              clickable ? 'border-amber-300/25' : 'border-white/[0.04]'
+                            }`}
+                          />
+                          <span
+                            className={`h-2 w-2 rotate-45 rounded-[2px] transition-transform duration-150 ${
+                              clickable
+                                ? 'bg-amber-300/80 shadow-[0_0_8px_rgba(251,191,36,0.85)] group-hover:scale-125'
+                                : 'bg-slate-600/45'
+                            }`}
+                          />
+                        </>
+                      )}
+
+                      {(isSafe || isMissedSafe) && (
+                        <img
+                          src="/assets/games/mines/gem-green.webp"
+                          alt="Safe vault gem"
+                          className={`pointer-events-none h-8 w-8 object-contain drop-shadow-[0_0_10px_rgba(52,211,153,0.7)] sm:h-9 sm:w-9 ${
+                            isMissedSafe ? 'opacity-65 saturate-75' : ''
+                          }`}
+                          draggable={false}
+                        />
+                      )}
+
+                      {isBoom && (
+                        <>
+                          <img
+                            src="/assets/games/mines/bomb-explosion.webp"
+                            alt=""
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 m-auto h-11 w-11 object-contain opacity-85"
+                            draggable={false}
+                          />
+                          <img
+                            src="/assets/games/mines/bomb.webp"
+                            alt="Tower hazard"
+                            className="pointer-events-none relative z-10 h-8 w-8 object-contain drop-shadow-[0_0_10px_rgba(244,63,94,0.8)] sm:h-9 sm:w-9"
+                            draggable={false}
+                          />
+                        </>
+                      )}
+
+                      {isMissedDanger && (
+                        <img
+                          src="/assets/games/mines/bomb.webp"
+                          alt="Hidden hazard"
+                          className="pointer-events-none h-7 w-7 object-contain opacity-75 sm:h-8 sm:w-8"
+                          draggable={false}
+                        />
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

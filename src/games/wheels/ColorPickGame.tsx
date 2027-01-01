@@ -99,7 +99,7 @@ export function ColorPickGame() {
         })}
       </div>
       <div className="flex min-h-[390px] items-center justify-center rounded-2xl border border-emerald-300/20 bg-[radial-gradient(circle_at_center,rgba(16,185,129,.18),transparent_56%),#10151d] p-4">
-        <PixiPrizeWheel segments={segments} selectedIndex={selectedIndex} spinning={spinning} onSpinStart={() => playSound('spin')} onComplete={handleComplete} size="min(72vw, 430px)">
+        <PixiPrizeWheel segments={segments} selectedIndex={selectedIndex} spinning={spinning} onSpinStart={() => playSound('spin')} onComplete={handleComplete} size={380}>
           <div className="absolute inset-0 grid place-items-center"><span className="rounded-full border border-white/20 bg-black/55 px-3 py-1 text-xs font-semibold text-white backdrop-blur">{predicted} · {currentChoice.multiplier}×</span></div>
         </PixiPrizeWheel>
       </div>

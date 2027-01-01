@@ -28,45 +28,157 @@ export function CoinFlipGame() {
     setRoundKey((value) => value + 1)
     playSound('flip')
   }, [])
-  const onPlay = useCallback((amount: number) => {
-    if (!placeStake(amount, 'coinflip')) return
-    setStake(amount)
-    setStreak(0)
-    setMultiplier(1)
-    setActive(true)
-    flip()
-  }, [flip, placeStake])
-  const onLand = useCallback((landedFace: CoinFace) => {
-    setSpinning(false)
-    setLanded(true)
-    if (landedFace !== choice) {
-      setActive(false)
+
+  const onPlay = useCallback(
+    (amount: number) => {
+      if (!placeStake(amount, 'coinflip')) return
+      setStake(amount)
       setStreak(0)
       setMultiplier(1)
-      playSound('lose')
-      const receipt = nextRoll('coinflip')
-      const result: BetResult = { id: `coinflip-${receipt.nonce}`, game: 'coinflip', stake, payout: 0, net: -stake, multiplier: 0, won: false, nonce: receipt.nonce, roll: receipt.roll, fairness: receipt, createdAt: Date.now(), meta: { choice, landedFace } }
-      setResults((current) => [result, ...current].slice(0, 8))
-      return
-    }
-    const nextStreak = streak + 1
-    const nextMultiplier = Number((multiplier * 1.85).toFixed(2))
-    setStreak(nextStreak)
-    setMultiplier(nextMultiplier)
-    playSound('win')
-  }, [choice, multiplier, stake, streak])
+      setActive(true)
+      flip()
+    },
+    [flip, placeStake],
+  )
+
+  const onLand = useCallback(
+    (landedFace: CoinFace) => {
+      setSpinning(false)
+      setLanded(true)
+      if (landedFace !== choice) {
+        setActive(false)
+        setStreak(0)
+        setMultiplier(1)
+        playSound('lose')
+        const receipt = nextRoll('coinflip')
+        const result: BetResult = {
+          id: `coinflip-${receipt.nonce}`,
+          game: 'coinflip',
+          stake,
+          payout: 0,
+          net: -stake,
+          multiplier: 0,
+          won: false,
+          nonce: receipt.nonce,
+          roll: receipt.roll,
+          fairness: receipt,
+          createdAt: Date.now(),
+          meta: { choice, landedFace },
+        }
+        setResults((current) => [result, ...current].slice(0, 8))
+        return
+      }
+      const nextStreak = streak + 1
+      const nextMultiplier = Number((multiplier * 1.85).toFixed(2))
+      setStreak(nextStreak)
+      setMultiplier(nextMultiplier)
+      playSound('win')
+    },
+    [choice, multiplier, stake, streak],
+  )
+
   const cashOut = useCallback(() => {
     if (!active || !landed || multiplier <= 1) return
     const payout = stake * multiplier
     creditReturn(payout, 'coinflip', { streak, multiplier, choice })
     const receipt = nextRoll('coinflip:cashout')
-    const result: BetResult = { id: `coinflip-cash-${receipt.nonce}`, game: 'coinflip', stake, payout, net: payout - stake, multiplier, won: true, nonce: receipt.nonce, roll: receipt.roll, fairness: receipt, createdAt: Date.now(), meta: { choice, streak, cashOut: true } }
+    const result: BetResult = {
+      id: `coinflip-cash-${receipt.nonce}`,
+      game: 'coinflip',
+      stake,
+      payout,
+      net: payout - stake,
+      multiplier,
+      won: true,
+      nonce: receipt.nonce,
+      roll: receipt.roll,
+      fairness: receipt,
+      createdAt: Date.now(),
+      meta: { choice, streak, cashOut: true },
+    }
     setResults((current) => [result, ...current].slice(0, 8))
     setActive(false)
     setLanded(false)
     playSound('cashout')
   }, [active, choice, creditReturn, landed, multiplier, stake, streak])
-  return <GameWorkspace game="coinflip" onPlay={onPlay} activeRound={active} onCashOut={cashOut} results={results}>
-    <div className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs uppercase tracking-[.2em] text-gold-300">Streak multiplier</p><h2 className="text-2xl font-black">{active ? `${multiplier.toFixed(2)}x · ${streak} correct` : 'Pick a face and place a bet'}</h2></div><div className="flex gap-2">{(['heads', 'tails'] as CoinFace[]).map((item) => <button key={item} type="button" onClick={() => !active && setChoice(item)} className={`rounded-xl border px-4 py-2 text-sm capitalize ${choice === item ? 'border-gold-300/70 bg-gold-300/15 text-gold-100' : 'border-white/10 text-slate-400'}`}>{item}</button>)}</div></div><PixiCoinFlip key={roundKey} face={face} spinning={spinning} onLand={onLand}/><div className="flex flex-wrap items-center justify-center gap-2"><button type="button" disabled={!active || spinning || !landed} onClick={flip} className="rounded-xl border border-emerald-300/40 bg-emerald-300/10 px-4 py-2 text-sm text-emerald-200 disabled:opacity-40">Flip Again</button><button type="button" disabled={!active || spinning || !landed || multiplier <= 1} onClick={cashOut} className="rounded-xl border border-gold-300/50 bg-gold-300/10 px-4 py-2 text-sm text-gold-100 disabled:opacity-40">Cash Out {multiplier.toFixed(2)}x</button></div></div>
-  </GameWorkspace>
+
+  const canCashOut = active && !spinning && landed && multiplier > 1
+
+  return (
+    <GameWorkspace
+      game="coinflip"
+      onPlay={onPlay}
+      activeRound={active}
+      onCashOut={canCashOut ? cashOut : undefined}
+      results={results}
+    >
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs uppercase tracking-[.2em] text-gold-300">Streak multiplier</p>
+            <h2 className="text-2xl font-black text-white">
+              {active ? `${multiplier.toFixed(2)}x · ${streak} correct` : 'Pick a face and place a practice bet'}
+            </h2>
+          </div>
+          <div className="flex gap-2">
+            {(['heads', 'tails'] as CoinFace[]).map((item) => (
+              <button
+                key={item}
+                type="button"
+                disabled={active}
+                onClick={() => {
+                  if (!active) {
+                    setChoice(item)
+                    setFace(item)
+                    playSound('click')
+                  }
+                }}
+                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold capitalize transition ${
+                  choice === item
+                    ? 'border-gold-300/80 bg-gold-300/15 text-gold-100 shadow-[0_0_16px_rgba(245,196,81,0.2)]'
+                    : 'border-white/10 bg-black/20 text-slate-400 hover:border-white/25 hover:text-white'
+                } disabled:opacity-50`}
+              >
+                <img
+                  src={item === 'heads' ? '/assets/games/coin/coin-heads.webp' : '/assets/games/coin/coin-tails.webp'}
+                  alt=""
+                  aria-hidden="true"
+                  className="h-5 w-5 object-contain"
+                  draggable={false}
+                />
+                {item}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="overflow-hidden rounded-2xl border border-gold-400/20 bg-[#060a0e] shadow-[0_18px_46px_rgba(0,0,0,0.45)]">
+          <PixiCoinFlip key={roundKey} face={face} spinning={spinning} onLand={onLand} />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            disabled={!active || spinning || !landed}
+            onClick={flip}
+            className="rounded-xl border border-emerald-300/50 bg-emerald-400/15 px-5 py-2.5 text-sm font-bold text-emerald-100 transition hover:bg-emerald-400/25 disabled:opacity-40"
+          >
+            Flip Again
+          </button>
+          <button
+            type="button"
+            disabled={!canCashOut}
+            onClick={cashOut}
+            className={`rounded-xl border px-5 py-2.5 text-sm font-black transition ${
+              canCashOut
+                ? 'border-gold-300 bg-gold-400/25 text-gold-100 shadow-[0_0_20px_rgba(245,196,81,0.3)] hover:bg-gold-400/35'
+                : 'border-gold-300/30 bg-gold-300/10 text-gold-200/60 disabled:opacity-40'
+            }`}
+          >
+            Cash Out {multiplier.toFixed(2)}x
+          </button>
+        </div>
+      </div>
+    </GameWorkspace>
+  )
 }

@@ -107,7 +107,7 @@ export function WheelGame() {
         <div className="flex items-end justify-end text-xs text-slate-500"><span>{segments.length} slices · {risk.toLowerCase()} spread</span></div>
       </div>
       <div className="flex min-h-[390px] items-center justify-center rounded-2xl border border-gold-300/20 bg-[radial-gradient(circle_at_center,rgba(216,163,57,.18),transparent_56%),#10151d] p-4">
-        <PixiPrizeWheel segments={segments} selectedIndex={selectedIndex} spinning={spinning} onSpinStart={() => playSound('spin')} onComplete={handleComplete} size="min(72vw, 430px)" />
+        <PixiPrizeWheel segments={segments} selectedIndex={selectedIndex} spinning={spinning} onSpinStart={() => playSound('spin')} onComplete={handleComplete} size={380} />
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-slate-400">
         {RISK_TABLE[risk].map((multiplier, index) => <span key={`${multiplier}-${index}`} className="rounded-full border border-white/10 px-2.5 py-1" style={{ borderColor: `${TIER_COLORS[index % TIER_COLORS.length]}aa` }}>{multiplier}×</span>)}

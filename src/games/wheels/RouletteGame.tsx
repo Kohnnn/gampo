@@ -76,6 +76,7 @@ export function RouletteGame() {
   const [results, setResults] = useState<BetResult[]>([])
   const [racetrackEnabled, setRacetrackEnabled] = useState(false)
   const pendingReceiptRef = useRef<ReturnType<typeof nextRoll> | null>(null)
+  const activeBetsRef = useRef<BetMap>({})
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const [message, setMessage] = useState('Select a chip, then choose one or more positions on the felt.')
@@ -132,12 +133,13 @@ export function RouletteGame() {
 
   const spin = useCallback(() => {
     if (spinning) return
-    if (totalStake <= 0) {
-      setMessage('Choose at least one position before spinning.')
-      playSound('click')
-      return
+    const autoPlaced = totalStake <= 0
+    const roundBets: BetMap = autoPlaced ? { red: chipValue } : bets
+    const roundStake = autoPlaced ? chipValue : totalStake
+    if (autoPlaced) {
+      setBets(roundBets)
     }
-    if (!placeStake(totalStake, 'roulette')) {
+    if (!placeStake(roundStake, 'roulette')) {
       setMessage('Your available practice credits do not cover this round.')
       playSound('lose')
       return
@@ -145,20 +147,21 @@ export function RouletteGame() {
     const receipt = nextRoll('roulette')
     const index = Math.min(EUROPEAN_ROULETTE_NUMBERS.length - 1, Math.floor(receipt.roll * EUROPEAN_ROULETTE_NUMBERS.length))
     const selected = EUROPEAN_ROULETTE_NUMBERS[index]
+    activeBetsRef.current = { ...roundBets }
     setTarget(selected)
-    setLastBets({ ...bets })
+    setLastBets({ ...roundBets })
     setSpinning(true)
-    setMessage('Wheel in motion…')
+    setMessage(autoPlaced ? `Placed ${formatCredits(roundStake)} on Red. Wheel in motion…` : 'Wheel in motion…')
     playSound('spin')
     window.setTimeout(() => wheelRef.current?.spin(selected), 60)
     pendingReceiptRef.current = receipt
-  }, [bets, placeStake, spinning, totalStake])
+  }, [bets, chipValue, placeStake, spinning, totalStake])
 
   const onComplete = useCallback((number: RouletteNumber) => {
     setSpinning(false)
     setRecent((current) => [number, ...current].slice(0, 12))
     const receipt = pendingReceiptRef.current
-    const roundBets = bets
+    const roundBets = activeBetsRef.current
     const stake = Object.values(roundBets).reduce<number>((sum, amount) => sum + (amount ?? 0), 0)
     let payout = 0
     Object.entries(roundBets).forEach(([key, amount]) => {
@@ -188,8 +191,9 @@ export function RouletteGame() {
     }
     setResults((current) => [result, ...current].slice(0, 8))
     setBets({})
+    activeBetsRef.current = {}
     pendingReceiptRef.current = null
-  }, [bets, creditReturn])
+  }, [creditReturn])
 
   const betDockChildren = <>
     <div>
@@ -202,20 +206,20 @@ export function RouletteGame() {
       <button type="button" onClick={repeatBets} disabled={spinning || Object.keys(lastBets).length === 0} className="rounded-lg border border-white/10 px-2 py-2 text-xs text-slate-300 disabled:opacity-40">Repeat</button>
       <button type="button" onClick={doubleBets} disabled={spinning || Object.keys(bets).length === 0} className="rounded-lg border border-white/10 px-2 py-2 text-xs text-slate-300 disabled:opacity-40">2×</button>
     </div>
-    <div className="flex items-center justify-between rounded-lg bg-black/20 px-3 py-2 text-xs"><span className="text-slate-500">Round total</span><span className="font-semibold text-gold-200">{formatCredits(totalStake)}</span></div>
+    <div className="flex items-center justify-between rounded-lg bg-black/20 px-3 py-2 text-xs"><span className="text-slate-500">Round total</span><span className="font-semibold text-gold-200">{formatCredits(totalStake > 0 ? totalStake : chipValue)}</span></div>
   </>
 
-  return <GameWorkspace game="roulette" results={results} betDockChildren={betDockChildren}>
+  return <GameWorkspace game="roulette" onPlay={() => spin()} activeRound={spinning} results={results} betDockChildren={betDockChildren}>
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><p className="text-[10px] uppercase tracking-[.2em] text-gold-300">European single zero</p><h2 className="text-xl font-semibold text-white">Roulette wheel</h2></div>
         <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-right"><p className="text-[10px] uppercase tracking-widest text-slate-500">Last result</p><p className={`text-lg font-bold ${recent[0] === undefined ? 'text-slate-500' : numberColor(recent[0])}`}>{recent[0] ?? '—'}</p></div>
       </div>
-      <div className="grid gap-4 xl:grid-cols-[minmax(250px,0.8fr)_minmax(0,1.2fr)] xl:items-center">
-        <div className="flex justify-center"><PixiRouletteWheel ref={wheelRef} target={target} onComplete={onComplete} size="min(100%, 430px)" /></div>
+      <div className="grid gap-4 xl:grid-cols-[minmax(260px,0.85fr)_minmax(0,1.15fr)] xl:items-center">
+        <div className="flex items-center justify-center"><PixiRouletteWheel ref={wheelRef} target={target} onComplete={onComplete} size={340} /></div>
         <div className="space-y-3">
           <EuropeanFelt selectedNumbers={Object.keys(bets).filter((key) => key.startsWith('number:')).map((key) => Number(key.slice(7)))} placedChips={placedChips} onSelect={(key: FeltBetKey) => chooseBet(key)} onNumberSelect={(number) => chooseBet(`number:${number}`)} showRacetrack racetrackEnabled={racetrackEnabled} onRacetrackToggle={setRacetrackEnabled} />
-          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-black/20 p-3"><button type="button" onClick={spin} disabled={spinning || totalStake <= 0} className="rounded-xl bg-emerald-400 px-5 py-3 text-sm font-bold text-obsidian-950 shadow-[0_0_22px_rgba(52,211,153,.25)] disabled:cursor-not-allowed disabled:opacity-40">{spinning ? 'SPINNING…' : 'SPIN'}</button><span className="text-xs text-slate-400">{message}</span></div>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/20 px-3 py-2.5"><span className="text-xs text-slate-300">{message}</span><span className="text-[11px] font-semibold text-gold-200">{totalStake > 0 ? `Placed: ${formatCredits(totalStake)}` : `Default Red: ${formatCredits(chipValue)}`}</span></div>
         </div>
       </div>
       <div className="flex items-center gap-2 overflow-x-auto rounded-xl border border-white/10 bg-black/20 px-3 py-2" aria-label="Recent roulette numbers"><span className="shrink-0 text-[10px] uppercase tracking-widest text-slate-500">Recent</span>{recent.length === 0 ? <span className="text-xs text-slate-600">No spins yet</span> : recent.map((number, index) => <span key={`${number}-${index}`} className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11px] font-bold ${number === 0 ? 'bg-emerald-700 text-emerald-100' : RED_NUMBERS.has(number) ? 'bg-rose-800 text-rose-100' : 'bg-slate-800 text-slate-200'}`}>{number}</span>)}</div>

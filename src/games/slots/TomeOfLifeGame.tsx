@@ -159,11 +159,15 @@ export function TomeOfLifeGame() {
       game="tomeoflife"
       onPlay={handlePlay}
       results={results}
+      activeRound={spinning || freeSpinsLeft > 0}
       betDockChildren={(
         <>
           <div className="rounded-xl border border-violet-400/20 bg-violet-400/5 px-3 py-2 text-xs text-violet-100">
             <div className="flex items-center gap-2 font-semibold"><BookOpen className="h-4 w-4 text-violet-300" /> Tome chapter {chapter}</div>
             <p className="mt-1 text-[11px] text-slate-400">5 × 3 reels · free spins expand the chapter wild</p>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {(['normal', 'turbo', 'instant'] as const).map((option) => <button key={option} type="button" onClick={() => setSpeed(option)} className={`rounded-lg border px-2 py-2 text-[10px] capitalize ${speed === option ? 'border-violet-300/70 bg-violet-400/20 text-violet-100' : 'border-white/10 text-slate-500'}`} aria-pressed={speed === option}>{option}</button>)}
           </div>
           <button type="button" onClick={() => setPaytableOpen(true)} className="w-full rounded-xl border border-gold-400/30 bg-gold-400/10 px-3 py-2 text-xs font-semibold text-gold-200">How it pays</button>
         </>
@@ -182,8 +186,8 @@ export function TomeOfLifeGame() {
             {freeSpinsLeft > 0 ? `${freeSpinsLeft} free spins left` : 'Chapter dormant'}
           </div>
         </div>
-        <div className="relative min-h-[360px] overflow-hidden rounded-2xl border border-violet-300/15 bg-black/30 p-2">
-          <PixiSlotCabinet ref={cabinetRef} templateId={TEMPLATE_ID} stake={stake} spinSpeed={speed} onSpinComplete={handleSpinComplete} ariaLabel="Tome of Life five by three slot cabinet" /><div className="absolute inset-x-0 bottom-0 z-10 h-14" aria-hidden="true" />
+        <div className="relative min-h-[380px] overflow-hidden rounded-2xl border border-violet-300/15 bg-black/30 p-2">
+          <PixiSlotCabinet ref={cabinetRef} templateId={TEMPLATE_ID} stake={stake} spinSpeed={speed} onSpinComplete={handleSpinComplete} ariaLabel="Tome of Life five by three slot cabinet" className="min-h-[380px]" />
           <div className="pointer-events-none absolute inset-x-6 bottom-12 grid grid-cols-5 gap-1 opacity-70" aria-label="Glowing win cell halos">
             {Array.from({ length: 15 }, (_, index) => {
               const column = index % 5
@@ -196,9 +200,7 @@ export function TomeOfLifeGame() {
         </div>
         <div className="relative mt-3 flex flex-wrap items-center justify-between gap-2 px-2 text-xs">
           <div className="text-slate-400">{lastResult ? `Last page ${formatCredits(lastResult.totalPayout)} · ${formatMultiplier(lastResult.multiplier)}` : 'Reveal a page to begin.'}</div>
-          <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/25 p-1">
-            {(['normal', 'turbo', 'instant'] as const).map((option) => <button key={option} type="button" onClick={() => setSpeed(option)} className={`rounded-lg px-2 py-1 text-[10px] capitalize ${speed === option ? 'bg-violet-400/25 text-violet-100' : 'text-slate-500'}`} aria-pressed={speed === option}>{option}</button>)}
-          </div>
+          <div className="text-[11px] capitalize text-slate-500">Speed · {speed}</div>
         </div>
         {freeSpinsTotal > 0 && <div className="relative mt-3 rounded-xl border border-fuchsia-300/20 bg-fuchsia-400/5 px-3 py-2 text-center text-xs text-fuchsia-100">Free-spin chapter {freeSpinsTotal - freeSpinsLeft + (freeSpinsLeft > 0 ? 1 : 0)} of {freeSpinsTotal}</div>}
       </section>

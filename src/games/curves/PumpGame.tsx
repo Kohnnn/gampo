@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { motion } from 'framer-motion'
 import { GameWorkspace } from '../../ui'
-import { PixiPressureGauge, OdometerDisplay } from '../../engines/curve'
+import { OdometerDisplay } from '../../engines/curve'
 import { nextRange, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
@@ -11,8 +12,39 @@ type PumpMode = 'Easy' | 'Medium' | 'Hard' | 'Expert'
 const BURST_FLOOR: Record<PumpMode, number> = { Easy: 0.86, Medium: 0.74, Hard: 0.62, Expert: 0.5 }
 const MULTIPLIER_SCALE: Record<PumpMode, number> = { Easy: 4.4, Medium: 5.2, Hard: 6, Expert: 7 }
 
-function makeResult(stake: number, payout: number, multiplier: number, won: boolean, nonce?: number, meta?: Record<string, unknown>): BetResult {
-  return { id: `pump-${Date.now()}-${nonce ?? 0}`, game: 'pump', stake, payout, net: payout - stake, multiplier, won, nonce, createdAt: Date.now(), meta }
+function makeResult(
+  stake: number,
+  payout: number,
+  multiplier: number,
+  won: boolean,
+  nonce?: number,
+  meta?: Record<string, unknown>,
+): BetResult {
+  return {
+    id: `pump-${Date.now()}-${nonce ?? 0}`,
+    game: 'pump',
+    stake,
+    payout,
+    net: payout - stake,
+    multiplier,
+    won,
+    nonce,
+    createdAt: Date.now(),
+    meta,
+  }
+}
+
+const RING_SIZE = 296
+const RING_CENTER = RING_SIZE / 2
+const RING_RADIUS = 118
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+
+function pressureAuraColor(pressure: number, burst: boolean, cashoutFlash: boolean): string {
+  if (burst) return 'rgba(239, 68, 68, 0.52)'
+  if (cashoutFlash) return 'rgba(52, 211, 153, 0.48)'
+  if (pressure >= 0.72) return 'rgba(244, 63, 94, 0.42)'
+  if (pressure >= 0.45) return 'rgba(192, 132, 252, 0.36)'
+  return 'rgba(34, 211, 238, 0.32)'
 }
 
 export function PumpGame() {
@@ -30,42 +62,68 @@ export function PumpGame() {
   const [burstPoint, setBurstPoint] = useState(0.8)
   const [results, setResults] = useState<BetResult[]>([])
 
-  const settle = useCallback((cashOut: boolean) => {
-    if (!active || stake <= 0) return
-    if (cashOut) {
-      const payout = round2(stake * multiplier)
-      creditReturn(payout, 'pump', { mode, pressure: round2(pressure), multiplier: round2(multiplier) })
-      setResults((current) => [makeResult(stake, payout, multiplier, true, roundNonce, { mode, pressure }), ...current].slice(0, 8))
-      setCashoutFlash(true)
-      playSound('cashout')
+  const settle = useCallback(
+    (cashOut: boolean) => {
+      if (!active || stake <= 0) return
+      if (cashOut) {
+        const payout = round2(stake * multiplier)
+        creditReturn(payout, 'pump', { mode, pressure: round2(pressure), multiplier: round2(multiplier) })
+        setResults((current) =>
+          [makeResult(stake, payout, multiplier, true, roundNonce, { mode, pressure }), ...current].slice(0, 8),
+        )
+        setCashoutFlash(true)
+        playSound('cashout')
+        setActive(false)
+        window.setTimeout(() => setCashoutFlash(false), reducedMotion ? 0 : 600)
+        return
+      }
+      setBurst(true)
       setActive(false)
-      window.setTimeout(() => setCashoutFlash(false), reducedMotion ? 0 : 500)
-      return
-    }
-    setBurst(true)
-    setActive(false)
-    setResults((current) => [makeResult(stake, 0, 0, false, roundNonce, { mode, pressure, burstPoint }), ...current].slice(0, 8))
-    playSound('explode')
-  }, [active, burstPoint, creditReturn, mode, multiplier, pressure, reducedMotion, roundNonce, stake])
+      setResults((current) =>
+        [makeResult(stake, 0, 0, false, roundNonce, { mode, pressure, burstPoint }), ...current].slice(0, 8),
+      )
+      playSound('explode')
+    },
+    [active, burstPoint, creditReturn, mode, multiplier, pressure, reducedMotion, roundNonce, stake],
+  )
 
-  const startRound = useCallback((nextStake: number) => {
-    if (!placeStake(nextStake, 'pump')) return
-    const fairness = nextRoll('pump')
-    const sampled = BURST_FLOOR[mode] + fairness.roll * (0.98 - BURST_FLOOR[mode])
-    setStake(nextStake); setRoundNonce(fairness.nonce); setBurstPoint(sampled)
-    setPressure(0.12); setMultiplier(1.08); setBurst(false); setCashoutFlash(false); setActive(true)
-    playSound('spin')
-  }, [mode, placeStake])
+  const startRound = useCallback(
+    (nextStake: number) => {
+      if (!placeStake(nextStake, 'pump')) return
+      const fairness = nextRoll('pump')
+      const sampled = BURST_FLOOR[mode] + fairness.roll * (0.98 - BURST_FLOOR[mode])
+      setStake(nextStake)
+      setRoundNonce(fairness.nonce)
+      setBurstPoint(sampled)
+      setPressure(0.12)
+      setMultiplier(1.08)
+      setBurst(false)
+      setCashoutFlash(false)
+      setActive(true)
+      playSound('spin')
+    },
+    [mode, placeStake],
+  )
 
   const pump = useCallback(() => {
     if (!active) return
     const increment = nextRange('pump-step', 0.075, 0.14)
     const nextPressure = Math.min(1, pressure + increment)
     const nextMultiplier = 1 + nextPressure * MULTIPLIER_SCALE[mode]
-    setPressure(nextPressure); setMultiplier(nextMultiplier); playSound('tick')
+    setPressure(nextPressure)
+    setMultiplier(nextMultiplier)
+    playSound('tick')
     if (nextPressure >= burstPoint) {
-      setPressure(1); setMultiplier(0); setBurst(true); setActive(false)
-      setResults((current) => [makeResult(stake, 0, 0, false, roundNonce, { mode, pressure: nextPressure, burstPoint }), ...current].slice(0, 8))
+      setPressure(1)
+      setMultiplier(0)
+      setBurst(true)
+      setActive(false)
+      setResults((current) =>
+        [
+          makeResult(stake, 0, 0, false, roundNonce, { mode, pressure: nextPressure, burstPoint }),
+          ...current,
+        ].slice(0, 8),
+      )
       playSound('explode')
     }
   }, [active, burstPoint, mode, pressure, roundNonce, stake])
@@ -76,12 +134,229 @@ export function PumpGame() {
     return () => window.clearInterval(timer)
   }, [active, pump, reducedMotion])
 
-  const status = useMemo(() => burst ? 'Burst! Start a new practice round.' : cashoutFlash ? 'Cashed out safely.' : active ? 'Pressure is rising. Pump again or cash out.' : 'Choose a mode, place a practice stake, then pump the orb.', [active, burst, cashoutFlash])
+  // Smoothly scale the glowing energy orb from 1.0 to 1.38 as pressure rises
+  const clampedPressure = Math.min(1, Math.max(0, pressure))
+  const orbScale = burst ? 1.44 : Number((1 + clampedPressure * 0.38).toFixed(3))
+  const dashOffset = RING_CIRCUMFERENCE * (1 - clampedPressure)
+  const auraColor = pressureAuraColor(clampedPressure, burst, cashoutFlash)
 
-  return <GameWorkspace game="pump" onPlay={startRound} activeRound={active} onCashOut={() => settle(true)} results={results} betDockChildren={<label className="block text-xs text-slate-400">Pressure mode<select value={mode} onChange={(event) => setMode(event.target.value as PumpMode)} disabled={active} className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white"><option>Easy</option><option>Medium</option><option>Hard</option><option>Expert</option></select></label>}>
-    <div className="grid gap-5 lg:grid-cols-[1fr_260px]">
-      <section className="rounded-2xl border border-white/10 bg-black/20 p-4"><div className="mb-3 flex items-center justify-between"><div><p className="text-xs uppercase tracking-[.22em] text-cyan-300">Pressure lab</p><p className="mt-1 text-sm text-slate-400">{status}</p></div><span className="rounded-full border border-cyan-300/30 px-3 py-1 text-xs text-cyan-200">{mode}</span></div><PixiPressureGauge pressure={pressure} active={active} mode="Pump" cashoutFlash={cashoutFlash} burst={burst} reducedMotion={reducedMotion} /><div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs"><div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-slate-500">Pressure</p><p className="mt-1 text-lg font-bold text-white">{Math.round(pressure * 100)}%</p></div><div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-slate-500">Current</p><p className="mt-1 text-lg font-bold text-emerald-300">{formatMultiplier(multiplier)}</p></div><div className="rounded-xl border border-white/10 bg-black/20 p-3"><p className="text-slate-500">Practice stake</p><p className="mt-1 text-lg font-bold text-gold-200">{formatCredits(stake)}</p></div></div></section>
-      <aside className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-obsidian-900/70 p-4"><OdometerDisplay value={multiplier || 1} target={Math.max(1.1, multiplier)} min={1} max={8} label="Pressure multiplier" /><button type="button" onClick={pump} disabled={!active} className="rounded-xl border border-cyan-300/60 bg-cyan-300/15 px-4 py-3 text-sm font-bold text-cyan-100 shadow-[0_0_28px_rgba(34,211,238,.28)] disabled:opacity-40">Pump orb</button><button type="button" onClick={() => settle(true)} disabled={!active} className="rounded-xl border border-emerald-300/70 bg-emerald-400/20 px-4 py-3 text-sm font-black text-emerald-100 shadow-[0_0_30px_rgba(52,211,153,.35)] disabled:opacity-40">Cash Out Before Burst</button><p className="text-center text-[11px] leading-5 text-slate-500">The sampled burst point stays hidden while the pressure gauge climbs.</p></aside>
-    </div>
-  </GameWorkspace>
+  const status = useMemo(
+    () =>
+      burst
+        ? 'Containment ruptured! Start a new practice charge.'
+        : cashoutFlash
+          ? 'Energy stabilized. Practice credits secured.'
+          : active
+            ? 'Core pressure surging. Pump again or cash out before overload.'
+            : 'Choose a mode, place a practice bet, then charge the plasma orb.',
+    [active, burst, cashoutFlash],
+  )
+
+  return (
+    <GameWorkspace
+      game="pump"
+      onPlay={startRound}
+      activeRound={active}
+      onCashOut={active ? () => settle(true) : undefined}
+      results={results}
+      betDockChildren={
+        <label className="block text-xs text-slate-400">
+          Pressure mode
+          <select
+            value={mode}
+            onChange={(event) => setMode(event.target.value as PumpMode)}
+            disabled={active}
+            className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white"
+          >
+            <option>Easy</option>
+            <option>Medium</option>
+            <option>Hard</option>
+            <option>Expert</option>
+          </select>
+        </label>
+      }
+    >
+      <div className="grid gap-5 lg:grid-cols-[1fr_260px]">
+        <section className="rounded-2xl border border-cyan-400/20 bg-[radial-gradient(circle_at_50%_45%,rgba(34,211,238,0.1),rgba(8,11,22,0.94)_68%)] p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs uppercase tracking-[.22em] text-cyan-300">Plasma pressure chamber</p>
+              <p className="mt-1 text-sm text-slate-400">{status}</p>
+            </div>
+            <span
+              className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                burst
+                  ? 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+                  : clampedPressure > 0.65
+                    ? 'border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-200'
+                    : 'border-cyan-300/35 bg-cyan-400/10 text-cyan-200'
+              }`}
+            >
+              {mode}
+            </span>
+          </div>
+
+          <div className="relative mx-auto flex aspect-square w-full max-w-[300px] items-center justify-center">
+            {/* Radial plasma aura pulse */}
+            <motion.div
+              className="pointer-events-none absolute inset-4 rounded-full"
+              style={{
+                background: `radial-gradient(circle, ${auraColor} 0%, rgba(15,23,42,0) 70%)`,
+              }}
+              animate={
+                reducedMotion
+                  ? { scale: 1, opacity: 0.75 }
+                  : {
+                      scale: active ? [0.94, 1.06 + clampedPressure * 0.08, 0.94] : [0.98, 1.03, 0.98],
+                      opacity: active ? [0.65, 1, 0.65] : [0.45, 0.65, 0.45],
+                    }
+              }
+              transition={{ duration: active ? Math.max(0.45, 1.4 - clampedPressure * 0.85) : 2.6, repeat: Infinity }}
+            />
+
+            {/* Circular neon-cyan-to-crimson pressure SVG ring */}
+            <svg
+              viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+              className="h-full w-full overflow-visible"
+              aria-label="Neon pressure ring"
+            >
+              <defs>
+                <linearGradient id="pump-pressure-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#22d3ee" />
+                  <stop offset="48%" stopColor="#a855f7" />
+                  <stop offset="80%" stopColor="#f43f5e" />
+                  <stop offset="100%" stopColor="#ef4444" />
+                </linearGradient>
+              </defs>
+
+              {/* Outer containment rim */}
+              <circle
+                cx={RING_CENTER}
+                cy={RING_CENTER}
+                r={136}
+                fill="#070b16"
+                fillOpacity={0.78}
+                stroke={burst ? '#ef4444' : '#22d3ee'}
+                strokeOpacity={burst ? 0.65 : 0.25}
+                strokeWidth={2}
+              />
+
+              {/* Subtle dashed telemetry halo */}
+              <circle
+                cx={RING_CENTER}
+                cy={RING_CENTER}
+                r={129}
+                fill="none"
+                stroke="#38bdf8"
+                strokeOpacity={0.22}
+                strokeWidth={1.5}
+                strokeDasharray="4 8"
+              />
+
+              {/* Track ring */}
+              <circle
+                cx={RING_CENTER}
+                cy={RING_CENTER}
+                r={RING_RADIUS}
+                fill="none"
+                stroke="#1e293b"
+                strokeWidth={11}
+              />
+
+              {/* Live neon-cyan-to-crimson pressure arc */}
+              <circle
+                cx={RING_CENTER}
+                cy={RING_CENTER}
+                r={RING_RADIUS}
+                fill="none"
+                stroke={burst ? '#ef4444' : cashoutFlash ? '#34d399' : 'url(#pump-pressure-grad)'}
+                strokeWidth={11}
+                strokeLinecap="round"
+                strokeDasharray={RING_CIRCUMFERENCE}
+                strokeDashoffset={dashOffset}
+                transform={`rotate(-90 ${RING_CENTER} ${RING_CENTER})`}
+                style={{
+                  transition: 'stroke-dashoffset 260ms ease-out',
+                  filter: burst
+                    ? 'drop-shadow(0 0 14px rgba(239,68,68,0.9))'
+                    : 'drop-shadow(0 0 12px rgba(34,211,238,0.7))',
+                }}
+              />
+            </svg>
+
+            {/* Centered bespoke Pump Plasma Orb artwork scaling smoothly 1.0 -> 1.38 */}
+            <motion.div
+              className="pointer-events-none absolute inset-0 flex items-center justify-center"
+              animate={{
+                scale: orbScale,
+                opacity: burst ? 0.35 : 1,
+                filter: burst
+                  ? 'hue-rotate(110deg) saturate(2) brightness(1.2)'
+                  : clampedPressure > 0.65
+                    ? 'hue-rotate(48deg) saturate(1.45)'
+                    : 'hue-rotate(0deg) saturate(1.1)',
+              }}
+              transition={{ type: 'spring', stiffness: 180, damping: 18 }}
+            >
+              <img
+                src="/assets/games/pump/pump-orb.webp"
+                alt="Glowing plasma pressure orb"
+                className="h-36 w-auto object-contain drop-shadow-[0_0_24px_rgba(168,85,247,0.6)]"
+                draggable={false}
+              />
+            </motion.div>
+
+            {/* Live pressure pill */}
+            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full border border-cyan-300/35 bg-obsidian-950/90 px-3.5 py-1 shadow-lg">
+              <span
+                className={`text-xs font-black tabular-nums ${
+                  burst ? 'text-rose-400' : clampedPressure >= 0.7 ? 'text-rose-300' : 'text-cyan-200'
+                }`}
+              >
+                {burst ? 'OVERLOAD' : `${Math.round(clampedPressure * 100)}% PSI`}
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
+            <div className="rounded-xl border border-white/10 bg-black/25 p-3">
+              <p className="text-slate-500">Pressure</p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-white">{Math.round(clampedPressure * 100)}%</p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-black/25 p-3">
+              <p className="text-slate-500">Current</p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-emerald-300">{formatMultiplier(multiplier)}</p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-black/25 p-3">
+              <p className="text-slate-500">Practice stake</p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-gold-200">{formatCredits(stake)}</p>
+            </div>
+          </div>
+        </section>
+
+        <aside className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-obsidian-900/70 p-4">
+          <OdometerDisplay value={multiplier || 1} target={Math.max(1.1, multiplier)} min={1} max={8} label="Pressure multiplier" />
+          <button
+            type="button"
+            onClick={pump}
+            disabled={!active}
+            className="rounded-xl border border-cyan-300/60 bg-cyan-300/15 px-4 py-3 text-sm font-bold text-cyan-100 shadow-[0_0_28px_rgba(34,211,238,.28)] transition hover:bg-cyan-300/25 disabled:opacity-40"
+          >
+            Pump Orb
+          </button>
+          <button
+            type="button"
+            onClick={() => settle(true)}
+            disabled={!active}
+            className="rounded-xl border border-emerald-300/70 bg-emerald-400/20 px-4 py-3 text-sm font-black text-emerald-100 shadow-[0_0_30px_rgba(52,211,153,.35)] transition hover:bg-emerald-400/30 disabled:opacity-40"
+          >
+            Cash Out {active ? formatMultiplier(multiplier) : 'Before Burst'}
+          </button>
+          <p className="text-center text-[11px] leading-5 text-slate-500">
+            The sampled burst threshold stays hidden while core pressure climbs.
+          </p>
+        </aside>
+      </div>
+    </GameWorkspace>
+  )
 }
