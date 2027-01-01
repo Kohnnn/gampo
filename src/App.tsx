@@ -1,12 +1,13 @@
 import { Suspense, lazy, type ComponentType } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { CasinoShell } from './ui/CasinoShell'
+import type { StandaloneSlotId } from './engines/slot/slotTemplates'
 
 function lazyNamed<T extends Record<string, unknown>, K extends keyof T>(
   loader: () => Promise<T>,
   key: K,
 ) {
-  return lazy(async () => ({ default: (await loader())[key] as ComponentType }))
+  return lazy(async () => ({ default: (await loader())[key] as ComponentType<any> }))
 }
 
 // Pages
@@ -45,7 +46,7 @@ const WheelGame = lazyNamed(loadWheels, 'WheelGame')
 const ColorPickGame = lazyNamed(loadWheels, 'ColorPickGame')
 const SlideGame = lazyNamed(loadWheels, 'SlideGame')
 
-// 2 Slot Studios (PixiSlotEngine)
+// 2 Slot Studios + 20 Standalone Slot Titles (PixiSlotEngine)
 const loadSlots = () => import('./games/slots')
 const SlotsGame = lazyNamed(loadSlots, 'SlotsGame')
 const TomeOfLifeGame = lazyNamed(loadSlots, 'TomeOfLifeGame')
@@ -81,13 +82,37 @@ const RpsGame = lazyNamed(loadShowcase, 'RpsGame')
 const DartsGame = lazyNamed(loadShowcase, 'DartsGame')
 const GuessGame = lazyNamed(loadShowcase, 'GuessGame')
 
-const slotTemplatePaths = [
-  'vault-rush', 'river-catcher', 'dust-rail', 'storm-banner', 'bassline-bonus',
-  'scarab-spin', 'scarab', 'bars', 'blue-samurai', 'wanted-revelation', 'gates-ascent',
-  'bass-bayou', 'bass-bayou-collect', 'bass-bayou-collection', 'mummy-cascade',
-  'phoenix-megaways', 'mansion-megaways', 'ghostblade-strike', 'ghostblade',
-  'iron-fist', 'coop-cluck', 'miko-spirit', 'miko-spirit-lanterns', 'miko-spirit-laterns',
-  'forge-anvil', 'forge-of-the-anvil', 'gummy-drops', 'slot-factory',
+const STANDALONE_SLOT_ROUTES: ReadonlyArray<{ id: StandaloneSlotId; path: string }> = [
+  { id: 'vault-rush', path: '/vault-rush' },
+  { id: 'river-catcher', path: '/river-catcher' },
+  { id: 'dust-rail', path: '/dust-rail' },
+  { id: 'storm-banner', path: '/storm-banner' },
+  { id: 'bassline-bonus', path: '/bassline-bonus' },
+  { id: 'scarab-spin', path: '/scarab-spin' },
+  { id: 'bars', path: '/bars' },
+  { id: 'blue-samurai', path: '/blue-samurai' },
+  { id: 'wanted-revelation', path: '/wanted-revelation' },
+  { id: 'gates-ascent', path: '/gates-ascent' },
+  { id: 'bass-bayou', path: '/bass-bayou' },
+  { id: 'mummy-cascade', path: '/mummy-cascade' },
+  { id: 'phoenix-megaways', path: '/phoenix-megaways' },
+  { id: 'mansion-megaways', path: '/mansion-megaways' },
+  { id: 'ghostblade-strike', path: '/ghostblade-strike' },
+  { id: 'iron-fist', path: '/iron-fist' },
+  { id: 'coop-cluck', path: '/coop-cluck' },
+  { id: 'miko-spirit', path: '/miko-spirit' },
+  { id: 'forge-anvil', path: '/forge-anvil' },
+  { id: 'gummy-drops', path: '/gummy-drops' },
+]
+
+const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
+  { path: '/scarab', target: '/scarab-spin' },
+  { path: '/bass-bayou-collect', target: '/bass-bayou' },
+  { path: '/bass-bayou-collection', target: '/bass-bayou' },
+  { path: '/ghostblade', target: '/ghostblade-strike' },
+  { path: '/miko-spirit-lanterns', target: '/miko-spirit' },
+  { path: '/miko-spirit-laterns', target: '/miko-spirit' },
+  { path: '/forge-of-the-anvil', target: '/forge-anvil' },
 ]
 
 export default function App() {
@@ -120,12 +145,16 @@ export default function App() {
           <Route path="/colorpick" element={<ColorPickGame />} />
           <Route path="/slide" element={<SlideGame />} />
 
-          {/* 2 Slot Studios + Template Routes */}
+          {/* Slot Studio + Tome of Life + 20 Standalone Slot Titles + 7 V1 Aliases */}
           <Route path="/slots" element={<SlotsGame />} />
+          <Route path="/slot-factory" element={<Navigate replace to="/slots" />} />
           <Route path="/tomeoflife" element={<TomeOfLifeGame />} />
           <Route path="/tome-of-life" element={<TomeOfLifeGame />} />
-          {slotTemplatePaths.map((slug) => (
-            <Route key={slug} path={`/${slug}`} element={<SlotsGame />} />
+          {STANDALONE_SLOT_ROUTES.map(({ id, path }) => (
+            <Route key={id} path={path} element={<SlotsGame key={id} initialTemplateId={id} standalone />} />
+          ))}
+          {SLOT_ROUTE_ALIASES.map(({ path, target }) => (
+            <Route key={path} path={path} element={<Navigate replace to={target} />} />
           ))}
 
           {/* 6 Curve & Runner Games */}

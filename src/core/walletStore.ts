@@ -15,6 +15,8 @@ import type {
 
 export const WALLET_STORAGE_KEY = 'gampo_v2_wallet'
 export const STARTING_BALANCE = 1000
+export const DEFAULT_PINNED_GAMES: GameSlug[] = ['crash', 'mines', 'plinko', 'blackjack']
+const MAX_HISTORY_ENTRIES = 500
 
 type AudioPrefs = Pick<WalletState, 'soundMuted' | 'bgmMuted' | 'volume' | 'reducedMotion'>
 
@@ -34,6 +36,9 @@ export interface WalletState {
     volume: number
     reducedMotion: boolean
     favorites: GameSlug[]
+    pinnedGames: GameSlug[]
+    claimedMilestones: string[]
+    sessionStatsStartedAt: number
     caseInventory: CaseDrop[]
     placeStake: (amount: number, game: GameSlug) => boolean
     creditReturn: (amount: number, game: GameSlug, meta?: Record<string, unknown>) => boolean
@@ -42,6 +47,9 @@ export interface WalletState {
     pushToast: (toast: ToastItem) => void
     dismissToast: (id: string) => void
     toggleFavorite: (slug: GameSlug) => void
+    togglePinnedGame: (slug: GameSlug) => void
+    claimMilestone: (milestoneId: string, reward: number, title?: string) => boolean
+    resetSessionStats: () => void
     setAudioPrefs: (prefs: Partial<AudioPrefs>) => void
     addCaseDrop: (drop: CaseDrop) => void
     updateCaseInventory: (
@@ -57,6 +65,9 @@ type PersistedWallet = Omit<WalletState,
     | 'pushToast'
     | 'dismissToast'
     | 'toggleFavorite'
+    | 'togglePinnedGame'
+    | 'claimMilestone'
+    | 'resetSessionStats'
     | 'setAudioPrefs'
     | 'addCaseDrop'
     | 'updateCaseInventory'
@@ -78,6 +89,9 @@ const defaultWallet: PersistedWallet = {
     volume: 0.65,
     reducedMotion: false,
     favorites: [],
+    pinnedGames: [...DEFAULT_PINNED_GAMES],
+    claimedMilestones: [],
+    sessionStatsStartedAt: 0,
     caseInventory: [],
 }
 
@@ -87,6 +101,19 @@ function finiteNonNegative(value: number) {
 
 function finitePositive(value: number) {
     return Number.isFinite(value) && value > 0
+}
+
+function deriveLevel(xp: number): number {
+    return Math.max(1, 1 + Math.floor(Math.max(0, xp) / 250))
+}
+
+function deriveVipRank(xp: number): VipRank {
+    if (xp >= 15000) return 'obsidian'
+    if (xp >= 7500) return 'diamond'
+    if (xp >= 3000) return 'platinum'
+    if (xp >= 1000) return 'gold'
+    if (xp >= 250) return 'silver'
+    return 'bronze'
 }
 
 function makeId(prefix: string) {
@@ -116,27 +143,34 @@ function ledgerEntry(
 
 function loadWallet(): PersistedWallet {
     const stored = readStorage<Partial<PersistedWallet> | null>(WALLET_STORAGE_KEY, null)
-    if (!stored || typeof stored !== 'object') return { ...defaultWallet }
+    if (!stored || typeof stored !== 'object') return { ...defaultWallet, pinnedGames: [...DEFAULT_PINNED_GAMES] }
     const storedVolume = Number(stored.volume)
+    const xp = finiteNonNegative(Number(stored.xp)) ? Number(stored.xp) : 0
     return {
         ...defaultWallet,
         ...stored,
         balance: finiteNonNegative(Number(stored.balance)) ? Number(stored.balance) : defaultWallet.balance,
         totalWagered: finiteNonNegative(Number(stored.totalWagered)) ? Number(stored.totalWagered) : 0,
         totalWon: finiteNonNegative(Number(stored.totalWon)) ? Number(stored.totalWon) : 0,
-        xp: finiteNonNegative(Number(stored.xp)) ? Number(stored.xp) : 0,
-        level: finitePositive(Number(stored.level)) ? Math.floor(Number(stored.level)) : 1,
+        xp,
+        level: finitePositive(Number(stored.level)) ? Math.floor(Number(stored.level)) : deriveLevel(xp),
+        vipRank: typeof stored.vipRank === 'string' ? stored.vipRank : deriveVipRank(xp),
         volume: Number.isFinite(storedVolume)
             ? Math.min(1, Math.max(0, storedVolume))
             : defaultWallet.volume,
         soundMuted: typeof stored.soundMuted === 'boolean' ? stored.soundMuted : defaultWallet.soundMuted,
         bgmMuted: typeof stored.bgmMuted === 'boolean' ? stored.bgmMuted : defaultWallet.bgmMuted,
         reducedMotion: typeof stored.reducedMotion === 'boolean' ? stored.reducedMotion : defaultWallet.reducedMotion,
-        history: Array.isArray(stored.history) ? stored.history : [],
+        history: Array.isArray(stored.history) ? stored.history.slice(-MAX_HISTORY_ENTRIES) : [],
         toasts: Array.isArray(stored.toasts) ? stored.toasts : [],
         missions: Array.isArray(stored.missions) ? stored.missions : [],
         achievements: Array.isArray(stored.achievements) ? stored.achievements : [],
         favorites: Array.isArray(stored.favorites) ? stored.favorites : [],
+        pinnedGames: Array.isArray(stored.pinnedGames) ? stored.pinnedGames : [...DEFAULT_PINNED_GAMES],
+        claimedMilestones: Array.isArray(stored.claimedMilestones) ? stored.claimedMilestones : [],
+        sessionStatsStartedAt: finiteNonNegative(Number(stored.sessionStatsStartedAt))
+            ? Number(stored.sessionStatsStartedAt)
+            : 0,
         caseInventory: Array.isArray(stored.caseInventory) ? stored.caseInventory : [],
     }
 }
@@ -149,11 +183,14 @@ export const walletStore = create<WalletState>((set, get) => ({
         const state = get()
         if (amount > state.balance) return false
         const balance = state.balance - amount
+        const nextXp = state.xp + Math.max(1, Math.floor(amount / 10))
         set({
             balance,
             totalWagered: state.totalWagered + amount,
-            history: [...state.history, ledgerEntry('stake', -amount, game, balance)],
-            xp: state.xp + Math.max(1, Math.floor(amount / 10)),
+            history: [...state.history, ledgerEntry('stake', -amount, game, balance)].slice(-MAX_HISTORY_ENTRIES),
+            xp: nextXp,
+            level: deriveLevel(nextXp),
+            vipRank: deriveVipRank(nextXp),
         })
         return true
     },
@@ -165,7 +202,7 @@ export const walletStore = create<WalletState>((set, get) => ({
         set({
             balance,
             totalWon: state.totalWon + amount,
-            history: [...state.history, ledgerEntry('return', amount, game, balance, meta)],
+            history: [...state.history, ledgerEntry('return', amount, game, balance, meta)].slice(-MAX_HISTORY_ENTRIES),
         })
         return true
     },
@@ -176,7 +213,7 @@ export const walletStore = create<WalletState>((set, get) => ({
         const balance = state.balance + amount
         set({
             balance,
-            history: [...state.history, ledgerEntry('practice-credit', amount, undefined, balance)],
+            history: [...state.history, ledgerEntry('practice-credit', amount, undefined, balance)].slice(-MAX_HISTORY_ENTRIES),
         })
         return true
     },
@@ -209,6 +246,44 @@ export const walletStore = create<WalletState>((set, get) => ({
                 ? state.favorites.filter((favorite) => favorite !== slug)
                 : [...state.favorites, slug],
         }))
+    },
+
+    togglePinnedGame(slug) {
+        set((state) => ({
+            pinnedGames: state.pinnedGames.includes(slug)
+                ? state.pinnedGames.filter((item) => item !== slug)
+                : [slug, ...state.pinnedGames].slice(0, 16),
+        }))
+    },
+
+    claimMilestone(milestoneId, reward, title) {
+        if (!milestoneId || !finitePositive(reward)) return false
+        const state = get()
+        if (state.claimedMilestones.includes(milestoneId)) return false
+        const balance = state.balance + reward
+        set({
+            balance,
+            claimedMilestones: [...state.claimedMilestones, milestoneId],
+            history: [
+                ...state.history,
+                ledgerEntry('practice-credit', reward, undefined, balance, { milestoneId }),
+            ].slice(-MAX_HISTORY_ENTRIES),
+            toasts: [
+                ...state.toasts,
+                {
+                    id: makeId('toast'),
+                    title: title ? `Milestone: ${title}` : 'Milestone Claimed',
+                    message: `+${reward.toLocaleString('en-US')} GC practice credits granted.`,
+                    tone: 'success' as const,
+                    createdAt: Date.now(),
+                } satisfies ToastItem,
+            ].slice(-6),
+        })
+        return true
+    },
+
+    resetSessionStats() {
+        set({ sessionStatsStartedAt: Date.now() })
     },
 
     setAudioPrefs(prefs) {
@@ -246,6 +321,9 @@ walletStore.subscribe((state) => {
         pushToast: _pushToast,
         dismissToast: _dismissToast,
         toggleFavorite: _toggleFavorite,
+        togglePinnedGame: _togglePinnedGame,
+        claimMilestone: _claimMilestone,
+        resetSessionStats: _resetSessionStats,
         setAudioPrefs: _setAudioPrefs,
         addCaseDrop: _addCaseDrop,
         updateCaseInventory: _updateCaseInventory,
@@ -258,6 +336,9 @@ walletStore.subscribe((state) => {
     void _pushToast
     void _dismissToast
     void _toggleFavorite
+    void _togglePinnedGame
+    void _claimMilestone
+    void _resetSessionStats
     void _setAudioPrefs
     void _addCaseDrop
     void _updateCaseInventory

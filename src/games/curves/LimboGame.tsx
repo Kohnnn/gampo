@@ -1,45 +1,168 @@
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
 import { GameWorkspace } from '../../ui/GameWorkspace'
 import { OdometerDisplay } from '../../engines/curve'
-import { formatMultiplier, formatPct } from '../../core/format'
+import { formatMultiplier, formatPct, round2 } from '../../core/format'
 import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
+
+function readDockStake(game: string, fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById(`stake-${game}`) as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 
 export function LimboGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const [target, setTarget] = useState(2)
   const [rolled, setRolled] = useState(1.01)
+  const [rollSeq, setRollSeq] = useState(0)
   const [rolling, setRolling] = useState(false)
   const [results, setResults] = useState<BetResult[]>([])
+  const lastStakeRef = useRef(10)
 
-  function play(stake: number) {
-    if (rolling || !placeStake(stake, 'limbo')) return
-    setRolling(true)
-    playSound('spin')
-    const receipt = nextRoll('limbo')
-    const generated = Number((1.01 + Math.pow(Math.max(0.0001, receipt.roll), 2.35) * 9998.99).toFixed(2))
-    window.setTimeout(() => {
-      setRolled(generated)
-      setRolling(false)
-      const won = generated >= target
-      const chance = Math.max(0.01, Math.min(99, (1 / target) * 97))
-      const multiplier = Number((100 / chance).toFixed(4))
-      const payout = won ? Number((stake * multiplier).toFixed(2)) : 0
-      if (won) { creditReturn(payout, 'limbo', { target, chance, roll: receipt.roll }); playSound('win') } else playSound('lose')
-      const result: BetResult = { id: `limbo-${Date.now()}`, game: 'limbo', stake, payout, net: payout - stake, multiplier: won ? multiplier : 0, won, nonce: receipt.nonce, roll: receipt.roll, fairness: receipt, createdAt: Date.now(), meta: { target, generated, chance } }
-      setResults((current) => [result, ...current].slice(0, 10))
-    }, 260)
-  }
+  const executeRound = useCallback(
+    (stake: number): Promise<{ profit: number; won: boolean }> => {
+      if (rolling || !placeStake(stake, 'limbo')) {
+        return Promise.resolve({ profit: 0, won: false })
+      }
+      lastStakeRef.current = stake
+      setRolling(true)
+      playSound('spin')
+      const receipt = nextRoll('limbo')
+      const generated = Number((1.01 + Math.pow(Math.max(0.0001, receipt.roll), 2.35) * 9998.99).toFixed(2))
+
+      return new Promise((resolve) => {
+        window.setTimeout(() => {
+          setRolled(generated)
+          setRollSeq((s) => s + 1)
+          setRolling(false)
+          const won = generated >= target
+          const chance = Math.max(0.01, Math.min(99, (1 / target) * 97))
+          const multiplier = Number((100 / chance).toFixed(4))
+          const payout = won ? round2(stake * multiplier) : 0
+          const net = round2(payout - stake)
+          if (won) {
+            creditReturn(payout, 'limbo', { target, chance, roll: receipt.roll })
+            playSound(target >= 10 ? 'bigwin' : 'win')
+          } else {
+            playSound('lose')
+          }
+          const result: BetResult = {
+            id: `limbo-${Date.now()}-${receipt.nonce}`,
+            game: 'limbo',
+            stake,
+            payout,
+            net,
+            multiplier: won ? multiplier : 0,
+            won,
+            nonce: receipt.nonce,
+            roll: receipt.roll,
+            fairness: receipt,
+            createdAt: Date.now(),
+            meta: { target, generated, chance },
+          }
+          setResults((current) => [result, ...current].slice(0, 12))
+          resolve({ profit: net, won })
+        }, 240)
+      })
+    },
+    [creditReturn, placeStake, rolling, target],
+  )
+
+  const handlePlay = useCallback(
+    (stake: number) => {
+      void executeRound(stake)
+    },
+    [executeRound],
+  )
+
+  const handleAutoTick = useCallback(async () => {
+    const stake = readDockStake('limbo', lastStakeRef.current)
+    return executeRound(stake)
+  }, [executeRound])
 
   const winChance = Math.max(0.01, Math.min(99, (1 / target) * 97))
-  return <GameWorkspace game="limbo" onPlay={play} results={results} betDockChildren={<div className="rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-3 text-xs text-slate-300">Targets from <strong className="text-white">1.01x</strong> to <strong className="text-white">10,000x</strong>. Higher targets show a slimmer practice win zone.</div>}>
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div className="flex items-center justify-between"><div><p className="text-xs uppercase tracking-[.2em] text-slate-500">Instant multiplier lab</p><h2 className="mt-1 text-2xl font-black text-white">Set the target, read the roll</h2></div><span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs text-cyan-200">{rolling ? 'Rolling' : 'Ready'}</span></div>
-      <div className="rounded-3xl border border-cyan-400/20 bg-[radial-gradient(circle_at_center,rgba(34,211,238,.18),transparent_62%),#06111d] p-6"><OdometerDisplay value={rolled} target={target} min={1.01} max={10000} label="Target multiplier" onTargetChange={setTarget} /><div className="mt-6 grid gap-3 sm:grid-cols-3"><div className="rounded-2xl border border-white/10 bg-black/20 p-4"><p className="text-xs text-slate-500">Live win chance</p><p className="mt-1 text-2xl font-bold text-emerald-300">{formatPct(winChance)}</p></div><div className="rounded-2xl border border-white/10 bg-black/20 p-4"><p className="text-xs text-slate-500">Target</p><p className="mt-1 text-2xl font-bold text-white">{formatMultiplier(target)}</p></div><div className="rounded-2xl border border-white/10 bg-black/20 p-4"><p className="text-xs text-slate-500">Last draw</p><p className={`mt-1 text-2xl font-bold ${rolled >= target ? 'text-emerald-300' : 'text-rose-300'}`}>{formatMultiplier(rolled)}</p></div></div></div>
-      <p className="text-center text-xs text-slate-500">Practice credits settle automatically after the odometer finishes.</p>
-    </div>
-  </GameWorkspace>
+
+  return (
+    <GameWorkspace
+      game="limbo"
+      onPlay={handlePlay}
+      supportsAuto
+      onAutoTick={handleAutoTick}
+      activeRound={rolling}
+      results={results}
+      betDockChildren={
+        <div className="space-y-2">
+          <div className="grid grid-cols-4 gap-1">
+            {[1.5, 2, 5, 10].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                disabled={rolling}
+                onClick={() => setTarget(preset)}
+                className={`rounded-lg border py-1.5 text-xs font-bold transition ${
+                  target === preset
+                    ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
+                    : 'border-[#2f4553] bg-[#0f212e] text-[#b1bad3]'
+                }`}
+              >
+                {preset}×
+              </button>
+            ))}
+          </div>
+          <div className="rounded-xl border border-[#2f4553] bg-[#0f212e] p-2.5 text-[11px] text-[#7f94a8]">
+            Targets from <strong className="text-white">1.01×</strong> to <strong className="text-white">10,000×</strong>. Auto-Bet supports On Win / On Loss strategies.
+          </div>
+        </div>
+      }
+    >
+      <div className="mx-auto max-w-3xl space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#7f94a8]">Instant Multiplier Lab</p>
+            <h2 className="mt-1 text-2xl font-black text-white">Set the target, beat the draw</h2>
+          </div>
+          <span
+            className={`rounded-full border px-3 py-1 text-xs font-bold ${
+              rolling
+                ? 'border-[#1475e1] bg-[#1475e1]/15 text-[#7cc4ff]'
+                : 'border-[#00e701]/40 bg-[#00e701]/10 text-[#00e701]'
+            }`}
+          >
+            {rolling ? 'Rolling…' : 'Ready'}
+          </span>
+        </div>
+
+        <motion.div
+          key={rollSeq}
+          initial={rollSeq > 0 ? { scale: 0.985 } : false}
+          animate={{ scale: 1 }}
+          className="rounded-3xl border border-[#2f4553] bg-[radial-gradient(circle_at_center,rgba(20,117,225,0.16),transparent_62%),#0f212e] p-6"
+        >
+          <OdometerDisplay value={rolled} target={target} min={1.01} max={10000} label="Target multiplier" onTargetChange={setTarget} />
+          <div className="mt-6 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-[#2f4553] bg-[#1a2c38] p-4">
+              <p className="text-xs text-[#7f94a8]">Live Win Chance</p>
+              <p className="mt-1 text-2xl font-black text-[#00e701] tabular-nums">{formatPct(winChance)}</p>
+            </div>
+            <div className="rounded-2xl border border-[#2f4553] bg-[#1a2c38] p-4">
+              <p className="text-xs text-[#7f94a8]">Target</p>
+              <p className="mt-1 text-2xl font-black text-white tabular-nums">{formatMultiplier(target)}</p>
+            </div>
+            <div className="rounded-2xl border border-[#2f4553] bg-[#1a2c38] p-4">
+              <p className="text-xs text-[#7f94a8]">Last Draw</p>
+              <p className={`mt-1 text-2xl font-black tabular-nums ${rolled >= target ? 'text-[#00e701]' : 'text-[#ed4163]'}`}>
+                {formatMultiplier(rolled)}
+              </p>
+            </div>
+          </div>
+        </motion.div>
+      </div>
+    </GameWorkspace>
+  )
 }

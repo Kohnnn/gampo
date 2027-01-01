@@ -30,14 +30,72 @@ export const AUDIO_MANIFEST: Record<AudioEvent, string> = {
     drop: '/audio/cases/reveal.wav',
 }
 
-type SoundHandle = { play: () => unknown; stop: () => unknown; volume: (value?: number) => unknown }
+type SoundHandle = {
+    play: () => unknown
+    stop: () => unknown
+    volume: (value?: number) => unknown
+    state?: () => string
+}
 
-function createSound(src: string): SoundHandle | null {
+const FALLBACK_TONES: Record<AudioEvent, { freq: number; duration: number; type: OscillatorType }> = {
+    click: { freq: 520, duration: 0.04, type: 'triangle' },
+    chip: { freq: 680, duration: 0.045, type: 'sine' },
+    deal: { freq: 380, duration: 0.05, type: 'triangle' },
+    flip: { freq: 440, duration: 0.05, type: 'triangle' },
+    spin: { freq: 320, duration: 0.08, type: 'sine' },
+    tick: { freq: 740, duration: 0.025, type: 'sine' },
+    win: { freq: 784, duration: 0.14, type: 'sine' },
+    bigwin: { freq: 880, duration: 0.24, type: 'triangle' },
+    lose: { freq: 210, duration: 0.12, type: 'sawtooth' },
+    explode: { freq: 140, duration: 0.18, type: 'sawtooth' },
+    cashout: { freq: 660, duration: 0.14, type: 'sine' },
+    drop: { freq: 580, duration: 0.09, type: 'triangle' },
+}
+
+let synthCtx: AudioContext | null = null
+
+function playFallbackTone(event: AudioEvent, volume: number) {
+    if (typeof window === 'undefined' || volume <= 0) return
     try {
-        return new Howl({ src: [src], volume: walletStore.getState().volume })
+        const AudioCtor = window.AudioContext
+            || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        if (!AudioCtor) return
+        if (!synthCtx) synthCtx = new AudioCtor()
+        if (synthCtx.state === 'suspended') {
+            void synthCtx.resume().catch(() => { /* ignore autoplay restriction */ })
+        }
+        const spec = FALLBACK_TONES[event]
+        const osc = synthCtx.createOscillator()
+        const gain = synthCtx.createGain()
+        osc.type = spec.type
+        osc.frequency.value = spec.freq
+        const now = synthCtx.currentTime
+        gain.gain.setValueAtTime(Math.min(0.18, volume * 0.2), now)
+        gain.gain.exponentialRampToValueAtTime(0.001, now + spec.duration)
+        osc.connect(gain)
+        gain.connect(synthCtx.destination)
+        osc.start(now)
+        osc.stop(now + spec.duration)
+    } catch {
+        // Audio is an optional enhancement; never block gameplay.
+    }
+}
+
+const failedEvents = new Set<AudioEvent>()
+
+function createSound(event: AudioEvent, src: string): SoundHandle | null {
+    try {
+        return new Howl({
+            src: [src],
+            volume: walletStore.getState().volume,
+            onloaderror: () => {
+                failedEvents.add(event)
+            },
+        })
     } catch {
         // Audio is an enhancement. Browsers can reject construction when media
         // is blocked, and the simulator should remain fully usable without it.
+        failedEvents.add(event)
         return null
     }
 }
@@ -45,7 +103,7 @@ function createSound(src: string): SoundHandle | null {
 const sounds = new Map<AudioEvent, SoundHandle | null>()
 
 function soundFor(event: AudioEvent) {
-    if (!sounds.has(event)) sounds.set(event, createSound(AUDIO_MANIFEST[event]))
+    if (!sounds.has(event)) sounds.set(event, createSound(event, AUDIO_MANIFEST[event]))
     return sounds.get(event) ?? null
 }
 
@@ -53,9 +111,19 @@ export const audioEngine = {
     play(event: AudioEvent) {
         const state = walletStore.getState()
         if (state.soundMuted) return null
+        if (failedEvents.has(event)) {
+            playFallbackTone(event, state.volume)
+            return null
+        }
         try {
-            return soundFor(event)?.play() ?? null
+            const handle = soundFor(event)
+            if (!handle) {
+                playFallbackTone(event, state.volume)
+                return null
+            }
+            return handle.play() ?? null
         } catch {
+            playFallbackTone(event, state.volume)
             return null
         }
     },

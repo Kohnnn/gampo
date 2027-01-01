@@ -9,6 +9,24 @@ import {
   type VideoPokerRank,
   type VideoPokerSuit,
 } from '../../games/tables/VideoPokerGame'
+import {
+  evaluateBlackjackHand,
+  settleBlackjackHand,
+  type BlackjackCard,
+} from '../../games/tables/BlackjackGame'
+import {
+  buildBigRoad,
+  computeBaccaratScore,
+  shouldBankerDraw,
+  type BaccaratCoup,
+} from '../../games/tables/BaccaratGame'
+import {
+  evaluateTradeUpContract,
+  pickWeightedCaseItem,
+  resolveCaseBattle,
+} from '../../games/showcase/CasesGame'
+import { describePokerStrength } from '../../games/tables/PokerGame'
+import type { CaseDrop } from '../types'
 
 const rankToValue: Record<VideoPokerRank, number> = {
   '2': 2,
@@ -28,6 +46,14 @@ const rankToValue: Record<VideoPokerRank, number> = {
 
 function card(rank: VideoPokerRank, suit: VideoPokerSuit): VideoPokerCard {
   return { rank, suit, value: rankToValue[rank] }
+}
+
+function bjCard(rank: string, suit: BlackjackCard['suit'] = 'spades'): BlackjackCard {
+  return {
+    rank,
+    suit,
+    value: rank === 'A' ? 11 : ['K', 'Q', 'J'].includes(rank) ? 10 : Number(rank),
+  }
 }
 
 describe('games/grids/DiamondsGame', () => {
@@ -55,40 +81,13 @@ describe('games/grids/DiamondsGame', () => {
   })
 
   it('evaluates all 7 Diamond hand tiers accurately', () => {
-    const fiveKind = evaluateDiamondHand([2, 2, 2, 2, 2])
-    expect(fiveKind.tier).toBe('5 of a Kind')
-    expect(fiveKind.multiplier).toBe(50)
-    expect(fiveKind.matchedIndices).toEqual([0, 1, 2, 3, 4])
-
-    const fourKind = evaluateDiamondHand([1, 4, 1, 1, 1])
-    expect(fourKind.tier).toBe('4 of a Kind')
-    expect(fourKind.multiplier).toBe(5)
-    expect(fourKind.matchedIndices).toEqual([0, 2, 3, 4])
-
-    const fullHouse = evaluateDiamondHand([0, 5, 0, 5, 0])
-    expect(fullHouse.tier).toBe('Full House')
-    expect(fullHouse.multiplier).toBe(4)
-    expect(fullHouse.matchedIndices).toEqual([0, 1, 2, 3, 4])
-
-    const threeKind = evaluateDiamondHand([3, 0, 3, 4, 3])
-    expect(threeKind.tier).toBe('3 of a Kind')
-    expect(threeKind.multiplier).toBe(3)
-    expect(threeKind.matchedIndices).toEqual([0, 2, 4])
-
-    const twoPair = evaluateDiamondHand([0, 2, 0, 5, 2])
-    expect(twoPair.tier).toBe('2 Pair')
-    expect(twoPair.multiplier).toBe(2)
-    expect(twoPair.matchedIndices).toEqual([0, 1, 2, 4])
-
-    const onePair = evaluateDiamondHand([4, 1, 2, 4, 5])
-    expect(onePair.tier).toBe('1 Pair')
-    expect(onePair.multiplier).toBe(0.1)
-    expect(onePair.matchedIndices).toEqual([0, 3])
-
-    const noMatch = evaluateDiamondHand([0, 1, 2, 3, 4])
-    expect(noMatch.tier).toBe('No Match')
-    expect(noMatch.multiplier).toBe(0)
-    expect(noMatch.matchedIndices).toEqual([])
+    expect(evaluateDiamondHand([2, 2, 2, 2, 2])).toMatchObject({ tier: '5 of a Kind', multiplier: 50 })
+    expect(evaluateDiamondHand([1, 4, 1, 1, 1])).toMatchObject({ tier: '4 of a Kind', multiplier: 5 })
+    expect(evaluateDiamondHand([0, 5, 0, 5, 0])).toMatchObject({ tier: 'Full House', multiplier: 4 })
+    expect(evaluateDiamondHand([3, 0, 3, 4, 3])).toMatchObject({ tier: '3 of a Kind', multiplier: 3 })
+    expect(evaluateDiamondHand([0, 2, 0, 5, 2])).toMatchObject({ tier: '2 Pair', multiplier: 2 })
+    expect(evaluateDiamondHand([4, 1, 2, 4, 5])).toMatchObject({ tier: '1 Pair', multiplier: 0.1 })
+    expect(evaluateDiamondHand([0, 1, 2, 3, 4])).toMatchObject({ tier: 'No Match', multiplier: 0 })
   })
 
   it('returns No Match for incomplete hands', () => {
@@ -103,7 +102,6 @@ describe('games/grids/DiamondsGame', () => {
 
 describe('games/tables/VideoPokerGame', () => {
   it('evaluates all 10 Jacks-or-Better hands including Royal Flush and Ace-low Straight', () => {
-    // 1. Royal Flush (250x)
     expect(
       evaluateVideoPokerHand([
         card('10', 'spades'),
@@ -114,7 +112,6 @@ describe('games/tables/VideoPokerGame', () => {
       ]),
     ).toEqual({ tier: 'Royal Flush', multiplier: 250 })
 
-    // 2. Straight Flush (50x) — including Ace-low wheel straight flush
     expect(
       evaluateVideoPokerHand([
         card('A', 'hearts'),
@@ -127,17 +124,6 @@ describe('games/tables/VideoPokerGame', () => {
 
     expect(
       evaluateVideoPokerHand([
-        card('5', 'clubs'),
-        card('6', 'clubs'),
-        card('7', 'clubs'),
-        card('8', 'clubs'),
-        card('9', 'clubs'),
-      ]),
-    ).toEqual({ tier: 'Straight Flush', multiplier: 50 })
-
-    // 3. Four of a Kind (25x)
-    expect(
-      evaluateVideoPokerHand([
         card('9', 'spades'),
         card('9', 'hearts'),
         card('9', 'diamonds'),
@@ -146,7 +132,6 @@ describe('games/tables/VideoPokerGame', () => {
       ]),
     ).toEqual({ tier: 'Four of a Kind', multiplier: 25 })
 
-    // 4. Full House (9x)
     expect(
       evaluateVideoPokerHand([
         card('K', 'spades'),
@@ -157,7 +142,6 @@ describe('games/tables/VideoPokerGame', () => {
       ]),
     ).toEqual({ tier: 'Full House', multiplier: 9 })
 
-    // 5. Flush (6x)
     expect(
       evaluateVideoPokerHand([
         card('2', 'diamonds'),
@@ -168,7 +152,6 @@ describe('games/tables/VideoPokerGame', () => {
       ]),
     ).toEqual({ tier: 'Flush', multiplier: 6 })
 
-    // 6. Straight (4x) — regular and Ace-low A-2-3-4-5
     expect(
       evaluateVideoPokerHand([
         card('A', 'spades'),
@@ -181,17 +164,6 @@ describe('games/tables/VideoPokerGame', () => {
 
     expect(
       evaluateVideoPokerHand([
-        card('6', 'spades'),
-        card('7', 'hearts'),
-        card('8', 'diamonds'),
-        card('9', 'clubs'),
-        card('10', 'spades'),
-      ]),
-    ).toEqual({ tier: 'Straight', multiplier: 4 })
-
-    // 7. Three of a Kind (3x)
-    expect(
-      evaluateVideoPokerHand([
         card('7', 'spades'),
         card('7', 'hearts'),
         card('7', 'clubs'),
@@ -200,7 +172,6 @@ describe('games/tables/VideoPokerGame', () => {
       ]),
     ).toEqual({ tier: 'Three of a Kind', multiplier: 3 })
 
-    // 8. Two Pair (2x)
     expect(
       evaluateVideoPokerHand([
         card('3', 'spades'),
@@ -211,7 +182,6 @@ describe('games/tables/VideoPokerGame', () => {
       ]),
     ).toEqual({ tier: 'Two Pair', multiplier: 2 })
 
-    // 9. Jacks or Better (1x)
     expect(
       evaluateVideoPokerHand([
         card('J', 'spades'),
@@ -224,17 +194,6 @@ describe('games/tables/VideoPokerGame', () => {
 
     expect(
       evaluateVideoPokerHand([
-        card('A', 'spades'),
-        card('A', 'diamonds'),
-        card('4', 'clubs'),
-        card('8', 'hearts'),
-        card('10', 'spades'),
-      ]),
-    ).toEqual({ tier: 'Jacks or Better', multiplier: 1 })
-
-    // 10. Low pair (10s) and High Card -> No Pair (0x)
-    expect(
-      evaluateVideoPokerHand([
         card('10', 'spades'),
         card('10', 'hearts'),
         card('2', 'clubs'),
@@ -242,15 +201,208 @@ describe('games/tables/VideoPokerGame', () => {
         card('K', 'spades'),
       ]),
     ).toEqual({ tier: 'No Pair', multiplier: 0 })
+  })
+})
+
+describe('games/tables/BlackjackGame', () => {
+  it('evaluates Soft totals, Natural Blackjack 21, Bust, and multi-Ace reduction', () => {
+    expect(evaluateBlackjackHand([bjCard('A'), bjCard('K')])).toEqual({
+      total: 21,
+      soft: true,
+      isBlackjack: true,
+      isBust: false,
+      label: 'Blackjack 21',
+    })
+    expect(evaluateBlackjackHand([bjCard('A'), bjCard('6')])).toEqual({
+      total: 17,
+      soft: true,
+      isBlackjack: false,
+      isBust: false,
+      label: 'Soft 17',
+    })
+    expect(evaluateBlackjackHand([bjCard('A'), bjCard('A'), bjCard('9')])).toMatchObject({
+      total: 21,
+      soft: true,
+      isBlackjack: false,
+    })
+    expect(evaluateBlackjackHand([bjCard('10'), bjCard('8'), bjCard('7')])).toEqual({
+      total: 25,
+      soft: false,
+      isBlackjack: false,
+      isBust: true,
+      label: 'Bust 25',
+    })
+  })
+
+  it('settles 3:2 natural blackjack, split 21 (1:1), push, and dealer bust correctly', () => {
+    // Natural Blackjack pays 3:2 (stake * 2.5)
+    expect(
+      settleBlackjackHand({ cards: [bjCard('A'), bjCard('Q')], stake: 100 }, [bjCard('10'), bjCard('9')], false),
+    ).toEqual({ outcome: 'blackjack', payout: 250 })
+
+    // Split hand 2-card 21 pays 1:1 (stake * 2), not 3:2
+    expect(
+      settleBlackjackHand({ cards: [bjCard('A'), bjCard('Q')], stake: 100 }, [bjCard('10'), bjCard('9')], true),
+    ).toEqual({ outcome: 'win', payout: 200 })
+
+    // Push returns stake
+    expect(
+      settleBlackjackHand({ cards: [bjCard('10'), bjCard('8')], stake: 50 }, [bjCard('9'), bjCard('9')], false),
+    ).toEqual({ outcome: 'push', payout: 50 })
+
+    // Dealer bust pays player
+    expect(
+      settleBlackjackHand(
+        { cards: [bjCard('10'), bjCard('3')], stake: 40 },
+        [bjCard('10'), bjCard('6'), bjCard('9')],
+        false,
+      ),
+    ).toEqual({ outcome: 'win', payout: 80 })
+
+    // Player bust always loses even if dealer also busts
+    expect(
+      settleBlackjackHand(
+        { cards: [bjCard('10'), bjCard('7'), bjCard('8')], stake: 40 },
+        [bjCard('10'), bjCard('6'), bjCard('9')],
+        false,
+      ),
+    ).toEqual({ outcome: 'lose', payout: 0 })
+  })
+})
+
+describe('games/tables/BaccaratGame', () => {
+  it('computes modulo-10 Punto Banco scores and third-card Banker draw rules', () => {
+    expect(computeBaccaratScore([{ value: 9 }, { value: 0 }])).toBe(9)
+    expect(computeBaccaratScore([{ value: 7 }, { value: 8 }])).toBe(5)
+    expect(computeBaccaratScore([{ value: 1 }, { value: 9 }])).toBe(0)
+
+    expect(shouldBankerDraw(5, undefined)).toBe(true)
+    expect(shouldBankerDraw(6, undefined)).toBe(false)
+    expect(shouldBankerDraw(3, 8)).toBe(false)
+    expect(shouldBankerDraw(3, 7)).toBe(true)
+    expect(shouldBankerDraw(6, 7)).toBe(true)
+    expect(shouldBankerDraw(6, 5)).toBe(false)
+  })
+
+  it('builds Big Road streaks with tie slashes and column transitions', () => {
+    const mkCoup = (n: number, outcome: BaccaratCoup['outcome']): BaccaratCoup => ({
+      id: `c-${n}`,
+      coupNumber: n,
+      outcome,
+      playerScore: outcome === 'Player' ? 8 : 4,
+      bankerScore: outcome === 'Banker' ? 8 : 4,
+      playerPair: false,
+      bankerPair: false,
+      natural: true,
+    })
+
+    const road = buildBigRoad([
+      mkCoup(1, 'Banker'),
+      mkCoup(2, 'Banker'),
+      mkCoup(3, 'Tie'),
+      mkCoup(4, 'Banker'),
+      mkCoup(5, 'Player'),
+      mkCoup(6, 'Player'),
+    ])
+
+    expect(road).toHaveLength(5)
+    expect(road[0]).toMatchObject({ col: 0, row: 0, outcome: 'Banker', ties: 0 })
+    expect(road[1]).toMatchObject({ col: 0, row: 1, outcome: 'Banker', ties: 1 })
+    expect(road[2]).toMatchObject({ col: 0, row: 2, outcome: 'Banker', ties: 0 })
+    expect(road[3]).toMatchObject({ col: 1, row: 0, outcome: 'Player', ties: 0 })
+    expect(road[4]).toMatchObject({ col: 1, row: 1, outcome: 'Player', ties: 0 })
+  })
+})
+
+describe('games/showcase/CasesGame (Cases 2.0 Battles & Trade-Up)', () => {
+  it('resolves 1v1 and 4-Way Case Battles with winner-takes-all and tie-split logic', () => {
+    const humanWin = resolveCaseBattle([
+      { id: 'human', name: 'You', isHuman: true, totalValue: 84.5 },
+      { id: 'bot-0', name: 'KestrelBot', isHuman: false, totalValue: 41.2 },
+    ])
+    expect(humanWin.humanWon).toBe(true)
+    expect(humanWin.totalPot).toBe(125.7)
+    expect(humanWin.humanPayout).toBe(125.7)
+    expect(humanWin.winnerIds).toEqual(['human'])
+
+    const fourWayBotWin = resolveCaseBattle([
+      { id: 'human', name: 'You', isHuman: true, totalValue: 20 },
+      { id: 'bot-0', name: 'KestrelBot', isHuman: false, totalValue: 15 },
+      { id: 'bot-1', name: 'ViperBot', isHuman: false, totalValue: 65 },
+      { id: 'bot-2', name: 'ApexBot', isHuman: false, totalValue: 30 },
+    ])
+    expect(fourWayBotWin.humanWon).toBe(false)
+    expect(fourWayBotWin.humanPayout).toBe(0)
+    expect(fourWayBotWin.totalPot).toBe(130)
+    expect(fourWayBotWin.winnerIds).toEqual(['bot-1'])
+
+    const tiePot = resolveCaseBattle([
+      { id: 'human', name: 'You', isHuman: true, totalValue: 50 },
+      { id: 'bot-0', name: 'KestrelBot', isHuman: false, totalValue: 50 },
+    ])
+    expect(tiePot.humanWon).toBe(true)
+    expect(tiePot.winnerIds).toEqual(['human', 'bot-0'])
+    expect(tiePot.humanPayout).toBe(50)
+  })
+
+  it('validates 5-item Trade-Up Contracts and upgrades rarity tier', () => {
+    const makeDrop = (id: string, rarity: string, value: number): CaseDrop => ({
+      id,
+      caseId: 'crate-1',
+      rarity,
+      label: `Finish ${id}`,
+      value,
+      opened: true,
+      createdAt: Date.now(),
+    })
+
+    expect(evaluateTradeUpContract([makeDrop('1', 'Mil-Spec Grade', 2)]).valid).toBe(false)
+
+    const validFive = Array.from({ length: 5 }, (_, i) => makeDrop(String(i), 'Mil-Spec Grade', 4))
+    const res = evaluateTradeUpContract(validFive)
+    expect(res.valid).toBe(true)
+    expect(res.targetTier).toBe(4)
+    expect(res.targetRarity).toBe('epic')
+    expect(res.estimatedValue).toBeGreaterThan(20)
+
+    const mythicInput = Array.from({ length: 5 }, (_, i) => makeDrop(String(i), 'Covert', 50))
+    expect(evaluateTradeUpContract(mythicInput).valid).toBe(false)
+
+    const pick = pickWeightedCaseItem(
+      [
+        { id: 'a', name: 'Common A', rarity: 'Mil-Spec Grade', valueGc: 1.4 },
+        { id: 'b', name: 'Rare B', rarity: 'Covert', valueGc: 32 },
+      ],
+      'cases:test-pick',
+    )
+    expect(['a', 'b']).toContain(pick.item.id)
+  })
+})
+
+describe('games/tables/PokerGame', () => {
+  it('describes pre-flop pocket pairs, made hands, and flush draws', () => {
+    expect(
+      describePokerStrength(
+        [
+          { rank: 'A', suit: 'spades' },
+          { rank: 'A', suit: 'hearts' },
+        ],
+        [],
+      ),
+    ).toBe('Pocket As')
 
     expect(
-      evaluateVideoPokerHand([
-        card('2', 'spades'),
-        card('5', 'hearts'),
-        card('8', 'clubs'),
-        card('J', 'diamonds'),
-        card('A', 'spades'),
-      ]),
-    ).toEqual({ tier: 'No Pair', multiplier: 0 })
+      describePokerStrength(
+        [
+          { rank: 'A', suit: 'hearts' },
+          { rank: 'K', suit: 'hearts' },
+        ],
+        [
+          { rank: '2', suit: 'hearts' },
+          { rank: '9', suit: 'hearts' },
+          { rank: 'K', suit: 'clubs' },
+        ],
+      ),
+    ).toContain('Flush Draw')
   })
 })

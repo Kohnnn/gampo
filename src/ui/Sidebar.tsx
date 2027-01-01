@@ -1,12 +1,295 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Activity, BadgeDollarSign, BookOpen, ChevronLeft, ChevronRight, CircleGauge, Crown, Flag, Gem, GraduationCap, Heart, Home, Layers3, Medal, Settings, ShieldCheck, Sparkles, Target, Trophy, Users, Radio, type LucideIcon } from 'lucide-react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Crown,
+  Dices,
+  Gem,
+  Home,
+  Layers3,
+  Package,
+  Pin,
+  Radio,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Target,
+  Trophy,
+  X,
+  type LucideIcon,
+} from 'lucide-react'
+import { catalogBySlug } from '../core/catalog'
+import { walletStore } from '../core/walletStore'
+import { playSound } from '../core/audio'
+import type { GameSlug } from '../core/types'
 
-const items: Array<{ label: string; to: string; icon: LucideIcon }> = [
-  { label: 'Lobby', to: '/', icon: Home }, { label: 'Originals', to: '/originals', icon: Sparkles }, { label: 'Slots Lobby', to: '/slots-lobby', icon: Layers3 }, { label: 'Live Tables', to: '/live', icon: Radio }, { label: 'Sportsbook', to: '/sportsbook', icon: Trophy }, { label: 'Missions', to: '/missions', icon: Target }, { label: 'VIP Club', to: '/vip', icon: Crown }, { label: 'Learn / Probability Lab', to: '/learn', icon: GraduationCap }, { label: 'Strategy Sandbox', to: '/strategy-sandbox', icon: CircleGauge }, { label: 'Insights', to: '/insights', icon: Activity }, { label: 'Collections', to: '/collections', icon: Gem }, { label: 'Verify Fairness', to: '/verify', icon: ShieldCheck }, { label: 'Race', to: '/race', icon: Flag }, { label: 'Promotions', to: '/promotions', icon: BadgeDollarSign }, { label: 'Activity', to: '/activity', icon: Users }, { label: 'Settings', to: '/settings', icon: Settings },]
+export interface SidebarProps {
+  collapsed?: boolean
+  onToggleCollapse?: () => void
+  mobileOpen?: boolean
+  onCloseMobile?: () => void
+}
 
-export function Sidebar() {
-  const [collapsed, setCollapsed] = useState(false)
+interface NavItem {
+  label: string
+  to: string
+  icon: LucideIcon
+  badge?: string
+}
+
+interface NavSection {
+  title: string
+  items: NavItem[]
+}
+
+const SECTIONS: NavSection[] = [
+  {
+    title: 'Casino',
+    items: [
+      { label: 'Lobby', to: '/', icon: Home },
+      { label: 'GamPo Originals', to: '/originals', icon: Sparkles },
+      { label: 'Slots', to: '/slots-lobby', icon: Layers3 },
+      { label: 'Live & Tables', to: '/live', icon: Radio },
+      { label: 'Cases & Packs', to: '/cases', icon: Package },
+    ],
+  },
+  {
+    title: 'Sports',
+    items: [
+      { label: 'Sportsbook', to: '/sportsbook', icon: Trophy, badge: 'LIVE' },
+    ],
+  },
+  {
+    title: 'Platform',
+    items: [
+      { label: 'Missions', to: '/missions', icon: Target },
+      { label: 'VIP Club', to: '/vip', icon: Crown },
+      { label: 'Collections', to: '/collections', icon: Gem },
+      { label: 'Verify Fairness', to: '/verify', icon: ShieldCheck },
+      { label: 'Settings', to: '/settings', icon: Settings },
+    ],
+  },
+]
+
+function SidebarContent({
+  collapsed,
+  onToggleCollapse,
+  onNavigate,
+}: {
+  collapsed: boolean
+  onToggleCollapse?: () => void
+  onNavigate?: () => void
+}) {
   const location = useLocation()
-  return <aside className={`hidden shrink-0 border-r border-white/10 bg-obsidian-950/90 py-4 transition-[width] duration-300 md:flex md:flex-col ${collapsed ? 'w-[76px]' : 'w-64'}`}><div className="mb-5 flex items-center justify-between px-3"><Link to="/" className="flex items-center gap-2 overflow-hidden"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-gold-400/40 bg-gold-400/10 text-gold-300"><Heart className="h-4 w-4" /></span>{!collapsed && <span className="whitespace-nowrap text-sm font-bold tracking-[0.25em] text-white">GAMPO</span>}</Link><button type="button" onClick={() => setCollapsed((value) => !value)} className="rounded-lg p-1.5 text-slate-500 hover:bg-white/10 hover:text-white" aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}>{collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}</button></div><nav className="flex-1 space-y-1 overflow-y-auto px-2">{items.map(({ label, to, icon: Icon }) => { const active = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to); return <Link key={to} to={to} title={collapsed ? label : undefined} className={`group flex items-center gap-3 rounded-xl border px-3 py-2.5 text-sm transition ${active ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200 shadow-[inset_3px_0_0_#10b981]' : 'border-transparent text-slate-400 hover:border-white/10 hover:bg-white/5 hover:text-white'}`}><Icon className={`h-4 w-4 shrink-0 ${active ? 'text-gold-300' : 'text-slate-500 group-hover:text-gold-300'}`} />{!collapsed && <span className="truncate">{label}</span>}</Link> })}</nav>{!collapsed && <p className="px-4 pt-4 text-[10px] leading-4 text-slate-600">Virtual-credit educational simulator. No real money, accounts, or payouts.</p>}</aside>
+  const pinnedGames = walletStore((s) => s.pinnedGames)
+  const togglePinnedGame = walletStore((s) => s.togglePinnedGame)
+
+  const resolvedPins = pinnedGames
+    .map((slug) => catalogBySlug[slug])
+    .filter(Boolean)
+
+  return (
+    <div className="flex h-full flex-col bg-[#1a2c38]">
+      {/* Top Collapse Control */}
+      <div className="flex h-14 items-center justify-between border-b border-[#2f4553]/70 px-3">
+        {!collapsed && (
+          <div className="flex items-center gap-2">
+            <span className="grid h-7 w-7 place-items-center rounded-md bg-[#00e701]/15 text-[#00e701]">
+              <Dices className="h-4 w-4" />
+            </span>
+            <span className="text-xs font-extrabold tracking-[0.18em] text-[#b1bad3] uppercase">
+              Navigation
+            </span>
+          </div>
+        )}
+        {onToggleCollapse && (
+          <button
+            type="button"
+            onClick={() => {
+              playSound('click')
+              onToggleCollapse()
+            }}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className={`grid h-8 w-8 place-items-center rounded-lg text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white ${
+              collapsed ? 'mx-auto' : ''
+            }`}
+          >
+            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+          </button>
+        )}
+      </div>
+
+      {/* Scrollable Sections */}
+      <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4" aria-label="Primary navigation">
+        {/* Persistent Pinned Games */}
+        <div>
+          {!collapsed && (
+            <div className="mb-2 flex items-center justify-between px-2.5">
+              <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-[#7f94a8] uppercase">
+                <Pin className="h-3 w-3 text-[#ffce00]" />
+                Pinned Games
+              </span>
+              <span className="rounded bg-[#0f212e] px-1.5 py-0.5 text-[10px] font-semibold text-[#7f94a8] tabular-nums">
+                {resolvedPins.length}
+              </span>
+            </div>
+          )}
+
+          {resolvedPins.length > 0 ? (
+            <div className="space-y-1">
+              {resolvedPins.map((game) => {
+                const active = location.pathname === game.route
+                return (
+                  <div
+                    key={game.slug}
+                    className={`group flex items-center rounded-lg transition ${
+                      active
+                        ? 'bg-[#2f4553] text-white shadow-[inset_3px_0_0_#00e701]'
+                        : 'text-[#b1bad3] hover:bg-[#213743] hover:text-white'
+                    }`}
+                  >
+                    <Link
+                      to={game.route}
+                      onClick={onNavigate}
+                      title={collapsed ? game.title : undefined}
+                      className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 text-xs font-semibold ${
+                        collapsed ? 'justify-center' : ''
+                      }`}
+                    >
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/10"
+                        style={{ backgroundColor: game.accent }}
+                        aria-hidden="true"
+                      />
+                      {!collapsed && <span className="truncate">{game.title}</span>}
+                    </Link>
+                    {!collapsed && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSound('click')
+                          togglePinnedGame(game.slug as GameSlug)
+                        }}
+                        aria-label={`Unpin ${game.title}`}
+                        title={`Unpin ${game.title}`}
+                        className="mr-1.5 grid h-6 w-6 shrink-0 place-items-center rounded text-[#ffce00]/80 opacity-0 transition hover:bg-[#0f212e] hover:text-[#ffce00] group-hover:opacity-100 focus:opacity-100"
+                      >
+                        <Star className="h-3.5 w-3.5 fill-current" />
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            !collapsed && (
+              <p className="rounded-lg border border-dashed border-[#2f4553] bg-[#0f212e]/50 px-3 py-2.5 text-[11px] text-[#7f94a8]">
+                Star any game to pin it here.
+              </p>
+            )
+          )}
+        </div>
+
+        {/* Navigation Groups */}
+        {SECTIONS.map((section) => (
+          <div key={section.title}>
+            {!collapsed && (
+              <p className="mb-1.5 px-2.5 text-[11px] font-bold tracking-wider text-[#7f94a8] uppercase">
+                {section.title}
+              </p>
+            )}
+            <div className="space-y-1">
+              {section.items.map(({ label, to, icon: Icon, badge }) => {
+                const active = to === '/'
+                  ? location.pathname === '/'
+                  : location.pathname === to || location.pathname.startsWith(`${to}/`)
+                return (
+                  <Link
+                    key={to}
+                    to={to}
+                    onClick={onNavigate}
+                    title={collapsed ? label : undefined}
+                    className={`group flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-sm font-semibold transition ${
+                      collapsed ? 'justify-center' : ''
+                    } ${
+                      active
+                        ? 'bg-[#2f4553] text-white shadow-[inset_3px_0_0_#00e701]'
+                        : 'text-[#b1bad3] hover:bg-[#213743] hover:text-white'
+                    }`}
+                  >
+                    <Icon
+                      className={`h-4 w-4 shrink-0 transition ${
+                        active ? 'text-[#00e701]' : 'text-[#7f94a8] group-hover:text-white'
+                      }`}
+                    />
+                    {!collapsed && <span className="truncate">{label}</span>}
+                    {!collapsed && badge && (
+                      <span className="ml-auto rounded bg-[#14805e] px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-[#ffdf1a]">
+                        {badge}
+                      </span>
+                    )}
+                  </Link>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      {/* Bottom Educational Footer */}
+      {!collapsed && (
+        <div className="border-t border-[#2f4553]/70 px-4 py-3 text-[10px] leading-4 text-[#7f94a8]">
+          Virtual-credit educational simulator. No real money, accounts, or payouts.
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function Sidebar({
+  collapsed: controlledCollapsed,
+  onToggleCollapse,
+  mobileOpen = false,
+  onCloseMobile,
+}: SidebarProps = {}) {
+  const [internalCollapsed, setInternalCollapsed] = useState(false)
+  const collapsed = controlledCollapsed ?? internalCollapsed
+  const handleToggle = onToggleCollapse ?? (() => setInternalCollapsed((prev) => !prev))
+
+  return (
+    <>
+      {/* Desktop Sticky Sidebar */}
+      <aside
+        className={`hidden shrink-0 border-r border-[#2f4553] bg-[#1a2c38] transition-[width] duration-200 md:sticky md:top-0 md:flex md:h-screen md:flex-col ${
+          collapsed ? 'w-[72px]' : 'w-[248px]'
+        }`}
+      >
+        <SidebarContent collapsed={collapsed} onToggleCollapse={handleToggle} />
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
+          <div
+            className="fixed inset-0 bg-black/65 backdrop-blur-xs"
+            onClick={onCloseMobile}
+          />
+          <aside className="relative z-10 flex h-full w-[264px] max-w-[82vw] flex-col border-r border-[#2f4553] bg-[#1a2c38] shadow-2xl">
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Close navigation menu"
+              className="absolute right-2.5 top-2.5 z-20 grid h-8 w-8 place-items-center rounded-lg text-[#b1bad3] hover:bg-[#2f4553] hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <SidebarContent collapsed={false} onNavigate={onCloseMobile} />
+          </aside>
+        </div>
+      )}
+    </>
+  )
 }

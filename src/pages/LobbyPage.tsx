@@ -1,80 +1,436 @@
+import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, BookOpen, Heart, Play, Sparkles } from 'lucide-react'
-import { catalog } from '../core/catalog'
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Dices,
+  Flame,
+  Pin,
+  Play,
+  Search,
+  Sparkles,
+  Trophy,
+  X,
+} from 'lucide-react'
+import { GAME_CATALOG, catalogBySlug } from '../core/catalog'
 import { formatCredits } from '../core/format'
 import { walletStore } from '../core/walletStore'
-import type { GameCatalogEntry, GameCategory } from '../core/types'
+import { GamePortraitCard } from '../ui/GamePortraitCard'
+import type { GameCatalogEntry } from '../core/types'
 
-const categoryLabels: Record<GameCategory, string> = {
-  originals: 'Originals',
-  slots: 'Slots',
-  tables: 'Tables',
-  arcade: 'Arcade',
+type LobbyFilter = 'all' | 'originals' | 'slots' | 'tables' | 'arcade' | 'showcases'
+
+const FILTER_TABS: Array<{ id: LobbyFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'originals', label: 'Originals' },
+  { id: 'slots', label: 'Slots' },
+  { id: 'tables', label: 'Tables' },
+  { id: 'arcade', label: 'Arcade' },
+  { id: 'showcases', label: 'Showcases' },
+]
+
+function matchesFilter(game: GameCatalogEntry, filter: LobbyFilter): boolean {
+  if (filter === 'all') return true
+  if (filter === 'showcases') return game.engine === 'showcase'
+  return game.category === filter
 }
 
-function GameCard({ game, eager = false }: { game: GameCatalogEntry; eager?: boolean }) {
-  const favorites = walletStore((state) => state.favorites)
-  const toggleFavorite = walletStore((state) => state.toggleFavorite)
-  const favorite = favorites.includes(game.slug)
+function PortraitCarousel({
+  title,
+  badge,
+  games,
+  viewAllHref,
+  eager = false,
+}: {
+  title: string
+  badge?: string
+  games: GameCatalogEntry[]
+  viewAllHref?: string
+  eager?: boolean
+}) {
+  const railRef = useRef<HTMLDivElement>(null)
+
+  if (games.length === 0) return null
+
+  const scrollBy = (direction: -1 | 1) => {
+    const rail = railRef.current
+    if (!rail) return
+    rail.scrollBy({ left: direction * Math.max(320, rail.clientWidth * 0.78), behavior: 'smooth' })
+  }
 
   return (
-    <article className="group relative overflow-hidden rounded-2xl border border-white/10 bg-[#0d1421] shadow-[0_16px_40px_rgba(0,0,0,.22)] transition duration-300 hover:-translate-y-1 hover:border-[#f5c451]/50 hover:shadow-[0_20px_50px_rgba(16,185,129,.14)]">
-      <Link to={game.route} className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-[#10b981]">
-        <div className="relative aspect-[4/3] overflow-hidden bg-[#131d2f]">
-          <img src={game.cover} alt={`${game.title} studio cover`} loading={eager ? 'eager' : 'lazy'} className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#070b12] via-transparent to-white/5 opacity-80" />
-          <div className="absolute inset-x-3 top-3 flex items-center justify-between">
-            <span className="rounded-full border border-white/15 bg-[#070b12]/75 px-2.5 py-1 text-[10px] font-semibold tracking-[.14em] text-[#f5c451] uppercase backdrop-blur">{categoryLabels[game.category]}</span>
-            <button type="button" aria-label={`${favorite ? 'Remove' : 'Add'} ${game.title} favorite`} onClick={(event) => { event.preventDefault(); toggleFavorite(game.slug) }} className="grid size-8 place-items-center rounded-full border border-white/15 bg-[#070b12]/75 text-white/80 backdrop-blur transition hover:text-[#f5c451]">
-              <Heart className={favorite ? 'size-4 fill-[#f5c451] text-[#f5c451]' : 'size-4'} />
-            </button>
-          </div>
-          <div className="absolute inset-x-3 bottom-3 flex items-end justify-between gap-2">
-            <div><h3 className="font-semibold text-white">{game.title}</h3><p className="text-xs text-white/65">{game.subtitle}</p></div>
-            <span className="rounded-full border border-[#10b981]/40 bg-[#10b981]/15 px-2 py-1 text-[11px] font-semibold text-[#6ee7b7]">{game.rtpPct.toFixed(1)}% RTP</span>
-          </div>
+    <section className="mt-8">
+      <div className="mb-3.5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <h2 className="text-lg font-extrabold tracking-tight text-white sm:text-xl">{title}</h2>
+          {badge && (
+            <span className="rounded-md bg-[#213743] px-2 py-0.5 text-[11px] font-bold text-[#b1bad3] tabular-nums">
+              {badge}
+            </span>
+          )}
         </div>
-      </Link>
-    </article>
-  )
-}
 
-function Shelf({ title, eyebrow, games, href }: { title: string; eyebrow: string; games: GameCatalogEntry[]; href?: string }) {
-  return (
-    <section className="mt-12">
-      <div className="mb-4 flex items-end justify-between gap-4">
-        <div><p className="text-[11px] font-semibold tracking-[.28em] text-[#10b981] uppercase">{eyebrow}</p><h2 className="mt-1 text-2xl font-semibold text-white">{title}</h2></div>
-        {href && <Link to={href} className="inline-flex items-center gap-1 text-sm font-medium text-[#f5c451] hover:text-white">View all <ArrowRight className="size-4" /></Link>}
+        <div className="flex items-center gap-1.5">
+          {viewAllHref && (
+            <Link
+              to={viewAllHref}
+              className="mr-1 inline-flex items-center gap-1 rounded-lg bg-[#213743] px-3 py-1.5 text-xs font-bold text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white"
+            >
+              View All
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={() => scrollBy(-1)}
+            aria-label={`Scroll ${title} left`}
+            className="hidden h-8 w-8 place-items-center rounded-lg border border-[#2f4553] bg-[#1a2c38] text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white sm:grid"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollBy(1)}
+            aria-label={`Scroll ${title} right`}
+            className="hidden h-8 w-8 place-items-center rounded-lg border border-[#2f4553] bg-[#1a2c38] text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white sm:grid"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{games.map((game, index) => <GameCard key={game.slug} game={game} eager={index < 4} />)}</div>
+
+      <div
+        ref={railRef}
+        className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2"
+      >
+        {games.map((game, idx) => (
+          <div
+            key={game.slug}
+            className="w-[152px] shrink-0 snap-start sm:w-[172px] lg:w-[186px]"
+          >
+            <GamePortraitCard game={game} eager={eager && idx < 5} />
+          </div>
+        ))}
+      </div>
     </section>
   )
 }
 
 export function LobbyPage() {
-  const balance = walletStore((state) => state.balance)
-  const claimPracticeCredits = walletStore((state) => state.claimPracticeCredits)
-  const originals = catalog.filter((game) => game.category === 'originals')
-  const slots = catalog.filter((game) => game.category === 'slots')
-  const tables = catalog.filter((game) => game.category === 'tables')
-  const arcade = catalog.filter((game) => game.category === 'arcade')
-  const featured = [catalog.find((game) => game.slug === 'crash'), catalog.find((game) => game.slug === 'blackjack'), catalog.find((game) => game.slug === 'slots'), catalog.find((game) => game.slug === 'roulette')].filter((game): game is GameCatalogEntry => Boolean(game))
+  const balance = walletStore((s) => s.balance)
+  const pinnedGames = walletStore((s) => s.pinnedGames)
+  const claimPracticeCredits = walletStore((s) => s.claimPracticeCredits)
+
+  const [filter, setFilter] = useState<LobbyFilter>('all')
+  const [query, setQuery] = useState('')
+  const [sportsHeroFailed, setSportsHeroFailed] = useState(false)
+
+  const pinnedEntries = useMemo(
+    () => pinnedGames.map((slug) => catalogBySlug[slug]).filter(Boolean),
+    [pinnedGames],
+  )
+
+  const originals = useMemo(
+    () => GAME_CATALOG.filter((g) => g.category === 'originals'),
+    [],
+  )
+  const slots = useMemo(
+    () => GAME_CATALOG.filter((g) => g.category === 'slots' || g.slug === 'tomeoflife'),
+    [],
+  )
+  const tables = useMemo(
+    () => GAME_CATALOG.filter((g) => g.category === 'tables'),
+    [],
+  )
+  const arcade = useMemo(
+    () => GAME_CATALOG.filter((g) => g.category === 'arcade'),
+    [],
+  )
+  const showcases = useMemo(
+    () => GAME_CATALOG.filter((g) => g.engine === 'showcase'),
+    [],
+  )
+
+  const filteredGames = useMemo(() => {
+    const term = query.trim().toLowerCase()
+    return GAME_CATALOG.filter((game) => {
+      if (!matchesFilter(game, filter)) return false
+      if (!term) return true
+      return `${game.title} ${game.subtitle} ${game.category} ${game.engine} ${game.aliases.join(' ')}`
+        .toLowerCase()
+        .includes(term)
+    })
+  }, [filter, query])
+
+  const countByFilter = (id: LobbyFilter) =>
+    GAME_CATALOG.filter((g) => matchesFilter(g, id)).length
+
+  const showCarousels = filter === 'all' && query.trim() === ''
 
   return (
-    <main className="min-h-screen bg-[#070b12] text-white">
-      <div className="mx-auto max-w-[1480px] px-4 py-5 sm:px-6 lg:px-10">
-        <section className="relative overflow-hidden rounded-[2rem] border border-[#f5c451]/25 bg-[radial-gradient(circle_at_80%_20%,rgba(16,185,129,.24),transparent_38%),radial-gradient(circle_at_10%_80%,rgba(245,196,81,.18),transparent_35%),#0d1421] px-6 py-10 shadow-[0_30px_90px_rgba(0,0,0,.35)] sm:px-10 lg:min-h-[360px] lg:px-14 lg:py-14">
-          <div className="pointer-events-none absolute -right-24 -top-24 size-80 rounded-full border border-[#f5c451]/20 blur-sm" /><div className="pointer-events-none absolute right-16 top-20 size-36 rounded-full bg-[#10b981]/15 blur-3xl" />
-          <div className="relative max-w-2xl"><p className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#10b981]/35 bg-[#10b981]/10 px-3 py-1.5 text-xs font-semibold tracking-[.18em] text-[#6ee7b7] uppercase"><Sparkles className="size-3.5" /> Probability-first play</p><h1 className="text-4xl font-semibold leading-[1.04] tracking-tight text-white sm:text-6xl">A sharper way to explore chance.</h1><p className="mt-5 max-w-xl text-base leading-7 text-white/65">A luxury practice lobby for learning distributions, variance, and decision-making with virtual credits.</p><div className="mt-8 flex flex-wrap gap-3"><Link to={featured[0]?.route ?? '/'} className="inline-flex items-center gap-2 rounded-xl bg-[#10b981] px-5 py-3 text-sm font-bold text-[#04120d] shadow-[0_10px_30px_rgba(16,185,129,.25)] transition hover:bg-[#34d399]"><Play className="size-4 fill-current" /> Play featured</Link><Link to="/learn" className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-5 py-3 text-sm font-semibold text-white transition hover:border-[#f5c451]/50 hover:bg-[#f5c451]/10"><BookOpen className="size-4" /> Probability Lab</Link></div></div>
-          <div className="relative mt-8 grid max-w-xl grid-cols-2 gap-3 sm:absolute sm:bottom-8 sm:right-8 sm:mt-0 sm:w-[340px]"><div className="rounded-2xl border border-white/10 bg-[#070b12]/65 p-4 backdrop-blur"><p className="text-xs text-white/50">Your practice credits</p><p className="mt-2 text-2xl font-semibold tabular-nums text-[#f5c451]">{formatCredits(balance)}</p><button type="button" onClick={() => claimPracticeCredits(500)} className="mt-3 text-xs font-semibold text-[#6ee7b7] hover:text-white">+500 GC faucet</button></div><div className="rounded-2xl border border-white/10 bg-[#070b12]/65 p-4 backdrop-blur"><p className="text-xs text-white/50">Level 1 · Bronze</p><div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full w-[42%] rounded-full bg-gradient-to-r from-[#10b981] to-[#f5c451]" /></div><p className="mt-2 text-xs text-white/55">Keep exploring to unlock insights</p></div></div>
+    <main className="min-h-screen bg-[#0f212e] text-white">
+      <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
+        {/* Twin Stake-style Hero Showcase Banners */}
+        <section
+          aria-label="Featured arenas"
+          className="grid gap-4 lg:grid-cols-2"
+        >
+          {/* Banner 1: Casino Floor */}
+          <div className="group relative overflow-hidden rounded-2xl border border-[#2f4553] bg-[radial-gradient(circle_at_88%_18%,rgba(0,231,1,0.22),transparent_44%),radial-gradient(circle_at_12%_90%,rgba(20,117,225,0.22),transparent_48%),linear-gradient(135deg,#1a2c38_0%,#142533_100%)] p-6 shadow-[0_14px_38px_rgba(0,0,0,0.36)] transition hover:border-[#00e701]/50 sm:p-7">
+            <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-[#00e701]/10 blur-3xl" />
+            <div className="relative flex h-full flex-col justify-between gap-5">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00e701]/35 bg-[#00e701]/12 px-3 py-1 text-[11px] font-extrabold tracking-wider text-[#00e701] uppercase">
+                    <Dices className="h-3.5 w-3.5" />
+                    Casino Floor
+                  </span>
+                  <span className="rounded-md bg-[#0f212e]/80 px-2.5 py-1 text-[11px] font-bold text-[#b1bad3] tabular-nums">
+                    {GAME_CATALOG.length} Simulators
+                  </span>
+                </div>
+
+                <h1 className="mt-4 text-2xl font-black tracking-tight text-white sm:text-3xl">
+                  GamPo Originals &amp; Studio Tables
+                </h1>
+                <p className="mt-2 max-w-md text-sm leading-6 text-[#b1bad3]">
+                  Explore provably fair probability labs, instant originals, slots, and classic tables with virtual <strong className="text-white">GC</strong> practice credits.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Link
+                  to="/originals"
+                  className="stake-cta-primary inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-extrabold"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  Explore Casino
+                </Link>
+                <Link
+                  to="/crash"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#2f4553] bg-[#213743] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#2f4553]"
+                >
+                  <Flame className="h-3.5 w-3.5 text-[#ffce00]" />
+                  Play Crash
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => claimPracticeCredits(500)}
+                  className="ml-auto inline-flex items-center gap-1 rounded-lg border border-[#1475e1]/50 bg-[#1475e1]/15 px-3 py-2 text-xs font-bold text-[#60a5fa] transition hover:bg-[#1475e1] hover:text-white tabular-nums"
+                >
+                  +500 GC ({formatCredits(balance)})
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Banner 2: Sportsbook Arena */}
+          <div className="group relative overflow-hidden rounded-2xl border border-[#14805e]/60 bg-[radial-gradient(circle_at_85%_20%,rgba(255,223,26,0.2),transparent_44%),linear-gradient(135deg,#133126_0%,#0f231b_100%)] p-6 shadow-[0_14px_38px_rgba(0,0,0,0.36)] transition hover:border-[#ffdf1a]/60 sm:p-7">
+            {!sportsHeroFailed && (
+              <img
+                src="/assets/games/covers/sportsbook-hero.png"
+                alt=""
+                onError={() => setSportsHeroFailed(true)}
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-28 mix-blend-luminosity transition duration-500 group-hover:scale-105"
+              />
+            )}
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0f231b]/95 via-[#0f231b]/75 to-[#133126]/65" />
+
+            <div className="relative flex h-full flex-col justify-between gap-5">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ffdf1a]/40 bg-[#14805e]/50 px-3 py-1 text-[11px] font-extrabold tracking-wider text-[#ffdf1a] uppercase">
+                    <Trophy className="h-3.5 w-3.5" />
+                    Sportsbook Arena
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-md bg-[#0f231b]/85 px-2.5 py-1 text-[11px] font-bold text-[#ffdf1a]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#00e701]" />
+                    Live Odds Feed
+                  </span>
+                </div>
+
+                <h2 className="mt-4 text-2xl font-black tracking-tight text-white sm:text-3xl">
+                  In-Play Markets &amp; Multi-Leg Slips
+                </h2>
+                <p className="mt-2 max-w-md text-sm leading-6 text-[#b7d1c5]">
+                  Compare decimal odds, inspect implied probabilities, and build Singles or Parlay practice slips in our dark-green sportsbook board.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Link
+                  to="/sportsbook"
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#ffdf1a] px-4 py-2.5 text-xs font-extrabold text-[#0f231b] shadow-[0_6px_20px_rgba(255,223,26,0.28)] transition hover:bg-[#ffe855]"
+                >
+                  <Trophy className="h-3.5 w-3.5" />
+                  Open Sportsbook
+                </Link>
+                <Link
+                  to="/learn"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#14805e]/70 bg-[#14805e]/30 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#14805e]/55"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-[#ffdf1a]" />
+                  Probability Lab
+                </Link>
+              </div>
+            </div>
+          </div>
         </section>
 
-        <div className="mt-6 flex gap-2 overflow-x-auto pb-1"><Link to="/" className="shrink-0 rounded-full border border-[#f5c451]/50 bg-[#f5c451]/15 px-4 py-2 text-sm font-semibold text-[#f5c451]">All games</Link>{(Object.keys(categoryLabels) as GameCategory[]).map((category) => <Link key={category} to={category === 'originals' ? '/originals' : category === 'slots' ? '/slots-lobby' : category === 'tables' ? '/live' : '/'} className="shrink-0 rounded-full border border-white/10 bg-white/[.03] px-4 py-2 text-sm text-white/65 transition hover:border-white/30 hover:text-white">{categoryLabels[category]} <span className="ml-1 text-xs text-white/35">{catalog.filter((game) => game.category === category).length}</span></Link>)}</div>
-        <Shelf title="Featured studios" eyebrow="Curated for tonight" games={featured} />
-        <Shelf title="Originals" eyebrow="Built for learning" games={originals.slice(0, 5)} href="/originals" />
-        <Shelf title="Slots" eyebrow="Reels & patterns" games={slots.slice(0, 5)} href="/slots-lobby" />
-        <Shelf title="Tables & arcade" eyebrow="Classic probability" games={[...tables, ...arcade].slice(0, 5)} href="/live" />
-        <footer className="mt-16 border-t border-white/10 py-8 text-center text-xs text-white/45">GamPo is a virtual-credit educational simulator. No real money, accounts, or payouts.</footer>
+        {/* Filter Bar & Search */}
+        <section className="mt-6 flex flex-col gap-3 rounded-xl border border-[#2f4553] bg-[#1a2c38] p-3 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {FILTER_TABS.map((tab) => {
+              const active = filter === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilter(tab.id)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                    active
+                      ? 'bg-[#2f4553] text-white shadow-sm ring-1 ring-[#00e701]/40'
+                      : 'text-[#b1bad3] hover:bg-[#213743] hover:text-white'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] tabular-nums ${
+                      active ? 'bg-[#0f212e] text-[#00e701]' : 'bg-[#0f212e]/70 text-[#7f94a8]'
+                    }`}
+                  >
+                    {countByFilter(tab.id)}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+
+          <label className="flex items-center gap-2 rounded-lg border border-[#2f4553] bg-[#0f212e] px-3 py-2 focus-within:border-[#1475e1] lg:w-72">
+            <Search className="h-4 w-4 shrink-0 text-[#7f94a8]" />
+            <input
+              type="text"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Filter lobby games…"
+              aria-label="Filter lobby games"
+              className="min-w-0 flex-1 bg-transparent text-xs text-white outline-none placeholder:text-[#7f94a8]"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="Clear filter"
+                className="text-[#7f94a8] hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </label>
+        </section>
+
+        {/* Horizontal Carousels when viewing All without search */}
+        {showCarousels ? (
+          <>
+            {pinnedEntries.length > 0 && (
+              <section className="mt-8">
+                <div className="mb-3.5 flex items-center gap-2">
+                  <Pin className="h-4 w-4 text-[#ffce00]" />
+                  <h2 className="text-lg font-extrabold tracking-tight text-white">Pinned Games</h2>
+                  <span className="rounded-md bg-[#213743] px-2 py-0.5 text-[11px] font-bold text-[#ffce00] tabular-nums">
+                    {pinnedEntries.length}
+                  </span>
+                </div>
+                <div className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2">
+                  {pinnedEntries.map((game) => (
+                    <div
+                      key={game.slug}
+                      className="w-[152px] shrink-0 snap-start sm:w-[172px] lg:w-[186px]"
+                    >
+                      <GamePortraitCard game={game} eager />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <PortraitCarousel
+              title="GamPo Originals"
+              badge={`${originals.length}`}
+              games={originals}
+              viewAllHref="/originals"
+              eager
+            />
+
+            <PortraitCarousel
+              title="Live & Tables"
+              badge={`${tables.length}`}
+              games={tables}
+              viewAllHref="/live"
+            />
+
+            <PortraitCarousel
+              title="Slots & Showcases"
+              badge={`${slots.length + showcases.length}`}
+              games={[...slots, ...showcases.filter((g) => g.slug !== 'tomeoflife')]}
+              viewAllHref="/slots-lobby"
+            />
+
+            <PortraitCarousel
+              title="Arcade Labs"
+              badge={`${arcade.length}`}
+              games={arcade}
+              viewAllHref="/live"
+            />
+          </>
+        ) : (
+          /* Filtered Portrait Grid */
+          <section className="mt-7">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-extrabold capitalize text-white">
+                {filter === 'all' ? 'Search Results' : filter}
+                <span className="ml-2 text-sm font-semibold text-[#7f94a8] tabular-nums">
+                  ({filteredGames.length})
+                </span>
+              </h2>
+              {(filter !== 'all' || query) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilter('all')
+                    setQuery('')
+                  }}
+                  className="text-xs font-bold text-[#1475e1] hover:text-white"
+                >
+                  Reset filters
+                </button>
+              )}
+            </div>
+
+            {filteredGames.length > 0 ? (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                {filteredGames.map((game, index) => (
+                  <GamePortraitCard key={game.slug} game={game} eager={index < 6} />
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-[#2f4553] bg-[#1a2c38]/50 py-14 text-center">
+                <p className="text-sm font-semibold text-[#b1bad3]">No games match that filter.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilter('all')
+                    setQuery('')
+                  }}
+                  className="mt-3 rounded-lg bg-[#213743] px-4 py-2 text-xs font-bold text-white hover:bg-[#2f4553]"
+                >
+                  Show all games
+                </button>
+              </div>
+            )}
+          </section>
+        )}
       </div>
     </main>
   )

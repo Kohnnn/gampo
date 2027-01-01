@@ -43,6 +43,14 @@ export function writeStorage(key, value) {
     }
 }
 
+/** Read, transform, and persist a JSON value in one helper call. */
+export function updateStorage(key, updater, fallback = null) {
+    const current = readStorage(key, fallback)
+    const next = typeof updater === 'function' ? updater(current) : updater
+    writeStorage(key, next)
+    return next
+}
+
 /** Remove one persisted key. */
 export function removeStorage(key) {
     const store = getStorage()

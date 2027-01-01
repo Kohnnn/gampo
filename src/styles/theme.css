@@ -1,24 +1,97 @@
 @import "tailwindcss";
 
 @theme {
-  --color-obsidian-950: #070b12;
-  --color-obsidian-900: #0d1421;
-  --color-obsidian-800: #131d2f;
-  --color-gold-400: #f5c451;
+  /* Stake.com Slate-Navy core palette (mapped onto both stake-* and legacy obsidian-* tokens) */
+  --color-stake-canvas: #0f212e;
+  --color-stake-panel: #1a2c38;
+  --color-stake-surface: #213743;
+  --color-stake-hover: #2f4553;
+  --color-stake-border: #2f4553;
+  --color-stake-green: #00e701;
+  --color-stake-green-hover: #1fff20;
+  --color-stake-green-ink: #013e01;
+  --color-stake-blue: #1475e1;
+  --color-stake-blue-hover: #1f86f5;
+  --color-stake-text: #ffffff;
+  --color-stake-secondary: #b1bad3;
+  --color-stake-muted: #7f94a8;
+  --color-stake-danger: #ed4163;
+  --color-stake-gold: #ffce00;
+
+  /* Backwards-compatible aliases so all existing pages inherit Stake Slate-Navy */
+  --color-obsidian-950: #0f212e;
+  --color-obsidian-900: #1a2c38;
+  --color-obsidian-800: #213743;
+  --color-gold-300: #fde047;
+  --color-gold-400: #ffce00;
   --color-gold-500: #d49b27;
-  --color-emerald-500: #10b981;
-  --color-emerald-600: #059669;
-  --color-crimson-500: #ef4444;
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-emerald-400: #1fff20;
+  --color-emerald-500: #00e701;
+  --color-emerald-600: #00c701;
+  --color-crimson-500: #ed4163;
+
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 :root {
-  color: #f3f4f6;
-  background: #070b12;
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  color-scheme: dark;
+
+  /* Exact Stake.com Slate-Navy design tokens */
+  --bg-canvas: #0f212e;
+  --bg-panel: #1a2c38;
+  --bg-surface: #213743;
+  --bg-surface-hover: #2f4553;
+  --bg-input: #0f212e;
+  --border: #2f4553;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+
+  --accent-primary: #00e701;
+  --accent-primary-hover: #1fff20;
+  --accent-primary-ink: #013e01;
+  --accent-secondary: #1475e1;
+  --accent-secondary-hover: #1f86f5;
+  --accent-danger: #ed4163;
+  --accent-gold: #ffce00;
+
+  --text-primary: #ffffff;
+  --text-secondary: #b1bad3;
+  --text-muted: #7f94a8;
+
+  /* Elevation & layout tokens */
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.34);
+  --shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.48);
+  --shadow-cta: 0 6px 20px rgba(0, 231, 1, 0.22);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+
+  --header-height: 64px;
+  --sidebar-width: 248px;
+  --sidebar-collapsed-width: 72px;
+  --chatdock-width: 340px;
+
+  /* Bet365-style Sportsbook tokens */
+  --sb-canvas: #0f231b;
+  --sb-card: #133126;
+  --sb-card-elevated: #173d2f;
+  --sb-header: #14805e;
+  --sb-header-strong: #0a6b4c;
+  --sb-odds: #ffdf1a;
+  --sb-odds-ink: #0f231b;
+  --sb-border: rgba(172, 224, 199, 0.16);
+  --sb-muted: #9fb6ab;
+
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  font-family: var(--font-sans);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 html,
@@ -26,12 +99,16 @@ body,
 #root {
   min-height: 100%;
   margin: 0;
-  background: #070b12;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
 }
 
 body {
   min-width: 320px;
   overflow-x: hidden;
+  background:
+    radial-gradient(ellipse 80% 45% at 50% -18%, rgba(20, 117, 225, 0.11), transparent 65%),
+    var(--bg-canvas);
 }
 
 button,
@@ -43,24 +120,106 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
+/* Smooth hover lift & Stake portrait card elevation */
+.stake-card-lift {
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.stake-card-lift:hover {
+  transform: translateY(-6px);
+  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(0, 231, 1, 0.35);
+}
+
+/* Stake neon-green CTA button */
+.stake-cta-primary {
+  background: var(--accent-primary);
+  color: var(--accent-primary-ink);
+  font-weight: 800;
+  box-shadow: var(--shadow-cta);
+  transition: background-color 140ms ease, transform 120ms ease, box-shadow 140ms ease;
+}
+
+.stake-cta-primary:hover:not(:disabled) {
+  background: var(--accent-primary-hover);
+  box-shadow: 0 8px 26px rgba(0, 231, 1, 0.34);
+}
+
+.stake-cta-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.stake-cta-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* Balance flash keyframes */
+@keyframes stakeFlashGain {
+  0% {
+    box-shadow: 0 0 0 0 rgba(0, 231, 1, 0.55);
+    border-color: #00e701;
+  }
+  100% {
+    box-shadow: 0 0 0 8px rgba(0, 231, 1, 0);
+    border-color: #2f4553;
+  }
+}
+
+@keyframes stakeFlashLoss {
+  0% {
+    box-shadow: 0 0 0 0 rgba(237, 65, 99, 0.55);
+    border-color: #ed4163;
+  }
+  100% {
+    box-shadow: 0 0 0 8px rgba(237, 65, 99, 0);
+    border-color: #2f4553;
+  }
+}
+
+.balance-flash-up {
+  animation: stakeFlashGain 700ms ease-out;
+}
+
+.balance-flash-down {
+  animation: stakeFlashLoss 700ms ease-out;
+}
+
+/* Subtle custom scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #d49b27 #0d1421;
+  scrollbar-color: #2f4553 #0f212e;
 }
 
 *::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 
 *::-webkit-scrollbar-track {
-  background: #0d1421;
+  background: #0f212e;
 }
 
 *::-webkit-scrollbar-thumb {
-  border: 2px solid #0d1421;
+  border: 2px solid #0f212e;
   border-radius: 999px;
-  background: #d49b27;
+  background: #2f4553;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #405b6d;
+}
+
+/* Hide scrollbars cleanly for horizontal carousels */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
