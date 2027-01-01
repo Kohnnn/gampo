@@ -115,6 +115,21 @@ function drawDiamond(g: Graphics, cx: number, cy: number, rx: number, ry: number
   g.fill({ color, alpha })
 }
 
+function strokeCleanArc(
+  g: Graphics,
+  cx: number,
+  cy: number,
+  r: number,
+  startAngle: number,
+  endAngle: number,
+  style: { color: number; width: number; alpha: number },
+) {
+  g.beginPath()
+  g.moveTo(cx + Math.cos(startAngle) * r, cy + Math.sin(startAngle) * r)
+  g.arc(cx, cy, r, startAngle, endAngle)
+  g.stroke(style)
+}
+
 function fallbackRigClass(mood: PixiLive2DMascotProps['mood'], allowMotion: boolean): string {
   if (!allowMotion) return ''
   if (mood === 'tease') return 'gampo-mascot-tease'
@@ -669,8 +684,7 @@ export function PixiLive2DMascot({
                 const baseAngle = t * (isOverdrive ? 2.4 : 1.75) + (a / arcCount) * Math.PI * 2
                 const rOuter = minDim * (0.36 + 0.045 * Math.sin(t * 6.3 + a * 1.9))
                 const span = 0.42
-                backFx.arc(cx, cy, rOuter, baseAngle, baseAngle + span)
-                backFx.stroke({
+                strokeCleanArc(backFx, cx, cy, rOuter, baseAngle, baseAngle + span, {
                   color: a % 2 === 0 ? (isOverdrive ? GOLD_NUM : ELECTRIC_NUM) : CREAM_NUM,
                   width: isOverdrive ? 2.2 : 1.6,
                   alpha: 0.52 + 0.25 * Math.sin(t * 8.4 + a),
@@ -708,10 +722,16 @@ export function PixiLive2DMascot({
             backFx.fill({ color: GOLD_NUM, alpha: 0.16 * haloIntensity })
 
             // Primary golden crown arc + crisp cream inner rim
-            backFx.arc(headAnchorX, headAnchorY, rMain, Math.PI * 1.08, Math.PI * 1.92)
-            backFx.stroke({ color: GOLD_NUM, width: compactCameo ? 2.4 : 3.2, alpha: 0.85 * haloIntensity })
-            backFx.arc(headAnchorX, headAnchorY, rMain * 0.86, Math.PI * 1.14, Math.PI * 1.86)
-            backFx.stroke({ color: CREAM_NUM, width: compactCameo ? 1.2 : 1.6, alpha: 0.72 * haloIntensity })
+            strokeCleanArc(backFx, headAnchorX, headAnchorY, rMain, Math.PI * 1.08, Math.PI * 1.92, {
+              color: GOLD_NUM,
+              width: compactCameo ? 2.4 : 3.2,
+              alpha: 0.85 * haloIntensity,
+            })
+            strokeCleanArc(backFx, headAnchorX, headAnchorY, rMain * 0.86, Math.PI * 1.14, Math.PI * 1.86, {
+              color: CREAM_NUM,
+              width: compactCameo ? 1.2 : 1.6,
+              alpha: 0.72 * haloIntensity,
+            })
 
             // Radiant crown spikes along upper arc
             const spikeCount = compactCameo ? 5 : 7
@@ -747,34 +767,49 @@ export function PixiLive2DMascot({
             )
           }
 
-          // Celebrate: Golden spotlight cone + glowing floor disc
+          // Celebrate: Soft inset golden spotlight cone (translucent fill only, no stroke) + glowing floor disc
           if (curMood === 'celebrate') {
-            backFx.poly([
-              cx - stageW * 0.14,
-              0,
-              cx + stageW * 0.14,
-              0,
-              cx + stageW * 0.46,
-              stageH * 0.96,
-              cx - stageW * 0.46,
-              stageH * 0.96,
-            ])
-            backFx.fill({ color: GOLD_NUM, alpha: 0.16 + 0.05 * Math.sin(t * 4.2) })
+            const coneTopY = Math.max(4, stageH * 0.04)
+            const coneBotY = stageH * 0.94
+            const outerTopHalf = Math.min(stageW * 0.11, drawW * 0.22)
+            const outerBotHalf = Math.min(stageW * 0.38, drawW * 0.48)
+            const innerTopHalf = outerTopHalf * 0.56
+            const innerBotHalf = outerBotHalf * 0.62
 
+            backFx.beginPath()
             backFx.poly([
-              cx - stageW * 0.08,
-              0,
-              cx + stageW * 0.08,
-              0,
-              cx + stageW * 0.3,
-              stageH * 0.94,
-              cx - stageW * 0.3,
-              stageH * 0.94,
+              cx - outerTopHalf,
+              coneTopY,
+              cx + outerTopHalf,
+              coneTopY,
+              cx + outerBotHalf,
+              coneBotY,
+              cx - outerBotHalf,
+              coneBotY,
             ])
-            backFx.fill({ color: CREAM_NUM, alpha: 0.12 })
+            backFx.fill({ color: GOLD_NUM, alpha: 0.075 + 0.025 * Math.sin(t * 4.2) })
 
-            backFx.ellipse(cx, stageH * 0.955, drawW * 0.42, Math.max(4, stageH * 0.025))
-            backFx.fill({ color: GOLD_NUM, alpha: 0.42 })
+            backFx.beginPath()
+            backFx.poly([
+              cx - innerTopHalf,
+              coneTopY + stageH * 0.02,
+              cx + innerTopHalf,
+              coneTopY + stageH * 0.02,
+              cx + innerBotHalf,
+              coneBotY - stageH * 0.015,
+              cx - innerBotHalf,
+              coneBotY - stageH * 0.015,
+            ])
+            backFx.fill({ color: CREAM_NUM, alpha: 0.065 + 0.02 * Math.sin(t * 4.2) })
+
+            backFx.beginPath()
+            backFx.ellipse(
+              cx,
+              stageH * 0.95,
+              Math.min(drawW * 0.4, stageW * 0.4),
+              Math.max(4, stageH * 0.024),
+            )
+            backFx.fill({ color: GOLD_NUM, alpha: 0.38 })
           }
 
           // Tease / Attack: Charging aura rings + inward energy streaks

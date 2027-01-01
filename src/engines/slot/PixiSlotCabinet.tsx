@@ -857,7 +857,46 @@ function computeCascadeDropMap(
   return drops
 }
 
-function createProceduralRankTexture(label: string, atm: SlotAtmosphere): Texture {
+type RankPlateStyleFamily =
+  | 'shrine-katana'
+  | 'olympus-marble'
+  | 'deco-shield'
+  | 'carved-cartouche'
+  | 'candy-pillow'
+  | 'forged-frontier'
+
+function resolveRankPlateStyleFamily(cabinetTheme: SlotCabinetTheme): RankPlateStyleFamily {
+  switch (cabinetTheme) {
+    case 'dojo-torii':
+    case 'cyber-katana':
+      return 'shrine-katana'
+    case 'olympus-marble':
+      return 'olympus-marble'
+    case 'vault-steel':
+    case 'vegas-chrome':
+    case 'iron-arena':
+      return 'deco-shield'
+    case 'egypt-sandstone':
+    case 'arcane-tome':
+      return 'carved-cartouche'
+    case 'candy-cloud':
+    case 'arcade-coop':
+      return 'candy-pillow'
+    case 'western-saloon':
+    case 'bayou-dock':
+    case 'phoenix-flame':
+    case 'forge-ember':
+    case 'gothic-manor':
+    case 'rock-equalizer':
+      return 'forged-frontier'
+  }
+}
+
+function createProceduralRankTexture(
+  label: string,
+  atm: SlotAtmosphere,
+  cabinetTheme: SlotCabinetTheme,
+): Texture {
   if (typeof document === 'undefined') return Texture.WHITE
   const size = 256
   const canvas = document.createElement('canvas')
@@ -870,99 +909,850 @@ function createProceduralRankTexture(label: string, atm: SlotAtmosphere): Textur
   const glowHex = hexColor(atm.glow)
   const hiHex = hexColor(atm.highlight)
   const deepHex = hexColor(atm.surfaceDeep)
+  const themeSpec = CABINET_THEME_STYLES[cabinetTheme] ?? CABINET_THEME_STYLES['vault-steel']
+  const trimHex = hexColor(themeSpec.trimColor)
+  const accentHex = hexColor(themeSpec.innerAccent)
+  const styleFamily = resolveRankPlateStyleFamily(cabinetTheme)
+
+  const isDoubleChar = label.length >= 2
+  const fontSize = isDoubleChar ? 118 : 138
+  const maxGlyphW = isDoubleChar ? 176 : 162
+  const glyphX = 128
+  const glyphY = 132
 
   ctx.clearRect(0, 0, size, size)
 
-  const aura = ctx.createRadialGradient(128, 128, 18, 128, 128, 118)
-  aura.addColorStop(0, `${glowHex}55`)
-  aura.addColorStop(0.65, `${rimHex}1a`)
-  aura.addColorStop(1, 'rgba(0,0,0,0)')
-  ctx.fillStyle = aura
-  ctx.beginPath()
-  ctx.arc(128, 128, 118, 0, Math.PI * 2)
-  ctx.fill()
-
-  const r = 30
-  const pad = 16
-  const w = size - pad * 2
-  const h = size - pad * 2
-  ctx.save()
-  ctx.beginPath()
-  ctx.roundRect(pad, pad, w, h, r)
-  const plateGrad = ctx.createLinearGradient(0, pad, 0, size - pad)
-  plateGrad.addColorStop(0, '#243247')
-  plateGrad.addColorStop(0.5, deepHex)
-  plateGrad.addColorStop(1, '#080e17')
-  ctx.fillStyle = plateGrad
-  ctx.fill()
-
-  const borderGrad = ctx.createLinearGradient(pad, pad, size - pad, size - pad)
-  borderGrad.addColorStop(0, hiHex)
-  borderGrad.addColorStop(0.45, rimHex)
-  borderGrad.addColorStop(1, glowHex)
-  ctx.lineWidth = 7
-  ctx.strokeStyle = borderGrad
-  ctx.stroke()
-
-  ctx.beginPath()
-  ctx.roundRect(pad + 10, pad + 10, w - 20, h - 20, r - 8)
-  ctx.lineWidth = 2
-  ctx.strokeStyle = `${hiHex}66`
-  ctx.stroke()
-
-  const rivetInset = pad + 20
-  for (const [rx, ry] of [
-    [rivetInset, rivetInset],
-    [size - rivetInset, rivetInset],
-    [rivetInset, size - rivetInset],
-    [size - rivetInset, size - rivetInset],
-  ]) {
+  const traceNotchedCrest = (p: number, notch: number) => {
+    const s = size
     ctx.beginPath()
-    ctx.arc(rx, ry, 5, 0, Math.PI * 2)
-    ctx.fillStyle = rimHex
+    ctx.moveTo(p + notch, p)
+    ctx.lineTo(s - p - notch, p)
+    ctx.lineTo(s - p - notch, p + notch)
+    ctx.lineTo(s - p, p + notch)
+    ctx.lineTo(s - p, s - p - notch)
+    ctx.lineTo(s - p - notch, s - p - notch)
+    ctx.lineTo(s - p - notch, s - p)
+    ctx.lineTo(p + notch, s - p)
+    ctx.lineTo(p + notch, s - p - notch)
+    ctx.lineTo(p, s - p - notch)
+    ctx.lineTo(p, p + notch)
+    ctx.lineTo(p + notch, p + notch)
+    ctx.closePath()
+  }
+
+  const traceOctagon = (p: number, cut: number) => {
+    const s = size
+    ctx.beginPath()
+    ctx.moveTo(p + cut, p)
+    ctx.lineTo(s - p - cut, p)
+    ctx.lineTo(s - p, p + cut)
+    ctx.lineTo(s - p, s - p - cut)
+    ctx.lineTo(s - p - cut, s - p)
+    ctx.lineTo(p + cut, s - p)
+    ctx.lineTo(p, s - p - cut)
+    ctx.lineTo(p, p + cut)
+    ctx.closePath()
+  }
+
+  const traceFrontierCrest = (p: number, spur: number) => {
+    const s = size
+    const mid = s * 0.5
+    ctx.beginPath()
+    ctx.moveTo(p + spur * 1.45, p + 4)
+    ctx.lineTo(mid, p)
+    ctx.lineTo(s - p - spur * 1.45, p + 4)
+    ctx.lineTo(s - p - spur * 0.55, p + spur * 0.55)
+    ctx.lineTo(s - p, p + spur * 1.45)
+    ctx.lineTo(s - p - 4, mid)
+    ctx.lineTo(s - p, s - p - spur * 1.45)
+    ctx.lineTo(s - p - spur * 0.55, s - p - spur * 0.55)
+    ctx.lineTo(s - p - spur * 1.45, s - p - 4)
+    ctx.lineTo(mid, s - p)
+    ctx.lineTo(p + spur * 1.45, s - p - 4)
+    ctx.lineTo(p + spur * 0.55, s - p - spur * 0.55)
+    ctx.lineTo(p, s - p - spur * 1.45)
+    ctx.lineTo(p + 4, mid)
+    ctx.lineTo(p, p + spur * 1.45)
+    ctx.lineTo(p + spur * 0.55, p + spur * 0.55)
+    ctx.closePath()
+  }
+
+  const drawDiamond = (dx: number, dy: number, rx: number, ry: number, fill: string, stroke?: string) => {
+    ctx.beginPath()
+    ctx.moveTo(dx, dy - ry)
+    ctx.lineTo(dx + rx, dy)
+    ctx.lineTo(dx, dy + ry)
+    ctx.lineTo(dx - rx, dy)
+    ctx.closePath()
+    ctx.fillStyle = fill
     ctx.fill()
+    if (stroke) {
+      ctx.lineWidth = 1.6
+      ctx.strokeStyle = stroke
+      ctx.stroke()
+    }
+  }
+
+  const drawFourPointSpark = (sx: number, sy: number, r: number, color: string) => {
+    const inner = r * 0.28
     ctx.beginPath()
-    ctx.arc(rx - 1.5, ry - 1.5, 1.8, 0, Math.PI * 2)
-    ctx.fillStyle = hiHex
+    ctx.moveTo(sx, sy - r)
+    ctx.lineTo(sx + inner, sy - inner)
+    ctx.lineTo(sx + r, sy)
+    ctx.lineTo(sx + inner, sy + inner)
+    ctx.lineTo(sx, sy + r)
+    ctx.lineTo(sx - inner, sy + inner)
+    ctx.lineTo(sx - r, sy)
+    ctx.lineTo(sx - inner, sy - inner)
+    ctx.closePath()
+    ctx.fillStyle = color
     ctx.fill()
   }
 
+  // Soft outer ambient aura behind the sculpted plaque
+  const aura = ctx.createRadialGradient(128, 128, 22, 128, 128, 120)
+  aura.addColorStop(0, `${glowHex}52`)
+  aura.addColorStop(0.66, `${rimHex}1e`)
+  aura.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = aura
+  ctx.beginPath()
+  ctx.moveTo(128 + 120, 128)
+  ctx.arc(128, 128, 120, 0, Math.PI * 2)
+  ctx.fill()
+
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.font = '900 132px "Arial Black", Impact, Arial, sans-serif'
 
-  ctx.save()
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
-  ctx.shadowBlur = 16
-  ctx.shadowOffsetY = 8
-  ctx.lineJoin = 'round'
-  ctx.lineWidth = 14
-  ctx.strokeStyle = '#120d06'
-  ctx.strokeText(label, 126, 134, 190)
-  ctx.restore()
+  if (styleFamily === 'shrine-katana') {
+    // 1. SHRINE / CYBER KATANA: Lacquered notched-corner crest plaque with glowing katana edge hairline,
+    // ornate top/bottom sakura/cyber trim bars & subtle diagonal katana metallic gradient lettering
+    const isCyber = cabinetTheme === 'cyber-katana'
+    const lacquerTop = isCyber ? '#143352' : '#4a1b34'
+    const lacquerBot = isCyber ? '#050c17' : '#11060f'
+    const edgeGlow = isCyber ? '#7dd3fc' : '#ffb3d1'
+    const barGold = isCyber ? '#4cc9f0' : '#f7d070'
 
-  ctx.lineJoin = 'round'
-  ctx.lineWidth = 6
-  ctx.strokeStyle = rimHex
-  ctx.strokeText(label, 126, 134, 190)
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)'
+    ctx.shadowBlur = 14
+    ctx.shadowOffsetY = 6
+    traceNotchedCrest(16, 22)
+    const bodyGrad = ctx.createLinearGradient(20, 16, 236, 240)
+    bodyGrad.addColorStop(0, lacquerTop)
+    bodyGrad.addColorStop(0.52, deepHex)
+    bodyGrad.addColorStop(1, lacquerBot)
+    ctx.fillStyle = bodyGrad
+    ctx.fill()
+    ctx.restore()
 
-  const textGrad = ctx.createLinearGradient(0, 64, 0, 198)
-  textGrad.addColorStop(0, '#ffffff')
-  textGrad.addColorStop(0.22, hiHex)
-  textGrad.addColorStop(0.55, rimHex)
-  textGrad.addColorStop(0.82, glowHex)
-  textGrad.addColorStop(1, hiHex)
-  ctx.fillStyle = textGrad
-  ctx.fillText(label, 126, 134, 190)
+    // Clipped inner lacquer texture & katana edge sheen
+    ctx.save()
+    traceNotchedCrest(16, 22)
+    ctx.clip()
 
-  ctx.save()
-  ctx.beginPath()
-  ctx.rect(pad + 12, pad + 12, w - 24, h * 0.42)
-  ctx.clip()
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)'
-  ctx.fillText(label, 126, 131, 190)
-  ctx.restore()
-  ctx.restore()
+    ctx.strokeStyle = isCyber ? 'rgba(125, 211, 252, 0.065)' : 'rgba(255, 196, 218, 0.065)'
+    ctx.lineWidth = 4
+    for (let i = -260; i < 320; i += 18) {
+      ctx.beginPath()
+      ctx.moveTo(i, 256)
+      ctx.lineTo(i + 256, 0)
+      ctx.stroke()
+    }
+
+    const lacquerSheen = ctx.createLinearGradient(24, 20, 190, 160)
+    lacquerSheen.addColorStop(0, 'rgba(255, 255, 255, 0.16)')
+    lacquerSheen.addColorStop(0.45, 'rgba(255, 255, 255, 0.03)')
+    lacquerSheen.addColorStop(1, 'rgba(0, 0, 0, 0)')
+    ctx.fillStyle = lacquerSheen
+    ctx.fillRect(0, 0, size, size)
+    ctx.restore()
+
+    // Outer beveled rim + glowing katana edge hairline
+    traceNotchedCrest(16, 22)
+    const rimGrad = ctx.createLinearGradient(16, 16, 240, 240)
+    rimGrad.addColorStop(0, '#fff7e6')
+    rimGrad.addColorStop(0.32, barGold)
+    rimGrad.addColorStop(0.68, rimHex)
+    rimGrad.addColorStop(1, accentHex)
+    ctx.lineWidth = 6.5
+    ctx.strokeStyle = rimGrad
+    ctx.stroke()
+
+    ctx.save()
+    ctx.shadowColor = edgeGlow
+    ctx.shadowBlur = 10
+    traceNotchedCrest(25, 17)
+    ctx.lineWidth = 1.9
+    ctx.strokeStyle = isCyber ? '#bae6fd' : '#ffe4f0'
+    ctx.stroke()
+    ctx.restore()
+
+    // Ornate top & bottom sakura / cyber trim bars
+    for (const barY of [15, 231]) {
+      const barGrad = ctx.createLinearGradient(68, barY, 188, barY + 10)
+      barGrad.addColorStop(0, '#140c18')
+      barGrad.addColorStop(0.22, barGold)
+      barGrad.addColorStop(0.5, '#ffffff')
+      barGrad.addColorStop(0.78, barGold)
+      barGrad.addColorStop(1, '#140c18')
+      ctx.beginPath()
+      ctx.roundRect(70, barY, 116, 10, 5)
+      ctx.fillStyle = barGrad
+      ctx.fill()
+      ctx.lineWidth = 1.4
+      ctx.strokeStyle = '#120810'
+      ctx.stroke()
+
+      drawDiamond(128, barY + 5, 11, 7, edgeGlow, '#ffffff')
+      drawDiamond(88, barY + 5, 4.5, 4.5, '#fffbeb')
+      drawDiamond(168, barY + 5, 4.5, 4.5, '#fffbeb')
+    }
+
+    // Side katana notches
+    for (const sx of [16, 240]) {
+      drawDiamond(sx, 128, 6, 12, barGold, '#120810')
+    }
+
+    // Sharp stylized typography with diagonal katana metallic gradient
+    ctx.font = `900 ${fontSize}px "Trebuchet MS", "Arial Black", Impact, sans-serif`
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.88)'
+    ctx.shadowBlur = 14
+    ctx.shadowOffsetY = 7
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 13
+    ctx.strokeStyle = '#0c0711'
+    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
+    ctx.restore()
+
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 4.8
+    ctx.strokeStyle = barGold
+    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
+
+    const katanaGrad = ctx.createLinearGradient(56, 62, 200, 196)
+    katanaGrad.addColorStop(0, '#ffffff')
+    katanaGrad.addColorStop(0.26, hiHex)
+    katanaGrad.addColorStop(0.47, rimHex)
+    katanaGrad.addColorStop(0.53, '#ffffff')
+    katanaGrad.addColorStop(0.76, trimHex)
+    katanaGrad.addColorStop(1, accentHex)
+    ctx.fillStyle = katanaGrad
+    ctx.fillText(label, glyphX, glyphY, maxGlyphW)
+  } else if (styleFamily === 'olympus-marble') {
+    // 2. OLYMPUS MARBLE: Chiseled fluted gold-and-ivory octagonal medallion with Greek corner key-ticks,
+    // inner laurel arc & radiant chiseled gold serif typography
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)'
+    ctx.shadowBlur = 14
+    ctx.shadowOffsetY = 6
+    traceOctagon(14, 44)
+    const outerMarble = ctx.createLinearGradient(20, 14, 236, 242)
+    outerMarble.addColorStop(0, '#fff9e6')
+    outerMarble.addColorStop(0.28, '#f0d17c')
+    outerMarble.addColorStop(0.55, '#c7972e')
+    outerMarble.addColorStop(0.82, '#f5e1a4')
+    outerMarble.addColorStop(1, '#8c6416')
+    ctx.fillStyle = outerMarble
+    ctx.fill()
+    ctx.lineWidth = 3
+    ctx.strokeStyle = '#3b2806'
+    ctx.stroke()
+    ctx.restore()
+
+    // Recessed ivory-gold fluted inner medallion
+    traceOctagon(28, 36)
+    const innerMarble = ctx.createLinearGradient(0, 28, 0, 228)
+    innerMarble.addColorStop(0, '#2e415e')
+    innerMarble.addColorStop(0.48, '#172336')
+    innerMarble.addColorStop(1, '#0c1220')
+    ctx.fillStyle = innerMarble
+    ctx.fill()
+
+    // Clipped vertical classical marble flutes + inner laurel wreath arc
+    ctx.save()
+    traceOctagon(28, 36)
+    ctx.clip()
+
+    for (let i = 0; i < 7; i += 1) {
+      const fx = 44 + i * 28
+      const fluteGrad = ctx.createLinearGradient(fx - 10, 0, fx + 10, 0)
+      fluteGrad.addColorStop(0, 'rgba(255, 246, 214, 0.02)')
+      fluteGrad.addColorStop(0.5, 'rgba(255, 246, 214, 0.11)')
+      fluteGrad.addColorStop(1, 'rgba(0, 0, 0, 0.12)')
+      ctx.fillStyle = fluteGrad
+      ctx.fillRect(fx - 10, 28, 20, 200)
+    }
+
+    // Symmetrical inner golden laurel arcs (left & right lower curves)
+    const laurelR = 82
+    const drawLaurelSide = (startA: number, endA: number, sideDir: number) => {
+      ctx.beginPath()
+      ctx.moveTo(128 + Math.cos(startA) * laurelR, 130 + Math.sin(startA) * laurelR)
+      ctx.arc(128, 130, laurelR, startA, endA)
+      ctx.lineWidth = 2.4
+      ctx.strokeStyle = 'rgba(247, 208, 102, 0.78)'
+      ctx.stroke()
+
+      const leafCount = 6
+      for (let k = 0; k < leafCount; k += 1) {
+        const u = (k + 0.5) / leafCount
+        const ang = startA + (endA - startA) * u
+        const lx = 128 + Math.cos(ang) * laurelR
+        const ly = 130 + Math.sin(ang) * laurelR
+        ctx.save()
+        ctx.translate(lx, ly)
+        ctx.rotate(ang + sideDir * 0.55)
+        ctx.beginPath()
+        ctx.ellipse(0, 0, 7.5, 3.2, 0, 0, Math.PI * 2)
+        ctx.fillStyle = '#fde68a'
+        ctx.fill()
+        ctx.restore()
+      }
+    }
+    drawLaurelSide(Math.PI * 0.62, Math.PI * 1.18, -1)
+    drawLaurelSide(-Math.PI * 0.18, Math.PI * 0.38, 1)
+    ctx.restore()
+
+    // Inner bevel stroke
+    traceOctagon(28, 36)
+    ctx.lineWidth = 3.2
+    ctx.strokeStyle = '#fff3c4'
+    ctx.stroke()
+
+    // Greek corner key-ticks on all 4 chamfered octagon corners
+    ctx.strokeStyle = '#6b470c'
+    ctx.lineWidth = 2.4
+    const keyCorners: Array<[number, number, number, number]> = [
+      [34, 34, 1, 1],
+      [222, 34, -1, 1],
+      [34, 222, 1, -1],
+      [222, 222, -1, -1],
+    ]
+    for (const [kx, ky, dx, dy] of keyCorners) {
+      ctx.beginPath()
+      ctx.moveTo(kx + dx * 18, ky - dy * 4)
+      ctx.lineTo(kx + dx * 6, ky + dy * 8)
+      ctx.lineTo(kx + dx * 11, ky + dy * 13)
+      ctx.lineTo(kx + dx * 4, ky + dy * 20)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(kx + dx * 16, ky - dy * 2)
+      ctx.lineTo(kx + dx * 8, ky + dy * 6)
+      ctx.strokeStyle = '#fff8db'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+      ctx.strokeStyle = '#6b470c'
+      ctx.lineWidth = 2.4
+    }
+
+    // Radiant chiseled gold serif typography
+    ctx.font = `900 ${fontSize + 2}px Georgia, "Times New Roman", serif`
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
+    ctx.shadowBlur = 14
+    ctx.shadowOffsetY = 7
+    ctx.lineJoin = 'miter'
+    ctx.lineWidth = 12
+    ctx.strokeStyle = '#171006'
+    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
+    ctx.restore()
+
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 4.5
+    ctx.strokeStyle = '#b47d16'
+    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
+
+    const goldSerif = ctx.createLinearGradient(0, 62, 0, 200)
+    goldSerif.addColorStop(0, '#ffffff')
+    goldSerif.addColorStop(0.24, '#fff4bf')
+    goldSerif.addColorStop(0.52, '#f5c84b')
+    goldSerif.addColorStop(0.76, '#b87d14')
+    goldSerif.addColorStop(1, '#ffe484')
+    ctx.fillStyle = goldSerif
+    ctx.fillText(label, glyphX, glyphY, maxGlyphW)
+  } else if (styleFamily === 'deco-shield') {
+    // 3. VAULT / VEGAS / ARENA: Luxury Art-Deco chamfered steel-and-brass jewel shield with
+    // recessed diamond bevels, corner bolts, brushed metallic sweep & thick 3D embossed gold-chrome lettering
+    const steelTop =
+      cabinetTheme === 'vegas-chrome' ? '#43182f' : cabinetTheme === 'iron-arena' ? '#3d241b' : '#2a3c52'
+    const steelBot =
+      cabinetTheme === 'vegas-chrome' ? '#12050c' : cabinetTheme === 'iron-arena' ? '#100805' : '#080e18'
+
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.78)'
+    ctx.shadowBlur = 14
+    ctx.shadowOffsetY = 6
+    traceOctagon(14, 34)
+    const bezelGrad = ctx.createLinearGradient(14, 14, 242, 242)
+    bezelGrad.addColorStop(0, '#fff7cc')
+    bezelGrad.addColorStop(0.25, trimHex)
+    bezelGrad.addColorStop(0.52, '#7d5610')
+    bezelGrad.addColorStop(0.78, trimHex)
+    bezelGrad.addColorStop(1, '#fff2b2')
+    ctx.fillStyle = bezelGrad
+    ctx.fill()
+    ctx.lineWidth = 3.2
+    ctx.strokeStyle = '#140c04'
+    ctx.stroke()
+    ctx.restore()
+
+    // Recessed armored brushed-steel core
+    traceOctagon(27, 27)
+    const plateGrad = ctx.createLinearGradient(0, 27, 0, 229)
+    plateGrad.addColorStop(0, steelTop)
+    plateGrad.addColorStop(0.5, deepHex)
+    plateGrad.addColorStop(1, steelBot)
+    ctx.fillStyle = plateGrad
+    ctx.fill()
+
+    // Clipped brushed-metal grain & diagonal metallic highlight sweep
+    ctx.save()
+    traceOctagon(27, 27)
+    ctx.clip()
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)'
+    ctx.lineWidth = 1.2
+    for (let y = 30; y < 228; y += 5) {
+      ctx.beginPath()
+      ctx.moveTo(24, y)
+      ctx.lineTo(232, y)
+      ctx.stroke()
+    }
+
+    const sweepGrad = ctx.createLinearGradient(34, 28, 178, 186)
+    sweepGrad.addColorStop(0, 'rgba(255, 255, 255, 0)')
+    sweepGrad.addColorStop(0.42, 'rgba(255, 255, 255, 0.16)')
+    sweepGrad.addColorStop(0.56, 'rgba(255, 255, 255, 0.05)')
+    sweepGrad.addColorStop(1, 'rgba(255, 255, 255, 0)')
+    ctx.fillStyle = sweepGrad
+    ctx.fillRect(0, 0, size, size)
+    ctx.restore()
+
+    // Recessed diamond bevels
+    traceOctagon(27, 27)
+    ctx.lineWidth = 3
+    ctx.strokeStyle = '#070b12'
+    ctx.stroke()
+
+    traceOctagon(35, 22)
+    ctx.lineWidth = 1.8
+    ctx.strokeStyle = `${hiHex}99`
+    ctx.stroke()
+
+    // 4 midpoint Art-Deco faceted jewel diamonds on outer bezel
+    drawDiamond(128, 21, 7, 5, '#fffbeb', '#5c3c08')
+    drawDiamond(128, 235, 7, 5, '#fffbeb', '#5c3c08')
+    drawDiamond(21, 128, 5, 7, '#fffbeb', '#5c3c08')
+    drawDiamond(235, 128, 5, 7, '#fffbeb', '#5c3c08')
+
+    // 8 metallic corner bolts along chamfered shield edges
+    const bolts: Array<[number, number]> = [
+      [48, 24], [24, 48],
+      [208, 24], [232, 48],
+      [48, 232], [24, 208],
+      [208, 232], [232, 208],
+    ]
+    for (const [bx, by] of bolts) {
+      ctx.beginPath()
+      ctx.moveTo(bx + 5.2, by)
+      ctx.arc(bx, by, 5.2, 0, Math.PI * 2)
+      ctx.fillStyle = '#0d1520'
+      ctx.fill()
+      ctx.beginPath()
+      ctx.moveTo(bx + 3.8, by)
+      ctx.arc(bx, by, 3.8, 0, Math.PI * 2)
+      ctx.fillStyle = '#e2e8f0'
+      ctx.fill()
+      ctx.beginPath()
+      ctx.moveTo(bx - 1.2 + 1.3, by - 1.2)
+      ctx.arc(bx - 1.2, by - 1.2, 1.3, 0, Math.PI * 2)
+      ctx.fillStyle = '#ffffff'
+      ctx.fill()
+    }
+
+    // Thick 3D embossed gold-chrome lettering
+    ctx.font = `900 ${fontSize}px "Arial Black", Impact, Arial, sans-serif`
+    ctx.lineJoin = 'round'
+    for (const depth of [6, 4, 2]) {
+      ctx.lineWidth = 13
+      ctx.strokeStyle = depth === 6 ? '#070a10' : '#4a2e06'
+      ctx.strokeText(label, glyphX, glyphY + depth, maxGlyphW)
+    }
+
+    ctx.lineWidth = 5.5
+    ctx.strokeStyle = trimHex
+    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
+
+    const chromeGold = ctx.createLinearGradient(0, 62, 0, 198)
+    chromeGold.addColorStop(0, '#ffffff')
+    chromeGold.addColorStop(0.24, '#fff4bf')
+    chromeGold.addColorStop(0.50, trimHex)
+    chromeGold.addColorStop(0.58, '#8a580c')
+    chromeGold.addColorStop(0.82, '#ffe07d')
+    chromeGold.addColorStop(1, '#ffffff')
+    ctx.fillStyle = chromeGold
+    ctx.fillText(label, glyphX, glyphY, maxGlyphW)
+  } else if (styleFamily === 'carved-cartouche') {
+    // 4. EGYPT / ARCANE: Carved sandstone/obsidian cartouche tablet with luminous turquoise/amethyst
+    // corner gemstones, engraved side-flutes & gilded hieroglyph-inspired bevel lettering
+    const isArcane = cabinetTheme === 'arcane-tome'
+    const stoneTop = isArcane ? '#3b2163' : '#7b542b'
+    const stoneMid = isArcane ? '#1f1038' : '#492e14'
+    const stoneBot = isArcane ? '#0c051a' : '#211307'
+    const gemCore = isArcane ? '#e879f9' : '#2dd4bf'
+    const gemDeep = isArcane ? '#7e22ce' : '#0f766e'
+    const gemRim = isArcane ? '#f5d0fe' : '#99f6e4'
+    const goldEdge = isArcane ? '#d8b4fe' : '#f6c954'
+
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.78)'
+    ctx.shadowBlur = 14
+    ctx.shadowOffsetY = 6
+    ctx.beginPath()
+    ctx.roundRect(20, 16, 216, 224, 40)
+    const stoneGrad = ctx.createLinearGradient(0, 16, 0, 240)
+    stoneGrad.addColorStop(0, stoneTop)
+    stoneGrad.addColorStop(0.5, stoneMid)
+    stoneGrad.addColorStop(1, stoneBot)
+    ctx.fillStyle = stoneGrad
+    ctx.fill()
+    ctx.lineWidth = 6
+    ctx.strokeStyle = goldEdge
+    ctx.stroke()
+    ctx.restore()
+
+    // Stepped carved temple end-caps at top and bottom of the cartouche
+    for (const capY of [12, 232]) {
+      ctx.beginPath()
+      ctx.roundRect(62, capY, 132, 12, 6)
+      ctx.fillStyle = goldEdge
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = stoneBot
+      ctx.stroke()
+    }
+
+    // Inner recessed tablet well
+    ctx.beginPath()
+    ctx.roundRect(40, 32, 176, 192, 24)
+    const wellGrad = ctx.createLinearGradient(0, 32, 0, 224)
+    wellGrad.addColorStop(0, isArcane ? '#170a2b' : '#2b190a')
+    wellGrad.addColorStop(0.5, deepHex)
+    wellGrad.addColorStop(1, '#08040e')
+    ctx.fillStyle = wellGrad
+    ctx.fill()
+    ctx.lineWidth = 2.4
+    ctx.strokeStyle = `${goldEdge}aa`
+    ctx.stroke()
+
+    // Engraved vertical side-flutes along left and right stone flanks
+    for (const fx of [28, 33, 223, 228]) {
+      ctx.beginPath()
+      ctx.moveTo(fx, 64)
+      ctx.lineTo(fx, 192)
+      ctx.lineWidth = 2.6
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)'
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(fx + 1.4, 64)
+      ctx.lineTo(fx + 1.4, 192)
+      ctx.lineWidth = 1.1
+      ctx.strokeStyle = `${goldEdge}77`
+      ctx.stroke()
+    }
+
+    // Engraved micro-glyph ticks along top & bottom tablet lips
+    for (let t = 0; t < 5; t += 1) {
+      const tx = 84 + t * 22
+      ctx.fillStyle = `${goldEdge}99`
+      ctx.fillRect(tx - 3, 39, 6, 4)
+      ctx.fillRect(tx - 3, 213, 6, 4)
+    }
+
+    // 4 luminous turquoise / amethyst corner gemstones in gold bezels
+    const gems: Array<[number, number]> = [
+      [44, 46],
+      [212, 46],
+      [44, 210],
+      [212, 210],
+    ]
+    for (const [gx, gy] of gems) {
+      ctx.save()
+      ctx.shadowColor = gemCore
+      ctx.shadowBlur = 10
+      drawDiamond(gx, gy, 10, 12, goldEdge, stoneBot)
+      const gGrad = ctx.createRadialGradient(gx - 2, gy - 3, 1, gx, gy, 9)
+      gGrad.addColorStop(0, '#ffffff')
+      gGrad.addColorStop(0.35, gemRim)
+      gGrad.addColorStop(0.7, gemCore)
+      gGrad.addColorStop(1, gemDeep)
+      drawDiamond(gx, gy, 7.2, 8.8, gemCore)
+      ctx.fillStyle = gGrad
+      ctx.fill()
+      ctx.restore()
+    }
+
+    // Gilded hieroglyph-inspired bevel lettering
+    ctx.font = `900 ${fontSize}px Georgia, "Palatino Linotype", serif`
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.88)'
+    ctx.shadowBlur = 12
+    ctx.shadowOffsetY = 7
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 13
+    ctx.strokeStyle = isArcane ? '#120521' : '#1a0d04'
+    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
+    ctx.restore()
+
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 5
+    ctx.strokeStyle = gemCore
+    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
+
+    const giltGrad = ctx.createLinearGradient(0, 62, 0, 196)
+    giltGrad.addColorStop(0, '#ffffff')
+    giltGrad.addColorStop(0.26, '#fef3c7')
+    giltGrad.addColorStop(0.55, isArcane ? '#e9d5ff' : '#f59e0b')
+    giltGrad.addColorStop(0.82, isArcane ? '#a855f7' : '#b45309')
+    giltGrad.addColorStop(1, '#fde68a')
+    ctx.fillStyle = giltGrad
+    ctx.fillText(label, glyphX, glyphY, maxGlyphW)
+  } else if (styleFamily === 'candy-pillow') {
+    // 5. CANDY / ARCADE: Glossy rounded sugar-glazed pillow gem with curved top specular candy highlight,
+    // pastel neon double-rim & juicy glossy inflated lettering
+    const isArcade = cabinetTheme === 'arcade-coop'
+    const neonInner = isArcade ? '#ffd166' : '#65e7ff'
+
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.58)'
+    ctx.shadowBlur = 14
+    ctx.shadowOffsetY = 6
+    ctx.beginPath()
+    ctx.roundRect(16, 16, 224, 224, 58)
+    const candyGrad = ctx.createRadialGradient(128, 92, 14, 128, 134, 142)
+    if (isArcade) {
+      candyGrad.addColorStop(0, '#ffe48c')
+      candyGrad.addColorStop(0.45, '#f59e0b')
+      candyGrad.addColorStop(0.82, '#b45309')
+      candyGrad.addColorStop(1, '#451a03')
+    } else {
+      candyGrad.addColorStop(0, '#ff9be0')
+      candyGrad.addColorStop(0.46, '#ec4899')
+      candyGrad.addColorStop(0.82, '#86198f')
+      candyGrad.addColorStop(1, '#3b0764')
+    }
+    ctx.fillStyle = candyGrad
+    ctx.fill()
+    ctx.restore()
+
+    // Clipped curved top specular candy highlight + bottom jelly bounce
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(16, 16, 224, 224, 58)
+    ctx.clip()
+
+    const topGlaze = ctx.createLinearGradient(0, 20, 0, 106)
+    topGlaze.addColorStop(0, 'rgba(255, 255, 255, 0.62)')
+    topGlaze.addColorStop(0.65, 'rgba(255, 255, 255, 0.14)')
+    topGlaze.addColorStop(1, 'rgba(255, 255, 255, 0)')
+    ctx.beginPath()
+    ctx.ellipse(128, 56, 92, 42, 0, 0, Math.PI * 2)
+    ctx.fillStyle = topGlaze
+    ctx.fill()
+
+    // Crisp glossy upper-left jelly bean specular dot
+    ctx.save()
+    ctx.translate(64, 56)
+    ctx.rotate(-0.45)
+    ctx.beginPath()
+    ctx.ellipse(0, 0, 16, 7.5, 0, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)'
+    ctx.fill()
+    ctx.restore()
+
+    // Soft bottom candy bounce rim
+    ctx.beginPath()
+    ctx.ellipse(128, 222, 82, 22, 0, 0, Math.PI * 2)
+    ctx.fillStyle = isArcade ? 'rgba(255, 232, 148, 0.24)' : 'rgba(101, 231, 255, 0.24)'
+    ctx.fill()
+    ctx.restore()
+
+    // Pastel neon double-rim
+    ctx.beginPath()
+    ctx.roundRect(16, 16, 224, 224, 58)
+    ctx.lineWidth = 7
+    ctx.strokeStyle = '#fff5fc'
+    ctx.stroke()
+
+    ctx.save()
+    ctx.shadowColor = neonInner
+    ctx.shadowBlur = 10
+    ctx.beginPath()
+    ctx.roundRect(25, 25, 206, 206, 49)
+    ctx.lineWidth = 3.8
+    ctx.strokeStyle = neonInner
+    ctx.stroke()
+    ctx.restore()
+
+    // Playful sugar-glaze sparkles
+    drawFourPointSpark(194, 56, 10, '#ffffff')
+    drawFourPointSpark(56, 198, 8, '#fff7cc')
+
+    // Juicy glossy inflated lettering
+    ctx.font = `900 ${fontSize}px "Arial Rounded MT Bold", "Trebuchet MS", "Arial Black", sans-serif`
+    ctx.save()
+    ctx.shadowColor = isArcade ? 'rgba(69, 26, 3, 0.85)' : 'rgba(59, 7, 100, 0.85)'
+    ctx.shadowBlur = 12
+    ctx.shadowOffsetY = 7
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 15
+    ctx.strokeStyle = isArcade ? '#3a1504' : '#32064a'
+    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
+    ctx.restore()
+
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 6.5
+    ctx.strokeStyle = '#ffffff'
+    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
+
+    const juicyGrad = ctx.createLinearGradient(0, 62, 0, 198)
+    juicyGrad.addColorStop(0, '#ffffff')
+    juicyGrad.addColorStop(0.28, hiHex)
+    juicyGrad.addColorStop(0.62, trimHex)
+    juicyGrad.addColorStop(1, accentHex)
+    ctx.fillStyle = juicyGrad
+    ctx.fillText(label, glyphX, glyphY, maxGlyphW)
+
+    // Upper bubble sheen across letters
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(36, 46, 184, 72)
+    ctx.clip()
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)'
+    ctx.fillText(label, glyphX, glyphY - 3, maxGlyphW)
+    ctx.restore()
+  } else {
+    // 6. WESTERN / BAYOU / FLAME / FORGE / GOTHIC / ROCK: Forged hammered-iron & molten-gold frontier crest
+    // with corner notched spurs, warm inner ember glow & bold double-beveled display lettering
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.82)'
+    ctx.shadowBlur = 14
+    ctx.shadowOffsetY = 6
+    traceFrontierCrest(16, 22)
+    const ironGrad = ctx.createLinearGradient(0, 16, 0, 240)
+    ironGrad.addColorStop(0, '#362a26')
+    ironGrad.addColorStop(0.48, deepHex)
+    ironGrad.addColorStop(1, '#0b0706')
+    ctx.fillStyle = ironGrad
+    ctx.fill()
+    ctx.restore()
+
+    // Clipped hammered-iron dimples & warm inner ember glow
+    ctx.save()
+    traceFrontierCrest(16, 22)
+    ctx.clip()
+
+    const emberGlow = ctx.createRadialGradient(128, 174, 14, 128, 148, 114)
+    emberGlow.addColorStop(0, `${rimHex}70`)
+    emberGlow.addColorStop(0.5, `${glowHex}32`)
+    emberGlow.addColorStop(1, 'rgba(0, 0, 0, 0)')
+    ctx.fillStyle = emberGlow
+    ctx.fillRect(0, 0, size, size)
+
+    for (let d = 0; d < 12; d += 1) {
+      const ux = deterministicUnit(d * 17.3 + 4.1)
+      const uy = deterministicUnit(d * 29.7 + 9.3)
+      const dx = 36 + ux * 184
+      const dy = 36 + uy * 184
+      const dr = 8 + (d % 3) * 4
+      ctx.beginPath()
+      ctx.moveTo(dx + dr, dy)
+      ctx.arc(dx, dy, dr, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.14)'
+      ctx.fill()
+      const dimpleR = dr * 0.82
+      ctx.beginPath()
+      ctx.moveTo(dx + Math.cos(0.15) * dimpleR, dy + 1.5 + Math.sin(0.15) * dimpleR)
+      ctx.arc(dx, dy + 1.5, dimpleR, 0.15, Math.PI - 0.15)
+      ctx.strokeStyle = 'rgba(255, 224, 168, 0.11)'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+    }
+    ctx.restore()
+
+    // Forged molten-gold outer border + recessed ember inner bevel
+    traceFrontierCrest(16, 22)
+    const forgeRim = ctx.createLinearGradient(16, 16, 240, 240)
+    forgeRim.addColorStop(0, '#fff4cc')
+    forgeRim.addColorStop(0.32, trimHex)
+    forgeRim.addColorStop(0.58, '#6e2e10')
+    forgeRim.addColorStop(0.84, rimHex)
+    forgeRim.addColorStop(1, '#ffe49e')
+    ctx.lineWidth = 7
+    ctx.strokeStyle = forgeRim
+    ctx.stroke()
+
+    traceFrontierCrest(26, 17)
+    ctx.lineWidth = 2
+    ctx.strokeStyle = `${hiHex}80`
+    ctx.stroke()
+
+    // Corner forged spur studs + side wrought-iron bolts
+    const spurStuds: Array<[number, number]> = [
+      [33, 33],
+      [223, 33],
+      [33, 223],
+      [223, 223],
+    ]
+    for (const [sx, sy] of spurStuds) {
+      drawDiamond(sx, sy, 6.5, 6.5, '#fff3bf', '#3b1808')
+    }
+    for (const bx of [26, 230]) {
+      ctx.beginPath()
+      ctx.moveTo(bx + 5.5, 128)
+      ctx.arc(bx, 128, 5.5, 0, Math.PI * 2)
+      ctx.fillStyle = trimHex
+      ctx.fill()
+      ctx.lineWidth = 1.6
+      ctx.strokeStyle = '#140904'
+      ctx.stroke()
+    }
+
+    // Bold double-beveled display lettering
+    ctx.font = `900 ${fontSize}px Impact, "Arial Black", Arial, sans-serif`
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.90)'
+    ctx.shadowBlur = 14
+    ctx.shadowOffsetY = 8
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 15
+    ctx.strokeStyle = '#0e0704'
+    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
+    ctx.restore()
+
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 6.5
+    ctx.strokeStyle = trimHex
+    ctx.strokeText(label, glyphX, glyphY, maxGlyphW)
+
+    const moltenText = ctx.createLinearGradient(0, 62, 0, 198)
+    moltenText.addColorStop(0, '#ffffff')
+    moltenText.addColorStop(0.24, '#fff3bf')
+    moltenText.addColorStop(0.54, trimHex)
+    moltenText.addColorStop(0.80, glowHex)
+    moltenText.addColorStop(1, hiHex)
+    ctx.fillStyle = moltenText
+    ctx.fillText(label, glyphX, glyphY, maxGlyphW)
+
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(34, 42, 188, 86)
+    ctx.clip()
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)'
+    ctx.fillText(label, glyphX, glyphY - 2, maxGlyphW)
+    ctx.restore()
+  }
 
   return Texture.from(canvas)
 }
@@ -3717,34 +4507,46 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       }
     }
 
-    /** Floating `+X GC` win popup rising directly above winning cells/clusters. */
-    const spawnFloatingWinPopup = (cx: number, cy: number, amount: number) => {
+    /** Floating `+X GC` win popup offset cleanly to the upper rim of winning cells so symbol faces stay unobstructed. */
+    const spawnFloatingWinPopup = (cx: number, cy: number, amount: number, upperRimOffset = cellH * 0.46) => {
       if (amount <= 0) return
+      const isBigPop = amount >= stakeRef.current * 10
       const popup = new Container()
       const txtStr = `+${amount >= 100 ? amount.toFixed(0) : amount.toFixed(2)} GC`
       const label = new Text({
         text: txtStr,
         style: new TextStyle({
           fontFamily: '"Arial Black", Impact, Arial, sans-serif',
-          fontSize: amount >= stakeRef.current * 10 ? 18 : 14.5,
+          fontSize: isBigPop ? 15.5 : 12.5,
           fontWeight: '900',
-          fill: 0xfff3bf,
-          stroke: { color: 0x160a00, width: 4.5 },
-          letterSpacing: 0.5,
+          fill: 0xfff8dc,
+          stroke: { color: 0x1c0d00, width: 3.6 },
+          letterSpacing: 0.4,
         }),
       })
       label.anchor.set(0.5)
 
       const bg = new Graphics()
-      const bw = Math.ceil(label.width + 18)
-      const bh = 24
-      bg.roundRect(-bw / 2, -bh / 2, bw, bh, 12)
-      bg.fill({ color: 0x090d16, alpha: 0.82 })
-      bg.stroke({ color: 0xffd43b, width: 1.6, alpha: 0.94 })
+      const bw = Math.ceil(label.width + 16)
+      const bh = isBigPop ? 23 : 20
+      const br = bh / 2
+      // Subtle grounding drop shadow
+      bg.roundRect(-bw / 2, -bh / 2 + 1.5, bw, bh, br)
+      bg.fill({ color: 0x050300, alpha: 0.56 })
+      // Sleek compact metallic gold-and-obsidian pill body
+      bg.roundRect(-bw / 2, -bh / 2, bw, bh, br)
+      bg.fill({ color: 0x1a1205, alpha: 0.92 })
+      bg.stroke({ color: 0xf5c84b, width: 1.6, alpha: 0.98 })
+      // Upper metallic gold bevel sheen + crisp specular hairline
+      bg.roundRect(-bw / 2 + 1.5, -bh / 2 + 1.2, bw - 3, bh * 0.44, br)
+      bg.fill({ color: 0xffdf7a, alpha: 0.24 })
+      bg.moveTo(-bw / 2 + 8, -bh / 2 + 1.6)
+      bg.lineTo(bw / 2 - 8, -bh / 2 + 1.6)
+      bg.stroke({ color: 0xfffbeb, width: 0.9, alpha: 0.72 })
 
       popup.addChild(bg, label)
       const clampedX = Math.max(frameX + bw / 2 + 6, Math.min(frameX + frameW - bw / 2 - 6, cx))
-      const clampedY = Math.max(frameY + 26, Math.min(frameY + frameH - 24, cy))
+      const clampedY = Math.max(frameY + 22, Math.min(frameY + frameH - 22, cy - upperRimOffset))
       popup.position.set(clampedX, clampedY)
       floatingPopupsLayer.addChild(popup)
 
@@ -3780,22 +4582,23 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         const entries = Array.from(grouped.values()).slice(0, 4)
         for (const item of entries) {
           const pt = getCellCenter(item.col, item.row, heights)
+          const rimOffset = pt.dynH * 0.46
           let targetX = pt.cx
-          let targetY = pt.cy - 10
-          // Resolve any remaining visual collision with already-placed popups (minimum 34px Y or 96px X gap)
+          let targetY = Math.max(frameY + 22, pt.cy - rimOffset)
+          // Resolve any remaining visual collision along the upper rim (minimum 26px Y or 88px X gap)
           for (let attempt = 0; attempt < 5; attempt += 1) {
             const collides = placed.some(
-              (p) => Math.abs(p.x - targetX) < 92 && Math.abs(p.y - targetY) < 34,
+              (p) => Math.abs(p.x - targetX) < 88 && Math.abs(p.y - targetY) < 26,
             )
             if (!collides) break
-            targetY -= 34
-            if (targetY < frameY + 30) {
-              targetY = pt.cy + 24 + attempt * 18
-              targetX += attempt % 2 === 0 ? 52 : -52
+            targetY -= 26
+            if (targetY < frameY + 22) {
+              targetY = Math.max(frameY + 22, pt.cy - rimOffset)
+              targetX += (attempt % 2 === 0 ? 1 : -1) * (54 + Math.floor(attempt / 2) * 32)
             }
           }
           placed.push({ x: targetX, y: targetY })
-          spawnFloatingWinPopup(targetX, targetY, item.amount)
+          spawnFloatingWinPopup(targetX, targetY, item.amount, 0)
         }
       } else {
         spawnFloatingWinPopup(frameX + frameW / 2, frameY + frameH * 0.44, res.totalPayout)
@@ -4400,13 +5203,14 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         const nudge = nudgeMap.get(col)
         const duelVal = duelCols.get(col)
         const isBookCol = bookCols.has(col)
+        const isTrueDuelCol = sig === 'duel-vs' || Boolean(showdown)
         const colX = frameX + pad + col * (cellW + gap)
         const colY = frameY + pad
         const colH = frameH - pad * 2
         const curH = Math.max(36, colH * expandT)
         const curY = colY + (colH - curH) / 2
 
-        const rimPrimary = showdown
+        const rimPrimary = isTrueDuelCol
           ? 0xf6a141
           : sig === 'katana-xsplit'
             ? 0x38bdf8
@@ -4416,7 +5220,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 ? 0xfbcd5b
                 : atm.rim
 
-        const isDuelFlipping = duelFlipStep >= 0 && (Boolean(showdown) || (sig === 'duel-vs' && duelVal !== undefined))
+        const isDuelFlipping = isTrueDuelCol && !isBookCol && duelFlipStep >= 0 && (Boolean(showdown) || duelVal !== undefined)
         const colPhase = breathTime * 4.4 + col * 1.37
         const winnerIsTop = showdown
           ? showdown.leftMult >= showdown.rightMult
@@ -4425,8 +5229,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
         // Clipped full-column illustrated banner container
         const banner = new Container()
-        const isDuelColumn = sig === 'duel-vs' && (Boolean(showdown) || duelVal !== undefined)
-        // Physically rattle the expanded duel column during muzzle blasts / KO punch impact & medallion slam
+        const isDuelColumn = isTrueDuelCol && !isBookCol
+        // Physically rattle ONLY true VS Duel columns during muzzle blasts / KO punch impact & medallion slam
         if (isDuelColumn && !reducedMotionRef.current && (isDuelFlipping || duelSlamRecoil > 0.02)) {
           const rattleAmp = duelSlamRecoil > 0.02 ? 7.5 * duelSlamRecoil : 3.4
           const rattleX = Math.sin(breathTime * 74 + col * 3.1 + duelFlipStep * 1.9) * rattleAmp
@@ -4439,26 +5243,12 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
         const innerBg = new Graphics()
         innerBg.roundRect(colX, curY, cellW, curH, 11)
-        innerBg.fill({ color: showdown ? 0x160910 : atm.surfaceDeep, alpha: 0.92 })
+        innerBg.fill({ color: isDuelColumn ? 0x160910 : atm.surfaceDeep, alpha: 0.93 })
         banner.addChild(clipMask, innerBg)
 
-        if (isBookCol) {
-          // Book Special Expanding Symbol showcase
-          innerBg.roundRect(colX + cellW * 0.16, curY + 4, cellW * 0.68, curH - 8, 8)
-          innerBg.fill({ color: rimPrimary, alpha: 0.22 + pulse * 0.12 })
-          const artTex = bookTex ?? heroTex
-          if (artTex) {
-            const sp = new Sprite(artTex)
-            sp.anchor.set(0.5, 0.5)
-            const fitScale = Math.min((cellW * 0.90) / Math.max(1, artTex.width), (curH * 0.65) / Math.max(1, artTex.height))
-            sp.scale.set(fitScale * (1 + pulse * 0.03))
-            sp.position.set(colX + cellW / 2, curY + curH * 0.46)
-            sp.mask = clipMask
-            banner.addChild(sp)
-          }
-        } else {
-          // ANIMATED SPLIT-REEL LIVE2D CLASH CHOREOGRAPHY
-          // Top Challenger (crimson-amber glowing rim + battle lean) vs Bottom Champion (cyan-gold glowing rim + mirrored counter-stance)
+        if (isDuelColumn) {
+          // STRICTLY FOR `duel-vs` / SHOWDOWN SLOTS:
+          // Animated Split-Reel Live2D Challenger-vs-Champion Clash Choreography
           const splitOsc = isDuelFlipping
             ? (duelFlipStep % 2 === 0 ? 0.065 : -0.065)
             : duelSettled
@@ -4483,7 +5273,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           const topBg = new Graphics()
           topBg.poly([colX, curY, colX + cellW, curY, colX + cellW, rightSplitY, colX, leftSplitY])
           topBg.fill({ color: topActiveSurge ? 0x3f1014 : 0x260b10, alpha: 0.94 })
-          // Crimson-amber inner vertical glow
           topBg.roundRect(colX + cellW * 0.12, curY + 4, cellW * 0.76, Math.max(16, splitMidY - curY), 8)
           topBg.fill({ color: topActiveSurge ? 0xff6b35 : 0xf43f5e, alpha: topActiveSurge ? 0.34 + pulse * 0.16 : 0.18 })
           topBg.mask = clipMask
@@ -4496,7 +5285,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           const botBg = new Graphics()
           botBg.poly([colX, leftSplitY, colX + cellW, rightSplitY, colX + cellW, curY + curH, colX, curY + curH])
           botBg.fill({ color: botActiveSurge ? 0x0a2940 : 0x071829, alpha: 0.94 })
-          // Cyan-gold inner vertical glow
           botBg.roundRect(colX + cellW * 0.12, splitMidY - 4, cellW * 0.76, Math.max(16, curY + curH - splitMidY), 8)
           botBg.fill({ color: botActiveSurge ? 0x38bdf8 : 0x0ea5e9, alpha: botActiveSurge ? 0.32 + pulse * 0.16 : 0.18 })
           botBg.mask = clipMask
@@ -4550,7 +5338,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
           // Winner-Side Surge Radiant Halo + Half Rim Highlights
           const splitRim = new Graphics()
-          // Top crimson-amber glowing rim along top half perimeter
           splitRim.moveTo(colX + 2, leftSplitY - 2)
           splitRim.lineTo(colX + 2, curY + 4)
           splitRim.lineTo(colX + cellW - 2, curY + 4)
@@ -4560,7 +5347,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             width: topActiveSurge ? 3.2 : 1.8,
             alpha: topActiveSurge ? 0.95 : 0.65,
           })
-          // Bottom cyan-gold glowing rim along bottom half perimeter
           splitRim.moveTo(colX + 2, leftSplitY + 2)
           splitRim.lineTo(colX + 2, curY + curH - 4)
           splitRim.lineTo(colX + cellW - 2, curY + curH - 4)
@@ -4571,7 +5357,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             alpha: botActiveSurge ? 0.95 : 0.65,
           })
 
-          // Animated Winner-Side Surge Rays
           if (duelSettled || isDuelFlipping) {
             const surgeCenterX = colX + cellW * 0.5
             const surgeCenterY = topActiveSurge
@@ -4589,13 +5374,12 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           splitRim.mask = clipMask
           banner.addChild(splitRim)
 
-          // ANIMATED GLOWING DIAGONAL PLASMA CLASH DIVIDER SLASH + THEME-SPECIFIC LIVE CLASH VFX
+          // Animated Glowing Diagonal Plasma Clash Divider Slash + Duel Clash VFX
           const clashFx = new Graphics()
           const midX = colX + cellW * 0.5
           const midY = (leftSplitY + rightSplitY) * 0.5
           const segCount = 6
 
-          // Outer plasma bloom along jagged diagonal clash line
           for (let pass = 0; pass < 3; pass += 1) {
             const strokeColor = pass === 0 ? 0xf43f5e : pass === 1 ? 0xffd43b : 0xffffff
             const strokeW = pass === 0 ? 9.5 : pass === 1 ? 4.8 : 2.1
@@ -4614,14 +5398,12 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             clashFx.stroke({ color: strokeColor, width: strokeW, alpha: strokeAlpha })
           }
 
-          // Central clash impact star flare
           const flareR = 7 + pulse * 6
           clashFx.circle(midX, midY, flareR * 1.45)
           clashFx.fill({ color: 0xffd43b, alpha: 0.32 + pulse * 0.22 })
           clashFx.circle(midX, midY, flareR * 0.55)
           clashFx.fill({ color: 0xffffff, alpha: 0.95 })
 
-          // Theme-Specific Live Clash VFX animating across the expanded column (100% deterministic)
           if (tplId === 'iron-fist') {
             // Boxing Glove Impact Shockwaves & Arena Ring Flash
             for (let r = 0; r < 3; r += 1) {
@@ -4631,7 +5413,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               clashFx.circle(midX, midY, rad)
               clashFx.stroke({ color: r % 2 === 0 ? 0xff4d2e : 0xffd43b, width: 3.2 * (1 - ringCycle) + 1, alpha })
             }
-            // Knockout speed-impact spikes & arena corner ring flash bars
             for (let k = 0; k < 8; k += 1) {
               const ang = (k / 8) * Math.PI * 2 + colPhase * 0.35
               const inner = 10 + pulse * 4
@@ -4660,7 +5441,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               clashFx.circle(fx, fy, 4.5 + flashPulse * 3)
               clashFx.fill({ color: 0xffffff, alpha: 0.9 })
             }
-            // Rising gunsmoke puffs & brass sparks
             for (let s = 0; s < 8; s += 1) {
               const u1 = deterministicUnit(s * 13.1 + col * 5.7)
               const life = (breathTime * (0.65 + u1 * 0.45) + deterministicUnit(s * 19.3)) % 1
@@ -4675,48 +5455,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 clashFx.fill({ color: 0xffd43b, alpha: alpha * 0.92 })
               }
             }
-          } else if (tplId === 'blue-samurai' || tplId === 'ghostblade-strike') {
-            // Diagonal Spectral Katana Slash Beams
-            const katanaColor = tplId === 'ghostblade-strike' ? 0xc084fc : 0x38bdf8
-            for (let b = 0; b < 3; b += 1) {
-              const sweep = (breathTime * 1.6 + b * 0.34 + col * 0.21) % 1
-              const by = curY + curH * (0.18 + b * 0.30)
-              const alpha = Math.sin(sweep * Math.PI) * 0.94
-              clashFx.moveTo(colX - 2, by + 18)
-              clashFx.lineTo(colX + cellW + 2, by - 18)
-              clashFx.stroke({ color: katanaColor, width: 6.5, alpha: alpha * 0.45 })
-              clashFx.moveTo(colX - 2, by + 18)
-              clashFx.lineTo(colX + cellW + 2, by - 18)
-              clashFx.stroke({ color: 0xe0f2fe, width: 2.2, alpha })
-            }
-          } else if (tplId === 'forge-anvil') {
-            // Molten Hammer Sparks & Glowing Embers
-            for (let e = 0; e < 12; e += 1) {
-              const u1 = deterministicUnit(e * 11.7 + col * 4.3)
-              const u2 = deterministicUnit(e * 23.9 + col * 2.1)
-              const life = (breathTime * (0.9 + u1 * 0.6) + u2) % 1
-              const ang = -Math.PI * 0.15 - u1 * Math.PI * 0.7
-              const dist = life * Math.max(cellW * 0.78, 48)
-              const ex = midX + Math.cos(ang) * dist * (e % 2 === 0 ? 1 : -1)
-              const ey = midY + Math.sin(ang) * dist + life * life * 24
-              const alpha = (1 - life) * 0.95
-              clashFx.circle(ex, ey, 2.6 * (1 - life * 0.5))
-              clashFx.fill({ color: e % 3 === 0 ? 0xfff3bf : 0xff6b35, alpha })
-            }
-          } else if (tplId === 'dust-rail') {
-            // Rail Express Gold Speed Lines
-            for (let l = 0; l < 8; l += 1) {
-              const u = deterministicUnit(l * 17.3 + col * 6.1)
-              const flow = (breathTime * 2.2 + u) % 1
-              const lx = colX + 6 + u * (cellW - 12)
-              const ly = curY + curH * (1 - flow)
-              const len = 18 + (l % 3) * 10
-              clashFx.moveTo(lx, Math.min(curY + curH, ly + len))
-              clashFx.lineTo(lx, Math.max(curY, ly))
-              clashFx.stroke({ color: l % 2 === 0 ? 0xffd43b : 0xfff3bf, width: 2.1, alpha: Math.sin(flow * Math.PI) * 0.88 })
-            }
           } else {
-            // Default plasma clash sparks for other expanding wild slots
             for (let pIdx = 0; pIdx < 8; pIdx += 1) {
               const u = deterministicUnit(pIdx * 15.7 + col * 3.9)
               const life = (breathTime * (0.95 + u * 0.5) + u) % 1
@@ -4730,40 +5469,123 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
           clashFx.mask = clipMask
           banner.addChild(clashFx)
+        } else {
+          // ALL NON-DUEL EXPANDING WILDS (Miko Spirit, Ghostblade Strike, Blue Samurai, Dust Rail,
+          // Storm Banner, Book Expand, etc.): Clean, single full-height framed Hero Wild Banner
+          // with theme-accented luminous aura, subtle foil shimmer & unobstructed centered hero art
+          const heroBackdrop = new Graphics()
+          // Rich vertical sanctuary/spotlight glow behind hero artwork
+          heroBackdrop.roundRect(colX + 4, curY + 4, cellW - 8, curH - 8, 9)
+          heroBackdrop.fill({ color: atm.surface, alpha: 0.52 })
+          heroBackdrop.roundRect(colX + cellW * 0.14, curY + 8, cellW * 0.72, curH - 16, 10)
+          heroBackdrop.fill({ color: rimPrimary, alpha: 0.17 + pulse * 0.08 })
+          heroBackdrop.roundRect(colX + cellW * 0.28, curY + 22, cellW * 0.44, curH - 48, 8)
+          heroBackdrop.fill({ color: atm.highlight, alpha: 0.10 + pulse * 0.06 })
+          heroBackdrop.mask = clipMask
+          banner.addChild(heroBackdrop)
+
+          // Single centered full-height hero artwork (zero diagonal clash cut, natural colors)
+          const artTex = isBookCol ? (bookTex ?? heroTex) : heroTex
+          if (artTex) {
+            const sp = new Sprite(artTex)
+            const isPortraitHero = !isBookCol && artTex.height > artTex.width * 1.12
+            const heroBreath = reducedMotionRef.current ? 0 : Math.sin(colPhase * 0.85)
+            const fitScale = isPortraitHero
+              ? Math.min((cellW * 1.56) / Math.max(1, artTex.width), (curH * 0.84) / Math.max(1, artTex.height))
+              : Math.min((cellW * 0.90) / Math.max(1, artTex.width), (curH * 0.66) / Math.max(1, artTex.height))
+            sp.anchor.set(0.5, isPortraitHero ? 0.46 : 0.5)
+            sp.scale.set(fitScale * (1 + heroBreath * 0.022))
+            sp.position.set(
+              colX + cellW / 2,
+              curY + curH * 0.47 + heroBreath * 1.8,
+            )
+            sp.mask = clipMask
+            banner.addChild(sp)
+          }
+
+          // Subtle luxury foil shimmer & gentle theme ambient motes (never cutting across the portrait face)
+          const sheenGfx = new Graphics()
+          const shimmerProgress = (breathTime * 0.42 + col * 0.27) % 1
+          const sheenY = curY - 40 + shimmerProgress * (curH + 80)
+          sheenGfx.poly([
+            colX - 4, sheenY + 14,
+            colX + cellW + 4, sheenY - 14,
+            colX + cellW + 4, sheenY + 10,
+            colX - 4, sheenY + 38,
+          ])
+          sheenGfx.fill({ color: 0xffffff, alpha: 0.08 + pulse * 0.04 })
+
+          // Gentle floating outer-margin sparkles matching theme atmosphere
+          for (let m = 0; m < 6; m += 1) {
+            const u1 = deterministicUnit(m * 13.7 + col * 4.9)
+            const life = (breathTime * (0.45 + u1 * 0.35) + deterministicUnit(m * 23.1)) % 1
+            const side = m % 2 === 0 ? 0.12 + u1 * 0.16 : 0.72 + u1 * 0.16
+            const mx = colX + cellW * side
+            const my = curY + curH * (0.86 - life * 0.72)
+            sheenGfx.circle(mx, my, 1.8 + (m % 2) * 0.9)
+            sheenGfx.fill({ color: m % 2 === 0 ? 0xfff8dc : rimPrimary, alpha: Math.sin(life * Math.PI) * 0.72 })
+          }
+          sheenGfx.mask = clipMask
+          banner.addChild(sheenGfx)
         }
 
         // Bottom & top contrast bands inside column so crests & multiplier medallions pop
         const bands = new Graphics()
-        bands.roundRect(colX, curY + curH - Math.min(62, curH * 0.34), cellW, Math.min(62, curH * 0.34), 9)
-        bands.fill({ color: 0x05080f, alpha: 0.72 })
-        bands.roundRect(colX, curY, cellW, Math.min(34, curH * 0.22), 9)
-        bands.fill({ color: 0x05080f, alpha: 0.58 })
+        bands.roundRect(colX, curY + curH - Math.min(58, curH * 0.30), cellW, Math.min(58, curH * 0.30), 9)
+        bands.fill({ color: 0x05080f, alpha: 0.70 })
+        bands.roundRect(colX, curY, cellW, Math.min(30, curH * 0.18), 9)
+        bands.fill({ color: 0x05080f, alpha: 0.62 })
         bands.mask = clipMask
         banner.addChild(bands)
 
-        // Glowing border + bespoke katana / lightning / flame / rail rim accents
+        // Theme-accented beveled frame + clean edge accents (zero diagonal face cuts)
         const frame = new Graphics()
         frame.roundRect(colX - 3, curY - 3, cellW + 6, curH + 6, 14)
-        frame.stroke({ color: rimPrimary, width: 4.5, alpha: 0.32 + pulse * 0.26 })
+        frame.stroke({ color: rimPrimary, width: 4.5, alpha: 0.30 + pulse * 0.24 })
         frame.roundRect(colX - 1, curY - 1, cellW + 2, curH + 2, 12)
-        frame.stroke({ color: 0xfff3bf, width: 2.4, alpha: 0.96 })
+        frame.stroke({ color: isDuelColumn ? 0xfff3bf : rimPrimary, width: 2.5, alpha: 0.96 })
+        frame.roundRect(colX + 2.5, curY + 2.5, cellW - 5, curH - 5, 9.5)
+        frame.stroke({ color: 0xfff8dc, width: 1.15, alpha: 0.68 + pulse * 0.18 })
+
+        // Beveled metallic corner brackets
+        const bk = Math.min(13, cellW * 0.14)
+        const bx1 = colX + 3
+        const bx2 = colX + cellW - 3
+        const by1 = curY + 3
+        const by2 = curY + curH - 3
+        frame.moveTo(bx1, by1 + bk)
+        frame.lineTo(bx1, by1)
+        frame.lineTo(bx1 + bk, by1)
+        frame.moveTo(bx2 - bk, by1)
+        frame.lineTo(bx2, by1)
+        frame.lineTo(bx2, by1 + bk)
+        frame.moveTo(bx1, by2 - bk)
+        frame.lineTo(bx1, by2)
+        frame.lineTo(bx1 + bk, by2)
+        frame.moveTo(bx2 - bk, by2)
+        frame.lineTo(bx2, by2)
+        frame.lineTo(bx2, by2 - bk)
+        frame.stroke({ color: 0xfff3bf, width: 2.1, alpha: 0.94 })
 
         if (sig === 'katana-xsplit') {
-          // Electric cyan katana edge slashes
-          frame.moveTo(colX + 4, curY + curH * 0.28)
-          frame.lineTo(colX + cellW - 4, curY + curH * 0.16)
-          frame.moveTo(colX + 4, curY + curH * 0.74)
-          frame.lineTo(colX + cellW - 4, curY + curH * 0.62)
-          frame.stroke({ color: 0x7dd3fc, width: 2.8, alpha: 0.7 + pulse * 0.28 })
+          // Clean glowing cyber-katana outer rail highlights (strictly along frame edges)
+          const railColor = tplId === 'ghostblade-strike' ? 0xc084fc : 0x7dd3fc
+          frame.moveTo(colX - 1, curY + 28)
+          frame.lineTo(colX - 1, curY + curH - 44)
+          frame.moveTo(colX + cellW + 1, curY + 28)
+          frame.lineTo(colX + cellW + 1, curY + curH - 44)
+          frame.stroke({ color: railColor, width: 2.2, alpha: 0.68 + pulse * 0.28 })
         } else if (nudge) {
-          // xNudge vertical golden rail chevrons
+          // xNudge vertical golden rail chevrons placed cleanly along the outer margins
           for (let s = 0; s < 3; s += 1) {
-            const cy = curY + 34 + s * ((curH - 94) / 2)
-            frame.moveTo(colX + cellW / 2 - 11, cy + 5)
-            frame.lineTo(colX + cellW / 2, cy - 5)
-            frame.lineTo(colX + cellW / 2 + 11, cy + 5)
-            frame.stroke({ color: 0xffd43b, width: 2.2, alpha: 0.55 + pulse * 0.4 })
+            const cy = curY + 42 + s * ((curH - 110) / 2)
+            for (const mx of [colX + 9, colX + cellW - 9]) {
+              frame.moveTo(mx - 4, cy + 4)
+              frame.lineTo(mx, cy - 3)
+              frame.lineTo(mx + 4, cy + 4)
+            }
           }
+          frame.stroke({ color: 0xffd43b, width: 2, alpha: 0.62 + pulse * 0.34 })
         } else if (sig === 'thunder-sync') {
           const tick = Math.floor(breathTime * 16)
           drawLightningBolt(frame, colX, curY + 6, colX, curY + curH - 6, tick + col * 11, 4.5, 0.9, 0x58b8ff, 0xe8f7ff)
@@ -4773,7 +5595,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
         // Top column header tag (never truncated, theme-accurate)
         if (animProgress >= 0.25) {
-          const topLabelStr = showdown
+          const topLabelStr = isDuelColumn
             ? tplId === 'iron-fist'
               ? 'KO DUEL'
               : 'VS DUEL'
@@ -4782,17 +5604,20 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               : isBookCol
                 ? 'EXPAND'
                 : sig === 'katana-xsplit'
-                  ? 'xSPLIT'
+                  ? 'xSPLIT WILD'
                   : 'WILD'
+          const isWideTopTag = topLabelStr.length >= 9
           const topTag = new Text({
             text: topLabelStr,
             style: new TextStyle({
               fontFamily: '"Arial Black", Impact, Arial, sans-serif',
-              fontSize: Math.min(11, Math.max(8.5, cellW * 0.115)),
+              fontSize: isWideTopTag
+                ? Math.min(9.5, Math.max(7.5, cellW * 0.095))
+                : Math.min(11, Math.max(8.5, cellW * 0.115)),
               fontWeight: '900',
               fill: 0xfff3bf,
               stroke: { color: 0x05080f, width: 3 },
-              letterSpacing: 0.8,
+              letterSpacing: isWideTopTag ? 0.45 : 0.8,
             }),
           })
           topTag.anchor.set(0.5)
@@ -4800,8 +5625,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           banner.addChild(topTag)
         }
 
-        // VS Showdown mini clash strip above the multiplier medallion (ONLY for duel-vs slots)
-        if (showdown && animProgress >= 0.3) {
+        // VS Showdown mini clash strip above the multiplier medallion (STRICTLY for true duel-vs columns)
+        if (isDuelColumn && showdown && animProgress >= 0.3) {
           const activeFighter =
             isDuelFlipping
               ? duelFlipStep % 2 === 0
@@ -4826,7 +5651,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         // Bold Slamming Ornate Multiplier Medallion at center-bottom of the vertical column banner
         if (animProgress >= 0.32) {
           const medT = Math.min(1, (animProgress - 0.32) / 0.34)
-          const slamOvershoot = duelSlamRecoil > 0.02 ? duelSlamRecoil * 0.56 : 0
+          const slamOvershoot = duelSlamRecoil > 0.02 ? duelSlamRecoil * (isDuelColumn ? 0.56 : 0.28) : 0
           const medScale = isDuelFlipping
             ? 1.08 + (duelFlipStep % 2 === 0 ? 0.12 : -0.05)
             : medT < 1
@@ -4857,7 +5682,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             plate.circle(0, 0, Math.max(mw, mh) * (0.45 + invRecoil * 0.65))
             plate.stroke({ color: 0xfef08a, width: 3.6 * duelSlamRecoil + 0.8, alpha: duelSlamRecoil * 0.92 })
           }
-          // Pulsing winner-colored impact halo behind medallion
+          // Pulsing halo behind medallion (duel winner color for VS duels; theme rimPrimary for non-duel banners)
           plate.poly([
             -mw / 2 + cut, -mh / 2 - 3,
             mw / 2 - cut, -mh / 2 - 3,
@@ -4866,7 +5691,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             -mw / 2 + cut, mh / 2 + 3,
             -mw / 2 - 3, 0,
           ])
-          plate.fill({ color: winnerIsTop ? 0xff6b35 : 0x38bdf8, alpha: 0.36 + pulse * 0.24 })
+          plate.fill({
+            color: isDuelColumn ? (winnerIsTop ? 0xff6b35 : 0x38bdf8) : rimPrimary,
+            alpha: 0.34 + pulse * 0.22,
+          })
 
           // Ornate metallic shield plate
           plate.poly([
@@ -4878,7 +5706,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             -mw / 2, 0,
           ])
           plate.fill({ color: 0x0d1322, alpha: 0.98 })
-          plate.stroke({ color: 0xffd43b, width: 2.5, alpha: 0.98 })
+          plate.stroke({ color: 0xffd43b, width: 2.4, alpha: 0.98 })
 
           const medLabel = new Text({
             text: medTextStr,
@@ -5077,26 +5905,41 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const sig = template.signatureMechanic
       const pulse = 0.5 + 0.5 * Math.sin(clock * 6)
 
+      const expandedColsSet = new Set<number>(
+        allStopped && result
+          ? [
+              ...(result.expandedWildReels ?? []),
+              ...(result.duelShowdowns?.map((d) => d.column) ?? []),
+              ...(result.duelMultipliers?.map((d) => d.column) ?? []),
+              ...(result.nudgeReels?.map((n) => n.column) ?? []),
+              ...(result.bookExpandedReels ?? []),
+            ]
+          : [],
+      )
+
       const spotsMap = activeSpotsPropRef.current ?? result?.multiplierSpots ?? null
-      const lanterns = roamingWildsPropRef.current ?? result?.roamingWilds ?? []
+      const rawLanterns = roamingWildsPropRef.current ?? result?.roamingWilds ?? []
+      const visibleLanterns = rawLanterns.filter((l) => !expandedColsSet.has(l.col))
       const wheelMult = allStopped ? result?.bonusWheelMultiplier : undefined
       const sandstorm = Boolean(allStopped && result?.sandstormTriggered)
 
+      const nonExpandedSplitCells = result?.splitCells?.filter((s) => !expandedColsSet.has(s.col))
       const visibleSplitCells =
-        result?.splitCells && typeof maxKatanaCols === 'number'
+        nonExpandedSplitCells && typeof maxKatanaCols === 'number'
           ? (() => {
-              const sortedCols = Array.from(new Set(result.splitCells.map((s) => s.col))).sort((a, b) => a - b)
+              const sortedCols = Array.from(new Set(nonExpandedSplitCells.map((s) => s.col))).sort((a, b) => a - b)
               const allowedCols = new Set(sortedCols.slice(0, Math.max(0, maxKatanaCols)))
-              return result.splitCells.filter((s) => allowedCols.has(s.col))
+              return nonExpandedSplitCells.filter((s) => allowedCols.has(s.col))
             })()
-          : result?.splitCells
+          : nonExpandedSplitCells
 
       const nextKey = [
         sig,
         allStopped ? '1' : '0',
+        Array.from(expandedColsSet).sort((a, b) => a - b).join(','),
         spotsMap ? Object.entries(spotsMap).map(([k, v]) => `${k}=${v}`).join(',') : '',
         result?.collectorTrail?.rescueType ?? '',
-        lanterns.map((l) => `${l.col}:${l.row}:${l.multiplier}`).join(','),
+        visibleLanterns.map((l) => `${l.col}:${l.row}:${l.multiplier}`).join(','),
         visibleSplitCells?.map((s) => `${s.col}:${s.row}:${s.splitFactor}:${s.direction}`).join(',') ?? '',
         result?.syncedReels?.join(',') ?? '',
         wheelMult ?? '',
@@ -5184,6 +6027,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       // 3. ENHANCED KATANA xSPLIT: Crescent Slash Arcs + Visibly Split Twin/Quad Mini-Symbols!
       if (sig === 'katana-xsplit' && allStopped && result && visibleSplitCells?.length) {
         for (const sc of visibleSplitCells) {
+          if (expandedColsSet.has(sc.col)) continue
           const dynH = getColumnCellHeight(sc.col, heights)
           const x = frameX + pad + sc.col * (cellW + gap)
           const y = frameY + pad + sc.row * (dynH + gap)
@@ -5310,9 +6154,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       }
 
       // 4. ROAMING SPIRIT LANTERNS (Miko Spirit)
-      if (sig === 'roaming-lanterns' && lanterns.length > 0) {
+      if (sig === 'roaming-lanterns' && visibleLanterns.length > 0) {
         const bob = Math.sin(clock * 4.2) * 3.5
-        for (const lantern of lanterns) {
+        for (const lantern of visibleLanterns) {
+          if (expandedColsSet.has(lantern.col)) continue
           const { cx, cy, dynH } = getCellCenter(lantern.col, lantern.row, heights)
           const ly = cy + bob
           signatureGfx.circle(cx, ly, Math.min(cellW, dynH) * 0.38)
@@ -5388,8 +6233,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         for (let i = 0; i < count; i += 1) {
           const a0 = rot + (i / count) * Math.PI * 2
           const a1 = rot + ((i + 1) / count) * Math.PI * 2
-          signatureGfx.moveTo(cx, cy)
+          signatureGfx.moveTo(cx + Math.cos(a0) * r, cy + Math.sin(a0) * r)
           signatureGfx.arc(cx, cy, r, a0, a1)
+          signatureGfx.lineTo(cx, cy)
           signatureGfx.closePath()
           signatureGfx.fill({ color: i % 2 === 0 ? 0x3b1224 : 0x5c1836, alpha: 0.95 })
           signatureGfx.stroke({ color: 0xffd166, width: 1.4, alpha: 0.8 })
@@ -5922,7 +6768,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         if (sym.proceduralRank) {
           const key = getSymbolTextureKey(sym)
           if (!loadedTextures.has(key)) {
-            const tex = createProceduralRankTexture(sym.label, atm)
+            const tex = createProceduralRankTexture(sym.label, atm, template.cabinetTheme)
             loadedTextures.set(key, tex)
             proceduralTextures.push(tex)
           }
@@ -6372,8 +7218,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               )
               if (hasScatter && !active.scatterSoundCols.has(column)) {
                 active.scatterSoundCols.add(column)
-                playSound('slotScatter', { step: active.scatterSoundCount })
                 active.scatterSoundCount += 1
+                const scatterScaleRate = [1.0, 1.25, 1.5, 2.0][Math.min(3, active.scatterSoundCount - 1)]
+                playSound('slotScatter', {
+                  step: active.scatterSoundCount - 1,
+                  rate: scatterScaleRate,
+                  pan: ((column / Math.max(1, template.reels - 1)) - 0.5) * 0.45,
+                })
                 const scatterRow = scatterSym
                   ? active.result.grid[column]?.slice(0, activeH).indexOf(scatterSym.id) ?? 0
                   : 0
@@ -6909,7 +7760,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               if (step.stepPayout > 0 && step.winningCells.length > 0) {
                 const mid = step.winningCells[Math.floor(step.winningCells.length / 2)]
                 const pt = getCellCenter(mid[0], mid[1], heights)
-                spawnFloatingWinPopup(pt.cx, pt.cy - 8, step.stepPayout)
+                spawnFloatingWinPopup(pt.cx, pt.cy, step.stepPayout, pt.dynH * 0.46)
               }
               playSound('slotCascade', { step: activeStepIdx })
               if (activeStepIdx >= 2) triggerShake(3.2, 0.16)

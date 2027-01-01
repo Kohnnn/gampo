@@ -21,7 +21,15 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { audioEngine, bgmEngine, playSound } from '../core/audio'
+import {
+  audioEngine,
+  bgmEngine,
+  getAudioMixState,
+  playSound,
+  setMusicEnabled,
+  startAmbientTheme,
+  stopAmbientTheme,
+} from '../core/audio'
 import { computeHuntSummary, useBonusHuntStore } from '../core/bonusHuntStore'
 import { formatCredits, round2 } from '../core/format'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../core/oddsModeStore'
@@ -220,9 +228,27 @@ export function SlotCinemaConsole({
   const [switcherQuery, setSwitcherQuery] = useState('')
   const [stakeDraft, setStakeDraft] = useState(() => String(stake))
   const [winFlashing, setWinFlashing] = useState(false)
+  const [mixSnapshot, setMixSnapshot] = useState(() => getAudioMixState())
 
   const autoPopoverRef = useRef<HTMLDivElement>(null)
   const autoMobilePopoverRef = useRef<HTMLDivElement>(null)
+
+  const musicEnabled = bgmEnabled || mixSnapshot.musicEnabled
+  const musicActive = musicEnabled && !soundMuted
+  const activeAmbientLabel = musicActive && mixSnapshot.activeTheme ? mixSnapshot.activeTheme : 'off'
+
+  useEffect(() => {
+    if (bgmEnabled && !soundMuted) {
+      startAmbientTheme(currentSlotId)
+    } else {
+      stopAmbientTheme()
+    }
+    setMixSnapshot(getAudioMixState())
+  }, [bgmEnabled, currentSlotId, soundMuted])
+
+  useEffect(() => () => {
+    stopAmbientTheme()
+  }, [])
 
   useEffect(() => {
     setStakeDraft(String(stake))
@@ -312,13 +338,36 @@ export function SlotCinemaConsole({
     const nextMuted = !soundMuted
     setAudioPrefs({ soundMuted: nextMuted })
     audioEngine.setMuted(nextMuted)
-    if (!nextMuted) playSound('click')
+    if (nextMuted) {
+      stopAmbientTheme()
+    } else {
+      const mix = getAudioMixState()
+      if (bgmEnabled || mix.musicEnabled) {
+        startAmbientTheme(currentSlotId)
+      }
+      playSound('click')
+    }
+    setMixSnapshot(getAudioMixState())
   }
 
   const handleToggleBgm = () => {
-    const nextEnabled = !bgmEnabled
-    toggleBgm()
-    bgmEngine.setEnabled(nextEnabled)
+    const mix = getAudioMixState()
+    const nextEnabled = !(bgmEnabled || mix.musicEnabled)
+    if (bgmEnabled !== nextEnabled) {
+      toggleBgm()
+    }
+    if (nextEnabled) {
+      setMusicEnabled(true)
+      bgmEngine.setEnabled(true)
+      if (!soundMuted) {
+        startAmbientTheme(currentSlotId)
+      }
+    } else {
+      stopAmbientTheme()
+      setMusicEnabled(false)
+      bgmEngine.setEnabled(false)
+    }
+    setMixSnapshot(getAudioMixState())
     playSound('click')
   }
 
@@ -520,7 +569,7 @@ export function SlotCinemaConsole({
   return (
     <>
       <div
-        className="relative overflow-x-clip border-t border-white/12 bg-gradient-to-b from-[#111829] via-[#0a0f1c] to-[#060912] px-2.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:px-4 sm:pt-3"
+        className="relative overflow-x-clip border-t border-white/12 bg-gradient-to-b from-[#111829] via-[#0a0f1c] to-[#060912] px-2.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:px-3 sm:py-1.5 sm:pb-1.5"
         aria-label="Slot cinema control console"
       >
         {/* MOBILE THUMB-ZONE BOTTOM SPIN DECK (< 640px) */}
@@ -589,10 +638,11 @@ export function SlotCinemaConsole({
               <button
                 type="button"
                 onClick={handleToggleBgm}
-                aria-label={bgmEnabled ? 'Disable slot BGM' : 'Enable slot BGM'}
-                aria-pressed={bgmEnabled && !soundMuted}
+                aria-label={musicEnabled ? 'Disable slot BGM' : 'Enable slot BGM'}
+                aria-pressed={musicActive}
+                data-ambient-theme={activeAmbientLabel}
                 className={`grid h-7 w-7 place-items-center rounded-lg border ${
-                  bgmEnabled && !soundMuted
+                  musicActive
                     ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-300'
                     : 'border-white/8 bg-white/[0.02] text-slate-500'
                 }`}
@@ -877,18 +927,18 @@ export function SlotCinemaConsole({
         </div>
 
         {/* DESKTOP / TABLET FULL CINEMA CONSOLE (>= 640px) */}
-        <div className="hidden flex-col gap-3 sm:flex xl:flex-row xl:items-center xl:justify-between">
+        <div className="hidden flex-col gap-1.5 sm:flex xl:flex-row xl:items-center xl:justify-between xl:gap-2">
           {/* LEFT CONTROLS: Rules, Audio/BGM, Bonus Hunt, 21 Slots, Fullscreen */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5 xl:justify-start">
-            <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 xl:justify-start">
+            <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={onOpenPaytable}
                 title="Rules & Paytable"
                 aria-label="Open rules and paytable"
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-xs font-bold text-slate-200 transition hover:border-amber-300/45 hover:bg-amber-400/10 hover:text-amber-200"
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-2 text-[11px] font-bold text-slate-200 transition hover:border-amber-300/45 hover:bg-amber-400/10 hover:text-amber-200"
               >
-                <BookOpen className="h-4 w-4 text-amber-300" />
+                <BookOpen className="h-3.5 w-3.5 text-amber-300" />
                 <span className="hidden sm:inline">Paytable</span>
               </button>
 
@@ -898,28 +948,33 @@ export function SlotCinemaConsole({
                 title={soundMuted ? 'Unmute SFX' : 'Mute SFX'}
                 aria-label={soundMuted ? 'Unmute sound effects' : 'Mute sound effects'}
                 aria-pressed={!soundMuted}
-                className={`grid h-10 w-10 place-items-center rounded-xl border transition ${
+                className={`grid h-8 w-8 place-items-center rounded-xl border transition ${
                   soundMuted
                     ? 'border-white/8 bg-white/[0.02] text-slate-500 hover:text-slate-200'
                     : 'border-white/12 bg-white/[0.05] text-slate-200 hover:border-white/25 hover:text-white'
                 }`}
               >
-                {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
               </button>
 
               <button
                 type="button"
                 onClick={handleToggleBgm}
-                title={bgmEnabled ? 'Disable Studio BGM' : 'Enable Studio BGM'}
-                aria-label={bgmEnabled ? 'Disable slot BGM' : 'Enable slot BGM'}
-                aria-pressed={bgmEnabled && !soundMuted}
-                className={`grid h-10 w-10 place-items-center rounded-xl border transition ${
-                  bgmEnabled && !soundMuted
+                title={
+                  musicActive
+                    ? `Disable Studio Music (${mixSnapshot.activeTheme ?? 'ambient'} bed)`
+                    : 'Enable Studio Music & Ambient Bed'
+                }
+                aria-label={musicEnabled ? 'Disable slot BGM' : 'Enable slot BGM'}
+                aria-pressed={musicActive}
+                data-ambient-theme={activeAmbientLabel}
+                className={`grid h-8 w-8 place-items-center rounded-xl border transition ${
+                  musicActive
                     ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.22)]'
                     : 'border-white/8 bg-white/[0.02] text-slate-500 hover:text-slate-200'
                 }`}
               >
-                <Music className="h-4 w-4" />
+                <Music className="h-3.5 w-3.5" />
               </button>
 
               <button
@@ -930,16 +985,16 @@ export function SlotCinemaConsole({
                 }}
                 title="Session Telemetry & Multi-Slot Bonus Hunt"
                 aria-label="Open session telemetry and bonus hunt"
-                className={`relative inline-flex h-10 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-extrabold transition ${
+                className={`relative inline-flex h-8 items-center gap-1 rounded-xl border px-2 text-[11px] font-extrabold transition ${
                   huntSummary.queuedCount > 0 || collectMode
                     ? 'border-amber-400/55 bg-amber-500/15 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.22)]'
                     : 'border-white/10 bg-white/[0.04] text-slate-200 hover:border-amber-300/40 hover:text-amber-200'
                 }`}
               >
-                <Trophy className="h-4 w-4 text-amber-300" />
-                <span className="hidden md:inline">Hunt</span>
+                <Trophy className="h-3.5 w-3.5 text-amber-300" />
+                <span className="hidden md:inline xl:hidden 2xl:inline">Hunt</span>
                 {huntSummary.queuedCount > 0 && (
-                  <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black leading-none text-slate-950 tabular-nums">
+                  <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[9.5px] font-black leading-none text-slate-950 tabular-nums">
                     {huntSummary.queuedCount}
                   </span>
                 )}
@@ -956,9 +1011,9 @@ export function SlotCinemaConsole({
                 }}
                 title="Switch between all 21 slots"
                 aria-label="Open 21 slots quick switcher"
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-xs font-bold text-slate-200 transition hover:border-sky-400/45 hover:bg-sky-500/10 hover:text-sky-200"
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-2 text-[11px] font-bold text-slate-200 transition hover:border-sky-400/45 hover:bg-sky-500/10 hover:text-sky-200"
               >
-                <Grid3X3 className="h-4 w-4 text-sky-300" />
+                <Grid3X3 className="h-3.5 w-3.5 text-sky-300" />
                 <span className="hidden sm:inline">21 Slots</span>
               </button>
 
@@ -972,176 +1027,217 @@ export function SlotCinemaConsole({
                   title={isFullscreen ? 'Exit Fullscreen' : 'Cinema Fullscreen'}
                   aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
                   aria-pressed={isFullscreen}
-                  className="grid h-10 w-10 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-200 transition hover:border-white/25 hover:bg-white/10 hover:text-white"
+                  className="grid h-8 w-8 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-200 transition hover:border-white/25 hover:bg-white/10 hover:text-white"
                 >
-                  {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                  {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
                 </button>
               )}
             </div>
           </div>
 
-          {/* CENTER READOUTS & STAKE CLUSTER */}
-          <div className="flex flex-1 flex-wrap items-center justify-center gap-2 lg:gap-2.5">
-            {/* Balance & Last Win Readouts */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="min-w-[116px] rounded-xl border border-white/10 bg-[#050811]/90 px-3 py-1.5 shadow-inner">
-                <span className="block text-[9px] font-black uppercase tracking-[0.18em] text-slate-400">
-                  Balance (GC)
-                </span>
-                <span
-                  title={formatCredits(balance)}
-                  className="block truncate text-sm font-black text-white tabular-nums"
-                >
-                  {formatCompactCredits(balance)}
-                </span>
-              </div>
+          {/* CENTER READOUTS, STAKE CLUSTER & INLINE COMPACT VIP STAKES */}
+          <div className="flex min-w-0 flex-1 flex-col items-center gap-1">
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {/* Balance & Last Win Readouts */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <div className="min-w-[94px] rounded-xl border border-white/10 bg-[#050811]/90 px-2.5 py-0.5 shadow-inner">
+                  <span className="block text-[8px] font-black uppercase tracking-[0.16em] text-slate-400">
+                    Balance (GC)
+                  </span>
+                  <span
+                    title={formatCredits(balance)}
+                    className="block truncate text-xs font-black text-white tabular-nums"
+                  >
+                    {formatCompactCredits(balance)}
+                  </span>
+                </div>
 
-              <div
-                className={`min-w-[116px] rounded-xl border px-3 py-1.5 shadow-inner transition-all duration-300 ${
-                  winFlashing
-                    ? 'border-emerald-400/75 bg-emerald-500/20 shadow-[0_0_24px_rgba(16,185,129,0.35)]'
-                    : lastWin > 0
-                      ? 'border-amber-400/40 bg-amber-500/10'
-                      : 'border-white/10 bg-[#050811]/90'
-                }`}
-              >
-                <span className="block text-[9px] font-black uppercase tracking-[0.18em] text-slate-400">
-                  Last Win (GC)
-                </span>
-                <span
-                  title={formatCredits(lastWin)}
-                  className={`block truncate text-sm font-black tabular-nums ${
+                <div
+                  className={`min-w-[94px] rounded-xl border px-2.5 py-0.5 shadow-inner transition-all duration-300 ${
                     winFlashing
-                      ? 'text-emerald-200'
+                      ? 'border-emerald-400/75 bg-emerald-500/20 shadow-[0_0_24px_rgba(16,185,129,0.35)]'
                       : lastWin > 0
-                        ? 'text-amber-300'
-                        : 'text-slate-300'
+                        ? 'border-amber-400/40 bg-amber-500/10'
+                        : 'border-white/10 bg-[#050811]/90'
                   }`}
                 >
-                  {formatCompactCredits(lastWin)}
-                </span>
+                  <span className="block text-[8px] font-black uppercase tracking-[0.16em] text-slate-400">
+                    Last Win (GC)
+                  </span>
+                  <span
+                    title={formatCredits(lastWin)}
+                    className={`block truncate text-xs font-black tabular-nums ${
+                      winFlashing
+                        ? 'text-emerald-200'
+                        : lastWin > 0
+                          ? 'text-amber-300'
+                          : 'text-slate-300'
+                    }`}
+                  >
+                    {formatCompactCredits(lastWin)}
+                  </span>
+                </div>
               </div>
-            </div>
 
-            {/* Stake Stepper (-, editable GC input, +, 1/2, 2x) */}
-            <div className="flex items-center gap-1 rounded-xl border border-white/12 bg-[#050811]/95 p-1 shadow-inner">
-              <button
-                type="button"
-                disabled={controlsLocked || stake <= minStake}
-                onClick={() => adjustStake(stepStakeValue(stake, -1, minStake, effectiveMaxStake))}
-                aria-label="Decrease stake"
-                className="grid h-8 w-8 place-items-center rounded-lg bg-white/[0.06] text-slate-200 transition hover:bg-white/15 disabled:opacity-35"
-              >
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-
-              <div className="flex flex-col items-center px-1">
-                <label
-                  htmlFor={`cinema-stake-${currentSlotId}`}
-                  className="text-[8px] font-black uppercase tracking-[0.2em] text-slate-400"
+              {/* Stake Stepper (-, editable GC input, +, 1/2, 2x) */}
+              <div className="flex items-center gap-0.5 rounded-xl border border-white/12 bg-[#050811]/95 p-0.5 shadow-inner">
+                <button
+                  type="button"
+                  disabled={controlsLocked || stake <= minStake}
+                  onClick={() => adjustStake(stepStakeValue(stake, -1, minStake, effectiveMaxStake))}
+                  aria-label="Decrease stake"
+                  className="grid h-7 w-7 place-items-center rounded-lg bg-white/[0.06] text-slate-200 transition hover:bg-white/15 disabled:opacity-35"
                 >
-                  Stake (GC)
-                </label>
-                <input
-                  id={`cinema-stake-${currentSlotId}`}
-                  type="number"
-                  min={minStake}
-                  max={effectiveMaxStake}
-                  step="0.5"
+                  <Minus className="h-3 w-3" />
+                </button>
+
+                <div className="flex flex-col items-center px-1">
+                  <label
+                    htmlFor={`cinema-stake-${currentSlotId}`}
+                    className="text-[7.5px] font-black uppercase tracking-[0.18em] text-slate-400 leading-none"
+                  >
+                    Stake (GC)
+                  </label>
+                  <input
+                    id={`cinema-stake-${currentSlotId}`}
+                    type="number"
+                    min={minStake}
+                    max={effectiveMaxStake}
+                    step="0.5"
+                    disabled={controlsLocked}
+                    value={stakeDraft}
+                    onChange={(e) => setStakeDraft(e.target.value)}
+                    onBlur={() => commitStake(stakeDraft)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        commitStake(stakeDraft)
+                        ;(e.target as HTMLInputElement).blur()
+                      }
+                    }}
+                    aria-label="Practice stake in GC"
+                    className="w-16 bg-transparent text-center text-[11px] font-black text-white tabular-nums outline-none disabled:opacity-50"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={controlsLocked || stake >= effectiveMaxStake}
+                  onClick={() => adjustStake(stepStakeValue(stake, 1, minStake, effectiveMaxStake))}
+                  aria-label="Increase stake"
+                  className="grid h-7 w-7 place-items-center rounded-lg bg-white/[0.06] text-slate-200 transition hover:bg-white/15 disabled:opacity-35"
+                >
+                  <Plus className="h-3 w-3" />
+                </button>
+
+                <span className="mx-0.5 h-4 w-px bg-white/10" aria-hidden="true" />
+
+                <button
+                  type="button"
                   disabled={controlsLocked}
-                  value={stakeDraft}
-                  onChange={(e) => setStakeDraft(e.target.value)}
-                  onBlur={() => commitStake(stakeDraft)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      commitStake(stakeDraft)
-                      ;(e.target as HTMLInputElement).blur()
-                    }
-                  }}
-                  aria-label="Practice stake in GC"
-                  className="w-20 bg-transparent text-center text-xs font-black text-white tabular-nums outline-none disabled:opacity-50"
-                />
+                  onClick={() => adjustStake(round2(stake / 2))}
+                  className="h-7 rounded-lg bg-white/[0.05] px-1.5 text-[10.5px] font-extrabold text-slate-300 transition hover:bg-white/15 hover:text-white disabled:opacity-35"
+                >
+                  ½
+                </button>
+                <button
+                  type="button"
+                  disabled={controlsLocked}
+                  onClick={() => adjustStake(round2(stake * 2))}
+                  className="h-7 rounded-lg bg-white/[0.05] px-1.5 text-[10.5px] font-extrabold text-slate-300 transition hover:bg-white/15 hover:text-white disabled:opacity-35"
+                >
+                  2×
+                </button>
               </div>
 
-              <button
-                type="button"
-                disabled={controlsLocked || stake >= effectiveMaxStake}
-                onClick={() => adjustStake(stepStakeValue(stake, 1, minStake, effectiveMaxStake))}
-                aria-label="Increase stake"
-                className="grid h-8 w-8 place-items-center rounded-lg bg-white/[0.06] text-slate-200 transition hover:bg-white/15 disabled:opacity-35"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-
-              <span className="mx-0.5 h-5 w-px bg-white/10" aria-hidden="true" />
-
-              <button
-                type="button"
-                disabled={controlsLocked}
-                onClick={() => adjustStake(round2(stake / 2))}
-                className="h-8 rounded-lg bg-white/[0.05] px-2 text-[11px] font-extrabold text-slate-300 transition hover:bg-white/15 hover:text-white disabled:opacity-35"
-              >
-                ½
-              </button>
-              <button
-                type="button"
-                disabled={controlsLocked}
-                onClick={() => adjustStake(round2(stake * 2))}
-                className="h-8 rounded-lg bg-white/[0.05] px-2 text-[11px] font-extrabold text-slate-300 transition hover:bg-white/15 hover:text-white disabled:opacity-35"
-              >
-                2×
-              </button>
-            </div>
-
-            {/* Compact Ante Boost Toggle + Glowing Feature Buy */}
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={isFreeSpins || isHoldAndWin}
-                onClick={() => {
-                  playSound('click')
-                  onToggleAnte()
-                }}
-                aria-pressed={ante}
-                className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold transition disabled:opacity-40 ${
-                  ante
-                    ? 'border-amber-400/75 bg-amber-400/20 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.25)]'
-                    : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-amber-300/40 hover:text-white'
-                }`}
-              >
-                <Flame className={`h-3.5 w-3.5 ${ante ? 'text-amber-300' : 'text-slate-400'}`} />
-                <span>{anteLabel}</span>
-                <span className="rounded bg-black/40 px-1.5 py-0.5 text-[10px] font-black tabular-nums">
-                  {anteMultiplier}×
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={controlsLocked}
-                onClick={onOpenFeatureBuy}
-                className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-violet-300/55 bg-gradient-to-r from-violet-600/35 via-fuchsia-600/25 to-amber-500/25 px-3 text-xs font-black text-white shadow-[0_0_20px_rgba(168,85,247,0.26)] transition hover:border-violet-200/80 hover:brightness-115 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-                <span className="whitespace-nowrap">Feature Buy</span>
-                <span
-                  title={formatCredits(featureBuyCostGc)}
-                  className="hidden whitespace-nowrap rounded-md bg-black/45 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 tabular-nums sm:inline"
+              {/* Compact Ante Boost Toggle + Glowing Feature Buy */}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isFreeSpins || isHoldAndWin}
+                  onClick={() => {
+                    playSound('click')
+                    onToggleAnte()
+                  }}
+                  aria-pressed={ante}
+                  className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2 text-[11px] font-extrabold transition disabled:opacity-40 ${
+                    ante
+                      ? 'border-amber-400/75 bg-amber-400/20 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.25)]'
+                      : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-amber-300/40 hover:text-white'
+                  }`}
                 >
-                  {featureBuyTierCount > 1
-                    ? formatCompactCredits(featureBuyCostGc)
-                    : formatCompactCredits(featureBuyCostGc)}
-                </span>
-              </button>
+                  <Flame className={`h-3.5 w-3.5 ${ante ? 'text-amber-300' : 'text-slate-400'}`} />
+                  <span>{anteLabel}</span>
+                  <span className="rounded bg-black/40 px-1 py-0.5 text-[9.5px] font-black tabular-nums">
+                    {anteMultiplier}×
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={controlsLocked}
+                  onClick={onOpenFeatureBuy}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-violet-300/55 bg-gradient-to-r from-violet-600/35 via-fuchsia-600/25 to-amber-500/25 px-2.5 text-[11px] font-black text-white shadow-[0_0_20px_rgba(168,85,247,0.26)] transition hover:border-violet-200/80 hover:brightness-115 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                  <span className="whitespace-nowrap">Feature Buy</span>
+                  <span
+                    title={formatCredits(featureBuyCostGc)}
+                    className="hidden whitespace-nowrap rounded-md bg-black/45 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200 tabular-nums sm:inline"
+                  >
+                    {featureBuyTierCount > 1
+                      ? formatCompactCredits(featureBuyCostGc)
+                      : formatCompactCredits(featureBuyCostGc)}
+                  </span>
+                </button>
+              </div>
             </div>
+
+            {/* Inline Compact High-Roller Quick-Stake Strip right below Stake / Ante / Feature Buy */}
+            {quickStakes.length > 0 && (
+              <div
+                data-high-roller-quick-stakes="desktop"
+                role="group"
+                aria-label="Quick practice stake presets"
+                className="flex flex-wrap items-center justify-center gap-1"
+              >
+                <span className="text-[9px] font-black uppercase tracking-[0.16em] text-amber-300/85">
+                  {balance >= 1_000_000 ? 'VIP Stakes' : 'Quick Stakes'}
+                </span>
+                <div className="flex items-center gap-1">
+                  {quickStakes.map((chip) => {
+                    const isSelected = Math.abs(stake - chip.amount) < 0.01
+                    const disabled = controlsLocked || chip.amount > balance
+                    return (
+                      <button
+                        key={chip.label}
+                        type="button"
+                        disabled={disabled}
+                        title={`Set practice stake to ${formatCredits(chip.amount)}`}
+                        aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
+                        onClick={() => adjustStake(chip.amount)}
+                        className={`min-w-[38px] rounded-md border px-2 py-1 text-[10px] font-black leading-none tabular-nums transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${
+                          isSelected
+                            ? 'border-amber-300/80 bg-amber-400/22 text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.22)]'
+                            : chip.isPct
+                              ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300 hover:border-emerald-300/75 hover:bg-emerald-500/22'
+                              : 'border-white/12 bg-white/[0.05] text-slate-200 hover:border-amber-300/50 hover:bg-white/[0.1] hover:text-white'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* RIGHT SPIN CLUSTER: Speed Pills, Smart Auto-Spin Popover, Giant Circular Spin Button */}
-          <div className="flex items-center justify-between gap-2.5 xl:justify-end">
-            <div className="flex flex-wrap items-center gap-2">
+          {/* RIGHT SPIN CLUSTER: Speed Pills, Smart Auto-Spin Popover, Circular Spin Button */}
+          <div className="flex shrink-0 items-center justify-between gap-2 xl:justify-end">
+            <div className="flex flex-wrap items-center gap-1.5">
               {/* Speed Pills */}
               <div
-                className="inline-flex items-center rounded-xl border border-white/10 bg-[#050811]/90 p-1"
+                className="inline-flex items-center rounded-xl border border-white/10 bg-[#050811]/90 p-0.5"
                 role="group"
                 aria-label="Spin speed"
               >
@@ -1151,7 +1247,7 @@ export function SlotCinemaConsole({
                     type="button"
                     onClick={() => onSelectSpeed(opt)}
                     aria-pressed={speed === opt}
-                    className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-extrabold capitalize transition ${
+                    className={`inline-flex h-7 items-center gap-0.5 rounded-lg px-2 text-[10.5px] font-extrabold capitalize transition ${
                       speed === opt
                         ? 'bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/55'
                         : 'text-slate-400 hover:text-slate-100'
@@ -1177,7 +1273,7 @@ export function SlotCinemaConsole({
                   }}
                   aria-expanded={autoOpen}
                   aria-label={autoActive ? 'Stop auto spin' : 'Configure smart auto spin'}
-                  className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold transition ${
+                  className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-extrabold transition ${
                     autoActive
                       ? 'border-rose-400/70 bg-rose-500/20 text-rose-200 shadow-[0_0_16px_rgba(244,63,94,0.28)]'
                       : autoOpen
@@ -1199,7 +1295,7 @@ export function SlotCinemaConsole({
               </div>
             </div>
 
-            {/* LARGE GLOWING CIRCULAR SPIN / STOP / FREE X/Y BUTTON */}
+            {/* GLOWING CIRCULAR SPIN / STOP / FREE X/Y BUTTON */}
             <button
               type="button"
               onClick={handlePrimarySpinClick}
@@ -1215,89 +1311,50 @@ export function SlotCinemaConsole({
               style={
                 !spinning && !isFreeSpins && !isHoldAndWin
                   ? {
-                      boxShadow: `0 0 28px ${accentHex}66, inset 0 1px 1px rgba(255,255,255,0.4)`,
+                      boxShadow: `0 0 24px ${accentHex}66, inset 0 1px 1px rgba(255,255,255,0.4)`,
                     }
                   : undefined
               }
-              className={`group relative flex h-[68px] w-[68px] shrink-0 flex-col items-center justify-center rounded-full border-2 font-black tracking-wide transition-all duration-150 active:scale-95 sm:h-[74px] sm:w-[74px] ${
+              className={`group relative flex h-[58px] w-[58px] shrink-0 flex-col items-center justify-center rounded-full border-2 font-black tracking-wide transition-all duration-150 active:scale-95 sm:h-[62px] sm:w-[62px] ${
                 isHoldAndWin
-                  ? 'border-amber-200 bg-gradient-to-b from-amber-300 via-amber-500 to-orange-600 text-slate-950 shadow-[0_0_30px_rgba(251,191,36,0.65)]'
+                  ? 'border-amber-200 bg-gradient-to-b from-amber-300 via-amber-500 to-orange-600 text-slate-950 shadow-[0_0_26px_rgba(251,191,36,0.65)]'
                   : isFreeSpins
-                    ? 'border-amber-200 bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-600 text-slate-950 shadow-[0_0_32px_rgba(251,191,36,0.6)]'
+                    ? 'border-amber-200 bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-600 text-slate-950 shadow-[0_0_28px_rgba(251,191,36,0.6)]'
                     : spinning
-                      ? 'border-rose-300 bg-gradient-to-b from-rose-500 via-red-600 to-rose-800 text-white shadow-[0_0_30px_rgba(244,63,94,0.65)]'
+                      ? 'border-rose-300 bg-gradient-to-b from-rose-500 via-red-600 to-rose-800 text-white shadow-[0_0_26px_rgba(244,63,94,0.65)]'
                       : 'border-emerald-200/90 bg-gradient-to-b from-emerald-300 via-emerald-500 to-teal-700 text-slate-950 hover:brightness-110'
               }`}
             >
               {isHoldAndWin ? (
                 <>
-                  <RotateCw className="h-5 w-5 animate-spin" />
-                  <span className="mt-0.5 text-[9px] font-black uppercase leading-none">
+                  <RotateCw className="h-4 w-4 animate-spin" />
+                  <span className="mt-0.5 text-[8.5px] font-black uppercase leading-none">
                     RS {holdAndWinRespinsLeft}/3
                   </span>
                 </>
               ) : isFreeSpins ? (
                 <>
-                  <span className="text-[9px] font-black uppercase tracking-wider leading-none">
+                  <span className="text-[8.5px] font-black uppercase tracking-wider leading-none">
                     FREE
                   </span>
-                  <span className="mt-0.5 text-sm font-black leading-none tabular-nums">
+                  <span className="mt-0.5 text-xs font-black leading-none tabular-nums">
                     {freeSpinCurrent}/{freeSpinDenom}
                   </span>
                 </>
               ) : spinning ? (
                 <>
-                  <Square className="h-5 w-5 fill-current" />
-                  <span className="mt-1 text-[10px] font-black uppercase leading-none">STOP</span>
+                  <Square className="h-4 w-4 fill-current" />
+                  <span className="mt-0.5 text-[9.5px] font-black uppercase leading-none">STOP</span>
                 </>
               ) : (
                 <>
-                  <RotateCw className="h-6 w-6 transition-transform duration-300 group-hover:rotate-180" />
-                  <span className="mt-0.5 text-[10px] font-black uppercase leading-none">SPIN</span>
+                  <RotateCw className="h-5 w-5 transition-transform duration-300 group-hover:rotate-180" />
+                  <span className="mt-0.5 text-[9.5px] font-black uppercase leading-none">SPIN</span>
                 </>
               )}
             </button>
           </div>
         </div>
-
-        {/* Adaptive Desktop / Tablet High-Roller Quick-Stake Strip (single row, balance >= 5,000 GC) */}
-        {quickStakes.length > 0 && (
-          <div
-            data-high-roller-quick-stakes="desktop"
-            role="group"
-            aria-label="Quick practice stake presets"
-            className="mt-2 hidden items-center justify-center gap-1.5 border-t border-white/8 pt-2 sm:flex"
-          >
-            <span className="text-[9px] font-black uppercase tracking-[0.18em] text-amber-300/80">
-              {balance >= 1_000_000 ? 'VIP Stakes' : 'Quick Stakes'}
-            </span>
-            <div className="flex items-center gap-1">
-              {quickStakes.map((chip) => {
-                const isSelected = Math.abs(stake - chip.amount) < 0.01
-                const disabled = controlsLocked || chip.amount > balance
-                return (
-                  <button
-                    key={chip.label}
-                    type="button"
-                    disabled={disabled}
-                    title={`Set practice stake to ${formatCredits(chip.amount)}`}
-                    aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
-                    onClick={() => adjustStake(chip.amount)}
-                    className={`h-7 min-w-[44px] rounded-lg border px-2 text-[11px] font-black tabular-nums transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${
-                      isSelected
-                        ? 'border-amber-300/80 bg-amber-400/22 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.22)]'
-                        : chip.isPct
-                          ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300 hover:border-emerald-300/75 hover:bg-emerald-500/22'
-                          : 'border-white/12 bg-white/[0.05] text-slate-200 hover:border-amber-300/50 hover:bg-white/[0.1] hover:text-white'
-                    }`}
-                  >
-                    {chip.label}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* 21 SLOTS QUICK-SWITCHER DRAWER */}
