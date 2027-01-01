@@ -1,0 +1,603 @@
+import { create } from 'zustand'
+import { readStorage, writeStorage } from '../utils/storage.js'
+
+export const BONUS_HUNT_STORAGE_KEY = 'gampo_v2_bonus_hunt'
+export const MAX_SESSION_SPIN_POINTS = 120
+
+export type QueuedBonusStatus = 'queued' | 'opening' | 'opened'
+
+export interface QueuedBonusEntry {
+    id: string
+    slotId: string
+    slotTitle: string
+    stakeGc: number
+    freeSpins: number
+    globalMultiplier: number
+    triggerCostGc: number
+    collectedAt: number
+    status: QueuedBonusStatus
+    winGc?: number
+    multiplier?: number
+}
+
+export interface AddQueuedBonusInput {
+    id?: string
+    slotId: string
+    slotTitle: string
+    stakeGc: number
+    freeSpins: number
+    globalMultiplier?: number
+    triggerCostGc?: number
+    collectedAt?: number
+}
+
+export interface SessionSpinPoint {
+    spin: number
+    netGc: number
+    stakeGc: number
+    winGc: number
+    mult: number
+    slotId: string
+}
+
+export interface BestHitRecord {
+    slotId: string
+    slotTitle: string
+    stakeGc: number
+    winGc: number
+    multiplier: number
+    timestamp: number
+}
+
+export interface RecordSessionSpinInput {
+    slotId: string
+    slotTitle: string
+    stakeGc: number
+    winGc: number
+    timestamp?: number
+}
+
+export interface HuntSummary {
+    totalCount: number
+    queuedCount: number
+    openedCount: number
+    totalCostGc: number
+    totalWonGc: number
+    remainingCostGc: number
+    avgXNeeded: number
+    realizedRoiPct: number
+}
+
+export interface BonusHuntState {
+    collectMode: boolean
+    huntTargetCostGc: number
+    queuedBonuses: QueuedBonusEntry[]
+    openingIndex: number | null
+    sessionSpins: number
+    sessionWageredGc: number
+    sessionReturnedGc: number
+    sessionPoints: SessionSpinPoint[]
+    bestHit: BestHitRecord | null
+    setCollectMode: (enabled: boolean) => void
+    addQueuedBonus: (input: AddQueuedBonusInput) => QueuedBonusEntry | null
+    removeQueuedBonus: (id: string) => boolean
+    startOpeningHunt: () => QueuedBonusEntry | null
+    recordOpenedBonus: (id: string, winGc: number) => QueuedBonusEntry | null
+    advanceOpening: () => QueuedBonusEntry | null
+    clearHunt: () => void
+    recordSessionSpin: (input: RecordSessionSpinInput) => void
+    resetSessionTelemetry: () => void
+}
+
+type PersistedBonusHunt = Omit<
+    BonusHuntState,
+    | 'setCollectMode'
+    | 'addQueuedBonus'
+    | 'removeQueuedBonus'
+    | 'startOpeningHunt'
+    | 'recordOpenedBonus'
+    | 'advanceOpening'
+    | 'clearHunt'
+    | 'recordSessionSpin'
+    | 'resetSessionTelemetry'
+>
+
+const defaultBonusHunt: PersistedBonusHunt = {
+    collectMode: false,
+    huntTargetCostGc: 0,
+    queuedBonuses: [],
+    openingIndex: null,
+    sessionSpins: 0,
+    sessionWageredGc: 0,
+    sessionReturnedGc: 0,
+    sessionPoints: [],
+    bestHit: null,
+}
+
+let huntIdCounter = 0
+
+function makeBonusId(prefix: string): string {
+    // Bookkeeping identifier only — never used for game outcomes.
+    return `${prefix}-${Date.now().toString(36)}-${String(huntIdCounter++).padStart(4, '0')}`
+}
+
+function finiteNonNegative(value: number): boolean {
+    return Number.isFinite(value) && value >= 0
+}
+
+function finitePositive(value: number): boolean {
+    return Number.isFinite(value) && value > 0
+}
+
+function roundCents(value: number): number {
+    return Math.round(value * 100) / 100
+}
+
+function isValidStatus(value: unknown): value is QueuedBonusStatus {
+    return value === 'queued' || value === 'opening' || value === 'opened'
+}
+
+function sumHuntCost(bonuses: readonly QueuedBonusEntry[]): number {
+    return roundCents(
+        bonuses.reduce(
+            (sum, entry) => sum + (finiteNonNegative(entry.triggerCostGc) ? entry.triggerCostGc : 0),
+            0,
+        ),
+    )
+}
+
+/**
+ * Pure summary helper for a Multi-Slot Bonus Hunt queue.
+ * - `queuedCount` counts all unopened bonuses (`queued` + `opening`) so `queuedCount + openedCount === totalCount`.
+ * - `avgXNeeded` is `remainingCostGc / sum(unopened.stakeGc)`, or `0` once break-even is reached or no bonuses remain.
+ * - `realizedRoiPct` is `((totalWonGc - totalCostGc) / totalCostGc) * 100` once at least one bonus is opened, or `0` before opening.
+ */
+export function computeHuntSummary(bonuses: readonly QueuedBonusEntry[]): HuntSummary {
+    const totalCount = bonuses.length
+    let openedCount = 0
+    let queuedCount = 0
+    let totalCostGc = 0
+    let totalWonGc = 0
+    let remainingStakeGc = 0
+
+    for (const entry of bonuses) {
+        const cost = finiteNonNegative(entry.triggerCostGc) ? entry.triggerCostGc : 0
+        totalCostGc += cost
+
+        if (entry.status === 'opened') {
+            openedCount += 1
+            totalWonGc += finiteNonNegative(Number(entry.winGc ?? 0)) ? Number(entry.winGc ?? 0) : 0
+        } else {
+            queuedCount += 1
+            if (finitePositive(entry.stakeGc)) {
+                remainingStakeGc += entry.stakeGc
+            }
+        }
+    }
+
+    totalCostGc = roundCents(totalCostGc)
+    totalWonGc = roundCents(totalWonGc)
+    const remainingCostGc = roundCents(Math.max(0, totalCostGc - totalWonGc))
+    const avgXNeeded =
+        remainingCostGc > 0 && remainingStakeGc > 0
+            ? roundCents(remainingCostGc / remainingStakeGc)
+            : 0
+    const realizedRoiPct =
+        totalCostGc > 0 && openedCount > 0
+            ? roundCents(((totalWonGc - totalCostGc) / totalCostGc) * 100)
+            : 0
+
+    return {
+        totalCount,
+        queuedCount,
+        openedCount,
+        totalCostGc,
+        totalWonGc,
+        remainingCostGc,
+        avgXNeeded,
+        realizedRoiPct,
+    }
+}
+
+function sanitizeQueuedBonuses(raw: unknown): QueuedBonusEntry[] {
+    if (!Array.isArray(raw)) return []
+    const out: QueuedBonusEntry[] = []
+    for (const item of raw) {
+        if (!item || typeof item !== 'object') continue
+        const rec = item as Partial<QueuedBonusEntry>
+        if (typeof rec.id !== 'string' || !rec.id.trim()) continue
+        if (typeof rec.slotId !== 'string' || !rec.slotId.trim()) continue
+        const stakeGc = Number(rec.stakeGc)
+        const freeSpins = Number(rec.freeSpins)
+        if (!finitePositive(stakeGc) || !finitePositive(freeSpins)) continue
+        const globalMultiplier = finitePositive(Number(rec.globalMultiplier))
+            ? roundCents(Number(rec.globalMultiplier))
+            : 1
+        const triggerCostGc = finiteNonNegative(Number(rec.triggerCostGc))
+            ? roundCents(Number(rec.triggerCostGc))
+            : roundCents(stakeGc * 100)
+        const collectedAt = finiteNonNegative(Number(rec.collectedAt))
+            ? Number(rec.collectedAt)
+            : Date.now()
+        const status: QueuedBonusStatus = isValidStatus(rec.status) ? rec.status : 'queued'
+        const entry: QueuedBonusEntry = {
+            id: rec.id,
+            slotId: rec.slotId,
+            slotTitle: typeof rec.slotTitle === 'string' && rec.slotTitle.trim() ? rec.slotTitle : rec.slotId,
+            stakeGc: roundCents(stakeGc),
+            freeSpins: Math.floor(freeSpins),
+            globalMultiplier,
+            triggerCostGc,
+            collectedAt,
+            status,
+        }
+        if (status === 'opened' && finiteNonNegative(Number(rec.winGc))) {
+            const winGc = roundCents(Number(rec.winGc))
+            entry.winGc = winGc
+            entry.multiplier = finiteNonNegative(Number(rec.multiplier))
+                ? roundCents(Number(rec.multiplier))
+                : roundCents(winGc / entry.stakeGc)
+        }
+        out.push(entry)
+    }
+    return out
+}
+
+function sanitizeSessionPoints(raw: unknown): SessionSpinPoint[] {
+    if (!Array.isArray(raw)) return []
+    const out: SessionSpinPoint[] = []
+    for (const item of raw) {
+        if (!item || typeof item !== 'object') continue
+        const rec = item as Partial<SessionSpinPoint>
+        if (typeof rec.slotId !== 'string' || !rec.slotId.trim()) continue
+        const spin = Number(rec.spin)
+        const netGc = Number(rec.netGc)
+        const stakeGc = Number(rec.stakeGc)
+        const winGc = Number(rec.winGc)
+        const mult = Number(rec.mult)
+        if (
+            !finitePositive(spin) ||
+            !Number.isFinite(netGc) ||
+            !finiteNonNegative(stakeGc) ||
+            !finiteNonNegative(winGc) ||
+            !finiteNonNegative(mult)
+        ) {
+            continue
+        }
+        out.push({
+            spin: Math.floor(spin),
+            netGc: roundCents(netGc),
+            stakeGc: roundCents(stakeGc),
+            winGc: roundCents(winGc),
+            mult: roundCents(mult),
+            slotId: rec.slotId,
+        })
+    }
+    return out.slice(-MAX_SESSION_SPIN_POINTS)
+}
+
+function sanitizeBestHit(raw: unknown): BestHitRecord | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+    const rec = raw as Partial<BestHitRecord>
+    if (typeof rec.slotId !== 'string' || !rec.slotId.trim()) return null
+    const stakeGc = Number(rec.stakeGc)
+    const winGc = Number(rec.winGc)
+    const multiplier = Number(rec.multiplier)
+    const timestamp = Number(rec.timestamp)
+    if (
+        !finiteNonNegative(stakeGc) ||
+        !finitePositive(winGc) ||
+        !finiteNonNegative(multiplier) ||
+        !finiteNonNegative(timestamp)
+    ) {
+        return null
+    }
+    return {
+        slotId: rec.slotId,
+        slotTitle: typeof rec.slotTitle === 'string' && rec.slotTitle.trim() ? rec.slotTitle : rec.slotId,
+        stakeGc: roundCents(stakeGc),
+        winGc: roundCents(winGc),
+        multiplier: roundCents(multiplier),
+        timestamp,
+    }
+}
+
+function loadBonusHuntState(): PersistedBonusHunt {
+    const stored = readStorage<Partial<PersistedBonusHunt> | null>(BONUS_HUNT_STORAGE_KEY, null)
+    if (!stored || typeof stored !== 'object') {
+        return { ...defaultBonusHunt }
+    }
+
+    const queuedBonuses = sanitizeQueuedBonuses(stored.queuedBonuses)
+    const rawOpeningIndex = stored.openingIndex
+    const openingIndex =
+        typeof rawOpeningIndex === 'number' &&
+        Number.isInteger(rawOpeningIndex) &&
+        rawOpeningIndex >= 0 &&
+        rawOpeningIndex < queuedBonuses.length
+            ? rawOpeningIndex
+            : null
+    const huntTargetCostGc = finiteNonNegative(Number(stored.huntTargetCostGc))
+        ? roundCents(Number(stored.huntTargetCostGc))
+        : sumHuntCost(queuedBonuses)
+
+    return {
+        collectMode: typeof stored.collectMode === 'boolean' ? stored.collectMode : false,
+        huntTargetCostGc,
+        queuedBonuses,
+        openingIndex,
+        sessionSpins: finiteNonNegative(Number(stored.sessionSpins)) ? Math.floor(Number(stored.sessionSpins)) : 0,
+        sessionWageredGc: finiteNonNegative(Number(stored.sessionWageredGc))
+            ? roundCents(Number(stored.sessionWageredGc))
+            : 0,
+        sessionReturnedGc: finiteNonNegative(Number(stored.sessionReturnedGc))
+            ? roundCents(Number(stored.sessionReturnedGc))
+            : 0,
+        sessionPoints: sanitizeSessionPoints(stored.sessionPoints),
+        bestHit: sanitizeBestHit(stored.bestHit),
+    }
+}
+
+const initialBonusHunt = loadBonusHuntState()
+
+export const bonusHuntStore = create<BonusHuntState>((set, get) => ({
+    ...initialBonusHunt,
+
+    setCollectMode(enabled) {
+        set({ collectMode: Boolean(enabled) })
+    },
+
+    addQueuedBonus(input) {
+        if (!input || typeof input.slotId !== 'string' || !input.slotId.trim()) return null
+        if (!finitePositive(input.stakeGc) || !finitePositive(input.freeSpins)) return null
+
+        const stakeGc = roundCents(input.stakeGc)
+        const freeSpins = Math.floor(input.freeSpins)
+        const globalMultiplier =
+            typeof input.globalMultiplier === 'number' && finitePositive(input.globalMultiplier)
+                ? roundCents(input.globalMultiplier)
+                : 1
+        const triggerCostGc =
+            typeof input.triggerCostGc === 'number' && finiteNonNegative(input.triggerCostGc)
+                ? roundCents(input.triggerCostGc)
+                : roundCents(stakeGc * 100)
+        const collectedAt =
+            typeof input.collectedAt === 'number' && finiteNonNegative(input.collectedAt)
+                ? input.collectedAt
+                : Date.now()
+        const id =
+            typeof input.id === 'string' && input.id.trim()
+                ? input.id.trim()
+                : makeBonusId('hunt')
+
+        const entry: QueuedBonusEntry = {
+            id,
+            slotId: input.slotId.trim(),
+            slotTitle:
+                typeof input.slotTitle === 'string' && input.slotTitle.trim()
+                    ? input.slotTitle.trim()
+                    : input.slotId.trim(),
+            stakeGc,
+            freeSpins,
+            globalMultiplier,
+            triggerCostGc,
+            collectedAt,
+            status: 'queued',
+        }
+
+        const state = get()
+        const nextBonuses = [...state.queuedBonuses, entry]
+        set({
+            queuedBonuses: nextBonuses,
+            huntTargetCostGc: sumHuntCost(nextBonuses),
+        })
+        return entry
+    },
+
+    removeQueuedBonus(id) {
+        if (!id) return false
+        const state = get()
+        const idx = state.queuedBonuses.findIndex((entry) => entry.id === id)
+        if (idx === -1) return false
+
+        const nextBonuses = state.queuedBonuses.filter((entry) => entry.id !== id)
+        let nextOpeningIndex = state.openingIndex
+        if (nextBonuses.length === 0) {
+            nextOpeningIndex = null
+        } else if (nextOpeningIndex !== null) {
+            if (idx < nextOpeningIndex) {
+                nextOpeningIndex -= 1
+            } else if (idx === nextOpeningIndex) {
+                const nextUnopened = nextBonuses.findIndex((entry) => entry.status !== 'opened')
+                nextOpeningIndex = nextUnopened >= 0 ? nextUnopened : null
+            }
+        }
+
+        set({
+            queuedBonuses: nextBonuses,
+            openingIndex: nextOpeningIndex,
+            huntTargetCostGc: sumHuntCost(nextBonuses),
+        })
+        return true
+    },
+
+    startOpeningHunt() {
+        const state = get()
+        const firstIdx = state.queuedBonuses.findIndex((entry) => entry.status !== 'opened')
+        if (firstIdx === -1) {
+            set({ openingIndex: null })
+            return null
+        }
+
+        const nextBonuses = state.queuedBonuses.map((entry, idx) => {
+            if (idx === firstIdx) {
+                return { ...entry, status: 'opening' as const }
+            }
+            if (entry.status === 'opening') {
+                return { ...entry, status: 'queued' as const }
+            }
+            return entry
+        })
+
+        set({
+            collectMode: false,
+            queuedBonuses: nextBonuses,
+            openingIndex: firstIdx,
+        })
+        return nextBonuses[firstIdx]
+    },
+
+    recordOpenedBonus(id, winGc) {
+        if (!id || !finiteNonNegative(winGc)) return null
+        const state = get()
+        const idx = state.queuedBonuses.findIndex((entry) => entry.id === id)
+        if (idx === -1) return null
+
+        const roundedWin = roundCents(winGc)
+        const target = state.queuedBonuses[idx]
+        const multiplier = finitePositive(target.stakeGc)
+            ? roundCents(roundedWin / target.stakeGc)
+            : 0
+
+        const updated: QueuedBonusEntry = {
+            ...target,
+            status: 'opened',
+            winGc: roundedWin,
+            multiplier,
+        }
+
+        const nextBonuses = state.queuedBonuses.map((entry, i) => (i === idx ? updated : entry))
+        set({ queuedBonuses: nextBonuses })
+        return updated
+    },
+
+    advanceOpening() {
+        const state = get()
+        const startFrom = state.openingIndex !== null ? state.openingIndex + 1 : 0
+        let nextIdx = state.queuedBonuses.findIndex(
+            (entry, idx) => idx >= startFrom && entry.status === 'queued',
+        )
+        if (nextIdx === -1) {
+            nextIdx = state.queuedBonuses.findIndex((entry) => entry.status === 'queued')
+        }
+        if (nextIdx === -1) {
+            set({ openingIndex: null })
+            return null
+        }
+
+        const nextBonuses = state.queuedBonuses.map((entry, idx) => {
+            if (idx === nextIdx) {
+                return { ...entry, status: 'opening' as const }
+            }
+            return entry
+        })
+
+        set({
+            queuedBonuses: nextBonuses,
+            openingIndex: nextIdx,
+        })
+        return nextBonuses[nextIdx]
+    },
+
+    clearHunt() {
+        set({
+            collectMode: false,
+            huntTargetCostGc: 0,
+            queuedBonuses: [],
+            openingIndex: null,
+        })
+    },
+
+    recordSessionSpin(input) {
+        if (!input || typeof input.slotId !== 'string' || !input.slotId.trim()) return
+        if (!finiteNonNegative(input.stakeGc) || !finiteNonNegative(input.winGc)) return
+
+        const state = get()
+        const stakeGc = roundCents(input.stakeGc)
+        const winGc = roundCents(input.winGc)
+        const nextSpins = state.sessionSpins + 1
+        const nextWagered = roundCents(state.sessionWageredGc + stakeGc)
+        const nextReturned = roundCents(state.sessionReturnedGc + winGc)
+        const netGc = roundCents(nextReturned - nextWagered)
+        const mult = stakeGc > 0 ? roundCents(winGc / stakeGc) : 0
+        const slotId = input.slotId.trim()
+        const slotTitle =
+            typeof input.slotTitle === 'string' && input.slotTitle.trim()
+                ? input.slotTitle.trim()
+                : slotId
+
+        const point: SessionSpinPoint = {
+            spin: nextSpins,
+            netGc,
+            stakeGc,
+            winGc,
+            mult,
+            slotId,
+        }
+
+        let nextBestHit = state.bestHit
+        if (
+            winGc > 0 &&
+            (nextBestHit === null ||
+                winGc > nextBestHit.winGc ||
+                (winGc === nextBestHit.winGc && mult > nextBestHit.multiplier))
+        ) {
+            nextBestHit = {
+                slotId,
+                slotTitle,
+                stakeGc,
+                winGc,
+                multiplier: mult,
+                timestamp:
+                    typeof input.timestamp === 'number' && finiteNonNegative(input.timestamp)
+                        ? input.timestamp
+                        : Date.now(),
+            }
+        }
+
+        set({
+            sessionSpins: nextSpins,
+            sessionWageredGc: nextWagered,
+            sessionReturnedGc: nextReturned,
+            sessionPoints: [...state.sessionPoints, point].slice(-MAX_SESSION_SPIN_POINTS),
+            bestHit: nextBestHit,
+        })
+    },
+
+    resetSessionTelemetry() {
+        set({
+            sessionSpins: 0,
+            sessionWageredGc: 0,
+            sessionReturnedGc: 0,
+            sessionPoints: [],
+            bestHit: null,
+        })
+    },
+}))
+
+bonusHuntStore.subscribe((state) => {
+    const {
+        setCollectMode: _setCollectMode,
+        addQueuedBonus: _addQueuedBonus,
+        removeQueuedBonus: _removeQueuedBonus,
+        startOpeningHunt: _startOpeningHunt,
+        recordOpenedBonus: _recordOpenedBonus,
+        advanceOpening: _advanceOpening,
+        clearHunt: _clearHunt,
+        recordSessionSpin: _recordSessionSpin,
+        resetSessionTelemetry: _resetSessionTelemetry,
+        ...persisted
+    } = state
+    void _setCollectMode
+    void _addQueuedBonus
+    void _removeQueuedBonus
+    void _startOpeningHunt
+    void _recordOpenedBonus
+    void _advanceOpening
+    void _clearHunt
+    void _recordSessionSpin
+    void _resetSessionTelemetry
+    writeStorage(BONUS_HUNT_STORAGE_KEY, persisted)
+})
+
+export const useBonusHuntStore = bonusHuntStore

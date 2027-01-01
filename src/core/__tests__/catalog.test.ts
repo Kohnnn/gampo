@@ -110,6 +110,8 @@ describe('core/catalog', () => {
     for (const slotId of backdropIds) {
       const backdropPath = resolve(PUBLIC_DIR, `assets/games/slots/backdrops/${slotId}.webp`)
       expect(existsSync(backdropPath), `Missing widescreen backdrop for ${slotId}`).toBe(true)
+      const mascotPath = resolve(PUBLIC_DIR, `assets/games/slots/mascots/${slotId}.webp`)
+      expect(existsSync(mascotPath), `Missing flanking hero mascot for ${slotId}`).toBe(true)
     }
   })
 

@@ -126,6 +126,8 @@ export interface SlotTemplate {
   cabinetTheme: SlotCabinetTheme
   ambientParticle: SlotAmbientParticle
   mechanicBadge: string
+  mechanicShortBadge: string
+  bgmTheme: string
   mechanicDescription: string
   featureBuyTiers: readonly FeatureBuyTier[]
   volatility: SlotVolatility
@@ -159,6 +161,8 @@ interface TemplateConfig {
   cabinetTheme: SlotCabinetTheme
   ambientParticle: SlotAmbientParticle
   mechanicBadge: string
+  mechanicShortBadge?: string
+  bgmTheme?: string
   mechanicDescription: string
   featureBuyTiers: readonly FeatureBuyTier[]
   volatility: SlotVolatility
@@ -184,6 +188,54 @@ const CLIPPED_TEN_PREFIXES = new Set([
   'gummy-drops',
   'bars',
 ])
+
+const SLOT_BGM_THEMES: Record<SlotTemplateId, string> = {
+  'vault-rush': 'vault',
+  'river-catcher': 'catcher',
+  'dust-rail': 'western',
+  'storm-banner': 'mythic',
+  'bassline-bonus': 'rock',
+  'scarab-spin': 'mythic',
+  bars: 'bars',
+  'blue-samurai': 'cyber',
+  'wanted-revelation': 'wanted',
+  'gates-ascent': 'olympus',
+  'bass-bayou': 'bayou',
+  'mummy-cascade': 'mummy',
+  'phoenix-megaways': 'phoenix',
+  'mansion-megaways': 'mansion',
+  'ghostblade-strike': 'ronin',
+  'iron-fist': 'iron',
+  'coop-cluck': 'coop',
+  'miko-spirit': 'spirit',
+  'forge-anvil': 'forge',
+  'gummy-drops': 'gummy',
+  'tome-of-life': 'mummy',
+}
+
+const SLOT_MECHANIC_SHORT_BADGES: Record<SlotTemplateId, string> = {
+  'vault-rush': 'HOLD & WIN',
+  'river-catcher': 'FISHER TRAIL',
+  'dust-rail': 'xNUDGE',
+  'storm-banner': 'THUNDER SYNC',
+  'bassline-bonus': 'AMP METER',
+  'scarab-spin': 'BOOK EXPAND',
+  bars: 'VEGAS WHEEL',
+  'blue-samurai': 'xSPLIT',
+  'wanted-revelation': 'VS DUEL',
+  'gates-ascent': 'ZEUS ORBS',
+  'bass-bayou': 'FISHER TRAIL',
+  'mummy-cascade': 'SANDSTORM',
+  'phoenix-megaways': 'MEGAWAYS',
+  'mansion-megaways': 'MEGAWAYS',
+  'ghostblade-strike': 'xSPLIT',
+  'iron-fist': 'KO DUEL',
+  'coop-cluck': 'EGG SPOTS',
+  'miko-spirit': 'LANTERNS',
+  'forge-anvil': 'FORGE METER',
+  'gummy-drops': 'CANDY SPOTS',
+  'tome-of-life': 'BOOK EXPAND',
+}
 
 function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
   const { directory, prefix, atmosphere } = cfg
@@ -226,6 +278,8 @@ function createTemplate(cfg: TemplateConfig): SlotTemplate {
     cabinetTheme: cfg.cabinetTheme,
     ambientParticle: cfg.ambientParticle,
     mechanicBadge: cfg.mechanicBadge,
+    mechanicShortBadge: cfg.mechanicShortBadge ?? SLOT_MECHANIC_SHORT_BADGES[cfg.id],
+    bgmTheme: cfg.bgmTheme ?? SLOT_BGM_THEMES[cfg.id],
     mechanicDescription: cfg.mechanicDescription,
     featureBuyTiers: cfg.featureBuyTiers,
     volatility: cfg.volatility,

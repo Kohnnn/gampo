@@ -1,10 +1,12 @@
 import { Application, Assets, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { Info, Sparkles, Zap } from 'lucide-react'
 import { playSound } from '../../core/audio'
 import {
   getSlotTemplate,
   type SlotAtmosphere,
   type SlotCabinetTheme,
+  type SlotTemplate,
   type SlotTemplateId,
 } from './slotTemplates'
 import {
@@ -29,15 +31,61 @@ export interface PixiSlotCabinetProps {
   spinSpeed?: SlotSpinSpeed
   freeSpins?: number
   globalMultiplier?: number
-  holdAndWinState?: HoldAndWinState | null
+  holdAndWinState?: (HoldAndWinState & { active?: boolean }) | null
   bookSpecialSymbolId?: string | null
   activeSpots?: Record<string, number> | null
   collectorTrailStep?: number
   globalOrbMultiplier?: number
   roamingWilds?: RoamingWild[] | null
   onSpinComplete?: (result: SlotEvaluation) => void
+  onOpenFeatureBuy?: () => void
+  onOpenRules?: () => void
+  cinemaMode?: boolean
   className?: string
   ariaLabel?: string
+}
+
+type MascotMood = 'idle' | 'anticipation' | 'win' | 'bigwin' | 'bonus'
+type WinTierId = 'big' | 'mega' | 'super' | 'epic'
+
+type WinCelebrationState = {
+  id: number
+  targetAmount: number
+  ratio: number
+  targetTier: WinTierId
+}
+
+type CinemaHudTelemetry = {
+  waysToWin: number
+  splitCount: number
+  maxSplitFactor: number
+  splitDirection: 'diagonal' | 'horizontal'
+  orbTotal: number
+  lastOrbs: number[]
+  trailStep: number
+  hwRespins: number
+  hwLocked: number
+  hwTotalValue: number
+  hwActive: boolean
+  chargeValue: number
+  chargeMax: number
+  chargeStage: number
+  chargeModifier?: string
+  spotCount: number
+  peakSpotMult: number
+  bookSymbolId: string | null
+  duelCount: number
+  lastDuelMult: number
+  nudgeSteps: number
+  nudgeMult: number
+  syncedCount: number
+  lanternCount: number
+  maxLanternMult: number
+  wheelMult: number | null
+  sandstormActive: boolean
+  cascadeMult: number
+  lastWinAmount: number
+  mysteryRevealed: boolean
 }
 
 type CellView = {
@@ -92,6 +140,14 @@ type FlyingMultiplierOrb = {
   value: number
 }
 
+type FloatingWinPopup = {
+  container: Container
+  startX: number
+  startY: number
+  age: number
+  duration: number
+}
+
 type CascadeVisualState = {
   pulseCells: Set<string>
   pulseScale: number
@@ -121,9 +177,11 @@ type SpinState = {
   winLinePlayed: boolean
   signatureSfxPlayed: boolean
   coinFountainSpawned: boolean
+  winPopupsSpawned: boolean
   orbsSpawnedSteps: Set<number>
   hasFlyingOrbs: boolean
   settleTime: number
+  anticipationMoodSent: boolean
 }
 
 type QueuedSpin = {
@@ -151,7 +209,7 @@ type CabinetCornerStyle =
 
 type CabinetThemeSpec = {
   backdropGradient: string
-  vignette: string
+  bonusLighting: string
   bezelColor: number
   trimColor: number
   innerAccent: number
@@ -161,7 +219,7 @@ type CabinetThemeSpec = {
 const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   'vault-steel': {
     backdropGradient: 'radial-gradient(ellipse at 50% 25%, #1e334b 0%, #0d1624 58%, #060a12 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 45%, rgba(4, 8, 16, 0.82) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 42%, rgba(245, 200, 75, 0.34) 0%, rgba(180, 83, 9, 0.16) 55%, rgba(4, 7, 14, 0.55) 100%)',
     bezelColor: 0x1d2b3d,
     trimColor: 0xf5c84b,
     innerAccent: 0x94a3b8,
@@ -169,7 +227,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'bayou-dock': {
     backdropGradient: 'radial-gradient(ellipse at 50% 25%, #164038 0%, #0b201c 58%, #050f0d 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 45%, rgba(4, 16, 13, 0.84) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 42%, rgba(101, 224, 176, 0.30) 0%, rgba(255, 210, 77, 0.16) 55%, rgba(4, 12, 10, 0.55) 100%)',
     bezelColor: 0x1c352f,
     trimColor: 0x65e0b0,
     innerAccent: 0xffd24d,
@@ -177,7 +235,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'western-saloon': {
     backdropGradient: 'radial-gradient(ellipse at 50% 25%, #4a2a19 0%, #24130b 58%, #0e0704 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 44%, rgba(16, 8, 4, 0.86) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 42%, rgba(246, 161, 65, 0.36) 0%, rgba(185, 28, 28, 0.22) 55%, rgba(12, 5, 3, 0.58) 100%)',
     bezelColor: 0x3b2214,
     trimColor: 0xf6a141,
     innerAccent: 0xffe3a1,
@@ -185,7 +243,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'olympus-marble': {
     backdropGradient: 'radial-gradient(ellipse at 50% 20%, #2a3a54 0%, #141c2c 55%, #070b14 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 46%, rgba(6, 10, 20, 0.82) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 35%, rgba(251, 205, 91, 0.36) 0%, rgba(88, 184, 255, 0.22) 55%, rgba(5, 9, 18, 0.54) 100%)',
     bezelColor: 0x263142,
     trimColor: 0xfbcd5b,
     innerAccent: 0x9dd7ff,
@@ -193,7 +251,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'rock-equalizer': {
     backdropGradient: 'radial-gradient(ellipse at 50% 25%, #3a154b 0%, #190c26 56%, #090512 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 45%, rgba(10, 4, 18, 0.84) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 40%, rgba(255, 95, 183, 0.36) 0%, rgba(76, 201, 240, 0.20) 55%, rgba(9, 4, 18, 0.56) 100%)',
     bezelColor: 0x2a1238,
     trimColor: 0xff5fb7,
     innerAccent: 0x4cc9f0,
@@ -201,7 +259,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'egypt-sandstone': {
     backdropGradient: 'radial-gradient(ellipse at 50% 22%, #4a3019 0%, #23160c 58%, #0e0905 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 44%, rgba(14, 9, 4, 0.85) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 40%, rgba(255, 207, 90, 0.38) 0%, rgba(217, 119, 6, 0.20) 55%, rgba(12, 7, 3, 0.56) 100%)',
     bezelColor: 0x362417,
     trimColor: 0xffcf5a,
     innerAccent: 0x55d79b,
@@ -209,7 +267,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'vegas-chrome': {
     backdropGradient: 'radial-gradient(ellipse at 50% 25%, #4b182d 0%, #230c18 58%, #0d050a 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 44%, rgba(14, 4, 10, 0.84) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 42%, rgba(255, 209, 102, 0.36) 0%, rgba(255, 107, 107, 0.22) 55%, rgba(12, 4, 8, 0.56) 100%)',
     bezelColor: 0x331624,
     trimColor: 0xffd166,
     innerAccent: 0xff6b6b,
@@ -217,7 +275,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'cyber-katana': {
     backdropGradient: 'radial-gradient(ellipse at 50% 25%, #113452 0%, #091a2d 56%, #040b14 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 45%, rgba(3, 9, 18, 0.84) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 42%, rgba(76, 201, 240, 0.34) 0%, rgba(220, 38, 38, 0.20) 56%, rgba(3, 8, 16, 0.56) 100%)',
     bezelColor: 0x10253a,
     trimColor: 0x4cc9f0,
     innerAccent: 0x9ce8ff,
@@ -225,7 +283,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'phoenix-flame': {
     backdropGradient: 'radial-gradient(ellipse at 50% 22%, #521f0e 0%, #280d06 58%, #100503 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 44%, rgba(16, 4, 2, 0.85) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 40%, rgba(255, 107, 58, 0.40) 0%, rgba(251, 191, 36, 0.20) 55%, rgba(14, 4, 2, 0.56) 100%)',
     bezelColor: 0x3a170c,
     trimColor: 0xff6b3a,
     innerAccent: 0xffbd54,
@@ -233,7 +291,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'gothic-manor': {
     backdropGradient: 'radial-gradient(ellipse at 50% 22%, #311d4d 0%, #170d26 58%, #090512 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 44%, rgba(8, 4, 16, 0.86) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 40%, rgba(164, 124, 255, 0.36) 0%, rgba(190, 24, 93, 0.20) 55%, rgba(8, 4, 16, 0.58) 100%)',
     bezelColor: 0x241738,
     trimColor: 0xa47cff,
     innerAccent: 0xe28aff,
@@ -241,7 +299,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'iron-arena': {
     backdropGradient: 'radial-gradient(ellipse at 50% 25%, #442b20 0%, #20130e 58%, #0c0705 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 44%, rgba(12, 7, 5, 0.86) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 42%, rgba(255, 123, 58, 0.38) 0%, rgba(220, 38, 38, 0.22) 55%, rgba(12, 6, 4, 0.58) 100%)',
     bezelColor: 0x31231c,
     trimColor: 0xff7b3a,
     innerAccent: 0xffbb62,
@@ -249,7 +307,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'arcade-coop': {
     backdropGradient: 'radial-gradient(ellipse at 50% 24%, #4a341b 0%, #24190d 58%, #0e0a05 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 45%, rgba(14, 9, 4, 0.82) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 42%, rgba(255, 209, 102, 0.36) 0%, rgba(255, 157, 77, 0.20) 55%, rgba(12, 8, 4, 0.54) 100%)',
     bezelColor: 0x382817,
     trimColor: 0xffd166,
     innerAccent: 0xff9d4d,
@@ -257,7 +315,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'dojo-torii': {
     backdropGradient: 'radial-gradient(ellipse at 50% 24%, #471d3c 0%, #210e20 58%, #0c050d 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 44%, rgba(12, 5, 13, 0.84) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 42%, rgba(255, 141, 180, 0.36) 0%, rgba(213, 155, 255, 0.22) 55%, rgba(12, 4, 12, 0.56) 100%)',
     bezelColor: 0x34172f,
     trimColor: 0xff8db4,
     innerAccent: 0xd59bff,
@@ -265,7 +323,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'forge-ember': {
     backdropGradient: 'radial-gradient(ellipse at 50% 24%, #4b2314 0%, #23100a 58%, #0e0604 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 44%, rgba(14, 5, 3, 0.85) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 42%, rgba(255, 174, 68, 0.38) 0%, rgba(239, 68, 68, 0.22) 55%, rgba(12, 5, 3, 0.56) 100%)',
     bezelColor: 0x341b13,
     trimColor: 0xffae44,
     innerAccent: 0xff633b,
@@ -273,7 +331,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'candy-cloud': {
     backdropGradient: 'radial-gradient(ellipse at 50% 22%, #471d4d 0%, #230f2b 58%, #0e0614 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 46%, rgba(14, 6, 20, 0.80) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 40%, rgba(255, 102, 196, 0.36) 0%, rgba(101, 231, 255, 0.22) 55%, rgba(12, 5, 18, 0.54) 100%)',
     bezelColor: 0x36193f,
     trimColor: 0xff66c4,
     innerAccent: 0x65e7ff,
@@ -281,7 +339,7 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
   'arcane-tome': {
     backdropGradient: 'radial-gradient(ellipse at 50% 22%, #311a54 0%, #160c29 58%, #080412 100%)',
-    vignette: 'radial-gradient(circle at 50% 50%, transparent 44%, rgba(8, 4, 18, 0.85) 100%)',
+    bonusLighting: 'radial-gradient(ellipse at 50% 40%, rgba(192, 132, 252, 0.38) 0%, rgba(245, 208, 254, 0.18) 55%, rgba(8, 4, 18, 0.56) 100%)',
     bezelColor: 0x24153d,
     trimColor: 0xc084fc,
     innerAccent: 0xf5d0fe,
@@ -289,12 +347,64 @@ const CABINET_THEME_STYLES: Record<SlotCabinetTheme, CabinetThemeSpec> = {
   },
 }
 
+const CINEMA_VIGNETTE = 'radial-gradient(ellipse at center, transparent 42%, rgba(4, 7, 14, 0.68) 100%)'
+
+const WIN_TIER_META: Record<
+  WinTierId,
+  { label: string; sublabel: string; grad: string; border: string; glow: string; badgeBg: string }
+> = {
+  big: {
+    label: 'BIG WIN',
+    sublabel: 'GOLDEN HIT',
+    grad: 'linear-gradient(180deg, #fff9db 0%, #ffd43b 48%, #f59f00 100%)',
+    border: '#ffd43b',
+    glow: 'rgba(255, 212, 59, 0.55)',
+    badgeBg: 'rgba(30, 20, 6, 0.90)',
+  },
+  mega: {
+    label: 'MEGA WIN',
+    sublabel: 'BLAZING STREAK',
+    grad: 'linear-gradient(180deg, #fff3bf 0%, #ff922b 52%, #e8590c 100%)',
+    border: '#ff922b',
+    glow: 'rgba(255, 146, 43, 0.62)',
+    badgeBg: 'rgba(36, 12, 6, 0.92)',
+  },
+  super: {
+    label: 'SUPER WIN',
+    sublabel: 'ELECTRIC SURGE',
+    grad: 'linear-gradient(180deg, #ffdeeb 0%, #f06595 45%, #ae3ec9 100%)',
+    border: '#f06595',
+    glow: 'rgba(240, 101, 149, 0.68)',
+    badgeBg: 'rgba(32, 8, 28, 0.92)',
+  },
+  epic: {
+    label: 'EPIC WIN',
+    sublabel: 'MYTHIC JACKPOT',
+    grad: 'linear-gradient(180deg, #ffffff 0%, #99e9f2 32%, #ffd43b 68%, #ff6b6b 100%)',
+    border: '#99e9f2',
+    glow: 'rgba(153, 233, 242, 0.72)',
+    badgeBg: 'rgba(12, 16, 36, 0.94)',
+  },
+}
+
 const speedDurations: Record<SlotSpinSpeed, number> = { normal: 1.75, turbo: 0.72, instant: 0 }
-const panelBg = 0x0e1524
 const MULTIPLIER_ORB_VALUES = [2, 5, 10, 25, 50] as const
 const VEGAS_WHEEL_WEDGES = [2, 3, 5, 8, 10, 15, 25] as const
-const AMBIENT_COUNT = 28
+const AMBIENT_COUNT = 32
 const symbolColor = (index: number) => [0xf5c451, 0x63d7c4, 0xf59e0b, 0x93c5fd, 0xc4b5fd, 0xfda4af][index % 6]
+
+function tierForRatio(ratio: number): WinTierId | null {
+  if (ratio >= 150) return 'epic'
+  if (ratio >= 75) return 'super'
+  if (ratio >= 35) return 'mega'
+  if (ratio >= 15) return 'big'
+  return null
+}
+
+function formatGc(value: number): string {
+  if (value >= 10000) return `${value.toLocaleString(undefined, { maximumFractionDigits: 0 })} GC`
+  return `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} GC`
+}
 
 function hexColor(color: number): string {
   return `#${Math.max(0, Math.min(0xffffff, Math.floor(color))).toString(16).padStart(6, '0')}`
@@ -315,12 +425,15 @@ function getColumnHeights(result: SlotEvaluation): number[] {
   return (result as SlotEvaluation & { columnHeights?: number[] }).columnHeights ?? result.reelHeights
 }
 
-/** Cubic-out with subtle overshoot bounce (~4.5%) for cascade avalanche drops. */
-function easeOutBackSubtle(t: number): number {
+/** True easeOutBack spring overshoot for crisp tactile reel stops & cascade landings. */
+function easeOutBack(t: number, overshoot = 1.70158): number {
   const u = Math.max(0, Math.min(1, t))
-  const c1 = 1.15
-  const c3 = c1 + 1
-  return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2)
+  const c3 = overshoot + 1
+  return 1 + c3 * Math.pow(u - 1, 3) + overshoot * Math.pow(u - 1, 2)
+}
+
+function easeOutBackSubtle(t: number): number {
+  return easeOutBack(t, 1.15)
 }
 
 function computeCascadeDropMap(
@@ -376,17 +489,17 @@ function createProceduralRankTexture(label: string, atm: SlotAtmosphere): Textur
 
   ctx.clearRect(0, 0, size, size)
 
-  const aura = ctx.createRadialGradient(128, 128, 18, 128, 128, 114)
+  const aura = ctx.createRadialGradient(128, 128, 18, 128, 128, 118)
   aura.addColorStop(0, `${glowHex}55`)
   aura.addColorStop(0.65, `${rimHex}1a`)
   aura.addColorStop(1, 'rgba(0,0,0,0)')
   ctx.fillStyle = aura
   ctx.beginPath()
-  ctx.arc(128, 128, 114, 0, Math.PI * 2)
+  ctx.arc(128, 128, 118, 0, Math.PI * 2)
   ctx.fill()
 
   const r = 30
-  const pad = 26
+  const pad = 16
   const w = size - pad * 2
   const h = size - pad * 2
   ctx.save()
@@ -432,7 +545,7 @@ function createProceduralRankTexture(label: string, atm: SlotAtmosphere): Textur
 
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.font = '900 124px "Arial Black", Impact, Arial, sans-serif'
+  ctx.font = '900 132px "Arial Black", Impact, Arial, sans-serif'
 
   ctx.save()
   ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
@@ -441,29 +554,29 @@ function createProceduralRankTexture(label: string, atm: SlotAtmosphere): Textur
   ctx.lineJoin = 'round'
   ctx.lineWidth = 14
   ctx.strokeStyle = '#120d06'
-  ctx.strokeText(label, 126, 134, 178)
+  ctx.strokeText(label, 126, 134, 190)
   ctx.restore()
 
   ctx.lineJoin = 'round'
   ctx.lineWidth = 6
   ctx.strokeStyle = rimHex
-  ctx.strokeText(label, 126, 134, 178)
+  ctx.strokeText(label, 126, 134, 190)
 
-  const textGrad = ctx.createLinearGradient(0, 68, 0, 194)
+  const textGrad = ctx.createLinearGradient(0, 64, 0, 198)
   textGrad.addColorStop(0, '#ffffff')
   textGrad.addColorStop(0.22, hiHex)
   textGrad.addColorStop(0.55, rimHex)
   textGrad.addColorStop(0.82, glowHex)
   textGrad.addColorStop(1, hiHex)
   ctx.fillStyle = textGrad
-  ctx.fillText(label, 126, 134, 178)
+  ctx.fillText(label, 126, 134, 190)
 
   ctx.save()
   ctx.beginPath()
   ctx.rect(pad + 12, pad + 12, w - 24, h * 0.42)
   ctx.clip()
   ctx.fillStyle = 'rgba(255, 255, 255, 0.14)'
-  ctx.fillText(label, 126, 131, 178)
+  ctx.fillText(label, 126, 131, 190)
   ctx.restore()
   ctx.restore()
 
@@ -481,16 +594,29 @@ function drawCell(
   cascadeGlow = false,
 ) {
   view.panel.clear()
+  // Translucent dark-glass cell so the vivid widescreen world glows cleanly right behind the reels
   view.panel.roundRect(0, 0, width, height, 10)
   view.panel.fill({
-    color: cascadeGlow ? 0x3a2c0c : expandedWild ? 0x2d2109 : highlighted ? 0x29210d : panelBg,
-    alpha: cascadeGlow || expandedWild ? 0.96 : highlighted ? 0.94 : 0.84,
+    color: cascadeGlow ? 0x3b2a08 : expandedWild ? 0x2a1f09 : highlighted ? 0x261d0b : 0x070d18,
+    alpha: cascadeGlow ? 0.62 : expandedWild ? 0.56 : highlighted ? 0.52 : 0.36,
   })
   view.panel.stroke({
-    color: cascadeGlow ? 0xfff3b0 : expandedWild || highlighted ? rimColor : 0x2a3750,
-    width: cascadeGlow ? 3.2 : expandedWild ? 2.6 : highlighted ? 2.4 : 1,
-    alpha: cascadeGlow ? 1 : 0.9,
+    color: cascadeGlow ? 0xfff3b0 : expandedWild || highlighted ? rimColor : rimColor,
+    width: cascadeGlow ? 3 : expandedWild ? 2.4 : highlighted ? 2.2 : 1.05,
+    alpha: cascadeGlow ? 0.98 : expandedWild || highlighted ? 0.94 : 0.28,
   })
+
+  // Subtle top-edge inner glass specular highlight
+  if (width > 24 && height > 20) {
+    view.panel.moveTo(9, 1.8)
+    view.panel.lineTo(width - 9, 1.8)
+    view.panel.stroke({
+      color: 0xffffff,
+      width: 1.2,
+      alpha: highlighted || cascadeGlow ? 0.32 : 0.12,
+    })
+  }
+
   view.mask.clear()
   view.mask.roundRect(2, 2, Math.max(4, width - 4), Math.max(4, height - 4), 8)
   view.mask.fill(0xffffff)
@@ -633,96 +759,287 @@ function drawStickyCoinMedallion(
   }
 }
 
-function drawThemedCabinetBezel(
+/**
+ * Draws an architectural per-game cabinet frame tightly around the centered reel bay,
+ * leaving the surrounding 16:9 widescreen artwork & hero wings completely open.
+ */
+function drawArchitecturalCabinetFrame(
   g: Graphics,
   spec: CabinetThemeSpec,
-  width: number,
-  height: number,
+  atm: SlotAtmosphere,
   frameX: number,
   frameY: number,
   frameW: number,
   frameH: number,
+  plaqueW: number,
+  plaqueY: number,
+  isBonusMode: boolean,
+  clock: number,
 ) {
   g.clear()
-  // Outer translucent cabinet housing bezel so widescreen backdrop peeks around edges
-  g.roundRect(4, 4, width - 8, height - 8, 16)
-  g.fill({ color: spec.bezelColor, alpha: 0.42 })
-  g.stroke({ color: spec.trimColor, width: 2.2, alpha: 0.82 })
-
-  // Inner metallic hairline
-  g.roundRect(8, 8, width - 16, height - 16, 13)
-  g.stroke({ color: spec.innerAccent, width: 1, alpha: 0.36 })
-
+  const cx = frameX + frameW / 2
   const cs = spec.cornerStyle
-  const corners: Array<[number, number, number, number]> = [
-    [14, 14, 1, 1],
-    [width - 14, 14, -1, 1],
-    [14, height - 14, 1, -1],
-    [width - 14, height - 14, -1, -1],
-  ]
+  const pulse = 0.5 + 0.5 * Math.sin(clock * 5.2)
+  const trim = isBonusMode ? 0xffd43b : spec.trimColor
+  const inner = isBonusMode ? 0xfff3bf : spec.innerAccent
 
-  if (cs === 'rivet' || cs === 'forge' || cs === 'dock') {
-    for (const [cx, cy] of corners) {
-      g.circle(cx, cy, 4.2)
-      g.fill({ color: spec.trimColor, alpha: 0.9 })
-      g.circle(cx - 1, cy - 1, 1.5)
-      g.fill({ color: 0xffffff, alpha: 0.7 })
-    }
-  } else if (cs === 'cyber' || cs === 'hazard') {
-    for (const [cx, cy, dx, dy] of corners) {
-      g.moveTo(cx, cy + dy * 14)
-      g.lineTo(cx, cy)
-      g.lineTo(cx + dx * 18, cy)
-      g.stroke({ color: spec.trimColor, width: 2.6, alpha: 0.95 })
+  // Outer atmospheric drop shadow tightly hugging the reel frame
+  g.roundRect(frameX - 10, frameY - 8, frameW + 20, frameH + 18, 18)
+  g.fill({ color: 0x03060d, alpha: 0.42 })
+
+  // Main architectural bezel rim tightly framing the reel bay
+  g.roundRect(frameX - 7, frameY - 6, frameW + 14, frameH + 12, 16)
+  g.fill({ color: spec.bezelColor, alpha: 0.72 })
+  g.stroke({ color: trim, width: isBonusMode ? 3.2 : 2.4, alpha: isBonusMode ? 0.98 : 0.90 })
+
+  // Inner metallic filigree trim line
+  g.roundRect(frameX - 3, frameY - 2, frameW + 6, frameH + 4, 13)
+  g.stroke({ color: inner, width: 1.1, alpha: isBonusMode ? 0.72 : 0.45 })
+
+  // Pulsing radiant bonus aura border around the reel frame
+  if (isBonusMode) {
+    g.roundRect(frameX - 12, frameY - 11, frameW + 24, frameH + 22, 20)
+    g.stroke({ color: trim, width: 4.5 + pulse * 2.5, alpha: 0.24 + pulse * 0.28 })
+  }
+
+  // Per-game architectural crown & flanking structure
+  const roofBaseY = frameY - 6
+
+  if (cs === 'torii' || cs === 'cyber') {
+    // Lacquered Torii / Cyber-Samurai upturned roof eaves perched above the reel bay
+    const wingExt = 22
+    g.poly([
+      frameX - wingExt, roofBaseY - 12,
+      frameX - 6, roofBaseY - 4,
+      frameX + frameW + 6, roofBaseY - 4,
+      frameX + frameW + wingExt, roofBaseY - 12,
+      frameX + frameW + wingExt - 5, roofBaseY - 2,
+      frameX + frameW + 8, roofBaseY + 3,
+      frameX - 8, roofBaseY + 3,
+      frameX - wingExt + 5, roofBaseY - 2,
+    ])
+    g.fill({ color: cs === 'torii' ? 0x5c142e : 0x0d2138, alpha: 0.95 })
+    g.stroke({ color: trim, width: 2.2, alpha: 0.96 })
+
+    // Lower secondary torii tie-beam
+    g.roundRect(frameX - 14, roofBaseY + 1, frameW + 28, 5, 2)
+    g.fill({ color: trim, alpha: 0.85 })
+
+    // Lacquered side trim pillars with cyber/shrine seam accents
+    for (const px of [frameX - 11, frameX + frameW + 5]) {
+      g.roundRect(px, frameY + 2, 6, frameH - 4, 3)
+      g.fill({ color: spec.bezelColor, alpha: 0.92 })
+      g.stroke({ color: trim, width: 1.3, alpha: 0.82 })
+      g.moveTo(px + 3, frameY + 14)
+      g.lineTo(px + 3, frameY + frameH - 14)
+      g.stroke({ color: inner, width: 1.4, alpha: 0.55 + pulse * 0.3 })
     }
   } else if (cs === 'column') {
-    // Classical fluted marble-gold columns flanking the reel bay
-    const colW = Math.max(4, Math.min(10, frameX - 10))
-    if (colW >= 4) {
-      g.roundRect(frameX - colW - 4, frameY + 2, colW, frameH - 4, 3)
-      g.fill({ color: spec.innerAccent, alpha: 0.28 })
-      g.stroke({ color: spec.trimColor, width: 1.2, alpha: 0.75 })
-      g.roundRect(frameX + frameW + 4, frameY + 2, colW, frameH - 4, 3)
-      g.fill({ color: spec.innerAccent, alpha: 0.28 })
-      g.stroke({ color: spec.trimColor, width: 1.2, alpha: 0.75 })
+    // Olympian classical marble pediment & fluted flanking pillars
+    const pedW = Math.min(frameW + 26, frameW + 30)
+    g.poly([
+      cx, roofBaseY - 30,
+      cx - pedW / 2, roofBaseY,
+      cx + pedW / 2, roofBaseY,
+    ])
+    g.fill({ color: 0x1f2a3c, alpha: 0.90 })
+    g.stroke({ color: trim, width: 2.3, alpha: 0.94 })
+
+    // Marble architrave molding
+    g.roundRect(frameX - 15, roofBaseY - 2, frameW + 30, 7, 3)
+    g.fill({ color: 0x2d3a4f, alpha: 0.95 })
+    g.stroke({ color: trim, width: 1.6, alpha: 0.9 })
+
+    // Left & right fluted marble-gold columns
+    for (const side of [-1, 1]) {
+      const colX = side < 0 ? frameX - 15 : frameX + frameW + 5
+      // Column shaft
+      g.roundRect(colX, frameY + 8, 10, frameH - 16, 2)
+      g.fill({ color: 0x2a364a, alpha: 0.92 })
+      g.stroke({ color: trim, width: 1.4, alpha: 0.85 })
+      // Fluted vertical lines
+      g.moveTo(colX + 3.5, frameY + 12)
+      g.lineTo(colX + 3.5, frameY + frameH - 12)
+      g.moveTo(colX + 6.5, frameY + 12)
+      g.lineTo(colX + 6.5, frameY + frameH - 12)
+      g.stroke({ color: inner, width: 0.9, alpha: 0.45 })
+      // Capital & plinth
+      g.roundRect(colX - 2, frameY + 2, 14, 7, 2)
+      g.roundRect(colX - 2, frameY + frameH - 9, 14, 7, 2)
+      g.fill({ color: trim, alpha: 0.92 })
+    }
+  } else if (cs === 'rivet') {
+    // Riveted Armored Steel Vault Arch
+    g.poly([
+      frameX + 18, roofBaseY - 20,
+      frameX + frameW - 18, roofBaseY - 20,
+      frameX + frameW + 8, roofBaseY + 2,
+      frameX - 8, roofBaseY + 2,
+    ])
+    g.fill({ color: 0x1a2636, alpha: 0.94 })
+    g.stroke({ color: trim, width: 2.2, alpha: 0.92 })
+    // Heavy brass rivets along top & bottom steel flange
+    const rivetSteps = 7
+    for (let i = 0; i <= rivetSteps; i += 1) {
+      const rx = frameX + 10 + (i / rivetSteps) * (frameW - 20)
+      g.circle(rx, frameY - 3, 2.5)
+      g.circle(rx, frameY + frameH + 3, 2.5)
+      g.fill({ color: trim, alpha: 0.94 })
+    }
+  } else if (cs === 'saloon' || cs === 'dock') {
+    // Weathered Western Timber Saloon / Bayou Dock Beams with iron brackets
+    g.roundRect(frameX - 18, roofBaseY - 12, frameW + 36, 15, 4)
+    g.fill({ color: cs === 'saloon' ? 0x3b2113 : 0x183029, alpha: 0.95 })
+    g.stroke({ color: trim, width: 2, alpha: 0.9 })
+    // Vertical side timber posts
+    for (const px of [frameX - 12, frameX + frameW + 5]) {
+      g.roundRect(px, frameY + 2, 7, frameH - 4, 2)
+      g.fill({ color: cs === 'saloon' ? 0x321c10 : 0x142822, alpha: 0.92 })
+      g.stroke({ color: trim, width: 1.3, alpha: 0.78 })
+    }
+    // Corner iron stud plates
+    for (const [bx, by] of [
+      [frameX - 10, frameY - 4],
+      [frameX + frameW + 10, frameY - 4],
+      [frameX - 10, frameY + frameH + 4],
+      [frameX + frameW + 10, frameY + frameH + 4],
+    ]) {
+      g.circle(bx, by, 3.6)
+      g.fill({ color: trim, alpha: 0.95 })
+      g.circle(bx - 1, by - 1, 1.3)
+      g.fill({ color: 0xffffff, alpha: 0.75 })
     }
   } else if (cs === 'marquee') {
-    // Vegas marquee chase bulbs along top and bottom border
-    const bulbCount = Math.max(8, Math.floor((width - 40) / 36))
-    for (let i = 0; i <= bulbCount; i += 1) {
-      const bx = 20 + (i / bulbCount) * (width - 40)
-      g.circle(bx, 6, 2.2)
-      g.fill({ color: i % 2 === 0 ? spec.trimColor : spec.innerAccent, alpha: 0.92 })
-      g.circle(bx, height - 6, 2.2)
-      g.fill({ color: i % 2 === 0 ? spec.innerAccent : spec.trimColor, alpha: 0.85 })
+    // Art-Deco Chrome Vegas Frame with Chasing Marquee Bulbs
+    g.roundRect(frameX - 11, frameY - 10, frameW + 22, frameH + 20, 18)
+    g.stroke({ color: 0xe2e8f0, width: 2.2, alpha: 0.85 })
+    const phase = Math.floor(clock * 6)
+    const hBulbs = Math.max(10, Math.floor(frameW / 32))
+    for (let i = 0; i <= hBulbs; i += 1) {
+      const bx = frameX + (i / hBulbs) * frameW
+      const litTop = (i + phase) % 2 === 0
+      g.circle(bx, frameY - 7, 2.7)
+      g.fill({ color: litTop ? 0xfff3bf : 0xff6b6b, alpha: litTop ? 0.98 : 0.72 })
+      g.circle(bx, frameY + frameH + 7, 2.7)
+      g.fill({ color: !litTop ? 0xfff3bf : 0xff6b6b, alpha: !litTop ? 0.98 : 0.72 })
     }
-  } else if (cs === 'torii') {
-    // Torii crimson-pink roof bar across top
-    g.roundRect(10, 3, width - 20, 4.5, 2)
-    g.fill({ color: spec.trimColor, alpha: 0.85 })
-    for (const [cx, cy] of corners) {
-      g.rect(cx - 3, cy - 3, 6, 6)
-      g.stroke({ color: spec.innerAccent, width: 1.5, alpha: 0.85 })
+    const vBulbs = Math.max(6, Math.floor(frameH / 38))
+    for (let i = 1; i < vBulbs; i += 1) {
+      const by = frameY + (i / vBulbs) * frameH
+      const lit = (i + phase) % 2 === 0
+      g.circle(frameX - 7, by, 2.6)
+      g.circle(frameX + frameW + 7, by, 2.6)
+      g.fill({ color: lit ? 0xffd166 : 0xff6b6b, alpha: lit ? 0.96 : 0.7 })
     }
   } else if (cs === 'gothic' || cs === 'arcane') {
-    // Pointed diamond arcane corner seals
-    for (const [cx, cy] of corners) {
-      g.poly([cx, cy - 6, cx + 6, cy, cx, cy + 6, cx - 6, cy])
-      g.fill({ color: spec.trimColor, alpha: 0.78 })
-      g.stroke({ color: spec.innerAccent, width: 1.2, alpha: 0.9 })
+    // Gothic Pointed Stone Arch & Arcane Finials
+    g.poly([
+      cx, roofBaseY - 32,
+      cx - frameW * 0.24, roofBaseY - 16,
+      frameX - 10, roofBaseY + 2,
+      frameX + frameW + 10, roofBaseY + 2,
+      cx + frameW * 0.24, roofBaseY - 16,
+    ])
+    g.fill({ color: 0x1d1130, alpha: 0.92 })
+    g.stroke({ color: trim, width: 2.2, alpha: 0.95 })
+    for (const [fx, fy] of [
+      [frameX - 8, frameY - 4],
+      [frameX + frameW + 8, frameY - 4],
+      [frameX - 8, frameY + frameH + 4],
+      [frameX + frameW + 8, frameY + frameH + 4],
+    ]) {
+      g.poly([fx, fy - 7, fx + 6, fy, fx, fy + 7, fx - 6, fy])
+      g.fill({ color: trim, alpha: 0.9 })
+      g.stroke({ color: inner, width: 1.2, alpha: 0.95 })
+    }
+  } else if (cs === 'equalizer' || cs === 'hazard') {
+    // Neon Cyber Stage / Iron Arena Angled Truss Brackets
+    for (const [bx, by, dx, dy] of [
+      [frameX - 10, frameY - 9, 1, 1],
+      [frameX + frameW + 10, frameY - 9, -1, 1],
+      [frameX - 10, frameY + frameH + 9, 1, -1],
+      [frameX + frameW + 10, frameY + frameH + 9, -1, -1],
+    ]) {
+      g.moveTo(bx, by + dy * 24)
+      g.lineTo(bx, by)
+      g.lineTo(bx + dx * 28, by)
+      g.stroke({ color: trim, width: 3.4, alpha: 0.98 })
+      g.moveTo(bx + dx * 5, by + dy * 5)
+      g.lineTo(bx + dx * 20, by + dy * 5)
+      g.stroke({ color: inner, width: 1.5, alpha: 0.8 })
+    }
+  } else if (cs === 'chevron') {
+    // Egyptian Winged Sandstone Cornice
+    g.poly([
+      frameX - 16, roofBaseY - 12,
+      frameX + frameW + 16, roofBaseY - 12,
+      frameX + frameW + 6, roofBaseY + 2,
+      frameX - 6, roofBaseY + 2,
+    ])
+    g.fill({ color: 0x342113, alpha: 0.95 })
+    g.stroke({ color: trim, width: 2.2, alpha: 0.94 })
+  } else if (cs === 'candy' || cs === 'arcade') {
+    // Scalloped Frosted Candy / Barn Arcade Awning Trim
+    const scallopCount = Math.max(8, Math.floor(frameW / 34))
+    const sw = frameW / scallopCount
+    for (let i = 0; i < scallopCount; i += 1) {
+      const sx = frameX + (i + 0.5) * sw
+      g.circle(sx, roofBaseY + 1, sw * 0.42)
+      g.fill({ color: i % 2 === 0 ? trim : inner, alpha: 0.88 })
     }
   } else {
-    // Saloon, equalizer, chevron, flame, arcade, candy decorative corner pips
-    for (const [cx, cy, dx, dy] of corners) {
-      g.circle(cx, cy, 3.5)
-      g.fill({ color: spec.trimColor, alpha: 0.88 })
-      g.moveTo(cx + dx * 6, cy)
-      g.lineTo(cx + dx * 16, cy)
-      g.moveTo(cx, cy + dy * 6)
-      g.lineTo(cx, cy + dy * 14)
-      g.stroke({ color: spec.innerAccent, width: 1.4, alpha: 0.65 })
-    }
+    // Flame / Forge Winged Crest
+    g.poly([
+      cx, roofBaseY - 26,
+      cx - frameW * 0.34, roofBaseY - 10,
+      frameX - 14, roofBaseY + 2,
+      frameX + frameW + 14, roofBaseY + 2,
+      cx + frameW * 0.34, roofBaseY - 10,
+    ])
+    g.fill({ color: spec.bezelColor, alpha: 0.94 })
+    g.stroke({ color: trim, width: 2.2, alpha: 0.95 })
   }
+
+  // Embossed Metallic Logo Plaque perched cleanly centered over the top arch
+  const pw = Math.min(frameW - 16, Math.max(176, plaqueW))
+  const ph = 30
+  const halfW = pw / 2
+  const cut = 11
+  const py = plaqueY
+
+  // Plaque drop shadow
+  g.poly([
+    cx - halfW + cut, py - ph / 2 + 3,
+    cx + halfW - cut, py - ph / 2 + 3,
+    cx + halfW + 2, py + 3,
+    cx + halfW - cut, py + ph / 2 + 3,
+    cx - halfW + cut, py + ph / 2 + 3,
+    cx - halfW - 2, py + 3,
+  ])
+  g.fill({ color: 0x020409, alpha: 0.82 })
+
+  // Plaque metallic shield body
+  g.poly([
+    cx - halfW + cut, py - ph / 2,
+    cx + halfW - cut, py - ph / 2,
+    cx + halfW, py,
+    cx + halfW - cut, py + ph / 2,
+    cx - halfW + cut, py + ph / 2,
+    cx - halfW, py,
+  ])
+  g.fill({ color: atm.surfaceDeep, alpha: 0.97 })
+  g.stroke({ color: trim, width: 2.4, alpha: 0.98 })
+
+  // Inner top sheen & metallic pinstripe
+  g.poly([
+    cx - halfW + cut + 3, py - ph / 2 + 3,
+    cx + halfW - cut - 3, py - ph / 2 + 3,
+    cx + halfW - 4, py,
+    cx + halfW - cut - 3, py + ph / 2 - 3,
+    cx - halfW + cut + 3, py + ph / 2 - 3,
+    cx - halfW + 4, py,
+  ])
+  g.stroke({ color: inner, width: 1, alpha: 0.55 })
 }
 
 function spotHeatPalette(mult: number): { bg: number; stroke: number; text: number } {
@@ -731,6 +1048,89 @@ function spotHeatPalette(mult: number): { bg: number; stroke: number; text: numb
   if (mult >= 8) return { bg: 0xd97706, stroke: 0xfef08a, text: 0x1a0f00 }
   if (mult >= 4) return { bg: 0xec4899, stroke: 0xfbcfe8, text: 0xffffff }
   return { bg: 0x0284c7, stroke: 0xbae6fd, text: 0xffffff }
+}
+
+function computeActiveMechanicPill(template: SlotTemplate, result: SlotEvaluation, cascadeMult: number): string {
+  const sig = template.signatureMechanic
+  const badge = template.mechanicShortBadge
+
+  if (template.mechanicFamily === 'megaways') {
+    return `WAYS: ${result.waysToWin.toLocaleString()}`
+  }
+  if (sig === 'duel-vs' && result.duelMultipliers.length > 0) {
+    const sum = result.duelMultipliers.reduce((s, d) => s + d.value, 0)
+    return `${badge} · ${sum}×`
+  }
+  if (sig === 'katana-xsplit') {
+    if (result.splitCells && result.splitCells.length > 0) {
+      const peak = Math.max(...result.splitCells.map((c) => c.splitFactor))
+      return `${badge} · ${peak}×`
+    }
+    if (result.duelMultipliers.length > 0) {
+      const sum = result.duelMultipliers.reduce((s, d) => s + d.value, 0)
+      return `${badge} · ${sum}×`
+    }
+  }
+  if (sig === 'orb-accumulator') {
+    const orbTotal = result.globalOrbMultiplier ?? 0
+    if (orbTotal > 0) return `${badge} · ${orbTotal}×`
+  }
+  if (sig === 'xnudge-express' && result.nudgeReels && result.nudgeReels.length > 0) {
+    const sum = result.nudgeReels.reduce((s, n) => s + n.multiplier, 0)
+    return `${badge} · ${sum}×`
+  }
+  if (sig === 'thunder-sync' && result.syncedReels && result.syncedReels.length >= 2) {
+    return `${badge} · ${result.syncedReels.length}×`
+  }
+  if (sig === 'roaming-lanterns' && result.roamingWilds && result.roamingWilds.length > 0) {
+    const peak = Math.max(...result.roamingWilds.map((w) => w.multiplier))
+    return `${badge} · ${peak}×`
+  }
+  if (result.cascades.length > 0 && cascadeMult > 1) {
+    return `${badge} · ${cascadeMult}×`
+  }
+  if (result.collectorTotal > 0) {
+    return `COLLECT +${result.collectorTotal.toFixed(0)}`
+  }
+  if (result.duelMultipliers.length > 0) {
+    const sum = result.duelMultipliers.reduce((s, d) => s + d.value, 0)
+    return `${badge} · ${sum}×`
+  }
+  return badge
+}
+
+function defaultTelemetryForTemplate(template: SlotTemplate): CinemaHudTelemetry {
+  return {
+    waysToWin: template.mechanicFamily === 'megaways' ? 46656 : 0,
+    splitCount: 0,
+    maxSplitFactor: 1,
+    splitDirection: 'diagonal',
+    orbTotal: 0,
+    lastOrbs: [],
+    trailStep: 0,
+    hwRespins: 3,
+    hwLocked: 0,
+    hwTotalValue: 0,
+    hwActive: false,
+    chargeValue: 0,
+    chargeMax: 24,
+    chargeStage: 0,
+    spotCount: 0,
+    peakSpotMult: 1,
+    bookSymbolId: null,
+    duelCount: 0,
+    lastDuelMult: 0,
+    nudgeSteps: 0,
+    nudgeMult: 1,
+    syncedCount: 0,
+    lanternCount: 0,
+    maxLanternMult: 1,
+    wheelMult: null,
+    sandstormActive: false,
+    cascadeMult: 1,
+    lastWinAmount: 0,
+    mysteryRevealed: false,
+  }
 }
 
 export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinetProps>(function PixiSlotCabinet({
@@ -746,6 +1146,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   globalOrbMultiplier = 0,
   roamingWilds = null,
   onSpinComplete,
+  onOpenFeatureBuy,
+  onOpenRules,
+  cinemaMode = true,
   className,
   ariaLabel = 'Pixi slot cabinet',
 }, ref) {
@@ -759,24 +1162,154 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const speedRef = useRef<SlotSpinSpeed>(spinSpeed)
   const freeSpinsRef = useRef(freeSpins)
   const globalMultRef = useRef(globalMultiplier)
-  const holdAndWinPropRef = useRef<HoldAndWinState | null>(holdAndWinState)
+  const holdAndWinPropRef = useRef<(HoldAndWinState & { active?: boolean }) | null>(holdAndWinState)
   const bookSpecialPropRef = useRef<string | null>(bookSpecialSymbolId)
   const activeSpotsPropRef = useRef<Record<string, number> | null>(activeSpots)
   const trailStepPropRef = useRef<number>(collectorTrailStep)
   const globalOrbPropRef = useRef<number>(globalOrbMultiplier)
   const roamingWildsPropRef = useRef<RoamingWild[] | null>(roamingWilds)
+  const cinemaModeRef = useRef<boolean>(cinemaMode)
+  const celebrationIdRef = useRef(0)
+
+  const template = getSlotTemplate(templateId)
+  const themeSpec = CABINET_THEME_STYLES[template.cabinetTheme] ?? CABINET_THEME_STYLES['vault-steel']
+  const backdropUrl = `/assets/games/slots/backdrops/${template.id}.webp`
+  const mascotUrl = `/assets/games/slots/mascots/${template.id}.webp`
+  const isHoldAndWinActive = Boolean(holdAndWinState?.active || holdAndWinState?.triggered)
+  const isBonusMode = freeSpins > 0 || isHoldAndWinActive
 
   const [texturesReady, setTexturesReady] = useState(false)
   const [backdropLoaded, setBackdropLoaded] = useState(false)
   const [backdropFailed, setBackdropFailed] = useState(false)
-  const template = getSlotTemplate(templateId)
-  const themeSpec = CABINET_THEME_STYLES[template.cabinetTheme] ?? CABINET_THEME_STYLES['vault-steel']
-  const backdropUrl = `/assets/games/slots/backdrops/${template.id}.webp`
+  const [mascotFailed, setMascotFailed] = useState(false)
+  const [mascotMood, setMascotMood] = useState<MascotMood>('idle')
+  const [hudTelemetry, setHudTelemetry] = useState<CinemaHudTelemetry>(() => defaultTelemetryForTemplate(template))
+  const [celebration, setCelebration] = useState<WinCelebrationState | null>(null)
+  const [celebrationDisplay, setCelebrationDisplay] = useState(0)
+  const [celebrationSkipped, setCelebrationSkipped] = useState(false)
+
+  const mascotResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const celebrationAutoHideRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const pushMascotMood = useCallback((mood: MascotMood, revertAfterMs?: number) => {
+    if (mascotResetTimerRef.current) {
+      clearTimeout(mascotResetTimerRef.current)
+      mascotResetTimerRef.current = null
+    }
+    setMascotMood(mood)
+    if (revertAfterMs && revertAfterMs > 0) {
+      mascotResetTimerRef.current = setTimeout(() => {
+        mascotResetTimerRef.current = null
+        setMascotMood(freeSpinsRef.current > 0 || Boolean(holdAndWinPropRef.current?.triggered || holdAndWinPropRef.current?.active) ? 'bonus' : 'idle')
+      }, revertAfterMs)
+    }
+  }, [])
 
   useEffect(() => {
     setBackdropLoaded(false)
     setBackdropFailed(false)
-  }, [backdropUrl])
+    setMascotFailed(false)
+    setHudTelemetry(defaultTelemetryForTemplate(template))
+    setCelebration(null)
+    setMascotMood('idle')
+  }, [backdropUrl, template])
+
+  useEffect(() => {
+    if (isBonusMode) {
+      setMascotMood((prev) => (prev === 'idle' ? 'bonus' : prev))
+    } else {
+      setMascotMood((prev) => (prev === 'bonus' ? 'idle' : prev))
+    }
+  }, [isBonusMode])
+
+  useEffect(() => {
+    return () => {
+      if (mascotResetTimerRef.current) clearTimeout(mascotResetTimerRef.current)
+      if (celebrationAutoHideRef.current) clearTimeout(celebrationAutoHideRef.current)
+    }
+  }, [])
+
+  // Smooth rolling counter & auto-dismiss for Tiered Win Celebration Overlay
+  useEffect(() => {
+    if (!celebration) return undefined
+    if (celebrationAutoHideRef.current) {
+      clearTimeout(celebrationAutoHideRef.current)
+      celebrationAutoHideRef.current = null
+    }
+
+    if (celebrationSkipped) {
+      setCelebrationDisplay(celebration.targetAmount)
+      celebrationAutoHideRef.current = setTimeout(() => {
+        setCelebration(null)
+      }, 650)
+      return undefined
+    }
+
+    let rafId = 0
+    const startTs = performance.now()
+    const rollDurationMs =
+      celebration.targetTier === 'epic'
+        ? 2500
+        : celebration.targetTier === 'super'
+          ? 2150
+          : celebration.targetTier === 'mega'
+            ? 1850
+            : 1500
+
+    const step = (now: number) => {
+      const u = Math.min(1, (now - startTs) / rollDurationMs)
+      const eased = 1 - Math.pow(1 - u, 3)
+      setCelebrationDisplay(celebration.targetAmount * eased)
+      if (u < 1) {
+        rafId = requestAnimationFrame(step)
+      } else {
+        setCelebrationDisplay(celebration.targetAmount)
+        celebrationAutoHideRef.current = setTimeout(() => {
+          setCelebration(null)
+        }, 1450)
+      }
+    }
+    rafId = requestAnimationFrame(step)
+
+    return () => {
+      cancelAnimationFrame(rafId)
+      if (celebrationAutoHideRef.current) {
+        clearTimeout(celebrationAutoHideRef.current)
+        celebrationAutoHideRef.current = null
+      }
+    }
+  }, [celebration, celebrationSkipped])
+
+  const triggerWinCelebration = useCallback((amount: number, currentStake: number) => {
+    if (currentStake <= 0 || amount <= 0) return
+    const ratio = amount / currentStake
+    const tier = tierForRatio(ratio)
+    if (!tier) return
+    celebrationIdRef.current += 1
+    setCelebrationSkipped(false)
+    setCelebrationDisplay(0)
+    setCelebration({
+      id: celebrationIdRef.current,
+      targetAmount: amount,
+      ratio,
+      targetTier: tier,
+    })
+    pushMascotMood('bigwin', 2600)
+  }, [pushMascotMood])
+
+  const handleCelebrationClick = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation()
+      if (!celebration) return
+      if (!celebrationSkipped && celebrationDisplay < celebration.targetAmount * 0.96) {
+        setCelebrationSkipped(true)
+        playSound('slotSlam')
+      } else {
+        setCelebration(null)
+      }
+    },
+    [celebration, celebrationDisplay, celebrationSkipped],
+  )
 
   useEffect(() => { onCompleteRef.current = onSpinComplete }, [onSpinComplete])
   useEffect(() => { stakeRef.current = stake }, [stake])
@@ -789,6 +1322,50 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   useEffect(() => { trailStepPropRef.current = collectorTrailStep }, [collectorTrailStep])
   useEffect(() => { globalOrbPropRef.current = globalOrbMultiplier }, [globalOrbMultiplier])
   useEffect(() => { roamingWildsPropRef.current = roamingWilds }, [roamingWilds])
+  useEffect(() => { cinemaModeRef.current = cinemaMode }, [cinemaMode])
+
+  const syncTelemetryFromResult = useCallback((res: SlotEvaluation) => {
+    const spots = activeSpotsPropRef.current ?? res.multiplierSpots ?? {}
+    const spotVals = Object.values(spots)
+    const lanterns = roamingWildsPropRef.current ?? res.roamingWilds ?? []
+    const hw = holdAndWinPropRef.current ?? res.holdAndWin ?? null
+    setHudTelemetry({
+      waysToWin: res.waysToWin,
+      splitCount: res.splitCells?.length ?? 0,
+      maxSplitFactor: res.splitCells?.length ? Math.max(...res.splitCells.map((s) => s.splitFactor)) : 1,
+      splitDirection: res.splitCells?.[0]?.direction ?? 'diagonal',
+      orbTotal: Math.max(globalOrbPropRef.current, res.globalOrbMultiplier ?? 0),
+      lastOrbs: (res.multiplierOrbs ?? []).map((o) => o.value).slice(0, 4),
+      trailStep: Math.max(trailStepPropRef.current, res.collectorTrail?.trailStep ?? 0),
+      hwRespins: hw?.respinsLeft ?? 3,
+      hwLocked: hw?.lockedCoins.length ?? 0,
+      hwTotalValue: hw?.totalValue ?? 0,
+      hwActive: Boolean(hw?.triggered || (hw as { active?: boolean } | null)?.active),
+      chargeValue: res.chargeMeter?.charge ?? 0,
+      chargeMax: res.chargeMeter?.maxCharge ?? 24,
+      chargeStage: res.chargeMeter?.stage ?? 0,
+      chargeModifier: res.chargeMeter?.triggeredModifier,
+      spotCount: spotVals.length,
+      peakSpotMult: spotVals.length > 0 ? Math.max(...spotVals) : 1,
+      bookSymbolId: bookSpecialPropRef.current ?? res.bookSpecialSymbolId ?? null,
+      duelCount: res.duelShowdowns?.length ?? res.duelMultipliers.length,
+      lastDuelMult: res.duelShowdowns?.length
+        ? Math.max(...res.duelShowdowns.map((d) => d.winningMult))
+        : res.duelMultipliers.length
+          ? Math.max(...res.duelMultipliers.map((d) => d.value))
+          : 0,
+      nudgeSteps: res.nudgeReels?.reduce((s, n) => s + n.steps, 0) ?? 0,
+      nudgeMult: res.nudgeReels?.length ? Math.max(...res.nudgeReels.map((n) => n.multiplier)) : 1,
+      syncedCount: res.syncedReels?.length ?? 0,
+      lanternCount: lanterns.length,
+      maxLanternMult: lanterns.length > 0 ? Math.max(...lanterns.map((l) => l.multiplier)) : 1,
+      wheelMult: res.bonusWheelMultiplier ?? null,
+      sandstormActive: Boolean(res.sandstormTriggered),
+      cascadeMult: res.cascadeMultiplier,
+      lastWinAmount: res.totalPayout,
+      mysteryRevealed: Boolean(res.mysteryRevealedSymbolId),
+    })
+  }, [])
 
   const startSpinInternal = useCallback((requestedSpeed?: SlotSpinSpeed, options?: SpinSlotOptions) => {
     const app = appRef.current
@@ -797,6 +1374,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       queuedSpinRef.current = { speed: requestedSpeed, options }
       return
     }
+    // Never stack win overlays or block consecutive spins
+    setCelebration(null)
     const speed = requestedSpeed ?? speedRef.current
     const result = spinSlot(template.id, stakeRef.current, options)
     const anticipationExtra = speed === 'instant' ? 0 : result.anticipationReels.length * (speed === 'turbo' ? 0.18 : 0.42)
@@ -822,9 +1401,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       winLinePlayed: false,
       signatureSfxPlayed: false,
       coinFountainSpawned: false,
+      winPopupsSpawned: false,
       orbsSpawnedSteps: new Set<number>(),
       hasFlyingOrbs: false,
       settleTime: speedDurations[speed] + anticipationExtra,
+      anticipationMoodSent: false,
     }
     playSound('slotStart')
   }, [template.id, template.reels])
@@ -889,9 +1470,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     const signatureGfx = new Graphics()
     const signatureCards = new Container()
     const topTrackerContainer = new Container()
-    signatureLayer.addChild(signatureGfx, signatureCards, topTrackerContainer)
+    const specialRevealLayer = new Container()
+    signatureLayer.addChild(signatureGfx, signatureCards, topTrackerContainer, specialRevealLayer)
 
     const multiplierOrbsLayer = new Container()
+    const floatingPopupsLayer = new Container()
     const winImpactRing = new Graphics()
     const cascadeBadgeContainer = new Container()
     cascadeBadgeContainer.visible = false
@@ -909,7 +1492,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     })
     cascadeBadgeText.anchor.set(0.5)
     cascadeBadgeContainer.addChild(cascadeBadgeBg, cascadeBadgeText)
-    fxLayer.addChild(winImpactRing, multiplierOrbsLayer, cascadeBadgeContainer)
+    fxLayer.addChild(winImpactRing, multiplierOrbsLayer, floatingPopupsLayer, cascadeBadgeContainer)
 
     const bezelGfx = new Graphics()
     const glow = new Graphics()
@@ -918,28 +1501,33 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     const ambientPool: AmbientParticle[] = []
     const burstPool: BurstParticle[] = []
     const flyingOrbs: FlyingMultiplierOrb[] = []
+    const floatingPopups: FloatingWinPopup[] = []
 
     const atm = template.atmosphere
     const spec = CABINET_THEME_STYLES[template.cabinetTheme] ?? CABINET_THEME_STYLES['vault-steel']
+    const isJellySlot = template.id === 'gummy-drops' || template.id === 'coop-cluck'
+    const isStepperSlot = template.id === 'bars'
 
     const title = new Text({
       text: template.title.toUpperCase(),
       style: new TextStyle({
-        fontFamily: 'Arial, sans-serif',
+        fontFamily: '"Arial Black", Impact, Arial, sans-serif',
         fontSize: 13.5,
-        fontWeight: '800',
+        fontWeight: '900',
         fill: atm.highlight,
-        letterSpacing: 1.8,
+        stroke: { color: 0x05080f, width: 3 },
+        letterSpacing: 1.6,
       }),
     })
-    title.anchor.set(0.5, 0)
+    title.anchor.set(0.5, 0.5)
 
+    const winCounterBg = new Graphics()
     const winCounter = new Text({
       text: '0.00 GC',
       style: new TextStyle({
-        fontFamily: 'Arial, sans-serif',
-        fontSize: 12.5,
-        fontWeight: '800',
+        fontFamily: '"Arial Black", Arial, sans-serif',
+        fontSize: 12,
+        fontWeight: '900',
         fill: atm.rim,
         align: 'center',
       }),
@@ -949,13 +1537,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     const leftBadgeGlow = new Graphics()
     const leftBadgeBg = new Graphics()
     const leftBadgeText = new Text({
-      text: template.mechanicFamily === 'megaways' ? 'WAYS: 46,656' : template.mechanicBadge,
+      text: template.mechanicFamily === 'megaways' ? 'WAYS: 46,656' : template.mechanicShortBadge,
       style: new TextStyle({
-        fontFamily: 'Arial, sans-serif',
-        fontSize: 10,
-        fontWeight: '800',
+        fontFamily: '"Arial Black", Arial, sans-serif',
+        fontSize: 9.5,
+        fontWeight: '900',
         fill: atm.highlight,
-        letterSpacing: 0.7,
+        letterSpacing: 0.6,
       }),
     })
     leftBadgeText.anchor.set(0, 0.5)
@@ -964,43 +1552,26 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     const rightBadgeText = new Text({
       text: '1× MULT',
       style: new TextStyle({
-        fontFamily: 'Arial, sans-serif',
-        fontSize: 10,
-        fontWeight: '800',
+        fontFamily: '"Arial Black", Arial, sans-serif',
+        fontSize: 9.5,
+        fontWeight: '900',
         fill: 0x070b14,
-        letterSpacing: 0.6,
+        letterSpacing: 0.5,
       }),
     })
     rightBadgeText.anchor.set(1, 0.5)
 
-    const disclosure = new Text({
-      text: `${template.rtpDisclosure} Practice credits only.`,
-      style: new TextStyle({
-        fontFamily: 'Arial, sans-serif',
-        fontSize: 9.5,
-        fill: 0x9ca3af,
-        align: 'center',
-        wordWrap: true,
-        wordWrapWidth: 560,
-      }),
-    })
-    disclosure.anchor.set(0.5, 0.5)
+    const hasTopTracker = template.signatureMechanic === 'megaways-tracker'
 
-    const hasTopStripMechanic =
-      template.signatureMechanic === 'megaways-tracker' ||
-      template.signatureMechanic === 'collector-trail' ||
-      template.signatureMechanic === 'charge-meter' ||
-      template.signatureMechanic === 'hold-and-win' ||
-      template.signatureMechanic === 'book-expand'
-
-    let width = 640
-    let height = 436
-    let frameX = 12
-    let frameY = hasTopStripMechanic ? 76 : 48
-    let frameW = 616
-    let frameH = 336
-    let cellW = 110
+    let width = 960
+    let height = 540
+    let frameX = 200
+    let frameY = 72
+    let frameW = 560
+    let frameH = 420
+    let cellW = 104
     let cellH = 100
+    let plaqueY = 44
     const pad = 8
     const gap = 6
     let initialized = false
@@ -1011,6 +1582,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     let shakeDuration = 0.25
     let shakeIntensity = 0
     let lastSignatureKey = ''
+    let lastExpandedKey = ''
 
     const triggerShake = (intensity: number, duration = 0.26) => {
       shakeIntensity = Math.max(shakeIntensity, intensity)
@@ -1027,9 +1599,20 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     const assetLoads = new Map<string, Promise<Texture>>()
     const loadedTextures = new Map<string, Texture>()
     const proceduralTextures: Texture[] = []
+    const mascotTextureUrl = `/assets/games/slots/mascots/${template.id}.webp`
 
     const getSymbolTextureKey = (symbol: (typeof template.symbols)[number]) =>
       symbol.proceduralRank ? `procedural:${template.id}:${symbol.id}` : symbol.asset
+
+    const getHeroBannerTexture = (): Texture | null => {
+      const mascotTex = loadedTextures.get(mascotTextureUrl)
+      if (mascotTex) return mascotTex
+      const heroSym = template.symbols.find((s) => s.id.endsWith('-hero')) ?? template.symbols.find((s) => s.kind === 'wild')
+      if (heroSym) {
+        return loadedTextures.get(getSymbolTextureKey(heroSym)) ?? null
+      }
+      return null
+    }
 
     const getColumnCellHeight = (colIndex: number, heights: number[]) => {
       const rowsForCol = Math.max(1, heights[colIndex] ?? template.rows)
@@ -1043,9 +1626,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       return { cx, cy, dynH }
     }
 
+    // Scale every symbol texture to fill 88-92% of the square cell interior
     const fitArt = (cell: CellView, tex: Texture, w: number, h: number) => {
-      const maxW = Math.max(12, w - 6)
-      const maxH = Math.max(12, h - 6)
+      const maxW = Math.max(14, w * 0.90)
+      const maxH = Math.max(14, h * 0.90)
       const scale = Math.min(maxW / Math.max(1, tex.width), maxH / Math.max(1, tex.height))
       cell.art.scale.set(scale)
       cell.art.position.set(w / 2, h / 2)
@@ -1107,11 +1691,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         let vx = 0
         let vy = 0
         let size = 2 + u3 * 3
-        let baseAlpha = 0.22 + u3 * 0.34
+        let baseAlpha = 0.25 + u3 * 0.36
 
         if (mode === 'gold-dust') {
           g.circle(0, 0, size * 0.65)
-          g.fill({ color: i % 2 === 0 ? 0xfde68a : atm.rim, alpha: 0.9 })
+          g.fill({ color: i % 2 === 0 ? 0xfde68a : atm.rim, alpha: 0.92 })
           vx = (u3 - 0.5) * 14
           vy = -8 - u2 * 14
         } else if (mode === 'bubbles') {
@@ -1124,7 +1708,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           vy = -18 - u1 * 24
           size = r
         } else if (mode === 'embers') {
-          g.circle(0, 0, 1.8 + u3 * 2.4)
+          g.circle(0, 0, 1.8 + u3 * 2.5)
           g.fill({ color: i % 3 === 0 ? 0xfff3b0 : i % 2 === 0 ? 0xff7b29 : 0xffb703, alpha: 0.95 })
           vx = (u1 - 0.5) * 20
           vy = -26 - u3 * 36
@@ -1137,11 +1721,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           baseAlpha = 0.24 + u2 * 0.28
         } else if (mode === 'equalizer-bars') {
           if (i < 16) {
-            const barW = Math.max(8, (width - 40) / 16 - 4)
-            g.roundRect(0, -28, barW, 28, 3)
-            g.fill({ color: i % 2 === 0 ? 0xff5fb7 : 0x4cc9f0, alpha: 0.65 })
-            x = 20 + i * ((width - 40) / 16)
-            y = height - 10
+            const barW = Math.max(8, (frameW - 12) / 16 - 3)
+            g.roundRect(0, -24, barW, 24, 3)
+            g.fill({ color: i % 2 === 0 ? 0xff5fb7 : 0x4cc9f0, alpha: 0.55 })
+            x = frameX + 6 + i * ((frameW - 12) / 16)
+            y = frameY + frameH - 4
             baseAlpha = 0.35
           } else {
             g.circle(0, 0, 2.2)
@@ -1180,7 +1764,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           vx = (u1 - 0.5) * 8
           vy = -10 - u3 * 12
         } else {
-          // snow-sparks
           g.moveTo(-3.5, 0)
           g.lineTo(3.5, 0)
           g.moveTo(0, -3.5)
@@ -1236,43 +1819,55 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       }
     }
 
-    const updateTopBadges = (
+    const updateBottomFrameRail = (
       leftLabel: string,
       rightLabel: string,
       highlightRight: boolean,
       megawaysGlowPulse = 0,
     ) => {
+      const railY = Math.min(height - 15, frameY + frameH + 17)
+
       leftBadgeText.text = leftLabel
-      const leftW = Math.min(215, Math.max(88, leftBadgeText.width + 18))
+      const leftW = Math.max(82, Math.ceil(leftBadgeText.width + 20))
+      const leftX = frameX
 
       leftBadgeGlow.clear()
       if (template.mechanicFamily === 'megaways') {
-        const glowAlpha = 0.24 + megawaysGlowPulse * 0.32
-        leftBadgeGlow.roundRect(frameX - 3, 9, leftW + 6, 28, 14)
-        leftBadgeGlow.stroke({ color: atm.glow, width: 3.2, alpha: glowAlpha })
-        leftBadgeGlow.roundRect(frameX - 1, 11, leftW + 2, 24, 12)
-        leftBadgeGlow.fill({ color: atm.rim, alpha: 0.12 + megawaysGlowPulse * 0.12 })
+        const glowAlpha = 0.24 + megawaysGlowPulse * 0.30
+        leftBadgeGlow.roundRect(leftX - 2, railY - 12, leftW + 4, 24, 12)
+        leftBadgeGlow.stroke({ color: atm.glow, width: 2.6, alpha: glowAlpha })
       }
 
       leftBadgeBg.clear()
-      leftBadgeBg.roundRect(frameX, 12, leftW, 22, 11)
-      leftBadgeBg.fill({ color: atm.surface, alpha: 0.92 })
+      leftBadgeBg.roundRect(leftX, railY - 10, leftW, 20, 10)
+      leftBadgeBg.fill({ color: atm.surfaceDeep, alpha: 0.92 })
       leftBadgeBg.stroke({
         color: template.mechanicFamily === 'megaways' ? 0xffe57f : atm.rim,
-        width: template.mechanicFamily === 'megaways' ? 1.6 : 1.2,
-        alpha: template.mechanicFamily === 'megaways' ? 0.95 : 0.65,
+        width: 1.3,
+        alpha: 0.86,
       })
       leftBadgeText.style.fill = template.mechanicFamily === 'megaways' ? 0xfff5c2 : atm.highlight
-      leftBadgeText.position.set(frameX + 9, 23)
+      leftBadgeText.position.set(leftX + 10, railY)
 
+      // Center Win Counter pill
+      const wcW = Math.max(96, Math.ceil(winCounter.width + 24))
+      const wcX = frameX + frameW / 2
+      winCounterBg.clear()
+      winCounterBg.roundRect(wcX - wcW / 2, railY - 11, wcW, 22, 11)
+      winCounterBg.fill({ color: 0x050912, alpha: 0.92 })
+      winCounterBg.stroke({ color: atm.rim, width: 1.4, alpha: 0.88 })
+      winCounter.position.set(wcX, railY)
+
+      // Right Multiplier / Free Spins pill — sized dynamically to prevent truncation
       rightBadgeText.text = rightLabel
-      const rightW = Math.min(160, Math.max(68, rightBadgeText.width + 16))
+      const rightW = Math.max(72, Math.ceil(rightBadgeText.width + 20))
+      const rightX = frameX + frameW - rightW
       rightBadgeBg.clear()
-      rightBadgeBg.roundRect(frameX + frameW - rightW, 12, rightW, 22, 11)
-      rightBadgeBg.fill({ color: highlightRight ? atm.rim : atm.surface, alpha: 0.94 })
-      rightBadgeBg.stroke({ color: atm.rim, width: 1.2, alpha: 0.85 })
+      rightBadgeBg.roundRect(rightX, railY - 10, rightW, 20, 10)
+      rightBadgeBg.fill({ color: highlightRight ? atm.rim : atm.surfaceDeep, alpha: 0.94 })
+      rightBadgeBg.stroke({ color: atm.rim, width: 1.3, alpha: 0.9 })
       rightBadgeText.style.fill = highlightRight ? 0x070b14 : atm.highlight
-      rightBadgeText.position.set(frameX + frameW - 8, 23)
+      rightBadgeText.position.set(frameX + frameW - 10, railY)
     }
 
     const updateCascadeBadge = (multiplier: number, animAge: number, alphaOverride = 1) => {
@@ -1280,7 +1875,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       if (!cascadeBadgeContainer.visible) return
 
       cascadeBadgeText.text = `CASCADE ${multiplier}×`
-      const bw = Math.max(132, cascadeBadgeText.width + 32)
+      const bw = Math.max(138, Math.ceil(cascadeBadgeText.width + 32))
       const bh = 30
       cascadeBadgeBg.clear()
       cascadeBadgeBg.roundRect(-bw / 2 - 4, -bh / 2 - 4, bw + 8, bh + 8, 19)
@@ -1293,7 +1888,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
       const popT = Math.min(1, animAge / 0.24)
       const scale = popT < 1 ? 1.42 - 0.42 * easeOutBackSubtle(popT) : 1
-      cascadeBadgeContainer.position.set(frameX + frameW / 2, frameY + 24)
+      cascadeBadgeContainer.position.set(frameX + frameW / 2, frameY + 26)
       cascadeBadgeContainer.scale.set(scale)
       cascadeBadgeContainer.alpha = alphaOverride
     }
@@ -1319,28 +1914,106 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       }
     }
 
+    /** Subtle dust/spark impact puff when each reel column snaps into place left-to-right. */
+    const spawnColumnStopPuff = (colIndex: number) => {
+      const cx = frameX + pad + colIndex * (cellW + gap) + cellW / 2
+      const cy = frameY + frameH - pad - 2
+      for (let i = 0; i < 6; i += 1) {
+        const dir = i % 2 === 0 ? -1 : 1
+        const g = new Graphics()
+        const r = 1.8 + (i % 3) * 0.85
+        g.circle(0, 0, r)
+        g.fill({ color: i % 3 === 0 ? 0xffffff : atm.glow, alpha: 0.78 })
+        g.position.set(cx + dir * (6 + (i % 3) * 10), cy)
+        particles.addChild(g)
+        burstPool.push({
+          gfx: g,
+          vx: dir * (36 + (i % 3) * 26),
+          vy: -(24 + (i % 3) * 18),
+          life: 0,
+          maxLife: 0.28 + (i % 3) * 0.06,
+          gravity: 110,
+        })
+      }
+    }
+
+    /** Floating `+X GC` win popup rising directly above winning cells/clusters. */
+    const spawnFloatingWinPopup = (cx: number, cy: number, amount: number) => {
+      if (amount <= 0) return
+      const popup = new Container()
+      const txtStr = `+${amount >= 100 ? amount.toFixed(0) : amount.toFixed(2)} GC`
+      const label = new Text({
+        text: txtStr,
+        style: new TextStyle({
+          fontFamily: '"Arial Black", Impact, Arial, sans-serif',
+          fontSize: amount >= stakeRef.current * 10 ? 18 : 14.5,
+          fontWeight: '900',
+          fill: 0xfff3bf,
+          stroke: { color: 0x160a00, width: 4.5 },
+          letterSpacing: 0.5,
+        }),
+      })
+      label.anchor.set(0.5)
+
+      const bg = new Graphics()
+      const bw = Math.ceil(label.width + 18)
+      const bh = 24
+      bg.roundRect(-bw / 2, -bh / 2, bw, bh, 12)
+      bg.fill({ color: 0x090d16, alpha: 0.82 })
+      bg.stroke({ color: 0xffd43b, width: 1.6, alpha: 0.94 })
+
+      popup.addChild(bg, label)
+      const clampedX = Math.max(frameX + bw / 2 + 6, Math.min(frameX + frameW - bw / 2 - 6, cx))
+      const clampedY = Math.max(frameY + 26, Math.min(frameY + frameH - 24, cy))
+      popup.position.set(clampedX, clampedY)
+      floatingPopupsLayer.addChild(popup)
+
+      floatingPopups.push({
+        container: popup,
+        startX: clampedX,
+        startY: clampedY,
+        age: 0,
+        duration: 1.18,
+      })
+    }
+
+    const spawnWinPopupsForResult = (res: SlotEvaluation, heights: number[]) => {
+      if (res.totalPayout <= 0) return
+      if (res.wins.length > 0) {
+        const shown = res.wins.slice(0, 3)
+        shown.forEach((win, idx) => {
+          if (win.cells.length === 0 || win.amount <= 0) return
+          const midCell = win.cells[Math.floor(win.cells.length / 2)]
+          const pt = getCellCenter(midCell[0], midCell[1], heights)
+          spawnFloatingWinPopup(pt.cx, pt.cy - 10 - idx * 24, win.amount * Math.max(1, res.effectiveMultiplier / Math.max(1, res.multiplier)))
+        })
+      } else {
+        spawnFloatingWinPopup(frameX + frameW / 2, frameY + frameH * 0.44, res.totalPayout)
+      }
+    }
+
     const spawnCoinFountain = (count = 28) => {
       const originX = width / 2
       const originY = frameY + frameH - 12
       for (let i = 0; i < count; i += 1) {
         const spread = (deterministicUnit(i * 19 + 5) - 0.5) * 2
-        const vx = spread * 210
-        const vy = -(260 + deterministicUnit(i * 37 + 9) * 180)
+        const vx = spread * 250
+        const vy = -(280 + deterministicUnit(i * 37 + 9) * 210)
         const coin = new Graphics()
-        const radius = 6 + (i % 3) * 1.5
+        const radius = 6.5 + (i % 3) * 1.5
         coin.circle(0, 0, radius)
         coin.fill({ color: 0xf5c84b, alpha: 0.98 })
         coin.stroke({ color: 0xfff7cc, width: 1.5, alpha: 0.95 })
         coin.circle(0, 0, radius * 0.62)
         coin.stroke({ color: 0xb45309, width: 1.1, alpha: 0.85 })
-        coin.position.set(originX + spread * 42, originY)
+        coin.position.set(originX + spread * 56, originY)
         particles.addChild(coin)
         burstPool.push({
           gfx: coin,
           vx,
           vy,
           life: 0,
-          maxLife: 1.05 + deterministicUnit(i * 13 + 7) * 0.45,
+          maxLife: 1.15 + deterministicUnit(i * 13 + 7) * 0.48,
           gravity: 540,
           isCoin: true,
           spinPhase: i * 0.7,
@@ -1379,12 +2052,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       delay: number,
       duration: number,
     ) => {
-      const targetX = width / 2
-      const targetY = 33
+      const targetX = frameX + frameW / 2
+      const targetY = Math.min(height - 15, frameY + frameH + 17)
       const orbContainer = new Container()
       const orbGfx = new Graphics()
 
-      // Golden wing flourishes on left & right of multiplier orb
       orbGfx.poly([-14, -2, -29, -12, -24, 2, -28, 8, -14, 5])
       orbGfx.fill({ color: 0xfff3b0, alpha: 0.85 })
       orbGfx.poly([14, -2, 29, -12, 24, 2, 28, 8, 14, 5])
@@ -1415,8 +2087,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       multiplierOrbsLayer.addChild(orbContainer)
 
       const bowDir = cx < targetX ? -1 : 1
-      const p1x = Math.max(28, Math.min(width - 28, (cx + targetX) * 0.5 + bowDir * 78))
-      const p1y = Math.max(16, Math.min(cy, targetY) - 42)
+      const p1x = Math.max(28, Math.min(width - 28, (cx + targetX) * 0.5 + bowDir * 86))
+      const p1y = Math.max(24, Math.min(cy, targetY) - 64)
 
       flyingOrbs.push({
         container: orbContainer,
@@ -1441,7 +2113,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       stepIndex: number,
       speed: SlotSpinSpeed,
     ): boolean => {
-      // Dedicated Zeus winged multiplier orbs when produced by slotMath.ts
       if (stepIndex === 0 && result.multiplierOrbs && result.multiplierOrbs.length > 0) {
         let hasMassiveOrb = false
         result.multiplierOrbs.forEach((orb, idx) => {
@@ -1498,6 +2169,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       return spawned > 0
     }
 
+    /** Animated glowing Bezier payline ribbons with traveling light beads. */
     const drawWinLinePulses = (
       result: SlotEvaluation | null,
       heights: number[],
@@ -1509,8 +2181,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
       const pulse = 0.5 + 0.5 * Math.sin(pulseTime * 6.5)
       const winsToDraw = result.wins.slice(0, 6)
+      const ribbonColors = [0xffd43b, 0x65e7ff, 0xff7ad9, 0x65e0b0, 0xff922b, 0xc084fc]
 
-      for (const win of winsToDraw) {
+      winsToDraw.forEach((win, winIdx) => {
         const byCol = new Map<number, Array<{ cx: number; cy: number }>>()
         for (const [col, row] of win.cells) {
           const pt = getCellCenter(col, row, heights)
@@ -1526,31 +2199,50 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             return { cx: pts[0].cx, cy: avgY }
           })
 
-          winLineOverlay.moveTo(anchors[0].cx, anchors[0].cy)
-          for (let i = 1; i < anchors.length; i += 1) {
-            winLineOverlay.lineTo(anchors[i].cx, anchors[i].cy)
-          }
-          winLineOverlay.stroke({
-            color: 0xffce00,
-            width: 7.5 + pulse * 2.5,
-            alpha: 0.16 + pulse * 0.16,
-            cap: 'round',
-            join: 'round',
-          })
+          const ribbonColor = ribbonColors[winIdx % ribbonColors.length]
 
-          winLineOverlay.moveTo(anchors[0].cx, anchors[0].cy)
-          for (let i = 1; i < anchors.length; i += 1) {
-            winLineOverlay.lineTo(anchors[i].cx, anchors[i].cy)
+          const strokeBezierRibbon = (strokeWidth: number, color: number, alpha: number) => {
+            winLineOverlay.moveTo(anchors[0].cx, anchors[0].cy)
+            if (anchors.length === 2) {
+              const mx = (anchors[0].cx + anchors[1].cx) / 2
+              const my = (anchors[0].cy + anchors[1].cy) / 2 - 8
+              winLineOverlay.quadraticCurveTo(mx, my, anchors[1].cx, anchors[1].cy)
+            } else {
+              for (let i = 1; i < anchors.length - 1; i += 1) {
+                const xc = (anchors[i].cx + anchors[i + 1].cx) / 2
+                const yc = (anchors[i].cy + anchors[i + 1].cy) / 2
+                winLineOverlay.quadraticCurveTo(anchors[i].cx, anchors[i].cy, xc, yc)
+              }
+              const last = anchors[anchors.length - 1]
+              winLineOverlay.lineTo(last.cx, last.cy)
+            }
+            winLineOverlay.stroke({ color, width: strokeWidth, alpha, cap: 'round', join: 'round' })
           }
-          winLineOverlay.stroke({
-            color: 0xfff3b0,
-            width: 2.4,
-            alpha: 0.72 + pulse * 0.25,
-            cap: 'round',
-            join: 'round',
-          })
+
+          // Wide soft atmospheric neon halo + glowing ribbon + razor white core
+          strokeBezierRibbon(9 + pulse * 3, ribbonColor, 0.16 + pulse * 0.14)
+          strokeBezierRibbon(4.2, ribbonColor, 0.56 + pulse * 0.25)
+          strokeBezierRibbon(1.9, 0xffffff, 0.85 + pulse * 0.14)
+
+          // Traveling light beads racing smoothly along the ribbon segments
+          const segCount = anchors.length - 1
+          for (let b = 0; b < 2; b += 1) {
+            const globalT = (pulseTime * 0.92 + b * 0.5 + winIdx * 0.17) % 1
+            const scaled = globalT * segCount
+            const segIdx = Math.min(segCount - 1, Math.floor(scaled))
+            const segT = scaled - segIdx
+            const a = anchors[segIdx]
+            const c = anchors[segIdx + 1]
+            const bx = a.cx + (c.cx - a.cx) * segT
+            const by = a.cy + (c.cy - a.cy) * segT
+
+            winLineOverlay.circle(bx, by, 7)
+            winLineOverlay.fill({ color: ribbonColor, alpha: 0.36 })
+            winLineOverlay.circle(bx, by, 3.6)
+            winLineOverlay.fill({ color: 0xffffff, alpha: 0.98 })
+          }
         }
-      }
+      })
 
       const highlightCells = activeCellsOverride ?? result.winningCells
       const seenCells = new Set<string>()
@@ -1558,19 +2250,16 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         const key = `${col}:${row}`
         if (seenCells.has(key)) continue
         seenCells.add(key)
-        const { cx, cy, dynH } = getCellCenter(col, row, heights)
+        const { dynH } = getCellCenter(col, row, heights)
         const x = frameX + pad + col * (cellW + gap)
         const y = frameY + pad + row * (dynH + gap)
 
-        winLineOverlay.roundRect(x - 1.5, y - 1.5, cellW + 3, dynH + 3, 11)
+        winLineOverlay.roundRect(x - 2, y - 2, cellW + 4, dynH + 4, 11)
         winLineOverlay.stroke({
-          color: 0xffce00,
-          width: 2.4 + pulse * 1.4,
-          alpha: 0.48 + pulse * 0.44,
+          color: 0xffd43b,
+          width: 2.5 + pulse * 1.4,
+          alpha: 0.52 + pulse * 0.44,
         })
-
-        winLineOverlay.circle(cx, cy, 4 + pulse * 2.2)
-        winLineOverlay.fill({ color: 0xfff3b0, alpha: 0.22 + pulse * 0.26 })
       }
     }
 
@@ -1624,6 +2313,19 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       anticipationOverlay.clear()
       const scatterSym = template.symbols.find((s) => s.kind === 'scatter')
 
+      if (activeAnticipationCols.length > 0) {
+        // Subtle theatrical dimming on already-stopped non-anticipation columns so spotlight beam pops
+        const antSet = new Set(activeAnticipationCols)
+        const ay = frameY + pad
+        const colH = frameH - pad * 2
+        for (let col = 0; col < template.reels; col += 1) {
+          if (antSet.has(col)) continue
+          const ax = frameX + pad + col * (cellW + gap)
+          anticipationOverlay.roundRect(ax, ay, cellW, colH, 10)
+          anticipationOverlay.fill({ color: 0x03060d, alpha: 0.28 })
+        }
+      }
+
       if (scatterSym) {
         const scatterPulse = 0.5 + 0.5 * Math.sin(elapsed * 14)
         for (let col = 0; col < template.reels; col += 1) {
@@ -1637,8 +2339,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               anticipationOverlay.roundRect(sx - 2, sy - 2, cellW + 4, dynH + 4, 11)
               anticipationOverlay.stroke({
                 color: 0xffce00,
-                width: 2.8 + scatterPulse,
-                alpha: 0.6 + scatterPulse * 0.38,
+                width: 3 + scatterPulse,
+                alpha: 0.65 + scatterPulse * 0.34,
               })
             }
           }
@@ -1649,7 +2351,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
       const ay = frameY + pad
       const colH = frameH - pad * 2
-      // Heartbeat double-pulse cadence on reel anticipation
       const beatCycle = (elapsed * 2.6) % 1
       const heartbeat =
         beatCycle < 0.16
@@ -1660,44 +2361,57 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const pulse = 0.45 + heartbeat * 0.55
       const boltTick = Math.floor(elapsed * 24)
 
-      // Subtle whole-frame heartbeat aura
-      anticipationOverlay.roundRect(frameX - 3, frameY - 3, frameW + 6, frameH + 6, 15)
-      anticipationOverlay.stroke({ color: 0xffce00, width: 3 + heartbeat * 3, alpha: 0.22 + heartbeat * 0.45 })
+      // Whole-frame heartbeat aura
+      anticipationOverlay.roundRect(frameX - 4, frameY - 4, frameW + 8, frameH + 8, 16)
+      anticipationOverlay.stroke({ color: 0xffce00, width: 3.4 + heartbeat * 3.4, alpha: 0.26 + heartbeat * 0.48 })
 
       for (const col of activeAnticipationCols) {
         const isPrimary = col === primaryCol
-        const intensity = isPrimary ? 1 : 0.58
+        const intensity = isPrimary ? 1 : 0.62
         const ax = frameX + pad + col * (cellW + gap)
 
+        // Bright pulsing vertical spotlight beam extending through the spinning reel
+        anticipationOverlay.rect(ax - 3, frameY - 26, cellW + 6, frameH + 52)
+        anticipationOverlay.fill({ color: 0xffe57f, alpha: (0.09 + pulse * 0.11) * intensity })
+        anticipationOverlay.rect(ax + cellW * 0.18, frameY - 20, cellW * 0.64, frameH + 40)
+        anticipationOverlay.fill({ color: 0xffffff, alpha: (0.06 + pulse * 0.08) * intensity })
+
         anticipationOverlay.roundRect(ax - 6, ay - 6, cellW + 12, colH + 12, 16)
-        anticipationOverlay.stroke({ color: 0xffb700, width: 6.5, alpha: (0.2 + pulse * 0.32) * intensity })
+        anticipationOverlay.stroke({ color: 0xffb700, width: 6.5, alpha: (0.24 + pulse * 0.36) * intensity })
 
         anticipationOverlay.roundRect(ax - 2.5, ay - 2.5, cellW + 5, colH + 5, 13)
-        anticipationOverlay.stroke({ color: 0xffe97a, width: 2.8, alpha: (0.72 + pulse * 0.28) * intensity })
-        anticipationOverlay.fill({ color: 0xffce00, alpha: (0.06 + pulse * 0.09) * intensity })
+        anticipationOverlay.stroke({ color: 0xffe97a, width: 3, alpha: (0.76 + pulse * 0.24) * intensity })
 
         drawLightningBolt(anticipationOverlay, ax - 2, ay + 4, ax - 2, ay + colH - 4, boltTick + col * 13, 6.5, intensity)
         drawLightningBolt(anticipationOverlay, ax + cellW + 2, ay + 4, ax + cellW + 2, ay + colH - 4, boltTick + col * 29 + 7, 6.5, intensity)
 
         if (isPrimary) {
-          drawLightningBolt(anticipationOverlay, ax + 4, ay - 2, ax + cellW - 4, ay - 2, boltTick + 41, 4, 0.92)
-          drawLightningBolt(anticipationOverlay, ax + 4, ay + colH + 2, ax + cellW - 4, ay + colH + 2, boltTick + 53, 4, 0.92)
-
           const sweepY = ay + ((elapsed * 340) % Math.max(12, colH - 18))
-          anticipationOverlay.roundRect(ax + 2, sweepY, cellW - 4, 14, 7)
-          anticipationOverlay.fill({ color: 0xffe57f, alpha: 0.24 + pulse * 0.16 })
+          anticipationOverlay.roundRect(ax + 2, sweepY, cellW - 4, 16, 8)
+          anticipationOverlay.fill({ color: 0xffe57f, alpha: 0.28 + pulse * 0.2 })
         }
       }
     }
 
+    /**
+     * Renders FULL-HEIGHT ILLUSTRATED VERTICAL COLUMN BANNERS for Expanding Wild, VS Duel,
+     * xNudge, Book Expand, and Thunder Sync columns with clipped Hero Mascot artwork,
+     * glowing rim VFX, and bold ornate multiplier medallions.
+     */
     const renderExpandedWildOverlays = (
       result: SlotEvaluation | null,
       show: boolean,
       animProgress = 1,
       breathTime = 0,
+      forceRebuild = false,
     ) => {
-      expandedWildLayer.removeChildren().forEach((child) => child.destroy({ children: true }))
-      if (!show || !result) return
+      if (!show || !result) {
+        if (expandedWildLayer.children.length > 0) {
+          expandedWildLayer.removeChildren().forEach((child) => child.destroy({ children: true }))
+        }
+        lastExpandedKey = ''
+        return
+      }
 
       const showdownMap = new Map<number, NonNullable<SlotEvaluation['duelShowdowns']>[number]>()
       result.duelShowdowns?.forEach((d) => showdownMap.set(d.column, d))
@@ -1705,6 +2419,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       result.nudgeReels?.forEach((n) => nudgeMap.set(n.column, n))
       const duelCols = new Map<number, number>()
       result.duelMultipliers.forEach((d) => duelCols.set(d.column, d.value))
+      const bookCols = new Set(result.bookExpandedReels ?? [])
 
       const cols = Array.from(
         new Set([
@@ -1712,203 +2427,242 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           ...Array.from(duelCols.keys()),
           ...Array.from(showdownMap.keys()),
           ...Array.from(nudgeMap.keys()),
+          ...Array.from(bookCols),
         ]),
       )
-      if (cols.length === 0) return
+      if (cols.length === 0) {
+        if (expandedWildLayer.children.length > 0) {
+          expandedWildLayer.removeChildren().forEach((child) => child.destroy({ children: true }))
+        }
+        lastExpandedKey = ''
+        return
+      }
+
+      // Quantize breath pulse at ~20fps while settled to keep GPU allocation lightweight
+      const animBucket = animProgress < 1 ? Math.floor(animProgress * 30) : Math.floor(breathTime * 12) % 120
+      const nextExpandedKey = `${cols.join(',')}|${animBucket}|${result.fairness.nonce}`
+      if (!forceRebuild && nextExpandedKey === lastExpandedKey) return
+      lastExpandedKey = nextExpandedKey
+
+      expandedWildLayer.removeChildren().forEach((child) => child.destroy({ children: true }))
 
       const expandT = 1 - Math.pow(1 - Math.max(0, Math.min(1, animProgress)), 3)
       const pulse = 0.5 + 0.5 * Math.sin(breathTime * 6)
+      const sig = template.signatureMechanic
+      const heroTex = getHeroBannerTexture()
+      const bookSymId = bookSpecialPropRef.current ?? result.bookSpecialSymbolId ?? null
+      const bookSym = bookSymId ? template.symbols.find((s) => s.id === bookSymId) : null
+      const bookTex = bookSym ? loadedTextures.get(getSymbolTextureKey(bookSym)) ?? null : null
 
       for (const col of cols) {
         const showdown = showdownMap.get(col)
         const nudge = nudgeMap.get(col)
         const duelVal = duelCols.get(col)
+        const isBookCol = bookCols.has(col)
         const colX = frameX + pad + col * (cellW + gap)
         const colY = frameY + pad
         const colH = frameH - pad * 2
-        const curH = Math.max(28, colH * expandT)
+        const curH = Math.max(36, colH * expandT)
         const curY = colY + (colH - curH) / 2
 
+        const rimPrimary = showdown
+          ? 0xf6a141
+          : sig === 'katana-xsplit'
+            ? 0x38bdf8
+            : sig === 'thunder-sync'
+              ? 0x60a5fa
+              : isBookCol
+                ? 0xfbcd5b
+                : atm.rim
+
+        // Clipped full-column illustrated banner container
+        const banner = new Container()
+        const clipMask = new Graphics()
+        clipMask.roundRect(colX, curY, cellW, curH, 11)
+        clipMask.fill(0xffffff)
+
+        const innerBg = new Graphics()
+        innerBg.roundRect(colX, curY, cellW, curH, 11)
+        innerBg.fill({ color: showdown ? 0x1b0b0c : atm.surfaceDeep, alpha: 0.90 })
+        // Luminous vertical center energy column
+        innerBg.roundRect(colX + cellW * 0.16, curY + 4, cellW * 0.68, curH - 8, 8)
+        innerBg.fill({ color: rimPrimary, alpha: 0.22 + pulse * 0.12 })
+
+        banner.addChild(clipMask, innerBg)
+
+        // Hero Mascot (or Book Special Symbol) clipped cleanly to the tall column!
+        const artTex = isBookCol ? (bookTex ?? heroTex) : heroTex
+        if (artTex) {
+          const sp = new Sprite(artTex)
+          sp.anchor.set(0.5, isBookCol ? 0.5 : 0.44)
+          const fitScale = isBookCol
+            ? Math.min((cellW * 0.90) / Math.max(1, artTex.width), (curH * 0.65) / Math.max(1, artTex.height))
+            : Math.max((cellW * 1.08) / Math.max(1, artTex.width), (curH * 0.86) / Math.max(1, artTex.height))
+          const breathScale = fitScale * (1 + pulse * 0.025)
+          sp.scale.set(breathScale)
+          sp.position.set(colX + cellW / 2, curY + curH * (isBookCol ? 0.46 : 0.50))
+          sp.mask = clipMask
+          banner.addChild(sp)
+        }
+
+        // Bottom & top contrast bands inside column so crests & multiplier medallions pop
+        const bands = new Graphics()
+        bands.roundRect(colX, curY + curH - Math.min(62, curH * 0.34), cellW, Math.min(62, curH * 0.34), 9)
+        bands.fill({ color: 0x05080f, alpha: 0.70 })
+        bands.roundRect(colX, curY, cellW, Math.min(34, curH * 0.22), 9)
+        bands.fill({ color: 0x05080f, alpha: 0.55 })
+        bands.mask = clipMask
+        banner.addChild(bands)
+
+        // Glowing border + bespoke katana / lightning / flame / rail rim accents
         const frame = new Graphics()
-        frame.roundRect(colX - 4, curY - 4, cellW + 8, curH + 8, 14)
-        frame.stroke({ color: atm.rim, width: 4.5, alpha: 0.28 + pulse * 0.24 })
-        frame.roundRect(colX - 2, curY - 2, cellW + 4, curH + 4, 12)
-        frame.fill({ color: showdown ? 0x260c0c : atm.rim, alpha: showdown ? 0.28 : 0.16 + (1 - expandT) * 0.22 })
-        frame.stroke({ color: 0xfff3b0, width: 2.6, alpha: 0.96 })
+        frame.roundRect(colX - 3, curY - 3, cellW + 6, curH + 6, 14)
+        frame.stroke({ color: rimPrimary, width: 4.5, alpha: 0.30 + pulse * 0.25 })
+        frame.roundRect(colX - 1, curY - 1, cellW + 2, curH + 2, 12)
+        frame.stroke({ color: 0xfff3bf, width: 2.4, alpha: 0.96 })
 
-        if (expandT < 0.99) {
-          const edgeAlpha = Math.max(0, 1 - expandT)
-          frame.roundRect(colX - 1, curY - 2, cellW + 2, 7, 3)
-          frame.fill({ color: 0xffffff, alpha: 0.92 * edgeAlpha })
-          frame.roundRect(colX - 1, curY + curH - 5, cellW + 2, 7, 3)
-          frame.fill({ color: 0xffffff, alpha: 0.92 * edgeAlpha })
-        }
-
-        // xNudge Express vertical rail tracks & chevrons
-        if (nudge) {
-          frame.moveTo(colX + 6, colY + 8)
-          frame.lineTo(colX + 6, colY + colH - 8)
-          frame.moveTo(colX + cellW - 6, colY + 8)
-          frame.lineTo(colX + cellW - 6, colY + colH - 8)
-          frame.stroke({ color: 0xffe3a1, width: 2, alpha: 0.65 })
+        if (sig === 'katana-xsplit') {
+          // Electric cyan katana edge slashes
+          frame.moveTo(colX + 4, curY + curH * 0.28)
+          frame.lineTo(colX + cellW - 4, curY + curH * 0.16)
+          frame.moveTo(colX + 4, curY + curH * 0.74)
+          frame.lineTo(colX + cellW - 4, curY + curH * 0.62)
+          frame.stroke({ color: 0x7dd3fc, width: 2.8, alpha: 0.7 + pulse * 0.28 })
+        } else if (nudge) {
+          // xNudge vertical golden rail chevrons
           for (let s = 0; s < 3; s += 1) {
-            const cy = colY + 26 + s * ((colH - 52) / 2)
-            frame.moveTo(colX + cellW / 2 - 10, cy + 5)
+            const cy = curY + 34 + s * ((curH - 94) / 2)
+            frame.moveTo(colX + cellW / 2 - 11, cy + 5)
             frame.lineTo(colX + cellW / 2, cy - 5)
-            frame.lineTo(colX + cellW / 2 + 10, cy + 5)
-            frame.stroke({ color: 0xf6c453, width: 2.2, alpha: 0.45 + pulse * 0.45 })
+            frame.lineTo(colX + cellW / 2 + 11, cy + 5)
+            frame.stroke({ color: 0xffd43b, width: 2.2, alpha: 0.55 + pulse * 0.4 })
           }
+        } else if (sig === 'thunder-sync') {
+          const tick = Math.floor(breathTime * 16)
+          drawLightningBolt(frame, colX, curY + 6, colX, curY + curH - 6, tick + col * 11, 4.5, 0.9, 0x58b8ff, 0xe8f7ff)
+          drawLightningBolt(frame, colX + cellW, curY + 6, colX + cellW, curY + curH - 6, tick + col * 23, 4.5, 0.9, 0x58b8ff, 0xe8f7ff)
         }
-        expandedWildLayer.addChild(frame)
+        banner.addChild(frame)
 
-        // Full VS Duel Showdown Card (Wanted Revelation & Iron Fist)
-        if (showdown && animProgress >= 0.3) {
-          const bannerT = Math.min(1, (animProgress - 0.3) / 0.35)
-          const bannerScale = bannerT < 1 ? 1.32 - 0.32 * easeOutBackSubtle(bannerT) : 1
-          const card = new Container()
-          card.position.set(colX + cellW / 2, colY + colH / 2)
-          card.scale.set(bannerScale)
-
-          const bw = Math.min(cellW + 8, Math.max(82, cellW - 2))
-          const bh = 74
-          const plate = new Graphics()
-          plate.roundRect(-bw / 2, -bh / 2, bw, bh, 11)
-          plate.fill({ color: 0x111521, alpha: 0.96 })
-          plate.stroke({ color: 0xf6a141, width: 2.4, alpha: 0.98 })
-
-          // Highlight winning half
-          const leftWon = showdown.winnerSide === 'left'
-          plate.roundRect(-bw / 2 + 3, leftWon ? -bh / 2 + 3 : 2, bw - 6, bh / 2 - 5, 7)
-          plate.fill({ color: 0xf59e0b, alpha: 0.24 + pulse * 0.14 })
-          plate.stroke({ color: 0xfff3b0, width: 1.5, alpha: 0.9 })
-
-          // Center VS divider
-          plate.moveTo(-bw / 2 + 6, 0)
-          plate.lineTo(bw / 2 - 6, 0)
-          plate.stroke({ color: 0xff6b6b, width: 1.6, alpha: 0.85 })
-
-          const topTxt = new Text({
-            text: `${showdown.fighterLeft.slice(0, 6)} ${showdown.leftMult}×`,
+        // Top column header tag (never truncated, theme-accurate)
+        if (animProgress >= 0.25) {
+          const topLabelStr = showdown
+            ? 'VS DUEL'
+            : nudge
+              ? `xNUDGE +${nudge.steps}`
+              : isBookCol
+                ? 'EXPAND'
+                : sig === 'katana-xsplit'
+                  ? 'xSPLIT'
+                  : 'WILD'
+          const topTag = new Text({
+            text: topLabelStr,
             style: new TextStyle({
-              fontFamily: '"Arial Black", Arial, sans-serif',
-              fontSize: bw < 92 ? 9 : 10,
+              fontFamily: '"Arial Black", Impact, Arial, sans-serif',
+              fontSize: Math.min(11, Math.max(8.5, cellW * 0.115)),
               fontWeight: '900',
-              fill: leftWon ? 0xfff3b0 : 0x94a3b8,
-              align: 'center',
+              fill: 0xfff3bf,
+              stroke: { color: 0x05080f, width: 3 },
+              letterSpacing: 0.8,
             }),
           })
-          topTxt.anchor.set(0.5)
-          topTxt.position.set(0, -19)
+          topTag.anchor.set(0.5)
+          topTag.position.set(colX + cellW / 2, curY + 14)
+          banner.addChild(topTag)
+        }
 
-          const vsPill = new Text({
-            text: `VS · ${showdown.winningMult}×`,
+        // VS Showdown mini clash strip above the multiplier medallion (ONLY for duel-vs slots)
+        if (showdown && animProgress >= 0.3) {
+          const clash = new Text({
+            text: `${showdown.leftMult}× vs ${showdown.rightMult}×`,
             style: new TextStyle({
               fontFamily: '"Arial Black", Arial, sans-serif',
-              fontSize: 9.5,
+              fontSize: Math.min(10, Math.max(8.5, cellW * 0.105)),
               fontWeight: '900',
-              fill: 0xff6b6b,
+              fill: 0xffc078,
               stroke: { color: 0x05080f, width: 3 },
             }),
           })
-          vsPill.anchor.set(0.5)
-          vsPill.position.set(0, 0)
-
-          const botTxt = new Text({
-            text: `${showdown.fighterRight.slice(0, 6)} ${showdown.rightMult}×`,
-            style: new TextStyle({
-              fontFamily: '"Arial Black", Arial, sans-serif',
-              fontSize: bw < 92 ? 9 : 10,
-              fontWeight: '900',
-              fill: !leftWon ? 0xfff3b0 : 0x94a3b8,
-              align: 'center',
-            }),
-          })
-          botTxt.anchor.set(0.5)
-          botTxt.position.set(0, 19)
-
-          card.addChild(plate, topTxt, vsPill, botTxt)
-          expandedWildLayer.addChild(card)
-          continue
+          clash.anchor.set(0.5)
+          clash.position.set(colX + cellW / 2, curY + curH - 52)
+          banner.addChild(clash)
         }
 
-        // Standard Expanding Wild / xNudge Crest
-        if (animProgress >= 0.35) {
-          const bannerT = Math.min(1, (animProgress - 0.35) / 0.35)
-          const bannerScale = bannerT < 1 ? 1.36 - 0.36 * easeOutBackSubtle(bannerT) : 1
-          const crest = new Container()
-          crest.position.set(colX + cellW / 2, colY + colH / 2)
-          crest.scale.set(bannerScale)
+        // Bold Ornate Multiplier Medallion at center-bottom of the vertical column banner
+        if (animProgress >= 0.32) {
+          const medT = Math.min(1, (animProgress - 0.32) / 0.34)
+          const medScale = medT < 1 ? 1.38 - 0.38 * easeOutBack(medT) : 1 + pulse * 0.035
+          const multVal = showdown?.winningMult ?? nudge?.multiplier ?? duelVal
+          const medTextStr = multVal !== undefined ? `${multVal}×` : isBookCol ? (bookSym?.label ?? 'BOOK') : 'WILD'
 
-          const bannerW = Math.min(cellW + 8, Math.max(76, cellW - 2))
-          const bannerH = nudge ? 42 : 34
-          const halfW = bannerW / 2
-          const halfH = bannerH / 2
+          const med = new Container()
+          med.position.set(colX + cellW / 2, curY + curH - 25)
+          med.scale.set(medScale)
+
+          const mw = Math.min(cellW - 8, Math.max(58, cellW * 0.78))
+          const mh = 30
           const cut = 8
-
           const plate = new Graphics()
+          // Glowing halo behind medallion
           plate.poly([
-            -halfW + cut, -halfH + 2,
-            halfW - cut, -halfH + 2,
-            halfW + 1, 2,
-            halfW - cut, halfH + 2,
-            -halfW + cut, halfH + 2,
-            -halfW - 1, 2,
+            -mw / 2 + cut, -mh / 2 - 2,
+            mw / 2 - cut, -mh / 2 - 2,
+            mw / 2 + 2, 0,
+            mw / 2 - cut, mh / 2 + 2,
+            -mw / 2 + cut, mh / 2 + 2,
+            -mw / 2 - 2, 0,
           ])
-          plate.fill({ color: 0x05080f, alpha: 0.85 })
+          plate.fill({ color: rimPrimary, alpha: 0.34 })
 
+          // Ornate metallic shield plate
           plate.poly([
-            -halfW + cut, -halfH,
-            halfW - cut, -halfH,
-            halfW, 0,
-            halfW - cut, halfH,
-            -halfW + cut, halfH,
-            -halfW, 0,
+            -mw / 2 + cut, -mh / 2,
+            mw / 2 - cut, -mh / 2,
+            mw / 2, 0,
+            mw / 2 - cut, mh / 2,
+            -mw / 2 + cut, mh / 2,
+            -mw / 2, 0,
           ])
-          plate.fill({ color: 0x161d2b, alpha: 0.98 })
-          plate.stroke({ color: atm.rim, width: 2.6, alpha: 0.98 })
+          plate.fill({ color: 0x101624, alpha: 0.98 })
+          plate.stroke({ color: 0xffd43b, width: 2.3, alpha: 0.98 })
 
-          const labelStr = nudge
-            ? `xNUDGE +${nudge.steps}\n${nudge.multiplier}× WILD`
-            : duelVal !== undefined
-              ? `WILD · ${duelVal}×`
-              : 'WILD REEL'
-
-          const multLabel = new Text({
-            text: labelStr,
+          const medLabel = new Text({
+            text: medTextStr,
             style: new TextStyle({
               fontFamily: '"Arial Black", Impact, Arial, sans-serif',
-              fontSize: nudge ? 9.5 : bannerW < 88 ? 11 : 12.5,
+              fontSize: medTextStr.length >= 4 ? Math.min(13.5, cellW * 0.145) : Math.min(16, cellW * 0.175),
               fontWeight: '900',
-              fill: 0xfff3b0,
-              stroke: { color: 0x070b14, width: 3 },
-              letterSpacing: 0.5,
-              align: 'center',
+              fill: 0xfff3bf,
+              stroke: { color: 0x1a0b00, width: 3 },
+              letterSpacing: 0.4,
             }),
           })
-          multLabel.anchor.set(0.5)
-          crest.addChild(plate, multLabel)
-          expandedWildLayer.addChild(crest)
+          medLabel.anchor.set(0.5)
+          med.addChild(plate, medLabel)
+          banner.addChild(med)
         }
+
+        expandedWildLayer.addChild(banner)
       }
     }
 
     const renderTopTrackerBar = (trackerRow: string[] | undefined, mysteryRevealed: boolean) => {
       topTrackerContainer.removeChildren().forEach((child) => child.destroy({ children: true }))
-      if (template.signatureMechanic !== 'megaways-tracker') return
+      if (!hasTopTracker) return
 
-      const barY = 42
-      const barH = 28
+      const barH = 30
+      const barY = frameY - barH - 8
       const startCol = 1
       const barX = frameX + pad + startCol * (cellW + gap)
       const barW = 4 * cellW + 3 * gap
 
       const bg = new Graphics()
       bg.roundRect(barX - 4, barY - 2, barW + 8, barH + 4, 9)
-      bg.fill({ color: atm.surfaceDeep, alpha: 0.92 })
+      bg.fill({ color: atm.surfaceDeep, alpha: 0.90 })
       bg.stroke({
         color: mysteryRevealed ? 0xe28aff : atm.rim,
-        width: mysteryRevealed ? 2.2 : 1.4,
-        alpha: 0.92,
+        width: mysteryRevealed ? 2.2 : 1.5,
+        alpha: 0.94,
       })
       topTrackerContainer.addChild(bg)
 
@@ -1917,7 +2671,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         const cx = barX + i * (cellW + gap)
         const cellG = new Graphics()
         cellG.roundRect(cx, barY, cellW, barH, 6)
-        cellG.fill({ color: mysteryRevealed ? 0x3b1d5a : panelBg, alpha: 0.92 })
+        cellG.fill({ color: mysteryRevealed ? 0x3b1d5a : 0x09101d, alpha: 0.78 })
         cellG.stroke({ color: mysteryRevealed ? 0xf5d0fe : atm.glow, width: 1, alpha: 0.65 })
         topTrackerContainer.addChild(cellG)
 
@@ -1947,20 +2701,114 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           topTrackerContainer.addChild(txt)
         }
       }
+    }
 
-      const tag = new Text({
-        text: mysteryRevealed ? 'MYSTERY REVEAL!' : 'TOP TRACKER · UP TO 117,649 WAYS',
-        style: new TextStyle({
-          fontFamily: 'Arial, sans-serif',
-          fontSize: 8.5,
-          fontWeight: '800',
-          fill: mysteryRevealed ? 0xf5d0fe : atm.highlight,
-          letterSpacing: 0.8,
-        }),
-      })
-      tag.anchor.set(0.5, 0)
-      tag.position.set(barX + barW / 2, barY + barH + 1)
-      topTrackerContainer.addChild(tag)
+    /**
+     * Renders bespoke 3D Golden Book page-turn flip banner (Scarab Spin / Tome of Life)
+     * and Slamming Mystery Doors reveal (Phoenix / Mansion Megaways).
+     */
+    const renderSpecialRevealAccents = (
+      result: SlotEvaluation | null,
+      allStopped: boolean,
+      postStopElapsed: number,
+    ) => {
+      specialRevealLayer.removeChildren().forEach((c) => c.destroy({ children: true }))
+      if (!allStopped || !result) return
+
+      // 1. Animated 3D Golden Book Page-Turn Flip Banner (Scarab Spin & Tome of Life)
+      if (
+        template.signatureMechanic === 'book-expand' &&
+        postStopElapsed < 0.95 &&
+        ((result.bookExpandedReels && result.bookExpandedReels.length > 0) || result.bonusTriggered)
+      ) {
+        const u = Math.min(1, postStopElapsed / 0.85)
+        const fadeOut = u > 0.78 ? Math.max(0, 1 - (u - 0.78) / 0.22) : 1
+        const bookCx = frameX + frameW / 2
+        const bookCy = frameY + frameH * 0.42
+        const bw = 116
+        const bh = 74
+
+        const book = new Container()
+        book.position.set(bookCx, bookCy)
+        book.alpha = fadeOut
+        book.scale.set(u < 0.2 ? 0.7 + (u / 0.2) * 0.35 : 1.05)
+
+        const g = new Graphics()
+        // Golden radial glow behind book
+        g.circle(0, 0, 74)
+        g.fill({ color: 0xfbcd5b, alpha: 0.24 * fadeOut })
+        // Left & right open golden pages
+        g.roundRect(-bw / 2, -bh / 2, bw / 2 - 2, bh, 6)
+        g.roundRect(2, -bh / 2, bw / 2 - 2, bh, 6)
+        g.fill({ color: 0xfef3c7, alpha: 0.96 })
+        g.stroke({ color: 0xd97706, width: 2.5, alpha: 0.98 })
+        // Spine
+        g.roundRect(-3, -bh / 2 - 2, 6, bh + 4, 3)
+        g.fill({ color: 0x92400e, alpha: 0.98 })
+
+        // Turning 3D page flipping across the spine
+        const pagePhase = (u * 2.2) % 1
+        const pageScaleX = Math.cos(pagePhase * Math.PI)
+        const page = new Graphics()
+        page.roundRect(0, -bh / 2 + 2, bw / 2 - 4, bh - 4, 4)
+        page.fill({ color: 0xfffbeb, alpha: 0.95 })
+        page.stroke({ color: 0xf59e0b, width: 1.5, alpha: 0.95 })
+        page.scale.x = pageScaleX
+
+        book.addChild(g, page)
+
+        // Special symbol emblem centered over open book
+        const bookSymId = bookSpecialPropRef.current ?? result.bookSpecialSymbolId
+        const sym = bookSymId ? template.symbols.find((s) => s.id === bookSymId) : null
+        const tex = sym ? loadedTextures.get(getSymbolTextureKey(sym)) : null
+        if (tex) {
+          const sp = new Sprite(tex)
+          sp.anchor.set(0.5)
+          const sc = Math.min(44 / Math.max(1, tex.width), 44 / Math.max(1, tex.height))
+          sp.scale.set(sc)
+          sp.position.set(bw * 0.24, 0)
+          book.addChild(sp)
+        }
+        specialRevealLayer.addChild(book)
+      }
+
+      // 2. Slamming Mystery Doors Reveal (Phoenix Megaways & Mansion Megaways)
+      if (
+        template.signatureMechanic === 'megaways-tracker' &&
+        result.mysteryRevealedSymbolId &&
+        postStopElapsed < 0.72
+      ) {
+        const u = Math.min(1, postStopElapsed / 0.56)
+        const openEase = 1 - Math.pow(1 - u, 3)
+        const doorAlpha = u > 0.8 ? Math.max(0, 1 - (u - 0.8) / 0.2) : 0.95
+        const doorColor = template.id === 'mansion-megaways' ? 0x2a1647 : 0x451a0a
+        const doorTrim = template.id === 'mansion-megaways' ? 0xe28aff : 0xffbd54
+
+        const g = new Graphics()
+        const barY = frameY - 38
+        const barH = 30
+        const barX = frameX + pad + cellW + gap
+        const barW = 4 * cellW + 3 * gap
+        const halfW = (barW / 2) * (1 - openEase * 0.88)
+
+        if (halfW > 4) {
+          // Left slamming shutter door
+          g.roundRect(barX, barY, halfW, barH, 5)
+          g.fill({ color: doorColor, alpha: doorAlpha })
+          g.stroke({ color: doorTrim, width: 1.8, alpha: doorAlpha })
+          // Right slamming shutter door
+          g.roundRect(barX + barW - halfW, barY, halfW, barH, 5)
+          g.fill({ color: doorColor, alpha: doorAlpha })
+          g.stroke({ color: doorTrim, width: 1.8, alpha: doorAlpha })
+          // Light burst spilling through the widening gap
+          const gapW = barW - halfW * 2
+          if (gapW > 4) {
+            g.rect(barX + halfW, barY, gapW, barH)
+            g.fill({ color: doorTrim, alpha: (1 - openEase) * 0.45 })
+          }
+        }
+        specialRevealLayer.addChild(g)
+      }
     }
 
     const renderSignatureOverlays = (
@@ -1974,31 +2822,19 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const sig = template.signatureMechanic
       const pulse = 0.5 + 0.5 * Math.sin(clock * 6)
 
-      // Build lightweight deterministic signature key for text cards so we only rebuild card containers when data changes
-      const hwState = holdAndWinPropRef.current ?? result?.holdAndWin ?? null
       const spotsMap = activeSpotsPropRef.current ?? result?.multiplierSpots ?? null
-      const bookSymId = bookSpecialPropRef.current ?? result?.bookSpecialSymbolId ?? null
-      const trailStep = Math.max(trailStepPropRef.current, result?.collectorTrail?.trailStep ?? 0)
-      const orbGlobal = Math.max(globalOrbPropRef.current, result?.globalOrbMultiplier ?? 0)
       const lanterns = roamingWildsPropRef.current ?? result?.roamingWilds ?? []
-      const charge = result?.chargeMeter
       const wheelMult = allStopped ? result?.bonusWheelMultiplier : undefined
       const sandstorm = Boolean(allStopped && result?.sandstormTriggered)
 
       const nextKey = [
         sig,
         allStopped ? '1' : '0',
-        hwState ? `${hwState.triggered}:${hwState.respinsLeft}:${hwState.lockedCoins.length}:${hwState.totalValue.toFixed(0)}` : '',
         spotsMap ? Object.entries(spotsMap).map(([k, v]) => `${k}=${v}`).join(',') : '',
-        bookSymId ?? '',
-        result?.bookExpandedReels?.join(',') ?? '',
-        trailStep,
         result?.collectorTrail?.rescueType ?? '',
-        orbGlobal,
         lanterns.map((l) => `${l.col}:${l.row}:${l.multiplier}`).join(','),
-        result?.splitCells?.map((s) => `${s.col}:${s.row}:${s.splitFactor}`).join(',') ?? '',
+        result?.splitCells?.map((s) => `${s.col}:${s.row}:${s.splitFactor}:${s.direction}`).join(',') ?? '',
         result?.syncedReels?.join(',') ?? '',
-        charge ? `${charge.charge}:${charge.stage}:${charge.triggeredModifier ?? ''}` : '',
         wheelMult ?? '',
         sandstorm ? '1' : '0',
         result?.topTrackerRow?.join(',') ?? '',
@@ -2012,129 +2848,38 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         renderTopTrackerBar(result?.topTrackerRow, Boolean(allStopped && result?.mysteryRevealedSymbolId))
       }
 
-      // 1. HOLD & WIN VAULT HUD (Vault Rush)
-      if (sig === 'hold-and-win') {
-        const barY = 44
-        const barW = Math.min(frameW, 420)
-        const barX = frameX + (frameW - barW) / 2
-        const activeHw = Boolean(hwState?.triggered)
-        const respins = hwState?.respinsLeft ?? 0
-        const lockedCount = hwState?.lockedCoins.length ?? 0
-        const totalCells = template.reels * template.rows
-        const isGrand = activeHw && lockedCount >= totalCells
-
-        signatureGfx.roundRect(barX, barY, barW, 24, 12)
-        signatureGfx.fill({ color: activeHw ? 0x2c1f08 : atm.surfaceDeep, alpha: 0.92 })
-        signatureGfx.stroke({
-          color: isGrand ? 0xfef08a : activeHw ? 0xf5c84b : atm.rim,
-          width: activeHw ? 2 : 1.2,
-          alpha: activeHw ? 0.96 : 0.55,
-        })
-
-        // 3 Respin indicator pips on right side of bar
-        for (let i = 0; i < 3; i += 1) {
-          const lit = activeHw ? i < respins : true
-          const px = barX + barW - 58 + i * 18
-          signatureGfx.circle(px, barY + 12, 5.5)
-          signatureGfx.fill({ color: lit ? 0xf5c84b : 0x1e293b, alpha: lit ? 0.98 : 0.75 })
-          signatureGfx.stroke({ color: 0xfff5c2, width: 1, alpha: lit ? 0.9 : 0.3 })
-        }
-
-        if (rebuildCards) {
-          const hudText = new Text({
-            text: isGrand
-              ? 'GRAND VAULT FULL · 5,000×!'
-              : activeHw
-                ? `HOLD & WIN · ${respins}/3 RESPINS · ${lockedCount}/${totalCells} COINS`
-                : 'LOCK 3+ VAULT COINS FOR 3-RESPIN HOLD & WIN',
-            style: new TextStyle({
-              fontFamily: '"Arial Black", Arial, sans-serif',
-              fontSize: 9.5,
-              fontWeight: '900',
-              fill: activeHw ? 0xfff3b0 : atm.highlight,
-              letterSpacing: 0.5,
-            }),
-          })
-          hudText.anchor.set(0, 0.5)
-          hudText.position.set(barX + 12, barY + 12)
-          signatureCards.addChild(hudText)
-        }
-      }
-
-      // 2. FISHERMAN 12-STEP COLLECTOR TRAIL (River Catcher, Bass Bayou)
+      // 1. FISHERMAN COLLECTOR BEAMS & RESCUE BANNER (River Catcher, Bass Bayou)
       if (sig === 'collector-trail') {
-        const barY = 44
-        const barW = Math.min(frameW - 8, 460)
-        const barX = frameX + (frameW - barW) / 2
-        const segW = (barW - 24) / 12
-
-        signatureGfx.roundRect(barX, barY, barW, 24, 10)
-        signatureGfx.fill({ color: atm.surfaceDeep, alpha: 0.92 })
-        signatureGfx.stroke({ color: atm.glow, width: 1.3, alpha: 0.72 })
-
-        for (let step = 0; step < 12; step += 1) {
-          const sx = barX + 12 + step * segW
-          const filled = step < trailStep
-          const isMilestone = step === 3 || step === 7 || step === 11
-          signatureGfx.roundRect(sx + 1, barY + 5, Math.max(4, segW - 3), 14, 3)
-          signatureGfx.fill({
-            color: filled ? (isMilestone ? 0xffd24d : 0x34d399) : 0x162421,
-            alpha: filled ? 0.95 : 0.85,
-          })
-          if (isMilestone) {
-            signatureGfx.stroke({ color: 0xffd24d, width: 1.2, alpha: 0.85 })
-          }
-        }
-
-        // Floating collect beams from caught fish to win counter
         if (allStopped && result && result.collectorTotal > 0 && result.collectedValues.length > 0) {
+          const targetY = Math.min(height - 15, frameY + frameH + 17)
           for (const item of result.collectedValues) {
             const { cx, cy } = getCellCenter(item.column, item.row, heights)
             signatureGfx.moveTo(cx, cy)
-            signatureGfx.lineTo(width / 2, 33)
-            signatureGfx.stroke({ color: 0x65e0b0, width: 2.2 + pulse * 1.4, alpha: 0.35 + pulse * 0.35 })
+            signatureGfx.lineTo(frameX + frameW / 2, targetY)
+            signatureGfx.stroke({ color: 0x65e0b0, width: 2.2 + pulse * 1.4, alpha: 0.38 + pulse * 0.34 })
             signatureGfx.circle(cx, cy, 5 + pulse * 3)
-            signatureGfx.fill({ color: 0xffd24d, alpha: 0.4 + pulse * 0.35 })
+            signatureGfx.fill({ color: 0xffd24d, alpha: 0.42 + pulse * 0.32 })
           }
         }
-
-        if (rebuildCards) {
-          const milestones: Array<[number, string]> = [[3, '2×'], [7, '3×'], [11, '10×']]
-          for (const [idx, lbl] of milestones) {
-            const mx = barX + 12 + idx * segW + segW / 2
-            const mt = new Text({
-              text: lbl,
-              style: new TextStyle({
-                fontFamily: '"Arial Black", Arial, sans-serif',
-                fontSize: 8.5,
-                fontWeight: '900',
-                fill: trailStep > idx ? 0x051510 : 0xffd24d,
-              }),
-            })
-            mt.anchor.set(0.5)
-            mt.position.set(mx, barY + 12)
-            signatureCards.addChild(mt)
-          }
-          if (allStopped && result?.collectorTrail?.rescueTriggered) {
-            const rescueLbl = result.collectorTrail.rescueType === 'dynamite' ? 'DYNAMITE RESCUE!' : 'HOOK RESCUE!'
-            const badge = new Text({
-              text: rescueLbl,
-              style: new TextStyle({
-                fontFamily: '"Arial Black", Arial, sans-serif',
-                fontSize: 13,
-                fontWeight: '900',
-                fill: 0xfff3b0,
-                stroke: { color: 0x052e16, width: 4 },
-              }),
-            })
-            badge.anchor.set(0.5)
-            badge.position.set(frameX + frameW / 2, frameY + 26)
-            signatureCards.addChild(badge)
-          }
+        if (rebuildCards && allStopped && result?.collectorTrail?.rescueTriggered) {
+          const rescueLbl = result.collectorTrail.rescueType === 'dynamite' ? 'DYNAMITE RESCUE!' : 'HOOK RESCUE!'
+          const badge = new Text({
+            text: rescueLbl,
+            style: new TextStyle({
+              fontFamily: '"Arial Black", Arial, sans-serif',
+              fontSize: 13.5,
+              fontWeight: '900',
+              fill: 0xfff3b0,
+              stroke: { color: 0x052e16, width: 4 },
+            }),
+          })
+          badge.anchor.set(0.5)
+          badge.position.set(frameX + frameW / 2, frameY + 26)
+          signatureCards.addChild(badge)
         }
       }
 
-      // 3. MULTIPLIER SPOTS (Gummy Drops, Coop Cluck)
+      // 2. MULTIPLIER SPOTS (Gummy Drops, Coop Cluck)
       if (sig === 'multiplier-spots' && spotsMap) {
         for (const [key, mult] of Object.entries(spotsMap)) {
           const [cStr, rStr] = key.split(':')
@@ -2147,11 +2892,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           const pal = spotHeatPalette(mult)
 
           signatureGfx.roundRect(x + 1, y + 1, cellW - 2, dynH - 2, 9)
-          signatureGfx.fill({ color: pal.bg, alpha: 0.16 + pulse * 0.08 })
-          signatureGfx.stroke({ color: pal.stroke, width: 2, alpha: 0.72 + pulse * 0.25 })
+          signatureGfx.fill({ color: pal.bg, alpha: 0.20 + pulse * 0.09 })
+          signatureGfx.stroke({ color: pal.stroke, width: 2, alpha: 0.78 + pulse * 0.22 })
 
-          const pillW = mult >= 100 ? 34 : 28
-          signatureGfx.roundRect(x + cellW - pillW - 3, y + 3, pillW, 15, 6)
+          const pillW = mult >= 100 ? 36 : 30
+          signatureGfx.roundRect(x + cellW - pillW - 3, y + 3, pillW, 16, 6)
           signatureGfx.fill({ color: pal.bg, alpha: 0.96 })
           signatureGfx.stroke({ color: pal.stroke, width: 1.2, alpha: 0.95 })
 
@@ -2160,95 +2905,146 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               text: `${mult}×`,
               style: new TextStyle({
                 fontFamily: '"Arial Black", Arial, sans-serif',
-                fontSize: 9,
+                fontSize: 9.5,
                 fontWeight: '900',
                 fill: pal.text,
               }),
             })
             st.anchor.set(0.5)
-            st.position.set(x + cellW - pillW / 2 - 3, y + 10.5)
+            st.position.set(x + cellW - pillW / 2 - 3, y + 11)
             signatureCards.addChild(st)
           }
         }
       }
 
-      // 4. KATANA xSPLIT SLASH TRAILS (Blue Samurai, Ghostblade Strike)
+      // 3. ENHANCED KATANA xSPLIT: Crescent Slash Arcs + Visibly Split Twin/Quad Mini-Symbols!
       if (sig === 'katana-xsplit' && allStopped && result?.splitCells?.length) {
         for (const sc of result.splitCells) {
           const dynH = getColumnCellHeight(sc.col, heights)
           const x = frameX + pad + sc.col * (cellW + gap)
           const y = frameY + pad + sc.row * (dynH + gap)
 
-          if (sc.direction === 'diagonal') {
-            signatureGfx.moveTo(x + 4, y + dynH - 4)
-            signatureGfx.lineTo(x + cellW - 4, y + 4)
-          } else {
-            signatureGfx.moveTo(x + 3, y + dynH / 2)
-            signatureGfx.lineTo(x + cellW - 3, y + dynH / 2)
-          }
-          signatureGfx.stroke({ color: 0x38bdf8, width: 6, alpha: 0.35 + pulse * 0.25, cap: 'round' })
-          if (sc.direction === 'diagonal') {
-            signatureGfx.moveTo(x + 4, y + dynH - 4)
-            signatureGfx.lineTo(x + cellW - 4, y + 4)
-          } else {
-            signatureGfx.moveTo(x + 3, y + dynH / 2)
-            signatureGfx.lineTo(x + cellW - 3, y + dynH / 2)
-          }
-          signatureGfx.stroke({ color: 0xffffff, width: 2, alpha: 0.96, cap: 'round' })
-
-          signatureGfx.roundRect(x + 3, y + 3, 28, 16, 5)
-          signatureGfx.fill({ color: 0x0ea5e9, alpha: 0.96 })
-          signatureGfx.stroke({ color: 0xe0f2fe, width: 1.2, alpha: 0.95 })
-
+          // Rebuilt split twin/quad mini-symbols inside sliced cells
           if (rebuildCards) {
+            const splitContainer = new Container()
+            const splitMask = new Graphics()
+            splitMask.roundRect(x + 2, y + 2, cellW - 4, dynH - 4, 8)
+            splitMask.fill(0xffffff)
+
+            const splitBg = new Graphics()
+            splitBg.roundRect(x + 2, y + 2, cellW - 4, dynH - 4, 8)
+            splitBg.fill({ color: 0x061426, alpha: 0.86 })
+            splitBg.stroke({ color: 0x38bdf8, width: 2, alpha: 0.95 })
+            splitContainer.addChild(splitMask, splitBg)
+
+            const symId = result.grid[sc.col]?.[sc.row]
+            const sym = template.symbols.find((s) => s.id === symId) ?? template.symbols[0]
+            const tex = loadedTextures.get(getSymbolTextureKey(sym))
+
+            if (tex) {
+              const positions: Array<[number, number]> =
+                sc.splitFactor >= 4
+                  ? [
+                      [x + cellW * 0.28, y + dynH * 0.28],
+                      [x + cellW * 0.72, y + dynH * 0.28],
+                      [x + cellW * 0.28, y + dynH * 0.72],
+                      [x + cellW * 0.72, y + dynH * 0.72],
+                    ]
+                  : sc.direction === 'diagonal'
+                    ? [
+                        [x + cellW * 0.30, y + dynH * 0.30],
+                        [x + cellW * 0.70, y + dynH * 0.70],
+                      ]
+                    : [
+                        [x + cellW * 0.50, y + dynH * 0.28],
+                        [x + cellW * 0.50, y + dynH * 0.72],
+                      ]
+              const miniFrac = sc.splitFactor >= 4 ? 0.42 : 0.48
+              for (const [mx, my] of positions) {
+                const mini = new Sprite(tex)
+                mini.anchor.set(0.5)
+                const ms = Math.min((cellW * miniFrac) / Math.max(1, tex.width), (dynH * miniFrac) / Math.max(1, tex.height))
+                mini.scale.set(ms)
+                mini.position.set(mx, my)
+                mini.mask = splitMask
+                splitContainer.addChild(mini)
+              }
+            }
+
+            // Crisp glowing ×2 / ×4 split badge
+            const badgeBg = new Graphics()
+            badgeBg.roundRect(x + 3, y + 3, 29, 17, 6)
+            badgeBg.fill({ color: 0x0284c7, alpha: 0.98 })
+            badgeBg.stroke({ color: 0xe0f2fe, width: 1.4, alpha: 0.98 })
             const spTxt = new Text({
               text: `×${sc.splitFactor}`,
               style: new TextStyle({
                 fontFamily: '"Arial Black", Arial, sans-serif',
-                fontSize: 9.5,
+                fontSize: 10,
                 fontWeight: '900',
                 fill: 0xffffff,
               }),
             })
             spTxt.anchor.set(0.5)
-            spTxt.position.set(x + 17, y + 11)
-            signatureCards.addChild(spTxt)
+            spTxt.position.set(x + 17.5, y + 11.5)
+            splitContainer.addChild(badgeBg, spTxt)
+            signatureCards.addChild(splitContainer)
           }
+
+          // Sweeping glowing katana crescent slash arc across the sliced cell
+          const sx1 = sc.direction === 'diagonal' ? x - 4 : x - 4
+          const sy1 = sc.direction === 'diagonal' ? y + dynH + 2 : y + dynH / 2
+          const sx2 = x + cellW + 4
+          const sy2 = sc.direction === 'diagonal' ? y - 2 : y + dynH / 2
+          const cpx = x + cellW * 0.52
+          const cpy = (sy1 + sy2) * 0.5 - (sc.direction === 'diagonal' ? 14 : 11)
+
+          signatureGfx.moveTo(sx1, sy1)
+          signatureGfx.quadraticCurveTo(cpx, cpy, sx2, sy2)
+          signatureGfx.stroke({ color: 0x38bdf8, width: 8 + pulse * 3, alpha: 0.34 + pulse * 0.24, cap: 'round' })
+
+          signatureGfx.moveTo(sx1, sy1)
+          signatureGfx.quadraticCurveTo(cpx, cpy, sx2, sy2)
+          signatureGfx.stroke({ color: 0xffffff, width: 2.6, alpha: 0.98, cap: 'round' })
+
+          // Electric blade sparks at slash endpoints
+          signatureGfx.circle(sx2 - 2, sy2 + 1, 3 + pulse * 2)
+          signatureGfx.fill({ color: 0xe0f2fe, alpha: 0.85 })
         }
       }
 
-      // 5. ROAMING SPIRIT LANTERNS (Miko Spirit)
+      // 4. ROAMING SPIRIT LANTERNS (Miko Spirit)
       if (sig === 'roaming-lanterns' && lanterns.length > 0) {
         const bob = Math.sin(clock * 4.2) * 3.5
         for (const lantern of lanterns) {
           const { cx, cy, dynH } = getCellCenter(lantern.col, lantern.row, heights)
           const ly = cy + bob
-          signatureGfx.circle(cx, ly, Math.min(cellW, dynH) * 0.36)
-          signatureGfx.fill({ color: 0xff8db4, alpha: 0.16 + pulse * 0.1 })
-          signatureGfx.stroke({ color: 0xffe6f0, width: 2, alpha: 0.88 })
+          signatureGfx.circle(cx, ly, Math.min(cellW, dynH) * 0.38)
+          signatureGfx.fill({ color: 0xff8db4, alpha: 0.18 + pulse * 0.10 })
+          signatureGfx.stroke({ color: 0xffe6f0, width: 2.2, alpha: 0.92 })
 
-          signatureGfx.roundRect(cx - 18, ly + dynH * 0.18, 36, 15, 7)
-          signatureGfx.fill({ color: 0xbe185d, alpha: 0.95 })
-          signatureGfx.stroke({ color: 0xffe6f0, width: 1.1, alpha: 0.9 })
+          signatureGfx.roundRect(cx - 22, ly + dynH * 0.18, 44, 16, 8)
+          signatureGfx.fill({ color: 0xbe185d, alpha: 0.96 })
+          signatureGfx.stroke({ color: 0xffe6f0, width: 1.2, alpha: 0.92 })
 
           if (rebuildCards) {
             const lt = new Text({
-              text: `🏮${lantern.multiplier}×`,
+              text: `${lantern.multiplier}× WILD`,
               style: new TextStyle({
                 fontFamily: '"Arial Black", Arial, sans-serif',
-                fontSize: 9,
+                fontSize: 8.5,
                 fontWeight: '900',
                 fill: 0xfff5f8,
               }),
             })
             lt.anchor.set(0.5)
-            lt.position.set(cx, cy + dynH * 0.18 + 7.5)
+            lt.position.set(cx, cy + dynH * 0.18 + 8)
             signatureCards.addChild(lt)
           }
         }
       }
 
-      // 6. THUNDER SYNC RAILS (Storm Banner)
+      // 5. THUNDER SYNC RAILS (Storm Banner)
       if (sig === 'thunder-sync' && result?.syncedReels && result.syncedReels.length >= 2) {
         const minCol = Math.min(...result.syncedReels)
         const maxCol = Math.max(...result.syncedReels)
@@ -2259,13 +3055,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         const boltSeed = Math.floor(clock * 20)
 
         signatureGfx.roundRect(sx1, sy1, sx2 - sx1, sy2 - sy1, 12)
-        signatureGfx.stroke({ color: 0x58b8ff, width: 3.5, alpha: 0.5 + pulse * 0.4 })
+        signatureGfx.stroke({ color: 0x58b8ff, width: 3.5, alpha: 0.55 + pulse * 0.4 })
         drawLightningBolt(signatureGfx, sx1 + 4, sy1, sx2 - 4, sy1, boltSeed, 4.5, 0.92, 0x58b8ff, 0xe8f7ff)
         drawLightningBolt(signatureGfx, sx1 + 4, sy2, sx2 - 4, sy2, boltSeed + 17, 4.5, 0.92, 0x58b8ff, 0xe8f7ff)
 
         if (rebuildCards) {
           const syncTxt = new Text({
-            text: `⚡ SYNCED ×${result.syncedReels.length}`,
+            text: `SYNCED ×${result.syncedReels.length}`,
             style: new TextStyle({
               fontFamily: '"Arial Black", Arial, sans-serif',
               fontSize: 10.5,
@@ -2280,126 +3076,17 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         }
       }
 
-      // 7. 4-STAGE CHARGE METER (Bassline Bonus, Forge Anvil)
-      if (sig === 'charge-meter') {
-        const barY = 44
-        const barW = Math.min(frameW - 8, 460)
-        const barX = frameX + (frameW - barW) / 2
-        const fillPct = charge ? Math.min(1, charge.charge / Math.max(1, charge.maxCharge)) : 0
-        const stageLabels = ['WILD', 'UPGR', '3×3', '5× OD']
-
-        signatureGfx.roundRect(barX, barY, barW, 24, 11)
-        signatureGfx.fill({ color: atm.surfaceDeep, alpha: 0.92 })
-        signatureGfx.stroke({ color: atm.rim, width: 1.4, alpha: 0.78 })
-
-        if (fillPct > 0) {
-          signatureGfx.roundRect(barX + 3, barY + 3, Math.max(12, (barW - 6) * fillPct), 18, 8)
-          signatureGfx.fill({ color: atm.rim, alpha: 0.85 })
-        }
-
-        for (let s = 1; s <= 4; s += 1) {
-          const mx = barX + (barW * s) / 4
-          if (s < 4) {
-            signatureGfx.moveTo(mx, barY + 2)
-            signatureGfx.lineTo(mx, barY + 22)
-            signatureGfx.stroke({ color: 0x0b0f18, width: 1.6, alpha: 0.75 })
-          }
-        }
-
-        if (rebuildCards) {
-          stageLabels.forEach((lbl, idx) => {
-            const reached = (charge?.stage ?? 0) >= idx + 1
-            const st = new Text({
-              text: lbl,
-              style: new TextStyle({
-                fontFamily: '"Arial Black", Arial, sans-serif',
-                fontSize: 9,
-                fontWeight: '900',
-                fill: reached ? 0x0b0f18 : atm.highlight,
-              }),
-            })
-            st.anchor.set(0.5)
-            st.position.set(barX + ((idx + 0.5) * barW) / 4, barY + 12)
-            signatureCards.addChild(st)
-          })
-        }
-      }
-
-      // 8. BOOK SPECIAL EXPANDING SYMBOL (Scarab Spin, Tome of Life)
-      if (sig === 'book-expand') {
-        const barY = 44
-        const barW = Math.min(frameW - 8, 420)
-        const barX = frameX + (frameW - barW) / 2
-        const specialSym = bookSymId ? template.symbols.find((s) => s.id === bookSymId) : null
-
-        signatureGfx.roundRect(barX, barY, barW, 24, 11)
-        signatureGfx.fill({ color: specialSym ? 0x2a183b : atm.surfaceDeep, alpha: 0.92 })
-        signatureGfx.stroke({ color: specialSym ? 0xf5c84b : atm.rim, width: specialSym ? 1.8 : 1.2, alpha: 0.85 })
-
-        if (allStopped && result?.bookExpandedReels?.length) {
-          const sweep = Math.min(1, postStopElapsed / 0.35 + 0.25)
-          for (const col of result.bookExpandedReels) {
-            const cx = frameX + pad + col * (cellW + gap)
-            const ch = (frameH - pad * 2) * sweep
-            signatureGfx.roundRect(cx - 2, frameY + pad, cellW + 4, ch, 11)
-            signatureGfx.fill({ color: atm.rim, alpha: 0.2 + pulse * 0.14 })
-            signatureGfx.stroke({ color: 0xfff3b0, width: 2.8, alpha: 0.96 })
-          }
-        }
-
-        if (rebuildCards) {
-          const txt = new Text({
-            text: specialSym
-              ? `BOOK SPECIAL EXPANDING SYMBOL: ${specialSym.label}`
-              : 'LAND 3+ BOOKS TO UNLOCK SPECIAL EXPANDING SYMBOL',
-            style: new TextStyle({
-              fontFamily: '"Arial Black", Arial, sans-serif',
-              fontSize: 9.5,
-              fontWeight: '900',
-              fill: specialSym ? 0xfff3b0 : atm.highlight,
-              letterSpacing: 0.6,
-            }),
-          })
-          txt.anchor.set(0.5)
-          txt.position.set(barX + barW / 2, barY + 12)
-          signatureCards.addChild(txt)
-        }
-      }
-
-      // 9. ORB ACCUMULATOR GLOBAL PILL (Gates Ascent)
-      if (sig === 'orb-accumulator' && orbGlobal > 0) {
-        const px = frameX + frameW / 2
-        const py = frameY + 16
-        signatureGfx.roundRect(px - 74, py - 11, 148, 22, 11)
-        signatureGfx.fill({ color: 0x291c08, alpha: 0.94 })
-        signatureGfx.stroke({ color: 0xfbcd5b, width: 1.8, alpha: 0.95 })
-        if (rebuildCards) {
-          const ot = new Text({
-            text: `⚡ ORB TOTAL · ${orbGlobal}×`,
-            style: new TextStyle({
-              fontFamily: '"Arial Black", Arial, sans-serif',
-              fontSize: 10.5,
-              fontWeight: '900',
-              fill: 0xfff8d4,
-            }),
-          })
-          ot.anchor.set(0.5)
-          ot.position.set(px, py)
-          signatureCards.addChild(ot)
-        }
-      }
-
-      // 10. VEGAS BONUS MULTIPLIER WHEEL (Bars)
+      // 6. VEGAS BONUS MULTIPLIER WHEEL (Bars)
       if (sig === 'vegas-wheel' && wheelMult && allStopped) {
         const cx = frameX + frameW / 2
         const cy = frameY + frameH / 2
-        const r = Math.min(72, Math.min(frameW, frameH) * 0.25)
-        const spinPhase = Math.max(0, 1 - postStopElapsed / 0.52)
-        const rot = spinPhase * spinPhase * Math.PI * 5
+        const r = Math.min(78, Math.min(frameW, frameH) * 0.28)
+        const spinPhase = Math.max(0, 1 - postStopElapsed / 0.58)
+        const rot = spinPhase * spinPhase * Math.PI * 5.5
 
-        signatureGfx.circle(cx, cy, r + 8)
-        signatureGfx.fill({ color: 0x09040b, alpha: 0.88 })
-        signatureGfx.stroke({ color: 0xffd166, width: 3.5, alpha: 0.96 })
+        signatureGfx.circle(cx, cy, r + 10)
+        signatureGfx.fill({ color: 0x09040b, alpha: 0.90 })
+        signatureGfx.stroke({ color: 0xffd166, width: 3.8, alpha: 0.98 })
 
         const count = VEGAS_WHEEL_WEDGES.length
         for (let i = 0; i < count; i += 1) {
@@ -2408,25 +3095,25 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           signatureGfx.moveTo(cx, cy)
           signatureGfx.arc(cx, cy, r, a0, a1)
           signatureGfx.closePath()
-          signatureGfx.fill({ color: i % 2 === 0 ? 0x3b1224 : 0x591834, alpha: 0.94 })
-          signatureGfx.stroke({ color: 0xffd166, width: 1.2, alpha: 0.72 })
+          signatureGfx.fill({ color: i % 2 === 0 ? 0x3b1224 : 0x5c1836, alpha: 0.95 })
+          signatureGfx.stroke({ color: 0xffd166, width: 1.4, alpha: 0.8 })
         }
 
-        // Top pointer triangle
-        signatureGfx.poly([cx, cy - r + 4, cx - 7, cy - r - 11, cx + 7, cy - r - 11])
+        // Deflecting pointer ticker at top
+        const tickKick = spinPhase > 0.05 ? Math.sin(spinPhase * 42) * 3.5 : 0
+        signatureGfx.poly([cx + tickKick, cy - r + 5, cx - 7, cy - r - 12, cx + 7, cy - r - 12])
         signatureGfx.fill({ color: 0xfff0bc, alpha: 0.98 })
 
-        // Center winning badge
-        signatureGfx.circle(cx, cy, r * 0.45)
+        signatureGfx.circle(cx, cy, r * 0.46)
         signatureGfx.fill({ color: 0xffd166, alpha: 0.98 })
-        signatureGfx.stroke({ color: 0xffffff, width: 2, alpha: 0.95 })
+        signatureGfx.stroke({ color: 0xffffff, width: 2.2, alpha: 0.96 })
 
         if (rebuildCards) {
           const wt = new Text({
             text: `WHEEL\n${wheelMult}×`,
             style: new TextStyle({
               fontFamily: '"Arial Black", Arial, sans-serif',
-              fontSize: 13,
+              fontSize: 13.5,
               fontWeight: '900',
               fill: 0x1a0812,
               align: 'center',
@@ -2438,7 +3125,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         }
       }
 
-      // 11. SANDSTORM CHAIN SWEEP (Mummy Cascade)
+      // 7. SANDSTORM CHAIN SWEEP (Mummy Cascade)
       if (sig === 'sandstorm-chain' && sandstorm) {
         const sweepX = frameX + ((clock * 420) % Math.max(1, frameW))
         for (let i = 0; i < 6; i += 1) {
@@ -2470,6 +3157,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           signatureCards.addChild(st)
         }
       }
+
+      renderSpecialRevealAccents(result, allStopped, postStopElapsed)
     }
 
     const renderSymbols = (
@@ -2481,6 +3170,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       activeWinningCells?: Array<[number, number]>,
       cascadeVis?: CascadeVisualState,
       coinLockProgress = 1,
+      columnSquish?: number[],
     ) => {
       const winList = activeWinningCells ?? activeResult?.winningCells ?? []
       const winSet = new Set(winList.map(([x, y]) => `${x}:${y}`))
@@ -2501,6 +3191,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         const activeRows = Math.min(heights[columnIndex] ?? template.rows, colCells.length)
         const dynamicCellH = getColumnCellHeight(columnIndex, heights)
         const column = grid[columnIndex] ?? []
+        const squish = columnSquish?.[columnIndex] ?? 0
 
         for (let rowIndex = 0; rowIndex < colCells.length; rowIndex += 1) {
           const cell = colCells[rowIndex]
@@ -2515,7 +3206,15 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
           cell.container.pivot.set(cellW / 2, dynamicCellH / 2)
           cell.container.position.set(cellW / 2, rowIndex * (dynamicCellH + gap) + dynamicCellH / 2 - dropPx)
-          cell.container.scale.set(isPulseCell ? (cascadeVis?.pulseScale ?? 1) : 1)
+
+          if (isPulseCell) {
+            const ps = cascadeVis?.pulseScale ?? 1
+            cell.container.scale.set(isJellySlot ? ps * 1.04 : ps, isJellySlot ? ps * 0.96 : ps)
+          } else if (isJellySlot && Math.abs(squish) > 0.002) {
+            cell.container.scale.set(1 + squish * 0.11, 1 - squish * 0.09)
+          } else {
+            cell.container.scale.set(1, 1)
+          }
           cell.container.alpha = isPulseCell ? (cascadeVis?.pulseAlpha ?? 1) : 1
 
           const symbolId = column[rowIndex]
@@ -2549,14 +3248,36 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     }
 
     const layout = () => {
-      width = Math.max(320, host.clientWidth || 640)
-      height = Math.max(340, host.clientHeight || 436)
-      frameW = Math.max(260, Math.min(width - 24, 880))
-      frameY = hasTopStripMechanic ? 76 : 48
-      frameH = Math.max(210, height - frameY - 24)
-      frameX = (width - frameW) / 2
-      cellW = Math.max(34, (frameW - pad * 2 - gap * (template.reels - 1)) / template.reels)
-      cellH = Math.max(30, (frameH - pad * 2 - gap * (template.rows - 1)) / template.rows)
+      width = Math.max(320, host.clientWidth || 960)
+      height = Math.max(360, host.clientHeight || 540)
+
+      const isWidescreenCinema = cinemaModeRef.current && width >= 680
+      const topTrackerSpace = hasTopTracker ? 38 : 0
+      const topReserve = (isWidescreenCinema ? 62 : 52) + topTrackerSpace
+      const bottomReserve = 34
+      const availW = isWidescreenCinema ? Math.round(width * 0.58) : Math.max(260, width - 22)
+      const availH = Math.max(196, height - topReserve - bottomReserve)
+
+      // Lock every reel cell to near-square proportions (cellW / cellH in [0.94, 1.12])
+      const maxCellW = (availW - pad * 2 - gap * (template.reels - 1)) / template.reels
+      const maxCellH = (availH - pad * 2 - gap * (template.rows - 1)) / template.rows
+      const baseSide = Math.max(28, Math.min(maxCellW, maxCellH))
+      let nextCellW = Math.min(maxCellW, baseSide * 1.06)
+      let nextCellH = Math.min(maxCellH, baseSide)
+      const ratio = nextCellW / Math.max(1, nextCellH)
+      if (ratio > 1.12) {
+        nextCellW = nextCellH * 1.10
+      } else if (ratio < 0.94) {
+        nextCellH = nextCellW / 0.95
+      }
+
+      cellW = Math.max(28, Math.floor(nextCellW))
+      cellH = Math.max(28, Math.floor(nextCellH))
+      frameW = Math.round(pad * 2 + template.reels * cellW + (template.reels - 1) * gap)
+      frameH = Math.round(pad * 2 + template.rows * cellH + (template.rows - 1) * gap)
+      frameX = Math.round((width - frameW) / 2)
+      frameY = Math.round(topReserve + Math.max(0, (availH - frameH) / 2))
+      plaqueY = hasTopTracker ? Math.max(18, frameY - 56) : Math.max(20, frameY - 22)
 
       const reusableCabinetChildren = new Set([
         bezelGfx,
@@ -2564,31 +3285,48 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         spotlight,
         streaks,
         title,
+        winCounterBg,
         winCounter,
         leftBadgeGlow,
         leftBadgeBg,
         leftBadgeText,
         rightBadgeBg,
         rightBadgeText,
-        disclosure,
       ])
       cabinet.removeChildren().forEach((child) => {
         if (!reusableCabinetChildren.has(child as Graphics | Text)) child.destroy({ children: true })
       })
       cabinet.position.set(0, 0)
 
-      drawThemedCabinetBezel(bezelGfx, spec, width, height, frameX, frameY, frameW, frameH)
+      const liveBonus =
+        freeSpinsRef.current > 0 ||
+        Boolean(holdAndWinPropRef.current?.triggered || holdAndWinPropRef.current?.active)
+      const plaqueWidth = Math.ceil(title.width + 40)
+      drawArchitecturalCabinetFrame(
+        bezelGfx,
+        spec,
+        atm,
+        frameX,
+        frameY,
+        frameW,
+        frameH,
+        plaqueWidth,
+        plaqueY,
+        liveBonus,
+        idleClock,
+      )
       cabinet.addChild(bezelGfx)
 
+      // Translucent smoked-glass reel bay backing so the vivid widescreen world glows behind reels
       glow.clear()
       glow.roundRect(frameX, frameY, frameW, frameH, 12)
-      glow.fill({ color: atm.surfaceDeep, alpha: 0.78 })
-      glow.stroke({ color: atm.glow, width: 1.8, alpha: 0.7 })
+      glow.fill({ color: atm.surfaceDeep, alpha: 0.34 })
+      glow.stroke({ color: atm.glow, width: 1.6, alpha: 0.72 })
       cabinet.addChild(glow)
 
       spotlight.clear()
       spotlight.roundRect(frameX + 3, frameY + 3, frameW - 6, frameH - 6, 10)
-      spotlight.stroke({ color: atm.rim, width: 1.4, alpha: 0.28 })
+      spotlight.stroke({ color: atm.rim, width: 1.4, alpha: 0.32 })
       cabinet.addChild(spotlight)
 
       streaks.clear()
@@ -2600,25 +3338,19 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
       buildAmbientParticles()
 
-      title.position.set(width / 2, 7)
+      title.position.set(frameX + frameW / 2, plaqueY)
       cabinet.addChild(title)
-      winCounter.position.set(width / 2, 32)
-      cabinet.addChild(winCounter)
-      cabinet.addChild(leftBadgeGlow, leftBadgeBg, leftBadgeText, rightBadgeBg, rightBadgeText)
+      cabinet.addChild(leftBadgeGlow, leftBadgeBg, leftBadgeText, winCounterBg, winCounter, rightBadgeBg, rightBadgeText)
 
       const defaultLeft =
         template.mechanicFamily === 'megaways'
           ? `WAYS: ${(lastSettledEval?.waysToWin ?? 46656).toLocaleString()}`
-          : template.mechanicBadge
+          : template.mechanicShortBadge
       const defaultRight =
         freeSpinsRef.current > 0
-          ? `FS ${freeSpinsRef.current} · ${globalMultRef.current}×`
+          ? `FS ${freeSpinsRef.current} · ${Math.max(1, globalMultRef.current)}×`
           : `${Math.max(1, globalMultRef.current)}× MULT`
-      updateTopBadges(defaultLeft, defaultRight, freeSpinsRef.current > 0 || globalMultRef.current > 1, 0.4)
-
-      disclosure.style.wordWrapWidth = Math.max(240, width - 36)
-      disclosure.position.set(width / 2, height - 12)
-      cabinet.addChild(disclosure)
+      updateBottomFrameRail(defaultLeft, defaultRight, freeSpinsRef.current > 0 || globalMultRef.current > 1, 0.4)
 
       reelLayer.removeChildren().forEach((child) => child.destroy({ children: true }))
       columnViews.length = 0
@@ -2641,6 +3373,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       }
 
       lastSignatureKey = ''
+      lastExpandedKey = ''
       initialized = true
       app.renderer.resize(width, height)
       renderSymbols(
@@ -2650,7 +3383,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         Array.from({ length: template.reels }, () => true),
         lastSettledEval,
       )
-      renderExpandedWildOverlays(lastSettledEval, showSettledWinPulse, 1, idleClock)
+      renderExpandedWildOverlays(lastSettledEval, showSettledWinPulse, 1, idleClock, true)
       renderSignatureOverlays(lastSettledEval, currentReelHeights, true, idleClock, 1)
       if (showSettledWinPulse && lastSettledEval && lastSettledEval.totalPayout > 0) {
         drawWinLinePulses(lastSettledEval, currentReelHeights, idleClock)
@@ -2688,7 +3421,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       }
 
       const uniqueUrls = Array.from(
-        new Set(template.symbols.filter((sym) => !sym.proceduralRank).map((sym) => sym.asset)),
+        new Set([
+          ...template.symbols.filter((sym) => !sym.proceduralRank).map((sym) => sym.asset),
+          mascotTextureUrl,
+        ]),
       )
       await Promise.allSettled(
         uniqueUrls.map(async (url) => {
@@ -2722,10 +3458,35 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         startSpinInternal(queued.speed, queued.options)
       }
 
+      let bezelAnimTick = 0
+
       const ticker = (tickerArg: { deltaTime: number }) => {
         if (!initialized) return
         const dt = Math.min(0.05, tickerArg.deltaTime / 60)
         idleClock += dt
+        bezelAnimTick += dt
+
+        const liveBonus =
+          freeSpinsRef.current > 0 ||
+          Boolean(holdAndWinPropRef.current?.triggered || holdAndWinPropRef.current?.active)
+
+        // Redraw architectural bezel periodically for Vegas marquee bulbs & bonus pulse aura
+        if (bezelAnimTick >= 0.14 && (spec.cornerStyle === 'marquee' || liveBonus || spec.cornerStyle === 'torii' || spec.cornerStyle === 'cyber')) {
+          bezelAnimTick = 0
+          drawArchitecturalCabinetFrame(
+            bezelGfx,
+            spec,
+            atm,
+            frameX,
+            frameY,
+            frameW,
+            frameH,
+            Math.ceil(title.width + 40),
+            plaqueY,
+            liveBonus,
+            idleClock,
+          )
+        }
 
         // Deterministic damped camera micro-shake
         if (shakeTime > 0) {
@@ -2743,9 +3504,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         }
 
         const active = spinRef.current
-        updateAmbientParticles(dt, idleClock, Boolean(active || showSettledWinPulse || freeSpinsRef.current > 0))
+        updateAmbientParticles(dt, idleClock, Boolean(active || showSettledWinPulse || liveBonus))
 
-        // Update radial sparks, orb trails & celebratory coin fountain particles
+        // Update radial sparks, column stop puffs & celebratory coin fountain particles
         for (let i = burstPool.length - 1; i >= 0; i -= 1) {
           const p = burstPool[i]
           p.life += dt
@@ -2763,7 +3524,23 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           }
         }
 
+        // Update floating `+X GC` win popups rising smoothly above winning cells
+        for (let i = floatingPopups.length - 1; i >= 0; i -= 1) {
+          const pop = floatingPopups[i]
+          pop.age += dt
+          const u = Math.min(1, pop.age / pop.duration)
+          const popScale = u < 0.18 ? easeOutBack(u / 0.18, 1.9) : 1
+          pop.container.scale.set(popScale)
+          pop.container.position.set(pop.startX, pop.startY - u * 44)
+          pop.container.alpha = u > 0.65 ? Math.max(0, 1 - (u - 0.65) / 0.35) : 1
+          if (u >= 1) {
+            pop.container.destroy({ children: true })
+            floatingPopups.splice(i, 1)
+          }
+        }
+
         // Update flying winged multiplier orbs along quadratic Bezier curves
+        const railY = Math.min(height - 15, frameY + frameH + 17)
         for (let i = flyingOrbs.length - 1; i >= 0; i -= 1) {
           const orb = flyingOrbs[i]
           orb.age += dt
@@ -2805,7 +3582,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             orb.container.destroy({ children: true })
             flyingOrbs.splice(i, 1)
             winImpactPulse = 1.0
-            spawnRadialSparks(width / 2, 32, 10, 0xffe57f, 0xff8c00)
+            spawnRadialSparks(frameX + frameW / 2, railY, 10, 0xffe57f, 0xff8c00)
             playSound('slotWinLine', { step: Math.min(8, Math.floor(Math.log2(Math.max(1, orb.value)))) })
           }
         }
@@ -2814,11 +3591,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         if (winImpactPulse > 0) {
           winImpactPulse = Math.max(0, winImpactPulse - dt * 2.4)
           const inv = 1 - winImpactPulse
-          winImpactRing.ellipse(width / 2, 32, 38 + inv * 54, 12 + inv * 16)
+          winImpactRing.ellipse(frameX + frameW / 2, railY, 44 + inv * 54, 12 + inv * 16)
           winImpactRing.stroke({ color: 0xffe57f, width: 3.4 * winImpactPulse + 0.5, alpha: winImpactPulse * 0.9 })
-          winImpactRing.ellipse(width / 2, 32, 32 + inv * 24, 10 + inv * 8)
+          winImpactRing.ellipse(frameX + frameW / 2, railY, 34 + inv * 24, 10 + inv * 8)
           winImpactRing.fill({ color: 0xffc800, alpha: winImpactPulse * 0.28 })
-          winCounter.scale.set(1 + winImpactPulse * 0.34)
+          winCounter.scale.set(1 + winImpactPulse * 0.30)
         } else {
           winCounter.scale.set(1)
         }
@@ -2829,7 +3606,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             cascadeBadgeContainer.alpha = Math.min(1, settledCascadeBadgeFade)
             if (settledCascadeBadgeFade <= 0.01) cascadeBadgeContainer.visible = false
           }
-          // Live-update Hold & Win locked coins when controlled interactively from SlotsGame
           if (holdAndWinPropRef.current) {
             renderSymbols(
               currentGrid,
@@ -2850,7 +3626,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               drawWinLinePulses(lastSettledEval, currentReelHeights, idleClock)
               spotlight.alpha = 0.52 + Math.sin(idleClock * 4.5) * 0.22
             }
-            if (lastSettledEval.duelMultipliers.length > 0 || lastSettledEval.expandedWildReels.length > 0) {
+            if (
+              lastSettledEval.duelMultipliers.length > 0 ||
+              lastSettledEval.expandedWildReels.length > 0 ||
+              (lastSettledEval.bookExpandedReels?.length ?? 0) > 0
+            ) {
               renderExpandedWildOverlays(lastSettledEval, true, 1, idleClock)
             }
           }
@@ -2861,7 +3641,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               freeSpinsRef.current > 0
                 ? `FS ${freeSpinsRef.current} · ${Math.max(1, globalMultRef.current)}×`
                 : `${Math.max(1, globalMultRef.current)}× MULT`
-            updateTopBadges(waysLabel, rightText, freeSpinsRef.current > 0 || globalMultRef.current > 1, megPulse)
+            updateBottomFrameRail(waysLabel, rightText, freeSpinsRef.current > 0 || globalMultRef.current > 1, megPulse)
           }
           return
         }
@@ -2875,6 +3655,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         let allStopped = true
         let primaryAnticipationCol = -1
         const activeAnticipationCols: number[] = []
+        const columnSquish = Array.from({ length: template.reels }, () => 0)
 
         winLineOverlay.clear()
 
@@ -2889,30 +3670,40 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             active.stopped[column] = true
             active.stopTimes[column] = active.elapsed
           }
-          if (!wasStopped && active.stopped[column] && active.speed !== 'instant' && !active.slammed) {
-            const activeH = Math.min(heights[column] ?? template.rows, active.result.grid[column]?.length ?? template.rows)
-            const hasScatter = Boolean(
-              scatterSym && active.result.grid[column]?.slice(0, activeH).includes(scatterSym.id),
-            )
-            if (hasScatter && !active.scatterSoundCols.has(column)) {
-              active.scatterSoundCols.add(column)
-              playSound('slotScatter', { step: active.scatterSoundCount })
-              active.scatterSoundCount += 1
-            } else {
-              playSound('slotStop', { pan: ((column / Math.max(1, template.reels - 1)) - 0.5) * 0.45 })
+          if (!wasStopped && active.stopped[column] && active.speed !== 'instant') {
+            spawnColumnStopPuff(column)
+            if (!active.slammed) {
+              const activeH = Math.min(heights[column] ?? template.rows, active.result.grid[column]?.length ?? template.rows)
+              const hasScatter = Boolean(
+                scatterSym && active.result.grid[column]?.slice(0, activeH).includes(scatterSym.id),
+              )
+              if (hasScatter && !active.scatterSoundCols.has(column)) {
+                active.scatterSoundCols.add(column)
+                playSound('slotScatter', { step: active.scatterSoundCount })
+                active.scatterSoundCount += 1
+              } else {
+                playSound('slotStop', { pan: ((column / Math.max(1, template.reels - 1)) - 0.5) * 0.45 })
+              }
             }
           }
 
           const stopAt = active.stopTimes[column] >= 0 ? active.stopTimes[column] : scheduledStopAt
           const columnContainer = columnContainers[column]
           if (columnContainer) {
-            const settleDur = active.slammed ? 0.18 : 0.24
+            const settleDur = active.slammed ? 0.20 : isStepperSlot ? 0.22 : 0.28
             const settle = active.stopped[column] ? Math.min(1, Math.max(0, (active.elapsed - stopAt) / settleDur)) : 0
-            const bounceAmp = active.slammed ? 0.095 : 0.065
-            const overshoot = Math.sin(settle * Math.PI) * (1 - settle) * bounceAmp
-            columnContainer.scale.y = 1 + overshoot
-            columnContainer.position.y =
-              reelTop + (active.stopped[column] ? -overshoot * (active.slammed ? 26 : 22) : Math.sin(active.elapsed * 32 + column) * 3)
+            if (active.stopped[column]) {
+              // Per-column easeOutBack bouncy spring stop!
+              const backCurve = easeOutBack(settle, isStepperSlot ? 2.4 : isJellySlot ? 2.2 : 1.75)
+              const springOffset = (1 - backCurve) * (active.slammed ? 20 : isStepperSlot ? 24 : 18)
+              columnContainer.position.y = reelTop + springOffset
+              const squishAmt = Math.sin(settle * Math.PI) * (1 - settle)
+              columnSquish[column] = squishAmt
+              columnContainer.scale.y = 1 + squishAmt * (isStepperSlot ? 0.05 : 0.065)
+            } else {
+              columnContainer.scale.y = 1
+              columnContainer.position.y = reelTop + Math.sin(active.elapsed * 32 + column) * 3.2
+            }
           }
 
           if (!active.stopped[column]) {
@@ -2924,6 +3715,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 if (!active.anticipationPlayedCols.has(column) && active.speed !== 'instant') {
                   active.anticipationPlayedCols.add(column)
                   playSound('slotAnticipation')
+                }
+                if (!active.anticipationMoodSent && active.speed !== 'instant') {
+                  active.anticipationMoodSent = true
+                  pushMascotMood('anticipation')
                 }
               }
               if (primaryAnticipationCol >= 0) {
@@ -2978,6 +3773,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         currentReelHeights = heights
         showSettledWinPulse = allStopped
 
+        // Bottom frame mechanic badge — NEVER displays `VS ·` on Blue Samurai or non-Duel slots!
         let leftHeaderText: string
         if (template.mechanicFamily === 'megaways') {
           if (allStopped) {
@@ -2989,26 +3785,22 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 liveWays *= heights[c] ?? template.rows
               } else {
                 const span = (template.maxRows ?? 6) - (template.minRows ?? 2) + 1
-                liveWays *= (template.minRows ?? 2) + ((Math.floor(active.elapsed * 18 + c * 5)) % span)
+                liveWays *= (template.minRows ?? 2) + (Math.floor(active.elapsed * 18 + c * 5) % span)
               }
             }
             leftHeaderText = `WAYS: ${liveWays.toLocaleString()}`
           }
-        } else if (active.result.cascades.length > 0 && allStopped) {
-          leftHeaderText = `CASCADE ${active.cascadeBadgeMult}×`
-        } else if (active.result.collectorTotal > 0 && allStopped) {
-          leftHeaderText = `COLLECT +${active.result.collectorTotal.toFixed(0)}`
-        } else if (active.result.duelMultipliers.length > 0 && allStopped) {
-          leftHeaderText = `VS · ${active.result.duelMultipliers.reduce((s, d) => s + d.value, 0)}×`
+        } else if (allStopped) {
+          leftHeaderText = computeActiveMechanicPill(template, active.result, active.cascadeBadgeMult)
         } else {
-          leftHeaderText = template.mechanicBadge
+          leftHeaderText = template.mechanicShortBadge
         }
 
         const rightText =
           freeSpinsRef.current > 0
             ? `FS ${freeSpinsRef.current} · ${Math.max(1, globalMultRef.current)}×`
             : `${active.result.effectiveMultiplier.toFixed(active.result.effectiveMultiplier % 1 === 0 ? 0 : 1)}× MULT`
-        updateTopBadges(
+        updateBottomFrameRail(
           leftHeaderText,
           rightText,
           allStopped && (active.result.totalPayout > 0 || freeSpinsRef.current > 0),
@@ -3047,45 +3839,58 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             totalPostStopDur = Math.max(totalPostStopDur, 0.54 * turboScale)
           }
 
-          // Trigger signature mechanic bespoke SFX & camera micro-shake once per spin
           if (!active.signatureSfxPlayed) {
             active.signatureSfxPlayed = true
             const res = active.result
+            let signatureFired = false
             if (res.splitCells && res.splitCells.length > 0) {
               playSound('slotKatanaSlash', { step: Math.min(6, res.splitCells.length) })
               triggerShake(5.5, 0.26)
+              signatureFired = true
             }
             if (res.nudgeReels && res.nudgeReels.length > 0) {
               playSound('slotNudge', { step: res.nudgeReels[0].steps })
               triggerShake(3.5, 0.2)
+              signatureFired = true
             }
             if (res.syncedReels && res.syncedReels.length >= 2) {
               playSound('slotThunder')
               triggerShake(5, 0.26)
+              signatureFired = true
             }
             if (res.chargeMeter && res.chargeMeter.stage > 0) {
               playSound('slotMeterCharge', { step: res.chargeMeter.stage })
+              signatureFired = true
             }
             if (res.bookExpandedReels && res.bookExpandedReels.length > 0) {
               playSound('slotBookFlip', { step: res.bookExpandedReels.length })
               triggerShake(4, 0.24)
+              signatureFired = true
             }
             if (res.mysteryRevealedSymbolId) {
               playSound('slotMystery')
+              signatureFired = true
             }
             if (res.bonusWheelMultiplier) {
               playSound('slotWheelLand')
+              signatureFired = true
             }
             if (res.sandstormTriggered) {
               playSound('slotMystery')
               triggerShake(5, 0.28)
+              signatureFired = true
             }
             if (res.multiplierSpots && Object.keys(res.multiplierSpots).length > 0 && res.totalPayout > 0) {
               const peak = Math.max(...Object.values(res.multiplierSpots))
               playSound('slotSpotDouble', { step: Math.min(8, Math.floor(Math.log2(Math.max(2, peak)))) })
+              signatureFired = true
             }
             if (res.holdAndWin?.triggered) {
               playSound('slotHoldFill', { step: res.holdAndWin.lockedCoins.length })
+              signatureFired = true
+            }
+            if (signatureFired || res.totalPayout > 0) {
+              pushMascotMood('win', 1500)
             }
           }
 
@@ -3093,7 +3898,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             totalPostStopDur = Math.max(totalPostStopDur, 0.65 * turboScale)
           }
           if (active.result.bookExpandedReels && active.result.bookExpandedReels.length > 0) {
-            totalPostStopDur = Math.max(totalPostStopDur, 0.52 * turboScale)
+            totalPostStopDur = Math.max(totalPostStopDur, 0.60 * turboScale)
           }
 
           if (!runCascadePhysics && active.result.totalPayout > 0 && !active.winLinePlayed) {
@@ -3101,7 +3906,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             playSound('slotWinLine')
           }
 
-          // Celebratory gold coin fountain + jackpot/coin shower SFX on >= 10x hits
+          if (!active.winPopupsSpawned && active.result.totalPayout > 0 && !runCascadePhysics) {
+            active.winPopupsSpawned = true
+            spawnWinPopupsForResult(active.result, heights)
+          }
+
           if (
             !active.coinFountainSpawned &&
             active.result.stake > 0 &&
@@ -3109,7 +3918,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           ) {
             active.coinFountainSpawned = true
             const multRatio = active.result.totalPayout / active.result.stake
-            spawnCoinFountain(multRatio >= 25 ? 36 : 24)
+            spawnCoinFountain(multRatio >= 35 ? 42 : multRatio >= 15 ? 32 : 22)
             triggerShake(multRatio >= 25 ? 7 : 4.5, 0.34)
             if (active.result.jackpotDrop || multRatio >= 50) {
               playSound('slotJackpot')
@@ -3211,12 +4020,22 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               const eased = easeOutBackSubtle(u)
               animatedDrops.set(key, maxDropPx * (1 - eased))
             }
-            renderSymbols(step.grid, heights, false, active.stopped, active.result, [], {
-              pulseCells: new Set<string>(),
-              pulseScale: 1,
-              pulseAlpha: 1,
-              dropOffsets: animatedDrops,
-            }, coinLockProgress)
+            renderSymbols(
+              step.grid,
+              heights,
+              false,
+              active.stopped,
+              active.result,
+              [],
+              {
+                pulseCells: new Set<string>(),
+                pulseScale: 1,
+                pulseAlpha: 1,
+                dropOffsets: animatedDrops,
+              },
+              coinLockProgress,
+              columnSquish,
+            )
             winLineOverlay.clear()
           } else {
             const phaseU = Math.min(1, localT / Math.max(0.01, phaseADur))
@@ -3226,6 +4045,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             if (phaseU >= 0.72 && !active.cascadeBurstPlayed.has(activeStepIdx)) {
               active.cascadeBurstPlayed.add(activeStepIdx)
               spawnCascadeShatterBurst(step.winningCells, heights)
+              if (step.stepPayout > 0 && step.winningCells.length > 0) {
+                const mid = step.winningCells[Math.floor(step.winningCells.length / 2)]
+                const pt = getCellCenter(mid[0], mid[1], heights)
+                spawnFloatingWinPopup(pt.cx, pt.cy - 8, step.stepPayout)
+              }
               playSound('slotCascade', { step: activeStepIdx })
               if (activeStepIdx >= 2) triggerShake(3.2, 0.16)
             }
@@ -3259,6 +4083,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 dropOffsets: new Map<string, number>(),
               },
               coinLockProgress,
+              columnSquish,
             )
             drawWinLinePulses(active.result, heights, active.elapsed, step.winningCells)
           }
@@ -3277,6 +4102,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             undefined,
             undefined,
             coinLockProgress,
+            columnSquish,
           )
           if (allStopped && active.result.totalPayout > 0) {
             drawWinLinePulses(active.result, heights, active.elapsed)
@@ -3332,7 +4158,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           })
           anticipationOverlay.clear()
           lastSettledEval = active.result
-          showSettledWinPulse = active.result.totalPayout > 0 || active.result.duelMultipliers.length > 0
+          showSettledWinPulse =
+            active.result.totalPayout > 0 ||
+            active.result.duelMultipliers.length > 0 ||
+            (active.result.bookExpandedReels?.length ?? 0) > 0
           settledCascadeBadgeFade = cascadeBadgeContainer.visible ? 1.4 : 0
 
           if (active.result.cascades.length > 0) {
@@ -3352,7 +4181,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             undefined,
             1,
           )
-          renderExpandedWildOverlays(active.result, showSettledWinPulse, 1, idleClock)
+          renderExpandedWildOverlays(active.result, showSettledWinPulse, 1, idleClock, true)
           renderSignatureOverlays(active.result, heights, true, idleClock, totalPostStopDur)
 
           if (active.result.totalPayout > 0) {
@@ -3363,7 +4192,19 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           winCounter.text = `${active.result.totalPayout.toFixed(2)} GC`
           const finishedResult = active.result
           spinRef.current = null
-          playSound(finishedResult.totalPayout > 0 ? 'win' : 'lose')
+          syncTelemetryFromResult(finishedResult)
+
+          if (finishedResult.totalPayout > 0) {
+            playSound('win')
+            if (active.speed !== 'instant') {
+              triggerWinCelebration(finishedResult.totalPayout, finishedResult.stake)
+            }
+          } else {
+            playSound('lose')
+            if (active.anticipationMoodSent) {
+              pushMascotMood(liveBonus ? 'bonus' : 'idle')
+            }
+          }
           onCompleteRef.current?.(finishedResult)
         }
       }
@@ -3386,6 +4227,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         try { orb.container.destroy({ children: true }) } catch { /* ignore */ }
       })
       flyingOrbs.length = 0
+      floatingPopups.forEach((pop) => {
+        try { pop.container.destroy({ children: true }) } catch { /* ignore */ }
+      })
+      floatingPopups.length = 0
       burstPool.forEach((p) => {
         try { p.gfx.destroy() } catch { /* ignore */ }
       })
@@ -3399,23 +4244,401 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       spinRef.current = null
       if (host) host.replaceChildren()
     }
-  }, [ariaLabel, startSpinInternal, template])
+  }, [ariaLabel, pushMascotMood, startSpinInternal, syncTelemetryFromResult, template, triggerWinCelebration])
+
+  // Compute live Left Wing Signature HUD values (merging live props + spin telemetry)
+  const standardBuyTier =
+    template.featureBuyTiers.find((t) => t.id === 'standard') ??
+    template.featureBuyTiers[1] ??
+    template.featureBuyTiers[0]
+  const buyCostGc = Math.max(1, stake * (standardBuyTier?.costMultiplier ?? 80))
+
+  const liveTrailStep = Math.max(collectorTrailStep, hudTelemetry.trailStep)
+  const liveOrbTotal = Math.max(globalOrbMultiplier, hudTelemetry.orbTotal)
+  const liveSpotsObj = activeSpots ?? {}
+  const liveSpotVals = Object.values(liveSpotsObj)
+  const liveSpotCount = liveSpotVals.length > 0 ? liveSpotVals.length : hudTelemetry.spotCount
+  const livePeakSpot = liveSpotVals.length > 0 ? Math.max(...liveSpotVals) : hudTelemetry.peakSpotMult
+  const liveBookId = bookSpecialSymbolId ?? hudTelemetry.bookSymbolId
+  const liveBookSym = liveBookId ? template.symbols.find((s) => s.id === liveBookId) : null
+  const liveHwRespins = holdAndWinState?.respinsLeft ?? hudTelemetry.hwRespins
+  const liveHwLocked = holdAndWinState?.lockedCoins.length ?? hudTelemetry.hwLocked
+  const liveHwTotal = holdAndWinState?.totalValue ?? hudTelemetry.hwTotalValue
+  const liveLanterns = roamingWilds ?? []
+  const liveLanternCount = liveLanterns.length > 0 ? liveLanterns.length : hudTelemetry.lanternCount
+  const liveLanternPeak = liveLanterns.length > 0 ? Math.max(...liveLanterns.map((l) => l.multiplier)) : hudTelemetry.maxLanternMult
+
+  // Dynamic Win Celebration Tier escalation during roll-up
+  const activeCelebrationRatio = celebration && stake > 0 ? celebrationDisplay / stake : 0
+  const displayTierId: WinTierId = celebration
+    ? celebrationSkipped
+      ? celebration.targetTier
+      : tierForRatio(Math.max(15, activeCelebrationRatio)) ?? 'big'
+    : 'big'
+  const displayTier = WIN_TIER_META[displayTierId]
 
   const shimmerCols = template.reels
   const shimmerRows = Math.min(template.rows, 5)
+  const accentHex = template.atmosphere.accentHex
+
+  const mascotAnimClass =
+    mascotMood === 'bigwin'
+      ? 'scale-[1.14] -translate-x-2 -translate-y-2'
+      : mascotMood === 'win'
+        ? 'scale-[1.09] -translate-x-1.5 -translate-y-1'
+        : mascotMood === 'anticipation'
+          ? 'scale-[1.08] -translate-x-1'
+          : 'scale-100'
+
+  const renderLeftWingMechanicTower = () => {
+    const sig = template.signatureMechanic
+
+    if (sig === 'katana-xsplit') {
+      return (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-sky-200">
+            <span>{template.mechanicShortBadge}</span>
+            <span className="rounded bg-sky-500/25 px-1.5 py-0.5 text-sky-100">×{Math.max(2, hudTelemetry.maxSplitFactor)}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 text-center">
+            <div className="rounded-lg border border-sky-400/25 bg-slate-950/65 px-1.5 py-1.5">
+              <div className="text-[9px] font-bold uppercase text-slate-400">Sliced</div>
+              <div className="text-sm font-black text-white">{hudTelemetry.splitCount}</div>
+            </div>
+            <div className="rounded-lg border border-sky-400/25 bg-slate-950/65 px-1.5 py-1.5">
+              <div className="text-[9px] font-bold uppercase text-slate-400">Max Split</div>
+              <div className="text-sm font-black text-sky-300">×{hudTelemetry.maxSplitFactor}</div>
+            </div>
+          </div>
+          <div className="flex gap-1">
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="h-1.5 flex-1 rounded-full transition-all"
+                style={{
+                  background: idx < hudTelemetry.splitCount ? accentHex : 'rgba(148,163,184,0.22)',
+                  boxShadow: idx < hudTelemetry.splitCount ? `0 0 8px ${accentHex}` : 'none',
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )
+    }
+
+    if (sig === 'orb-accumulator') {
+      return (
+        <div className="space-y-2 text-center">
+          <div className="text-[10px] font-black uppercase tracking-wider text-amber-200">ZEUS ORB TOTAL</div>
+          <div
+            className="mx-auto grid h-14 w-14 place-items-center rounded-full border-2 font-black text-white shadow-lg"
+            style={{
+              borderColor: accentHex,
+              background: `radial-gradient(circle at 35% 30%, ${accentHex}66, #1a1204 72%)`,
+              boxShadow: `0 0 22px ${accentHex}55`,
+            }}
+          >
+            <span className="text-base leading-none">{Math.max(1, liveOrbTotal)}×</span>
+          </div>
+          <div className="text-[10px] font-bold text-slate-300">
+            {hudTelemetry.lastOrbs.length > 0
+              ? `Orbs: ${hudTelemetry.lastOrbs.map((v) => `${v}×`).join(' · ')}`
+              : '2× – 500× Orbs'}
+          </div>
+        </div>
+      )
+    }
+
+    if (sig === 'collector-trail') {
+      return (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-emerald-200">
+            <span>FISHER TRAIL</span>
+            <span>{liveTrailStep}/12</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1 text-center text-[9px] font-black">
+            {[
+              { step: 4, label: '2×' },
+              { step: 8, label: '3×' },
+              { step: 12, label: '10×' },
+            ].map((m) => (
+              <div
+                key={m.step}
+                className="rounded-md border px-1 py-0.5"
+                style={{
+                  borderColor: liveTrailStep >= m.step ? '#ffd24d' : 'rgba(148,163,184,0.25)',
+                  background: liveTrailStep >= m.step ? 'rgba(255,210,77,0.24)' : 'rgba(6,15,13,0.65)',
+                  color: liveTrailStep >= m.step ? '#fff3bf' : '#94a3b8',
+                }}
+              >
+                {m.label}
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-6 gap-1 pt-0.5">
+            {Array.from({ length: 12 }, (_, idx) => (
+              <div
+                key={idx}
+                className="h-2 rounded-sm transition-all"
+                style={{
+                  background:
+                    idx < liveTrailStep
+                      ? idx === 3 || idx === 7 || idx === 11
+                        ? '#ffd24d'
+                        : '#34d399'
+                      : 'rgba(148,163,184,0.20)',
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )
+    }
+
+    if (sig === 'hold-and-win') {
+      const maxCells = template.reels * template.rows
+      return (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-amber-200">
+            <span>HOLD & WIN</span>
+            <span>{liveHwRespins}/3</span>
+          </div>
+          <div className="flex items-center justify-center gap-2 py-0.5">
+            {[0, 1, 2].map((i) => (
+              <span
+                key={i}
+                className="h-3.5 w-3.5 rounded-full border transition-all"
+                style={{
+                  borderColor: '#fff3bf',
+                  background: i < liveHwRespins ? '#f5c84b' : 'rgba(30,41,59,0.75)',
+                  boxShadow: i < liveHwRespins ? '0 0 10px rgba(245,200,75,0.85)' : 'none',
+                }}
+              />
+            ))}
+          </div>
+          <div className="rounded-lg border border-amber-400/25 bg-slate-950/65 px-2 py-1 text-center">
+            <div className="text-[9px] font-bold uppercase text-slate-400">
+              Coins {liveHwLocked}/{maxCells}
+            </div>
+            <div className="text-xs font-black text-amber-300">{formatGc(liveHwTotal)}</div>
+          </div>
+        </div>
+      )
+    }
+
+    if (sig === 'charge-meter') {
+      const stages = ['1 · WILD', '2 · UPGRADE', '3 · MEGA 3×3', '4 · 5× OD']
+      return (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-white">
+            <span>{template.mechanicShortBadge}</span>
+            <span style={{ color: accentHex }}>{hudTelemetry.chargeStage}/4</span>
+          </div>
+          <div className="space-y-1">
+            {stages.map((label, idx) => {
+              const lit = hudTelemetry.chargeStage >= idx + 1
+              return (
+                <div
+                  key={label}
+                  className="flex items-center justify-between rounded-md border px-2 py-1 text-[9px] font-black tracking-wide transition-all"
+                  style={{
+                    borderColor: lit ? accentHex : 'rgba(148,163,184,0.20)',
+                    background: lit ? `${accentHex}33` : 'rgba(9,13,22,0.65)',
+                    color: lit ? '#ffffff' : '#94a3b8',
+                  }}
+                >
+                  <span>{label}</span>
+                  <span>{lit ? 'ON' : '—'}</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )
+    }
+
+    if (sig === 'multiplier-spots') {
+      return (
+        <div className="space-y-1.5 text-center">
+          <div className="text-[10px] font-black uppercase tracking-wider text-pink-200">{template.mechanicShortBadge}</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <div className="rounded-lg border border-pink-400/25 bg-slate-950/65 px-1.5 py-1.5">
+              <div className="text-[9px] font-bold uppercase text-slate-400">Spots</div>
+              <div className="text-sm font-black text-white">{liveSpotCount}</div>
+            </div>
+            <div className="rounded-lg border border-pink-400/25 bg-slate-950/65 px-1.5 py-1.5">
+              <div className="text-[9px] font-bold uppercase text-slate-400">Peak</div>
+              <div className="text-sm font-black text-pink-300">{livePeakSpot}×</div>
+            </div>
+          </div>
+          <div className="text-[9px] font-bold uppercase tracking-wide text-slate-300">Doubles up to 128×</div>
+        </div>
+      )
+    }
+
+    if (sig === 'book-expand') {
+      return (
+        <div className="space-y-1.5 text-center">
+          <div className="text-[10px] font-black uppercase tracking-wider text-amber-200">SPECIAL SYMBOL</div>
+          <div
+            className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl border bg-slate-950/80 p-1.5"
+            style={{ borderColor: liveBookSym ? '#ffd43b' : `${accentHex}55` }}
+          >
+            {liveBookSym ? (
+              <img src={liveBookSym.asset} alt={liveBookSym.label} className="h-full w-full object-contain" />
+            ) : (
+              <span className="text-[10px] font-black uppercase text-amber-200/80">3+ BOOK</span>
+            )}
+          </div>
+          <div className="text-[10px] font-black uppercase text-white">
+            {liveBookSym ? liveBookSym.label : 'Awaiting Bonus'}
+          </div>
+        </div>
+      )
+    }
+
+    if (sig === 'megaways-tracker') {
+      return (
+        <div className="space-y-1.5 text-center">
+          <div className="text-[10px] font-black uppercase tracking-wider text-amber-200">ACTIVE WAYS</div>
+          <div
+            className="rounded-lg border bg-slate-950/75 px-2 py-1.5 font-black text-amber-300"
+            style={{ borderColor: `${accentHex}66` }}
+          >
+            <div className="text-base leading-tight">{Math.max(64, hudTelemetry.waysToWin).toLocaleString()}</div>
+            <div className="text-[9px] font-bold uppercase text-slate-400">Up to 117,649</div>
+          </div>
+          <div className="flex items-center justify-between text-[10px] font-bold text-slate-300">
+            <span>Cascade</span>
+            <span className="font-black text-white">{Math.max(1, hudTelemetry.cascadeMult)}×</span>
+          </div>
+        </div>
+      )
+    }
+
+    if (sig === 'duel-vs') {
+      return (
+        <div className="space-y-1.5 text-center">
+          <div className="text-[10px] font-black uppercase tracking-wider text-amber-200">{template.mechanicShortBadge}</div>
+          <div className="rounded-lg border border-amber-400/30 bg-slate-950/70 px-2 py-1.5">
+            <div className="text-[9px] font-bold uppercase text-slate-400">Top Duel</div>
+            <div className="text-base font-black text-amber-300">
+              {hudTelemetry.lastDuelMult > 0 ? `${hudTelemetry.lastDuelMult}×` : `UP TO ${template.duelMaxMultiplier ?? 100}×`}
+            </div>
+          </div>
+          <div className="text-[9px] font-bold uppercase text-slate-300">Full-Reel Showdowns</div>
+        </div>
+      )
+    }
+
+    if (sig === 'xnudge-express') {
+      return (
+        <div className="space-y-1.5 text-center">
+          <div className="text-[10px] font-black uppercase tracking-wider text-amber-200">xNUDGE EXPRESS</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <div className="rounded-lg border border-amber-400/25 bg-slate-950/65 px-1.5 py-1">
+              <div className="text-[9px] text-slate-400">Steps</div>
+              <div className="text-sm font-black text-white">+{hudTelemetry.nudgeSteps}</div>
+            </div>
+            <div className="rounded-lg border border-amber-400/25 bg-slate-950/65 px-1.5 py-1">
+              <div className="text-[9px] text-slate-400">Mult</div>
+              <div className="text-sm font-black text-amber-300">{hudTelemetry.nudgeMult}×</div>
+            </div>
+          </div>
+        </div>
+      )
+    }
+
+    if (sig === 'thunder-sync') {
+      return (
+        <div className="space-y-1.5 text-center">
+          <div className="text-[10px] font-black uppercase tracking-wider text-sky-200">THUNDER SYNC</div>
+          <div className="rounded-lg border border-sky-400/30 bg-slate-950/70 px-2 py-1.5">
+            <div className="text-[9px] text-slate-400">Synced Reels</div>
+            <div className="text-base font-black text-sky-300">
+              {hudTelemetry.syncedCount >= 2 ? `${hudTelemetry.syncedCount} LOCKED` : '2–3 REELS'}
+            </div>
+          </div>
+        </div>
+      )
+    }
+
+    if (sig === 'roaming-lanterns') {
+      return (
+        <div className="space-y-1.5 text-center">
+          <div className="text-[10px] font-black uppercase tracking-wider text-pink-200">LANTERNS</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <div className="rounded-lg border border-pink-400/25 bg-slate-950/65 px-1.5 py-1">
+              <div className="text-[9px] text-slate-400">Active</div>
+              <div className="text-sm font-black text-white">{liveLanternCount}</div>
+            </div>
+            <div className="rounded-lg border border-pink-400/25 bg-slate-950/65 px-1.5 py-1">
+              <div className="text-[9px] text-slate-400">Peak</div>
+              <div className="text-sm font-black text-pink-300">{liveLanternPeak}×</div>
+            </div>
+          </div>
+        </div>
+      )
+    }
+
+    if (sig === 'vegas-wheel') {
+      return (
+        <div className="space-y-1.5 text-center">
+          <div className="text-[10px] font-black uppercase tracking-wider text-amber-200">VEGAS WHEEL</div>
+          <div className="rounded-lg border border-amber-400/30 bg-slate-950/70 px-2 py-1.5">
+            <div className="text-[9px] text-slate-400">Multiplier</div>
+            <div className="text-base font-black text-amber-300">
+              {hudTelemetry.wheelMult ? `${hudTelemetry.wheelMult}× HIT` : '2× – 25×'}
+            </div>
+          </div>
+        </div>
+      )
+    }
+
+    // sandstorm-chain & default
+    return (
+      <div className="space-y-1.5 text-center">
+        <div className="text-[10px] font-black uppercase tracking-wider text-amber-200">{template.mechanicShortBadge}</div>
+        <div className="rounded-lg border border-amber-400/30 bg-slate-950/70 px-2 py-1.5">
+          <div className="text-[9px] text-slate-400">Cascade Mult</div>
+          <div className="text-base font-black text-amber-300">{Math.max(1, hudTelemetry.cascadeMult)}×</div>
+        </div>
+        {hudTelemetry.sandstormActive && (
+          <div className="text-[9px] font-black uppercase text-orange-300">SANDSTORM ACTIVE</div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div
-      className={className}
+      className={[
+        'relative w-full overflow-hidden select-none',
+        cinemaMode ? 'min-h-[500px] lg:min-h-[560px]' : 'min-h-[380px]',
+        className ?? '',
+      ].join(' ')}
       style={{
-        position: 'relative',
-        width: '100%',
-        minHeight: 380,
         background: themeSpec.backdropGradient,
-        overflow: 'hidden',
+        boxShadow: isBonusMode ? `inset 0 0 64px ${accentHex}55` : undefined,
       }}
     >
-      {/* Widescreen themed backdrop image with smooth crossfade & graceful fallback */}
+      {/* Inline scoped keyframes for hero mascot idle breathing & bonus radiance */}
+      <style>{`
+        @keyframes gampoMascotFloat {
+          0%, 100% { transform: translateY(0px); }
+          50% { transform: translateY(-9px); }
+        }
+        @keyframes gampoBonusPulse {
+          0%, 100% { opacity: 0.72; }
+          50% { opacity: 1; }
+        }
+        @keyframes gampoWinBurst {
+          0% { transform: scale(0.74); opacity: 0; }
+          100% { transform: scale(1); opacity: 1; }
+        }
+      `}</style>
+
+      {/* Full-bleed Vivid Widescreen Backdrop at opacity: 0.90 */}
       {!backdropFailed && (
         <img
           src={backdropUrl}
@@ -3423,16 +4646,56 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           aria-hidden="true"
           onLoad={() => setBackdropLoaded(true)}
           onError={() => setBackdropFailed(true)}
-          className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover transition-opacity duration-500"
-          style={{ opacity: backdropLoaded ? 0.44 : 0 }}
+          className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover transition-all duration-700"
+          style={{
+            opacity: backdropLoaded ? 0.90 : 0,
+            filter: isBonusMode ? 'saturate(1.25) contrast(1.08) brightness(1.06)' : 'saturate(1.08)',
+            transform: isBonusMode ? 'scale(1.03)' : 'scale(1)',
+          }}
         />
       )}
+
+      {/* Subtle outer radial cinema vignette — keeps the world bright & alive */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
-        style={{ background: themeSpec.vignette }}
+        style={{ background: CINEMA_VIGNETTE }}
       />
 
+      {/* Full Bonus Stage Dramatic Lighting Transformation */}
+      {isBonusMode && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 transition-opacity duration-500"
+          style={{
+            background: themeSpec.bonusLighting,
+            animation: 'gampoBonusPulse 2.4s ease-in-out infinite',
+          }}
+        />
+      )}
+
+      {/* Live Glowing Bonus Marquee Pill at top-center during Free Spins / Hold & Win */}
+      {isBonusMode && (
+        <div className="pointer-events-none absolute inset-x-0 top-1.5 z-20 flex justify-center">
+          <div
+            className="flex items-center gap-2 rounded-full border px-4 py-1 text-[11px] font-black uppercase tracking-[0.16em] text-amber-100 shadow-2xl backdrop-blur-md"
+            style={{
+              borderColor: accentHex,
+              background: 'rgba(10, 12, 22, 0.86)',
+              boxShadow: `0 0 24px ${accentHex}88`,
+            }}
+          >
+            <Sparkles className="h-3.5 w-3.5" style={{ color: accentHex }} />
+            <span>
+              {isHoldAndWinActive
+                ? `HOLD & WIN · ${liveHwRespins}/3 RESPINS`
+                : `FREE SPINS · ${freeSpins} LEFT · ${Math.max(1, globalMultiplier)}×`}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* PIXI TRANSPARENT FULL-STAGE LAYER (Ambient Particles, Centered Square-Cell Reels, Architectural Frame, VFX) */}
       <div
         ref={hostRef}
         aria-label={ariaLabel}
@@ -3441,15 +4704,200 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           inset: 0,
           width: '100%',
           height: '100%',
+          zIndex: 10,
           opacity: texturesReady ? 1 : 0,
           transition: 'opacity 180ms ease-out',
         }}
       />
+
+      {/* LEFT WING (~19% stage width on widescreen): Feature Buy Crest + Live Signature Mechanic HUD Tower */}
+      {cinemaMode && (
+        <div className="pointer-events-none absolute inset-y-0 left-0 z-20 hidden w-[19.5%] max-w-[210px] min-w-[144px] flex-col justify-between p-3 md:flex">
+          {/* Top: Glowing Themed FEATURE BUY Button/Crest */}
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onOpenFeatureBuy?.()
+              }}
+              aria-label={`Open ${template.title} Feature Buy`}
+              className="pointer-events-auto group relative w-full overflow-hidden rounded-2xl border px-3 py-2.5 text-left transition duration-200 hover:scale-[1.03] active:scale-[0.98]"
+              style={{
+                borderColor: `${accentHex}cc`,
+                background: `linear-gradient(155deg, rgba(12,18,32,0.88) 0%, ${accentHex}2a 100%)`,
+                boxShadow: `0 0 24px ${accentHex}38, inset 0 1px 0 rgba(255,255,255,0.22)`,
+              }}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span
+                  className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.14em]"
+                  style={{ color: accentHex }}
+                >
+                  <Zap className="h-3 w-3" />
+                  FEATURE BUY
+                </span>
+                <span className="rounded-md bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-black text-amber-200">
+                  {standardBuyTier?.costMultiplier ?? 80}×
+                </span>
+              </div>
+              <div className="mt-1 text-sm font-black tracking-tight text-white">
+                {formatGc(buyCostGc)}
+              </div>
+              <div className="text-[9px] font-semibold uppercase tracking-wide text-slate-300/90">
+                Virtual Practice GC
+              </div>
+            </button>
+
+            {onOpenRules && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onOpenRules()
+                }}
+                aria-label={`Open ${template.title} paytable and rules`}
+                className="pointer-events-auto flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-slate-950/70 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-200 backdrop-blur-md transition hover:border-white/35 hover:text-white"
+              >
+                <Info className="h-3 w-3" />
+                Paytable & Rules
+              </button>
+            )}
+          </div>
+
+          {/* Middle/Bottom: Compact Live Signature Mechanic HUD Tower */}
+          <div
+            className="rounded-2xl border p-2.5 shadow-xl backdrop-blur-md"
+            style={{
+              borderColor: `${accentHex}55`,
+              background: 'rgba(6, 10, 20, 0.76)',
+              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.12), 0 8px 24px rgba(0,0,0,0.45)`,
+            }}
+          >
+            {renderLeftWingMechanicTower()}
+          </div>
+
+          {/* Subtle bottom-left practice-credit & max-win chip */}
+          <div className="rounded-xl border border-white/10 bg-slate-950/70 px-2.5 py-1.5 text-center backdrop-blur-sm">
+            <div className="text-[9px] font-black uppercase tracking-wider text-slate-300">
+              MAX WIN · <span style={{ color: accentHex }}>{template.maxWin}</span>
+            </div>
+            <div className="text-[8.5px] font-medium text-slate-400">
+              RTP {template.nominalRtpPct.toFixed(1)}% · Practice GC
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RIGHT WING (~21% stage width on widescreen): Tall Heroic Transparent RGBA Mascot */}
+      {cinemaMode && !mascotFailed && (
+        <div className="pointer-events-none absolute inset-y-0 right-0 z-[15] hidden w-[21%] max-w-[240px] min-w-[140px] items-end justify-center pb-2 pr-2 md:flex">
+          {/* Dynamic Aura Halo behind the Hero Mascot */}
+          <div
+            aria-hidden="true"
+            className="absolute bottom-8 h-48 w-44 rounded-full blur-2xl transition-all duration-500"
+            style={{
+              background:
+                mascotMood === 'anticipation' || mascotMood === 'bigwin'
+                  ? `radial-gradient(circle, rgba(255,212,59,0.65) 0%, ${accentHex}44 55%, transparent 75%)`
+                  : mascotMood === 'win' || mascotMood === 'bonus'
+                    ? `radial-gradient(circle, ${accentHex}66 0%, transparent 72%)`
+                    : `radial-gradient(circle, ${accentHex}30 0%, transparent 70%)`,
+              opacity: mascotMood === 'idle' ? 0.55 : 0.95,
+              transform: mascotMood === 'anticipation' || mascotMood === 'bigwin' ? 'scale(1.22)' : 'scale(1)',
+            }}
+          />
+
+          {/* Celebratory radial flash burst on win / mechanic trigger */}
+          {(mascotMood === 'win' || mascotMood === 'bigwin') && (
+            <div
+              aria-hidden="true"
+              className="absolute bottom-20 h-32 w-32 animate-ping rounded-full opacity-35"
+              style={{ background: accentHex }}
+            />
+          )}
+
+          {/* Ground Contact Shadow */}
+          <div
+            aria-hidden="true"
+            className="absolute bottom-1 h-4 w-3/4 rounded-full bg-black/60 blur-md"
+          />
+
+          <div
+            className={`relative flex h-[86%] w-full items-end justify-center transition-transform duration-300 ease-out ${mascotAnimClass}`}
+            style={{
+              animation: 'gampoMascotFloat 3.8s ease-in-out infinite',
+            }}
+          >
+            <img
+              src={mascotUrl}
+              alt={`${template.title} hero mascot`}
+              onError={() => setMascotFailed(true)}
+              className="max-h-full max-w-full object-contain object-bottom transition-all duration-300"
+              style={{
+                filter:
+                  mascotMood === 'anticipation'
+                    ? 'drop-shadow(0 0 22px rgba(255, 212, 59, 0.92)) brightness(1.12)'
+                    : mascotMood === 'bigwin' || mascotMood === 'win'
+                      ? `drop-shadow(0 0 26px ${accentHex}) brightness(1.14)`
+                      : isBonusMode
+                        ? `drop-shadow(0 0 18px ${accentHex}cc) drop-shadow(0 12px 18px rgba(0,0,0,0.72))`
+                        : 'drop-shadow(0 14px 20px rgba(0,0,0,0.78))',
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* TIERED WIN CELEBRATION OVERLAY (BIG >=15x -> MEGA >=35x -> SUPER >=75x -> EPIC >=150x) */}
+      {celebration && (
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={handleCelebrationClick}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') handleCelebrationClick(e as unknown as React.MouseEvent)
+          }}
+          aria-label={`${displayTier.label} ${formatGc(celebration.targetAmount)} — click to continue`}
+          className="absolute inset-0 z-30 flex cursor-pointer items-center justify-center bg-black/40 backdrop-blur-[2px]"
+        >
+          <div
+            className="relative flex min-w-[270px] max-w-[420px] flex-col items-center rounded-3xl border-2 px-7 py-5 text-center shadow-2xl"
+            style={{
+              borderColor: displayTier.border,
+              background: displayTier.badgeBg,
+              boxShadow: `0 0 60px ${displayTier.glow}, inset 0 1px 0 rgba(255,255,255,0.28)`,
+              animation: 'gampoWinBurst 260ms cubic-bezier(0.22, 1.32, 0.36, 1) forwards',
+            }}
+          >
+            <div className="text-[10px] font-black uppercase tracking-[0.26em] text-amber-200/90">
+              {displayTier.sublabel} · {celebration.ratio.toFixed(1)}×
+            </div>
+            <div
+              className="mt-0.5 bg-clip-text text-4xl font-black tracking-tight text-transparent sm:text-5xl"
+              style={{
+                backgroundImage: displayTier.grad,
+                filter: `drop-shadow(0 4px 12px ${displayTier.glow})`,
+              }}
+            >
+              {displayTier.label}
+            </div>
+            <div className="mt-2 rounded-full border border-amber-300/40 bg-black/55 px-5 py-1.5 text-2xl font-black tabular-nums text-amber-100 shadow-inner sm:text-3xl">
+              {formatGc(celebrationDisplay)}
+            </div>
+            <div className="mt-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-300/80">
+              Click anywhere to skip
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Initial Texture Loading Shimmer */}
       {!texturesReady && (
         <div
           role="status"
           aria-label={`Loading ${template.title} cabinet textures`}
-          className="pointer-events-none absolute inset-0 flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-gradient-to-b from-[#0b1320]/90 via-[#09101b]/90 to-[#060a12]/90 p-4"
+          className="pointer-events-none absolute inset-0 z-[25] flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-gradient-to-b from-[#0b1320]/85 via-[#09101b]/85 to-[#060a12]/85 p-4"
         >
           <div className="flex items-center justify-between">
             <div className="h-5 w-28 animate-pulse rounded-full bg-slate-800/90" />
@@ -3457,7 +4905,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             <div className="h-5 w-20 animate-pulse rounded-full bg-slate-800/90" />
           </div>
           <div
-            className="my-3 grid flex-1 gap-2 rounded-xl border border-slate-700/50 bg-[#0d1624]/90 p-3"
+            className="mx-auto my-3 grid w-[58%] flex-1 gap-2 rounded-xl border border-slate-700/50 bg-[#0d1624]/80 p-3"
             style={{ gridTemplateColumns: `repeat(${shimmerCols}, minmax(0, 1fr))` }}
           >
             {Array.from({ length: shimmerCols * shimmerRows }, (_, idx) => (

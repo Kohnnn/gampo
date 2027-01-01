@@ -528,9 +528,47 @@ function retireBgmHowl(howl: Howl | null, immediate = false) {
     retiringTimers.add(timer)
 }
 
+export const SLOT_BGM_THEME_MAP: Readonly<Record<string, string>> = {
+    'vault-rush': 'vault',
+    'blue-samurai': 'cyber',
+    'gates-ascent': 'olympus',
+    'wanted-revelation': 'wanted',
+    'river-catcher': 'catcher',
+    'bass-bayou': 'bayou',
+    'dust-rail': 'western',
+    'storm-banner': 'mythic',
+    'bassline-bonus': 'rock',
+    'scarab-spin': 'mythic',
+    bars: 'bars',
+    'mummy-cascade': 'mummy',
+    'phoenix-megaways': 'phoenix',
+    'mansion-megaways': 'mansion',
+    'ghostblade-strike': 'ronin',
+    'iron-fist': 'iron',
+    'coop-cluck': 'coop',
+    'miko-spirit': 'spirit',
+    'forge-anvil': 'forge',
+    'gummy-drops': 'gummy',
+    'tome-of-life': 'games/tomeoflife',
+    tomeoflife: 'games/tomeoflife',
+}
+
 function sanitizeBgmFolder(skinFolder: string): string {
-    const clean = String(skinFolder ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')
-    return clean || 'menu'
+    const segments = String(skinFolder ?? '')
+        .trim()
+        .toLowerCase()
+        .split('/')
+        .map((segment) => segment.trim())
+        .filter((segment) => segment.length > 0 && segment !== '.' && segment !== '..')
+        .map((segment) => segment.replace(/[^a-z0-9_-]/g, ''))
+        .filter(Boolean)
+    return segments.length > 0 ? segments.join('/') : 'menu'
+}
+
+export function resolveSlotBgmFolder(slotId: string): string {
+    const key = String(slotId ?? '').trim().toLowerCase()
+    const mapped = SLOT_BGM_THEME_MAP[key]
+    return sanitizeBgmFolder(mapped ?? key)
 }
 
 function buildBgmSources(folder: string, mode: BgmMode): string[] {
@@ -543,6 +581,11 @@ function buildBgmSources(folder: string, mode: BgmMode): string[] {
 }
 
 export const bgmEngine = {
+    setSlotTheme(slotId: string, mode: BgmMode = 'idle'): void {
+        const folder = resolveSlotBgmFolder(slotId)
+        this.playSlotBgm(folder, mode)
+    },
+
     playSlotBgm(skinFolder: string, mode: BgmMode = 'idle'): void {
         const folder = sanitizeBgmFolder(skinFolder)
         const resolvedMode: BgmMode = mode === 'bonus' ? 'bonus' : 'idle'

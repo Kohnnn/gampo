@@ -8,13 +8,16 @@ import {
   canonicalizeHand,
   classifyBoardTexture,
   estimateMonteCarloEquity,
+  generateTrainingSpot,
   getAvailableScenarios,
   getGtoAdvice,
   gradeDecision,
+  gradeTrainingAnswer,
   gridCellForHand,
   handCodeAt,
   lookupPostflopNode,
   lookupPreflopFrequencies,
+  solvePostflopSpot,
   summarizeSessionGrades,
   type HandHistoryRecord,
   type PostflopDataset,
@@ -349,5 +352,164 @@ describe('core/pokerGto — Malmuth-Harville ICM calculator', () => {
     expect(nine.players[8].icmEquity).toBe(0)
     const sum = nine.players.reduce((acc, p) => acc + p.icmEquity, 0)
     expect(sum).toBeCloseTo(10000, 1)
+  })
+})
+
+describe('core/pokerGto — interactive postflop solver tree (solvePostflopSpot)', () => {
+  it('awards high IP range advantage & c-bet frequency on dry A-K-7 vs lower OOP advantage on wet 9-8-6', () => {
+    const dryIp = solvePostflopSpot({
+      heroCards: ['Ah', 'Qh'],
+      board: ['As', 'Kd', '7c'],
+      position: 'IP',
+      potType: 'SRP',
+      exploitMode: 'balanced',
+      postflopData: postflopDisk,
+    })
+
+    const wetOop = solvePostflopSpot({
+      heroCards: ['Ts', '9s'],
+      board: ['9h', '8h', '6c'],
+      position: 'OOP',
+      potType: 'SRP',
+      exploitMode: 'balanced',
+      postflopData: postflopDisk,
+    })
+
+    expect(dryIp.texture.bucketKey).toBe('rainbow-high')
+    expect(dryIp.handClass).toBe('Top Pair Good Kicker')
+    expect(dryIp.rangeAdvantagePct).toBeGreaterThanOrEqual(57)
+    expect(dryIp.nutAdvantagePct).toBeGreaterThanOrEqual(60)
+    expect(dryIp.cbetTotalPct).toBeGreaterThanOrEqual(65)
+    expect(dryIp.actionTree.checkRaisePct).toBe(0)
+    expect(
+      dryIp.actionTree.checkPct +
+        dryIp.actionTree.betSmallPct +
+        dryIp.actionTree.betLargePct +
+        dryIp.actionTree.checkRaisePct,
+    ).toBe(100)
+
+    expect(wetOop.rangeAdvantagePct).toBeLessThan(dryIp.rangeAdvantagePct)
+    expect(wetOop.rangeAdvantagePct).toBeLessThan(50)
+    expect(wetOop.actionTree.checkRaisePct).toBeGreaterThan(0)
+    expect(wetOop.actionTree.checkPct).toBeGreaterThan(dryIp.actionTree.checkPct)
+    expect(
+      wetOop.actionTree.checkPct +
+        wetOop.actionTree.betSmallPct +
+        wetOop.actionTree.betLargePct +
+        wetOop.actionTree.checkRaisePct,
+    ).toBe(100)
+  })
+
+  it('shifts action tree frequencies accurately across exploit modes and classifies hand classes', () => {
+    const airBase = solvePostflopSpot({
+      heroCards: ['4s', '3s'],
+      board: ['Kd', '9c', '2h'],
+      position: 'IP',
+      potType: 'SRP',
+      exploitMode: 'balanced',
+      postflopData: postflopDisk,
+    })
+    const airOverfold = solvePostflopSpot({
+      heroCards: ['4s', '3s'],
+      board: ['Kd', '9c', '2h'],
+      position: 'IP',
+      potType: 'SRP',
+      exploitMode: 'overfold',
+      postflopData: postflopDisk,
+    })
+    const airStation = solvePostflopSpot({
+      heroCards: ['4s', '3s'],
+      board: ['Kd', '9c', '2h'],
+      position: 'IP',
+      potType: 'SRP',
+      exploitMode: 'station',
+      postflopData: postflopDisk,
+    })
+    const airManiac = solvePostflopSpot({
+      heroCards: ['4s', '3s'],
+      board: ['Kd', '9c', '2h'],
+      position: 'IP',
+      potType: 'SRP',
+      exploitMode: 'maniac',
+      postflopData: postflopDisk,
+    })
+
+    expect(airBase.handClass).toBe('Air')
+    expect(airOverfold.cbetTotalPct).toBeGreaterThan(airBase.cbetTotalPct)
+    expect(airStation.actionTree.checkPct).toBeGreaterThan(airBase.actionTree.checkPct)
+    expect(airManiac.actionTree.checkPct).toBeGreaterThan(airBase.actionTree.checkPct)
+
+    const setHand = solvePostflopSpot({
+      heroCards: ['7h', '7d'],
+      board: ['As', 'Kd', '7c'],
+      position: 'IP',
+      potType: 'SRP',
+      exploitMode: 'station',
+      postflopData: postflopDisk,
+    })
+    const setBalanced = solvePostflopSpot({
+      heroCards: ['7h', '7d'],
+      board: ['As', 'Kd', '7c'],
+      position: 'IP',
+      potType: 'SRP',
+      exploitMode: 'balanced',
+      postflopData: postflopDisk,
+    })
+    expect(setHand.handClass).toBe('Set')
+    expect(setHand.actionTree.betLargePct).toBeGreaterThan(setBalanced.actionTree.betLargePct)
+  })
+})
+
+describe('core/pokerGto — deterministic GTO spot trainer & grader', () => {
+  it('generates bit-identical spots for identical seeds and obeys preflop/postflop filters', () => {
+    const pre1 = generateTrainingSpot(42, 'preflop', preflopDisk, postflopDisk)
+    const pre2 = generateTrainingSpot(42, 'preflop', preflopDisk, postflopDisk)
+    expect(pre1).toEqual(pre2)
+    expect(pre1.street).toBe('preflop')
+    expect(pre1.board).toHaveLength(0)
+    expect(pre1.heroCards).toHaveLength(2)
+    expect(pre1.heroCards[0]).not.toBe(pre1.heroCards[1])
+
+    const post1 = generateTrainingSpot(77, 'postflop', preflopDisk, postflopDisk)
+    const post2 = generateTrainingSpot(77, 'postflop', preflopDisk, postflopDisk)
+    expect(post1).toEqual(post2)
+    expect(['flop', 'turn']).toContain(post1.street)
+    expect(post1.board.length).toBeGreaterThanOrEqual(3)
+    const uniqueCards = new Set([...post1.heroCards, ...post1.board])
+    expect(uniqueCards.size).toBe(2 + post1.board.length)
+
+    const diffSeed = generateTrainingSpot(78, 'postflop', preflopDisk, postflopDisk)
+    expect(diffSeed.id).not.toBe(post1.id)
+  })
+
+  it('grades Optimal best actions with 0 EV loss and flags severe deviations as Blunder', () => {
+    const spot = generateTrainingSpot(101, 'all', preflopDisk, postflopDisk)
+    const optimal = gradeTrainingAnswer(spot, spot.bestAction)
+    expect(optimal.grade).toBe('Optimal')
+    expect(optimal.evLossBb).toBe(0)
+    expect(optimal.bestAction).toBe(spot.bestAction)
+
+    // Synthetic pure-raise preflop spot: folding AA is a Blunder
+    const pureRaiseSpot = {
+      ...spot,
+      facingBetBb: 1,
+      potBb: 4,
+      correctTree: { fold: 0, call: 0, raise: 1 },
+      bestAction: 'raise' as const,
+    }
+    const blunder = gradeTrainingAnswer(pureRaiseSpot, 'fold')
+    expect(blunder.grade).toBe('Blunder')
+    expect(blunder.evLossBb).toBeGreaterThan(0)
+    expect(blunder.frequencyPct).toBe(0)
+
+    // Free check spot: folding when facingBetBb === 0 is always a Blunder
+    const freeCheckSpot = {
+      ...spot,
+      facingBetBb: 0,
+      potBb: 8,
+      correctTree: { fold: 0, call: 0.7, raise: 0.3 },
+      bestAction: 'call' as const,
+    }
+    expect(gradeTrainingAnswer(freeCheckSpot, 'fold').grade).toBe('Blunder')
   })
 })

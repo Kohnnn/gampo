@@ -2089,3 +2089,882 @@ export function calculateIcm(
     players,
   }
 }
+
+// ---------------------------------------------------------------------------
+// Interactive Postflop Solver Tree (Range/Nut Advantage + Multi-Sizing Tree)
+// ---------------------------------------------------------------------------
+
+export type PostflopPosition = 'IP' | 'OOP'
+export type PostflopPotType = 'SRP' | '3BP'
+
+export interface SolvePostflopSpotParams {
+  heroCards: [CardInput, CardInput]
+  board: readonly CardInput[]
+  position: PostflopPosition
+  potType: PostflopPotType
+  exploitMode: ExploitMode
+  postflopData?: PostflopDataset
+  seed?: string
+  samples?: number
+}
+
+export interface PostflopActionTree {
+  checkPct: number
+  betSmallPct: number
+  betLargePct: number
+  checkRaisePct: number
+}
+
+export interface PostflopSpotSolution {
+  heroCards: [string, string]
+  heroHandCode: string
+  board: string[]
+  street: 'flop' | 'turn' | 'river'
+  position: PostflopPosition
+  potType: PostflopPotType
+  exploitMode: ExploitMode
+  texture: BoardTextureInfo
+  rangeAdvantagePct: number
+  villainRangeAdvantagePct: number
+  nutAdvantagePct: number
+  villainNutAdvantagePct: number
+  actionTree: PostflopActionTree
+  cbetTotalPct: number
+  equity: EquityEstimate
+  equityPct: number
+  handClass: string
+  handBucket: 'value' | 'draw' | 'marginal' | 'bluff' | 'air'
+  recommendedLine: string
+  rationale: string
+}
+
+export interface PostflopTexturePreset {
+  id: string
+  label: string
+  shortLabel: string
+  board: [string, string, string]
+  heroCards: [string, string]
+  position: PostflopPosition
+  potType: PostflopPotType
+}
+
+export const POSTFLOP_TEXTURE_PRESETS: readonly PostflopTexturePreset[] = [
+  {
+    id: 'ak7-dry',
+    label: 'A♠ K♦ 7♣ Dry',
+    shortLabel: 'A♠ K♦ 7♣ Dry',
+    board: ['As', 'Kd', '7c'],
+    heroCards: ['Ah', 'Qh'],
+    position: 'IP',
+    potType: 'SRP',
+  },
+  {
+    id: '986-wet',
+    label: '9♥ 8♥ 6♣ Wet',
+    shortLabel: '9♥ 8♥ 6♣ Wet',
+    board: ['9h', '8h', '6c'],
+    heroCards: ['Ts', '9s'],
+    position: 'OOP',
+    potType: 'SRP',
+  },
+  {
+    id: 'qq4-paired',
+    label: 'Q♠ Q♦ 4♣ Paired',
+    shortLabel: 'Q♠ Q♦ 4♣ Paired',
+    board: ['Qs', 'Qd', '4c'],
+    heroCards: ['Kd', 'Jd'],
+    position: 'IP',
+    potType: 'SRP',
+  },
+  {
+    id: 'j72-mono',
+    label: 'J♥ 7♥ 2♥ Monotone',
+    shortLabel: 'J♥ 7♥ 2♥ Mono',
+    board: ['Jh', '7h', '2h'],
+    heroCards: ['Ah', '9c'],
+    position: 'IP',
+    potType: '3BP',
+  },
+] as const
+
+function detectDetailedDraws(
+  heroCodes: readonly string[],
+  boardCodes: readonly string[],
+): { hasFlushDraw: boolean; hasOesd: boolean; hasGutshot: boolean } {
+  if (boardCodes.length < 3 || boardCodes.length >= 5) {
+    return { hasFlushDraw: false, hasOesd: false, hasGutshot: false }
+  }
+  const all = [...heroCodes, ...boardCodes]
+  const suitCounts: Record<string, number> = {}
+  const heroSuitCounts: Record<string, number> = {}
+  for (const c of all) suitCounts[c[1]] = (suitCounts[c[1]] ?? 0) + 1
+  for (const c of heroCodes) heroSuitCounts[c[1]] = (heroSuitCounts[c[1]] ?? 0) + 1
+  const hasFlushDraw = Object.entries(suitCounts).some(
+    ([suit, cnt]) => cnt === 4 && (heroSuitCounts[suit] ?? 0) >= 1,
+  )
+
+  const rankSet = new Set<number>(all.map((c) => RANK_TO_VAL[c[0]]))
+  const heroRankSet = new Set<number>(heroCodes.map((c) => RANK_TO_VAL[c[0]]))
+  const vals = Array.from(rankSet)
+  if (rankSet.has(14)) vals.push(1)
+
+  let hasOesd = false
+  let hasGutshot = false
+  for (let start = 1; start <= 10; start++) {
+    let hit = 0
+    let usesHero = false
+    const missing: number[] = []
+    for (let r = start; r < start + 5; r++) {
+      const normalizedR = r === 1 ? 14 : r
+      if (vals.includes(r)) {
+        hit += 1
+        if (heroRankSet.has(normalizedR)) usesHero = true
+      } else {
+        missing.push(r)
+      }
+    }
+    if (hit === 4 && usesHero) {
+      if (missing[0] === start || missing[0] === start + 4) {
+        if (start > 1 && start < 10) hasOesd = true
+        else hasGutshot = true
+      } else {
+        hasGutshot = true
+      }
+    }
+  }
+
+  return { hasFlushDraw, hasOesd, hasGutshot }
+}
+
+function classifyPostflopHandClass(
+  heroCodes: readonly string[],
+  boardCodes: readonly string[],
+  madeTier: number,
+): { handClass: string; bucket: 'value' | 'draw' | 'marginal' | 'bluff' | 'air' } {
+  const heroRanks = heroCodes.map((c) => RANK_TO_VAL[c[0]]).sort((a, b) => b - a)
+  const boardRanks = boardCodes.map((c) => RANK_TO_VAL[c[0]]).sort((a, b) => b - a)
+  const isPocketPair = heroRanks[0] === heroRanks[1]
+  const topBoard = boardRanks[0] ?? 2
+  const secondBoard = boardRanks[1] ?? 2
+
+  const boardRankCounts = new Map<number, number>()
+  for (const r of boardRanks) boardRankCounts.set(r, (boardRankCounts.get(r) ?? 0) + 1)
+
+  const draws = detectDetailedDraws(heroCodes, boardCodes)
+
+  if (madeTier >= 8) return { handClass: 'Straight Flush', bucket: 'value' }
+  if (madeTier === 7) return { handClass: 'Four of a Kind', bucket: 'value' }
+  if (madeTier === 6) return { handClass: 'Full House', bucket: 'value' }
+  if (madeTier === 5) return { handClass: 'Flush', bucket: 'value' }
+  if (madeTier === 4) return { handClass: 'Straight', bucket: 'value' }
+  if (madeTier === 3) {
+    if (isPocketPair && (boardRankCounts.get(heroRanks[0]) ?? 0) >= 1) {
+      return { handClass: 'Set', bucket: 'value' }
+    }
+    return { handClass: 'Trips', bucket: 'value' }
+  }
+  if (madeTier === 2) {
+    const heroPairsOnBoard = heroRanks.filter((r) => (boardRankCounts.get(r) ?? 0) === 1).length
+    if (heroPairsOnBoard >= 2) return { handClass: 'Two Pair', bucket: 'value' }
+    if (isPocketPair && heroRanks[0] > topBoard) return { handClass: 'Overpair (Paired Board)', bucket: 'value' }
+    return { handClass: 'Two Pair', bucket: 'value' }
+  }
+  if (madeTier === 1) {
+    if (isPocketPair) {
+      if (heroRanks[0] > topBoard) return { handClass: 'Overpair', bucket: 'value' }
+      if (heroRanks[0] > secondBoard) return { handClass: 'Second Pocket Pair', bucket: 'marginal' }
+      return { handClass: 'Underpair', bucket: 'marginal' }
+    }
+    const pairedHeroRank = heroRanks.find((r) => (boardRankCounts.get(r) ?? 0) === 1)
+    if (pairedHeroRank !== undefined) {
+      const kicker = heroRanks.find((r) => r !== pairedHeroRank) ?? heroRanks[1]
+      if (pairedHeroRank === topBoard) {
+        if (kicker >= 11) return { handClass: 'Top Pair Good Kicker', bucket: 'value' }
+        return { handClass: 'Top Pair Weak Kicker', bucket: 'marginal' }
+      }
+      if (pairedHeroRank === secondBoard) return { handClass: 'Middle Pair', bucket: 'marginal' }
+      return { handClass: 'Bottom Pair', bucket: 'marginal' }
+    }
+    // Board pair only
+    if (draws.hasFlushDraw && (draws.hasOesd || draws.hasGutshot)) {
+      return { handClass: 'Combo Draw', bucket: 'draw' }
+    }
+    if (draws.hasFlushDraw) return { handClass: 'Flush Draw', bucket: 'draw' }
+    if (draws.hasOesd) return { handClass: 'Open-Ended Straight Draw', bucket: 'draw' }
+    if (heroRanks[0] === 14) return { handClass: 'Ace High (Paired Board)', bucket: 'bluff' }
+    return { handClass: 'Air', bucket: 'air' }
+  }
+
+  if (draws.hasFlushDraw && (draws.hasOesd || draws.hasGutshot)) {
+    return { handClass: 'Combo Draw', bucket: 'draw' }
+  }
+  if (draws.hasFlushDraw) return { handClass: 'Flush Draw', bucket: 'draw' }
+  if (draws.hasOesd) return { handClass: 'Open-Ended Straight Draw', bucket: 'draw' }
+  if (draws.hasGutshot) return { handClass: 'Gutshot Straight Draw', bucket: 'bluff' }
+  if (heroRanks[0] > topBoard && heroRanks[1] > topBoard) {
+    return { handClass: 'Overcards', bucket: 'bluff' }
+  }
+  if (heroRanks[0] === 14) return { handClass: 'Ace High', bucket: 'bluff' }
+  return { handClass: 'Air', bucket: 'air' }
+}
+
+function normalizeTreeTo100(
+  raw: { check: number; betSmall: number; betLarge: number; checkRaise: number },
+  allowCheckRaise: boolean,
+): PostflopActionTree {
+  const vals = [
+    Math.max(0, raw.check),
+    Math.max(0, raw.betSmall),
+    Math.max(0, raw.betLarge),
+    allowCheckRaise ? Math.max(0, raw.checkRaise) : 0,
+  ]
+  const total = vals[0] + vals[1] + vals[2] + vals[3]
+  if (total <= 0) {
+    return { checkPct: 100, betSmallPct: 0, betLargePct: 0, checkRaisePct: 0 }
+  }
+  const scaled = vals.map((v) => (v / total) * 100)
+  const floors = scaled.map((v) => Math.floor(v))
+  let remainder = 100 - floors.reduce((s, n) => s + n, 0)
+  const order = scaled
+    .map((v, i) => ({ i, frac: v - floors[i] }))
+    .sort((a, b) => b.frac - a.frac)
+
+  for (let k = 0; k < order.length && remainder > 0; k++) {
+    if (!allowCheckRaise && order[k].i === 3) continue
+    floors[order[k].i] += 1
+    remainder -= 1
+  }
+  if (remainder > 0) floors[0] += remainder
+
+  return {
+    checkPct: floors[0],
+    betSmallPct: floors[1],
+    betLargePct: floors[2],
+    checkRaisePct: allowCheckRaise ? floors[3] : 0,
+  }
+}
+
+/**
+ * Interactive Postflop Solver Tree Engine.
+ * Evaluates exact texture, range & nut advantage, multi-sizing GTO action tree
+ * (Check / Bet 33% / Bet 75% / Check-Raise), deterministic equity, hand class,
+ * and exploit adjustments.
+ */
+export function solvePostflopSpot(params: SolvePostflopSpotParams): PostflopSpotSolution {
+  const heroCodes = params.heroCards
+    .map(normalizeCardCode)
+    .filter((c): c is string => c !== null)
+  const safeHero: [string, string] = [heroCodes[0] ?? 'As', heroCodes[1] ?? 'Kd']
+  const boardCodes = params.board
+    .map(normalizeCardCode)
+    .filter((c): c is string => c !== null)
+    .slice(0, 5)
+  const safeBoard = boardCodes.length >= 3 ? boardCodes : ['As', 'Kd', '7c']
+
+  const street: 'flop' | 'turn' | 'river' =
+    safeBoard.length >= 5 ? 'river' : safeBoard.length === 4 ? 'turn' : 'flop'
+
+  const texture =
+    classifyBoardTexture(safeBoard) ??
+    classifyBoardTexture(['As', 'Kd', '7c'])!
+
+  const postflopData = params.postflopData ?? getCachedDatasets().postflop
+  const lookup = lookupPostflopNode(safeBoard, street, 'BTN-vs-BB', postflopData)
+  const node = lookup?.node
+
+  const heroHandCode = canonicalizeHand(safeHero[0], safeHero[1]) ?? 'AKo'
+  const equity = estimateMonteCarloEquity({
+    hero: safeHero,
+    board: safeBoard,
+    opponents: 1,
+    samples: params.samples ?? 260,
+    seed:
+      params.seed ??
+      `solve-postflop:${safeHero.join('')}:${safeBoard.join('')}:${params.position}:${params.potType}`,
+  })
+  const equityPct = round2(equity.equity * 100)
+  const { handClass, bucket: handBucket } = classifyPostflopHandClass(
+    safeHero,
+    safeBoard,
+    equity.madeStrengthTier,
+  )
+
+  // Compute Range Advantage % & Nut Advantage % by texture, position, and potType
+  const boardRanks = safeBoard.map((c) => RANK_TO_VAL[c[0]])
+  const broadwayCount = boardRanks.filter((r) => r >= 11).length
+
+  let ipRangeAdv = 52
+  let ipNutAdv = 54
+
+  switch (texture.bucketKey) {
+    case 'rainbow-high':
+      ipRangeAdv = 56.5 + (texture.topRank === 14 ? 1.5 : 0.5) + (broadwayCount >= 2 ? 1.5 : 0)
+      ipNutAdv = 61 + (broadwayCount >= 2 ? 3 : 0)
+      break
+    case 'rainbow-paired-high':
+      ipRangeAdv = 57.5 + (texture.topRank >= 13 ? 1.5 : 0)
+      ipNutAdv = 62.5
+      break
+    case 'rainbow-low':
+      ipRangeAdv = 53.5
+      ipNutAdv = 56
+      break
+    case 'mono-mid':
+      ipRangeAdv = 51.5
+      ipNutAdv = 53.5
+      break
+    case 'two-tone-middling':
+      ipRangeAdv = texture.connected ? 48.5 : 51.5
+      ipNutAdv = texture.connected ? 46 : 51
+      break
+    case 'two-tone-low-conn':
+      ipRangeAdv = 46.5
+      ipNutAdv = 44
+      break
+  }
+
+  // Incorporate subtle node advantage calibration if present
+  if (node?.advantage) {
+    ipRangeAdv += Math.max(-2, Math.min(2, node.advantage.range * 0.15))
+    ipNutAdv += Math.max(-3, Math.min(3, node.advantage.nut * 0.12))
+  }
+
+  // 3-Bet pots condense preflop aggressor range toward high broadways & overpairs
+  if (params.potType === '3BP') {
+    if (texture.rankBucket === 'high' || texture.paired) {
+      ipRangeAdv += 3.5
+      ipNutAdv += 4.5
+    } else if (texture.connected && texture.wetness === 'wet') {
+      ipRangeAdv -= 1.5
+      ipNutAdv -= 1
+    } else {
+      ipRangeAdv += 2
+      ipNutAdv += 2.5
+    }
+  }
+
+  // Position perspective: IP enjoys range realization; OOP suffers positional tax
+  const rangeAdvantagePct = round2(
+    Math.max(
+      34,
+      Math.min(
+        68,
+        params.position === 'IP' ? ipRangeAdv : Math.min(54, 96 - ipRangeAdv),
+      ),
+    ),
+  )
+  const nutAdvantagePct = round2(
+    Math.max(
+      32,
+      Math.min(
+        72,
+        params.position === 'IP' ? ipNutAdv : Math.min(58, 100 - ipNutAdv),
+      ),
+    ),
+  )
+  const villainRangeAdvantagePct = round2(100 - rangeAdvantagePct)
+  const villainNutAdvantagePct = round2(100 - nutAdvantagePct)
+
+  // Baseline Multi-Sizing Action Tree from board texture & position
+  let check = 0.34
+  let betSmall = 0.44
+  let betLarge = 0.22
+  let checkRaise = 0
+
+  if (texture.bucketKey === 'rainbow-high' || texture.bucketKey === 'rainbow-paired-high') {
+    // High-card dry / paired boards favor high-frequency small range c-bets (33%)
+    check = params.position === 'IP' ? 0.18 : 0.46
+    betSmall = params.position === 'IP' ? 0.66 : 0.32
+    betLarge = params.position === 'IP' ? 0.16 : 0.1
+    checkRaise = params.position === 'OOP' ? 0.12 : 0
+  } else if (texture.bucketKey === 'two-tone-low-conn' || (texture.bucketKey === 'two-tone-middling' && texture.connected)) {
+    // Wet connected boards check frequently and polarize bets into 75% pot + OOP check-raises
+    check = params.position === 'IP' ? 0.46 : 0.56
+    betSmall = params.position === 'IP' ? 0.2 : 0.12
+    betLarge = params.position === 'IP' ? 0.34 : 0.14
+    checkRaise = params.position === 'OOP' ? 0.18 : 0
+  } else if (texture.bucketKey === 'mono-mid') {
+    // Monotone boards use small sizing & high check frequencies
+    check = params.position === 'IP' ? 0.45 : 0.58
+    betSmall = params.position === 'IP' ? 0.47 : 0.25
+    betLarge = params.position === 'IP' ? 0.08 : 0.05
+    checkRaise = params.position === 'OOP' ? 0.12 : 0
+  } else {
+    // Medium / low rainbow
+    check = params.position === 'IP' ? 0.32 : 0.5
+    betSmall = params.position === 'IP' ? 0.46 : 0.26
+    betLarge = params.position === 'IP' ? 0.22 : 0.12
+    checkRaise = params.position === 'OOP' ? 0.12 : 0
+  }
+
+  // 3BP favors slightly more compact small-sizing c-bets due to lower SPR
+  if (params.potType === '3BP') {
+    betSmall += 0.09
+    betLarge = Math.max(0.05, betLarge - 0.04)
+    check = Math.max(0.1, check - 0.05)
+  }
+
+  // Hand-specific solver weighting (value, draw, marginal, bluff, air)
+  if (handBucket === 'value') {
+    check *= 0.42
+    betSmall += texture.wetness === 'dry' ? 0.18 : 0.06
+    betLarge += texture.wetness === 'wet' ? 0.24 : 0.14
+    if (params.position === 'OOP') checkRaise += 0.12
+  } else if (handBucket === 'draw') {
+    check *= 0.72
+    betSmall += 0.08
+    betLarge += 0.14
+    if (params.position === 'OOP') checkRaise += 0.1
+  } else if (handBucket === 'marginal') {
+    check += 0.24
+    betSmall *= 0.85
+    betLarge *= 0.38
+    if (params.position === 'OOP') checkRaise *= 0.4
+  } else if (handBucket === 'bluff') {
+    betSmall += 0.08
+    betLarge += 0.04
+    if (params.position === 'OOP') checkRaise += 0.04
+  } else {
+    // Air
+    check += 0.28
+    betSmall *= 0.65
+    betLarge *= 0.45
+    if (params.position === 'OOP') checkRaise *= 0.35
+  }
+
+  // Street polarization (turn/river polarize more into 75% pot & check)
+  if (street === 'turn') {
+    betLarge *= 1.25
+    betSmall *= 0.72
+  } else if (street === 'river') {
+    betLarge *= 1.4
+    betSmall *= 0.55
+    check *= 1.15
+  }
+
+  // Apply Exploit Mode Adjustments
+  if (params.exploitMode === 'overfold') {
+    check *= 0.58
+    betSmall += 0.18
+    betLarge += 0.06
+    if (params.position === 'OOP') checkRaise += 0.06
+  } else if (params.exploitMode === 'station') {
+    if (handBucket === 'value') {
+      betLarge += 0.24
+      betSmall *= 0.68
+      check *= 0.45
+    } else if (handBucket === 'air' || handBucket === 'bluff') {
+      check += 0.45
+      betSmall *= 0.3
+      betLarge *= 0.22
+      checkRaise *= 0.25
+    } else {
+      betLarge *= 0.6
+      check += 0.12
+    }
+  } else if (params.exploitMode === 'maniac') {
+    check += 0.32
+    betSmall *= 0.52
+    betLarge *= 0.55
+    if (params.position === 'OOP' && handBucket === 'value') {
+      checkRaise += 0.12
+    }
+  }
+
+  const actionTree = normalizeTreeTo100(
+    { check, betSmall, betLarge, checkRaise },
+    params.position === 'OOP',
+  )
+  const cbetTotalPct = actionTree.betSmallPct + actionTree.betLargePct
+
+  // Pick primary recommended line
+  const candidates: { label: string; pct: number }[] = [
+    { label: 'Check', pct: actionTree.checkPct },
+    { label: 'Bet 33% Pot', pct: actionTree.betSmallPct },
+    { label: 'Bet 75% Pot', pct: actionTree.betLargePct },
+  ]
+  if (params.position === 'OOP') {
+    candidates.push({ label: 'Check-Raise', pct: actionTree.checkRaisePct })
+  }
+  candidates.sort((a, b) => b.pct - a.pct)
+  const recommendedLine = candidates[0].label
+
+  const advantagePhrase =
+    rangeAdvantagePct >= 55
+      ? `${params.position} commands a strong ${rangeAdvantagePct}% range advantage (${nutAdvantagePct}% nut share), rewarding high-frequency small c-bets.`
+      : rangeAdvantagePct <= 46
+        ? `Villain holds the texture edge (${villainRangeAdvantagePct}% range share), so ${params.position} protects checks and polarizes aggression.`
+        : `Ranges are closely contested (${rangeAdvantagePct}% vs ${villainRangeAdvantagePct}%), favoring a mixed sizing tree around board wetness.`
+
+  const exploitPhrase =
+    params.exploitMode === 'overfold'
+      ? ' Overfold exploit widens small bluffs and c-bet pressure.'
+      : params.exploitMode === 'station'
+        ? handBucket === 'value'
+          ? ' Station exploit sizes up to 75% pot for maximum thin value.'
+          : ' Station exploit trims bluffs and shifts marginal/air combos into checks.'
+        : params.exploitMode === 'maniac'
+          ? ' Maniac exploit checks more to induce bluffs and trap aggressive stabs.'
+          : ''
+
+  const rationale =
+    `${handClass} (${heroHandCode}, ${equityPct}% eq) on ${texture.label} (${params.potType} ${params.position}): ` +
+    `${advantagePhrase} Primary solver line: ${recommendedLine} (${candidates[0].pct}%).${exploitPhrase}`
+
+  return {
+    heroCards: safeHero,
+    heroHandCode,
+    board: safeBoard,
+    street,
+    position: params.position,
+    potType: params.potType,
+    exploitMode: params.exploitMode,
+    texture,
+    rangeAdvantagePct,
+    villainRangeAdvantagePct,
+    nutAdvantagePct,
+    villainNutAdvantagePct,
+    actionTree,
+    cbetTotalPct,
+    equity,
+    equityPct,
+    handClass,
+    handBucket,
+    recommendedLine,
+    rationale,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic GTO Spot Trainer Drill Engine (Zero Math.random)
+// ---------------------------------------------------------------------------
+
+export type TrainingSpotFilter = 'all' | 'preflop' | 'postflop'
+export type TrainingAction = 'fold' | 'call' | 'raise'
+
+export interface TrainingSpot {
+  id: string
+  seed: number
+  street: 'preflop' | 'flop' | 'turn'
+  position: PokerPosition
+  vsPosition: PokerPosition
+  potBb: number
+  stackBb: number
+  heroCards: [string, string]
+  heroHandCode: string
+  board: string[]
+  facingAction: string
+  facingBetBb: number
+  potType: PostflopPotType
+  correctTree: ActionFrequencies
+  bestAction: TrainingAction
+  sizingLabel: string
+  rationale: string
+}
+
+export interface TrainingGradeResult {
+  grade: DecisionGradeTier
+  evLossBb: number
+  frequencyPct: number
+  bestAction: TrainingAction
+  bestFrequencyPct: number
+  explanation: string
+}
+
+const ALL_52_CARD_CODES: readonly string[] = (() => {
+  const suits: PokerSuitShort[] = ['s', 'h', 'd', 'c']
+  const list: string[] = []
+  for (const s of suits) {
+    for (const r of RANK_ORDER) {
+      list.push(`${r}${s}`)
+    }
+  }
+  return Object.freeze(list)
+})()
+
+const INTERESTING_PREFLOP_HANDS: readonly [string, string][] = [
+  ['As', 'Ks'], ['Ah', 'Qd'], ['Ks', 'Qs'], ['Jc', 'Tc'], ['Ts', '9s'],
+  ['9h', '8h'], ['As', '5s'], ['Kh', 'Jh'], ['Qd', 'Jd'], ['7s', '7d'],
+  ['5c', '5d'], ['Ac', 'Jc'], ['Kd', 'Td'], ['8s', '7s'], ['As', '4s'],
+  ['Qh', 'Th'], ['Jc', '9c'], ['6s', '6h'], ['Ad', '9d'], ['Kc', 'Qd'],
+  ['Ah', 'Td'], ['Qs', 'Jc'], ['4s', '4d'], ['9d', '7d'], ['Ks', '8s'],
+] as const
+
+function drawDeterministicDeck(rng: () => number, count: number): string[] {
+  const deck = ALL_52_CARD_CODES.slice()
+  for (let i = 0; i < count; i++) {
+    const swapIdx = i + Math.floor(rng() * (deck.length - i))
+    const tmp = deck[i]
+    deck[i] = deck[swapIdx]
+    deck[swapIdx] = tmp
+  }
+  return deck.slice(0, count)
+}
+
+function bestTrainingActionFromTree(tree: ActionFrequencies, facingBetBb: number): TrainingAction {
+  if (facingBetBb <= 0) {
+    return tree.raise >= tree.call ? 'raise' : 'call'
+  }
+  if (tree.raise >= tree.call && tree.raise >= tree.fold) return 'raise'
+  if (tree.call >= tree.fold) return 'call'
+  return 'fold'
+}
+
+export function generateTrainingSpot(
+  seed: number,
+  filter: TrainingSpotFilter = 'all',
+  preflopData: PreflopDataset = getCachedDatasets().preflop,
+  postflopData: PostflopDataset = getCachedDatasets().postflop,
+): TrainingSpot {
+  const safeSeed = Number.isFinite(seed) ? Math.floor(seed) : 1
+  const rng = createMulberry32(`gampo:spot-trainer:${filter}:${safeSeed}`)
+
+  const streetRoll = rng()
+  const street: 'preflop' | 'flop' | 'turn' =
+    filter === 'preflop'
+      ? 'preflop'
+      : filter === 'postflop'
+        ? streetRoll < 0.65
+          ? 'flop'
+          : 'turn'
+        : streetRoll < 0.45
+          ? 'preflop'
+          : streetRoll < 0.8
+            ? 'flop'
+            : 'turn'
+
+  const stackBb = [60, 80, 100, 100, 120][Math.floor(rng() * 5)]
+
+  if (street === 'preflop') {
+    // Choose a realistic 6-Max preflop node
+    const scenarioPool: {
+      position: PokerPosition
+      vsPosition: PokerPosition
+      scenario: string
+      potBb: number
+      facingBetBb: number
+      facingAction: string
+      potType: PostflopPotType
+    }[] = [
+      { position: 'UTG', vsPosition: 'BB', scenario: 'rfi', potBb: 1.5, facingBetBb: 1, facingAction: 'Folded to you in UTG · Open RFI?', potType: 'SRP' },
+      { position: 'MP', vsPosition: 'BB', scenario: 'rfi', potBb: 1.5, facingBetBb: 1, facingAction: 'Folded to you in MP · Open RFI?', potType: 'SRP' },
+      { position: 'CO', vsPosition: 'BB', scenario: 'rfi', potBb: 1.5, facingBetBb: 1, facingAction: 'Folded to you in CO · Open RFI?', potType: 'SRP' },
+      { position: 'BTN', vsPosition: 'BB', scenario: 'rfi', potBb: 1.5, facingBetBb: 1, facingAction: 'Folded to you on BTN · Steal RFI?', potType: 'SRP' },
+      { position: 'SB', vsPosition: 'BB', scenario: 'rfi', potBb: 1.5, facingBetBb: 0.5, facingAction: 'Folded to you in SB · Open 3 BB?', potType: 'SRP' },
+      { position: 'BB', vsPosition: 'BTN', scenario: 'vs-btn-open', potBb: 4, facingBetBb: 1.5, facingAction: 'BTN opens 2.5 BB · Defend BB?', potType: 'SRP' },
+      { position: 'BTN', vsPosition: 'BB', scenario: 'vs-bb-3bet', potBb: 13.5, facingBetBb: 8.5, facingAction: 'You opened 2.5 BB · BB 3-bets to 11 BB', potType: '3BP' },
+    ]
+    const pick = scenarioPool[Math.floor(rng() * scenarioPool.length)]
+
+    // 70% playable/borderline hands so drills are rich & instructional, 30% full random deck
+    let heroCards: [string, string]
+    if (rng() < 0.7) {
+      const idx = Math.floor(rng() * INTERESTING_PREFLOP_HANDS.length)
+      const [rawA, rawB] = INTERESTING_PREFLOP_HANDS[idx]
+      const cA = normalizeCardCode(rawA) ?? 'As'
+      const cB = normalizeCardCode(rawB) ?? 'Ks'
+      heroCards = cA !== cB ? [cA, cB] : ['As', 'Kd']
+    } else {
+      const drawn = drawDeterministicDeck(rng, 2)
+      heroCards = [drawn[0], drawn[1]]
+    }
+
+    const heroHandCode = canonicalizeHand(heroCards[0], heroCards[1]) ?? 'AKs'
+    const pre = lookupPreflopFrequencies(
+      heroHandCode,
+      pick.position,
+      pick.scenario,
+      preflopData,
+      'balanced',
+    )
+    const correctTree = normalizeFrequencies(pre.frequencies)
+    const bestAction = bestTrainingActionFromTree(correctTree, pick.facingBetBb)
+    const sizingLabel =
+      bestAction === 'raise'
+        ? pick.scenario === 'vs-bb-3bet'
+          ? '4-Bet 24 BB'
+          : pick.scenario === 'vs-btn-open'
+            ? '3-Bet 11 BB'
+            : `Open ${pre.sizeLabel.toUpperCase()}`
+        : bestAction === 'call'
+          ? `Call ${pick.facingBetBb} BB`
+          : 'Fold Preflop'
+
+    const rationale =
+      `${heroHandCode} in ${pick.position} (${formatScenarioLabel(pick.scenario)}): ` +
+      `GTO baseline plays ${Math.round(correctTree.raise * 100)}% Raise, ${Math.round(correctTree.call * 100)}% Call, ` +
+      `and ${Math.round(correctTree.fold * 100)}% Fold (${sizingLabel}).`
+
+    return {
+      id: `spot-pre-${safeSeed}-${heroHandCode}-${pick.position}`,
+      seed: safeSeed,
+      street: 'preflop',
+      position: pick.position,
+      vsPosition: pick.vsPosition,
+      potBb: pick.potBb,
+      stackBb,
+      heroCards,
+      heroHandCode,
+      board: [],
+      facingAction: pick.facingAction,
+      facingBetBb: pick.facingBetBb,
+      potType: pick.potType,
+      correctTree,
+      bestAction,
+      sizingLabel,
+      rationale,
+    }
+  }
+
+  // POSTFLOP SPOT (FLOP OR TURN)
+  const boardLen = street === 'flop' ? 3 : 4
+  const drawn = drawDeterministicDeck(rng, 2 + boardLen)
+  const heroCards: [string, string] = [drawn[0], drawn[1]]
+  const board = drawn.slice(2, 2 + boardLen)
+  const heroHandCode = canonicalizeHand(heroCards[0], heroCards[1]) ?? 'AKo'
+
+  const matchupPool: { position: PokerPosition; vsPosition: PokerPosition; isIp: boolean }[] = [
+    { position: 'BTN', vsPosition: 'BB', isIp: true },
+    { position: 'CO', vsPosition: 'BB', isIp: true },
+    { position: 'BB', vsPosition: 'BTN', isIp: false },
+    { position: 'SB', vsPosition: 'BB', isIp: false },
+  ]
+  const matchup = matchupPool[Math.floor(rng() * matchupPool.length)]
+  const potType: PostflopPotType = rng() < 0.35 ? '3BP' : 'SRP'
+  const potBb =
+    potType === '3BP'
+      ? street === 'flop'
+        ? 22
+        : 36
+      : street === 'flop'
+        ? 6.5
+        : 12.5
+
+  const facingBetRoll = rng()
+  const facingBetBb =
+    facingBetRoll < 0.45
+      ? 0
+      : facingBetRoll < 0.78
+        ? round2(potBb * 0.33)
+        : round2(potBb * 0.66)
+
+  const facingAction =
+    facingBetBb === 0
+      ? `${matchup.vsPosition} checks to you (${potType})`
+      : `${matchup.vsPosition} bets ${facingBetBb} BB (${facingBetBb <= potBb * 0.4 ? '33%' : '66%'} pot)`
+
+  const bbUnit = 10
+  const advice = getGtoAdvice(
+    {
+      hero: heroCards,
+      board,
+      street,
+      position: matchup.position,
+      pot: potBb * bbUnit,
+      toCall: facingBetBb * bbUnit,
+      effectiveStack: stackBb * bbUnit,
+      bigBlind: bbUnit,
+      opponents: 1,
+      exploitMode: 'balanced',
+      matchup: 'BTN-vs-BB',
+      seed: `trainer-postflop:${safeSeed}:${heroCards.join('')}:${board.join('')}`,
+      samples: 220,
+    },
+    { preflop: preflopData, postflop: postflopData },
+  )
+
+  const postSolution = solvePostflopSpot({
+    heroCards,
+    board,
+    position: matchup.isIp ? 'IP' : 'OOP',
+    potType,
+    exploitMode: 'balanced',
+    postflopData,
+    seed: `trainer-solve:${safeSeed}:${heroCards.join('')}:${board.join('')}`,
+    samples: 220,
+  })
+
+  const correctTree = normalizeFrequencies(advice.frequencies)
+  const bestAction = bestTrainingActionFromTree(correctTree, facingBetBb)
+  const sizingLabel = advice.sizingAdvice
+
+  const rationale =
+    `${postSolution.handClass} (${round2(advice.equity.equity * 100)}% eq) on ${postSolution.texture.label} ` +
+    `(${postSolution.rangeAdvantagePct}% range share): ${advice.recommendedAction.toUpperCase()} — ${sizingLabel}.`
+
+  return {
+    id: `spot-${street}-${safeSeed}-${heroHandCode}-${matchup.position}`,
+    seed: safeSeed,
+    street,
+    position: matchup.position,
+    vsPosition: matchup.vsPosition,
+    potBb,
+    stackBb,
+    heroCards,
+    heroHandCode,
+    board,
+    facingAction,
+    facingBetBb,
+    potType,
+    correctTree,
+    bestAction,
+    sizingLabel,
+    rationale,
+  }
+}
+
+export function gradeTrainingAnswer(
+  spot: TrainingSpot,
+  chosenAction: TrainingAction,
+): TrainingGradeResult {
+  const chosenFreq = spot.correctTree[chosenAction] ?? 0
+  const bestFreq = spot.correctTree[spot.bestAction] ?? 1
+  const freqGap = Math.max(0, bestFreq - chosenFreq)
+  const frequencyPct = Math.round(chosenFreq * 100)
+  const bestFrequencyPct = Math.round(bestFreq * 100)
+
+  let grade: DecisionGradeTier
+  if (chosenAction === 'fold' && spot.facingBetBb <= 0) {
+    grade = 'Blunder'
+  } else if (chosenAction === spot.bestAction || chosenFreq >= 0.45 || freqGap <= 0.1) {
+    grade = 'Optimal'
+  } else if (chosenFreq >= 0.2 || freqGap <= 0.32) {
+    grade = 'Acceptable'
+  } else if (chosenFreq >= 0.08 || freqGap <= 0.55) {
+    grade = 'Inaccuracy'
+  } else {
+    grade = 'Blunder'
+  }
+
+  const evLossBb =
+    grade === 'Optimal'
+      ? 0
+      : round2(
+          Math.max(
+            0.08,
+            freqGap *
+              Math.max(2, spot.potBb) *
+              (grade === 'Blunder' ? 0.32 : grade === 'Inaccuracy' ? 0.18 : 0.08),
+          ),
+        )
+
+  const actionLabel = (act: TrainingAction) => {
+    if (act === 'fold') return 'FOLD'
+    if (act === 'call') return spot.facingBetBb > 0 ? 'CALL' : 'CHECK'
+    return spot.facingBetBb > 0 ? 'RAISE' : 'BET'
+  }
+
+  const explanation =
+    grade === 'Optimal'
+      ? `Spot-on ${actionLabel(chosenAction)} (${frequencyPct}% GTO freq). ${spot.rationale}`
+      : `${grade}: You picked ${actionLabel(chosenAction)} (${frequencyPct}% freq) vs solver's ${actionLabel(spot.bestAction)} (${bestFrequencyPct}% freq, -${evLossBb} BB EV). ${spot.rationale}`
+
+  return {
+    grade,
+    evLossBb,
+    frequencyPct,
+    bestAction: spot.bestAction,
+    bestFrequencyPct,
+    explanation,
+  }
+}

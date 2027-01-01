@@ -1,0 +1,905 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  BookOpen,
+  Flame,
+  Grid3X3,
+  Infinity as InfinityIcon,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Music,
+  Plus,
+  Repeat,
+  RotateCw,
+  Search,
+  Sparkles,
+  Square,
+  Trophy,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from 'lucide-react'
+import { audioEngine, bgmEngine, playSound } from '../core/audio'
+import { computeHuntSummary, useBonusHuntStore } from '../core/bonusHuntStore'
+import { formatCredits, round2 } from '../core/format'
+import { useWalletStore } from '../core/walletStore'
+import {
+  STANDALONE_SLOT_IDS,
+  slotTemplates,
+  type SlotSpinSpeed,
+  type SlotTemplateId,
+} from '../engines/slot'
+
+export type AutoSpinCount = 10 | 25 | 50 | 100 | 'infinite'
+
+export interface AutoSpinConfig {
+  count: AutoSpinCount
+  stopOnBonus: boolean
+  stopOnBigWin50x: boolean
+  stopOnProfitEnabled: boolean
+  stopOnProfitGc: number
+  stopOnLossEnabled: boolean
+  stopOnLossGc: number
+}
+
+export const DEFAULT_AUTO_SPIN_CONFIG: AutoSpinConfig = {
+  count: 25,
+  stopOnBonus: true,
+  stopOnBigWin50x: true,
+  stopOnProfitEnabled: false,
+  stopOnProfitGc: 100,
+  stopOnLossEnabled: false,
+  stopOnLossGc: 100,
+}
+
+export interface SlotCinemaConsoleProps {
+  currentSlotId: SlotTemplateId
+  accentHex?: string
+  balance: number
+  lastWin: number
+  winPulseKey?: number
+  stake: number
+  minStake?: number
+  maxStake?: number
+  onStakeChange: (next: number) => void
+  ante: boolean
+  anteLabel?: string
+  anteMultiplier?: number
+  onToggleAnte: () => void
+  featureBuyCostGc: number
+  featureBuyTierCount?: number
+  onOpenFeatureBuy: () => void
+  speed: SlotSpinSpeed
+  onSelectSpeed: (speed: SlotSpinSpeed) => void
+  spinning: boolean
+  freeSpinsRemaining: number
+  freeSpinsTotal: number
+  holdAndWinRespinsLeft?: number | null
+  onSpin: () => void
+  onSlamStop: () => void
+  onOpenPaytable: () => void
+  onOpenBonusHunt: () => void
+  onSelectSlot?: (slotId: SlotTemplateId) => void
+  isFullscreen?: boolean
+  onToggleFullscreen?: () => void
+  autoActive: boolean
+  autoRemaining: number | null
+  autoConfig: AutoSpinConfig
+  onAutoConfigChange: (next: AutoSpinConfig) => void
+  onStartAuto: (config: AutoSpinConfig) => void
+  onStopAuto: () => void
+}
+
+const ALL_21_SLOT_IDS: readonly SlotTemplateId[] = [...STANDALONE_SLOT_IDS, 'tome-of-life']
+const AUTO_COUNTS: readonly AutoSpinCount[] = [10, 25, 50, 100, 'infinite']
+const STAKE_STEPS = [0.5, 1, 2, 5, 10, 20, 25, 50, 100, 250, 500, 1000]
+
+function stepStakeValue(current: number, direction: -1 | 1, min: number, max: number): number {
+  if (direction > 0) {
+    const next = STAKE_STEPS.find((s) => s > current + 0.001)
+    return Math.min(max, next ?? round2(current * 1.5))
+  }
+  for (let i = STAKE_STEPS.length - 1; i >= 0; i -= 1) {
+    if (STAKE_STEPS[i] < current - 0.001) {
+      return Math.max(min, STAKE_STEPS[i])
+    }
+  }
+  return Math.max(min, round2(current / 2))
+}
+
+export function SlotCinemaConsole({
+  currentSlotId,
+  accentHex = '#38bdf8',
+  balance,
+  lastWin,
+  winPulseKey = 0,
+  stake,
+  minStake = 0.5,
+  maxStake = 5000,
+  onStakeChange,
+  ante,
+  anteLabel = 'Ante',
+  anteMultiplier = 1.5,
+  onToggleAnte,
+  featureBuyCostGc,
+  featureBuyTierCount = 3,
+  onOpenFeatureBuy,
+  speed,
+  onSelectSpeed,
+  spinning,
+  freeSpinsRemaining,
+  freeSpinsTotal,
+  holdAndWinRespinsLeft = null,
+  onSpin,
+  onSlamStop,
+  onOpenPaytable,
+  onOpenBonusHunt,
+  onSelectSlot,
+  isFullscreen = false,
+  onToggleFullscreen,
+  autoActive,
+  autoRemaining,
+  autoConfig,
+  onAutoConfigChange,
+  onStartAuto,
+  onStopAuto,
+}: SlotCinemaConsoleProps) {
+  const navigate = useNavigate()
+  const soundMuted = useWalletStore((s) => s.soundMuted)
+  const bgmEnabled = useWalletStore((s) => s.bgmEnabled)
+  const setAudioPrefs = useWalletStore((s) => s.setAudioPrefs)
+  const toggleBgm = useWalletStore((s) => s.toggleBgm)
+
+  const queuedBonuses = useBonusHuntStore((s) => s.queuedBonuses)
+  const collectMode = useBonusHuntStore((s) => s.collectMode)
+  const huntSummary = useMemo(() => computeHuntSummary(queuedBonuses), [queuedBonuses])
+
+  const [autoOpen, setAutoOpen] = useState(false)
+  const [switcherOpen, setSwitcherOpen] = useState(false)
+  const [switcherQuery, setSwitcherQuery] = useState('')
+  const [stakeDraft, setStakeDraft] = useState(() => String(stake))
+  const [winFlashing, setWinFlashing] = useState(false)
+
+  const autoPopoverRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    setStakeDraft(String(stake))
+  }, [stake])
+
+  useEffect(() => {
+    if (lastWin <= 0) {
+      setWinFlashing(false)
+      return
+    }
+    setWinFlashing(true)
+    const t = setTimeout(() => setWinFlashing(false), 1600)
+    return () => clearTimeout(t)
+  }, [lastWin, winPulseKey])
+
+  useEffect(() => {
+    if (!autoOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAutoOpen(false)
+    }
+    const onMouseDown = (event: MouseEvent) => {
+      if (autoPopoverRef.current && !autoPopoverRef.current.contains(event.target as Node)) {
+        setAutoOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    document.addEventListener('mousedown', onMouseDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('mousedown', onMouseDown)
+    }
+  }, [autoOpen])
+
+  useEffect(() => {
+    if (!switcherOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSwitcherOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [switcherOpen])
+
+  const filteredSlots = useMemo(() => {
+    const q = switcherQuery.trim().toLowerCase()
+    if (!q) return ALL_21_SLOT_IDS
+    return ALL_21_SLOT_IDS.filter((id) => {
+      const tpl = slotTemplates[id]
+      return (
+        tpl.title.toLowerCase().includes(q) ||
+        tpl.mechanicBadge.toLowerCase().includes(q) ||
+        tpl.volatility.toLowerCase().includes(q)
+      )
+    })
+  }, [switcherQuery])
+
+  const commitStake = (raw: string) => {
+    const parsed = Number(raw)
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setStakeDraft(String(stake))
+      return
+    }
+    const clamped = round2(Math.min(maxStake, Math.max(minStake, parsed)))
+    onStakeChange(clamped)
+    setStakeDraft(String(clamped))
+  }
+
+  const adjustStake = (nextVal: number) => {
+    if (spinning || freeSpinsRemaining > 0 || autoActive) return
+    playSound('click')
+    const clamped = round2(Math.min(maxStake, Math.max(minStake, nextVal)))
+    onStakeChange(clamped)
+  }
+
+  const handleToggleSound = () => {
+    const nextMuted = !soundMuted
+    setAudioPrefs({ soundMuted: nextMuted })
+    audioEngine.setMuted(nextMuted)
+    if (!nextMuted) playSound('click')
+  }
+
+  const handleToggleBgm = () => {
+    const nextEnabled = !bgmEnabled
+    toggleBgm()
+    bgmEngine.setEnabled(nextEnabled)
+    playSound('click')
+  }
+
+  const handlePickSlot = (id: SlotTemplateId) => {
+    playSound('click')
+    setSwitcherOpen(false)
+    if (id === currentSlotId) return
+    if (onSelectSlot && id !== 'tome-of-life' && currentSlotId !== 'tome-of-life') {
+      onSelectSlot(id)
+      return
+    }
+    navigate(id === 'tome-of-life' ? '/tome-of-life' : `/${id}`)
+  }
+
+  const isFreeSpins = freeSpinsRemaining > 0
+  const isHoldAndWin = typeof holdAndWinRespinsLeft === 'number'
+  const controlsLocked = spinning || isFreeSpins || isHoldAndWin || autoActive
+  const freeSpinCurrent = isFreeSpins
+    ? Math.max(1, freeSpinsTotal - freeSpinsRemaining + 1)
+    : 0
+  const freeSpinDenom = Math.max(freeSpinsTotal, freeSpinsRemaining)
+
+  const handlePrimarySpinClick = () => {
+    if (spinning && !isHoldAndWin) {
+      onSlamStop()
+      return
+    }
+    onSpin()
+  }
+
+  return (
+    <>
+      <div
+        className="relative border-t border-white/12 bg-gradient-to-b from-[#111829] via-[#0a0f1c] to-[#060912] px-3 py-3 text-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:px-4"
+        aria-label="Slot cinema control console"
+      >
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          {/* LEFT CONTROLS: Rules, Audio/BGM, Bonus Hunt, 21 Slots, Fullscreen */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5 xl:justify-start">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onOpenPaytable}
+                title="Rules & Paytable"
+                aria-label="Open rules and paytable"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-xs font-bold text-slate-200 transition hover:border-amber-300/45 hover:bg-amber-400/10 hover:text-amber-200"
+              >
+                <BookOpen className="h-4 w-4 text-amber-300" />
+                <span className="hidden sm:inline">Paytable</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleSound}
+                title={soundMuted ? 'Unmute SFX' : 'Mute SFX'}
+                aria-label={soundMuted ? 'Unmute sound effects' : 'Mute sound effects'}
+                aria-pressed={!soundMuted}
+                className={`grid h-10 w-10 place-items-center rounded-xl border transition ${
+                  soundMuted
+                    ? 'border-white/8 bg-white/[0.02] text-slate-500 hover:text-slate-200'
+                    : 'border-white/12 bg-white/[0.05] text-slate-200 hover:border-white/25 hover:text-white'
+                }`}
+              >
+                {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleBgm}
+                title={bgmEnabled ? 'Disable Studio BGM' : 'Enable Studio BGM'}
+                aria-label={bgmEnabled ? 'Disable slot BGM' : 'Enable slot BGM'}
+                aria-pressed={bgmEnabled && !soundMuted}
+                className={`grid h-10 w-10 place-items-center rounded-xl border transition ${
+                  bgmEnabled && !soundMuted
+                    ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.22)]'
+                    : 'border-white/8 bg-white/[0.02] text-slate-500 hover:text-slate-200'
+                }`}
+              >
+                <Music className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  onOpenBonusHunt()
+                }}
+                title="Session Telemetry & Multi-Slot Bonus Hunt"
+                aria-label="Open session telemetry and bonus hunt"
+                className={`relative inline-flex h-10 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-extrabold transition ${
+                  huntSummary.queuedCount > 0 || collectMode
+                    ? 'border-amber-400/55 bg-amber-500/15 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.22)]'
+                    : 'border-white/10 bg-white/[0.04] text-slate-200 hover:border-amber-300/40 hover:text-amber-200'
+                }`}
+              >
+                <Trophy className="h-4 w-4 text-amber-300" />
+                <span className="hidden md:inline">Hunt</span>
+                {huntSummary.queuedCount > 0 && (
+                  <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black leading-none text-slate-950 tabular-nums">
+                    {huntSummary.queuedCount}
+                  </span>
+                )}
+                {collectMode && huntSummary.queuedCount === 0 && (
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-amber-300" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  setSwitcherOpen(true)
+                }}
+                title="Switch between all 21 slots"
+                aria-label="Open 21 slots quick switcher"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-xs font-bold text-slate-200 transition hover:border-sky-400/45 hover:bg-sky-500/10 hover:text-sky-200"
+              >
+                <Grid3X3 className="h-4 w-4 text-sky-300" />
+                <span className="hidden sm:inline">21 Slots</span>
+              </button>
+
+              {onToggleFullscreen && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSound('click')
+                    onToggleFullscreen()
+                  }}
+                  title={isFullscreen ? 'Exit Fullscreen' : 'Cinema Fullscreen'}
+                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                  aria-pressed={isFullscreen}
+                  className="grid h-10 w-10 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-200 transition hover:border-white/25 hover:bg-white/10 hover:text-white"
+                >
+                  {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* CENTER READOUTS & STAKE CLUSTER */}
+          <div className="flex flex-1 flex-wrap items-center justify-center gap-2 lg:gap-2.5">
+            {/* Balance & Last Win Readouts */}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="min-w-[116px] rounded-xl border border-white/10 bg-[#050811]/90 px-3 py-1.5 shadow-inner">
+                <span className="block text-[9px] font-black uppercase tracking-[0.18em] text-slate-400">
+                  Balance (GC)
+                </span>
+                <span className="block truncate text-sm font-black text-white tabular-nums">
+                  {formatCredits(balance)}
+                </span>
+              </div>
+
+              <div
+                className={`min-w-[116px] rounded-xl border px-3 py-1.5 shadow-inner transition-all duration-300 ${
+                  winFlashing
+                    ? 'border-emerald-400/75 bg-emerald-500/20 shadow-[0_0_24px_rgba(16,185,129,0.35)]'
+                    : lastWin > 0
+                      ? 'border-amber-400/40 bg-amber-500/10'
+                      : 'border-white/10 bg-[#050811]/90'
+                }`}
+              >
+                <span className="block text-[9px] font-black uppercase tracking-[0.18em] text-slate-400">
+                  Last Win (GC)
+                </span>
+                <span
+                  className={`block truncate text-sm font-black tabular-nums ${
+                    winFlashing
+                      ? 'text-emerald-200'
+                      : lastWin > 0
+                        ? 'text-amber-300'
+                        : 'text-slate-300'
+                  }`}
+                >
+                  {formatCredits(lastWin)}
+                </span>
+              </div>
+            </div>
+
+            {/* Stake Stepper (-, editable GC input, +, 1/2, 2x) */}
+            <div className="flex items-center gap-1 rounded-xl border border-white/12 bg-[#050811]/95 p-1 shadow-inner">
+              <button
+                type="button"
+                disabled={controlsLocked || stake <= minStake}
+                onClick={() => adjustStake(stepStakeValue(stake, -1, minStake, maxStake))}
+                aria-label="Decrease stake"
+                className="grid h-8 w-8 place-items-center rounded-lg bg-white/[0.06] text-slate-200 transition hover:bg-white/15 disabled:opacity-35"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+
+              <div className="flex flex-col items-center px-1">
+                <label
+                  htmlFor={`cinema-stake-${currentSlotId}`}
+                  className="text-[8px] font-black uppercase tracking-[0.2em] text-slate-400"
+                >
+                  Stake (GC)
+                </label>
+                <input
+                  id={`cinema-stake-${currentSlotId}`}
+                  type="number"
+                  min={minStake}
+                  max={maxStake}
+                  step="0.5"
+                  disabled={controlsLocked}
+                  value={stakeDraft}
+                  onChange={(e) => setStakeDraft(e.target.value)}
+                  onBlur={() => commitStake(stakeDraft)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      commitStake(stakeDraft)
+                      ;(e.target as HTMLInputElement).blur()
+                    }
+                  }}
+                  aria-label="Practice stake in GC"
+                  className="w-16 bg-transparent text-center text-xs font-black text-white tabular-nums outline-none disabled:opacity-50"
+                />
+              </div>
+
+              <button
+                type="button"
+                disabled={controlsLocked || stake >= maxStake}
+                onClick={() => adjustStake(stepStakeValue(stake, 1, minStake, maxStake))}
+                aria-label="Increase stake"
+                className="grid h-8 w-8 place-items-center rounded-lg bg-white/[0.06] text-slate-200 transition hover:bg-white/15 disabled:opacity-35"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+
+              <span className="mx-0.5 h-5 w-px bg-white/10" aria-hidden="true" />
+
+              <button
+                type="button"
+                disabled={controlsLocked}
+                onClick={() => adjustStake(round2(stake / 2))}
+                className="h-8 rounded-lg bg-white/[0.05] px-2 text-[11px] font-extrabold text-slate-300 transition hover:bg-white/15 hover:text-white disabled:opacity-35"
+              >
+                ½
+              </button>
+              <button
+                type="button"
+                disabled={controlsLocked}
+                onClick={() => adjustStake(round2(stake * 2))}
+                className="h-8 rounded-lg bg-white/[0.05] px-2 text-[11px] font-extrabold text-slate-300 transition hover:bg-white/15 hover:text-white disabled:opacity-35"
+              >
+                2×
+              </button>
+            </div>
+
+            {/* Compact Ante Boost Toggle + Glowing Feature Buy */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isFreeSpins || isHoldAndWin}
+                onClick={() => {
+                  playSound('click')
+                  onToggleAnte()
+                }}
+                aria-pressed={ante}
+                className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold transition disabled:opacity-40 ${
+                  ante
+                    ? 'border-amber-400/75 bg-amber-400/20 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.25)]'
+                    : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-amber-300/40 hover:text-white'
+                }`}
+              >
+                <Flame className={`h-3.5 w-3.5 ${ante ? 'text-amber-300' : 'text-slate-400'}`} />
+                <span>{anteLabel}</span>
+                <span className="rounded bg-black/40 px-1.5 py-0.5 text-[10px] font-black tabular-nums">
+                  {anteMultiplier}×
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={controlsLocked}
+                onClick={onOpenFeatureBuy}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-violet-300/55 bg-gradient-to-r from-violet-600/35 via-fuchsia-600/25 to-amber-500/25 px-3 text-xs font-black text-white shadow-[0_0_20px_rgba(168,85,247,0.26)] transition hover:border-violet-200/80 hover:brightness-115 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                <span>Feature Buy</span>
+                <span className="hidden rounded-md bg-black/45 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 tabular-nums sm:inline">
+                  {featureBuyTierCount > 1 ? formatCredits(featureBuyCostGc) : formatCredits(featureBuyCostGc)}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* RIGHT SPIN CLUSTER: Speed Pills, Smart Auto-Spin Popover, Giant Circular Spin Button */}
+          <div className="flex items-center justify-between gap-2.5 xl:justify-end">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Speed Pills */}
+              <div
+                className="inline-flex items-center rounded-xl border border-white/10 bg-[#050811]/90 p-1"
+                role="group"
+                aria-label="Spin speed"
+              >
+                {(['normal', 'turbo', 'instant'] as const).map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => onSelectSpeed(opt)}
+                    aria-pressed={speed === opt}
+                    className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-extrabold capitalize transition ${
+                      speed === opt
+                        ? 'bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/55'
+                        : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {opt === 'turbo' && <Zap className="h-3 w-3 fill-current" />}
+                    {opt}
+                  </button>
+                ))}
+              </div>
+
+              {/* Smart Auto-Spin Trigger + Popover */}
+              <div ref={autoPopoverRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSound('click')
+                    if (autoActive) {
+                      onStopAuto()
+                    } else {
+                      setAutoOpen((v) => !v)
+                    }
+                  }}
+                  aria-expanded={autoOpen}
+                  aria-label={autoActive ? 'Stop auto spin' : 'Configure smart auto spin'}
+                  className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold transition ${
+                    autoActive
+                      ? 'border-rose-400/70 bg-rose-500/20 text-rose-200 shadow-[0_0_16px_rgba(244,63,94,0.28)]'
+                      : autoOpen
+                        ? 'border-sky-400/65 bg-sky-500/15 text-sky-200'
+                        : 'border-white/12 bg-white/[0.05] text-slate-200 hover:border-white/25 hover:text-white'
+                  }`}
+                >
+                  <Repeat className={`h-3.5 w-3.5 ${autoActive ? 'animate-spin' : ''}`} />
+                  {autoActive ? (
+                    <span className="tabular-nums">
+                      STOP ({autoRemaining === null ? '∞' : autoRemaining})
+                    </span>
+                  ) : (
+                    <span>Auto</span>
+                  )}
+                </button>
+
+                {autoOpen && !autoActive && (
+                  <div
+                    role="dialog"
+                    aria-label="Smart auto-spin settings"
+                    className="absolute bottom-12 right-0 z-50 w-[min(320px,calc(100vw-2rem))] rounded-2xl border border-white/15 bg-[#0b101e]/98 p-4 shadow-[0_22px_54px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-[10px] font-black uppercase tracking-[0.2em] text-sky-300">
+                          Smart Auto-Spin
+                        </p>
+                        <h3 className="text-sm font-black text-white">Auto-Spin Rules</h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAutoOpen(false)}
+                        aria-label="Close auto-spin popover"
+                        className="grid h-7 w-7 place-items-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="mt-3">
+                      <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Number of Spins
+                      </p>
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {AUTO_COUNTS.map((cnt) => (
+                          <button
+                            key={String(cnt)}
+                            type="button"
+                            onClick={() => {
+                              playSound('click')
+                              onAutoConfigChange({ ...autoConfig, count: cnt })
+                            }}
+                            className={`flex h-8 items-center justify-center rounded-lg border text-xs font-black tabular-nums transition ${
+                              autoConfig.count === cnt
+                                ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
+                                : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/25'
+                            }`}
+                          >
+                            {cnt === 'infinite' ? <InfinityIcon className="h-4 w-4" /> : cnt}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="mt-3.5 space-y-2">
+                      <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2 text-xs">
+                        <span className="font-semibold text-slate-200">Stop on Bonus</span>
+                        <input
+                          type="checkbox"
+                          checked={autoConfig.stopOnBonus}
+                          onChange={(e) =>
+                            onAutoConfigChange({ ...autoConfig, stopOnBonus: e.target.checked })
+                          }
+                          className="h-4 w-4 accent-emerald-400"
+                        />
+                      </label>
+
+                      <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2 text-xs">
+                        <span className="font-semibold text-slate-200">Stop on Big Win ≥ 50×</span>
+                        <input
+                          type="checkbox"
+                          checked={autoConfig.stopOnBigWin50x}
+                          onChange={(e) =>
+                            onAutoConfigChange({ ...autoConfig, stopOnBigWin50x: e.target.checked })
+                          }
+                          className="h-4 w-4 accent-emerald-400"
+                        />
+                      </label>
+
+                      <div className="rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2 text-xs">
+                        <label className="flex cursor-pointer items-center justify-between">
+                          <span className="font-semibold text-slate-200">Stop on Profit Limit</span>
+                          <input
+                            type="checkbox"
+                            checked={autoConfig.stopOnProfitEnabled}
+                            onChange={(e) =>
+                              onAutoConfigChange({
+                                ...autoConfig,
+                                stopOnProfitEnabled: e.target.checked,
+                              })
+                            }
+                            className="h-4 w-4 accent-emerald-400"
+                          />
+                        </label>
+                        {autoConfig.stopOnProfitEnabled && (
+                          <div className="mt-2 flex items-center gap-2">
+                            <span className="text-[10px] font-bold text-slate-400">+GC</span>
+                            <input
+                              type="number"
+                              min={1}
+                              step={10}
+                              value={autoConfig.stopOnProfitGc}
+                              onChange={(e) =>
+                                onAutoConfigChange({
+                                  ...autoConfig,
+                                  stopOnProfitGc: Math.max(1, Number(e.target.value) || 0),
+                                })
+                              }
+                              className="w-full rounded-lg border border-white/12 bg-black/50 px-2.5 py-1 text-xs font-bold text-emerald-300 tabular-nums outline-none"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2 text-xs">
+                        <label className="flex cursor-pointer items-center justify-between">
+                          <span className="font-semibold text-slate-200">Stop on Loss Limit</span>
+                          <input
+                            type="checkbox"
+                            checked={autoConfig.stopOnLossEnabled}
+                            onChange={(e) =>
+                              onAutoConfigChange({
+                                ...autoConfig,
+                                stopOnLossEnabled: e.target.checked,
+                              })
+                            }
+                            className="h-4 w-4 accent-rose-400"
+                          />
+                        </label>
+                        {autoConfig.stopOnLossEnabled && (
+                          <div className="mt-2 flex items-center gap-2">
+                            <span className="text-[10px] font-bold text-slate-400">-GC</span>
+                            <input
+                              type="number"
+                              min={1}
+                              step={10}
+                              value={autoConfig.stopOnLossGc}
+                              onChange={(e) =>
+                                onAutoConfigChange({
+                                  ...autoConfig,
+                                  stopOnLossGc: Math.max(1, Number(e.target.value) || 0),
+                                })
+                              }
+                              className="w-full rounded-lg border border-white/12 bg-black/50 px-2.5 py-1 text-xs font-bold text-rose-300 tabular-nums outline-none"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={spinning || isFreeSpins || isHoldAndWin}
+                      onClick={() => {
+                        playSound('click')
+                        setAutoOpen(false)
+                        onStartAuto(autoConfig)
+                      }}
+                      className="mt-3.5 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110 disabled:opacity-40"
+                    >
+                      <Repeat className="h-3.5 w-3.5" />
+                      Start Auto-Spin ({autoConfig.count === 'infinite' ? '∞' : autoConfig.count})
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* LARGE GLOWING CIRCULAR SPIN / STOP / FREE X/Y BUTTON */}
+            <button
+              type="button"
+              onClick={handlePrimarySpinClick}
+              aria-label={
+                isHoldAndWin
+                  ? `Respin vault (${holdAndWinRespinsLeft} left)`
+                  : isFreeSpins
+                    ? `Free spin ${freeSpinCurrent} of ${freeSpinDenom}`
+                    : spinning
+                      ? 'Slam stop reels'
+                      : 'Spin reels'
+              }
+              style={
+                !spinning && !isFreeSpins && !isHoldAndWin
+                  ? {
+                      boxShadow: `0 0 28px ${accentHex}66, inset 0 1px 1px rgba(255,255,255,0.4)`,
+                    }
+                  : undefined
+              }
+              className={`group relative flex h-[68px] w-[68px] shrink-0 flex-col items-center justify-center rounded-full border-2 font-black tracking-wide transition-all duration-150 active:scale-95 sm:h-[74px] sm:w-[74px] ${
+                isHoldAndWin
+                  ? 'border-amber-200 bg-gradient-to-b from-amber-300 via-amber-500 to-orange-600 text-slate-950 shadow-[0_0_30px_rgba(251,191,36,0.65)]'
+                  : isFreeSpins
+                    ? 'border-amber-200 bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-600 text-slate-950 shadow-[0_0_32px_rgba(251,191,36,0.6)]'
+                    : spinning
+                      ? 'border-rose-300 bg-gradient-to-b from-rose-500 via-red-600 to-rose-800 text-white shadow-[0_0_30px_rgba(244,63,94,0.65)]'
+                      : 'border-emerald-200/90 bg-gradient-to-b from-emerald-300 via-emerald-500 to-teal-700 text-slate-950 hover:brightness-110'
+              }`}
+            >
+              {isHoldAndWin ? (
+                <>
+                  <RotateCw className="h-5 w-5 animate-spin" />
+                  <span className="mt-0.5 text-[9px] font-black uppercase leading-none">
+                    RS {holdAndWinRespinsLeft}/3
+                  </span>
+                </>
+              ) : isFreeSpins ? (
+                <>
+                  <span className="text-[9px] font-black uppercase tracking-wider leading-none">
+                    FREE
+                  </span>
+                  <span className="mt-0.5 text-sm font-black leading-none tabular-nums">
+                    {freeSpinCurrent}/{freeSpinDenom}
+                  </span>
+                </>
+              ) : spinning ? (
+                <>
+                  <Square className="h-5 w-5 fill-current" />
+                  <span className="mt-1 text-[10px] font-black uppercase leading-none">STOP</span>
+                </>
+              ) : (
+                <>
+                  <RotateCw className="h-6 w-6 transition-transform duration-300 group-hover:rotate-180" />
+                  <span className="mt-0.5 text-[10px] font-black uppercase leading-none">SPIN</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 21 SLOTS QUICK-SWITCHER DRAWER */}
+      {switcherOpen && (
+        <div
+          className="fixed inset-0 z-[75] flex justify-start bg-black/70 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="21 slots quick switcher"
+          onClick={() => setSwitcherOpen(false)}
+        >
+          <aside
+            className="flex h-full w-full max-w-md flex-col border-r border-white/12 bg-gradient-to-b from-[#0d121f] via-[#090d17] to-[#060911] text-slate-100 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-sky-300">
+                  Studio Arcade
+                </p>
+                <h2 className="text-base font-black text-white">All 21 Slots</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSwitcherOpen(false)}
+                aria-label="Close slot switcher"
+                className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="border-b border-white/10 p-3">
+              <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 px-3 py-2">
+                <Search className="h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={switcherQuery}
+                  onChange={(e) => setSwitcherQuery(e.target.value)}
+                  placeholder="Search 21 slots or mechanics..."
+                  className="w-full bg-transparent text-xs text-white placeholder:text-slate-500 outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-1.5 overflow-y-auto p-3">
+              {filteredSlots.map((id) => {
+                const tpl = slotTemplates[id]
+                const active = id === currentSlotId
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handlePickSlot(id)}
+                    className={`flex w-full items-center gap-3 rounded-xl border p-2 text-left transition ${
+                      active
+                        ? 'border-amber-400/65 bg-amber-500/15'
+                        : 'border-white/8 bg-white/[0.03] hover:border-white/25 hover:bg-white/[0.07]'
+                    }`}
+                  >
+                    <img
+                      src={tpl.cover}
+                      alt={tpl.title}
+                      className="h-12 w-10 shrink-0 rounded-lg object-cover ring-1 ring-white/15"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-black text-white">{tpl.title}</span>
+                        <span
+                          className="shrink-0 text-[10px] font-extrabold"
+                          style={{ color: tpl.atmosphere.accentHex }}
+                        >
+                          Max {tpl.maxWin}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                        {tpl.mechanicBadge} · {tpl.volatility} · {tpl.nominalRtpPct.toFixed(1)}% RTP
+                      </p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </aside>
+        </div>
+      )}
+    </>
+  )
+}

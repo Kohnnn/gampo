@@ -1,7 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Award, BookOpen, Flame, HelpCircle, Layers, ShieldCheck, Sparkles, X, Zap } from 'lucide-react'
-import { BigWinOverlay, GameWorkspace } from '../../ui'
+import {
+  Award,
+  BookmarkCheck,
+  BookOpen,
+  ChevronRight,
+  Flame,
+  Gift,
+  Layers,
+  Play,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  X,
+} from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { BigWinOverlay, FairnessModal, LiveBetsTable } from '../../ui'
+import { BonusHuntDrawer } from '../../ui/BonusHuntDrawer'
+import {
+  DEFAULT_AUTO_SPIN_CONFIG,
+  SlotCinemaConsole,
+  type AutoSpinConfig,
+} from '../../ui/SlotCinemaConsole'
 import { bgmEngine, playSound } from '../../core/audio'
+import {
+  bonusHuntStore,
+  useBonusHuntStore,
+  type QueuedBonusEntry,
+} from '../../core/bonusHuntStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { nextInt } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
@@ -12,13 +37,12 @@ import {
   type PixiSlotCabinetHandle,
   type SlotEvaluation,
   type SlotSpinSpeed,
+  type SlotTemplateId,
 } from '../../engines/slot'
 import { chooseBookSpecialSymbol, type SpinSlotOptions } from '../../engines/slot/slotMath'
 import type { FeatureBuyTier } from '../../engines/slot/slotTemplates'
 
 const TEMPLATE_ID = 'tome-of-life' as const
-
-type AutoOutcome = { profit: number; won: boolean }
 
 type BonusBanner = {
   kind: 'intro' | 'recap'
@@ -26,13 +50,37 @@ type BonusBanner = {
   title: string
   subtitle: string
   detail?: string
+  nextHuntEntry?: QueuedBonusEntry | null
 }
 
-function readDockStake(fallback: number): number {
-  if (typeof document === 'undefined') return fallback
-  const el = document.getElementById('stake-tomeoflife') as HTMLInputElement | null
-  const val = Number(el?.value)
-  return Number.isFinite(val) && val > 0 ? val : fallback
+type TomePreBonusOffer = {
+  freeSpins: number
+  startMultiplier: number
+  chosenSymbolId: string
+  chosenSymbolLabel: string
+  stakeGc: number
+  triggerCostGc: number
+  basePayoutGc: number
+}
+
+type ChestReward = {
+  label: string
+  extraSpins: number
+  extraMult: number
+  major: boolean
+}
+
+function rollTomePreBonusChest(chestIndex: number, sequence: number): ChestReward {
+  const pick = nextInt(`slot:prebonus-chest:${TEMPLATE_ID}:${chestIndex}:${sequence}`, 4)
+  if (pick === 0) return { label: '+2 Free Spins', extraSpins: 2, extraMult: 0, major: false }
+  if (pick === 1) return { label: '+4 Free Spins', extraSpins: 4, extraMult: 0, major: true }
+  if (pick === 2) return { label: '+1× Start Multiplier', extraSpins: 0, extraMult: 1, major: false }
+  return { label: '+2× Start Multiplier', extraSpins: 0, extraMult: 2, major: true }
+}
+
+function slotRouteForId(slotId: string): string {
+  if (slotId === 'tome-of-life' || slotId === 'tomeoflife') return '/tome-of-life'
+  return `/${slotId}`
 }
 
 function makeResult(result: SlotEvaluation, stake: number, sequence: number): BetResult {
@@ -60,6 +108,8 @@ function makeResult(result: SlotEvaluation, stake: number, sequence: number): Be
 }
 
 export function TomeOfLifeGame() {
+  const navigate = useNavigate()
+  const cinemaRef = useRef<HTMLDivElement>(null)
   const cabinetRef = useRef<PixiSlotCabinetHandle>(null)
   const mountedRef = useRef(true)
   const sequenceRef = useRef(0)
@@ -68,12 +118,14 @@ export function TomeOfLifeGame() {
   const paidSpinPendingRef = useRef<SpinSlotOptions | null>(null)
   const freeSpinTimerRef = useRef<number | null>(null)
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const roundDebitRef = useRef(0)
   const roundPayoutRef = useRef(0)
   const bonusPlayedRef = useRef(0)
   const peakMultRef = useRef(1)
+  const bonusTriggeredRef = useRef(false)
   const activeTierRef = useRef<FeatureBuyTier['id'] | undefined>(undefined)
-  const autoResolverRef = useRef<((outcome: AutoOutcome) => void) | null>(null)
+  const activeHuntBonusIdRef = useRef<string | null>(null)
 
   const turboMode = useWalletStore((state) => state.turboMode)
   const setTurboMode = useWalletStore((state) => state.setTurboMode)
@@ -81,8 +133,17 @@ export function TomeOfLifeGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const pushToast = useWalletStore((state) => state.pushToast)
+  const pinned = useWalletStore((s) => s.pinnedGames.includes('tomeoflife'))
+  const togglePinnedGame = useWalletStore((s) => s.togglePinnedGame)
+
+  const collectMode = useBonusHuntStore((s) => s.collectMode)
+  const openingBonus = useBonusHuntStore((s) =>
+    s.openingIndex !== null ? s.queuedBonuses[s.openingIndex] ?? null : null,
+  )
 
   const [stake, setStake] = useState(10)
+  const [lastWin, setLastWin] = useState(0)
+  const [winPulseKey, setWinPulseKey] = useState(0)
   const [instantMode, setInstantMode] = useState(false)
   const [ante, setAnte] = useState(false)
   const [spinning, setSpinning] = useState(false)
@@ -96,19 +157,60 @@ export function TomeOfLifeGame() {
   const [bigWin, setBigWin] = useState<BetResult | null>(null)
   const [paytableOpen, setPaytableOpen] = useState(false)
   const [featureBuyOpen, setFeatureBuyOpen] = useState(false)
+  const [bonusHuntOpen, setBonusHuntOpen] = useState(false)
+  const [fairnessOpen, setFairnessOpen] = useState(false)
+  const [isFullscreen, setIsFullscreen] = useState(false)
   const [bonusBanner, setBonusBanner] = useState<BonusBanner | null>(null)
+  const [preBonusOffer, setPreBonusOffer] = useState<TomePreBonusOffer | null>(null)
   const [chapter, setChapter] = useState(1)
 
+  // Smart Auto-Spin state
+  const [autoConfig, setAutoConfig] = useState<AutoSpinConfig>(DEFAULT_AUTO_SPIN_CONFIG)
+  const [autoActive, setAutoActive] = useState(false)
+  const [autoRemaining, setAutoRemaining] = useState<number | null>(null)
+  const autoActiveRef = useRef(false)
+  const autoConfigRef = useRef<AutoSpinConfig>(DEFAULT_AUTO_SPIN_CONFIG)
+  const autoRemainingRef = useRef<number | null>(null)
+  const autoNetRef = useRef(0)
+
   const speed: SlotSpinSpeed = instantMode ? 'instant' : turboMode ? 'turbo' : 'normal'
+  const speedRef = useRef<SlotSpinSpeed>(speed)
+  useEffect(() => {
+    speedRef.current = speed
+  }, [speed])
+
   const template = useMemo(() => getSlotTemplate(TEMPLATE_ID), [])
 
-  const showBanner = useCallback((banner: BonusBanner, durationMs = 3400) => {
+  const stopAutoSpin = useCallback((reason?: string) => {
+    if (autoTimerRef.current) {
+      clearTimeout(autoTimerRef.current)
+      autoTimerRef.current = null
+    }
+    const wasActive = autoActiveRef.current
+    autoActiveRef.current = false
+    autoRemainingRef.current = null
+    setAutoActive(false)
+    setAutoRemaining(null)
+    if (wasActive && reason) {
+      pushToast({
+        id: `tome-auto-stop-${Date.now()}`,
+        title: 'Auto-Spin Stopped',
+        message: reason,
+        tone: 'info',
+        createdAt: Date.now(),
+      })
+    }
+  }, [pushToast])
+
+  const showBanner = useCallback((banner: BonusBanner, durationMs = 3800) => {
     if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current)
     setBonusBanner(banner)
-    bannerTimerRef.current = setTimeout(() => {
-      setBonusBanner(null)
-      bannerTimerRef.current = null
-    }, durationMs)
+    if (!banner.nextHuntEntry) {
+      bannerTimerRef.current = setTimeout(() => {
+        setBonusBanner(null)
+        bannerTimerRef.current = null
+      }, durationMs)
+    }
   }, [])
 
   const clearBanner = useCallback(() => {
@@ -124,10 +226,11 @@ export function TomeOfLifeGame() {
   }, [])
 
   const openFeatureBuyModal = useCallback(() => {
+    if (spinning || freeSpinsLeft > 0 || preBonusOffer) return
     setPaytableOpen(false)
     setFeatureBuyOpen(true)
     playSound('click')
-  }, [])
+  }, [freeSpinsLeft, preBonusOffer, spinning])
 
   const selectSpeed = useCallback((option: SlotSpinSpeed) => {
     playSound('click')
@@ -143,26 +246,322 @@ export function TomeOfLifeGame() {
     }
   }, [setTurboMode])
 
+  const handleToggleFullscreen = useCallback(() => {
+    const el = cinemaRef.current
+    if (!el || typeof document === 'undefined') return
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => {})
+    } else {
+      void el.requestFullscreen?.().catch(() => {})
+    }
+  }, [])
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement))
+    }
+    document.addEventListener('fullscreenchange', onFsChange)
+    return () => document.removeEventListener('fullscreenchange', onFsChange)
+  }, [])
+
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
       if (freeSpinTimerRef.current !== null) window.clearTimeout(freeSpinTimerRef.current)
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current)
-      if (autoResolverRef.current) {
-        autoResolverRef.current({ profit: 0, won: false })
-        autoResolverRef.current = null
-      }
+      if (autoTimerRef.current) clearTimeout(autoTimerRef.current)
+      autoActiveRef.current = false
       bgmEngine.stopBgm()
     }
   }, [])
 
+  // Dynamic Idle -> Bonus BGM Crossfade using games/tomeoflife
   useEffect(() => {
-    const bgmFolder = (template as { bgmFolder?: string }).bgmFolder || 'mummy'
-    bgmEngine.playSlotBgm(bgmFolder, freeSpinsLeft > 0 ? 'bonus' : 'idle')
-  }, [freeSpinsLeft, template])
+    bgmEngine.setSlotTheme(TEMPLATE_ID, freeSpinsLeft > 0 ? 'bonus' : 'idle')
+  }, [freeSpinsLeft])
 
-  // Spacebar slam-stop mid-spin (and dismiss any open big-win banner)
+  const startPaidSpinRef = useRef<(requestedStake: number, options?: { tier?: FeatureBuyTier }) => boolean>(() => false)
+
+  const evaluateAutoContinuation = useCallback((roundStake: number, roundDebit: number, roundPayout: number, bonusTriggered: boolean) => {
+    if (!autoActiveRef.current) return
+    const cfg = autoConfigRef.current
+    autoNetRef.current = round2(autoNetRef.current + (roundPayout - roundDebit))
+
+    if (bonusTriggered && cfg.stopOnBonus) {
+      stopAutoSpin('Chapter Free Spins triggered.')
+      return
+    }
+    if (cfg.stopOnBigWin50x && roundStake > 0 && roundPayout >= roundStake * 50) {
+      stopAutoSpin(`Big Win ≥ 50× (${formatMultiplier(roundPayout / roundStake)}) reached!`)
+      return
+    }
+    if (cfg.stopOnProfitEnabled && autoNetRef.current >= cfg.stopOnProfitGc) {
+      stopAutoSpin(`Profit limit reached (+${formatCredits(autoNetRef.current)}).`)
+      return
+    }
+    if (cfg.stopOnLossEnabled && autoNetRef.current <= -cfg.stopOnLossGc) {
+      stopAutoSpin(`Loss limit reached (${formatCredits(autoNetRef.current)}).`)
+      return
+    }
+
+    if (autoRemainingRef.current !== null) {
+      const nextRem = autoRemainingRef.current - 1
+      autoRemainingRef.current = nextRem
+      setAutoRemaining(nextRem)
+      if (nextRem <= 0) {
+        stopAutoSpin('Scheduled spins completed.')
+        return
+      }
+    }
+
+    const delay = speedRef.current === 'instant' ? 90 : speedRef.current === 'turbo' ? 220 : 460
+    if (autoTimerRef.current) clearTimeout(autoTimerRef.current)
+    autoTimerRef.current = setTimeout(() => {
+      if (!autoActiveRef.current) return
+      const ok = startPaidSpinRef.current(stake)
+      if (!ok) stopAutoSpin('Insufficient practice balance.')
+    }, delay)
+  }, [stake, stopAutoSpin])
+
+  const launchFreeSpin = useCallback(() => {
+    if (!mountedRef.current || spinning || freeSpinsLeft <= 0) return
+    setBigWin(null)
+    setFreeSpinsLeft((remaining) => Math.max(0, remaining - 1))
+    setChapter(nextInt('tome:chapter', 9) + 1)
+    freeSpinRef.current = true
+    setSpinning(true)
+    cabinetRef.current?.spin(speedRef.current, {
+      freeSpin: true,
+      featureTier: activeTierRef.current,
+      persistentMultiplier: globalMult,
+      bookSpecialSymbolId: bookSpecialSymbolId ?? undefined,
+    })
+  }, [bookSpecialSymbolId, freeSpinsLeft, globalMult, spinning])
+
+  useEffect(() => {
+    if (freeSpinsLeft <= 0 || spinning || preBonusOffer) return undefined
+    const delay = speed === 'instant' ? 80 : speed === 'turbo' ? 220 : 540
+    freeSpinTimerRef.current = window.setTimeout(launchFreeSpin, delay)
+    return () => {
+      if (freeSpinTimerRef.current !== null) window.clearTimeout(freeSpinTimerRef.current)
+    }
+  }, [freeSpinsLeft, launchFreeSpin, preBonusOffer, speed, spinning])
+
+  useEffect(() => {
+    if (!paidSpinPendingRef.current || !spinning || freeSpinRef.current) return
+    const spinOpts = paidSpinPendingRef.current
+    paidSpinPendingRef.current = null
+    cabinetRef.current?.spin(speed, spinOpts)
+  }, [speed, spinning, stake])
+
+  // Launch Pre-Bonus Offer (1-click Start or Mystery Chest reveal)
+  const launchPreBonusOffer = useCallback((offer: TomePreBonusOffer, chestBoost?: ChestReward) => {
+    const totalSpins = offer.freeSpins + (chestBoost?.extraSpins ?? 0)
+    const startMult = offer.startMultiplier + (chestBoost?.extraMult ?? 0)
+    setPreBonusOffer(null)
+    setBookSpecialSymbolId(offer.chosenSymbolId)
+    setGlobalMult(startMult)
+    setFreeSpinsTotal(totalSpins)
+    setFreeSpinsLeft(totalSpins)
+    playSound(chestBoost?.major ? 'bigwin' : 'slotBonusIntro')
+    showBanner(
+      {
+        kind: 'intro',
+        badge: chestBoost ? 'MYSTERY CHEST REVEAL!' : 'CHAPTER FREE SPINS',
+        title: chestBoost
+          ? `${chestBoost.label} · ${totalSpins} Free Spins`
+          : `${totalSpins} Free Spins Unlocked`,
+        subtitle: `Special Expanding Symbol: ${offer.chosenSymbolLabel} · ${startMult}× Mult`,
+        detail: 'Expands full-reel and pays non-adjacent across all 5 lines.',
+      },
+      3200,
+    )
+  }, [showBanner])
+
+  // Save triggered bonus to Multi-Slot Bonus Hunt
+  const bankOfferToBonusHunt = useCallback((offer: TomePreBonusOffer) => {
+    bonusHuntStore.getState().addQueuedBonus({
+      slotId: TEMPLATE_ID,
+      slotTitle: template.title,
+      stakeGc: offer.stakeGc,
+      freeSpins: offer.freeSpins,
+      globalMultiplier: offer.startMultiplier,
+      triggerCostGc: offer.triggerCostGc,
+    })
+    bonusHuntStore.getState().recordSessionSpin({
+      slotId: TEMPLATE_ID,
+      slotTitle: template.title,
+      stakeGc: offer.triggerCostGc,
+      winGc: offer.basePayoutGc,
+    })
+    playSound('chip')
+    pushToast({
+      id: `tome-hunt-save-${Date.now()}`,
+      title: 'Saved to Bonus Hunt',
+      message: `${template.title} (${offer.freeSpins} FS @ ${formatCredits(offer.stakeGc)}) banked in your hunt queue.`,
+      tone: 'success',
+      createdAt: Date.now(),
+    })
+    setPreBonusOffer(null)
+    setBookSpecialSymbolId(null)
+    setGlobalMult(1)
+    setFreeSpinsLeft(0)
+    setFreeSpinsTotal(0)
+    evaluateAutoContinuation(offer.stakeGc, offer.triggerCostGc, offer.basePayoutGc, true)
+  }, [evaluateAutoContinuation, pushToast, template.title])
+
+  // Auto-open queued Bonus Hunt entry for Tome of Life
+  useEffect(() => {
+    if (!openingBonus || openingBonus.status !== 'opening') return
+    if (openingBonus.slotId !== TEMPLATE_ID && openingBonus.slotId !== 'tomeoflife') return
+    if (spinning || freeSpinsLeft > 0 || preBonusOffer || !cabinetRef.current) return
+
+    stopAutoSpin()
+    setBigWin(null)
+    clearBanner()
+
+    const chosenId = chooseBookSpecialSymbol(TEMPLATE_ID, `hunt-tome-${openingBonus.id}`)
+    const chosenLabel = template.symbols.find((s) => s.id === chosenId)?.label ?? 'RELIC'
+    playSound('slotBookFlip')
+
+    activeHuntBonusIdRef.current = openingBonus.id
+    roundDebitRef.current = 0
+    roundPayoutRef.current = 0
+    bonusPlayedRef.current = 0
+    peakMultRef.current = openingBonus.globalMultiplier
+    bonusTriggeredRef.current = true
+    activeTierRef.current = undefined
+
+    setStake(openingBonus.stakeGc)
+    setBookSpecialSymbolId(chosenId)
+    setGlobalMult(openingBonus.globalMultiplier)
+    setFreeSpinsTotal(openingBonus.freeSpins)
+    setFreeSpinsLeft(openingBonus.freeSpins)
+    playSound('slotBonusIntro')
+    showBanner(
+      {
+        kind: 'intro',
+        badge: 'BONUS HUNT OPENING',
+        title: `${template.title} · ${openingBonus.freeSpins} Free Spins`,
+        subtitle: `Special: ${chosenLabel} · Stake ${formatCredits(openingBonus.stakeGc)}`,
+      },
+      3000,
+    )
+  }, [
+    clearBanner,
+    freeSpinsLeft,
+    openingBonus,
+    preBonusOffer,
+    showBanner,
+    spinning,
+    stopAutoSpin,
+    template.symbols,
+    template.title,
+  ])
+
+  const startPaidSpin = useCallback((
+    requestedStake: number,
+    options?: {
+      tier?: FeatureBuyTier
+    },
+  ): boolean => {
+    setBigWin(null)
+    clearBanner()
+    setFeatureBuyOpen(false)
+    setPaytableOpen(false)
+
+    if (spinning || freeSpinsLeft > 0 || preBonusOffer || !cabinetRef.current) {
+      return false
+    }
+    const safeStake = round2(Math.max(0.5, Number.isFinite(requestedStake) ? requestedStake : 1))
+    const tier = options?.tier
+    const boostTier = template.featureBuyTiers.find((t) => t.id === 'boost')
+    const costMult = tier ? tier.costMultiplier : ante ? (boostTier?.costMultiplier ?? 1.5) : 1
+    const debit = round2(safeStake * costMult)
+
+    if (!placeStake(debit, 'tomeoflife')) {
+      playSound('lose')
+      pushToast({
+        id: `tome-balance-${Date.now()}`,
+        title: 'Spin paused',
+        message: 'Practice balance is too low for that practice stake.',
+        tone: 'warning',
+        createdAt: Date.now(),
+      })
+      return false
+    }
+
+    const startMult = tier?.startMultiplier ?? 1
+    const tierId: FeatureBuyTier['id'] | undefined = tier?.id ?? (ante ? 'boost' : undefined)
+    roundDebitRef.current = debit
+    roundPayoutRef.current = 0
+    bonusPlayedRef.current = 0
+    peakMultRef.current = startMult
+    bonusTriggeredRef.current = false
+    activeTierRef.current = tierId
+    activeHuntBonusIdRef.current = null
+
+    setStake(safeStake)
+    setGlobalMult(startMult)
+    setBookSpecialSymbolId(null)
+    setFreeSpinsTotal(0)
+    paidSpinPendingRef.current = {
+      featureTier: tierId,
+      guaranteedScatters: tier?.guaranteedScatters ?? 0,
+      persistentMultiplier: startMult,
+    }
+    chargedRef.current = true
+    freeSpinRef.current = false
+    setSpinning(true)
+    setAnticipation(false)
+    playSound('chip')
+    return true
+  }, [ante, clearBanner, freeSpinsLeft, placeStake, preBonusOffer, pushToast, spinning, template.featureBuyTiers])
+
+  useEffect(() => {
+    startPaidSpinRef.current = startPaidSpin
+  }, [startPaidSpin])
+
+  const handlePrimarySpin = useCallback(() => {
+    setBigWin(null)
+    if (preBonusOffer) {
+      launchPreBonusOffer(preBonusOffer)
+      return
+    }
+    if (spinning) {
+      cabinetRef.current?.slamStop()
+      return
+    }
+    startPaidSpin(stake)
+  }, [launchPreBonusOffer, preBonusOffer, spinning, stake, startPaidSpin])
+
+  const handleStartAuto = useCallback((cfg: AutoSpinConfig) => {
+    if (spinning || freeSpinsLeft > 0 || preBonusOffer) return
+    setAutoConfig(cfg)
+    autoConfigRef.current = cfg
+    autoActiveRef.current = true
+    autoNetRef.current = 0
+    const initialCount = cfg.count === 'infinite' ? null : cfg.count
+    autoRemainingRef.current = initialCount
+    setAutoActive(true)
+    setAutoRemaining(initialCount)
+    const ok = startPaidSpin(stake)
+    if (!ok) stopAutoSpin('Insufficient practice balance.')
+  }, [freeSpinsLeft, preBonusOffer, spinning, stake, startPaidSpin, stopAutoSpin])
+
+  const handleBuyTier = useCallback((tier: FeatureBuyTier) => {
+    stopAutoSpin()
+    if (tier.id === 'boost') {
+      setAnte(true)
+      setFeatureBuyOpen(false)
+      startPaidSpin(stake, { tier })
+      return
+    }
+    startPaidSpin(stake, { tier })
+  }, [stake, startPaidSpin, stopAutoSpin])
+
+  // Spacebar: spin when idle, start bonus on pre-bonus card, or slam-stop mid-spin
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code !== 'Space' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
@@ -182,143 +581,20 @@ export function TomeOfLifeGame() {
         }
       }
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
       setBigWin(null)
-      if (spinning) {
-        event.preventDefault()
-        event.stopImmediatePropagation()
+      if (preBonusOffer) {
+        launchPreBonusOffer(preBonusOffer)
+      } else if (spinning) {
         cabinetRef.current?.slamStop()
+      } else if (freeSpinsLeft === 0 && !autoActiveRef.current) {
+        startPaidSpin(stake)
       }
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [spinning])
-
-  const settleAutoIfComplete = useCallback(() => {
-    if (!autoResolverRef.current) return
-    const resolver = autoResolverRef.current
-    autoResolverRef.current = null
-    const profit = round2(roundPayoutRef.current - roundDebitRef.current)
-    resolver({ profit, won: profit > 0 })
-  }, [])
-
-  const launchFreeSpin = useCallback(() => {
-    if (!mountedRef.current || spinning || freeSpinsLeft <= 0) return
-    setBigWin(null)
-    setFreeSpinsLeft((remaining) => Math.max(0, remaining - 1))
-    setChapter(nextInt('tome:chapter', 9) + 1)
-    freeSpinRef.current = true
-    setSpinning(true)
-    cabinetRef.current?.spin(speed, {
-      freeSpin: true,
-      featureTier: activeTierRef.current,
-      persistentMultiplier: globalMult,
-      bookSpecialSymbolId: bookSpecialSymbolId ?? undefined,
-    })
-  }, [bookSpecialSymbolId, freeSpinsLeft, globalMult, speed, spinning])
-
-  useEffect(() => {
-    if (freeSpinsLeft <= 0 || spinning) return undefined
-    const delay = speed === 'instant' ? 80 : speed === 'turbo' ? 220 : 540
-    freeSpinTimerRef.current = window.setTimeout(launchFreeSpin, delay)
-    return () => {
-      if (freeSpinTimerRef.current !== null) window.clearTimeout(freeSpinTimerRef.current)
-    }
-  }, [freeSpinsLeft, launchFreeSpin, speed, spinning])
-
-  useEffect(() => {
-    if (!paidSpinPendingRef.current || !spinning || freeSpinRef.current) return
-    const spinOpts = paidSpinPendingRef.current
-    paidSpinPendingRef.current = null
-    cabinetRef.current?.spin(speed, spinOpts)
-  }, [speed, spinning, stake])
-
-  const startPaidSpin = useCallback((
-    requestedStake: number,
-    options?: {
-      tier?: FeatureBuyTier
-      onSettled?: (outcome: AutoOutcome) => void
-    },
-  ) => {
-    setBigWin(null)
-    clearBanner()
-    setFeatureBuyOpen(false)
-    setPaytableOpen(false)
-
-    if (spinning || freeSpinsLeft > 0 || !cabinetRef.current) {
-      options?.onSettled?.({ profit: 0, won: false })
-      return
-    }
-    const safeStake = Math.max(1, Number.isFinite(requestedStake) ? requestedStake : 1)
-    const tier = options?.tier
-    const boostTier = template.featureBuyTiers.find((t) => t.id === 'boost')
-    const costMult = tier ? tier.costMultiplier : ante ? (boostTier?.costMultiplier ?? 1.5) : 1
-    const debit = round2(safeStake * costMult)
-
-    if (!placeStake(debit, 'tomeoflife')) {
-      playSound('lose')
-      pushToast({
-        id: `tome-balance-${Date.now()}`,
-        title: 'Spin paused',
-        message: 'Practice balance is too low for that practice stake.',
-        tone: 'warning',
-        createdAt: Date.now(),
-      })
-      options?.onSettled?.({ profit: 0, won: false })
-      return
-    }
-
-    const startMult = tier?.startMultiplier ?? 1
-    const tierId: FeatureBuyTier['id'] | undefined = tier?.id ?? (ante ? 'boost' : undefined)
-    roundDebitRef.current = debit
-    roundPayoutRef.current = 0
-    bonusPlayedRef.current = 0
-    peakMultRef.current = startMult
-    activeTierRef.current = tierId
-    autoResolverRef.current = options?.onSettled ?? null
-
-    setStake(safeStake)
-    setGlobalMult(startMult)
-    setBookSpecialSymbolId(null)
-    setFreeSpinsTotal(0)
-    paidSpinPendingRef.current = {
-      featureTier: tierId,
-      guaranteedScatters: tier?.guaranteedScatters ?? 0,
-      persistentMultiplier: startMult,
-    }
-    chargedRef.current = true
-    freeSpinRef.current = false
-    setSpinning(true)
-    setAnticipation(false)
-    playSound('chip')
-  }, [ante, clearBanner, freeSpinsLeft, placeStake, pushToast, spinning, template.featureBuyTiers])
-
-  const handlePlay = useCallback((requestedStake: number) => {
-    setBigWin(null)
-    if (spinning) {
-      cabinetRef.current?.slamStop()
-      return
-    }
-    startPaidSpin(requestedStake)
-  }, [spinning, startPaidSpin])
-
-  const handleAutoTick = useCallback(async (): Promise<AutoOutcome> => {
-    setBigWin(null)
-    const activeStake = readDockStake(stake)
-    return new Promise<AutoOutcome>((resolve) => {
-      startPaidSpin(activeStake, { onSettled: resolve })
-    })
-  }, [stake, startPaidSpin])
-
-  const handleBuyTier = useCallback((tier: FeatureBuyTier) => {
-    const activeStake = readDockStake(stake)
-    if (tier.id === 'boost') {
-      setAnte(true)
-      setFeatureBuyOpen(false)
-      startPaidSpin(activeStake, { tier })
-      return
-    }
-    startPaidSpin(activeStake, { tier })
-  }, [stake, startPaidSpin])
+  }, [freeSpinsLeft, launchPreBonusOffer, preBonusOffer, spinning, stake, startPaidSpin])
 
   const handleSpinComplete = useCallback((result: SlotEvaluation) => {
     const isPaidRound = chargedRef.current
@@ -333,6 +609,13 @@ export function TomeOfLifeGame() {
     const payout = round2(result.totalPayout)
     roundPayoutRef.current = round2(roundPayoutRef.current + payout)
     peakMultRef.current = Math.max(peakMultRef.current, result.effectiveMultiplier)
+
+    if (payout > 0) {
+      setLastWin(payout)
+      setWinPulseKey((k) => k + 1)
+    } else if (!isFreeRound) {
+      setLastWin(0)
+    }
 
     if (isFreeRound) {
       bonusPlayedRef.current += 1
@@ -361,6 +644,7 @@ export function TomeOfLifeGame() {
     if (payout >= stake * 10) setBigWin(entry)
 
     if (result.freeSpinsAwarded > 0) {
+      bonusTriggeredRef.current = true
       let chosenId = bookSpecialSymbolId
       if (!chosenId) {
         chosenId = chooseBookSpecialSymbol(TEMPLATE_ID, `tome-book-${sequenceRef.current}`)
@@ -368,43 +652,120 @@ export function TomeOfLifeGame() {
         playSound('slotBookFlip')
       }
       const chosenLabel = template.symbols.find((s) => s.id === chosenId)?.label ?? 'RELIC'
-      setFreeSpinsTotal((curr) => curr + result.freeSpinsAwarded)
-      setFreeSpinsLeft((current) => current + result.freeSpinsAwarded)
+
+      // Retrigger during active Free Spins adds directly
+      if (isFreeRound) {
+        setFreeSpinsTotal((curr) => curr + result.freeSpinsAwarded)
+        setFreeSpinsLeft((current) => current + result.freeSpinsAwarded)
+        playSound('slotBonusIntro')
+        showBanner(
+          {
+            kind: 'intro',
+            badge: 'CHAPTER RETRIGGER!',
+            title: `+${result.freeSpinsAwarded} Extra Free Spins`,
+            subtitle: `Special Expanding Symbol: ${chosenLabel}`,
+          },
+          2600,
+        )
+        return
+      }
+
+      // Initial Free Spins trigger -> Pre-Bonus Pick / Mystery Chest / Bonus Hunt Collect
+      const offer: TomePreBonusOffer = {
+        freeSpins: result.freeSpinsAwarded,
+        startMultiplier: Math.max(1, globalMult),
+        chosenSymbolId: chosenId,
+        chosenSymbolLabel: chosenLabel,
+        stakeGc: stake,
+        triggerCostGc: roundDebitRef.current,
+        basePayoutGc: roundPayoutRef.current,
+      }
+
+      const isCollectMode = bonusHuntStore.getState().collectMode
+      if (autoActiveRef.current) {
+        if (autoConfigRef.current.stopOnBonus) {
+          stopAutoSpin('Chapter Free Spins triggered!')
+          setPreBonusOffer(offer)
+          return
+        }
+        if (isCollectMode) {
+          bankOfferToBonusHunt(offer)
+          return
+        }
+        launchPreBonusOffer(offer)
+        return
+      }
+
       playSound('slotBonusIntro')
-      showBanner(
-        {
-          kind: 'intro',
-          badge: isFreeRound ? 'CHAPTER RETRIGGER!' : 'CHAPTER FREE SPINS',
-          title: `${result.freeSpinsAwarded} Free Spins Unlocked`,
-          subtitle: `Special Expanding Symbol: ${chosenLabel}`,
-          detail: 'Expands full-reel and pays non-adjacent across all 5 lines.',
-        },
-        3200,
-      )
+      setPreBonusOffer(offer)
       return
     }
 
     if (freeSpinsLeft <= 0) {
+      bonusHuntStore.getState().recordSessionSpin({
+        slotId: TEMPLATE_ID,
+        slotTitle: template.title,
+        stakeGc: roundDebitRef.current,
+        winGc: roundPayoutRef.current,
+      })
+
+      let nextHuntEntry: QueuedBonusEntry | null = null
+      if (activeHuntBonusIdRef.current) {
+        bonusHuntStore.getState().recordOpenedBonus(activeHuntBonusIdRef.current, roundPayoutRef.current)
+        nextHuntEntry = bonusHuntStore.getState().advanceOpening()
+        activeHuntBonusIdRef.current = null
+      }
+
       if (bonusPlayedRef.current > 0) {
+        setLastWin(round2(roundPayoutRef.current))
+        setWinPulseKey((k) => k + 1)
         showBanner(
           {
             kind: 'recap',
-            badge: 'CHAPTER RECAP',
+            badge: nextHuntEntry ? 'BONUS HUNT OPENED' : 'CHAPTER RECAP',
             title: `${formatCredits(roundPayoutRef.current)} Won`,
             subtitle: `${bonusPlayedRef.current} Free Spins · Peak ${formatMultiplier(peakMultRef.current)}`,
-            detail: 'All virtual GC practice-credit returns credited.',
+            detail: nextHuntEntry
+              ? `Next queued bonus: ${nextHuntEntry.slotTitle}`
+              : 'All virtual GC practice-credit returns credited.',
+            nextHuntEntry,
           },
-          4200,
+          4800,
         )
         if (roundPayoutRef.current >= stake * 10) {
           playSound('slotCoinShower')
         }
         setBookSpecialSymbolId(null)
         setGlobalMult(1)
+        setFreeSpinsTotal(0)
       }
-      settleAutoIfComplete()
+
+      evaluateAutoContinuation(
+        stake,
+        roundDebitRef.current,
+        roundPayoutRef.current,
+        bonusTriggeredRef.current,
+      )
     }
-  }, [bookSpecialSymbolId, creditReturn, freeSpinsLeft, settleAutoIfComplete, showBanner, stake, template.symbols])
+  }, [
+    bankOfferToBonusHunt,
+    bookSpecialSymbolId,
+    creditReturn,
+    evaluateAutoContinuation,
+    freeSpinsLeft,
+    globalMult,
+    launchPreBonusOffer,
+    showBanner,
+    stake,
+    stopAutoSpin,
+    template.symbols,
+    template.title,
+  ])
+
+  const handleJumpToSlot = useCallback((nextId: SlotTemplateId) => {
+    if (nextId === TEMPLATE_ID) return
+    navigate(slotRouteForId(nextId))
+  }, [navigate])
 
   const boostTier = useMemo(
     () => template.featureBuyTiers.find((t) => t.id === 'boost'),
@@ -414,174 +775,145 @@ export function TomeOfLifeGame() {
     () => template.featureBuyTiers.find((t) => t.id === 'standard') ?? template.featureBuyTiers[1],
     [template.featureBuyTiers],
   )
-  const activeDockStake = readDockStake(stake)
-  const quickBuyPreviewDebit = round2(activeDockStake * (standardTier?.costMultiplier ?? 80))
+  const quickBuyPreviewDebit = round2(stake * (standardTier?.costMultiplier ?? 80))
   const chosenSpecialLabel = bookSpecialSymbolId
     ? template.symbols.find((s) => s.id === bookSpecialSymbolId)?.label ?? 'RELIC'
     : null
-  const expectedMult = lastResult?.effectiveMultiplier && lastResult.effectiveMultiplier > 0
-    ? round2(lastResult.effectiveMultiplier)
-    : 2.5
 
   return (
-    <>
-      <GameWorkspace
-        game="tomeoflife"
-        onPlay={handlePlay}
-        results={results}
-        activeRound={false}
-        supportsAuto
-        onAutoTick={handleAutoTick}
-        expectedMultiplier={expectedMult}
-        turboMode={turboMode}
-        betDockChildren={(
-          <>
-            <div className="rounded-xl border border-violet-400/25 bg-[var(--bg-canvas)]/70 px-3 py-2 text-xs text-[var(--text-primary)]">
-              <div className="flex items-center justify-between gap-2 font-semibold">
-                <span className="flex items-center gap-1.5">
-                  <BookOpen className="h-4 w-4 text-violet-300" /> Tome Chapter {chapter}
-                </span>
-                <span className="rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-bold text-violet-200">
-                  Max {template.maxWin}
-                </span>
-              </div>
-              <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
-                {chosenSpecialLabel
-                  ? `Active Expanding Symbol: ${chosenSpecialLabel}`
-                  : '5×3 Book Slot · Special Expanding Symbol Bonus'}
-              </p>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5">
-              {(['normal', 'turbo', 'instant'] as const).map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => selectSpeed(option)}
-                  className={`rounded-lg border px-2 py-2 text-[10px] font-semibold capitalize transition ${
-                    speed === option
-                      ? 'border-violet-300/70 bg-violet-400/20 text-violet-100'
-                      : 'border-[var(--border)] bg-[var(--bg-canvas)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                  aria-pressed={speed === option}
-                >
-                  {option === 'turbo' ? '⚡ Turbo' : option}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/40 px-3 py-2">
-              <div className="min-w-0">
-                <span className="block text-xs font-medium text-[var(--text-primary)]">
-                  {boostTier?.label ?? 'Arcane Ink'} ({boostTier?.costMultiplier ?? 1.5}×)
-                </span>
-                <span className="block truncate text-[10px] text-[var(--text-muted)]">
-                  {boostTier?.subtitle ?? 'Boosted Tome scatter frequency'}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => { setAnte((v) => !v); playSound('click') }}
-                aria-pressed={ante}
-                aria-label="Toggle arcane ink boost"
-                className={`h-5 w-9 shrink-0 rounded-full p-0.5 transition ${ante ? 'bg-violet-400' : 'bg-[var(--bg-surface-hover)]'}`}
-              >
-                <span className={`block h-4 w-4 rounded-full bg-white transition ${ante ? 'translate-x-4' : ''}`} />
-              </button>
-            </div>
-
-            <button
-              type="button"
-              disabled={spinning || freeSpinsLeft > 0}
-              onClick={openFeatureBuyModal}
-              className="flex w-full items-center justify-between gap-2 rounded-xl border border-violet-300/50 bg-gradient-to-r from-violet-500/25 via-fuchsia-500/15 to-amber-500/15 px-3 py-2.5 text-xs font-bold text-violet-100 transition hover:border-violet-300/80 disabled:opacity-40"
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <main className="mx-auto max-w-[1440px] px-3 py-3 sm:px-5 lg:px-6">
+        {/* Top Cinema Breadcrumb & Slot Header Bar */}
+        <header className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-400/35 bg-[var(--bg-panel)]/90 px-3.5 py-2 shadow-lg backdrop-blur-md">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Link
+              to="/"
+              title="Back to GamPo Lobby"
+              className="inline-flex shrink-0 items-center rounded-md py-0.5 transition hover:opacity-90"
             >
-              <span className="flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                Practice Feature Buy
-              </span>
-              <span className="rounded-md bg-black/40 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200 tabular-nums">
-                {template.featureBuyTiers.length} Tiers · {formatCredits(quickBuyPreviewDebit)}
-              </span>
-            </button>
+              <span className="gampo-wordmark text-[20px]">GamPo</span>
+            </Link>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+            <Link
+              to="/slots-lobby"
+              className="text-xs font-bold text-[var(--text-secondary)] transition hover:text-[var(--accent-gold)]"
+            >
+              Slots
+            </Link>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+            <h1 className="truncate text-sm font-black text-[var(--text-primary)] sm:text-base">
+              {template.title}
+            </h1>
+            <span className="rounded-md bg-violet-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-violet-200">
+              Chapter {chapter} · Book Expand
+            </span>
+            <span className="rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-gold)]">
+              Max {template.maxWin}
+            </span>
+            <span className="hidden rounded-md border border-[var(--accent-primary)]/25 bg-[var(--accent-primary)]/10 px-2 py-0.5 text-[10px] font-bold text-[var(--accent-primary)] tabular-nums sm:inline">
+              {template.nominalRtpPct.toFixed(1)}% RTP
+            </span>
+          </div>
 
-            {spinning && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {collectMode && (
               <button
                 type="button"
-                onClick={() => cabinetRef.current?.slamStop()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-violet-300/70 bg-violet-400/20 px-3 py-2 text-xs font-extrabold text-violet-100 transition hover:bg-violet-400/30"
+                onClick={() => setBonusHuntOpen(true)}
+                className="inline-flex items-center gap-1 rounded-full border border-amber-400/55 bg-amber-500/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200"
               >
-                <Zap className="h-3.5 w-3.5 fill-current" />
-                Slam Stop Reels (Space)
+                <BookmarkCheck className="h-3 w-3 text-amber-300" />
+                Collect On
               </button>
             )}
 
+            {freeSpinsLeft > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-violet-300/50 bg-violet-500/20 px-2.5 py-1 text-[11px] font-bold text-violet-100 tabular-nums">
+                <Flame className="h-3.5 w-3.5 text-fuchsia-300" />
+                FS {freeSpinsLeft} · {globalMult}×
+              </span>
+            )}
+
+            {chosenSpecialLabel && (
+              <span className="rounded-full border border-amber-300/50 bg-amber-400/15 px-2.5 py-1 text-[11px] font-black text-amber-200">
+                SPECIAL: {chosenSpecialLabel}
+              </span>
+            )}
+
+            <div className="no-scrollbar hidden items-center gap-1 overflow-x-auto lg:flex">
+              {results.slice(0, 5).map((item) => (
+                <span
+                  key={item.id}
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                    item.won
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                      : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {item.multiplier.toFixed(2)}×
+                </span>
+              ))}
+            </div>
+
             <button
               type="button"
-              onClick={openRulesModal}
-              className="w-full rounded-xl border border-[var(--accent-gold)]/35 bg-[var(--accent-gold)]/10 px-3 py-2 text-xs font-semibold text-[var(--accent-gold)] transition hover:bg-[var(--accent-gold)]/20"
+              onClick={() => {
+                playSound('click')
+                togglePinnedGame('tomeoflife')
+              }}
+              aria-label={pinned ? 'Unpin Tome of Life' : 'Pin Tome of Life'}
+              aria-pressed={pinned}
+              className={`grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] transition ${
+                pinned
+                  ? 'bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent-gold)]'
+              }`}
             >
-              Rules & Paytable
+              <Star className={`h-3.5 w-3.5 ${pinned ? 'fill-current' : ''}`} />
             </button>
-          </>
-        )}
-      >
-        <section className="relative overflow-hidden rounded-2xl border border-violet-400/30 bg-[radial-gradient(circle_at_50%_10%,rgba(139,92,246,.22),transparent_52%),var(--bg-panel)] p-3 shadow-xl sm:p-4">
-          {anticipation && (
-            <div
-              className="pointer-events-none absolute inset-x-8 top-14 h-1 animate-pulse bg-gradient-to-r from-transparent via-fuchsia-300 to-transparent shadow-[0_0_22px_rgba(217,70,239,.9)]"
-              aria-label="Scatter anticipation beam"
-            />
-          )}
 
-          <div className="relative mb-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5 rounded-full border border-violet-300/40 bg-[var(--bg-canvas)]/85 px-3 py-1 text-xs font-bold text-[var(--text-primary)]">
-                <Flame className="h-3.5 w-3.5 text-fuchsia-300" />
-                {freeSpinsLeft > 0
-                  ? `FS ${freeSpinsLeft} · ${globalMult}×`
-                  : `Tome of Life · Chapter ${chapter}`}
-              </div>
-              {chosenSpecialLabel && (
-                <span className="rounded-full border border-amber-300/50 bg-amber-400/15 px-2.5 py-1 text-[11px] font-black text-amber-200">
-                  SPECIAL: {chosenSpecialLabel}
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <div className="no-scrollbar hidden items-center gap-1.5 overflow-x-auto sm:flex">
-                {results.slice(0, 5).map((item) => (
-                  <span
-                    key={item.id}
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
-                      item.won
-                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
-                        : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {item.multiplier.toFixed(2)}×
-                  </span>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={openRulesModal}
-                className="inline-flex items-center gap-1 rounded-lg border border-violet-300/35 bg-[var(--bg-canvas)]/70 px-2.5 py-1 text-[11px] font-semibold text-violet-200 hover:border-violet-300/70"
-              >
-                <HelpCircle className="h-3 w-3" />
-                Rules & Paytable
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                setFairnessOpen(true)
+              }}
+              aria-label="Verify provable fairness"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-xs font-bold text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary)]"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Fairness</span>
+            </button>
           </div>
+        </header>
 
+        {/* FULL-WIDTH 16:9 CINEMA CABINET + WELDED BOTTOM CONSOLE */}
+        <section
+          ref={cinemaRef}
+          aria-label="Tome of Life 16:9 cinema stage"
+          className={`overflow-hidden rounded-2xl border border-violet-300/40 bg-[#080412] shadow-2xl ${
+            isFullscreen ? 'flex h-screen flex-col justify-between rounded-none border-0' : ''
+          }`}
+          style={{ boxShadow: '0 0 64px rgba(168, 85, 247, 0.24)' }}
+        >
           <div
             onClick={() => {
+              if (preBonusOffer) return
               if (spinning) cabinetRef.current?.slamStop()
             }}
-            className={`relative overflow-hidden rounded-2xl border border-violet-300/30 bg-[#080412] ${spinning ? 'cursor-pointer' : ''}`}
-            style={{ boxShadow: '0 0 48px rgba(168, 85, 247, 0.22)' }}
+            className={`relative w-full overflow-hidden bg-[#080412] ${
+              isFullscreen
+                ? 'flex-1'
+                : 'h-[450px] sm:h-[510px] lg:aspect-[16/9] lg:h-auto lg:max-h-[72vh] lg:min-h-[500px]'
+            } ${spinning && !preBonusOffer ? 'cursor-pointer' : ''}`}
           >
+            {anticipation && (
+              <div
+                className="pointer-events-none absolute inset-x-8 top-4 z-20 h-1 animate-pulse bg-gradient-to-r from-transparent via-fuchsia-300 to-transparent shadow-[0_0_22px_rgba(217,70,239,.9)]"
+                aria-label="Scatter anticipation beam"
+              />
+            )}
+
             <PixiSlotCabinet
               ref={cabinetRef}
               templateId={TEMPLATE_ID}
@@ -591,12 +923,93 @@ export function TomeOfLifeGame() {
               globalMultiplier={globalMult}
               bookSpecialSymbolId={bookSpecialSymbolId}
               onSpinComplete={handleSpinComplete}
+              onOpenFeatureBuy={openFeatureBuyModal}
+              cinemaMode={true}
               ariaLabel="Tome of Life five by three slot cabinet"
-              className="h-[436px] sm:h-[452px]"
+              className="h-full w-full"
             />
 
+            {/* Non-blocking Pre-Bonus Interactive Card */}
+            {preBonusOffer && (
+              <div
+                className="pointer-events-none absolute inset-x-3 top-3 z-30 flex justify-center"
+                role="region"
+                aria-label="Tome of Life Pre-Bonus Options"
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="pointer-events-auto w-full max-w-lg rounded-2xl border border-violet-300/75 bg-[#0b0719]/95 p-4 text-white shadow-[0_24px_64px_rgba(0,0,0,0.8)] backdrop-blur-xl"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] font-black uppercase tracking-[0.22em] text-violet-300">
+                        Chapter Free Spins · Pre-Bonus Pick
+                      </p>
+                      <h3 className="mt-0.5 text-lg font-black text-white">
+                        {preBonusOffer.freeSpins} Free Spins · {preBonusOffer.startMultiplier}× Start
+                      </h3>
+                      <p className="text-xs font-bold text-amber-300">
+                        Special Expanding Symbol: {preBonusOffer.chosenSymbolLabel}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => launchPreBonusOffer(preBonusOffer)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      Start Free Spins
+                    </button>
+                  </div>
+
+                  <div className="mt-3 rounded-xl border border-white/10 bg-black/35 p-2.5">
+                    <p className="mb-2 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
+                      <Gift className="h-3.5 w-3.5" />
+                      Pick 1 of 3 Mystery Chests (+2/+4 Spins or +1×/+2× Mult)
+                    </p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[0, 1, 2].map((chestIdx) => (
+                        <button
+                          key={chestIdx}
+                          type="button"
+                          onClick={() => {
+                            const reward = rollTomePreBonusChest(chestIdx, sequenceRef.current++)
+                            launchPreBonusOffer(preBonusOffer, reward)
+                          }}
+                          className="group flex flex-col items-center justify-center rounded-xl border border-amber-400/40 bg-gradient-to-b from-amber-500/20 to-amber-900/15 px-2 py-2.5 text-center transition hover:scale-[1.03] hover:border-amber-300 hover:bg-amber-400/25"
+                        >
+                          <Gift className="h-5 w-5 text-amber-300 transition group-hover:scale-110" />
+                          <span className="mt-1 text-[11px] font-black text-amber-100">
+                            Chest {chestIdx + 1}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-400">
+                      Single click launches immediately · Space also starts.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => bankOfferToBonusHunt(preBonusOffer)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                        collectMode
+                          ? 'border-amber-300 bg-amber-400 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.45)] hover:brightness-110'
+                          : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                      }`}
+                    >
+                      <BookmarkCheck className="h-3.5 w-3.5" />
+                      Save to Bonus Hunt
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Non-blocking Bonus Intro / Recap floating banner */}
-            {bonusBanner && (
+            {bonusBanner && !preBonusOffer && (
               <div
                 className="pointer-events-none absolute inset-x-3 top-3 z-20 flex justify-center"
                 role="status"
@@ -607,7 +1020,7 @@ export function TomeOfLifeGame() {
                     e.stopPropagation()
                     clearBanner()
                   }}
-                  className="pointer-events-auto flex max-w-md cursor-pointer items-center gap-3 rounded-2xl border border-violet-300/70 bg-[#0b0719]/92 px-4 py-2.5 shadow-2xl backdrop-blur-md transition hover:scale-[1.01]"
+                  className="pointer-events-auto flex max-w-lg cursor-pointer items-center gap-3 rounded-2xl border border-violet-300/70 bg-[#0b0719]/94 px-4 py-2.5 shadow-2xl backdrop-blur-md transition hover:scale-[1.01]"
                 >
                   <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-violet-500/25 text-violet-200">
                     {bonusBanner.kind === 'intro' ? <Sparkles className="h-4 w-4" /> : <Award className="h-4 w-4" />}
@@ -622,6 +1035,21 @@ export function TomeOfLifeGame() {
                       <p className="truncate text-[10px] text-slate-400">{bonusBanner.detail}</p>
                     )}
                   </div>
+                  {bonusBanner.nextHuntEntry && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        const next = bonusBanner.nextHuntEntry
+                        clearBanner()
+                        if (next) navigate(slotRouteForId(next.slotId))
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-slate-950 hover:brightness-110"
+                    >
+                      <Play className="h-3 w-3 fill-current" />
+                      Open Next
+                    </button>
+                  )}
                   <button
                     type="button"
                     aria-label="Dismiss banner"
@@ -638,36 +1066,94 @@ export function TomeOfLifeGame() {
             )}
           </div>
 
-          <div className="relative mt-2.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/65 px-3 py-1.5">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Special</span>
-              <span className="truncate text-xs font-bold text-violet-200">{chosenSpecialLabel ?? 'Book Expand'}</span>
-            </div>
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/65 px-3 py-1.5">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Multiplier</span>
-              <span className="text-xs font-bold text-[var(--text-primary)] tabular-nums">
-                {lastResult ? formatMultiplier(lastResult.effectiveMultiplier) : `${globalMult}×`}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/65 px-3 py-1.5">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Last Page</span>
-              <span className="text-xs font-bold text-[var(--text-primary)] tabular-nums">
-                {lastResult ? formatCredits(lastResult.totalPayout) : '0.00 GC'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/65 px-3 py-1.5">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Status</span>
-              <span className="truncate text-xs font-bold text-[var(--text-primary)] capitalize">
-                {freeSpinsLeft > 0
-                  ? `FS ${freeSpinsTotal - freeSpinsLeft + 1}/${freeSpinsTotal}`
-                  : spinning
-                    ? `Spinning · ${speed}`
-                    : `Ready · ${speed}`}
-              </span>
-            </div>
-          </div>
+          {/* Seamless Docked Bottom AAA Slot Cinema Console */}
+          <SlotCinemaConsole
+            currentSlotId={TEMPLATE_ID}
+            accentHex="#a78bfa"
+            balance={balance}
+            lastWin={lastWin}
+            winPulseKey={winPulseKey}
+            stake={stake}
+            onStakeChange={setStake}
+            ante={ante}
+            anteLabel={boostTier?.label ? 'Arcane' : 'Ante'}
+            anteMultiplier={boostTier?.costMultiplier ?? 1.5}
+            onToggleAnte={() => setAnte((v) => !v)}
+            featureBuyCostGc={quickBuyPreviewDebit}
+            featureBuyTierCount={template.featureBuyTiers.length}
+            onOpenFeatureBuy={openFeatureBuyModal}
+            speed={speed}
+            onSelectSpeed={selectSpeed}
+            spinning={spinning}
+            freeSpinsRemaining={freeSpinsLeft}
+            freeSpinsTotal={freeSpinsTotal}
+            onSpin={handlePrimarySpin}
+            onSlamStop={() => cabinetRef.current?.slamStop()}
+            onOpenPaytable={openRulesModal}
+            onOpenBonusHunt={() => setBonusHuntOpen(true)}
+            onSelectSlot={handleJumpToSlot}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={handleToggleFullscreen}
+            autoActive={autoActive}
+            autoRemaining={autoRemaining}
+            autoConfig={autoConfig}
+            onAutoConfigChange={(next) => {
+              setAutoConfig(next)
+              autoConfigRef.current = next
+            }}
+            onStartAuto={handleStartAuto}
+            onStopAuto={() => stopAutoSpin('Stopped by player.')}
+          />
         </section>
-      </GameWorkspace>
+
+        {/* Full-Width Telemetry Strip */}
+        <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/85 px-3.5 py-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Special</span>
+            <span className="truncate text-xs font-extrabold text-violet-200">{chosenSpecialLabel ?? 'Book Expand'}</span>
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/85 px-3.5 py-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Multiplier</span>
+            <span className="text-xs font-extrabold text-[var(--text-primary)] tabular-nums">
+              {lastResult ? formatMultiplier(lastResult.effectiveMultiplier) : `${globalMult}×`}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/85 px-3.5 py-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Last Page</span>
+            <span className="text-xs font-extrabold text-[var(--text-primary)] tabular-nums">
+              {lastResult ? formatCredits(lastResult.totalPayout) : '0.00 GC'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/85 px-3.5 py-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Status</span>
+            <span className="truncate text-xs font-extrabold capitalize text-[var(--text-primary)]">
+              {freeSpinsLeft > 0
+                ? `FS ${Math.max(1, freeSpinsTotal - freeSpinsLeft + 1)}/${Math.max(freeSpinsTotal, freeSpinsLeft)}`
+                : spinning
+                  ? `Spinning · ${speed}`
+                  : `Ready · ${speed}`}
+            </span>
+          </div>
+        </div>
+
+        {/* Live Practice Feed directly below */}
+        <div className="mt-5">
+          <LiveBetsTable currentGame="tomeoflife" />
+        </div>
+      </main>
+
+      <BonusHuntDrawer
+        open={bonusHuntOpen}
+        onClose={() => setBonusHuntOpen(false)}
+        currentSlotId={TEMPLATE_ID}
+        onJumpToSlot={handleJumpToSlot}
+      />
+
+      <FairnessModal
+        open={fairnessOpen}
+        onClose={() => setFairnessOpen(false)}
+        game="tomeoflife"
+      />
 
       {/* Multi-Tier Practice Feature Buy Modal */}
       {featureBuyOpen && (
@@ -689,7 +1175,7 @@ export function TomeOfLifeGame() {
                 </p>
                 <h3 className="mt-1 text-xl font-black text-[var(--text-primary)]">{template.title}</h3>
                 <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                  Base Stake: <strong className="text-[var(--text-primary)]">{formatCredits(activeDockStake)}</strong> · Balance:{' '}
+                  Base Stake: <strong className="text-[var(--text-primary)]">{formatCredits(stake)}</strong> · Balance:{' '}
                   <strong className="text-[var(--accent-gold)]">{formatCredits(balance)}</strong>
                 </p>
               </div>
@@ -705,7 +1191,7 @@ export function TomeOfLifeGame() {
 
             <div className="mt-4 grid gap-3">
               {template.featureBuyTiers.map((tier) => {
-                const tierCost = round2(activeDockStake * tier.costMultiplier)
+                const tierCost = round2(stake * tier.costMultiplier)
                 const affordable = balance >= tierCost && !spinning && freeSpinsLeft === 0
                 const isSuper = tier.id === 'super'
                 const isStandard = tier.id === 'standard'
@@ -780,7 +1266,7 @@ export function TomeOfLifeGame() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[10px] font-black tracking-[.22em] text-violet-300 uppercase">
-                  Arcane Chapter Ledger & Paytable
+                  Arcane Chapter Ledger &amp; Paytable
                 </p>
                 <h3 className="mt-1 text-xl font-black text-[var(--text-primary)]">{template.title}</h3>
                 <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
@@ -861,9 +1347,10 @@ export function TomeOfLifeGame() {
               </div>
             </div>
 
-            <p className="mt-4 text-[11px] leading-5 text-[var(--text-muted)]">
+            <div className="mt-4 rounded-xl border border-violet-400/25 bg-violet-500/10 p-3 text-xs leading-5 text-[var(--text-secondary)]">
+              <BookOpen className="mr-1.5 inline h-3.5 w-3.5 text-violet-300" />
               {template.rtpDisclosure} Virtual GC practice credits only.
-            </p>
+            </div>
           </div>
         </div>
       )}
@@ -874,6 +1361,6 @@ export function TomeOfLifeGame() {
         multiplier={bigWin?.multiplier}
         onClose={() => setBigWin(null)}
       />
-    </>
+    </div>
   )
 }

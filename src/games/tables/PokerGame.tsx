@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  Activity,
   Award,
   Brain,
   Calculator,
+  ChevronDown,
   ChevronRight,
+  Flame,
   Grid3X3,
   History,
+  Layers,
   Plus,
+  RotateCcw,
   Sparkles,
+  Target,
   Trash2,
 } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
@@ -24,14 +28,19 @@ import {
   canonicalizeHand,
   EXPLOIT_MODES,
   formatScenarioLabel,
+  generateTrainingSpot,
   getAvailableScenarios,
   getCachedDatasets,
   getGtoAdvice,
   gradeDecision,
+  gradeTrainingAnswer,
   ICM_PRESETS,
   loadGtoDatasets,
   normalizeCardCode,
   POKER_POSITIONS,
+  POSTFLOP_TEXTURE_PRESETS,
+  RANK_ORDER as GTO_RANK_ORDER,
+  solvePostflopSpot,
   summarizeSessionGrades,
   type DecisionGrade,
   type DecisionGradeTier,
@@ -42,8 +51,14 @@ import {
   type HandHistoryRecord,
   type PokerPosition,
   type PostflopDataset,
+  type PostflopPosition,
+  type PostflopPotType,
   type PreflopDataset,
   type RangeMatrixCell,
+  type TrainingAction,
+  type TrainingGradeResult,
+  type TrainingSpot,
+  type TrainingSpotFilter,
 } from '../../core/pokerGto'
 // @ts-expect-error pokersolver ships without TypeScript declarations
 import pokerSolver from 'pokersolver'
@@ -55,7 +70,8 @@ export interface PokerCard {
 }
 
 export type PokerStreet = 'idle' | 'preflop' | 'flop' | 'turn' | 'river' | 'showdown'
-type GtoDockTab = 'coach' | 'matrix' | 'grader' | 'icm'
+type StudioMode = 'table' | 'solver' | 'trainer' | 'icm'
+type SolverSubView = 'both' | 'preflop' | 'postflop'
 
 interface BotSeat {
   id: number
@@ -69,11 +85,36 @@ interface BotSeat {
   isWinner?: boolean
 }
 
+interface TrainerStats {
+  total: number
+  optimal: number
+  acceptable: number
+  inaccuracy: number
+  blunder: number
+  streak: number
+  bestStreak: number
+  evLossBb: number
+  byStreet: Record<'preflop' | 'flop' | 'turn', { total: number; good: number }>
+}
+
 const SUITS: PokerSuit[] = ['clubs', 'diamonds', 'hearts', 'spades']
 const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K', 'A']
 const SHORT_SUIT: Record<PokerSuit, string> = { clubs: 'c', diamonds: 'd', hearts: 'h', spades: 's' }
+const SHORT_TO_LONG_SUIT: Record<string, PokerSuit> = {
+  c: 'clubs',
+  d: 'diamonds',
+  h: 'hearts',
+  s: 'spades',
+}
 const SUIT_SYMBOL: Record<PokerSuit, string> = { spades: '♠', hearts: '♥', diamonds: '♦', clubs: '♣' }
 const RANK_ORDER = '23456789TJQKA'
+
+const PICKER_SUITS: readonly { short: 's' | 'h' | 'd' | 'c'; symbol: string; isRed: boolean }[] = [
+  { short: 's', symbol: '♠', isRed: false },
+  { short: 'h', symbol: '♥', isRed: true },
+  { short: 'd', symbol: '♦', isRed: true },
+  { short: 'c', symbol: '♣', isRed: false },
+] as const
 
 export const POKER_BOT_PROFILES = [
   { id: 0, name: 'Elena', avatar: '/assets/games/poker/poker-avatar-1.webp' },
@@ -100,6 +141,14 @@ function makeDeck(): PokerCard[] {
 
 function toSolverCards(cards: readonly PokerCard[]): string[] {
   return cards.map((card) => `${card.rank === '10' ? 'T' : card.rank}${SHORT_SUIT[card.suit]}`)
+}
+
+function codeToPokerCard(code: string): PokerCard {
+  const norm = normalizeCardCode(code) ?? 'As'
+  return {
+    rank: norm[0],
+    suit: SHORT_TO_LONG_SUIT[norm[1]] ?? 'spades',
+  }
 }
 
 function solveHand(cards: readonly PokerCard[]): { rank: number; name: string; descr?: string } {
@@ -175,7 +224,7 @@ function CrispPokerCard({
 }: {
   card: PokerCard
   hidden?: boolean
-  size?: 'sm' | 'md'
+  size?: 'xs' | 'sm' | 'md'
   index?: number
   turbo?: boolean
 }) {
@@ -184,9 +233,11 @@ function CrispPokerCard({
   const symbol = SUIT_SYMBOL[card.suit]
   const toneClass = red ? 'text-[#dc2626]' : 'text-[#0f172a]'
   const dims =
-    size === 'sm'
-      ? 'h-[58px] w-[42px] rounded-[6px] p-1'
-      : 'h-[98px] w-[70px] rounded-[9px] p-1.5 sm:h-[108px] sm:w-[76px]'
+    size === 'xs'
+      ? 'h-[44px] w-[32px] rounded-[5px] p-0.5'
+      : size === 'sm'
+        ? 'h-[58px] w-[42px] rounded-[6px] p-1'
+        : 'h-[78px] w-[56px] rounded-[8px] p-1 sm:h-[88px] sm:w-[64px] sm:p-1.5'
 
   if (hidden) {
     return (
@@ -194,35 +245,55 @@ function CrispPokerCard({
         aria-label="Facedown card"
         className={`flex shrink-0 items-center justify-center border border-[#d6b25e]/70 bg-gradient-to-br from-[#173042] via-[#0f212e] to-[#0a1620] shadow-md ${dims}`}
       >
-        <div className="h-full w-full rounded-[4px] border border-[#d6b25e]/40 bg-[#122634]" />
+        <div className="h-full w-full rounded-[3px] border border-[#d6b25e]/40 bg-[#122634]" />
       </div>
     )
   }
 
   return (
     <motion.div
-      initial={turbo ? { opacity: 0, scale: 0.94 } : { opacity: 0, y: -16, rotateY: -78, scale: 0.88 }}
+      initial={turbo ? { opacity: 0, scale: 0.94 } : { opacity: 0, y: -14, rotateY: -78, scale: 0.88 }}
       animate={{ opacity: 1, y: 0, rotateY: 0, scale: 1 }}
       transition={
         turbo
           ? { duration: 0.08 }
-          : { type: 'spring', stiffness: 260, damping: 20, delay: index * 0.09 }
+          : { type: 'spring', stiffness: 260, damping: 20, delay: index * 0.07 }
       }
       aria-label={`${displayRank} of ${card.suit}`}
-      className={`relative flex shrink-0 select-none flex-col justify-between overflow-hidden border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] to-[#f4f7fa] shadow-[0_10px_20px_rgba(0,0,0,0.42),inset_0_1px_0_#ffffff] ${dims} ${toneClass}`}
+      className={`relative flex shrink-0 select-none flex-col justify-between overflow-hidden border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] to-[#f4f7fa] shadow-[0_8px_16px_rgba(0,0,0,0.42),inset_0_1px_0_#ffffff] ${dims} ${toneClass}`}
     >
       <div className="flex flex-col items-start leading-none">
-        <span className={size === 'sm' ? 'text-[10px] font-black' : 'text-[14px] font-black sm:text-[16px]'}>
+        <span
+          className={
+            size === 'xs'
+              ? 'text-[9px] font-black'
+              : size === 'sm'
+                ? 'text-[10px] font-black'
+                : 'text-[12px] font-black sm:text-[14px]'
+          }
+        >
           {displayRank}
         </span>
-        <span className={size === 'sm' ? 'text-[9px] leading-none' : 'text-[12px] leading-none'}>
+        <span
+          className={
+            size === 'xs'
+              ? 'text-[8px] leading-none'
+              : size === 'sm'
+                ? 'text-[9px] leading-none'
+                : 'text-[10px] leading-none sm:text-[11px]'
+          }
+        >
           {symbol}
         </span>
       </div>
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
         <span
           className={
-            size === 'sm' ? 'text-[18px] leading-none opacity-90' : 'text-[30px] leading-none opacity-95 sm:text-[34px]'
+            size === 'xs'
+              ? 'text-[14px] leading-none opacity-90'
+              : size === 'sm'
+                ? 'text-[18px] leading-none opacity-90'
+                : 'text-[24px] leading-none opacity-95 sm:text-[28px]'
           }
         >
           {symbol}
@@ -230,8 +301,8 @@ function CrispPokerCard({
       </div>
       {size === 'md' && (
         <div className="flex rotate-180 flex-col items-start self-end leading-none">
-          <span className="text-[14px] font-black sm:text-[16px]">{displayRank}</span>
-          <span className="text-[12px] leading-none">{symbol}</span>
+          <span className="text-[12px] font-black sm:text-[14px]">{displayRank}</span>
+          <span className="text-[10px] leading-none sm:text-[11px]">{symbol}</span>
         </div>
       )}
     </motion.div>
@@ -246,11 +317,11 @@ function CardRow({
 }: {
   cards: PokerCard[]
   hidden?: boolean
-  size?: 'sm' | 'md'
+  size?: 'xs' | 'sm' | 'md'
   turbo?: boolean
 }) {
   return (
-    <div className="flex justify-center gap-1.5 [perspective:900px]">
+    <div className={`flex justify-center [perspective:900px] ${size === 'xs' ? 'gap-0.5' : 'gap-1.5'}`}>
       {cards.map((card, i) => (
         <CrispPokerCard
           key={`${card.rank}-${card.suit}-${i}`}
@@ -285,7 +356,7 @@ function FrequencyBar({
   const raiseLabel = toCall > 0 ? 'Raise' : 'Bet / Raise'
 
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1">
       <div
         className={`flex w-full overflow-hidden rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] ${
           compact ? 'h-2.5' : 'h-3.5'
@@ -313,16 +384,16 @@ function FrequencyBar({
           />
         )}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold tabular-nums">
-        <span className="inline-flex items-center gap-1.5 text-[#ff8fa3]">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-bold tabular-nums">
+        <span className="inline-flex items-center gap-1 text-[#ff8fa3]">
           <span className="h-2 w-2 rounded-full bg-[#ed4163]" />
           Fold {foldPct}%
         </span>
-        <span className="inline-flex items-center gap-1.5 text-[#7cc4ff]">
+        <span className="inline-flex items-center gap-1 text-[#7cc4ff]">
           <span className="h-2 w-2 rounded-full bg-[#1475e1]" />
           {callLabel} {callPct}%
         </span>
-        <span className="inline-flex items-center gap-1.5 text-[#00e701]">
+        <span className="inline-flex items-center gap-1 text-[#00e701]">
           <span className="h-2 w-2 rounded-full bg-[#00e701]" />
           {raiseLabel} {raisePct}%
         </span>
@@ -331,7 +402,24 @@ function FrequencyBar({
   )
 }
 
+const INITIAL_TRAINER_STATS: TrainerStats = {
+  total: 0,
+  optimal: 0,
+  acceptable: 0,
+  inaccuracy: 0,
+  blunder: 0,
+  streak: 0,
+  bestStreak: 0,
+  evLossBb: 0,
+  byStreet: {
+    preflop: { total: 0, good: 0 },
+    flop: { total: 0, good: 0 },
+    turn: { total: 0, good: 0 },
+  },
+}
+
 export function PokerGame() {
+  const [studioMode, setStudioMode] = useState<StudioMode>('table')
   const [mode, setMode] = useState<'Practice Ring' | '6-Max SNG'>('Practice Ring')
   const [street, setStreet] = useState<PokerStreet>('idle')
   const [deck, setDeck] = useState<PokerCard[]>(() => makeDeck())
@@ -358,22 +446,40 @@ export function PokerGame() {
   const [message, setMessage] = useState('Place a practice blind stake to deal 6-Max Hold’em')
   const [results, setResults] = useState<BetResult[]>([])
 
-  // --- GTO Solver Suite State ---
+  // --- GTO Live Coach & Preflop Range State ---
   const [gtoEnabled, setGtoEnabled] = useState(true)
-  const [gtoTab, setGtoTab] = useState<GtoDockTab>('coach')
   const [exploitMode, setExploitMode] = useState<ExploitMode>('balanced')
   const [preflopData, setPreflopData] = useState<PreflopDataset>(() => getCachedDatasets().preflop)
   const [postflopData, setPostflopData] = useState<PostflopDataset>(() => getCachedDatasets().postflop)
   const [matrixPosition, setMatrixPosition] = useState<PokerPosition>('BTN')
   const [matrixScenario, setMatrixScenario] = useState<string>('rfi')
   const [inspectedHand, setInspectedHand] = useState<string>('AKs')
+  const [miniMatrixHover, setMiniMatrixHover] = useState<string | null>(null)
+  const [replayExpanded, setReplayExpanded] = useState(false)
 
+  // --- Mode 2: Interactive Postflop Solver Explorer State ---
+  const [solverSubView, setSolverSubView] = useState<SolverSubView>('both')
+  const [pfHeroCards, setPfHeroCards] = useState<[string, string]>(() => [...POSTFLOP_TEXTURE_PRESETS[0].heroCards])
+  const [pfBoardCards, setPfBoardCards] = useState<string[]>(() => [...POSTFLOP_TEXTURE_PRESETS[0].board])
+  const [pfPosition, setPfPosition] = useState<PostflopPosition>(POSTFLOP_TEXTURE_PRESETS[0].position)
+  const [pfPotType, setPfPotType] = useState<PostflopPotType>(POSTFLOP_TEXTURE_PRESETS[0].potType)
+  const [pfPickerTarget, setPfPickerTarget] = useState<'hero' | 'board'>('board')
+
+  // --- Mode 3: Deterministic Spot Trainer Drills State ---
+  const [trainerFilter, setTrainerFilter] = useState<TrainingSpotFilter>('all')
+  const [trainerSeed, setTrainerSeed] = useState<number>(101)
+  const [trainerChoice, setTrainerChoice] = useState<TrainingAction | null>(null)
+  const [trainerGrade, setTrainerGrade] = useState<TrainingGradeResult | null>(null)
+  const [trainerStats, setTrainerStats] = useState<TrainerStats>(INITIAL_TRAINER_STATS)
+
+  // --- Session Grading & Hand History ---
   const [handCounter, setHandCounter] = useState(0)
   const [currentHandDecisions, setCurrentHandDecisions] = useState<GradedDecisionEntry[]>([])
   const [lastGrade, setLastGrade] = useState<DecisionGrade | null>(null)
   const [handHistory, setHandHistory] = useState<HandHistoryRecord[]>([])
   const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null)
 
+  // --- Mode 4: ICM Calculator State ---
   const [icmStacks, setIcmStacks] = useState<number[]>(() => [...ICM_PRESETS[1].stacks])
   const [icmPayouts, setIcmPayouts] = useState<number[]>(() => [...ICM_PRESETS[1].payouts])
 
@@ -485,12 +591,48 @@ export function PokerGame() {
     [preflopData, matrixPosition, resolvedMatrixScenario, exploitMode],
   )
 
+  // Live Mini-Matrix inside the Above-the-Fold Coach Dock (auto-tracks Hero's position during hands)
+  const dockMatrixPosition: PokerPosition = street === 'idle' ? matrixPosition : heroPosition
+  const dockMatrixScenario = useMemo(() => {
+    const scens = getAvailableScenarios(preflopData, dockMatrixPosition)
+    if (dockMatrixPosition === 'BB' && scens.includes('vs-btn-open')) return 'vs-btn-open'
+    return scens[0] ?? 'rfi'
+  }, [preflopData, dockMatrixPosition])
+
+  const dockMiniMatrix = useMemo(
+    () => buildRangeMatrix(preflopData, dockMatrixPosition, dockMatrixScenario, exploitMode),
+    [preflopData, dockMatrixPosition, dockMatrixScenario, exploitMode],
+  )
+
+  const dockActiveHand = miniMatrixHover ?? heroHandCode ?? inspectedHand
+  const dockMiniCell: RangeMatrixCell = useMemo(
+    () => dockMiniMatrix.cells.find((c) => c.hand === dockActiveHand) ?? dockMiniMatrix.cells[0],
+    [dockMiniMatrix.cells, dockActiveHand],
+  )
+
   const inspectedCell: RangeMatrixCell = useMemo(() => {
-    return (
-      rangeMatrix.cells.find((c) => c.hand === inspectedHand) ??
-      rangeMatrix.cells[0]
-    )
+    return rangeMatrix.cells.find((c) => c.hand === inspectedHand) ?? rangeMatrix.cells[0]
   }, [rangeMatrix.cells, inspectedHand])
+
+  // Interactive Postflop Solver computation
+  const postflopSolution = useMemo(
+    () =>
+      solvePostflopSpot({
+        heroCards: pfHeroCards,
+        board: pfBoardCards.length >= 3 ? pfBoardCards : ['As', 'Kd', '7c'],
+        position: pfPosition,
+        potType: pfPotType,
+        exploitMode,
+        postflopData,
+      }),
+    [pfHeroCards, pfBoardCards, pfPosition, pfPotType, exploitMode, postflopData],
+  )
+
+  // Deterministic Spot Trainer current spot
+  const activeTrainingSpot: TrainingSpot = useMemo(
+    () => generateTrainingSpot(trainerSeed, trainerFilter, preflopData, postflopData),
+    [trainerSeed, trainerFilter, preflopData, postflopData],
+  )
 
   const sessionGrades = useMemo(
     () => summarizeSessionGrades(handHistory, currentHandDecisions),
@@ -553,6 +695,7 @@ export function PokerGame() {
 
   const dealNewHand = (blindStake: number) => {
     if (roundActive || !placeStake(blindStake, 'poker')) return
+    setStudioMode('table')
     setBigWin(null)
     if (timerRef.current !== null) window.clearTimeout(timerRef.current)
 
@@ -590,6 +733,7 @@ export function PokerGame() {
     setStreet('preflop')
     setHeroTurn(true)
     setHeroWonShowdown(false)
+    setMiniMatrixHover(null)
     const dealtCode = canonicalizeHand(nextHero[0], nextHero[1])
     if (dealtCode) setInspectedHand(dealtCode)
     setMessage('Pre-Flop · Fold, Call, or Raise')
@@ -844,8 +988,89 @@ export function PokerGame() {
     setIcmPayouts([1950, 1050])
   }
 
+  // --- Postflop Solver 52-Card Selector Handler ---
+  const handlePickSolverCard = (code: string) => {
+    if (pfPickerTarget === 'hero') {
+      if (pfBoardCards.includes(code)) return
+      if (pfHeroCards.includes(code)) return
+      setPfHeroCards((prev) => [prev[1], code])
+    } else {
+      if (pfHeroCards.includes(code)) return
+      setPfBoardCards((prev) => {
+        if (prev.includes(code)) {
+          return prev.length > 3 ? prev.filter((c) => c !== code) : prev
+        }
+        if (prev.length >= 5) {
+          return [...prev.slice(0, 4), code]
+        }
+        return [...prev, code]
+      })
+    }
+    playSound('click')
+  }
+
+  const handleApplyTexturePreset = (preset: (typeof POSTFLOP_TEXTURE_PRESETS)[number]) => {
+    setPfHeroCards([...preset.heroCards])
+    setPfBoardCards([...preset.board])
+    setPfPosition(preset.position)
+    setPfPotType(preset.potType)
+    playSound('click')
+  }
+
+  // --- Spot Trainer Handlers ---
+  const handleAnswerTrainer = (choice: TrainingAction) => {
+    if (trainerChoice !== null) return
+    const result = gradeTrainingAnswer(activeTrainingSpot, choice)
+    setTrainerChoice(choice)
+    setTrainerGrade(result)
+
+    const isGood = result.grade === 'Optimal' || result.grade === 'Acceptable'
+    setTrainerStats((prev) => {
+      const nextStreak = isGood ? prev.streak + 1 : 0
+      const st = activeTrainingSpot.street
+      return {
+        total: prev.total + 1,
+        optimal: prev.optimal + (result.grade === 'Optimal' ? 1 : 0),
+        acceptable: prev.acceptable + (result.grade === 'Acceptable' ? 1 : 0),
+        inaccuracy: prev.inaccuracy + (result.grade === 'Inaccuracy' ? 1 : 0),
+        blunder: prev.blunder + (result.grade === 'Blunder' ? 1 : 0),
+        streak: nextStreak,
+        bestStreak: Math.max(prev.bestStreak, nextStreak),
+        evLossBb: round2(prev.evLossBb + result.evLossBb),
+        byStreet: {
+          ...prev.byStreet,
+          [st]: {
+            total: prev.byStreet[st].total + 1,
+            good: prev.byStreet[st].good + (isGood ? 1 : 0),
+          },
+        },
+      }
+    })
+    playSound(result.grade === 'Optimal' ? 'win' : result.grade === 'Blunder' ? 'lose' : 'click')
+  }
+
+  const handleNextTrainerSpot = () => {
+    setTrainerSeed((s) => s + 1)
+    setTrainerChoice(null)
+    setTrainerGrade(null)
+    playSound('deal')
+  }
+
+  const handleChangeTrainerFilter = (nextFilter: TrainingSpotFilter) => {
+    setTrainerFilter(nextFilter)
+    setTrainerChoice(null)
+    setTrainerGrade(null)
+    setTrainerSeed((s) => s + 1)
+    playSound('click')
+  }
+
+  const trainerAccuracyPct =
+    trainerStats.total > 0
+      ? Math.round(((trainerStats.optimal + trainerStats.acceptable * 0.75) / trainerStats.total) * 100)
+      : 100
+
   const dock = (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       <div className="grid grid-cols-2 gap-1.5">
         {(['Practice Ring', '6-Max SNG'] as const).map((item) => (
           <button
@@ -853,7 +1078,7 @@ export function PokerGame() {
             key={item}
             disabled={roundActive}
             onClick={() => setMode(item)}
-            className={`rounded-lg border py-2 text-xs font-bold transition ${
+            className={`rounded-lg border py-1.5 text-xs font-bold transition ${
               mode === item
                 ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
                 : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -891,18 +1116,18 @@ export function PokerGame() {
         </button>
       </div>
 
-      {/* Compact Coach Quick Summary inside Bet Dock when GTO Coach is ON */}
-      {gtoEnabled && liveAdvice && roundActive && (
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/90 p-2.5 text-[11px]">
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 font-extrabold text-[var(--accent-primary)]">
-              <Brain className="h-3.5 w-3.5" />
-              GTO · {liveAdvice.handCode} ({liveAdvice.position})
-            </span>
-            <span className="rounded bg-[var(--accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-black uppercase text-[var(--accent-gold)]">
-              {liveAdvice.recommendedAction}
-            </span>
-          </div>
+      {/* Quick Studio Jump inside BetDock */}
+      <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/90 p-2.5 text-[11px]">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1 font-extrabold text-[var(--accent-primary)]">
+            <Brain className="h-3.5 w-3.5" />
+            GTO Pro Studio
+          </span>
+          <span className="rounded bg-[var(--accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-black text-[var(--accent-gold)] tabular-nums">
+            {sessionGrades.accuracyPct}% Acc
+          </span>
+        </div>
+        {liveAdvice && roundActive ? (
           <FrequencyBar
             fold={liveAdvice.frequencies.fold}
             call={liveAdvice.frequencies.call}
@@ -910,8 +1135,12 @@ export function PokerGame() {
             toCall={toCall}
             compact
           />
-        </div>
-      )}
+        ) : (
+          <p className="text-[10px] text-[var(--text-muted)]">
+            Live GTO Coach dock streams beside the 6-Max felt. Switch modes above for Solver & Drills.
+          </p>
+        )}
+      </div>
     </div>
   )
 
@@ -927,344 +1156,347 @@ export function PokerGame() {
       turboMode={turboMode}
     >
       <div className="space-y-3">
-        <div className="relative flex min-h-[480px] flex-col justify-between gap-4 overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_50%_32%,var(--bg-surface)_0%,var(--bg-canvas)_74%)] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_50px_rgba(0,0,0,0.45)] sm:p-5">
-          {/* Top Status, Street Progress & GTO Coach Toggle Header */}
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-[var(--border)] bg-[var(--bg-panel)]/90 px-3.5 py-1 text-xs font-bold text-[var(--text-secondary)]">
-                {message}
-              </span>
-              {gtoEnabled && lastGrade && (
-                <span
-                  className={`rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${gradeBadgeClass(lastGrade.grade)}`}
-                >
-                  Last: {lastGrade.grade}
-                  {lastGrade.evLossBb > 0 ? ` (-${lastGrade.evLossBb} BB)` : ''}
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setGtoEnabled((prev) => !prev)}
-                aria-pressed={gtoEnabled}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-extrabold transition ${
-                  gtoEnabled
-                    ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] shadow-[0_0_12px_rgba(0,231,1,0.18)]'
-                    : 'border-[var(--border)] bg-[var(--bg-panel)]/90 text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Brain className="h-3.5 w-3.5" />
-                GTO Coach: {gtoEnabled ? 'ON' : 'OFF'}
-              </button>
-
-              <div className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg-panel)]/90 p-1 text-[10px] font-extrabold uppercase">
-                {STREETS.map((s) => (
-                  <span
-                    key={s}
-                    className={`rounded-full px-2.5 py-0.5 transition ${
-                      street === s ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]' : 'text-[var(--text-muted)]'
-                    }`}
-                  >
-                    {s === 'preflop' ? 'Pre' : s}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* 5 Opponent Seats with Crisp Color-Coded Action Badges */}
-          <div className="relative z-10 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
-            {bots.map((bot, idx) => {
-              const badgeText = bot.handName ?? bot.lastAction
+        {/* TOP 4-MODE PRO SWITCHER BAR — ALWAYS ABOVE THE FOLD */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)]">
+          <div
+            role="tablist"
+            aria-label="Poker GTO Studio Modes"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {(
+              [
+                { id: 'table', label: '6-Max Table + Live GTO', shortLabel: 'Table + GTO', icon: Layers },
+                { id: 'solver', label: 'GTO Range & Postflop Solver', shortLabel: 'GTO Solver', icon: Grid3X3 },
+                { id: 'trainer', label: 'Spot Trainer Drills', shortLabel: 'Spot Drills', icon: Target },
+                { id: 'icm', label: 'ICM Calculator', shortLabel: 'ICM Calc', icon: Calculator },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon
+              const active = studioMode === tab.id
               return (
-                <div
-                  key={bot.id}
-                  className={`relative flex flex-col items-center rounded-2xl border p-2 text-center transition ${
-                    bot.isWinner
-                      ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 shadow-[0_0_20px_rgba(255,206,0,0.28)]'
-                      : bot.folded
-                        ? 'border-[var(--border)]/40 bg-[var(--bg-panel)]/40 opacity-55'
-                        : 'border-[var(--border)] bg-[var(--bg-panel)]/85'
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setStudioMode(tab.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-black transition ${
+                    active
+                      ? 'border-[var(--accent-primary)]/70 bg-[var(--accent-primary)]/18 text-[var(--accent-primary)] shadow-[0_0_14px_rgba(0,231,1,0.16)]'
+                      : 'border-[var(--border)]/80 bg-[var(--bg-canvas)]/75 text-[var(--text-secondary)] hover:border-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  {dealerSeat === idx && (
-                    <motion.span
-                      layoutId="poker-dealer-button"
-                      className="absolute -right-1.5 -top-1.5 grid h-6 w-6 place-items-center rounded-full border-2 border-[var(--bg-canvas)] bg-[var(--accent-gold)] text-[10px] font-black text-[#171204] shadow-md"
-                      title="Dealer Button"
-                    >
-                      D
-                    </motion.span>
-                  )}
-                  <img
-                    src={bot.avatar}
-                    alt={`${bot.name} avatar`}
-                    className="h-10 w-10 rounded-full border-2 border-[var(--border)] object-cover shadow-md"
-                    draggable={false}
-                  />
-                  <p className="mt-1 text-xs font-extrabold text-[var(--text-primary)]">{bot.name}</p>
-                  <AnimatePresence mode="wait">
-                    <motion.span
-                      key={badgeText}
-                      initial={{ scale: 0.82, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${botActionBadgeTone(badgeText)}`}
-                    >
-                      {badgeText}
-                    </motion.span>
-                  </AnimatePresence>
-                  {bot.cards.length > 0 && !bot.folded && (
-                    <div className="mt-1.5">
-                      <CardRow cards={bot.cards} hidden={street !== 'showdown'} size="sm" turbo={turboMode} />
-                    </div>
-                  )}
-                </div>
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">{tab.label}</span>
+                  <span className="sm:hidden">{tab.shortLabel}</span>
+                </button>
               )
             })}
           </div>
 
-          {/* Center Board + Animated Street Pot Counter */}
-          <div className="relative z-10 mx-auto w-full max-w-2xl rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/80 p-4 shadow-[inset_0_2px_18px_rgba(0,0,0,0.35)]">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <motion.span
-                key={pot}
-                initial={{ scale: 1.15 }}
-                animate={{ scale: 1 }}
-                transition={{ type: 'spring', stiffness: 320, damping: 18 }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#ffce00]/45 bg-[#ffce00]/12 px-3 py-1 font-bold uppercase tracking-wider text-[var(--text-secondary)]"
+          <div className="flex items-center gap-1.5">
+            {studioMode === 'table' && (
+              <button
+                type="button"
+                onClick={() => setGtoEnabled((prev) => !prev)}
+                aria-pressed={gtoEnabled}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                  gtoEnabled
+                    ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/14 text-[var(--accent-primary)]'
+                    : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
               >
-                <span>Pot</span>
-                <strong className="text-sm font-black text-[var(--accent-gold)] tabular-nums">
-                  {formatCredits(pot)}
-                </strong>
-              </motion.span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 px-3 py-1 text-[11px] font-extrabold text-[var(--accent-primary)]">
-                <Sparkles className="h-3 w-3" />
-                {strengthBadge}
-              </span>
-            </div>
-
-            <div className="flex min-h-[108px] items-center justify-center gap-2">
-              {community.length > 0 ? (
-                <CardRow cards={community} turbo={turboMode} />
-              ) : (
-                Array.from({ length: 5 }, (_, slot) => (
-                  <div
-                    key={slot}
-                    className="grid h-[98px] w-[70px] place-items-center rounded-[9px] border border-dashed border-[var(--border)] bg-[var(--bg-canvas)]/55 text-[10px] font-bold text-[var(--text-muted)] sm:h-[108px] sm:w-[76px]"
-                  >
-                    {slot < 3 ? 'FLOP' : slot === 3 ? 'TURN' : 'RIVER'}
-                  </div>
-                ))
-              )}
-            </div>
+                <Brain className="h-3.5 w-3.5" />
+                Live Coach: {gtoEnabled ? 'ON' : 'OFF'}
+              </button>
+            )}
           </div>
+        </div>
 
-          {/* Hero Seat */}
-          <div className="relative z-10 flex flex-col items-center">
+        {/* =================================================================== */}
+        {/* MODE 1: 6-MAX TABLE + LIVE GTO PRO COACH DOCK (ABOVE THE FOLD)      */}
+        {/* =================================================================== */}
+        {studioMode === 'table' && (
+          <div className="space-y-3">
             <div
-              className={`relative flex items-center gap-4 rounded-2xl border px-5 py-2.5 transition ${
-                heroWonShowdown
-                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 shadow-[0_0_24px_rgba(0,231,1,0.28)]'
-                  : heroTurn
-                    ? 'border-[var(--accent-gold)] bg-[var(--bg-panel)]/95 shadow-[0_0_22px_rgba(255,206,0,0.2)]'
-                    : 'border-[var(--border)] bg-[var(--bg-panel)]/85'
+              className={`grid gap-3 ${
+                gtoEnabled
+                  ? 'lg:grid-cols-[minmax(0,1.25fr)_350px] xl:grid-cols-[minmax(0,1.35fr)_380px] 2xl:grid-cols-[minmax(0,1.35fr)_410px]'
+                  : 'grid-cols-1'
               }`}
             >
-              {dealerSeat === 5 && (
-                <motion.span
-                  layoutId="poker-dealer-button"
-                  className="absolute -right-2 -top-2 grid h-6 w-6 place-items-center rounded-full border-2 border-[var(--bg-canvas)] bg-[var(--accent-gold)] text-[10px] font-black text-[#171204] shadow-md"
-                  title="Dealer Button"
-                >
-                  D
-                </motion.span>
-              )}
-              <div className="text-left">
-                <div className="flex items-center gap-1.5">
-                  <p className="text-xs font-black text-[var(--text-primary)]">You (Hero)</p>
-                  <span className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-gold)]">
-                    {heroPosition}
-                  </span>
-                </div>
-                <p className="text-[11px] font-bold text-[var(--accent-primary)]">{strengthBadge}</p>
-                {heroCommitted > 0 && (
-                  <p className="text-[10px] text-[var(--text-muted)] tabular-nums">In pot: {formatCredits(heroCommitted)}</p>
-                )}
-              </div>
-              {hero.length > 0 ? (
-                <CardRow cards={hero} turbo={turboMode} />
-              ) : (
-                <div className="flex gap-1.5">
-                  {[0, 1].map((i) => (
-                    <div
-                      key={i}
-                      className="h-[98px] w-[70px] rounded-[9px] border border-dashed border-[var(--border)] bg-[var(--bg-canvas)]/55 sm:h-[108px] sm:w-[76px]"
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Raise Sizing & Action Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleAction('fold')}
-              disabled={!heroTurn}
-              className="rounded-xl border border-[var(--accent-danger)]/60 bg-[var(--accent-danger)]/15 px-4 py-2 text-xs font-extrabold text-[#ff8fa3] transition hover:bg-[var(--accent-danger)] hover:text-white disabled:opacity-35"
-            >
-              Fold
-            </button>
-            <button
-              type="button"
-              onClick={() => handleAction('check-call')}
-              disabled={!heroTurn || (toCall > 0 && balance < toCall)}
-              className="rounded-xl bg-[var(--accent-secondary)] px-4 py-2 text-xs font-extrabold text-white transition hover:brightness-110 disabled:opacity-35"
-            >
-              {toCall > 0 ? `Call ${formatCredits(toCall)}` : 'Check'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleAction('raise')}
-              disabled={!heroTurn || balance < raiseAmount}
-              className="rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-black text-[var(--accent-primary-ink)] transition hover:brightness-110 disabled:opacity-35"
-            >
-              Raise {formatCredits(raiseAmount)}
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="range"
-              aria-label="Raise amount"
-              min={Math.max(10, toCall || 10)}
-              max={Math.max(50, Math.min(balance || 500, Math.max(pot * 2, 200)))}
-              step={5}
-              value={raiseAmount}
-              onChange={(e) => setRaiseAmount(Number(e.target.value))}
-              disabled={!heroTurn}
-              className="w-28 accent-[var(--accent-primary)] sm:w-32"
-            />
-            {[
-              { label: '½ Pot', val: Math.max(10, Math.round(pot / 2)) },
-              { label: 'Pot', val: Math.max(20, Math.round(pot)) },
-              { label: '2× Pot', val: Math.max(40, Math.round(pot * 2)) },
-            ].map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                disabled={!heroTurn}
-                onClick={() => setRaiseAmount(Math.min(Math.max(10, balance), preset.val))}
-                className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35"
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Integrated Pro GTO Solver Dock */}
-        <AnimatePresence initial={false}>
-          {gtoEnabled && (
-            <motion.section
-              aria-label="Poker GTO Solver Suite"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              transition={{ duration: 0.18 }}
-              className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-[0_14px_34px_rgba(0,0,0,0.32)]"
-            >
-              {/* Solver Suite Tab Header */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-canvas)]/65 px-3 py-2.5 sm:px-4">
-                <div className="flex items-center gap-2">
-                  <span className="grid h-7 w-7 place-items-center rounded-lg bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]">
-                    <Brain className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <h2 className="text-xs font-black uppercase tracking-wider text-[var(--text-primary)]">
-                      GTO Solver Suite
-                    </h2>
-                    <p className="text-[10px] text-[var(--text-muted)]">
-                      6-Max Equilibrium · Exploit Engine · ICM Study Aid
-                    </p>
-                  </div>
-                </div>
-
-                <div role="tablist" aria-label="GTO Solver Tabs" className="flex flex-wrap items-center gap-1">
-                  {(
-                    [
-                      { id: 'coach', label: 'Live Coach', icon: Activity },
-                      { id: 'matrix', label: '13×13 Matrix', icon: Grid3X3 },
-                      {
-                        id: 'grader',
-                        label: `Grader${sessionGrades.totalDecisions > 0 ? ` (${Math.round(sessionGrades.accuracyPct)}%)` : ''}`,
-                        icon: History,
-                      },
-                      { id: 'icm', label: 'ICM Calc', icon: Calculator },
-                    ] as const
-                  ).map((tab) => {
-                    const Icon = tab.icon
-                    const active = gtoTab === tab.id
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setGtoTab(tab.id)}
-                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
-                          active
-                            ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
-                            : 'border-transparent bg-[var(--bg-panel)]/70 text-[var(--text-secondary)] hover:border-[var(--border)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5" />
-                        {tab.label}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {/* TAB 1: LIVE COACH */}
-              {gtoTab === 'coach' && (
-                <div className="space-y-4 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-md bg-[var(--accent-primary)] px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[var(--accent-primary-ink)]">
-                        {street === 'idle' ? 'STANDBY' : street.toUpperCase()}
+              {/* LEFT: COMPACT CRISP 6-MAX HOLD'EM TABLE + ACTION BAR */}
+              <div className="flex min-w-0 flex-col gap-2.5">
+                <div className="relative flex min-h-[385px] flex-col justify-between gap-3 overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_50%_32%,var(--bg-surface)_0%,var(--bg-canvas)_74%)] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_18px_42px_rgba(0,0,0,0.42)] sm:p-3.5">
+                  {/* Top Status & Street Progress */}
+                  <div className="relative z-10 flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="truncate rounded-full border border-[var(--border)] bg-[var(--bg-panel)]/90 px-2.5 py-0.5 text-[11px] font-bold text-[var(--text-secondary)]">
+                        {message}
                       </span>
-                      {heroHandCode && (
-                        <span className="rounded-md border border-[var(--accent-gold)]/50 bg-[var(--accent-gold)]/12 px-2 py-0.5 text-[11px] font-black text-[var(--accent-gold)]">
-                          {heroHandCode} · {heroPosition}
+                      {gtoEnabled && lastGrade && (
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${gradeBadgeClass(lastGrade.grade)}`}
+                        >
+                          {lastGrade.grade}
+                          {lastGrade.evLossBb > 0 ? ` -${lastGrade.evLossBb}BB` : ''}
                         </span>
                       )}
-                      {liveAdvice?.texture?.tags.map((tag) => (
+                    </div>
+
+                    <div className="flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--bg-panel)]/90 p-0.5 text-[9px] font-extrabold uppercase">
+                      {STREETS.map((s) => (
                         <span
-                          key={tag}
-                          className="rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-secondary)]"
+                          key={s}
+                          className={`rounded-full px-2 py-0.5 transition ${
+                            street === s
+                              ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                              : 'text-[var(--text-muted)]'
+                          }`}
                         >
-                          {tag}
+                          {s === 'preflop' ? 'Pre' : s === 'showdown' ? 'Show' : s}
                         </span>
                       ))}
                     </div>
+                  </div>
 
-                    {/* Exploit Mode Selector */}
-                    <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-1">
+                  {/* 5 Opponent Seats */}
+                  <div className="relative z-10 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                    {bots.map((bot, idx) => {
+                      const badgeText = bot.handName ?? bot.lastAction
+                      return (
+                        <div
+                          key={bot.id}
+                          className={`relative flex flex-col items-center rounded-xl border p-1.5 text-center transition ${
+                            bot.isWinner
+                              ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 shadow-[0_0_16px_rgba(255,206,0,0.28)]'
+                              : bot.folded
+                                ? 'border-[var(--border)]/40 bg-[var(--bg-panel)]/40 opacity-50'
+                                : 'border-[var(--border)] bg-[var(--bg-panel)]/85'
+                          }`}
+                        >
+                          {dealerSeat === idx && (
+                            <motion.span
+                              layoutId="poker-dealer-button"
+                              className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full border-2 border-[var(--bg-canvas)] bg-[var(--accent-gold)] text-[9px] font-black text-[#171204] shadow-md"
+                              title="Dealer Button"
+                            >
+                              D
+                            </motion.span>
+                          )}
+                          <img
+                            src={bot.avatar}
+                            alt={`${bot.name} avatar`}
+                            className="h-8 w-8 rounded-full border border-[var(--border)] object-cover shadow"
+                            draggable={false}
+                          />
+                          <p className="mt-0.5 text-[11px] font-extrabold text-[var(--text-primary)]">{bot.name}</p>
+                          <AnimatePresence mode="wait">
+                            <motion.span
+                              key={badgeText}
+                              initial={{ scale: 0.85, opacity: 0 }}
+                              animate={{ scale: 1, opacity: 1 }}
+                              exit={{ opacity: 0 }}
+                              className={`mt-0.5 inline-flex max-w-full truncate rounded-full border px-1.5 py-0.5 text-[9px] font-black uppercase tracking-tight ${botActionBadgeTone(badgeText)}`}
+                            >
+                              {badgeText}
+                            </motion.span>
+                          </AnimatePresence>
+                          {bot.cards.length > 0 && !bot.folded && (
+                            <div className="mt-1">
+                              <CardRow cards={bot.cards} hidden={street !== 'showdown'} size="xs" turbo={turboMode} />
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  {/* Center Board + Animated Pot */}
+                  <div className="relative z-10 mx-auto w-full rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/80 px-3 py-2.5 shadow-[inset_0_2px_14px_rgba(0,0,0,0.35)]">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <motion.span
+                        key={pot}
+                        initial={{ scale: 1.12 }}
+                        animate={{ scale: 1 }}
+                        transition={{ type: 'spring', stiffness: 320, damping: 18 }}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#ffce00]/45 bg-[#ffce00]/12 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]"
+                      >
+                        <span>Pot</span>
+                        <strong className="text-xs font-black text-[var(--accent-gold)] tabular-nums">
+                          {formatCredits(pot)}
+                        </strong>
+                      </motion.span>
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 px-2.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-primary)]">
+                        <Sparkles className="h-3 w-3" />
+                        {strengthBadge}
+                      </span>
+                    </div>
+
+                    <div className="flex min-h-[86px] items-center justify-center gap-1.5">
+                      {community.length > 0 ? (
+                        <CardRow cards={community} turbo={turboMode} />
+                      ) : (
+                        Array.from({ length: 5 }, (_, slot) => (
+                          <div
+                            key={slot}
+                            className="grid h-[78px] w-[56px] place-items-center rounded-[8px] border border-dashed border-[var(--border)] bg-[var(--bg-canvas)]/55 text-[9px] font-bold text-[var(--text-muted)] sm:h-[88px] sm:w-[64px]"
+                          >
+                            {slot < 3 ? 'FLOP' : slot === 3 ? 'TURN' : 'RIVER'}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Hero Seat */}
+                  <div className="relative z-10 flex flex-col items-center">
+                    <div
+                      className={`relative flex items-center gap-3 rounded-xl border px-3.5 py-2 transition ${
+                        heroWonShowdown
+                          ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 shadow-[0_0_20px_rgba(0,231,1,0.28)]'
+                          : heroTurn
+                            ? 'border-[var(--accent-gold)] bg-[var(--bg-panel)]/95 shadow-[0_0_18px_rgba(255,206,0,0.2)]'
+                            : 'border-[var(--border)] bg-[var(--bg-panel)]/85'
+                      }`}
+                    >
+                      {dealerSeat === 5 && (
+                        <motion.span
+                          layoutId="poker-dealer-button"
+                          className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full border-2 border-[var(--bg-canvas)] bg-[var(--accent-gold)] text-[9px] font-black text-[#171204] shadow-md"
+                          title="Dealer Button"
+                        >
+                          D
+                        </motion.span>
+                      )}
+                      <div className="text-left">
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs font-black text-[var(--text-primary)]">You (Hero)</p>
+                          <span className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-gold)]">
+                            {heroPosition}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-bold text-[var(--accent-primary)]">{strengthBadge}</p>
+                        {heroCommitted > 0 && (
+                          <p className="text-[10px] text-[var(--text-muted)] tabular-nums">
+                            In pot: {formatCredits(heroCommitted)}
+                          </p>
+                        )}
+                      </div>
+                      {hero.length > 0 ? (
+                        <CardRow cards={hero} turbo={turboMode} />
+                      ) : (
+                        <div className="flex gap-1.5">
+                          {[0, 1].map((i) => (
+                            <div
+                              key={i}
+                              className="h-[78px] w-[56px] rounded-[8px] border border-dashed border-[var(--border)] bg-[var(--bg-canvas)]/55 sm:h-[88px] sm:w-[64px]"
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Compact Action & Raise Sizing Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleAction('fold')}
+                      disabled={!heroTurn}
+                      className="rounded-lg border border-[var(--accent-danger)]/60 bg-[var(--accent-danger)]/15 px-3 py-1.5 text-xs font-extrabold text-[#ff8fa3] transition hover:bg-[var(--accent-danger)] hover:text-white disabled:opacity-35"
+                    >
+                      Fold
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAction('check-call')}
+                      disabled={!heroTurn || (toCall > 0 && balance < toCall)}
+                      className="rounded-lg bg-[var(--accent-secondary)] px-3 py-1.5 text-xs font-extrabold text-white transition hover:brightness-110 disabled:opacity-35"
+                    >
+                      {toCall > 0 ? `Call ${formatCredits(toCall)}` : 'Check'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAction('raise')}
+                      disabled={!heroTurn || balance < raiseAmount}
+                      className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-black text-[var(--accent-primary-ink)] transition hover:brightness-110 disabled:opacity-35"
+                    >
+                      Raise {formatCredits(raiseAmount)}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      type="range"
+                      aria-label="Raise amount"
+                      min={Math.max(10, toCall || 10)}
+                      max={Math.max(50, Math.min(balance || 500, Math.max(pot * 2, 200)))}
+                      step={5}
+                      value={raiseAmount}
+                      onChange={(e) => setRaiseAmount(Number(e.target.value))}
+                      disabled={!heroTurn}
+                      className="w-20 accent-[var(--accent-primary)] sm:w-24"
+                    />
+                    {[
+                      { label: '½ Pot', val: Math.max(10, Math.round(pot / 2)) },
+                      { label: 'Pot', val: Math.max(20, Math.round(pot)) },
+                      { label: '2×', val: Math.max(40, Math.round(pot * 2)) },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        disabled={!heroTurn}
+                        onClick={() => setRaiseAmount(Math.min(Math.max(10, balance), preset.val))}
+                        className="rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-1 text-[10px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* RIGHT: ALWAYS-VISIBLE ABOVE-THE-FOLD LIVE GTO PRO COACH DOCK */}
+              {gtoEnabled && (
+                <aside
+                  aria-label="Live GTO Pro Coach Dock"
+                  className="flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl border border-[var(--accent-primary)]/35 bg-[var(--bg-panel)] p-3 shadow-[0_14px_34px_rgba(0,0,0,0.35)]"
+                >
+                  {/* Dock Header + Exploit Mode Pills */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="grid h-6 w-6 place-items-center rounded-lg bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]">
+                          <Brain className="h-3.5 w-3.5" />
+                        </span>
+                        <div>
+                          <h2 className="text-[11px] font-black uppercase tracking-wider text-[var(--text-primary)]">
+                            Live GTO Pro Coach
+                          </h2>
+                          <p className="text-[9px] text-[var(--text-muted)]">
+                            {liveAdvice
+                              ? `${liveAdvice.street.toUpperCase()} · ${liveAdvice.position} · ${liveAdvice.handCode}`
+                              : `${dockMatrixPosition} ${formatScenarioLabel(dockMatrixScenario)}`}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="rounded-md border border-[var(--accent-gold)]/50 bg-[var(--accent-gold)]/12 px-2 py-0.5 text-[10px] font-black text-[var(--accent-gold)]">
+                        {heroHandCode ?? dockMiniCell.hand}
+                      </span>
+                    </div>
+
+                    {/* Exploit Mode Pills */}
+                    <div className="grid grid-cols-4 gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5">
                       {EXPLOIT_MODES.map((m) => (
                         <button
                           key={m.id}
                           type="button"
                           onClick={() => setExploitMode(m.id)}
                           title={m.description}
-                          className={`rounded-lg px-2.5 py-1 text-[10px] font-extrabold transition ${
+                          className={`rounded-md py-1 text-[10px] font-extrabold transition ${
                             exploitMode === m.id
                               ? 'bg-[var(--accent-secondary)] text-white shadow-sm'
                               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -1274,422 +1506,317 @@ export function PokerGame() {
                         </button>
                       ))}
                     </div>
-                  </div>
 
-                  {liveAdvice ? (
-                    <div className="space-y-4">
-                      {/* Recommended Move Highlight + Stacked Bar */}
-                      <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-3.5">
-                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                              Recommended Solver Line
-                            </p>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-2">
-                              <span className="text-base font-black uppercase text-[var(--accent-primary)]">
-                                {liveAdvice.recommendedAction}
-                              </span>
-                              <span className="rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] font-bold text-[var(--text-primary)]">
-                                {liveAdvice.sizingAdvice}
-                              </span>
+                    {/* Live Frequency Bar + Recommended Move + Sizing */}
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/85 p-2.5">
+                      {liveAdvice ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                                Solver Line
+                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-sm font-black uppercase text-[var(--accent-primary)]">
+                                  {liveAdvice.recommendedAction}
+                                </span>
+                                <span className="truncate rounded bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text-primary)]">
+                                  {liveAdvice.sizingAdvice}
+                                </span>
+                              </div>
                             </div>
-                          </div>
-                          <span className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] font-bold text-[var(--text-secondary)]">
-                            Bucket: <strong className="uppercase text-[var(--text-primary)]">{liveAdvice.handBucket}</strong>
-                          </span>
-                        </div>
-
-                        <FrequencyBar
-                          fold={liveAdvice.frequencies.fold}
-                          call={liveAdvice.frequencies.call}
-                          raise={liveAdvice.frequencies.raise}
-                          toCall={street === 'showdown' ? 0 : toCall}
-                        />
-                      </div>
-
-                      {/* 4 Quantitative KPI Cards */}
-                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-3">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                            Hero Equity
-                          </p>
-                          <p className="mt-1 text-lg font-black text-[var(--accent-primary)] tabular-nums">
-                            {round2(liveAdvice.equity.equity * 100)}%
-                          </p>
-                          <p className="text-[10px] text-[var(--text-muted)] tabular-nums">
-                            Win {liveAdvice.equity.winPct}% · Tie {liveAdvice.equity.tiePct}% ({liveAdvice.equity.samples} sims)
-                          </p>
-                        </div>
-
-                        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-3">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                            Pot Odds
-                          </p>
-                          <p className="mt-1 text-lg font-black text-[#7cc4ff] tabular-nums">
-                            {liveAdvice.potOddsPct}%
-                          </p>
-                          <p className="text-[10px] text-[var(--text-muted)] tabular-nums">
-                            MDF {Math.round(liveAdvice.mdf * 100)}% · {toCall > 0 ? `Call ${formatCredits(toCall)}` : 'Free Check'}
-                          </p>
-                        </div>
-
-                        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-3">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                            SPR
-                          </p>
-                          <p className="mt-1 text-lg font-black text-[var(--accent-gold)] tabular-nums">
-                            {liveAdvice.spr}
-                          </p>
-                          <p className="text-[10px] text-[var(--text-muted)]">
-                            {liveAdvice.spr <= 3 ? 'Low SPR (Commit Zone)' : liveAdvice.spr <= 8 ? 'Medium SPR' : 'Deep Stack Play'}
-                          </p>
-                        </div>
-
-                        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-3">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                            Est. EV Edge
-                          </p>
-                          <p
-                            className={`mt-1 text-lg font-black tabular-nums ${
-                              liveAdvice.evDeltaBb >= 0 ? 'text-[var(--accent-primary)]' : 'text-[#ff8fa3]'
-                            }`}
-                          >
-                            {liveAdvice.evDeltaBb >= 0 ? '+' : ''}
-                            {liveAdvice.evDeltaBb} BB
-                          </p>
-                          <p className="text-[10px] text-[var(--text-muted)]">
-                            Mode: {EXPLOIT_MODES.find((m) => m.id === exploitMode)?.shortLabel}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Strategic Rationale */}
-                      <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/60 p-3 text-xs leading-relaxed text-[var(--text-secondary)]">
-                        <p className="font-semibold text-[var(--text-primary)]">{liveAdvice.rationale}</p>
-                        {lastGrade && (
-                          <div className="mt-2 flex items-center gap-2 border-t border-[var(--border)]/70 pt-2 text-[11px]">
-                            <span className={`rounded border px-1.5 py-0.5 font-black uppercase ${gradeBadgeClass(lastGrade.grade)}`}>
-                              {lastGrade.grade}
+                            <span className="shrink-0 rounded border border-[var(--border)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[9px] font-black uppercase text-[var(--text-secondary)]">
+                              {liveAdvice.handBucket}
                             </span>
-                            <span>{lastGrade.summary}</span>
                           </div>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-canvas)]/50 p-6 text-center">
-                      <p className="text-xs font-bold text-[var(--text-primary)]">
-                        Deal a 6-Max Hold’em hand to stream live GTO frequencies, deterministic Monte Carlo equity, and pot-odds guidance.
-                      </p>
-                      <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                        You can also explore the 13×13 Preflop Range Matrix or run ICM Tournament Equity scenarios right now.
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* TAB 2: 13x13 RANGE MATRIX */}
-              {gtoTab === 'matrix' && (
-                <div className="space-y-3 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1">
-                      {POKER_POSITIONS.map((pos) => (
-                        <button
-                          key={pos}
-                          type="button"
-                          onClick={() => setMatrixPosition(pos)}
-                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-black transition ${
-                            matrixPosition === pos
-                              ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/18 text-[var(--accent-primary)]'
-                              : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                          }`}
-                        >
-                          {pos}
-                        </button>
-                      ))}
-                      {heroHandCode && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMatrixPosition(heroPosition)
-                            setInspectedHand(heroHandCode)
-                          }}
-                          className="ml-1 rounded-lg border border-[var(--accent-gold)]/50 bg-[var(--accent-gold)]/12 px-2.5 py-1 text-[10px] font-extrabold text-[var(--accent-gold)] hover:bg-[var(--accent-gold)]/20"
-                        >
-                          Sync Hero ({heroPosition} · {heroHandCode})
-                        </button>
+                          <FrequencyBar
+                            fold={liveAdvice.frequencies.fold}
+                            call={liveAdvice.frequencies.call}
+                            raise={liveAdvice.frequencies.raise}
+                            toCall={street === 'showdown' ? 0 : toCall}
+                            compact
+                          />
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <p className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                                Preflop Range Preview ({dockMatrixPosition})
+                              </p>
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-sm font-black uppercase text-[var(--accent-primary)]">
+                                  {dockMiniCell.dominant}
+                                </span>
+                                <span className="rounded bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text-primary)]">
+                                  {dockMiniCell.hand} · {dockMiniMatrix.sizeLabel}
+                                </span>
+                              </div>
+                            </div>
+                            <span className="rounded border border-[var(--border)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[9px] font-black text-[var(--accent-gold)]">
+                              VPIP {dockMiniMatrix.summary.vpipPct}%
+                            </span>
+                          </div>
+                          <FrequencyBar
+                            fold={dockMiniCell.fold}
+                            call={dockMiniCell.call}
+                            raise={dockMiniCell.raise}
+                            toCall={dockMatrixScenario === 'rfi' ? 0 : 1}
+                            compact
+                          />
+                        </div>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1">
-                      {availableMatrixScenarios.map((sc) => (
-                        <button
-                          key={sc}
-                          type="button"
-                          onClick={() => setMatrixScenario(sc)}
-                          className={`rounded-lg border px-2.5 py-1 text-[10px] font-extrabold transition ${
-                            resolvedMatrixScenario === sc
-                              ? 'border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/20 text-[#7cc4ff]'
-                              : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    {/* 5 Compact Quantitative KPIs: Equity, Pot Odds, MDF, SPR, EV Edge */}
+                    <div className="grid grid-cols-5 gap-1 text-center tabular-nums">
+                      <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-1 py-1.5">
+                        <p className="text-[8px] font-bold uppercase text-[var(--text-muted)]">Equity</p>
+                        <p className="text-[11px] font-black text-[var(--accent-primary)]">
+                          {liveAdvice ? `${round2(liveAdvice.equity.equity * 100)}%` : '—'}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-1 py-1.5">
+                        <p className="text-[8px] font-bold uppercase text-[var(--text-muted)]">Pot Odds</p>
+                        <p className="text-[11px] font-black text-[#7cc4ff]">
+                          {liveAdvice ? `${liveAdvice.potOddsPct}%` : '—'}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-1 py-1.5">
+                        <p className="text-[8px] font-bold uppercase text-[var(--text-muted)]">MDF</p>
+                        <p className="text-[11px] font-black text-[var(--text-primary)]">
+                          {liveAdvice ? `${Math.round(liveAdvice.mdf * 100)}%` : '—'}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-1 py-1.5">
+                        <p className="text-[8px] font-bold uppercase text-[var(--text-muted)]">SPR</p>
+                        <p className="text-[11px] font-black text-[var(--accent-gold)]">
+                          {liveAdvice ? liveAdvice.spr : '10.0'}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-1 py-1.5">
+                        <p className="text-[8px] font-bold uppercase text-[var(--text-muted)]">EV Edge</p>
+                        <p
+                          className={`text-[11px] font-black ${
+                            !liveAdvice
+                              ? 'text-[var(--text-muted)]'
+                              : liveAdvice.evDeltaBb >= 0
+                                ? 'text-[var(--accent-primary)]'
+                                : 'text-[#ff8fa3]'
                           }`}
                         >
-                          {formatScenarioLabel(sc)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Range Summary Strip */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-3 py-2 text-[11px] font-bold tabular-nums">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span className="text-[var(--text-primary)]">
-                        VPIP: <strong className="text-[var(--accent-gold)]">{rangeMatrix.summary.vpipPct}%</strong>
-                      </span>
-                      <span className="text-[#00e701]">Raise {rangeMatrix.summary.raisePct}%</span>
-                      <span className="text-[#7cc4ff]">Call {rangeMatrix.summary.callPct}%</span>
-                      <span className="text-[var(--text-muted)]">Fold {rangeMatrix.summary.foldPct}%</span>
-                    </div>
-                    <span className="text-[10px] uppercase text-[var(--text-muted)]">
-                      Size: {rangeMatrix.sizeLabel} · Mode: {exploitMode}
-                    </span>
-                  </div>
-
-                  <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_240px]">
-                    {/* 13x13 Interactive Grid */}
-                    <div className="overflow-x-auto">
-                      <div className="grid min-w-[390px] grid-cols-[repeat(13,minmax(0,1fr))] gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-1.5">
-                        {rangeMatrix.cells.map((cell) => {
-                          const isHeroCell = heroHandCode === cell.hand
-                          const isSelected = inspectedCell.hand === cell.hand
-                          const raisePct = Math.round(cell.raise * 100)
-                          const callPct = Math.round(cell.call * 100)
-                          const bgStyle =
-                            raisePct + callPct === 0
-                              ? undefined
-                              : {
-                                  backgroundImage: `linear-gradient(90deg, rgba(0,231,1,0.72) 0% ${raisePct}%, rgba(20,117,225,0.78) ${raisePct}% ${raisePct + callPct}%, rgba(30,41,59,0.55) ${raisePct + callPct}% 100%)`,
-                                }
-                          return (
-                            <button
-                              key={cell.hand}
-                              type="button"
-                              onMouseEnter={() => setInspectedHand(cell.hand)}
-                              onClick={() => setInspectedHand(cell.hand)}
-                              style={bgStyle}
-                              title={`${cell.hand}: Raise ${raisePct}% / Call ${callPct}% / Fold ${Math.round(cell.fold * 100)}%`}
-                              className={`relative flex aspect-square items-center justify-center rounded-[4px] text-[9px] font-black leading-none transition sm:text-[10px] ${
-                                raisePct + callPct === 0
-                                  ? 'bg-[#132230] text-[var(--text-muted)]/75'
-                                  : 'text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]'
-                              } ${
-                                isHeroCell
-                                  ? 'z-10 ring-2 ring-[var(--accent-gold)] ring-offset-1 ring-offset-[var(--bg-canvas)]'
-                                  : isSelected
-                                    ? 'z-10 ring-1 ring-white'
-                                    : 'hover:brightness-110'
-                              }`}
-                            >
-                              {cell.hand}
-                            </button>
-                          )
-                        })}
+                          {liveAdvice
+                            ? `${liveAdvice.evDeltaBb >= 0 ? '+' : ''}${liveAdvice.evDeltaBb}`
+                            : '0.0'}
+                        </p>
                       </div>
                     </div>
+                  </div>
 
-                    {/* Cell Inspector Panel */}
-                    <div className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-3.5">
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                              Cell Inspector
-                            </p>
-                            <p className="text-xl font-black text-[var(--text-primary)]">{inspectedCell.hand}</p>
-                          </div>
-                          <span className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1 text-[10px] font-bold text-[var(--text-secondary)]">
-                            {inspectedCell.combos} combos
-                          </span>
-                        </div>
-
-                        {heroHandCode === inspectedCell.hand && (
-                          <div className="rounded-lg border border-[var(--accent-gold)]/55 bg-[var(--accent-gold)]/12 px-2.5 py-1 text-[10px] font-black text-[var(--accent-gold)]">
-                            Current Hero Dealt Hand
-                          </div>
+                  {/* COMPACT LIVE 13x13 POSITION RANGE MINI-MATRIX RIGHT BESIDE THE TABLE */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="font-extrabold text-[var(--text-secondary)]">
+                        13×13 {dockMatrixPosition} Range
+                        {heroHandCode && (
+                          <span className="ml-1 text-[var(--accent-gold)]">· Hero {heroHandCode}</span>
                         )}
+                      </span>
+                      <span className="font-bold text-[var(--text-muted)] tabular-nums">
+                        {dockMiniCell.hand}: R{Math.round(dockMiniCell.raise * 100)}/C{Math.round(dockMiniCell.call * 100)}
+                      </span>
+                    </div>
 
-                        <FrequencyBar
-                          fold={inspectedCell.fold}
-                          call={inspectedCell.call}
-                          raise={inspectedCell.raise}
-                          toCall={resolvedMatrixScenario === 'rfi' ? 0 : 1}
-                        />
-
-                        <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/70 p-2.5 text-[11px] text-[var(--text-secondary)]">
-                          <p className="font-bold text-[var(--text-primary)]">
-                            Dominant: <span className="uppercase">{inspectedCell.dominant}</span>
-                          </p>
-                          <p className="mt-1 text-[10px] leading-relaxed text-[var(--text-muted)]">
-                            {rangeMatrix.notes || `${matrixPosition} ${formatScenarioLabel(resolvedMatrixScenario)} 100 BB GTO baseline.`}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1 border-t border-[var(--border)]/60 pt-2.5">
-                        {EXPLOIT_MODES.map((m) => (
+                    <div
+                      onMouseLeave={() => setMiniMatrixHover(null)}
+                      className="grid grid-cols-[repeat(13,minmax(0,1fr))] gap-[1px] rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-1"
+                    >
+                      {dockMiniMatrix.cells.map((cell) => {
+                        const isHeroCell = heroHandCode === cell.hand
+                        const raisePct = Math.round(cell.raise * 100)
+                        const callPct = Math.round(cell.call * 100)
+                        const bgStyle =
+                          raisePct + callPct === 0
+                            ? undefined
+                            : {
+                                backgroundImage: `linear-gradient(90deg, rgba(0,231,1,0.75) 0% ${raisePct}%, rgba(20,117,225,0.8) ${raisePct}% ${raisePct + callPct}%, rgba(30,41,59,0.55) ${raisePct + callPct}% 100%)`,
+                              }
+                        return (
                           <button
-                            key={m.id}
+                            key={cell.hand}
                             type="button"
-                            onClick={() => setExploitMode(m.id)}
-                            className={`rounded-md px-2 py-1 text-[10px] font-bold transition ${
-                              exploitMode === m.id
-                                ? 'bg-[var(--accent-secondary)] text-white'
-                                : 'bg-[var(--bg-panel)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                            onMouseEnter={() => setMiniMatrixHover(cell.hand)}
+                            onClick={() => {
+                              setMatrixPosition(dockMatrixPosition)
+                              setInspectedHand(cell.hand)
+                              setMiniMatrixHover(cell.hand)
+                            }}
+                            style={bgStyle}
+                            title={`${cell.hand}: Raise ${raisePct}% / Call ${callPct}% / Fold ${Math.round(cell.fold * 100)}%`}
+                            className={`flex aspect-square items-center justify-center rounded-[2px] text-[7px] font-black leading-none transition ${
+                              raisePct + callPct === 0
+                                ? 'bg-[#132230] text-[var(--text-muted)]/60'
+                                : 'text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.85)]'
+                            } ${
+                              isHeroCell
+                                ? 'z-10 ring-2 ring-[var(--accent-gold)]'
+                                : miniMatrixHover === cell.hand
+                                  ? 'z-10 ring-1 ring-white'
+                                  : ''
                             }`}
                           >
-                            {m.shortLabel}
+                            {cell.hand}
                           </button>
-                        ))}
-                      </div>
+                        )
+                      })}
                     </div>
                   </div>
-                </div>
-              )}
 
-              {/* TAB 3: GRADER & HAND REPLAY */}
-              {gtoTab === 'grader' && (
-                <div className="space-y-4 p-4">
-                  {/* Session Accuracy Overview */}
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-3 sm:col-span-2">
-                      <div className="flex items-center justify-between">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                          Session GTO Accuracy
-                        </p>
-                        <Award className="h-4 w-4 text-[var(--accent-gold)]" />
-                      </div>
-                      <p className="mt-1 text-2xl font-black text-[var(--accent-primary)] tabular-nums">
-                        {sessionGrades.accuracyPct}%
-                      </p>
-                      <p className="text-[10px] text-[var(--text-muted)] tabular-nums">
-                        {sessionGrades.totalDecisions} graded decisions · Est. EV Loss -{sessionGrades.totalEvLossBb} BB
-                      </p>
+                  {/* Rolling Session Accuracy + Quick Jump Buttons */}
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--border)]/70 pt-2">
+                    <div className="flex items-center gap-1.5">
+                      <Award className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
+                      <span className="text-[11px] font-black text-[var(--text-primary)] tabular-nums">
+                        {sessionGrades.accuracyPct}% Acc
+                      </span>
+                      <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
+                        ({sessionGrades.totalDecisions})
+                      </span>
                     </div>
 
-                    {(
-                      [
-                        { tier: 'Optimal', label: 'Optimal' },
-                        { tier: 'Acceptable', label: 'Acceptable' },
-                        { tier: 'Blunder', label: 'Blunder' },
-                      ] as const
-                    ).map((item) => (
-                      <div
-                        key={item.tier}
-                        className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-3"
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMatrixPosition(dockMatrixPosition)
+                          if (heroHandCode) setInspectedHand(heroHandCode)
+                          setStudioMode('solver')
+                        }}
+                        className="rounded-md border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/12 px-2 py-1 text-[10px] font-black text-[var(--accent-primary)] transition hover:bg-[var(--accent-primary)]/20"
                       >
-                        <span className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-black uppercase ${gradeBadgeClass(item.tier)}`}>
-                          {item.label}
-                        </span>
-                        <p className="mt-1.5 text-xl font-black text-[var(--text-primary)] tabular-nums">
-                          {sessionGrades.counts[item.tier]}
-                        </p>
-                        {item.tier === 'Acceptable' && sessionGrades.counts.Inaccuracy > 0 && (
-                          <p className="text-[10px] text-[#ffce00]">
-                            +{sessionGrades.counts.Inaccuracy} Inaccuracy
-                          </p>
-                        )}
-                      </div>
-                    ))}
+                        Solver Lab
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStudioMode('trainer')}
+                        className="rounded-md border border-[var(--accent-secondary)]/50 bg-[var(--accent-secondary)]/15 px-2 py-1 text-[10px] font-black text-[#7cc4ff] transition hover:bg-[var(--accent-secondary)]/25"
+                      >
+                        Spot Drills
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReplayExpanded((v) => !v)}
+                        className="inline-flex items-center gap-0.5 rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-1 text-[10px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      >
+                        <History className="h-3 w-3" />
+                        {handHistory.length}
+                        <ChevronDown
+                          className={`h-3 w-3 transition-transform ${replayExpanded ? 'rotate-180' : ''}`}
+                        />
+                      </button>
+                    </div>
                   </div>
+                </aside>
+              )}
+            </div>
 
-                  {/* Hand History List + Step-by-Step Replay */}
-                  <div className="grid gap-3 lg:grid-cols-[260px_minmax(0,1fr)]">
-                    <div className="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-2.5">
-                      <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                        Recorded Hands ({handHistory.length})
-                      </p>
-                      {handHistory.length === 0 ? (
-                        <p className="p-3 text-center text-[11px] text-[var(--text-muted)]">
-                          Finish a hand to unlock step-by-step GTO replay.
-                        </p>
-                      ) : (
-                        <div className="max-h-[280px] space-y-1.5 overflow-y-auto pr-0.5">
-                          {handHistory.map((rec) => {
-                            const active = selectedHistoryRecord?.id === rec.id
-                            return (
-                              <button
-                                key={rec.id}
-                                type="button"
-                                onClick={() => setSelectedHistoryId(rec.id)}
-                                className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left transition ${
-                                  active
-                                    ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/12'
-                                    : 'border-[var(--border)] bg-[var(--bg-panel)]/70 hover:border-[var(--text-muted)]'
-                                }`}
-                              >
-                                <div>
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="text-xs font-black text-[var(--text-primary)]">
-                                      #{rec.handNumber} · {rec.heroHandCode}
-                                    </span>
-                                    <span className="rounded bg-[var(--bg-canvas)] px-1 text-[9px] font-bold text-[var(--accent-gold)]">
-                                      {rec.position}
-                                    </span>
-                                  </div>
-                                  <p
-                                    className={`text-[10px] font-bold tabular-nums ${
-                                      rec.heroNet >= 0 ? 'text-[#00e701]' : 'text-[#ff8fa3]'
-                                    }`}
-                                  >
-                                    {rec.heroNet >= 0 ? '+' : ''}
-                                    {formatCredits(rec.heroNet)}
-                                  </p>
-                                </div>
-                                <div className="flex items-center gap-1">
-                                  <span className="text-[11px] font-black text-[var(--text-primary)] tabular-nums">
-                                    {Math.round(rec.averageAccuracy)}%
-                                  </span>
-                                  <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                                </div>
-                              </button>
-                            )
-                          })}
-                        </div>
-                      )}
+            {/* Collapsible Session Grader & Step-by-Step Hand Replay (never pushes table/coach below fold) */}
+            <AnimatePresence initial={false}>
+              {replayExpanded && (
+                <motion.section
+                  aria-label="Session GTO Grader and Hand Replay"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]"
+                >
+                  <div className="space-y-3 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <History className="h-4 w-4 text-[var(--accent-primary)]" />
+                        <h3 className="text-xs font-black uppercase tracking-wider text-[var(--text-primary)]">
+                          Session Grader & Hand Replay
+                        </h3>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold tabular-nums">
+                        <span className="text-[#00e701]">Optimal: {sessionGrades.counts.Optimal}</span>
+                        <span className="text-[#7cc4ff]">Acceptable: {sessionGrades.counts.Acceptable}</span>
+                        <span className="text-[#ffce00]">Inaccuracy: {sessionGrades.counts.Inaccuracy}</span>
+                        <span className="text-[#ff8fa3]">Blunder: {sessionGrades.counts.Blunder}</span>
+                        <span className="text-[var(--text-muted)]">EV Loss: -{sessionGrades.totalEvLossBb} BB</span>
+                      </div>
                     </div>
 
-                    {/* Replay Detail Pane */}
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-3.5">
-                      {selectedHistoryRecord ? (
-                        <div className="space-y-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/70 pb-2.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-xs font-black text-[var(--text-primary)]">
-                                Hand #{selectedHistoryRecord.handNumber} ({selectedHistoryRecord.position})
-                              </span>
-                              <div className="flex items-center gap-1">
-                                {selectedHistoryRecord.heroCards.map((c) => {
-                                  const b = formatCodeBadge(c)
-                                  return (
-                                    <span
-                                      key={c}
-                                      className={`rounded bg-white px-1.5 py-0.5 text-[10px] font-black ${
-                                        b.isRed ? 'text-[#dc2626]' : 'text-[#0f172a]'
+                    <div className="grid gap-3 lg:grid-cols-[240px_minmax(0,1fr)]">
+                      <div className="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-2.5">
+                        <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                          Recorded Hands ({handHistory.length})
+                        </p>
+                        {handHistory.length === 0 ? (
+                          <p className="p-3 text-center text-[11px] text-[var(--text-muted)]">
+                            Finish a hand to unlock step-by-step GTO replay.
+                          </p>
+                        ) : (
+                          <div className="max-h-[240px] space-y-1.5 overflow-y-auto pr-0.5">
+                            {handHistory.map((rec) => {
+                              const active = selectedHistoryRecord?.id === rec.id
+                              return (
+                                <button
+                                  key={rec.id}
+                                  type="button"
+                                  onClick={() => setSelectedHistoryId(rec.id)}
+                                  className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left transition ${
+                                    active
+                                      ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/12'
+                                      : 'border-[var(--border)] bg-[var(--bg-panel)]/70 hover:border-[var(--text-muted)]'
+                                  }`}
+                                >
+                                  <div>
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="text-xs font-black text-[var(--text-primary)]">
+                                        #{rec.handNumber} · {rec.heroHandCode}
+                                      </span>
+                                      <span className="rounded bg-[var(--bg-canvas)] px-1 text-[9px] font-bold text-[var(--accent-gold)]">
+                                        {rec.position}
+                                      </span>
+                                    </div>
+                                    <p
+                                      className={`text-[10px] font-bold tabular-nums ${
+                                        rec.heroNet >= 0 ? 'text-[#00e701]' : 'text-[#ff8fa3]'
                                       }`}
                                     >
-                                      {b.text}
+                                      {rec.heroNet >= 0 ? '+' : ''}
+                                      {formatCredits(rec.heroNet)}
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <span className="text-[11px] font-black text-[var(--text-primary)] tabular-nums">
+                                      {Math.round(rec.averageAccuracy)}%
                                     </span>
-                                  )
-                                })}
-                              </div>
-                              {selectedHistoryRecord.finalBoard.length > 0 && (
-                                <div className="flex items-center gap-1 border-l border-[var(--border)] pl-2">
-                                  {selectedHistoryRecord.finalBoard.map((c) => {
+                                    <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                                  </div>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-3">
+                        {selectedHistoryRecord ? (
+                          <div className="space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/70 pb-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-black text-[var(--text-primary)]">
+                                  Hand #{selectedHistoryRecord.handNumber} ({selectedHistoryRecord.position})
+                                </span>
+                                <div className="flex items-center gap-1">
+                                  {selectedHistoryRecord.heroCards.map((c) => {
                                     const b = formatCodeBadge(c)
                                     return (
                                       <span
                                         key={c}
-                                        className={`rounded bg-white/95 px-1.5 py-0.5 text-[10px] font-black ${
+                                        className={`rounded bg-white px-1.5 py-0.5 text-[10px] font-black ${
                                           b.isRed ? 'text-[#dc2626]' : 'text-[#0f172a]'
                                         }`}
                                       >
@@ -1698,243 +1825,1050 @@ export function PokerGame() {
                                     )
                                   })}
                                 </div>
-                              )}
+                                {selectedHistoryRecord.finalBoard.length > 0 && (
+                                  <div className="flex items-center gap-1 border-l border-[var(--border)] pl-2">
+                                    {selectedHistoryRecord.finalBoard.map((c) => {
+                                      const b = formatCodeBadge(c)
+                                      return (
+                                        <span
+                                          key={c}
+                                          className={`rounded bg-white/95 px-1.5 py-0.5 text-[10px] font-black ${
+                                            b.isRed ? 'text-[#dc2626]' : 'text-[#0f172a]'
+                                          }`}
+                                        >
+                                          {b.text}
+                                        </span>
+                                      )
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                              <span className="text-[11px] font-bold text-[var(--text-secondary)] tabular-nums">
+                                Accuracy <strong className="text-[var(--accent-primary)]">{selectedHistoryRecord.averageAccuracy}%</strong> · EV Loss -{selectedHistoryRecord.totalEvLossBb} BB
+                              </span>
                             </div>
-                            <span className="text-[11px] font-bold text-[var(--text-secondary)] tabular-nums">
-                              Accuracy <strong className="text-[var(--accent-primary)]">{selectedHistoryRecord.averageAccuracy}%</strong> · EV Loss -{selectedHistoryRecord.totalEvLossBb} BB
+
+                            <div className="space-y-2">
+                              {selectedHistoryRecord.decisions.map((step, idx) => (
+                                <div
+                                  key={`${step.street}-${idx}`}
+                                  className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/85 p-2.5 text-xs"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                      <span className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-black uppercase text-[var(--text-secondary)]">
+                                        {step.street}
+                                      </span>
+                                      <span className="font-extrabold text-[var(--text-primary)]">
+                                        You chose <span className="uppercase text-[var(--accent-gold)]">{step.action}</span>
+                                      </span>
+                                      <span className="text-[11px] text-[var(--text-muted)]">
+                                        (Solver: {step.recommendedAction.toUpperCase()})
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <span className={`rounded border px-2 py-0.5 text-[10px] font-black uppercase ${gradeBadgeClass(step.grade)}`}>
+                                        {step.grade}
+                                      </span>
+                                      {step.evLossBb > 0 && (
+                                        <span className="text-[10px] font-bold text-[#ff8fa3] tabular-nums">
+                                          -{step.evLossBb} BB
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="mt-1.5">
+                                    <FrequencyBar
+                                      fold={step.frequencies.fold}
+                                      call={step.frequencies.call}
+                                      raise={step.frequencies.raise}
+                                      toCall={step.toCall}
+                                      compact
+                                    />
+                                  </div>
+                                  <p className="mt-1 text-[11px] text-[var(--text-muted)]">{step.rationale}</p>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="grid min-h-[120px] place-items-center text-center text-xs text-[var(--text-muted)]">
+                            Play any hand and make street decisions to inspect your GTO grade & EV breakdown here.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </motion.section>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
+
+        {/* =================================================================== */}
+        {/* MODE 2: GTO RANGE & POSTFLOP SOLVER (DUAL PRO WORKSPACE)            */}
+        {/* =================================================================== */}
+        {studioMode === 'solver' && (
+          <div className="space-y-4">
+            {/* Sub-View Bar + Global Exploit Mode */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'both', label: 'Dual Studio (Preflop + Postflop)' },
+                    { id: 'preflop', label: 'Preflop 13×13 Ranges' },
+                    { id: 'postflop', label: 'Postflop Board Solver' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSolverSubView(item.id)}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                      solverSubView === item.id
+                        ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-1">
+                {EXPLOIT_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setExploitMode(m.id)}
+                    title={m.description}
+                    className={`rounded-lg px-2.5 py-1 text-[10px] font-extrabold transition ${
+                      exploitMode === m.id
+                        ? 'bg-[var(--accent-secondary)] text-white shadow-sm'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {m.shortLabel}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* SECTION A: INTERACTIVE POSTFLOP BOARD & C-BET / CHECK-RAISE SOLVER EXPLORER */}
+            {(solverSubView === 'both' || solverSubView === 'postflop') && (
+              <section
+                aria-label="Interactive Postflop Board Solver"
+                className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4 shadow-[0_14px_34px_rgba(0,0,0,0.3)]"
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/70 pb-3">
+                  <div>
+                    <h2 className="text-sm font-black uppercase tracking-wider text-[var(--text-primary)]">
+                      Postflop Board & C-Bet / Check-Raise Solver
+                    </h2>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Select Hero hand + Flop/Turn/River cards or launch a classic texture preset for Range/Nut Advantage & multi-sizing GTO frequencies.
+                    </p>
+                  </div>
+
+                  {/* IP/OOP + SRP/3BP Toggles */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5">
+                      {(['IP', 'OOP'] as const).map((pos) => (
+                        <button
+                          key={pos}
+                          type="button"
+                          onClick={() => setPfPosition(pos)}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-black transition ${
+                            pfPosition === pos
+                              ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {pos}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5">
+                      {(['SRP', '3BP'] as const).map((pt) => (
+                        <button
+                          key={pt}
+                          type="button"
+                          onClick={() => setPfPotType(pt)}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-black transition ${
+                            pfPotType === pt
+                              ? 'bg-[var(--accent-gold)] text-[#171204]'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {pt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 1-Click Classic Texture Presets */}
+                <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Texture Presets:
+                  </span>
+                  {POSTFLOP_TEXTURE_PRESETS.map((preset) => {
+                    const active =
+                      pfBoardCards.length === 3 &&
+                      pfBoardCards.every((c, idx) => c === preset.board[idx])
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleApplyTexturePreset(preset)}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                          active
+                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/16 text-[var(--accent-primary)]'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                <div className="grid gap-4 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
+                  {/* Left: Assigned Cards + Clickable 52-Card Selector */}
+                  <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      {/* Hero & Board Slot Switchers */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPfPickerTarget('hero')}
+                          className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                            pfPickerTarget === 'hero'
+                              ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                              : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          <span>Hero (2):</span>
+                          {pfHeroCards.map((c) => {
+                            const b = formatCodeBadge(c)
+                            return (
+                              <span
+                                key={c}
+                                className={`rounded bg-white px-1.5 py-0.5 text-[10px] font-black ${
+                                  b.isRed ? 'text-[#dc2626]' : 'text-[#0f172a]'
+                                }`}
+                              >
+                                {b.text}
+                              </span>
+                            )
+                          })}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setPfPickerTarget('board')}
+                          className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                            pfPickerTarget === 'board'
+                              ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                              : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          <span>Board ({pfBoardCards.length}/5):</span>
+                          {pfBoardCards.map((c) => {
+                            const b = formatCodeBadge(c)
+                            return (
+                              <span
+                                key={c}
+                                className={`rounded bg-white px-1.5 py-0.5 text-[10px] font-black ${
+                                  b.isRed ? 'text-[#dc2626]' : 'text-[#0f172a]'
+                                }`}
+                              >
+                                {b.text}
+                              </span>
+                            )
+                          })}
+                        </button>
+                      </div>
+
+                      {pfBoardCards.length > 3 && (
+                        <button
+                          type="button"
+                          onClick={() => setPfBoardCards((prev) => prev.slice(0, 3))}
+                          className="rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1 text-[10px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        >
+                          Reset Flop
+                        </button>
+                      )}
+                    </div>
+
+                    {/* 4x13 Clickable 52-Card Selector */}
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                        Click cards to assign to{' '}
+                        <strong className={pfPickerTarget === 'hero' ? 'text-[var(--accent-gold)]' : 'text-[var(--accent-primary)]'}>
+                          {pfPickerTarget === 'hero' ? 'Hero Hand' : 'Board (Flop / Turn / River)'}
+                        </strong>
+                      </p>
+                      <div className="space-y-1 overflow-x-auto">
+                        {PICKER_SUITS.map((suit) => (
+                          <div key={suit.short} className="grid min-w-[360px] grid-cols-[repeat(13,minmax(0,1fr))] gap-1">
+                            {GTO_RANK_ORDER.map((rank) => {
+                              const code = `${rank}${suit.short}`
+                              const isHero = pfHeroCards.includes(code)
+                              const isBoard = pfBoardCards.includes(code)
+                              return (
+                                <button
+                                  key={code}
+                                  type="button"
+                                  onClick={() => handlePickSolverCard(code)}
+                                  className={`flex h-7 items-center justify-center rounded border text-[10px] font-black transition ${
+                                    isHero
+                                      ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)] text-[#171204] shadow-sm'
+                                      : isBoard
+                                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-primary-ink)] shadow-sm'
+                                        : suit.isRed
+                                          ? 'border-[var(--border)] bg-[var(--bg-panel)] text-[#ff7b8f] hover:border-[#ff7b8f]'
+                                          : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-primary)] hover:border-white'
+                                  }`}
+                                >
+                                  {rank === 'T' ? '10' : rank}
+                                  {suit.symbol}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right: Live Postflop Solver Output Panel */}
+                  <div className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/85 p-3.5">
+                    <div className="space-y-3">
+                      {/* Header: Hand Class, Equity, Texture Tags */}
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded bg-[var(--accent-primary)] px-2 py-0.5 text-[10px] font-black uppercase text-[var(--accent-primary-ink)]">
+                              {postflopSolution.street} · {postflopSolution.potType} · {postflopSolution.position}
+                            </span>
+                            <span className="rounded border border-[var(--accent-gold)]/50 bg-[var(--accent-gold)]/12 px-2 py-0.5 text-[10px] font-black text-[var(--accent-gold)]">
+                              {postflopSolution.handClass}
                             </span>
                           </div>
-
-                          <div className="space-y-2">
-                            {selectedHistoryRecord.decisions.map((step, idx) => (
-                              <div
-                                key={`${step.street}-${idx}`}
-                                className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/85 p-2.5 text-xs"
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {postflopSolution.texture.tags.map((tag) => (
+                              <span
+                                key={tag}
+                                className="rounded border border-[var(--border)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--text-secondary)]"
                               >
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2">
-                                    <span className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-black uppercase text-[var(--text-secondary)]">
-                                      {step.street}
-                                    </span>
-                                    <span className="font-extrabold text-[var(--text-primary)]">
-                                      You chose <span className="uppercase text-[var(--accent-gold)]">{step.action}</span>
-                                    </span>
-                                    <span className="text-[11px] text-[var(--text-muted)]">
-                                      (Solver: {step.recommendedAction.toUpperCase()})
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-2">
-                                    <span className={`rounded border px-2 py-0.5 text-[10px] font-black uppercase ${gradeBadgeClass(step.grade)}`}>
-                                      {step.grade}
-                                    </span>
-                                    {step.evLossBb > 0 && (
-                                      <span className="text-[10px] font-bold text-[#ff8fa3] tabular-nums">
-                                        -{step.evLossBb} BB
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                                <div className="mt-2">
-                                  <FrequencyBar
-                                    fold={step.frequencies.fold}
-                                    call={step.frequencies.call}
-                                    raise={step.frequencies.raise}
-                                    toCall={step.toCall}
-                                    compact
-                                  />
-                                </div>
-                                <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">{step.rationale}</p>
-                              </div>
+                                {tag}
+                              </span>
                             ))}
                           </div>
                         </div>
-                      ) : (
-                        <div className="grid min-h-[160px] place-items-center text-center text-xs text-[var(--text-muted)]">
-                          Play any hand and make street decisions to inspect your GTO grade & EV breakdown here.
+                        <div className="text-right tabular-nums">
+                          <p className="text-[9px] font-bold uppercase text-[var(--text-muted)]">Hero Equity</p>
+                          <p className="text-xl font-black text-[var(--accent-primary)]">
+                            {postflopSolution.equityPct}%
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Range Advantage % & Nut Advantage % Split Bars */}
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/75 p-2.5">
+                          <div className="mb-1 flex items-center justify-between text-[10px] font-extrabold tabular-nums">
+                            <span className="text-[var(--text-muted)] uppercase">Range Adv</span>
+                            <span className="text-[var(--accent-primary)]">
+                              {postflopSolution.rangeAdvantagePct}% {postflopSolution.position}
+                            </span>
+                          </div>
+                          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-canvas)]">
+                            <div
+                              style={{ width: `${postflopSolution.rangeAdvantagePct}%` }}
+                              className="h-full bg-[#00e701] transition-all duration-300"
+                            />
+                            <div
+                              style={{ width: `${postflopSolution.villainRangeAdvantagePct}%` }}
+                              className="h-full bg-[#334155] transition-all duration-300"
+                            />
+                          </div>
+                          <div className="mt-1 flex justify-between text-[9px] text-[var(--text-muted)] tabular-nums">
+                            <span>Hero {postflopSolution.rangeAdvantagePct}%</span>
+                            <span>Villain {postflopSolution.villainRangeAdvantagePct}%</span>
+                          </div>
+                        </div>
+
+                        <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/75 p-2.5">
+                          <div className="mb-1 flex items-center justify-between text-[10px] font-extrabold tabular-nums">
+                            <span className="text-[var(--text-muted)] uppercase">Nut Adv</span>
+                            <span className="text-[var(--accent-gold)]">
+                              {postflopSolution.nutAdvantagePct}% {postflopSolution.position}
+                            </span>
+                          </div>
+                          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-canvas)]">
+                            <div
+                              style={{ width: `${postflopSolution.nutAdvantagePct}%` }}
+                              className="h-full bg-[#ffce00] transition-all duration-300"
+                            />
+                            <div
+                              style={{ width: `${postflopSolution.villainNutAdvantagePct}%` }}
+                              className="h-full bg-[#334155] transition-all duration-300"
+                            />
+                          </div>
+                          <div className="mt-1 flex justify-between text-[9px] text-[var(--text-muted)] tabular-nums">
+                            <span>Hero {postflopSolution.nutAdvantagePct}%</span>
+                            <span>Villain {postflopSolution.villainNutAdvantagePct}%</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Multi-Sizing GTO Action Tree Bars */}
+                      <div className="space-y-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/75 p-2.5">
+                        <div className="flex items-center justify-between text-[10px] font-extrabold">
+                          <span className="uppercase tracking-wider text-[var(--text-muted)]">
+                            GTO Multi-Sizing Action Tree
+                          </span>
+                          <span className="text-[var(--accent-primary)]">
+                            Primary: {postflopSolution.recommendedLine}
+                          </span>
+                        </div>
+                        {(
+                          [
+                            { label: 'Check', pct: postflopSolution.actionTree.checkPct, color: 'bg-[#1475e1]', text: 'text-[#7cc4ff]' },
+                            { label: 'Bet 33% Pot', pct: postflopSolution.actionTree.betSmallPct, color: 'bg-[#00e701]', text: 'text-[#00e701]' },
+                            { label: 'Bet 75% Pot', pct: postflopSolution.actionTree.betLargePct, color: 'bg-[#ffce00]', text: 'text-[#ffce00]' },
+                            ...(postflopSolution.position === 'OOP'
+                              ? [{ label: 'Check-Raise', pct: postflopSolution.actionTree.checkRaisePct, color: 'bg-[#ed4163]', text: 'text-[#ff8fa3]' }]
+                              : []),
+                          ] as const
+                        ).map((row) => (
+                          <div key={row.label} className="grid grid-cols-[90px_minmax(0,1fr)_36px] items-center gap-2 text-[11px] tabular-nums">
+                            <span className={`font-extrabold ${row.text}`}>{row.label}</span>
+                            <div className="h-2.5 overflow-hidden rounded-full bg-[var(--bg-canvas)]">
+                              <div
+                                style={{ width: `${row.pct}%` }}
+                                className={`h-full rounded-full transition-all duration-300 ${row.color}`}
+                              />
+                            </div>
+                            <span className="text-right font-black text-[var(--text-primary)]">{row.pct}%</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Strategic Rationale */}
+                    <p className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/60 p-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                      {postflopSolution.rationale}
+                    </p>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* SECTION B: PREFLOP 13x13 RANGE BROWSER */}
+            {(solverSubView === 'both' || solverSubView === 'preflop') && (
+              <section
+                aria-label="Preflop 13x13 Range Browser"
+                className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4 shadow-[0_14px_34px_rgba(0,0,0,0.3)]"
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/70 pb-3">
+                  <div>
+                    <h2 className="text-sm font-black uppercase tracking-wider text-[var(--text-primary)]">
+                      Preflop 13×13 Range Browser (6-Max 100 BB)
+                    </h2>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Inspect RFI, vs 3-Bet, and BB Defense frequencies across all 169 canonical hands and 1,326 combos.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1">
+                    {POKER_POSITIONS.map((pos) => (
+                      <button
+                        key={pos}
+                        type="button"
+                        onClick={() => setMatrixPosition(pos)}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-black transition ${
+                          matrixPosition === pos
+                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/18 text-[var(--accent-primary)]'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {pos}
+                      </button>
+                    ))}
+                    {heroHandCode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMatrixPosition(heroPosition)
+                          setInspectedHand(heroHandCode)
+                        }}
+                        className="ml-1 rounded-lg border border-[var(--accent-gold)]/50 bg-[var(--accent-gold)]/12 px-2.5 py-1 text-[10px] font-extrabold text-[var(--accent-gold)] hover:bg-[var(--accent-gold)]/20"
+                      >
+                        Sync Hero ({heroPosition} · {heroHandCode})
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {availableMatrixScenarios.map((sc) => (
+                      <button
+                        key={sc}
+                        type="button"
+                        onClick={() => setMatrixScenario(sc)}
+                        className={`rounded-lg border px-2.5 py-1 text-[10px] font-extrabold transition ${
+                          resolvedMatrixScenario === sc
+                            ? 'border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/20 text-[#7cc4ff]'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {formatScenarioLabel(sc)}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold tabular-nums">
+                    <span className="text-[var(--text-primary)]">
+                      VPIP: <strong className="text-[var(--accent-gold)]">{rangeMatrix.summary.vpipPct}%</strong>
+                    </span>
+                    <span className="text-[#00e701]">Raise {rangeMatrix.summary.raisePct}%</span>
+                    <span className="text-[#7cc4ff]">Call {rangeMatrix.summary.callPct}%</span>
+                    <span className="text-[var(--text-muted)]">Fold {rangeMatrix.summary.foldPct}%</span>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_250px]">
+                  {/* 13x13 Interactive Grid */}
+                  <div className="overflow-x-auto">
+                    <div className="grid min-w-[390px] grid-cols-[repeat(13,minmax(0,1fr))] gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-1.5">
+                      {rangeMatrix.cells.map((cell) => {
+                        const isHeroCell = heroHandCode === cell.hand
+                        const isSelected = inspectedCell.hand === cell.hand
+                        const raisePct = Math.round(cell.raise * 100)
+                        const callPct = Math.round(cell.call * 100)
+                        const bgStyle =
+                          raisePct + callPct === 0
+                            ? undefined
+                            : {
+                                backgroundImage: `linear-gradient(90deg, rgba(0,231,1,0.72) 0% ${raisePct}%, rgba(20,117,225,0.78) ${raisePct}% ${raisePct + callPct}%, rgba(30,41,59,0.55) ${raisePct + callPct}% 100%)`,
+                              }
+                        return (
+                          <button
+                            key={cell.hand}
+                            type="button"
+                            onMouseEnter={() => setInspectedHand(cell.hand)}
+                            onClick={() => setInspectedHand(cell.hand)}
+                            style={bgStyle}
+                            title={`${cell.hand}: Raise ${raisePct}% / Call ${callPct}% / Fold ${Math.round(cell.fold * 100)}%`}
+                            className={`relative flex aspect-square items-center justify-center rounded-[4px] text-[9px] font-black leading-none transition sm:text-[10px] ${
+                              raisePct + callPct === 0
+                                ? 'bg-[#132230] text-[var(--text-muted)]/75'
+                                : 'text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]'
+                            } ${
+                              isHeroCell
+                                ? 'z-10 ring-2 ring-[var(--accent-gold)] ring-offset-1 ring-offset-[var(--bg-canvas)]'
+                                : isSelected
+                                  ? 'z-10 ring-1 ring-white'
+                                  : 'hover:brightness-110'
+                            }`}
+                          >
+                            {cell.hand}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Cell Inspector Panel */}
+                  <div className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-3.5">
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                            Cell Inspector
+                          </p>
+                          <p className="text-xl font-black text-[var(--text-primary)]">{inspectedCell.hand}</p>
+                        </div>
+                        <span className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1 text-[10px] font-bold text-[var(--text-secondary)]">
+                          {inspectedCell.combos} combos
+                        </span>
+                      </div>
+
+                      {heroHandCode === inspectedCell.hand && (
+                        <div className="rounded-lg border border-[var(--accent-gold)]/55 bg-[var(--accent-gold)]/12 px-2.5 py-1 text-[10px] font-black text-[var(--accent-gold)]">
+                          Current Hero Dealt Hand
                         </div>
                       )}
+
+                      <FrequencyBar
+                        fold={inspectedCell.fold}
+                        call={inspectedCell.call}
+                        raise={inspectedCell.raise}
+                        toCall={resolvedMatrixScenario === 'rfi' ? 0 : 1}
+                      />
+
+                      <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/70 p-2.5 text-[11px] text-[var(--text-secondary)]">
+                        <p className="font-bold text-[var(--text-primary)]">
+                          Dominant: <span className="uppercase">{inspectedCell.dominant}</span> · Size {rangeMatrix.sizeLabel}
+                        </p>
+                        <p className="mt-1 text-[10px] leading-relaxed text-[var(--text-muted)]">
+                          {rangeMatrix.notes || `${matrixPosition} ${formatScenarioLabel(resolvedMatrixScenario)} 100 BB GTO baseline.`}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/55 p-2 text-[10px] text-[var(--text-muted)] tabular-nums">
+                      Total Range Combos: <strong className="text-[var(--text-primary)]">{rangeMatrix.summary.totalCombos}</strong>
                     </div>
                   </div>
                 </div>
-              )}
+              </section>
+            )}
+          </div>
+        )}
 
-              {/* TAB 4: ICM TOURNAMENT EQUITY CALCULATOR */}
-              {gtoTab === 'icm' && (
-                <div className="space-y-4 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {ICM_PRESETS.map((preset) => (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => {
-                            setIcmStacks([...preset.stacks])
-                            setIcmPayouts([...preset.payouts])
-                          }}
-                          className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px] font-extrabold text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={handleSyncIcmFromTable}
-                        className="rounded-lg border border-[var(--accent-gold)]/50 bg-[var(--accent-gold)]/12 px-2.5 py-1.5 text-[11px] font-extrabold text-[var(--accent-gold)] hover:bg-[var(--accent-gold)]/20"
-                      >
-                        Sync Table Stacks
-                      </button>
-                    </div>
+        {/* =================================================================== */}
+        {/* MODE 3: DETERMINISTIC GTO SPOT TRAINER DRILLS                       */}
+        {/* =================================================================== */}
+        {studioMode === 'trainer' && (
+          <section
+            aria-label="GTO Spot Trainer Drills"
+            className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4 shadow-[0_14px_34px_rgba(0,0,0,0.3)]"
+          >
+            {/* Filter Pills + Live Streak / Accuracy / Street Breakdown */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)]/70 pb-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'All Spots' },
+                    { id: 'preflop', label: 'Preflop' },
+                    { id: 'postflop', label: 'Postflop' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => handleChangeTrainerFilter(f.id)}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-extrabold transition ${
+                      trainerFilter === f.id
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/16 text-[var(--accent-primary)]'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrainerStats(INITIAL_TRAINER_STATS)
+                    setTrainerChoice(null)
+                    setTrainerGrade(null)
+                    setTrainerSeed((s) => s + 1)
+                  }}
+                  title="Reset trainer session stats"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset
+                </button>
+              </div>
 
-                    <div className="flex items-center gap-2 text-xs font-bold tabular-nums">
-                      <span className="text-[var(--text-muted)]">
-                        Total Chips: <strong className="text-[var(--text-primary)]">{icmResult.totalChips}</strong>
-                      </span>
-                      <span className="text-[var(--text-muted)]">
-                        Prize Pool: <strong className="text-[var(--accent-gold)]">{formatCredits(icmResult.totalPrizePool)}</strong>
-                      </span>
-                    </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+                <span className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent-gold)]/45 bg-[var(--accent-gold)]/12 px-2.5 py-1 font-black text-[var(--accent-gold)]">
+                  <Flame className="h-3.5 w-3.5" />
+                  Streak {trainerStats.streak} (Best {trainerStats.bestStreak})
+                </span>
+                <span className="rounded-lg border border-[var(--accent-primary)]/45 bg-[var(--accent-primary)]/12 px-2.5 py-1 font-black text-[var(--accent-primary)]">
+                  Accuracy {trainerAccuracyPct}% ({trainerStats.total})
+                </span>
+                <span className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1 font-bold text-[var(--text-secondary)]">
+                  EV Loss -{trainerStats.evLossBb} BB
+                </span>
+              </div>
+            </div>
+
+            {/* Visual Felt Spot Display */}
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_320px]">
+              <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_50%_30%,var(--bg-surface)_0%,var(--bg-canvas)_78%)] p-4 sm:p-5">
+                {/* Scenario Metadata Pills */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-md bg-[var(--accent-primary)] px-2 py-0.5 text-[10px] font-black uppercase text-[var(--accent-primary-ink)]">
+                      {activeTrainingSpot.street}
+                    </span>
+                    <span className="rounded-md border border-[var(--accent-gold)]/55 bg-[var(--accent-gold)]/15 px-2 py-0.5 text-[11px] font-black text-[var(--accent-gold)]">
+                      {activeTrainingSpot.position} vs {activeTrainingSpot.vsPosition}
+                    </span>
+                    <span className="rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--text-secondary)]">
+                      {activeTrainingSpot.potType}
+                    </span>
                   </div>
+                  <div className="flex items-center gap-2 text-xs font-bold tabular-nums">
+                    <span className="rounded-full border border-[#ffce00]/45 bg-[#ffce00]/12 px-2.5 py-0.5 text-[var(--accent-gold)]">
+                      Pot {activeTrainingSpot.potBb} BB
+                    </span>
+                    <span className="rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-0.5 text-[var(--text-secondary)]">
+                      Eff {activeTrainingSpot.stackBb} BB
+                    </span>
+                  </div>
+                </div>
 
-                  {/* Payout Structure Editor */}
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-3">
-                    <div className="mb-2 flex items-center justify-between">
+                {/* Facing Action Prompt */}
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/90 px-4 py-2.5 text-center">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Action Facing You · Spot #{activeTrainingSpot.seed}
+                  </p>
+                  <p className="mt-0.5 text-sm font-black text-[var(--text-primary)]">
+                    {activeTrainingSpot.facingAction}
+                  </p>
+                </div>
+
+                {/* Board + Hero Cards */}
+                <div className="flex flex-col items-center gap-4 py-1">
+                  {activeTrainingSpot.board.length > 0 && (
+                    <div className="space-y-1 text-center">
                       <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                        Practice GC Prize Payouts
+                        Board ({activeTrainingSpot.street})
                       </p>
+                      <CardRow
+                        cards={activeTrainingSpot.board.map(codeToPokerCard)}
+                        turbo={turboMode}
+                      />
+                    </div>
+                  )}
+
+                  <div className="space-y-1 text-center">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-gold)]">
+                      Hero Hand ({activeTrainingSpot.heroHandCode} · {activeTrainingSpot.position})
+                    </p>
+                    <CardRow
+                      cards={activeTrainingSpot.heroCards.map(codeToPokerCard)}
+                      turbo={turboMode}
+                    />
+                  </div>
+                </div>
+
+                {/* 3 Big Clickable Answer Buttons */}
+                <div className="grid grid-cols-3 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={trainerChoice !== null}
+                    onClick={() => handleAnswerTrainer('fold')}
+                    className={`rounded-xl border py-3 text-sm font-black uppercase tracking-wider transition ${
+                      trainerChoice === 'fold'
+                        ? 'border-[#ed4163] bg-[#ed4163] text-white'
+                        : 'border-[#ed4163]/60 bg-[#ed4163]/15 text-[#ff8fa3] hover:bg-[#ed4163] hover:text-white'
+                    } disabled:opacity-55`}
+                  >
+                    Fold
+                  </button>
+                  <button
+                    type="button"
+                    disabled={trainerChoice !== null}
+                    onClick={() => handleAnswerTrainer('call')}
+                    className={`rounded-xl border py-3 text-sm font-black uppercase tracking-wider transition ${
+                      trainerChoice === 'call'
+                        ? 'border-[#1475e1] bg-[#1475e1] text-white'
+                        : 'border-[#1475e1]/60 bg-[#1475e1]/20 text-[#7cc4ff] hover:bg-[#1475e1] hover:text-white'
+                    } disabled:opacity-55`}
+                  >
+                    {activeTrainingSpot.facingBetBb > 0
+                      ? `Call ${activeTrainingSpot.facingBetBb} BB`
+                      : 'Check'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={trainerChoice !== null}
+                    onClick={() => handleAnswerTrainer('raise')}
+                    className={`rounded-xl border py-3 text-sm font-black uppercase tracking-wider transition ${
+                      trainerChoice === 'raise'
+                        ? 'border-[#00e701] bg-[#00e701] text-[#051b06]'
+                        : 'border-[#00e701]/65 bg-[#00e701]/18 text-[#00e701] hover:bg-[#00e701] hover:text-[#051b06]'
+                    } disabled:opacity-55`}
+                  >
+                    {activeTrainingSpot.facingBetBb > 0 ? 'Raise' : 'Bet'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Right: Instant Grade Banner + Street Breakdown */}
+              <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-4">
+                {trainerGrade ? (
+                  <div className="space-y-3">
+                    <div
+                      className={`rounded-xl border p-3 ${gradeBadgeClass(trainerGrade.grade)}`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-base font-black uppercase tracking-wider">
+                          {trainerGrade.grade}
+                        </span>
+                        <span className="text-xs font-black tabular-nums">
+                          {trainerGrade.evLossBb > 0 ? `-${trainerGrade.evLossBb} BB` : '0.00 BB Loss'}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] font-semibold opacity-95">
+                        Solver Best: <strong className="uppercase">{trainerGrade.bestAction}</strong> ({trainerGrade.bestFrequencyPct}% freq) · {activeTrainingSpot.sizingLabel}
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/80 p-3">
+                      <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        Solver Equilibrium Mix
+                      </p>
+                      <FrequencyBar
+                        fold={activeTrainingSpot.correctTree.fold}
+                        call={activeTrainingSpot.correctTree.call}
+                        raise={activeTrainingSpot.correctTree.raise}
+                        toCall={activeTrainingSpot.facingBetBb}
+                      />
+                    </div>
+
+                    <p className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/65 p-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+                      {trainerGrade.explanation}
+                    </p>
+
+                    <button
+                      type="button"
+                      onClick={handleNextTrainerSpot}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-primary)] py-2.5 text-xs font-black uppercase tracking-wider text-[var(--accent-primary-ink)] transition hover:brightness-110"
+                    >
+                      Next Spot
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-panel)]/40 p-5 text-center">
+                    <Target className="h-7 w-7 text-[var(--accent-primary)]" />
+                    <p className="text-xs font-black text-[var(--text-primary)]">
+                      Make Your GTO Decision
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Choose Fold, Check/Call, or Bet/Raise to see exact solver frequencies, EV loss in BB, and rationale.
+                    </p>
+                  </div>
+                )}
+
+                {/* Street Breakdown Stats */}
+                <div className="space-y-1.5 border-t border-[var(--border)]/70 pt-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Street Accuracy Breakdown
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5 text-center tabular-nums">
+                    {(['preflop', 'flop', 'turn'] as const).map((st) => {
+                      const entry = trainerStats.byStreet[st]
+                      const pct = entry.total > 0 ? Math.round((entry.good / entry.total) * 100) : 0
+                      return (
+                        <div
+                          key={st}
+                          className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/75 p-2"
+                        >
+                          <p className="text-[9px] font-bold uppercase text-[var(--text-muted)]">{st}</p>
+                          <p className="text-sm font-black text-[var(--text-primary)]">
+                            {entry.total > 0 ? `${pct}%` : '—'}
+                          </p>
+                          <p className="text-[9px] text-[var(--text-muted)]">{entry.total} spots</p>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* =================================================================== */}
+        {/* MODE 4: MALMUTH-HARVILLE ICM TOURNAMENT EQUITY CALCULATOR           */}
+        {/* =================================================================== */}
+        {studioMode === 'icm' && (
+          <section
+            aria-label="Malmuth-Harville ICM Calculator"
+            className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4 shadow-[0_14px_34px_rgba(0,0,0,0.3)]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/70 pb-3">
+              <div>
+                <h2 className="text-sm font-black uppercase tracking-wider text-[var(--text-primary)]">
+                  Malmuth-Harville ICM Tournament Equity Calculator
+                </h2>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Exact 2–9 player ICM prize share in practice GC with Chip-EV bubble comparison.
+                </p>
+              </div>
+              <div className="flex items-center gap-3 text-xs font-bold tabular-nums">
+                <span className="text-[var(--text-muted)]">
+                  Total Chips: <strong className="text-[var(--text-primary)]">{icmResult.totalChips}</strong>
+                </span>
+                <span className="text-[var(--text-muted)]">
+                  Prize Pool: <strong className="text-[var(--accent-gold)]">{formatCredits(icmResult.totalPrizePool)}</strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {ICM_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    setIcmStacks([...preset.stacks])
+                    setIcmPayouts([...preset.payouts])
+                  }}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px] font-extrabold text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+                >
+                  {preset.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleSyncIcmFromTable}
+                className="rounded-lg border border-[var(--accent-gold)]/50 bg-[var(--accent-gold)]/12 px-2.5 py-1.5 text-[11px] font-extrabold text-[var(--accent-gold)] hover:bg-[var(--accent-gold)]/20"
+              >
+                Sync Table Stacks
+              </button>
+            </div>
+
+            {/* Payout Structure Editor */}
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Practice GC Prize Payouts
+                </p>
+                <button
+                  type="button"
+                  disabled={icmPayouts.length >= icmStacks.length}
+                  onClick={() => setIcmPayouts((prev) => [...prev, 250])}
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1 text-[10px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35"
+                >
+                  <Plus className="h-3 w-3" />
+                  Add Place
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {icmPayouts.map((pay, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1.5"
+                  >
+                    <span className="text-[10px] font-black text-[var(--accent-gold)]">#{idx + 1}</span>
+                    <input
+                      type="number"
+                      aria-label={`Place ${idx + 1} GC payout`}
+                      min={0}
+                      step={50}
+                      value={pay}
+                      onChange={(e) => {
+                        const next = [...icmPayouts]
+                        next[idx] = Math.max(0, Number(e.target.value) || 0)
+                        setIcmPayouts(next)
+                      }}
+                      className="w-20 rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-xs font-bold text-[var(--text-primary)] tabular-nums focus:outline-none"
+                    />
+                    <span className="text-[10px] font-bold text-[var(--text-muted)]">GC</span>
+                    {icmPayouts.length > 1 && (
                       <button
                         type="button"
-                        disabled={icmPayouts.length >= icmStacks.length}
-                        onClick={() => setIcmPayouts((prev) => [...prev, 250])}
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1 text-[10px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35"
+                        aria-label={`Remove place ${idx + 1}`}
+                        onClick={() => setIcmPayouts((prev) => prev.filter((_, i) => i !== idx))}
+                        className="text-[var(--text-muted)] hover:text-[#ff8fa3]"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Player Stacks & Live Malmuth-Harville Equity Table */}
+            <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border)] text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                    <th className="px-3 py-2">Player</th>
+                    <th className="px-3 py-2">Stack (Chips)</th>
+                    <th className="px-3 py-2">Chip %</th>
+                    <th className="px-3 py-2">ICM %</th>
+                    <th className="px-3 py-2">GC Prize Equity</th>
+                    <th className="px-3 py-2">ICM vs Chip-EV</th>
+                    <th className="px-3 py-2 text-right">
+                      <button
+                        type="button"
+                        disabled={icmStacks.length >= 9}
+                        onClick={() => setIcmStacks((prev) => [...prev, 500])}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 px-2 py-0.5 text-[10px] font-black text-[var(--accent-primary)] disabled:opacity-35"
                       >
                         <Plus className="h-3 w-3" />
-                        Add Place
+                        Player
                       </button>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {icmPayouts.map((pay, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1.5"
-                        >
-                          <span className="text-[10px] font-black text-[var(--accent-gold)]">#{idx + 1}</span>
-                          <input
-                            type="number"
-                            aria-label={`Place ${idx + 1} GC payout`}
-                            min={0}
-                            step={50}
-                            value={pay}
-                            onChange={(e) => {
-                              const next = [...icmPayouts]
-                              next[idx] = Math.max(0, Number(e.target.value) || 0)
-                              setIcmPayouts(next)
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]/50 tabular-nums">
+                  {icmResult.players.map((p, idx) => (
+                    <tr key={idx} className="hover:bg-[var(--bg-panel)]/45">
+                      <td className="px-3 py-2 font-extrabold text-[var(--text-primary)]">
+                        {idx === 0 ? 'You (Hero)' : `Seat ${idx + 1}`}
+                      </td>
+                      <td className="px-3 py-2">
+                        <input
+                          type="number"
+                          aria-label={`Player ${idx + 1} stack`}
+                          min={0}
+                          step={100}
+                          value={icmStacks[idx]}
+                          onChange={(e) => {
+                            const next = [...icmStacks]
+                            next[idx] = Math.max(0, Number(e.target.value) || 0)
+                            setIcmStacks(next)
+                          }}
+                          className="w-24 rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1 text-xs font-bold text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-3 py-2 font-semibold text-[var(--text-secondary)]">
+                        {p.chipPct.toFixed(2)}%
+                      </td>
+                      <td className="px-3 py-2 font-black text-[var(--accent-primary)]">
+                        {p.icmPct.toFixed(2)}%
+                      </td>
+                      <td className="px-3 py-2 font-black text-[var(--accent-gold)]">
+                        {formatCredits(p.icmEquity)}
+                      </td>
+                      <td
+                        className={`px-3 py-2 font-bold ${
+                          p.icmDiff >= 0 ? 'text-[#00e701]' : 'text-[#ff8fa3]'
+                        }`}
+                      >
+                        {p.icmDiff >= 0 ? '+' : ''}
+                        {formatCredits(p.icmDiff)} ({p.icmDiffPct >= 0 ? '+' : ''}
+                        {p.icmDiffPct.toFixed(2)}%)
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {icmStacks.length > 2 && (
+                          <button
+                            type="button"
+                            aria-label={`Remove player ${idx + 1}`}
+                            onClick={() => {
+                              setIcmStacks((prev) => prev.filter((_, i) => i !== idx))
+                              setIcmPayouts((prev) => prev.slice(0, Math.max(1, icmStacks.length - 1)))
                             }}
-                            className="w-20 rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-xs font-bold text-[var(--text-primary)] tabular-nums focus:outline-none"
-                          />
-                          <span className="text-[10px] font-bold text-[var(--text-muted)]">GC</span>
-                          {icmPayouts.length > 1 && (
-                            <button
-                              type="button"
-                              aria-label={`Remove place ${idx + 1}`}
-                              onClick={() => setIcmPayouts((prev) => prev.filter((_, i) => i !== idx))}
-                              className="text-[var(--text-muted)] hover:text-[#ff8fa3]"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Player Stacks & Live Malmuth-Harville Equity Table */}
-                  <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-[var(--border)] text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
-                          <th className="px-3 py-2">Player</th>
-                          <th className="px-3 py-2">Stack (Chips)</th>
-                          <th className="px-3 py-2">Chip %</th>
-                          <th className="px-3 py-2">ICM %</th>
-                          <th className="px-3 py-2">GC Prize Equity</th>
-                          <th className="px-3 py-2">ICM vs Chip-EV</th>
-                          <th className="px-3 py-2 text-right">
-                            <button
-                              type="button"
-                              disabled={icmStacks.length >= 9}
-                              onClick={() => setIcmStacks((prev) => [...prev, 500])}
-                              className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 px-2 py-0.5 text-[10px] font-black text-[var(--accent-primary)] disabled:opacity-35"
-                            >
-                              <Plus className="h-3 w-3" />
-                              Player
-                            </button>
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--border)]/50 tabular-nums">
-                        {icmResult.players.map((p, idx) => (
-                          <tr key={idx} className="hover:bg-[var(--bg-panel)]/45">
-                            <td className="px-3 py-2 font-extrabold text-[var(--text-primary)]">
-                              {idx === 0 ? 'You (Hero)' : `Seat ${idx + 1}`}
-                            </td>
-                            <td className="px-3 py-2">
-                              <input
-                                type="number"
-                                aria-label={`Player ${idx + 1} stack`}
-                                min={0}
-                                step={100}
-                                value={icmStacks[idx]}
-                                onChange={(e) => {
-                                  const next = [...icmStacks]
-                                  next[idx] = Math.max(0, Number(e.target.value) || 0)
-                                  setIcmStacks(next)
-                                }}
-                                className="w-24 rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1 text-xs font-bold text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-                              />
-                            </td>
-                            <td className="px-3 py-2 font-semibold text-[var(--text-secondary)]">
-                              {p.chipPct.toFixed(2)}%
-                            </td>
-                            <td className="px-3 py-2 font-black text-[var(--accent-primary)]">
-                              {p.icmPct.toFixed(2)}%
-                            </td>
-                            <td className="px-3 py-2 font-black text-[var(--accent-gold)]">
-                              {formatCredits(p.icmEquity)}
-                            </td>
-                            <td
-                              className={`px-3 py-2 font-bold ${
-                                p.icmDiff >= 0 ? 'text-[#00e701]' : 'text-[#ff8fa3]'
-                              }`}
-                            >
-                              {p.icmDiff >= 0 ? '+' : ''}
-                              {formatCredits(p.icmDiff)} ({p.icmDiffPct >= 0 ? '+' : ''}
-                              {p.icmDiffPct.toFixed(2)}%)
-                            </td>
-                            <td className="px-3 py-2 text-right">
-                              {icmStacks.length > 2 && (
-                                <button
-                                  type="button"
-                                  aria-label={`Remove player ${idx + 1}`}
-                                  onClick={() => {
-                                    setIcmStacks((prev) => prev.filter((_, i) => i !== idx))
-                                    setIcmPayouts((prev) => prev.slice(0, Math.max(1, icmStacks.length - 1)))
-                                  }}
-                                  className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[#ff8fa3]"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </motion.section>
-          )}
-        </AnimatePresence>
+                            className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-panel)] hover:text-[#ff8fa3]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
       </div>
 
       <BigWinOverlay
