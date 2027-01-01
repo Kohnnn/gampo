@@ -5,6 +5,12 @@ import { GameWorkspace } from '../../ui'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
+import {
+  getOddsModeConfig,
+  oddsBoostedRtp,
+  oddsModeStore,
+  oddsPayoutMultiplier,
+} from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 import { PlayingCard } from '../../engines/table/CardDeckView'
@@ -244,8 +250,12 @@ export function BaccaratGame() {
   const turboMode = useWalletStore((state) => state.turboMode)
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(98.5, oddsMode)
 
   const activeSpec = BET_SPECS.find((spec) => spec.type === selection) ?? BET_SPECS[1]
+  const effectiveSpecMult = oddsPayoutMultiplier(activeSpec.multiplier, 0.985, oddsMode)
 
   const clearSqueezeTimers = useCallback(() => {
     squeezeTimersRef.current.forEach((id) => window.clearTimeout(id))
@@ -297,13 +307,14 @@ export function BaccaratGame() {
 
       let multiplier = 0
       if (selection === 'Tie') {
-        multiplier = outcome === 'Tie' ? 9 : 0
+        multiplier = outcome === 'Tie' ? oddsPayoutMultiplier(9, 0.985, oddsMode) : 0
       } else if (selection === 'Player Pair') {
-        multiplier = playerPair ? 12 : 0
+        multiplier = playerPair ? oddsPayoutMultiplier(12, 0.985, oddsMode) : 0
       } else if (selection === 'Banker Pair') {
-        multiplier = bankerPair ? 12 : 0
+        multiplier = bankerPair ? oddsPayoutMultiplier(12, 0.985, oddsMode) : 0
       } else if (selection === outcome) {
-        multiplier = outcome === 'Banker' ? 1.95 : 2
+        const baseMult = outcome === 'Banker' ? 1.95 : 2
+        multiplier = oddsPayoutMultiplier(baseMult, 0.985, oddsMode)
       } else if (outcome === 'Tie') {
         multiplier = 1
       }
@@ -448,7 +459,7 @@ export function BaccaratGame() {
 
       return { profit: net, won: payout > safeStake }
     },
-    [clearSqueezeTimers, creditReturn, placeStake, selection, squeezeMode, squeezing, turboMode],
+    [clearSqueezeTimers, creditReturn, oddsMode, placeStake, selection, squeezeMode, squeezing, turboMode],
   )
 
   const handleAutoTick = useCallback(async () => {
@@ -527,6 +538,15 @@ export function BaccaratGame() {
           </button>
         ))}
       </div>
+      <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
+        <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+          <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+          {oddsCfg.shortLabel} Odds
+        </span>
+        <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
+          {effectiveRtpPct.toFixed(1)}% RTP
+        </span>
+      </div>
     </div>
   )
 
@@ -541,7 +561,7 @@ export function BaccaratGame() {
       activeRound={squeezing}
       supportsAuto
       onAutoTick={handleAutoTick}
-      expectedMultiplier={activeSpec.multiplier}
+      expectedMultiplier={effectiveSpecMult}
       turboMode={turboMode}
     >
       {/* Luxury Macau Crimson-Gold VIP Baccarat Table */}

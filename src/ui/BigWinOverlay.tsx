@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import confetti from 'canvas-confetti'
-import { Crown, Flame, Sparkles, Trophy, X } from 'lucide-react'
+import { Award, Check, Copy, Crown, Flame, Gem, Sparkles, Trophy, X } from 'lucide-react'
+import { playSound } from '../core/audio'
+import {
+  WIN_TIER_SPECS,
+  classifyWinTier,
+  type WinCelebrationTier,
+  type WinTierSpec,
+} from '../core/bigWinThresholds'
 import { formatCredits } from '../core/format'
+import { progressionStore } from '../core/progressionStore'
 import { walletStore } from '../core/walletStore'
 
 export interface BigWinOverlayProps {
@@ -11,67 +18,161 @@ export interface BigWinOverlayProps {
   open?: boolean
   onClose?: () => void
   autoDismissMs?: number
+  gameSlug?: string
+  gameTitle?: string
+  roundKey?: string
 }
 
-interface WinTierSpec {
-  label: string
-  ringClass: string
-  badgeClass: string
-  amountClass: string
-  glowShadow: string
-  barClass: string
-  confettiColors: string[]
+interface MilestoneRelicSummary {
+  relicTitle: string
+}
+
+interface MilestoneWinResult {
+  awarded: boolean
+  bonusGc: number
+  bonusVipXp: number
+  relic: MilestoneRelicSummary | null
+}
+
+type ProgressionWithMilestone = ReturnType<typeof progressionStore.getState> & {
+  recordMilestoneWin?: (params: {
+    roundKey: string
+    gameSlug: string
+    gameTitle: string
+    multiplier: number
+    payoutGc: number
+  }) => MilestoneWinResult
+}
+
+interface TierVisualTheme {
+  sublabel: string
+  ringGradient: string
+  cardBg: string
+  titleGradient: string
+  glowColor: string
+  badgeBg: string
+  barGradient: string
+  medallionBg: string
+  particleCount: number
+  gemHex: string
   icon: typeof Sparkles
 }
 
-function getWinTier(multiplier?: number): WinTierSpec {
-  const mult = Number.isFinite(multiplier) ? Number(multiplier) : 0
-  if (mult >= 50) {
-    return {
-      label: 'EPIC WIN',
-      ringClass: 'p-[2px] bg-gradient-to-r from-[#ffce00] via-[#ff6b35] to-[#ed4163]',
-      badgeClass: 'bg-gradient-to-r from-[#ffce00]/25 to-[#ed4163]/25 text-[#ffce00] border-[#ffce00]/50',
-      amountClass: 'bg-gradient-to-r from-[#fff3b0] via-[#ffce00] to-[#ff6b8a] bg-clip-text text-transparent',
-      glowShadow: 'shadow-[0_14px_42px_rgba(237,65,99,0.42),0_0_28px_rgba(255,206,0,0.3)]',
-      barClass: 'bg-gradient-to-r from-[#ffce00] to-[#ed4163]',
-      confettiColors: ['#ffce00', '#ff6b35', '#ed4163', '#ffffff'],
-      icon: Flame,
-    }
-  }
-  if (mult >= 25) {
-    return {
-      label: 'MEGA WIN',
-      ringClass: 'p-[2px] bg-[#a855f7]',
-      badgeClass: 'bg-[#a855f7]/20 text-[#d8b4fe] border-[#a855f7]/55',
-      amountClass: 'text-[#f3e8ff]',
-      glowShadow: 'shadow-[0_14px_40px_rgba(168,85,247,0.38)]',
-      barClass: 'bg-[#a855f7]',
-      confettiColors: ['#a855f7', '#d8b4fe', '#ffce00', '#ffffff'],
-      icon: Crown,
-    }
-  }
-  if (mult >= 10) {
-    return {
-      label: 'BIG WIN',
-      ringClass: 'p-[2px] bg-[#ffce00]',
-      badgeClass: 'bg-[#ffce00]/18 text-[#ffce00] border-[#ffce00]/50',
-      amountClass: 'text-[#fff7d1]',
-      glowShadow: 'shadow-[0_14px_38px_rgba(255,206,0,0.32)]',
-      barClass: 'bg-[#ffce00]',
-      confettiColors: ['#ffce00', '#fde047', '#00e701', '#ffffff'],
-      icon: Trophy,
-    }
-  }
-  return {
-    label: 'NICE WIN',
-    ringClass: 'p-[2px] bg-[#00e701]',
-    badgeClass: 'bg-[#00e701]/15 text-[#00e701] border-[#00e701]/50',
-    amountClass: 'text-white',
-    glowShadow: 'shadow-[0_14px_36px_rgba(0,231,1,0.28)]',
-    barClass: 'bg-[#00e701]',
-    confettiColors: ['#00e701', '#4ade80', '#ffce00', '#ffffff'],
+const TIER_ORDER: readonly WinCelebrationTier[] = ['nice', 'big', 'mega', 'super', 'epic']
+
+const TIER_VISUALS: Record<WinCelebrationTier, TierVisualTheme> = {
+  nice: {
+    sublabel: 'CLEAN HIT',
+    ringGradient: 'linear-gradient(135deg, #00e701 0%, #4ade80 55%, #10b981 100%)',
+    cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(0, 231, 1, 0.20) 0%, rgba(12, 24, 34, 0.96) 65%)',
+    titleGradient: 'linear-gradient(180deg, #ffffff 0%, #a7f3d0 45%, #00e701 100%)',
+    glowColor: 'rgba(0, 231, 1, 0.42)',
+    badgeBg: 'rgba(0, 231, 1, 0.16)',
+    barGradient: 'linear-gradient(90deg, #00c74d 0%, #00e701 100%)',
+    medallionBg: 'radial-gradient(circle at 30% 25%, #dcfce7 0%, #22c55e 45%, #065f46 100%)',
+    particleCount: 24,
+    gemHex: '#00e701',
     icon: Sparkles,
+  },
+  big: {
+    sublabel: 'GOLDEN HIT',
+    ringGradient: 'linear-gradient(135deg, #fff3bf 0%, #ffd43b 48%, #f59f00 100%)',
+    cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(255, 212, 59, 0.24) 0%, rgba(22, 17, 9, 0.96) 65%)',
+    titleGradient: 'linear-gradient(180deg, #fff9db 0%, #ffd43b 48%, #f59f00 100%)',
+    glowColor: 'rgba(255, 212, 59, 0.52)',
+    badgeBg: 'rgba(255, 212, 59, 0.18)',
+    barGradient: 'linear-gradient(90deg, #f59f00 0%, #ffd43b 100%)',
+    medallionBg: 'radial-gradient(circle at 30% 25%, #fff9db 0%, #ffd43b 45%, #b45309 100%)',
+    particleCount: 40,
+    gemHex: '#ffd43b',
+    icon: Trophy,
+  },
+  mega: {
+    sublabel: 'BLAZING STREAK',
+    ringGradient: 'linear-gradient(135deg, #fff3bf 0%, #ff922b 50%, #e8590c 100%)',
+    cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(255, 146, 43, 0.28) 0%, rgba(28, 12, 7, 0.96) 65%)',
+    titleGradient: 'linear-gradient(180deg, #fff3bf 0%, #ff922b 52%, #e8590c 100%)',
+    glowColor: 'rgba(255, 146, 43, 0.58)',
+    badgeBg: 'rgba(255, 146, 43, 0.20)',
+    barGradient: 'linear-gradient(90deg, #e8590c 0%, #ffd43b 100%)',
+    medallionBg: 'radial-gradient(circle at 30% 25%, #fff3bf 0%, #ff922b 45%, #9a3412 100%)',
+    particleCount: 58,
+    gemHex: '#ff922b',
+    icon: Crown,
+  },
+  super: {
+    sublabel: 'ELECTRIC SURGE',
+    ringGradient: 'linear-gradient(135deg, #00e701 0%, #f06595 52%, #ae3ec9 100%)',
+    cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(240, 101, 149, 0.28) 0%, rgba(22, 10, 28, 0.96) 65%)',
+    titleGradient: 'linear-gradient(180deg, #ecfdf5 0%, #6ee7b7 38%, #f06595 100%)',
+    glowColor: 'rgba(240, 101, 149, 0.62)',
+    badgeBg: 'rgba(240, 101, 149, 0.20)',
+    barGradient: 'linear-gradient(90deg, #00e701 0%, #f06595 100%)',
+    medallionBg: 'radial-gradient(circle at 30% 25%, #d1fae5 0%, #10b981 42%, #9d174d 100%)',
+    particleCount: 74,
+    gemHex: '#f06595',
+    icon: Gem,
+  },
+  epic: {
+    sublabel: 'MYTHIC SOVEREIGN',
+    ringGradient: 'linear-gradient(135deg, #ffffff 0%, #99e9f2 30%, #ffd43b 65%, #ff6b6b 100%)',
+    cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(153, 233, 242, 0.30) 0%, rgba(10, 14, 32, 0.97) 65%)',
+    titleGradient: 'linear-gradient(180deg, #ffffff 0%, #99e9f2 34%, #ffd43b 68%, #ff6b6b 100%)',
+    glowColor: 'rgba(153, 233, 242, 0.68)',
+    badgeBg: 'rgba(153, 233, 242, 0.22)',
+    barGradient: 'linear-gradient(90deg, #99e9f2 0%, #ffd43b 50%, #ff6b6b 100%)',
+    medallionBg: 'radial-gradient(circle at 30% 25%, #ffffff 0%, #67e8f9 36%, #f59e0b 72%, #991b1b 100%)',
+    particleCount: 92,
+    gemHex: '#99e9f2',
+    icon: Flame,
+  },
+}
+
+interface CoinParticle {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  size: number
+  phase: number
+  spinSpeed: number
+  rot: number
+  rotSpeed: number
+  isGem: boolean
+  delay: number
+  age: number
+}
+
+function deterministicUnit(seed: number): number {
+  const raw = Math.sin(seed * 12.9898 + 78.233) * 43758.5453123
+  return raw - Math.floor(raw)
+}
+
+function specForTier(tier: WinCelebrationTier): WinTierSpec {
+  return WIN_TIER_SPECS.find((item) => item.tier === tier) ?? WIN_TIER_SPECS[0]
+}
+
+function tierDurationMs(tier: WinCelebrationTier, turbo: boolean): number {
+  if (turbo) {
+    if (tier === 'epic') return 1450
+    if (tier === 'super') return 1300
+    if (tier === 'mega') return 1150
+    return 900
   }
+  if (tier === 'epic') return 6000
+  if (tier === 'super') return 5000
+  if (tier === 'mega') return 4200
+  if (tier === 'big') return 3200
+  return 2300
+}
+
+function tierRampMs(tier: WinCelebrationTier, turbo: boolean): number {
+  if (turbo) return 420
+  if (tier === 'epic') return 3200
+  if (tier === 'super') return 2600
+  if (tier === 'mega') return 2000
+  if (tier === 'big') return 1350
+  return 620
 }
 
 export function BigWinOverlay({
@@ -80,142 +181,491 @@ export function BigWinOverlay({
   open = true,
   onClose,
   autoDismissMs,
+  gameSlug,
+  gameTitle,
+  roundKey,
 }: BigWinOverlayProps) {
   const reducedMotionHook = useReducedMotion()
   const storeReducedMotion = walletStore((s) => s.reducedMotion)
   const turboMode = walletStore((s) => s.turboMode)
   const reduced = Boolean(reducedMotionHook || storeReducedMotion)
 
-  const [visible, setVisible] = useState(Boolean(open))
-  const [displayAmount, setDisplayAmount] = useState(0)
+  const safeAmount = Number.isFinite(amount) ? Math.max(0, amount) : 0
+  const effectiveMultiplier =
+    multiplier !== undefined && Number.isFinite(multiplier) && multiplier > 0
+      ? multiplier
+      : 5
 
+  const targetSpec = useMemo(
+    () => classifyWinTier(effectiveMultiplier) ?? WIN_TIER_SPECS[0],
+    [effectiveMultiplier],
+  )
+  const targetTierIdx = TIER_ORDER.indexOf(targetSpec.tier)
+
+  const [visible, setVisible] = useState(Boolean(open))
+  const [skipped, setSkipped] = useState(false)
+  const [displayAmount, setDisplayAmount] = useState(0)
+  const [activeTier, setActiveTier] = useState<WinCelebrationTier>('nice')
+  const [shockwaveKey, setShockwaveKey] = useState(0)
+  const [copied, setCopied] = useState(false)
+  const [milestoneBanner, setMilestoneBanner] = useState<{
+    bonusGc: number
+    bonusVipXp: number
+    relicTitle: string | null
+  } | null>(null)
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
 
-  const durationMs = autoDismissMs ?? (turboMode ? 850 : 2100)
-  const tier = useMemo(() => getWinTier(multiplier), [multiplier])
-  const TierIcon = tier.icon
+  const openSeqRef = useRef(0)
+  const recordedKeyRef = useRef<string | null>(null)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const wasOpenRef = useRef(false)
+
+  const durationMs = autoDismissMs ?? tierDurationMs(targetSpec.tier, turboMode)
+  const rampDurationMs = Math.min(Math.max(220, durationMs * 0.62), tierRampMs(targetSpec.tier, turboMode))
+
+  const activeSpec = useMemo(() => specForTier(activeTier), [activeTier])
+  const visual = TIER_VISUALS[activeSpec.tier]
+  const TierIcon = visual.icon
 
   const dismiss = useCallback(() => {
     setVisible(false)
     onCloseRef.current?.()
   }, [])
 
-  // Mandatory auto-dismiss timer + internal visibility guard
+  const skipOrDismiss = useCallback(() => {
+    if (!skipped && !reduced && displayAmount < safeAmount * 0.98) {
+      setSkipped(true)
+      setDisplayAmount(safeAmount)
+      setActiveTier(targetSpec.tier)
+      setShockwaveKey((k) => k + 1)
+      playSound('slotSlam')
+      return
+    }
+    dismiss()
+  }, [dismiss, displayAmount, reduced, safeAmount, skipped, targetSpec.tier])
+
+  // Open lifecycle, milestone recording (once per roundKey), and auto-dismiss timer
   useEffect(() => {
     if (!open) {
+      wasOpenRef.current = false
       setVisible(false)
+      setCopied(false)
       return undefined
     }
+
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true
+      openSeqRef.current += 1
+    }
+
     setVisible(true)
+    setSkipped(false)
+    setCopied(false)
+    setActiveTier(reduced ? targetSpec.tier : 'nice')
+    setShockwaveKey((k) => k + 1)
+
+    // Entrance audio cue
+    if (!turboMode) {
+      if (reduced) {
+        if (targetSpec.tier === 'epic') playSound('slotJackpot')
+        else if (targetSpec.tier === 'super' || targetSpec.tier === 'mega') playSound('bigwin')
+        else playSound('win')
+      } else {
+        playSound('win', { step: targetTierIdx > 0 ? 1 : 0 })
+      }
+    }
+
+    // Record custom milestone reward once per qualifying MEGA / SUPER / EPIC round
+    if (targetSpec.tier === 'mega' || targetSpec.tier === 'super' || targetSpec.tier === 'epic') {
+      const effectiveKey =
+        roundKey ||
+        `win-${gameSlug ?? 'gampo'}-${Math.round(safeAmount * 100)}-${Math.round(effectiveMultiplier * 100)}-${openSeqRef.current}`
+      let bannerData = {
+        bonusGc: targetSpec.bonusGcDrop,
+        bonusVipXp: targetSpec.bonusVipXp,
+        relicTitle: targetSpec.relicTitle,
+      }
+      if (recordedKeyRef.current !== effectiveKey) {
+        recordedKeyRef.current = effectiveKey
+        const prog = progressionStore.getState() as ProgressionWithMilestone
+        const res = prog.recordMilestoneWin?.({
+          roundKey: effectiveKey,
+          gameSlug: gameSlug ?? 'arena',
+          gameTitle: gameTitle ?? 'GamPo Arena',
+          multiplier: effectiveMultiplier,
+          payoutGc: safeAmount,
+        })
+        if (res) {
+          bannerData = {
+            bonusGc: res.bonusGc || targetSpec.bonusGcDrop,
+            bonusVipXp: res.bonusVipXp || targetSpec.bonusVipXp,
+            relicTitle: res.relic?.relicTitle ?? targetSpec.relicTitle,
+          }
+        }
+      }
+      setMilestoneBanner(bannerData)
+    } else {
+      setMilestoneBanner(null)
+    }
+
     const timer = window.setTimeout(() => {
       setVisible(false)
       onCloseRef.current?.()
     }, Math.max(250, durationMs))
-    return () => window.clearTimeout(timer)
-  }, [open, amount, multiplier, durationMs])
 
-  // Smooth rolling odometer count-up over 420ms via requestAnimationFrame
+    return () => window.clearTimeout(timer)
+  }, [
+    durationMs,
+    effectiveMultiplier,
+    gameSlug,
+    gameTitle,
+    open,
+    reduced,
+    roundKey,
+    safeAmount,
+    targetSpec.bonusGcDrop,
+    targetSpec.bonusVipXp,
+    targetSpec.relicTitle,
+    targetSpec.tier,
+    targetTierIdx,
+    turboMode,
+  ])
+
+  // Smooth rolling GC odometer + live tier escalation (NICE -> BIG -> MEGA -> SUPER -> EPIC)
   useEffect(() => {
     if (!open || !visible) return undefined
-    const target = Number.isFinite(amount) ? Math.max(0, amount) : 0
-    if (reduced || target === 0) {
-      setDisplayAmount(target)
+    if (reduced || skipped || safeAmount === 0) {
+      setDisplayAmount(safeAmount)
+      setActiveTier(targetSpec.tier)
       return undefined
     }
 
     let rafId = 0
     const startTs = performance.now()
-    const rampMs = 420
+    let lastTierIndex = 0
+    let lastTickTs = 0
 
     const step = (now: number) => {
-      const progress = Math.min(1, (now - startTs) / rampMs)
-      const eased = 1 - Math.pow(1 - progress, 3)
-      setDisplayAmount(target * eased)
+      const progress = Math.min(1, (now - startTs) / rampDurationMs)
+      const eased = 1 - Math.pow(1 - progress, 2.2)
+      setDisplayAmount(safeAmount * eased)
+
+      const liveMult = effectiveMultiplier * eased
+      const liveSpec = classifyWinTier(liveMult) ?? WIN_TIER_SPECS[0]
+      const liveIndex = Math.min(targetTierIdx, TIER_ORDER.indexOf(liveSpec.tier))
+
+      if (liveIndex > lastTierIndex) {
+        lastTierIndex = liveIndex
+        const nextTier = TIER_ORDER[liveIndex]
+        setActiveTier(nextTier)
+        setShockwaveKey((k) => k + 1)
+        if (nextTier === 'epic') {
+          playSound('slotJackpot')
+        } else if (nextTier === 'super') {
+          playSound('bigwin')
+        } else if (nextTier === 'mega') {
+          playSound('slotCoinShower')
+        } else if (nextTier === 'big') {
+          playSound('win', { step: 2 })
+        }
+      }
+
+      if (!turboMode && progress < 0.96 && now - lastTickTs >= 95) {
+        lastTickTs = now
+        playSound('tick', { rate: 0.96 + progress * 0.52, volumeScale: 0.32 })
+      }
+
       if (progress < 1) {
         rafId = window.requestAnimationFrame(step)
       } else {
-        setDisplayAmount(target)
+        setDisplayAmount(safeAmount)
+        setActiveTier(targetSpec.tier)
       }
     }
 
     setDisplayAmount(0)
+    setActiveTier('nice')
     rafId = window.requestAnimationFrame(step)
     return () => window.cancelAnimationFrame(rafId)
-  }, [open, visible, amount, reduced])
+  }, [
+    effectiveMultiplier,
+    open,
+    rampDurationMs,
+    reduced,
+    safeAmount,
+    skipped,
+    targetSpec.tier,
+    targetTierIdx,
+    turboMode,
+    visible,
+  ])
 
-  // Compact non-lagging confetti burst (skipped when reduced motion or turboMode)
+  // Deterministic HTML5 <canvas> metallic gold/gem coin fountain shower (ZERO Math.random())
   useEffect(() => {
-    if (!open || !visible || reduced || turboMode) return
-    try {
-      void confetti({
-        particleCount: 44,
-        spread: 60,
-        startVelocity: 30,
-        ticks: 110,
-        scalar: 0.85,
-        origin: { x: 0.5, y: 0.22 },
-        colors: tier.confettiColors,
-        disableForReducedMotion: true,
-      })
-    } catch {
-      // Confetti is purely decorative.
-    }
-  }, [open, visible, reduced, turboMode, amount, multiplier, tier.confettiColors])
+    if (!open || !visible || reduced) return undefined
+    const canvas = canvasRef.current
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return undefined
 
-  // Instant dismiss on Escape or Space
+    let width = window.innerWidth
+    let height = window.innerHeight
+    const dpr = Math.min(2, window.devicePixelRatio || 1)
+
+    const resize = () => {
+      width = window.innerWidth
+      height = window.innerHeight
+      canvas.width = Math.max(1, Math.floor(width * dpr))
+      canvas.height = Math.max(1, Math.floor(height * dpr))
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+    resize()
+    window.addEventListener('resize', resize)
+
+    const count = TIER_VISUALS[targetSpec.tier].particleCount
+    const gemHex = TIER_VISUALS[targetSpec.tier].gemHex
+    const seedBase = Math.round(safeAmount * 13 + effectiveMultiplier * 37) + 11
+    const continuousShower = targetTierIdx >= 2
+
+    const spawnParticle = (index: number, wave: number): CoinParticle => {
+      const s = seedBase + index * 19.37 + wave * 101.3
+      const u1 = deterministicUnit(s + 1)
+      const u2 = deterministicUnit(s + 2)
+      const u3 = deterministicUnit(s + 3)
+      const u4 = deterministicUnit(s + 4)
+      const spreadAngle = -Math.PI / 2 + (u1 - 0.5) * 1.18
+      const speed = 560 + u2 * 440 + targetTierIdx * 45
+      return {
+        x: width * 0.5 + (u3 - 0.5) * Math.min(220, width * 0.24),
+        y: height * 0.94 + u4 * 24,
+        vx: Math.cos(spreadAngle) * speed,
+        vy: Math.sin(spreadAngle) * speed,
+        size: 7 + u3 * 7.5,
+        phase: u4 * Math.PI * 2,
+        spinSpeed: 5.5 + u1 * 7.5,
+        rot: (u2 - 0.5) * 0.9,
+        rotSpeed: (u3 - 0.5) * 4.2,
+        isGem: index % 4 === 0,
+        delay: wave === 0 ? u4 * 0.55 : 0,
+        age: 0,
+      }
+    }
+
+    const particles: CoinParticle[] = Array.from({ length: count }, (_, idx) => spawnParticle(idx, 0))
+    const waves = new Array<number>(count).fill(0)
+
+    let rafId = 0
+    let prevTs = performance.now()
+    const gravity = 980
+
+    const drawFrame = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - prevTs) / 1000))
+      prevTs = now
+
+      ctx.clearRect(0, 0, width, height)
+
+      for (let i = 0; i < particles.length; i += 1) {
+        const p = particles[i]
+        p.age += dt
+        if (p.age < p.delay) continue
+
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+        p.vy += gravity * dt
+        p.phase += p.spinSpeed * dt
+        p.rot += p.rotSpeed * dt
+
+        if (p.y > height + 40) {
+          if (continuousShower) {
+            waves[i] += 1
+            particles[i] = spawnParticle(i, waves[i])
+          }
+          continue
+        }
+
+        const flipScale = Math.max(0.18, Math.abs(Math.cos(p.phase)))
+        const alpha = p.y > height * 0.88 ? Math.max(0, 1 - (p.y - height * 0.88) / (height * 0.16)) : 0.94
+
+        ctx.save()
+        ctx.globalAlpha = alpha
+        ctx.translate(p.x, p.y)
+        ctx.rotate(p.rot)
+
+        if (p.isGem) {
+          const r = p.size * 0.92
+          ctx.beginPath()
+          ctx.moveTo(0, -r)
+          ctx.lineTo(r * 0.78, 0)
+          ctx.lineTo(0, r)
+          ctx.lineTo(-r * 0.78, 0)
+          ctx.closePath()
+          ctx.fillStyle = gemHex
+          ctx.fill()
+          ctx.lineWidth = 1.4
+          ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+          ctx.stroke()
+          // Inner specular facet
+          ctx.beginPath()
+          ctx.moveTo(0, -r * 0.55)
+          ctx.lineTo(r * 0.36, 0)
+          ctx.lineTo(0, r * 0.55)
+          ctx.lineTo(-r * 0.36, 0)
+          ctx.closePath()
+          ctx.fillStyle = 'rgba(255,255,255,0.45)'
+          ctx.fill()
+        } else {
+          // Metallic 3D-foreshortened GC gold coin
+          ctx.scale(flipScale, 1)
+          ctx.beginPath()
+          ctx.arc(0, 0, p.size, 0, Math.PI * 2)
+          const grad = ctx.createLinearGradient(-p.size, -p.size, p.size, p.size)
+          grad.addColorStop(0, '#fff9db')
+          grad.addColorStop(0.38, '#ffd43b')
+          grad.addColorStop(0.75, '#f59f00')
+          grad.addColorStop(1, '#92400e')
+          ctx.fillStyle = grad
+          ctx.fill()
+          ctx.lineWidth = 1.5
+          ctx.strokeStyle = '#fff3bf'
+          ctx.stroke()
+
+          // Inner embossed rim
+          ctx.beginPath()
+          ctx.arc(0, 0, p.size * 0.68, 0, Math.PI * 2)
+          ctx.lineWidth = 1
+          ctx.strokeStyle = 'rgba(120, 53, 15, 0.55)'
+          ctx.stroke()
+        }
+        ctx.restore()
+      }
+
+      rafId = window.requestAnimationFrame(drawFrame)
+    }
+
+    rafId = window.requestAnimationFrame(drawFrame)
+    return () => {
+      window.cancelAnimationFrame(rafId)
+      window.removeEventListener('resize', resize)
+      ctx.clearRect(0, 0, width, height)
+    }
+  }, [effectiveMultiplier, open, reduced, safeAmount, targetSpec.tier, targetTierIdx, visible])
+
+  // Instant 1-click / Spacebar skip or Escape dismiss
   useEffect(() => {
     if (!visible) return undefined
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' || event.key === ' ' || event.code === 'Space') {
+      if (event.key === 'Escape') {
         dismiss()
+      } else if (event.key === ' ' || event.code === 'Space') {
+        event.preventDefault()
+        skipOrDismiss()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [visible, dismiss])
+  }, [dismiss, skipOrDismiss, visible])
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }
+  }, [])
+
+  const handleCopyHitCard = useCallback(
+    (event: React.MouseEvent) => {
+      event.stopPropagation()
+      const title = gameTitle || (gameSlug ? gameSlug.toUpperCase() : 'GamPo Practice Arena')
+      const multLabel =
+        multiplier !== undefined && Number.isFinite(multiplier) && multiplier > 0
+          ? `${multiplier.toFixed(2)}×`
+          : `${effectiveMultiplier.toFixed(2)}×`
+      const relicSuffix = milestoneBanner?.relicTitle
+        ? ` · Relic Unlocked: ${milestoneBanner.relicTitle}`
+        : ''
+      const summary = `${title} · ${targetSpec.label} (${multLabel}) · +${formatCredits(safeAmount)} (Virtual Practice GC)${relicSuffix}`
+
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(summary).catch(() => {})
+      }
+      playSound('click')
+      setCopied(true)
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => {
+        setCopied(false)
+        copyTimerRef.current = null
+      }, 1800)
+    },
+    [effectiveMultiplier, gameSlug, gameTitle, milestoneBanner?.relicTitle, multiplier, safeAmount, targetSpec.label],
+  )
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-20 z-[80] flex justify-center px-4">
-      <AnimatePresence>
-        {visible && (
+    <AnimatePresence>
+      {visible && (
+        <motion.div
+          key={`cinema-win-backdrop-${safeAmount}-${multiplier ?? 0}`}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: reduced ? 0.08 : 0.22 }}
+          onClick={skipOrDismiss}
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[3px]"
+        >
+          {/* Deterministic HTML5 Canvas Coin & Gem Fountain */}
+          {!reduced && (
+            <canvas
+              ref={canvasRef}
+              aria-hidden="true"
+              className="pointer-events-none fixed inset-0 z-0 h-full w-full"
+            />
+          )}
+
+          {/* Rotating Radial Sunbeams behind modal */}
+          <div
+            aria-hidden="true"
+            className="gampo-sunbeam-spin pointer-events-none absolute z-[1] h-[440px] w-[440px] rounded-full opacity-45 blur-[1px]"
+            style={{
+              background: `repeating-conic-gradient(from 0deg, ${activeSpec.accentHex}38 0deg 14deg, transparent 14deg 30deg)`,
+              maskImage: 'radial-gradient(circle, rgba(0,0,0,0.92) 15%, transparent 70%)',
+              WebkitMaskImage: 'radial-gradient(circle, rgba(0,0,0,0.92) 15%, transparent 70%)',
+            }}
+          />
+
+          {/* Escalating Shockwave Pulse Ring on Tier-Up */}
+          {!reduced && (
+            <div
+              key={`shockwave-${shockwaveKey}`}
+              aria-hidden="true"
+              className="gampo-shockwave-ring pointer-events-none absolute z-[2] h-64 w-64 rounded-full border-4"
+              style={{
+                borderColor: activeSpec.accentHex,
+                boxShadow: `0 0 36px ${visual.glowColor}`,
+              }}
+            />
+          )}
+
           <motion.div
-            key={`win-banner-${amount}-${multiplier ?? 0}`}
+            key={`win-card-${safeAmount}-${multiplier ?? 0}`}
             role="status"
             aria-live="polite"
-            initial={{ opacity: 0, y: reduced ? 0 : -18, scale: reduced ? 1 : 0.92 }}
+            initial={{ opacity: 0, y: reduced ? 0 : 18, scale: reduced ? 1 : 0.86 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: reduced ? 0 : -14, scale: reduced ? 1 : 0.95 }}
-            transition={{ duration: reduced ? 0.08 : 0.22, ease: [0.22, 1, 0.36, 1] }}
-            onClick={dismiss}
-            className={`pointer-events-auto cursor-pointer select-none rounded-2xl ${tier.ringClass} ${tier.glowShadow}`}
+            exit={{ opacity: 0, y: reduced ? 0 : -12, scale: reduced ? 1 : 0.94 }}
+            transition={{ duration: reduced ? 0.08 : 0.28, ease: [0.22, 1, 0.36, 1] }}
+            onClick={skipOrDismiss}
+            className="relative z-10 w-full max-w-[440px] cursor-pointer select-none rounded-3xl p-[2px]"
+            style={{
+              background: visual.ringGradient,
+              boxShadow: `0 22px 64px ${visual.glowColor}, 0 0 32px ${visual.glowColor}`,
+            }}
           >
-            <div className="relative flex min-w-[270px] max-w-[440px] items-center gap-3.5 overflow-hidden rounded-[14px] bg-[#0f212e]/96 px-5 py-3.5 pr-11 backdrop-blur-md">
-              <div
-                className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border ${tier.badgeClass}`}
-              >
-                <TierIcon className="h-5 w-5" />
-              </div>
-
-              <div className="min-w-0 flex-1 text-left">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`rounded-md border px-2 py-0.5 text-[10px] font-black tracking-[0.2em] uppercase ${tier.badgeClass}`}
-                  >
-                    {tier.label}
-                  </span>
-                  {multiplier !== undefined && Number.isFinite(multiplier) && multiplier > 0 && (
-                    <span className="text-xs font-extrabold text-[#ffce00] tabular-nums">
-                      {multiplier.toFixed(2)}×
-                    </span>
-                  )}
-                </div>
-
-                <p className={`mt-1 text-2xl font-black leading-none tabular-nums sm:text-3xl ${tier.amountClass}`}>
-                  +{formatCredits(displayAmount)}
-                </p>
-              </div>
-
+            <div
+              className="relative flex flex-col items-center overflow-hidden rounded-[22px] px-6 pb-5 pt-6 text-center backdrop-blur-xl"
+              style={{ background: visual.cardBg }}
+            >
+              {/* Close button */}
               <button
                 type="button"
                 onClick={(event) => {
@@ -223,10 +673,142 @@ export function BigWinOverlay({
                   dismiss()
                 }}
                 aria-label="Dismiss win banner"
-                className="absolute right-2.5 top-2.5 grid h-7 w-7 place-items-center rounded-lg text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white"
+                className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-xl border border-white/10 bg-black/35 text-slate-300 transition hover:bg-white/15 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
+
+              {/* 3D Spinning Embossed Metallic Tier Medallion Crest */}
+              <div className="relative mb-3 flex items-center justify-center">
+                <div
+                  aria-hidden="true"
+                  className="absolute h-20 w-20 rounded-full blur-xl"
+                  style={{ background: `${activeSpec.accentHex}55` }}
+                />
+                <div
+                  className="gampo-medallion-spin relative grid h-16 w-16 place-items-center rounded-full border-2 shadow-2xl"
+                  style={{
+                    borderColor: '#fff9db',
+                    background: visual.medallionBg,
+                    boxShadow: `0 0 26px ${visual.glowColor}, inset 0 2px 6px rgba(255,255,255,0.65), inset 0 -4px 10px rgba(0,0,0,0.45)`,
+                  }}
+                >
+                  <div className="grid h-12 w-12 place-items-center rounded-full border border-white/45 bg-black/20">
+                    <TierIcon className="h-6 w-6 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Game Title + Sublabel + Multiplier */}
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {gameTitle && (
+                  <span className="rounded-full border border-white/15 bg-black/40 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-200">
+                    {gameTitle}
+                  </span>
+                )}
+                <span
+                  className="rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.18em]"
+                  style={{
+                    borderColor: `${activeSpec.accentHex}66`,
+                    background: visual.badgeBg,
+                    color: activeSpec.accentHex,
+                  }}
+                >
+                  {visual.sublabel}
+                </span>
+                {multiplier !== undefined && Number.isFinite(multiplier) && multiplier > 0 && (
+                  <span className="rounded-full border border-amber-300/45 bg-amber-400/15 px-2.5 py-0.5 text-xs font-black text-amber-200 tabular-nums">
+                    {multiplier.toFixed(2)}×
+                  </span>
+                )}
+              </div>
+
+              {/* Tier Headline */}
+              <h2
+                className="mt-1.5 bg-clip-text text-4xl font-black tracking-tight text-transparent sm:text-5xl"
+                style={{
+                  backgroundImage: visual.titleGradient,
+                  filter: `drop-shadow(0 4px 14px ${visual.glowColor})`,
+                }}
+              >
+                {activeSpec.label}
+              </h2>
+
+              {/* Smooth Rolling GC Odometer */}
+              <div className="mt-3 w-full rounded-2xl border border-white/15 bg-black/50 px-5 py-2.5 shadow-inner">
+                <p
+                  className="bg-clip-text text-3xl font-black leading-none text-transparent tabular-nums sm:text-4xl"
+                  style={{ backgroundImage: visual.titleGradient }}
+                >
+                  +{formatCredits(displayAmount)}
+                </p>
+                <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
+                  Virtual Practice Credits
+                </p>
+              </div>
+
+              {/* Custom Milestone Reward Banner for MEGA / SUPER / EPIC */}
+              {milestoneBanner && (
+                <div
+                  className="mt-3 w-full rounded-2xl border px-3.5 py-2.5 text-left shadow-lg"
+                  style={{
+                    borderColor: `${targetSpec.accentHex}66`,
+                    background: 'linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(30, 27, 46, 0.84) 100%)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em]"
+                      style={{ color: targetSpec.accentHex }}
+                    >
+                      <Award className="h-3.5 w-3.5" />
+                      MILESTONE REWARD UNLOCKED
+                    </span>
+                    {milestoneBanner.relicTitle && (
+                      <span className="rounded-full border border-amber-300/45 bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-200">
+                        {milestoneBanner.relicTitle}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-extrabold tabular-nums">
+                    {milestoneBanner.bonusGc > 0 && (
+                      <span className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
+                        +{milestoneBanner.bonusGc.toLocaleString('en-US')} GC Bonus Drop
+                      </span>
+                    )}
+                    {milestoneBanner.bonusVipXp > 0 && (
+                      <span className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 text-sky-200">
+                        +{milestoneBanner.bonusVipXp.toLocaleString('en-US')} VIP XP
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Actions: Copy Hit Card + Skip/Dismiss hint */}
+              <div className="mt-3.5 flex w-full items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyHitCard}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-3 py-1.5 text-[11px] font-bold text-slate-100 transition hover:border-white/35 hover:bg-white/15"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[#00e701]" />
+                      <span className="text-[#00e701]">Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Copy Hit Card</span>
+                    </>
+                  )}
+                </button>
+
+                <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-300/80">
+                  Click or Space to {skipped ? 'close' : 'skip'}
+                </span>
+              </div>
 
               {/* Auto-dismiss countdown hairline */}
               <motion.span
@@ -234,12 +816,13 @@ export function BigWinOverlay({
                 initial={{ scaleX: 1 }}
                 animate={{ scaleX: 0 }}
                 transition={{ duration: Math.max(0.25, durationMs / 1000), ease: 'linear' }}
-                className={`pointer-events-none absolute inset-x-0 bottom-0 h-[3px] origin-left ${tier.barClass}`}
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] origin-left"
+                style={{ background: visual.barGradient }}
               />
             </div>
           </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   )
 }

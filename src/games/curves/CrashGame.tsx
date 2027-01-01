@@ -5,6 +5,7 @@ import { PixiCrashCanvas, type CrashPopBadge } from '../../engines/curve/PixiCra
 import { formatMultiplier, round2 } from '../../core/format'
 import { nextRange, nextRoll } from '../../core/rng'
 import { bgmEngine, playSound } from '../../core/audio'
+import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
@@ -35,6 +36,9 @@ export function CrashGame() {
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const reducedMotion = useWalletStore((state) => state.reducedMotion)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(97, oddsMode)
 
   const [active, setActive] = useState(false)
   const [crashed, setCrashed] = useState(false)
@@ -221,7 +225,9 @@ export function CrashGame() {
       }
       lastStakeRef.current = stake
       const stopRoll = nextRoll('crash:stop')
-      const generatedStop = Number((1.05 + Math.pow(Math.max(0.015, 1 - stopRoll.roll), -0.45) * 0.62).toFixed(2))
+      const rtpLift = effectiveRtpPct / 97
+      const rawStop = 1.05 + Math.pow(Math.max(0.015, 1 - stopRoll.roll), -0.45) * 0.62
+      const generatedStop = Number((rawStop * rtpLift).toFixed(2))
       const cappedStop = Math.min(1000, Math.max(1.08, generatedStop))
 
       triggeredBotsRef.current = new Set()
@@ -245,7 +251,7 @@ export function CrashGame() {
       playSound('tick')
       return true
     },
-    [active, dual, placeStake, secondStake],
+    [active, dual, effectiveRtpPct, placeStake, secondStake],
   )
 
   const handleAutoTick = useCallback(async () => {
@@ -344,6 +350,16 @@ export function CrashGame() {
               />
             </label>
           )}
+
+          <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
+            <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+              {oddsCfg.shortLabel} Odds
+            </span>
+            <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
+              {effectiveRtpPct.toFixed(1)}% RTP
+            </span>
+          </div>
         </div>
       }
     >

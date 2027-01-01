@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import confetti from 'canvas-confetti'
 import {
+  Award,
   CheckCircle2,
   Coins,
   Crown,
+  Flame,
   Gift,
   Lock,
   Percent,
@@ -13,8 +15,9 @@ import {
   ShieldCheck,
   Sparkles,
   Timer,
+  Trophy,
 } from 'lucide-react'
-import { formatCredits, formatPct } from '../core/format'
+import { formatCredits, formatMultiplier, formatPct } from '../core/format'
 import { playSound } from '../core/audio'
 import { useWalletStore } from '../core/walletStore'
 import {
@@ -24,8 +27,33 @@ import {
   getDailyReloadRemainingMs,
   getVipProgress,
   useProgressionStore,
+  type UnlockedRelic,
   type VipTierId,
 } from '../core/progressionStore'
+
+const RELIC_TIER_STYLES: Record<
+  UnlockedRelic['tier'],
+  { label: string; accent: string; border: string; bg: string }
+> = {
+  mega: {
+    label: 'MEGA RELIC',
+    accent: '#ff922b',
+    border: 'border-orange-400/45',
+    bg: 'from-orange-500/15 to-[var(--bg-canvas)]',
+  },
+  super: {
+    label: 'SUPER RELIC',
+    accent: '#00e701',
+    border: 'border-[#00e701]/45',
+    bg: 'from-[#00e701]/14 to-[var(--bg-canvas)]',
+  },
+  epic: {
+    label: 'EPIC RELIC',
+    accent: '#99e9f2',
+    border: 'border-cyan-300/50',
+    bg: 'from-cyan-400/16 via-rose-500/10 to-[var(--bg-canvas)]',
+  },
+}
 
 function formatDurationHms(ms: number): string {
   const totalSec = Math.max(0, Math.ceil(ms / 1000))
@@ -45,10 +73,13 @@ export default function VipPage() {
   const lastDailyReloadAt = useProgressionStore((s) => s.lastDailyReloadAt)
   const claimedTierBonuses = useProgressionStore((s) => s.claimedTierBonuses)
   const totalRewardsClaimedGc = useProgressionStore((s) => s.totalRewardsClaimedGc)
+  const bonusVipXp = useProgressionStore((s) => s.bonusVipXp)
+  const unlockedRelics = useProgressionStore((s) => s.unlockedRelics)
 
   const claimRakeback = useProgressionStore((s) => s.claimRakeback)
   const claimDailyReload = useProgressionStore((s) => s.claimDailyReload)
   const claimTierBonus = useProgressionStore((s) => s.claimTierBonus)
+  const openChestModal = useProgressionStore((s) => s.openChestModal)
 
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [feedback, setFeedback] = useState<{ text: string; tone: 'success' | 'info' } | null>(null)
@@ -58,12 +89,13 @@ export default function VipPage() {
     return () => window.clearInterval(timer)
   }, [])
 
-  const progress = getVipProgress(totalWagered)
-  const rakeback = computePendingRakeback(totalWagered, claimedRakebackWagered)
+  const progress = getVipProgress(totalWagered, bonusVipXp)
+  const effectiveVolume = progress.effectiveVolumeGc
+  const rakeback = computePendingRakeback(totalWagered, claimedRakebackWagered, bonusVipXp)
   const reloadRemainingMs = getDailyReloadRemainingMs(lastDailyReloadAt, nowMs)
   const reloadReady = reloadRemainingMs <= 0
 
-  const unlockedTiers = VIP_TIERS.filter((tier) => totalWagered >= tier.minWagered)
+  const unlockedTiers = VIP_TIERS.filter((tier) => effectiveVolume >= tier.minWagered)
   const unclaimedChests = unlockedTiers.filter((tier) => !claimedTierBonuses.includes(tier.id))
   const nextClaimableChest = unclaimedChests[0] ?? null
 
@@ -114,10 +146,18 @@ export default function VipPage() {
   }
 
   const handleClaimChest = (tierId: VipTierId) => {
-    const res = claimTierBonus(tierId, Date.now())
+    const now = Date.now()
+    const res = claimTierBonus(tierId, now)
     if (res.ok) {
-      celebrate()
       const tier = VIP_TIERS.find((t) => t.id === tierId)
+      openChestModal({
+        id: `vip-chest-${tierId}-${now}`,
+        title: `${tier?.name ?? 'VIP'} Level-Up Chest`,
+        subtitle: `Unlocked at ${formatCredits(tier?.minWagered ?? 0)} VIP progress.`,
+        tierLabel: `${(tier?.name ?? 'VIP').toUpperCase()} VIP CHEST`,
+        accentHex: tier?.accent ?? '#f5c451',
+        gcReward: res.amountGc,
+      })
       setFeedback({
         text: `${tier?.name ?? 'VIP'} Level-Up Chest opened: +${formatCredits(res.amountGc)}!`,
         tone: 'success',
@@ -153,6 +193,12 @@ export default function VipPage() {
               <span className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-3 py-2 font-bold tabular-nums">
                 Wagered:{' '}
                 <strong className="text-white">{formatCredits(totalWagered)}</strong>
+              </span>
+              <span className="rounded-xl border border-sky-400/35 bg-sky-500/10 px-3 py-2 font-bold tabular-nums">
+                Bonus VIP XP:{' '}
+                <strong className="text-sky-300">
+                  +{bonusVipXp.toLocaleString('en-US')}
+                </strong>
               </span>
               <span className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-3 py-2 font-bold tabular-nums">
                 Balance:{' '}
@@ -236,8 +282,8 @@ export default function VipPage() {
             </span>
             <span className="text-[var(--text-secondary)] tabular-nums">
               {progress.next
-                ? `${formatCredits(totalWagered)} / ${formatCredits(progress.next.minWagered)} (${progress.next.name})`
-                : `${formatCredits(totalWagered)} · Diamond Max Reached`}
+                ? `${formatCredits(effectiveVolume)} / ${formatCredits(progress.next.minWagered)} (${progress.next.name})`
+                : `${formatCredits(effectiveVolume)} · Diamond Max Reached`}
             </span>
           </div>
           <div className="h-3 overflow-hidden rounded-full bg-[var(--bg-canvas)] ring-1 ring-white/10">
@@ -446,7 +492,7 @@ export default function VipPage() {
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
           {VIP_TIERS.map((tier) => {
             const isCurrent = tier.id === progress.current.id
-            const isUnlocked = totalWagered >= tier.minWagered
+            const isUnlocked = effectiveVolume >= tier.minWagered
             const isClaimed = claimedTierBonuses.includes(tier.id)
             return (
               <article
@@ -551,6 +597,141 @@ export default function VipPage() {
             )
           })}
         </div>
+      </section>
+
+      {/* Trophy Relics Vault */}
+      <section className="space-y-4 rounded-3xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-lg sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-[0.2em] text-[var(--accent-gold)]">
+              <Award className="h-4 w-4" />
+              Trophy Relics Vault
+            </div>
+            <h2 className="mt-1 text-xl font-black tracking-tight text-white">
+              Unlocked Milestone Relics
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Hit Mega (35×+), Super (75×+), or Epic (150×+) wins to mint permanent Trophy Relics,
+              bonus GC drops, and Bonus VIP XP.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs font-black text-[var(--accent-gold)] tabular-nums">
+              {unlockedRelics.length} Relic{unlockedRelics.length === 1 ? '' : 's'}
+            </span>
+            <Link
+              to="/insights"
+              className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-bold text-[var(--text-secondary)] transition hover:border-white/25 hover:text-white"
+            >
+              Analytics →
+            </Link>
+          </div>
+        </div>
+
+        {unlockedRelics.length === 0 ? (
+          <div className="grid gap-3 md:grid-cols-3">
+            {[
+              {
+                tier: 'mega' as const,
+                title: 'Golden Crown',
+                req: '35×+ Multiplier',
+                drop: '+150 GC · +150 VIP XP',
+              },
+              {
+                tier: 'super' as const,
+                title: 'Emerald Nova',
+                req: '75×+ Multiplier',
+                drop: '+400 GC · +450 VIP XP',
+              },
+              {
+                tier: 'epic' as const,
+                title: 'Imperial Sovereign',
+                req: '150×+ Multiplier',
+                drop: '+1,000 GC · +1,200 VIP XP',
+              },
+            ].map((preview) => {
+              const style = RELIC_TIER_STYLES[preview.tier]
+              return (
+                <div
+                  key={preview.tier}
+                  className={`rounded-2xl border border-dashed ${style.border} bg-gradient-to-br ${style.bg} p-4 opacity-85`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider"
+                      style={{ backgroundColor: `${style.accent}20`, color: style.accent }}
+                    >
+                      {style.label}
+                    </span>
+                    <Lock className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                  </div>
+                  <h3 className="mt-2.5 text-base font-black text-white">{preview.title}</h3>
+                  <p className="mt-0.5 text-xs font-bold text-[var(--text-secondary)]">
+                    Unlock at {preview.req}
+                  </p>
+                  <p className="mt-2 font-mono text-[11px] font-bold text-[#00e701]">
+                    {preview.drop}
+                  </p>
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {unlockedRelics.map((relic) => {
+              const style = RELIC_TIER_STYLES[relic.tier]
+              const dateLabel = new Date(relic.unlockedAt).toLocaleDateString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+              })
+              return (
+                <article
+                  key={relic.id}
+                  className={`rounded-2xl border ${style.border} bg-gradient-to-br ${style.bg} p-4 shadow-md`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider"
+                      style={{ backgroundColor: `${style.accent}22`, color: style.accent }}
+                    >
+                      <Flame className="h-3 w-3" />
+                      {style.label}
+                    </span>
+                    <span className="font-mono text-xs font-black text-[var(--accent-gold)] tabular-nums">
+                      {formatMultiplier(relic.multiplier)}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 flex items-center gap-2.5">
+                    <span
+                      className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/10"
+                      style={{ backgroundColor: `${style.accent}1f`, color: style.accent }}
+                    >
+                      <Trophy className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <h3 className="truncate text-sm font-black text-white">{relic.relicTitle}</h3>
+                      <p className="truncate text-xs text-[var(--text-secondary)]">
+                        {relic.gameTitle}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5 text-[11px] tabular-nums">
+                    <div className="flex items-center gap-2 font-mono font-black">
+                      <span className="text-[#00e701]">+{formatCredits(relic.bonusGc)}</span>
+                      <span className="text-sky-300">+{relic.bonusVipXp} XP</span>
+                    </div>
+                    <span className="text-[10px] font-semibold text-[var(--text-muted)]">
+                      {dateLabel}
+                    </span>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        )}
       </section>
 
       <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/70 p-4 text-xs text-[var(--text-secondary)]">

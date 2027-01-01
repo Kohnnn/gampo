@@ -17,6 +17,7 @@ import type { BetResult, CaseDrop } from '../../core/types'
 import { nextRange, nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import {
   WEAR_BANDS,
@@ -107,6 +108,9 @@ export function UpgraderGame() {
   const creditReturn = useWalletStore((s) => s.creditReturn)
   const updateCaseInventory = useWalletStore((s) => s.updateCaseInventory)
   const turboMode = useWalletStore((s) => s.turboMode)
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(95, oddsMode)
 
   const [catalog, setCatalog] = useState<ArmorySkinEntry[]>([])
   const [loadingCatalog, setLoadingCatalog] = useState(true)
@@ -205,8 +209,8 @@ export function UpgraderGame() {
 
   const winChance = useMemo(() => {
     if (totalInputValue <= 0 || targetValue <= 0) return 0
-    return round2(clamp((totalInputValue / targetValue) * 95, 1, 80))
-  }, [totalInputValue, targetValue])
+    return round2(clamp((totalInputValue / targetValue) * effectiveRtpPct, 1, 80))
+  }, [effectiveRtpPct, totalInputValue, targetValue])
 
   const upgradeMultiplier = useMemo(() => {
     if (totalInputValue <= 0 || targetValue <= 0) return 0
@@ -326,7 +330,7 @@ export function UpgraderGame() {
         setSelectedDropIds(new Set())
       }
 
-      const computedChance = round2(clamp((inputTotal / targetSkin.valueGc) * 95, 1, 80))
+      const computedChance = round2(clamp((inputTotal / targetSkin.valueGc) * effectiveRtpPct, 1, 80))
       const computedMult = round2(targetSkin.valueGc / inputTotal)
 
       const receipt = nextRoll('upgrader')
@@ -471,6 +475,7 @@ export function UpgraderGame() {
     },
     [
       balance,
+      effectiveRtpPct,
       mode,
       placeStake,
       safeGcStake,
@@ -549,6 +554,16 @@ export function UpgraderGame() {
             >
               Roll Over
             </button>
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
+            <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+              {oddsCfg.shortLabel} Odds
+            </span>
+            <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
+              {effectiveRtpPct.toFixed(1)}% RTP
+            </span>
           </div>
         </div>
       }

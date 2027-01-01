@@ -4,6 +4,13 @@ import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { OdometerDisplay, PixiRunnerCanvas } from '../../engines/curve'
 import { nextRange, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import {
+  getOddsModeConfig,
+  oddsBoostedRtp,
+  oddsModeStore,
+  oddsPayoutMultiplier,
+  oddsWinChance,
+} from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
@@ -49,6 +56,9 @@ export function DrillGame() {
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const reducedMotion = useWalletStore((state) => state.reducedMotion)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(96, oddsMode)
   const [depthTarget, setDepthTarget] = useState(700)
   const [depth, setDepth] = useState(0)
   const [pressure, setPressure] = useState(0)
@@ -117,22 +127,23 @@ export function DrillGame() {
       setBigWin(null)
       const fairness = nextRoll('drill')
       const targetBias = Math.min(0.18, (depthTarget - 100) / 7000)
+      const baseFloor = Math.min(0.92, oddsWinChance(0.76, oddsMode))
       const sampledCollapse = Math.min(
         depthTarget,
-        Math.max(170, depthTarget * (0.76 + fairness.roll * 0.28) - targetBias * depthTarget),
+        Math.max(170, depthTarget * (baseFloor + fairness.roll * 0.28) - targetBias * depthTarget),
       )
       setStake(nextStake)
       setRoundNonce(fairness.nonce)
       setCollapseDepth(sampledCollapse)
       setDepth(0)
       setPressure(0.04)
-      setMultiplier(1.02)
+      setMultiplier(oddsPayoutMultiplier(1.02, 0.96, oddsMode))
       setBurst(false)
       setCashoutFlash(false)
       setActive(true)
       playSound('spin')
     },
-    [depthTarget, placeStake],
+    [depthTarget, oddsMode, placeStake],
   )
 
   const drill = useCallback(() => {
@@ -140,7 +151,11 @@ export function DrillGame() {
     const step = nextRange('drill-step', 28, 56)
     const nextDepth = Math.min(depthTarget, depth + step)
     const nextPressure = Math.min(1, nextDepth / Math.max(1, collapseDepth))
-    const nextMultiplier = 1 + (nextDepth / Math.max(100, depthTarget)) * 5.8
+    const nextMultiplier = oddsPayoutMultiplier(
+      1 + (nextDepth / Math.max(100, depthTarget)) * 5.8,
+      0.96,
+      oddsMode,
+    )
     setDepth(nextDepth)
     setPressure(nextPressure)
     setMultiplier(nextMultiplier)
@@ -156,7 +171,7 @@ export function DrillGame() {
       )
       playSound('explode')
     }
-  }, [active, collapseDepth, depth, depthTarget, roundNonce, stake])
+  }, [active, collapseDepth, depth, depthTarget, oddsMode, roundNonce, stake])
 
   useEffect(() => {
     if (!active) return undefined
@@ -192,20 +207,31 @@ export function DrillGame() {
       expectedMultiplier={active ? round2(multiplier) : 3.9}
       results={results}
       betDockChildren={
-        <label className="block text-[11px] font-semibold text-[var(--text-secondary)]">
-          Target Depth <span className="font-black text-[var(--accent-gold)] tabular-nums">{depthTarget}m</span>
-          <input
-            aria-label="Target depth"
-            type="range"
-            min={250}
-            max={1500}
-            step={50}
-            value={depthTarget}
-            onChange={(event) => setDepthTarget(Number(event.target.value))}
-            disabled={active}
-            className="mt-2 w-full accent-[var(--accent-gold)]"
-          />
-        </label>
+        <div className="space-y-2.5">
+          <label className="block text-[11px] font-semibold text-[var(--text-secondary)]">
+            Target Depth <span className="font-black text-[var(--accent-gold)] tabular-nums">{depthTarget}m</span>
+            <input
+              aria-label="Target depth"
+              type="range"
+              min={250}
+              max={1500}
+              step={50}
+              value={depthTarget}
+              onChange={(event) => setDepthTarget(Number(event.target.value))}
+              disabled={active}
+              className="mt-2 w-full accent-[var(--accent-gold)]"
+            />
+          </label>
+          <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
+            <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+              {oddsCfg.shortLabel} Odds
+            </span>
+            <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
+              {effectiveRtpPct.toFixed(1)}% RTP
+            </span>
+          </div>
+        </div>
       }
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">

@@ -1,4 +1,10 @@
 import { nextFloat, nextInt, nextRoll, shuffle } from '../../core/rng'
+import {
+  getActiveOddsMode,
+  getOddsModeConfig,
+  oddsSlotWeightModifiers,
+  type OddsMode,
+} from '../../core/oddsModeStore'
 import type { FairnessReceipt } from '../../core/types'
 import {
   getSlotTemplate,
@@ -151,6 +157,7 @@ export interface SpinSlotOptions {
   previousTrailStep?: number
   previousRoamingWilds?: RoamingWild[]
   bookSpecialSymbolId?: string
+  oddsMode?: OddsMode
 }
 
 export interface EvaluateSlotOptions {
@@ -168,6 +175,7 @@ export interface EvaluateSlotOptions {
   topTrackerRow?: string[]
   syncedReels?: number[]
   sandstormTriggered?: boolean
+  oddsMode?: OddsMode
 }
 
 export interface SlotEvaluation {
@@ -313,11 +321,41 @@ function highestJackpotFromCoins(coins: readonly HoldAndWinCoin[], stake: number
   return { tier: best, multiplier, payout: multiplier * stake }
 }
 
-function weightedSymbol(template: SlotTemplate, roll: number): SlotSymbolDefinition {
-  const total = template.symbols.reduce((sum, symbol) => sum + symbol.weight, 0)
+function effectiveSymbolWeight(
+  symbol: SlotSymbolDefinition,
+  mode: OddsMode,
+): number {
+  if (mode === 'strict') return symbol.weight
+  const mods = oddsSlotWeightModifiers(mode)
+  if (symbol.kind === 'scatter') return symbol.weight * mods.scatterBoost
+  if (symbol.kind === 'wild') return symbol.weight * mods.wildBoost
+  if (symbol.kind === 'bonus') {
+    return symbol.weight * (1 + (mods.scatterBoost - 1) * 0.5)
+  }
+  if (
+    symbol.kind === 'regular' &&
+    (symbol.id.endsWith('-hero') ||
+      symbol.id.endsWith('-mid1') ||
+      symbol.id.endsWith('-mid2') ||
+      (symbol.payouts[5] ?? 0) >= 8)
+  ) {
+    return symbol.weight * mods.highPayBoost
+  }
+  return symbol.weight
+}
+
+function weightedSymbol(
+  template: SlotTemplate,
+  roll: number,
+  mode: OddsMode = 'strict',
+): SlotSymbolDefinition {
+  const total = template.symbols.reduce(
+    (sum, symbol) => sum + effectiveSymbolWeight(symbol, mode),
+    0,
+  )
   let cursor = Math.min(0.999999999, Math.max(0, roll)) * total
   for (const symbol of template.symbols) {
-    cursor -= symbol.weight
+    cursor -= effectiveSymbolWeight(symbol, mode)
     if (cursor <= 0) return symbol
   }
   return template.symbols[template.symbols.length - 1]
@@ -334,10 +372,14 @@ function rollReelHeights(template: SlotTemplate): number[] {
   return Array.from({ length: template.reels }, () => template.rows)
 }
 
-function rollTopTrackerRow(template: SlotTemplate, scopePrefix: string): string[] {
+function rollTopTrackerRow(
+  template: SlotTemplate,
+  scopePrefix: string,
+  mode: OddsMode = 'strict',
+): string[] {
   return Array.from({ length: 4 }, (_, idx) => {
     const r = nextRoll(`${scopePrefix}:${idx}`).roll
-    return weightedSymbol(template, r).id
+    return weightedSymbol(template, r, mode).id
   })
 }
 
@@ -516,13 +558,14 @@ export function rollHoldAndWinRespin(
 
 export function createSlotGrid(templateId: SlotTemplateId | string, options?: SpinSlotOptions): SlotRollReceipt {
   const template = getSlotTemplate(templateId)
+  const mode: OddsMode = options?.oddsMode ?? getActiveOddsMode()
   const reelHeights = rollReelHeights(template)
   let firstFairness: FairnessReceipt | undefined
   const symbols: string[][] = Array.from({ length: template.reels }, (_, column) => (
     Array.from({ length: template.rows }, (_, row) => {
       const fairness = nextRoll(`slot:${template.id}:${column}:${row}`)
       firstFairness ??= fairness
-      return weightedSymbol(template, fairness.roll).id
+      return weightedSymbol(template, fairness.roll, mode).id
     })
   ))
 
@@ -533,8 +576,40 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
   // Top tracker row for Megaways Tracker titles
   const topTrackerRow =
     template.signatureMechanic === 'megaways-tracker'
-      ? rollTopTrackerRow(template, `slot:${template.id}:top-tracker`)
+      ? rollTopTrackerRow(template, `slot:${template.id}:top-tracker`, mode)
       : undefined
+
+  // Deterministic gentle scatter nudge for Lucky / Balanced practice modes (applied prior to reel sync)
+  if (mode !== 'strict' && scatterSym && !options?.guaranteedScatters) {
+    const stickySet = new Set(options?.stickyWildReels ?? [])
+    const scatterReels = new Set<number>()
+    let scatterTotal = 0
+    for (let c = 0; c < template.reels; c++) {
+      const activeH = Math.max(1, reelHeights[c] ?? template.rows)
+      for (let r = 0; r < activeH; r++) {
+        if (symbols[c][r] === scatterSym.id) {
+          scatterTotal += 1
+          scatterReels.add(c)
+        }
+      }
+    }
+    const openScatterCols = Array.from({ length: template.reels }, (_, idx) => idx).filter(
+      (col) => !scatterReels.has(col) && !stickySet.has(col),
+    )
+    if (openScatterCols.length > 0 && scatterTotal < 3) {
+      const nudgeChance =
+        scatterTotal === 2
+          ? (mode === 'lucky' ? 0.24 : 0.11)
+          : (mode === 'lucky' ? 0.05 : 0.02)
+      if (nextFloat(`slot:${template.id}:odds-scatter-nudge:${mode}`) < nudgeChance) {
+        const pickColIdx = nextInt(`slot:${template.id}:odds-scatter-col:${mode}`, openScatterCols.length)
+        const targetCol = openScatterCols[pickColIdx]
+        const activeH = Math.max(1, reelHeights[targetCol] ?? template.rows)
+        const targetRow = nextInt(`slot:${template.id}:odds-scatter-row:${mode}`, activeH)
+        symbols[targetCol][targetRow] = scatterSym.id
+      }
+    }
+  }
 
   // Thunder Sync: link 2 (or 3) adjacent reels with identical columns
   let syncedReels: number[] | undefined
@@ -784,6 +859,7 @@ function dropCascadeGrid(
   winningCells: Array<[number, number]>,
   reelHeights: number[],
   stepIndex: number,
+  mode: OddsMode = 'strict',
 ): { nextGrid: SlotGrid; incomingCoords: Array<[number, number]> } {
   const removeSet = new Set(winningCells.map(([c, r]) => `${c}:${r}`))
   const incomingCoords: Array<[number, number]> = []
@@ -797,7 +873,7 @@ function dropCascadeGrid(
     const incoming: string[] = Array.from({ length: missing }, (_, idx) => {
       incomingCoords.push([colIndex, idx])
       const r = nextRoll(`slot:${template.id}:cascade:${stepIndex}:${colIndex}:${idx}`).roll
-      return weightedSymbol(template, r).id
+      return weightedSymbol(template, r, mode).id
     })
     const tail = col.slice(activeH)
     return [...incoming, ...survivors, ...tail]
@@ -842,6 +918,8 @@ export function evaluateSlot(
   options?: EvaluateSlotOptions,
 ): SlotEvaluation {
   const template = getSlotTemplate(templateId)
+  const mode: OddsMode = options?.oddsMode ?? 'strict'
+  const payoutBoost = mode === 'strict' ? 1 : getOddsModeConfig(mode).payoutBoost
   const safeStake = Number.isFinite(stake) && stake > 0 ? stake : 1
   const reelHeights = options?.reelHeights ?? Array.from({ length: template.reels }, () => template.rows)
   const isSuper = options?.featureTier === 'super'
@@ -1007,7 +1085,7 @@ export function evaluateSlot(
   if (template.signatureMechanic === 'megaways-tracker') {
     topTrackerRow = options?.topTrackerRow
       ? [...options.topTrackerRow]
-      : rollTopTrackerRow(template, `slot:${template.id}:eval-tracker`)
+      : rollTopTrackerRow(template, `slot:${template.id}:eval-tracker`, mode)
   }
 
   if (template.id === 'mansion-megaways') {
@@ -1032,16 +1110,22 @@ export function evaluateSlot(
 
   // Evaluate wins according to template mechanic family
   const evaluateOnce = (g: SlotGrid, tracker?: string[]): SlotWin[] => {
+    let rawWins: SlotWin[]
     if (template.mechanicFamily === 'megaways') {
-      return evaluateMegawaysGrid(template, g, reelHeights, safeStake, tracker)
+      rawWins = evaluateMegawaysGrid(template, g, reelHeights, safeStake, tracker)
+    } else if (template.mechanicFamily === 'tumble') {
+      rawWins = evaluateClusterGrid(template, g, safeStake)
+    } else {
+      const patterns = linePatterns[template.rows] ?? linePatterns[3]
+      rawWins = patterns
+        .map((pattern, line) => lineFor(template, g, pattern, line, safeStake))
+        .filter((win): win is SlotWin => Boolean(win))
     }
-    if (template.mechanicFamily === 'tumble') {
-      return evaluateClusterGrid(template, g, safeStake)
-    }
-    const patterns = linePatterns[template.rows] ?? linePatterns[3]
-    return patterns
-      .map((pattern, line) => lineFor(template, g, pattern, line, safeStake))
-      .filter((win): win is SlotWin => Boolean(win))
+    if (payoutBoost === 1) return rawWins
+    return rawWins.map((win) => ({
+      ...win,
+      amount: Math.round(win.amount * payoutBoost * 100) / 100,
+    }))
   }
 
   let wins = evaluateOnce(workingGrid, topTrackerRow)
@@ -1354,11 +1438,11 @@ export function evaluateSlot(
       if (stepIdx > 0) {
         cascadeTotalPayout += stepPayout
       }
-      const { nextGrid, incomingCoords } = dropCascadeGrid(template, stepGrid, stepWinCells, reelHeights, stepIdx + 1)
+      const { nextGrid, incomingCoords } = dropCascadeGrid(template, stepGrid, stepWinCells, reelHeights, stepIdx + 1, mode)
       stepGrid = nextGrid
       if (stepTracker) {
         // Shift top tracker row left and bring in a fresh symbol on cascade
-        const fresh = weightedSymbol(template, nextRoll(`slot:${template.id}:tracker-cascade:${stepIdx + 1}`).roll).id
+        const fresh = weightedSymbol(template, nextRoll(`slot:${template.id}:tracker-cascade:${stepIdx + 1}`).roll, mode).id
         stepTracker = [...stepTracker.slice(1), fresh]
       }
       // Scan newly tumbled symbols for additional Zeus multiplier orbs
@@ -1585,7 +1669,8 @@ export function spinSlot(
   stake = 1,
   options?: SpinSlotOptions,
 ): SlotEvaluation {
-  const roll = createSlotGrid(templateId, options)
+  const mode: OddsMode = options?.oddsMode ?? getActiveOddsMode()
+  const roll = createSlotGrid(templateId, { ...options, oddsMode: mode })
   return evaluateSlot(roll.templateId, roll.symbols, stake, roll.fairness, {
     reelHeights: roll.reelHeights,
     persistentMultiplier: options?.persistentMultiplier,
@@ -1600,6 +1685,7 @@ export function spinSlot(
     bookSpecialSymbolId: options?.bookSpecialSymbolId,
     topTrackerRow: roll.topTrackerRow,
     syncedReels: roll.syncedReels,
+    oddsMode: mode,
   })
 }
 

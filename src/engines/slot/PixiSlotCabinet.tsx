@@ -1,7 +1,8 @@
 import { Application, Assets, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { Info, Sparkles, Zap } from 'lucide-react'
+import { Award, Crown, Flame, Gem, Info, Sparkles, Trophy, Zap } from 'lucide-react'
 import { playSound } from '../../core/audio'
+import { classifyWinTier, type WinTierSpec } from '../../core/bigWinThresholds'
 import {
   getSlotTemplate,
   type SlotAtmosphere,
@@ -42,6 +43,12 @@ export interface PixiSlotCabinetProps {
   roamingWilds?: RoamingWild[] | null
   onSpinComplete?: (result: SlotEvaluation) => void
   onWinCountUp?: (currentGc: number) => void
+  onMilestoneWin?: (info: {
+    roundKey: string
+    tier: 'mega' | 'super' | 'epic'
+    multiplier: number
+    payoutGc: number
+  }) => void
   onOpenFeatureBuy?: () => void
   onOpenRules?: () => void
   cinemaMode?: boolean
@@ -49,14 +56,17 @@ export interface PixiSlotCabinetProps {
   ariaLabel?: string
 }
 
-type MascotMood = 'idle' | 'anticipation' | 'win' | 'bigwin' | 'bonus'
+type MascotChoreographyState = 'idle' | 'tease' | 'attack' | 'celebrate' | 'near-miss'
+type MascotMood = 'idle' | 'tease' | 'celebrate' | 'near-miss'
 type WinTierId = 'big' | 'mega' | 'super' | 'epic'
 
 type WinCelebrationState = {
   id: number
+  roundKey: string
   targetAmount: number
   ratio: number
   targetTier: WinTierId
+  isReplay: boolean
 }
 
 type CalloutStampState = {
@@ -225,6 +235,7 @@ type SpinState = {
   hasFlyingOrbs: boolean
   settleTime: number
   anticipationMoodSent: boolean
+  isReplay: boolean
 }
 
 type QueuedSpin = {
@@ -548,12 +559,43 @@ function withAssetVersion(url: string): string {
   return `${url}${ASSET_CACHE_BUST}`
 }
 
+const MASCOT_CELEBRATE_CALLOUTS: Partial<Record<SlotSignatureMechanic, string>> = {
+  'duel-vs': 'SHOWDOWN!',
+  'orb-accumulator': 'ZEUS STRIKES!',
+  'hold-and-win': 'VAULT CRACKED!',
+  'katana-xsplit': 'KATANA SLICE!',
+  'book-expand': 'BOOK AWAKENS!',
+  'collector-trail': 'BIG CATCH!',
+  'megaways-tracker': 'MEGA WAYS!',
+  'xnudge-express': 'FULL STEAM!',
+  'thunder-sync': 'THUNDER LOCK!',
+  'charge-meter': 'OVERDRIVE!',
+  'multiplier-spots': 'SUGAR RUSH!',
+  'roaming-lanterns': 'SPIRIT BLESSING!',
+  'sandstorm-chain': 'PHARAOH FURY!',
+  'vegas-wheel': 'VEGAS GOLD!',
+}
+
+const MASCOT_IDLE_SPARKS: ReadonlyArray<{ leftPct: number; bottomPct: number; size: number; delaySec: number; durationSec: number }> =
+  Array.from({ length: 6 }, (_, idx) => {
+    const angle = (idx + 1) * 1.18
+    return {
+      leftPct: 16 + Math.round(((Math.sin(angle * 2.1) + 1) * 0.5) * 68),
+      bottomPct: 14 + idx * 11,
+      size: 4 + (idx % 3) * 2,
+      delaySec: Number(((idx * 0.55) % 2.8).toFixed(2)),
+      durationSec: Number((2.4 + (idx % 3) * 0.65).toFixed(2)),
+    }
+  })
+
+function getMascotCelebrateCallout(mechanic: SlotSignatureMechanic): string {
+  return MASCOT_CELEBRATE_CALLOUTS[mechanic] ?? 'JACKPOT!'
+}
+
 function tierForRatio(ratio: number): WinTierId | null {
-  if (ratio >= 150) return 'epic'
-  if (ratio >= 75) return 'super'
-  if (ratio >= 35) return 'mega'
-  if (ratio >= 15) return 'big'
-  return null
+  const spec = classifyWinTier(ratio)
+  if (!spec || spec.tier === 'nice') return null
+  return spec.tier
 }
 
 function computeBeat2Duration(template: SlotTemplate, res: SlotEvaluation, speed: SlotSpinSpeed): number {
@@ -2074,6 +2116,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   roamingWilds = null,
   onSpinComplete,
   onWinCountUp,
+  onMilestoneWin,
   onOpenFeatureBuy,
   onOpenRules,
   cinemaMode = true,
@@ -2087,6 +2130,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const spinRef = useRef<SpinState | null>(null)
   const onCompleteRef = useRef(onSpinComplete)
   const onWinCountUpRef = useRef(onWinCountUp)
+  const onMilestoneWinRef = useRef(onMilestoneWin)
+  const reportedMilestoneKeysRef = useRef<Set<string>>(new Set())
+  const prevBonusModeRef = useRef(false)
   const stakeRef = useRef(stake)
   const speedRef = useRef<SlotSpinSpeed>(spinSpeed)
   const freeSpinsRef = useRef(freeSpins)
@@ -2123,6 +2169,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const [celebration, setCelebration] = useState<WinCelebrationState | null>(null)
   const [celebrationDisplay, setCelebrationDisplay] = useState(0)
   const [celebrationSkipped, setCelebrationSkipped] = useState(false)
+  const [celebrationTierPulse, setCelebrationTierPulse] = useState(0)
 
   const mascotResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mascotAttackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -2187,7 +2234,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     if (revertAfterMs && revertAfterMs > 0) {
       mascotResetTimerRef.current = setTimeout(() => {
         mascotResetTimerRef.current = null
-        setMascotMood(freeSpinsRef.current > 0 || Boolean(holdAndWinPropRef.current?.triggered || holdAndWinPropRef.current?.active) ? 'bonus' : 'idle')
+        setMascotMood('idle')
       }, revertAfterMs)
     }
   }, [])
@@ -2203,12 +2250,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   }, [backdropUrl, clearAttackAndCallout, template])
 
   useEffect(() => {
-    if (isBonusMode) {
-      setMascotMood((prev) => (prev === 'idle' ? 'bonus' : prev))
-    } else {
-      setMascotMood((prev) => (prev === 'bonus' ? 'idle' : prev))
+    if (isBonusMode && !prevBonusModeRef.current) {
+      pushMascotMood('tease', 950)
     }
-  }, [isBonusMode])
+    prevBonusModeRef.current = isBonusMode
+  }, [isBonusMode, pushMascotMood])
 
   useEffect(() => {
     return () => {
@@ -2264,11 +2310,12 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const val = celebration.targetAmount * eased
       setCelebrationDisplay(val)
 
-      // Smooth tier escalation chime as rolling GC crosses 35x / 75x / 150x
+      // Smooth tier escalation chime + shockwave pulse as rolling GC crosses 35x / 75x / 150x
       const liveRatio = stakeRef.current > 0 ? val / stakeRef.current : 0
       const liveTier = tierForRatio(Math.max(15, liveRatio)) ?? 'big'
       if (liveTier !== lastTierAnnounced) {
         lastTierAnnounced = liveTier
+        setCelebrationTierPulse((pulse) => pulse + 1)
         if (liveTier === 'epic') {
           playSound('slotJackpot')
         } else if (liveTier === 'super') {
@@ -2304,7 +2351,12 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     }
   }, [celebration, celebrationSkipped])
 
-  const triggerWinCelebration = useCallback((amount: number, currentStake: number) => {
+  const triggerWinCelebration = useCallback((
+    amount: number,
+    currentStake: number,
+    roundKey: string,
+    isReplay: boolean,
+  ) => {
     if (currentStake <= 0 || amount <= 0) return
     const ratio = amount / currentStake
     const tier = tierForRatio(ratio)
@@ -2312,14 +2364,33 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     celebrationIdRef.current += 1
     setCelebrationSkipped(false)
     setCelebrationDisplay(0)
+    setCelebrationTierPulse((pulse) => pulse + 1)
     celebrationCoinTickRef.current = 0
     setCelebration({
       id: celebrationIdRef.current,
+      roundKey,
       targetAmount: amount,
       ratio,
       targetTier: tier,
+      isReplay,
     })
-    pushMascotMood('bigwin', tier === 'epic' ? 5800 : tier === 'super' ? 4800 : tier === 'mega' ? 3800 : 2800)
+    pushMascotMood('celebrate', tier === 'epic' ? 5800 : tier === 'super' ? 4800 : tier === 'mega' ? 3800 : 2800)
+
+    if (!isReplay && (tier === 'mega' || tier === 'super' || tier === 'epic')) {
+      if (!reportedMilestoneKeysRef.current.has(roundKey)) {
+        reportedMilestoneKeysRef.current.add(roundKey)
+        if (reportedMilestoneKeysRef.current.size > 128) {
+          const oldest = reportedMilestoneKeysRef.current.values().next().value
+          if (oldest) reportedMilestoneKeysRef.current.delete(oldest)
+        }
+        onMilestoneWinRef.current?.({
+          roundKey,
+          tier,
+          multiplier: ratio,
+          payoutGc: amount,
+        })
+      }
+    }
   }, [pushMascotMood])
 
   const skipOrDismissCelebration = useCallback((): boolean => {
@@ -2345,6 +2416,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
   useEffect(() => { onCompleteRef.current = onSpinComplete }, [onSpinComplete])
   useEffect(() => { onWinCountUpRef.current = onWinCountUp }, [onWinCountUp])
+  useEffect(() => { onMilestoneWinRef.current = onMilestoneWin }, [onMilestoneWin])
   useEffect(() => { stakeRef.current = stake }, [stake])
   useEffect(() => { speedRef.current = spinSpeed }, [spinSpeed])
   useEffect(() => { freeSpinsRef.current = freeSpins }, [freeSpins])
@@ -2403,6 +2475,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const launchEvaluationSpin = useCallback((
     result: SlotEvaluation,
     speed: SlotSpinSpeed,
+    isReplay = false,
   ) => {
     const anticipationExtra = speed === 'instant' ? 0 : result.anticipationReels.length * (speed === 'turbo' ? 0.18 : 0.42)
     spinRef.current = {
@@ -2441,6 +2514,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       hasFlyingOrbs: false,
       settleTime: speedDurations[speed] + anticipationExtra,
       anticipationMoodSent: false,
+      isReplay,
     }
     playSound('slotStart')
   }, [template])
@@ -2457,7 +2531,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     clearAttackAndCallout()
     const speed = requestedSpeed ?? speedRef.current
     const result = spinSlot(template.id, stakeRef.current, options)
-    launchEvaluationSpin(result, speed)
+    launchEvaluationSpin(result, speed, false)
   }, [clearAttackAndCallout, launchEvaluationSpin, template.id])
 
   const playReplayInternal = useCallback((evaluation: SlotEvaluation, requestedSpeed?: SlotSpinSpeed) => {
@@ -2471,7 +2545,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     setCelebration(null)
     clearAttackAndCallout()
     const speed = requestedSpeed ?? speedRef.current
-    launchEvaluationSpin(evaluation, speed)
+    launchEvaluationSpin(evaluation, speed, true)
   }, [clearAttackAndCallout, launchEvaluationSpin])
 
   const slamStopInternal = useCallback(() => {
@@ -4986,7 +5060,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 }
                 if (!active.anticipationMoodSent && active.speed !== 'instant') {
                   active.anticipationMoodSent = true
-                  pushMascotMood('anticipation')
+                  pushMascotMood('tease')
                 }
               }
               if (primaryAnticipationCol >= 0) {
@@ -5257,7 +5331,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             }
             launchMascotAttack(res, heights, active.speed)
             if (signatureFired || res.totalPayout > 0) {
-              pushMascotMood('win', 1800)
+              pushMascotMood('celebrate', 1800)
             }
           }
 
@@ -5594,15 +5668,32 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           spinRef.current = null
           syncTelemetryFromResult(finishedResult)
 
+          const isScatterNearMiss =
+            finishedResult.scatterCount >= 2 &&
+            finishedResult.freeSpinsAwarded === 0 &&
+            !finishedResult.bonusTriggered
+          const finishedRatio = finishedResult.stake > 0 ? finishedResult.totalPayout / finishedResult.stake : 0
+          const finishedRoundKey =
+            finishedResult.fairness.digest ||
+            `${template.id}-${finishedResult.fairness.nonce}-${celebrationIdRef.current + 1}`
+
           if (finishedResult.totalPayout > 0) {
             playSound('win')
-            if (active.speed !== 'instant' && !wasSkipped) {
-              triggerWinCelebration(finishedResult.totalPayout, finishedResult.stake)
+            if (active.speed !== 'instant' && !wasSkipped && finishedRatio >= 15) {
+              triggerWinCelebration(finishedResult.totalPayout, finishedResult.stake, finishedRoundKey, active.isReplay)
+            } else if (isScatterNearMiss) {
+              pushMascotMood('near-miss', 1100)
+            } else if (finishedRatio >= 5 || finishedResult.bonusTriggered || finishedResult.freeSpinsAwarded > 0) {
+              pushMascotMood('celebrate', 1650)
+            } else if (active.anticipationMoodSent) {
+              pushMascotMood('idle')
             }
           } else {
             playSound('lose')
-            if (active.anticipationMoodSent) {
-              pushMascotMood(liveBonus ? 'bonus' : 'idle')
+            if (isScatterNearMiss) {
+              pushMascotMood('near-miss', 1100)
+            } else if (active.anticipationMoodSent) {
+              pushMascotMood('idle')
             }
           }
           onCompleteRef.current?.(finishedResult)
@@ -5678,19 +5769,47 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       : tierForRatio(Math.max(15, activeCelebrationRatio)) ?? 'big'
     : 'big'
   const displayTier = WIN_TIER_META[displayTierId]
+  const displayTierSpec: WinTierSpec | null = celebration
+    ? classifyWinTier(
+        displayTierId === 'epic'
+          ? 150
+          : displayTierId === 'super'
+            ? 75
+            : displayTierId === 'mega'
+              ? 35
+              : 15,
+      )
+    : null
+  const DisplayMedallionIcon =
+    displayTierId === 'epic'
+      ? Flame
+      : displayTierId === 'super'
+        ? Gem
+        : displayTierId === 'mega'
+          ? Crown
+          : Trophy
 
   const shimmerCols = template.reels
   const shimmerRows = Math.min(template.rows, 5)
   const accentHex = template.atmosphere.accentHex
 
-  const mascotAnimClass =
-    mascotMood === 'bigwin'
-      ? 'scale-[1.14] -translate-x-2 -translate-y-2'
-      : mascotMood === 'win'
-        ? 'scale-[1.09] -translate-x-1.5 -translate-y-1'
-        : mascotMood === 'anticipation'
-          ? 'scale-[1.08] -translate-x-1'
-          : 'scale-100'
+  const mascotRigState: MascotChoreographyState = mascotAttacking ? 'attack' : mascotMood
+  const mascotRigClass =
+    mascotRigState === 'attack'
+      ? 'gampo-mascot-attack'
+      : mascotRigState === 'tease'
+        ? 'gampo-mascot-tease'
+        : mascotRigState === 'celebrate'
+          ? 'gampo-mascot-celebrate'
+          : mascotRigState === 'near-miss'
+            ? 'gampo-mascot-nearmiss'
+            : 'gampo-mascot-idle'
+  const mascotBubbleText =
+    mascotRigState === 'celebrate'
+      ? getMascotCelebrateCallout(template.signatureMechanic)
+      : mascotRigState === 'near-miss'
+        ? 'SO CLOSE!'
+        : null
 
   const renderLeftWingMechanicTower = () => {
     const sig = template.signatureMechanic
@@ -6246,76 +6365,196 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         </div>
       )}
 
-      {/* RIGHT WING (~21% stage width on widescreen): Tall Heroic Transparent RGBA Mascot */}
+      {/* RIGHT WING (~21% stage width on widescreen): 5-State Living Hero Mascot Choreography Rig */}
       {cinemaMode && !mascotFailed && (
-        <div className="pointer-events-none absolute inset-y-0 right-0 z-[15] hidden w-[21%] max-w-[240px] min-w-[140px] items-end justify-center pb-2 pr-2 md:flex">
-          {/* Dynamic Aura Halo behind the Hero Mascot */}
+        <div
+          data-mascot-state={mascotRigState}
+          className="pointer-events-none absolute inset-y-0 right-0 z-[15] hidden w-[21%] max-w-[240px] min-w-[140px] items-end justify-center pb-2 pr-2 md:flex"
+        >
+          {/* Theme-tinted Ambient / Charging / Celebratory Halo Ring behind Mascot */}
           <div
             aria-hidden="true"
             className="absolute bottom-8 h-48 w-44 rounded-full blur-2xl transition-all duration-200"
             style={{
               background:
-                mascotAttacking
-                  ? `radial-gradient(circle, rgba(255,255,255,0.45) 0%, ${accentHex}aa 42%, transparent 74%)`
-                  : mascotMood === 'anticipation' || mascotMood === 'bigwin'
-                    ? `radial-gradient(circle, rgba(255,212,59,0.65) 0%, ${accentHex}44 55%, transparent 75%)`
-                    : mascotMood === 'win' || mascotMood === 'bonus'
-                      ? `radial-gradient(circle, ${accentHex}66 0%, transparent 72%)`
-                      : `radial-gradient(circle, ${accentHex}30 0%, transparent 70%)`,
-              opacity: mascotAttacking ? 1 : mascotMood === 'idle' ? 0.55 : 0.95,
-              transform: mascotAttacking
-                ? 'scale(1.34) translateX(-10px)'
-                : mascotMood === 'anticipation' || mascotMood === 'bigwin'
-                  ? 'scale(1.22)'
-                  : 'scale(1)',
+                mascotRigState === 'attack'
+                  ? `radial-gradient(circle, rgba(255,255,255,0.48) 0%, ${accentHex}bb 44%, transparent 74%)`
+                  : mascotRigState === 'tease'
+                    ? `radial-gradient(circle, rgba(255,212,59,0.75) 0%, ${accentHex}66 52%, transparent 76%)`
+                    : mascotRigState === 'celebrate'
+                      ? `radial-gradient(circle, rgba(255,212,59,0.72) 0%, ${accentHex}66 52%, transparent 76%)`
+                      : mascotRigState === 'near-miss'
+                        ? 'radial-gradient(circle, rgba(248,113,113,0.45) 0%, rgba(148,163,184,0.22) 55%, transparent 76%)'
+                        : `radial-gradient(circle, ${accentHex}44 0%, transparent 72%)`,
+              opacity: mascotRigState === 'idle' ? (isBonusMode ? 0.8 : 0.62) : 0.98,
+              transform:
+                mascotRigState === 'attack'
+                  ? 'scale(1.36) translateX(-12px)'
+                  : mascotRigState === 'tease' || mascotRigState === 'celebrate'
+                    ? 'scale(1.24)'
+                    : 'scale(1)',
             }}
           />
 
-          {/* Celebratory radial flash burst on win / mechanic trigger / attack */}
-          {(mascotAttacking || mascotMood === 'win' || mascotMood === 'bigwin') && (
+          {/* Theme-tinted Crisp Ambient Halo Ring */}
+          <div
+            aria-hidden="true"
+            className="absolute bottom-14 h-36 w-36 rounded-full border transition-all duration-200"
+            style={{
+              borderColor:
+                mascotRigState === 'tease'
+                  ? 'rgba(255, 212, 59, 0.85)'
+                  : mascotRigState === 'celebrate'
+                    ? '#ffd43b'
+                    : mascotRigState === 'near-miss'
+                      ? 'rgba(248, 113, 113, 0.55)'
+                      : `${accentHex}55`,
+              boxShadow:
+                mascotRigState === 'tease'
+                  ? `0 0 28px rgba(255, 212, 59, 0.72), inset 0 0 18px ${accentHex}66`
+                  : mascotRigState === 'celebrate'
+                    ? `0 0 30px rgba(255, 212, 59, 0.68), inset 0 0 18px ${accentHex}55`
+                    : `0 0 16px ${accentHex}30`,
+              opacity: mascotRigState === 'tease' || mascotRigState === 'celebrate' ? 0.95 : 0.42,
+              transform: mascotRigState === 'tease' ? 'scale(1.14)' : mascotRigState === 'celebrate' ? 'scale(1.18)' : 'scale(1)',
+            }}
+          />
+
+          {/* Deterministic Floating Sparks behind Mascot (ZERO Math.random()) */}
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-2 bottom-6 top-16 overflow-hidden">
+            {MASCOT_IDLE_SPARKS.map((spark, idx) => (
+              <span
+                key={idx}
+                className="absolute rounded-full"
+                style={{
+                  left: `${spark.leftPct}%`,
+                  bottom: `${spark.bottomPct}%`,
+                  width: `${spark.size}px`,
+                  height: `${spark.size}px`,
+                  background: mascotRigState === 'celebrate' || mascotRigState === 'tease' ? '#ffd43b' : accentHex,
+                  boxShadow: `0 0 10px ${mascotRigState === 'celebrate' ? '#ffd43b' : accentHex}`,
+                  animation: `gampo-spark-rise ${spark.durationSec}s ease-out ${spark.delaySec}s infinite`,
+                }}
+              />
+            ))}
+          </div>
+
+          {/* Celebratory radial flash burst on attack / celebrate */}
+          {(mascotRigState === 'attack' || mascotRigState === 'celebrate') && (
             <div
               aria-hidden="true"
               className="absolute bottom-20 h-32 w-32 animate-ping rounded-full opacity-35"
-              style={{ background: accentHex }}
+              style={{ background: mascotRigState === 'celebrate' ? '#ffd43b' : accentHex }}
             />
           )}
 
-          {/* Ground Contact Shadow */}
-          <div
-            aria-hidden="true"
-            className="absolute bottom-1 h-4 w-3/4 rounded-full bg-black/60 blur-md"
-          />
-
-          <div
-            className={`relative flex h-[86%] w-full items-end justify-center transition-transform duration-300 ease-out ${mascotAnimClass}`}
-            style={{
-              animation: 'gampoMascotFloat 3.8s ease-in-out infinite',
-            }}
-          >
+          {/* Golden Floor Spotlight Ellipse during Celebrate (or subtle contact shadow otherwise) */}
+          {mascotRigState === 'celebrate' ? (
             <div
-              className="flex h-full w-full items-end justify-center transition-transform duration-150 ease-out"
+              aria-hidden="true"
+              className="absolute bottom-0.5 h-6 w-[84%] rounded-full blur-[3px]"
               style={{
-                transform: mascotAttacking ? 'translateX(-18px) scale(1.08)' : 'translateX(0px) scale(1)',
+                background: 'radial-gradient(ellipse at center, rgba(255, 226, 102, 0.92) 0%, rgba(245, 159, 0, 0.45) 55%, transparent 78%)',
+                boxShadow: '0 0 24px rgba(255, 212, 59, 0.72)',
               }}
+            />
+          ) : (
+            <div
+              aria-hidden="true"
+              className="absolute bottom-1 h-4 w-3/4 rounded-full bg-black/60 blur-md"
+            />
+          )}
+
+          {/* Floating Mascot Callout Speech Bubble (Celebrate mechanic callout or Near-Miss "SO CLOSE!") */}
+          {mascotBubbleText && (
+            <div
+              key={`${mascotRigState}-${mascotBubbleText}`}
+              className="gampo-callout-pop absolute right-3 top-[10%] z-20 max-w-[175px]"
             >
-              <img
-                src={mascotUrl}
-                alt={`${template.title} hero mascot`}
-                onError={() => setMascotFailed(true)}
-                className="max-h-full max-w-full object-contain object-bottom transition-all duration-200"
+              <div
+                className="relative rounded-2xl border-2 px-3 py-1.5 text-center shadow-2xl backdrop-blur-md"
                 style={{
-                  filter: mascotAttacking
-                    ? `drop-shadow(0 0 32px ${accentHex}) drop-shadow(-10px 0 22px ${accentHex}) brightness(1.22)`
-                    : mascotMood === 'anticipation'
-                      ? 'drop-shadow(0 0 22px rgba(255, 212, 59, 0.92)) brightness(1.12)'
-                      : mascotMood === 'bigwin' || mascotMood === 'win'
-                        ? `drop-shadow(0 0 26px ${accentHex}) brightness(1.14)`
-                        : isBonusMode
-                          ? `drop-shadow(0 0 18px ${accentHex}cc) drop-shadow(0 12px 18px rgba(0,0,0,0.72))`
-                          : 'drop-shadow(0 14px 20px rgba(0,0,0,0.78))',
+                  borderColor: mascotRigState === 'near-miss' ? '#f87171' : '#ffd43b',
+                  background:
+                    mascotRigState === 'near-miss'
+                      ? 'linear-gradient(150deg, rgba(35, 10, 14, 0.94) 0%, rgba(15, 23, 42, 0.92) 100%)'
+                      : `linear-gradient(150deg, rgba(18, 12, 4, 0.94) 0%, ${accentHex}38 100%)`,
+                  boxShadow:
+                    mascotRigState === 'near-miss'
+                      ? '0 0 20px rgba(248, 113, 113, 0.48)'
+                      : `0 0 24px ${accentHex}75, 0 6px 18px rgba(0, 0, 0, 0.6)`,
                 }}
-              />
+              >
+                <span
+                  className="block text-[11px] font-black uppercase italic tracking-[0.12em]"
+                  style={{
+                    color: mascotRigState === 'near-miss' ? '#fecaca' : '#fff3bf',
+                  }}
+                >
+                  {mascotBubbleText}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-1.5 right-7 h-3 w-3 rotate-45 border-b-2 border-r-2"
+                  style={{
+                    borderColor: mascotRigState === 'near-miss' ? '#f87171' : '#ffd43b',
+                    background: mascotRigState === 'near-miss' ? 'rgba(24, 15, 24, 0.94)' : 'rgba(18, 12, 4, 0.94)',
+                  }}
+                />
+              </div>
             </div>
+          )}
+
+          {/* 5-State Mascot Rig Wrapper */}
+          <div className={`relative flex h-[86%] w-full items-end justify-center ${mascotRigClass}`}>
+            {/* 2 Translucent Offset Motion-Blur Afterimage Layers during Attack Lunge */}
+            {mascotRigState === 'attack' && (
+              <>
+                <img
+                  src={mascotUrl}
+                  alt=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 m-auto max-h-full max-w-full object-contain object-bottom"
+                  style={{
+                    opacity: 0.24,
+                    transform: 'translate3d(20px, 2px, 0) scale(0.97)',
+                    filter: `blur(2px) drop-shadow(0 0 18px ${accentHex}) saturate(1.4)`,
+                  }}
+                />
+                <img
+                  src={mascotUrl}
+                  alt=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 m-auto max-h-full max-w-full object-contain object-bottom"
+                  style={{
+                    opacity: 0.42,
+                    transform: 'translate3d(10px, 1px, 0) scale(0.99)',
+                    filter: `blur(1px) drop-shadow(0 0 22px ${accentHex}) brightness(1.15)`,
+                  }}
+                />
+              </>
+            )}
+
+            <img
+              src={mascotUrl}
+              alt={`${template.title} hero mascot`}
+              onError={() => setMascotFailed(true)}
+              className="relative z-10 max-h-full max-w-full object-contain object-bottom transition-[filter] duration-200"
+              style={{
+                filter:
+                  mascotRigState === 'attack'
+                    ? `drop-shadow(0 0 32px ${accentHex}) drop-shadow(-10px 0 22px ${accentHex}) brightness(1.22)`
+                    : mascotRigState === 'tease'
+                      ? `drop-shadow(0 0 24px rgba(255, 212, 59, 0.95)) drop-shadow(0 0 12px ${accentHex}) brightness(1.14)`
+                      : mascotRigState === 'celebrate'
+                        ? `drop-shadow(0 0 28px rgba(255, 212, 59, 0.88)) drop-shadow(0 0 16px ${accentHex}) brightness(1.16)`
+                        : mascotRigState === 'near-miss'
+                          ? 'drop-shadow(0 0 16px rgba(248, 113, 113, 0.65)) saturate(0.9)'
+                          : isBonusMode
+                            ? `drop-shadow(0 0 18px ${accentHex}cc) drop-shadow(0 12px 18px rgba(0,0,0,0.72))`
+                            : 'drop-shadow(0 14px 20px rgba(0,0,0,0.78))',
+              }}
+            />
           </div>
         </div>
       )}
@@ -6370,17 +6609,60 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             if (e.key === 'Enter' || e.key === ' ') handleCelebrationClick(e as unknown as React.MouseEvent)
           }}
           aria-label={`${displayTier.label} ${formatGc(celebration.targetAmount)} — click to continue`}
-          className="absolute inset-0 z-30 flex cursor-pointer items-center justify-center bg-black/40 backdrop-blur-[2px]"
+          className="absolute inset-0 z-30 flex cursor-pointer items-center justify-center overflow-hidden bg-black/48 backdrop-blur-[2px]"
         >
+          {/* Rotating Radial Sunbeams behind Banner */}
           <div
-            className="relative flex min-w-[270px] max-w-[420px] flex-col items-center rounded-3xl border-2 px-7 py-5 text-center shadow-2xl"
+            aria-hidden="true"
+            className="gampo-sunbeam-spin pointer-events-none absolute h-[460px] w-[460px] rounded-full opacity-55"
+            style={{
+              background: `repeating-conic-gradient(from 0deg, ${displayTier.border}44 0deg 14deg, transparent 14deg 30deg)`,
+              maskImage: 'radial-gradient(circle, rgba(0,0,0,0.92) 15%, transparent 68%)',
+              WebkitMaskImage: 'radial-gradient(circle, rgba(0,0,0,0.92) 15%, transparent 68%)',
+            }}
+          />
+
+          {/* Escalating Shockwave Pulse Ring on Tier-Up */}
+          <div
+            key={`tier-shockwave-${celebrationTierPulse}`}
+            aria-hidden="true"
+            className="gampo-shockwave-ring pointer-events-none absolute h-56 w-56 rounded-full border-4"
+            style={{
+              borderColor: displayTier.border,
+              boxShadow: `0 0 36px ${displayTier.glow}`,
+            }}
+          />
+
+          <div
+            className="relative z-10 flex min-w-[290px] max-w-[440px] flex-col items-center rounded-3xl border-2 px-7 py-5 text-center shadow-2xl"
             style={{
               borderColor: displayTier.border,
               background: displayTier.badgeBg,
-              boxShadow: `0 0 60px ${displayTier.glow}, inset 0 1px 0 rgba(255,255,255,0.28)`,
+              boxShadow: `0 0 64px ${displayTier.glow}, inset 0 1px 0 rgba(255,255,255,0.28)`,
               animation: 'gampoWinBurst 260ms cubic-bezier(0.22, 1.32, 0.36, 1) forwards',
             }}
           >
+            {/* 3D Spinning Embossed Metallic Tier Medallion Crest */}
+            <div className="relative -mt-10 mb-2 flex items-center justify-center">
+              <div
+                aria-hidden="true"
+                className="absolute h-16 w-16 rounded-full blur-lg"
+                style={{ background: displayTier.glow }}
+              />
+              <div
+                className="gampo-medallion-spin relative grid h-14 w-14 place-items-center rounded-full border-2 shadow-2xl"
+                style={{
+                  borderColor: '#fff9db',
+                  background: `radial-gradient(circle at 30% 25%, #ffffff 0%, ${displayTier.border} 48%, #1e1b2e 100%)`,
+                  boxShadow: `0 0 24px ${displayTier.glow}, inset 0 2px 5px rgba(255,255,255,0.65), inset 0 -3px 8px rgba(0,0,0,0.45)`,
+                }}
+              >
+                <div className="grid h-10 w-10 place-items-center rounded-full border border-white/50 bg-black/20">
+                  <DisplayMedallionIcon className="h-5 w-5 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.7)]" />
+                </div>
+              </div>
+            </div>
+
             <div className="text-[10px] font-black uppercase tracking-[0.26em] text-amber-200/90">
               {displayTier.sublabel} · {celebration.ratio.toFixed(1)}×
             </div>
@@ -6396,6 +6678,35 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             <div className="mt-2 rounded-full border border-amber-300/40 bg-black/55 px-5 py-1.5 text-2xl font-black tabular-nums text-amber-100 shadow-inner sm:text-3xl">
               {formatGc(celebrationDisplay)}
             </div>
+
+            {/* Custom Milestone Reward Pill for MEGA / SUPER / EPIC Wins */}
+            {displayTierSpec && displayTierSpec.bonusGcDrop > 0 && !celebration.isReplay && (
+              <div
+                className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border px-3 py-1.5 text-[10.5px] font-black tracking-wide text-amber-100 shadow-lg"
+                style={{
+                  borderColor: `${displayTierSpec.accentHex}77`,
+                  background: 'rgba(10, 14, 28, 0.85)',
+                }}
+              >
+                <Award className="h-3.5 w-3.5 shrink-0" style={{ color: displayTierSpec.accentHex }} />
+                <span className="text-emerald-300">
+                  +{displayTierSpec.bonusGcDrop.toLocaleString('en-US')} GC Bonus
+                </span>
+                <span className="text-slate-400">·</span>
+                <span className="text-sky-200">
+                  +{displayTierSpec.bonusVipXp.toLocaleString('en-US')} VIP XP
+                </span>
+                {displayTierSpec.relicTitle && (
+                  <>
+                    <span className="text-slate-400">·</span>
+                    <span className="text-amber-300">
+                      {displayTierSpec.relicTitle} Unlocked
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+
             <div className="mt-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-300/80">
               Click anywhere to skip
             </div>

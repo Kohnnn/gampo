@@ -5,11 +5,11 @@ import { GameWorkspace } from '../../ui/GameWorkspace'
 import { round2 } from '../../core/format'
 import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
-const HOUSE_EDGE_FACTOR = 99 // 99% RTP (1% edge) Dice math
-const HOUSE_EDGE_PCT = 100 - HOUSE_EDGE_FACTOR
+const BASE_RTP_PCT = 98 // 98% baseline Dice RTP (scales up to 98.8% Balanced / 99.8% Lucky)
 
 function readDockStake(game: string, fallback: number): number {
   if (typeof document === 'undefined') return fallback
@@ -108,6 +108,10 @@ export function DiceGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(BASE_RTP_PCT, oddsMode)
+  const effectiveEdgePct = round2(100 - effectiveRtpPct)
 
   const [threshold, setThreshold] = useState(50.5)
   const [direction, setDirection] = useState<'over' | 'under'>('over')
@@ -124,8 +128,8 @@ export function DiceGame() {
     [direction, threshold],
   )
   const multiplier = useMemo(
-    () => Number((HOUSE_EDGE_FACTOR / Math.max(0.01, chance)).toFixed(4)),
-    [chance],
+    () => Number((effectiveRtpPct / Math.max(0.01, chance)).toFixed(4)),
+    [chance, effectiveRtpPct],
   )
 
   const updateFromChance = (nextChanceRaw: number) => {
@@ -137,7 +141,7 @@ export function DiceGame() {
 
   const updateFromMultiplier = (nextMultRaw: number) => {
     if (!Number.isFinite(nextMultRaw) || nextMultRaw <= 1) return
-    const impliedChance = HOUSE_EDGE_FACTOR / nextMultRaw
+    const impliedChance = effectiveRtpPct / nextMultRaw
     updateFromChance(impliedChance)
   }
 
@@ -340,12 +344,20 @@ export function DiceGame() {
             </strong>
           </div>
           <div className="rounded-xl border border-sky-300/20 bg-gradient-to-b from-[#1c2a3a] via-[#131d29] to-[#0c141d] px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(186,230,253,0.16),0_6px_16px_rgba(0,0,0,0.3)]">
-            <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
-              <Shield className="h-3 w-3 text-sky-400" />
-              Edge
+            <span className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+              <span className="inline-flex items-center gap-1">
+                <Shield className="h-3 w-3 text-sky-400" />
+                Edge
+              </span>
+              <span className="font-black" style={{ color: oddsCfg.accentHex }}>
+                {oddsCfg.shortLabel}
+              </span>
             </span>
             <strong className="mt-0.5 block text-lg font-black tracking-tight text-sky-200 tabular-nums">
-              {HOUSE_EDGE_PCT.toFixed(2)}%
+              {effectiveEdgePct.toFixed(2)}%
+              <span className="ml-1.5 text-[10px] font-bold text-slate-400">
+                ({effectiveRtpPct.toFixed(1)}% RTP)
+              </span>
             </strong>
           </div>
         </div>

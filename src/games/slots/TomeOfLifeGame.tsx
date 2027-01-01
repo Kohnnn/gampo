@@ -31,6 +31,7 @@ import {
   type RecordedReplay,
 } from '../../core/bonusHuntStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { progressionStore } from '../../core/progressionStore'
 import { nextInt, verifyRoll } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
@@ -1054,6 +1055,25 @@ export function TomeOfLifeGame() {
               bookSpecialSymbolId={bookSpecialSymbolId}
               onSpinComplete={handleSpinComplete}
               onWinCountUp={(val) => setLastWin(round2(val))}
+              onMilestoneWin={({ roundKey, multiplier, payoutGc }) => {
+                if (replayModeRef.current) return
+                const prog = progressionStore.getState() as ReturnType<typeof progressionStore.getState> & {
+                  recordMilestoneWin?: (params: {
+                    roundKey: string
+                    gameSlug: string
+                    gameTitle: string
+                    multiplier: number
+                    payoutGc: number
+                  }) => unknown
+                }
+                prog.recordMilestoneWin?.({
+                  roundKey,
+                  gameSlug: 'tomeoflife',
+                  gameTitle: template.title,
+                  multiplier,
+                  payoutGc,
+                })
+              }}
               onOpenFeatureBuy={openFeatureBuyModal}
               cinemaMode={true}
               ariaLabel="Tome of Life five by three slot cabinet"
@@ -1549,6 +1569,9 @@ export function TomeOfLifeGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.payout ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="tomeoflife"
+        gameTitle={template.title}
+        roundKey={bigWin?.id}
         onClose={() => setBigWin(null)}
       />
     </div>

@@ -4,6 +4,12 @@ import type { BetResult, FairnessReceipt } from '../../core/types'
 import { nextRange, nextRoll } from '../../core/rng'
 import { formatCredits, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import {
+  getOddsModeConfig,
+  oddsBoostedRtp,
+  oddsModeStore,
+  oddsPayoutMultiplier,
+} from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 
@@ -106,6 +112,9 @@ export function RollGame() {
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
   const turboMode = useWalletStore((s) => s.turboMode)
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(93.33, oddsMode)
 
   const [laneStakes, setLaneStakes] = useState<Record<RollLane, number>>({
     red: 0,
@@ -278,7 +287,8 @@ export function RollGame() {
       for (const lane of LANES) {
         const laneAmt = wageredLanes[lane.id]
         if (laneAmt > 0 && pocketMatchesLane(pocket, lane.id)) {
-          totalReturn = round2(totalReturn + laneAmt * lane.multiplier)
+          const effMult = oddsPayoutMultiplier(lane.multiplier, 0.9333, oddsMode)
+          totalReturn = round2(totalReturn + laneAmt * effMult)
         }
       }
 
@@ -350,7 +360,7 @@ export function RollGame() {
       spinningRef.current = false
       setSpinning(false)
     },
-    [bestGreenStreak, creditReturn],
+    [bestGreenStreak, creditReturn, oddsMode],
   )
 
   const spinReel = useCallback(
@@ -440,7 +450,11 @@ export function RollGame() {
       onPlay={handleWorkspacePlay}
       activeRound={spinning}
       supportsAuto={false}
-      expectedMultiplier={defaultLane === 'green' ? 14 : defaultLane === 'bait' ? 7 : 2}
+      expectedMultiplier={oddsPayoutMultiplier(
+        defaultLane === 'green' ? 14 : defaultLane === 'bait' ? 7 : 2,
+        0.9333,
+        oddsMode,
+      )}
       results={results}
       betDockChildren={
         <div className="space-y-3">
@@ -496,7 +510,9 @@ export function RollGame() {
                   }`}
                 >
                   <span>{lane.id.toUpperCase()}</span>
-                  <span style={{ color: lane.accent }}>{lane.multiplier}×</span>
+                  <span style={{ color: lane.accent }}>
+                    {oddsPayoutMultiplier(lane.multiplier, 0.9333, oddsMode)}×
+                  </span>
                 </button>
               ))}
             </div>
@@ -529,6 +545,16 @@ export function RollGame() {
                 Clear
               </button>
             </div>
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
+            <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+              {oddsCfg.shortLabel} Odds
+            </span>
+            <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
+              {effectiveRtpPct.toFixed(1)}% RTP
+            </span>
           </div>
         </div>
       }

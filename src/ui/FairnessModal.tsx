@@ -1,6 +1,11 @@
 import { useState } from 'react'
-import { CheckCircle2, Copy, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { CheckCircle2, Copy, RefreshCw, ShieldCheck, Sparkles, X } from 'lucide-react'
 import { getFairnessState, rotateSeeds, verifyRoll } from '../core/rng'
+import {
+  getOddsModeConfig,
+  oddsModeStore,
+  oddsSlotWeightModifiers,
+} from '../core/oddsModeStore'
 
 export interface FairnessModalProps {
   open: boolean
@@ -15,6 +20,9 @@ export function FairnessModal({ open, onClose, game = 'gampo', nonce }: Fairness
   const [n, setN] = useState(nonce ?? state.nonce)
   const [result, setResult] = useState<number | null>(null)
   const [copied, setCopied] = useState(false)
+  const activeMode = oddsModeStore((s) => s.mode)
+  const modeCfg = getOddsModeConfig(activeMode)
+  const slotMods = oddsSlotWeightModifiers(activeMode)
 
   if (!open) return null
 
@@ -49,6 +57,67 @@ export function FairnessModal({ open, onClose, game = 'gampo', nonce }: Fairness
         </div>
 
         <div className="space-y-4 p-5">
+          {/* Active Practice Odds Mode Disclosure */}
+          <div
+            className="rounded-xl border bg-[var(--bg-canvas)] p-3.5"
+            style={{ borderColor: `${modeCfg.accentHex}55` }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.14em] text-[var(--text-secondary)]">
+                <Sparkles className="h-3.5 w-3.5" style={{ color: modeCfg.accentHex }} />
+                Active Practice Odds Mode
+              </span>
+              <span
+                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-black"
+                style={{
+                  borderColor: `${modeCfg.accentHex}66`,
+                  backgroundColor: `${modeCfg.accentHex}1a`,
+                  color: modeCfg.accentHex,
+                }}
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: modeCfg.accentHex }}
+                />
+                {modeCfg.label}
+              </span>
+            </div>
+            <div className="mt-2.5 grid grid-cols-3 gap-2 text-center text-[11px] tabular-nums">
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1.5">
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Win Lift
+                </span>
+                <strong className="font-black text-[var(--text-primary)]">
+                  {modeCfg.winBoost.toFixed(2)}×
+                </strong>
+              </div>
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1.5">
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Payout Boost
+                </span>
+                <strong className="font-black text-[var(--text-primary)]">
+                  {modeCfg.payoutBoost.toFixed(2)}×
+                </strong>
+              </div>
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1.5">
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  RTP Cap
+                </span>
+                <strong className="font-black" style={{ color: modeCfg.accentHex }}>
+                  {modeCfg.id === 'strict' ? 'Baseline' : `≤ ${(modeCfg.maxRtp * 100).toFixed(1)}%`}
+                </strong>
+              </div>
+            </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
+              Transparent math disclosure: practice rolls remain 100% deterministic from your seed + nonce;{' '}
+              <strong className="text-[var(--text-secondary)]">{modeCfg.shortLabel}</strong> applies{' '}
+              {modeCfg.id === 'strict'
+                ? 'pure unmodified casino house-edge multipliers (1.00×)'
+                : `a capped virtual practice lift (RTP ≤ ${(modeCfg.maxRtp * 100).toFixed(1)}%, slot bonus cadence ~${slotMods.bonusCadenceTarget} spins)`}
+              .
+            </p>
+          </div>
+
           <div>
             <span className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">Server Seed Hash</span>
             <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-3 font-mono text-xs text-[var(--text-secondary)]">

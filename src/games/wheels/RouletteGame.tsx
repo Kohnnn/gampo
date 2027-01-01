@@ -5,7 +5,13 @@ import type { BetResult } from '../../core/types'
 import { nextRoll } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { playSound } from '../../core/audio'
-import { formatCredits, formatMultiplier } from '../../core/format'
+import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import {
+  getOddsModeConfig,
+  oddsBoostedRtp,
+  oddsModeStore,
+  oddsPayoutMultiplier,
+} from '../../core/oddsModeStore'
 import { GameWorkspace } from '../../ui'
 import {
   EUROPEAN_ROULETTE_NUMBERS,
@@ -185,6 +191,9 @@ export function RouletteGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(97.3, oddsMode)
 
   const totalStake = useMemo(
     () => Object.values(bets).reduce<number>((sum, amount) => sum + (amount ?? 0), 0),
@@ -359,7 +368,11 @@ export function RouletteGame() {
       const stake = Object.values(roundBets).reduce<number>((sum, amount) => sum + (amount ?? 0), 0)
       let payout = 0
       Object.entries(roundBets).forEach(([key, amount]) => {
-        payout += (amount ?? 0) * winningBet(key, number)
+        const baseMult = winningBet(key, number)
+        if (baseMult > 0) {
+          const effMult = oddsPayoutMultiplier(baseMult, 0.973, oddsMode)
+          payout = round2(payout + (amount ?? 0) * effMult)
+        }
       })
       creditReturn(payout, 'roulette', { number, nonce: receipt?.nonce })
       if (payout > 0) {
@@ -394,7 +407,7 @@ export function RouletteGame() {
         resolve({ profit: payout - stake, won: payout > 0 })
       }
     },
-    [creditReturn],
+    [creditReturn, oddsMode],
   )
 
   const expectedMultiplier = useMemo(() => {
@@ -499,6 +512,16 @@ export function RouletteGame() {
         <span className="font-semibold text-[var(--text-muted)]">Table Stake</span>
         <span className="font-extrabold text-[var(--accent-primary)] tabular-nums">
           {formatCredits(totalStake > 0 ? totalStake : chipValue)}
+        </span>
+      </div>
+
+      <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
+        <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+          <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+          {oddsCfg.shortLabel} Odds
+        </span>
+        <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
+          {effectiveRtpPct.toFixed(1)}% RTP
         </span>
       </div>
     </div>

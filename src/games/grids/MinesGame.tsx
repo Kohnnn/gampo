@@ -4,6 +4,7 @@ import { Flame, Shuffle, Sparkles } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
 import { PixiGridBackdrop, type PixiGridBackdropHandle } from '../../engines/grid'
 import { nextInt, shuffle } from '../../core/rng'
+import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { playSound } from '../../core/audio'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
@@ -53,14 +54,14 @@ function makeInitialTiles(): TileState[] {
   }))
 }
 
-function minesMultiplier(picks: number, mineCount: number): number {
+function minesMultiplier(picks: number, mineCount: number, effectiveRtp = 0.97): number {
   if (picks <= 0) return 1
   let survivalProbability = 1
   for (let step = 0; step < picks; step += 1) {
     survivalProbability *= (TOTAL_TILES - mineCount - step) / (TOTAL_TILES - step)
   }
   if (survivalProbability <= 0) return 1
-  return round2(Math.min(500, 0.97 / survivalProbability))
+  return round2(Math.min(500, effectiveRtp / survivalProbability))
 }
 
 function formatCompactGc(amount: number): string {
@@ -197,6 +198,9 @@ export function MinesGame() {
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
   const reducedMotion = useWalletStore((state) => state.reducedMotion)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtp = oddsBoostedRtp(0.97, oddsMode)
 
   const [bombCount, setBombCount] = useState<number>(3)
   const [inRound, setInRound] = useState(false)
@@ -211,10 +215,10 @@ export function MinesGame() {
   const backdropRef = useRef<PixiGridBackdropHandle>(null)
 
   const safeTotal = TOTAL_TILES - bombCount
-  const multiplier = useMemo(() => minesMultiplier(picks, bombCount), [picks, bombCount])
+  const multiplier = useMemo(() => minesMultiplier(picks, bombCount, effectiveRtp), [picks, bombCount, effectiveRtp])
   const nextTileMultiplier = useMemo(
-    () => (picks < safeTotal ? minesMultiplier(picks + 1, bombCount) : multiplier),
-    [picks, safeTotal, bombCount, multiplier],
+    () => (picks < safeTotal ? minesMultiplier(picks + 1, bombCount, effectiveRtp) : multiplier),
+    [picks, safeTotal, bombCount, effectiveRtp, multiplier],
   )
   const effectivePreviewStake = inRound && roundStake > 0 ? roundStake : readDockStake(10)
   const nextSafeProfit = round2(effectivePreviewStake * Math.max(0, nextTileMultiplier - 1))
@@ -258,7 +262,7 @@ export function MinesGame() {
 
   const cashOut = (picksOverride = picks) => {
     if (!inRound || picksOverride <= 0) return
-    const effectiveMultiplier = minesMultiplier(picksOverride, bombCount)
+    const effectiveMultiplier = minesMultiplier(picksOverride, bombCount, effectiveRtp)
     const payout = round2(roundStake * effectiveMultiplier)
     const collectedProfit = round2(payout - roundStake)
     creditReturn(payout, 'mines', { picks: picksOverride, mines: bombCount, multiplier: effectiveMultiplier })
@@ -356,7 +360,7 @@ export function MinesGame() {
       activeRound={inRound}
       onCashOut={canCashOut ? () => cashOut() : undefined}
       supportsAuto={false}
-      expectedMultiplier={inRound ? nextTileMultiplier : minesMultiplier(1, bombCount)}
+      expectedMultiplier={inRound ? nextTileMultiplier : minesMultiplier(1, bombCount, effectiveRtp)}
       results={results}
       betDockChildren={
         <div className="space-y-3">
@@ -421,6 +425,16 @@ export function MinesGame() {
                 </p>
               </div>
             </div>
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
+            <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+              {oddsCfg.shortLabel} Odds
+            </span>
+            <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
+              {(effectiveRtp * 100).toFixed(1)}% RTP
+            </span>
           </div>
 
           {/* Pick Random Tile CTA during active round */}

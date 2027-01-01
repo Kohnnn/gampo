@@ -2,8 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
+  Check,
+  ChevronDown,
   Command,
   Crown,
+  Gauge,
   Menu,
   MessageSquare,
   Plus,
@@ -24,6 +27,12 @@ import {
   isPracticeRainReady,
   progressionStore,
 } from '../core/progressionStore'
+import {
+  oddsModeStore,
+  ODDS_MODES,
+  getOddsModeConfig,
+  type OddsMode,
+} from '../core/oddsModeStore'
 import { audioEngine, playSound } from '../core/audio'
 import type { LedgerEntry } from '../core/types'
 
@@ -89,9 +98,16 @@ export function Header({
   const setAudioPrefs = walletStore((s) => s.setAudioPrefs)
 
   const lastPracticeRainAt = progressionStore((s) => s.lastPracticeRainAt)
+  const bonusVipXp = progressionStore((s) => s.bonusVipXp)
   const [rainClockMs, setRainClockMs] = useState(() => Date.now())
   const rainReady = isPracticeRainReady(lastPracticeRainAt, rainClockMs)
-  const activeVipTier = getVipTierForWagered(totalWagered)
+  const activeVipTier = getVipTierForWagered(totalWagered, bonusVipXp)
+
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const setOddsMode = oddsModeStore((s) => s.setMode)
+  const activeOddsConfig = getOddsModeConfig(oddsMode)
+  const [oddsOpen, setOddsOpen] = useState(false)
+  const oddsContainerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (rainReady) return undefined
@@ -194,7 +210,9 @@ export function Header({
         setSearchOpen(true)
         window.setTimeout(() => searchInputRef.current?.focus(), 0)
       } else if (event.key === 'Escape') {
-        if (searchOpen) {
+        if (oddsOpen) {
+          setOddsOpen(false)
+        } else if (searchOpen) {
           setSearchOpen(false)
           setActiveIndex(0)
         } else if (walletOpen) {
@@ -204,7 +222,7 @@ export function Header({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [searchOpen, walletOpen])
+  }, [oddsOpen, searchOpen, walletOpen])
 
   useEffect(() => {
     const onMouseDown = (event: MouseEvent) => {
@@ -214,6 +232,12 @@ export function Header({
       ) {
         setSearchOpen(false)
       }
+      if (
+        oddsContainerRef.current
+        && !oddsContainerRef.current.contains(event.target as Node)
+      ) {
+        setOddsOpen(false)
+      }
     }
     document.addEventListener('mousedown', onMouseDown)
     return () => document.removeEventListener('mousedown', onMouseDown)
@@ -221,6 +245,7 @@ export function Header({
 
   useEffect(() => {
     setSearchOpen(false)
+    setOddsOpen(false)
     setActiveIndex(0)
   }, [location.pathname])
 
@@ -542,6 +567,102 @@ export function Header({
           >
             {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
+
+          {/* 3-Mode Practice Odds Quick-Switch Pill */}
+          <div ref={oddsContainerRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                setOddsOpen((prev) => !prev)
+              }}
+              aria-label={`Practice odds mode: ${activeOddsConfig.label}. Click to switch.`}
+              aria-expanded={oddsOpen}
+              aria-haspopup="menu"
+              title={`Practice Odds: ${activeOddsConfig.label} (cap ${(activeOddsConfig.maxRtp * 100).toFixed(1)}% RTP)`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-xs font-extrabold text-[var(--text-primary)] transition hover:border-white/25 hover:bg-[var(--bg-surface-hover)]"
+            >
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 shrink-0 rounded-full shadow-[0_0_8px_currentColor]"
+                style={{ backgroundColor: activeOddsConfig.accentHex, color: activeOddsConfig.accentHex }}
+              />
+              <span className="hidden sm:inline">{activeOddsConfig.shortLabel}</span>
+              <Gauge className="h-3.5 w-3.5 sm:hidden" style={{ color: activeOddsConfig.accentHex }} />
+              <ChevronDown
+                className={`h-3 w-3 text-[var(--text-muted)] transition-transform ${
+                  oddsOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {oddsOpen && (
+              <div
+                role="menu"
+                aria-label="Practice odds modes"
+                className="absolute right-0 top-11 z-50 w-[min(300px,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-1.5 shadow-[0_18px_44px_rgba(0,0,0,0.6)]"
+              >
+                <div className="flex items-center justify-between px-2.5 py-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">
+                    Practice Odds Mode
+                  </span>
+                  <span className="text-[10px] font-bold text-[var(--text-muted)]">
+                    Simulator Preset
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  {ODDS_MODES.map((cfg) => {
+                    const isSelected = cfg.id === oddsMode
+                    const winPct = Math.round((cfg.winBoost - 1) * 100)
+                    const payPct = Math.round((cfg.payoutBoost - 1) * 100)
+                    const boostSummary =
+                      winPct > 0 || payPct > 0
+                        ? `+${winPct}% win · +${payPct}% pay`
+                        : '1.00× baseline'
+                    return (
+                      <button
+                        key={cfg.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={isSelected}
+                        onClick={() => {
+                          setOddsMode(cfg.id as OddsMode)
+                          playSound('click')
+                          setOddsOpen(false)
+                        }}
+                        className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${
+                          isSelected
+                            ? 'bg-[var(--bg-surface-hover)] ring-1 ring-white/15'
+                            : 'hover:bg-[var(--bg-surface)]'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: cfg.accentHex }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black text-white">{cfg.label}</span>
+                            {isSelected && (
+                              <Check className="h-3.5 w-3.5 shrink-0" style={{ color: cfg.accentHex }} />
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums">
+                            <span style={{ color: cfg.accentHex }}>{boostSummary}</span>
+                            <span className="text-[var(--text-muted)]">·</span>
+                            <span className="text-[var(--text-secondary)]">
+                              ≤{(cfg.maxRtp * 100).toFixed(1)}% RTP
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Live Floor & Practice Rain Drawer toggle */}
           {onToggleChat && (

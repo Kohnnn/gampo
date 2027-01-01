@@ -2,16 +2,22 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Activity,
+  Award,
   BarChart3,
   Crown,
   Flame,
   Play,
+  Sparkles,
   TrendingDown,
   TrendingUp,
   Trophy,
 } from 'lucide-react'
 import { catalogBySlug } from '../core/catalog'
 import { formatCredits, formatMultiplier, formatPct, round2 } from '../core/format'
+import {
+  getEffectiveStreakDay,
+  useProgressionStore,
+} from '../core/progressionStore'
 import { useWalletStore } from '../core/walletStore'
 import type { GameSlug, LedgerEntry } from '../core/types'
 
@@ -127,6 +133,15 @@ export default function InsightsPage() {
   const history = useWalletStore((s) => s.history)
   const balance = useWalletStore((s) => s.balance)
   const totalWagered = useWalletStore((s) => s.totalWagered)
+
+  const unlockedRelics = useProgressionStore((s) => s.unlockedRelics)
+  const bonusVipXp = useProgressionStore((s) => s.bonusVipXp)
+  const streakDays = useProgressionStore((s) => s.streakDays)
+  const lastStreakClaimDay = useProgressionStore((s) => s.lastStreakClaimDay)
+  const claimedLifetimeMissions = useProgressionStore((s) => s.claimedLifetimeMissions)
+  const totalRewardsClaimedGc = useProgressionStore((s) => s.totalRewardsClaimedGc)
+
+  const activeStreakDay = getEffectiveStreakDay(streakDays, lastStreakClaimDay)
 
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
 
@@ -454,73 +469,70 @@ export default function InsightsPage() {
         </div>
       </section>
 
-      {/* Bottom Grid: Category Breakdown + Biggest Hits Hall of Fame */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Game Category Breakdown */}
-        <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-lg">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-lg font-black text-white">Game Category Breakdown</h2>
-            <span className="text-xs text-[var(--text-muted)]">Slots · Originals · Tables · CS2</span>
-          </div>
+      {/* Game Category Breakdown */}
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-lg">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-lg font-black text-white">Game Category Breakdown</h2>
+          <span className="text-xs text-[var(--text-muted)]">Slots · Originals · Tables · CS2</span>
+        </div>
 
-          <div className="space-y-3.5">
-            {(Object.keys(BUCKET_META) as AnalyticsBucket[]).map((key) => {
-              const meta = BUCKET_META[key]
-              const b = analytics.buckets[key]
-              const sharePct = round2((b.wagered / totalBucketVolume) * 100)
-              const winPct = b.rounds > 0 ? round2((b.wins / b.rounds) * 100) : 0
-              const net = round2(b.returned - b.wagered)
-              return (
-                <div
-                  key={key}
-                  className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: meta.color }}
-                      />
-                      <Link
-                        to={meta.route}
-                        className="text-sm font-black text-white hover:underline"
-                      >
-                        {meta.label}
-                      </Link>
-                      <span className="text-[11px] text-[var(--text-muted)]">
-                        {b.rounds} rounds
-                      </span>
-                    </div>
+        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          {(Object.keys(BUCKET_META) as AnalyticsBucket[]).map((key) => {
+            const meta = BUCKET_META[key]
+            const b = analytics.buckets[key]
+            const sharePct = round2((b.wagered / totalBucketVolume) * 100)
+            const winPct = b.rounds > 0 ? round2((b.wins / b.rounds) * 100) : 0
+            const net = round2(b.returned - b.wagered)
+            return (
+              <div
+                key={key}
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
                     <span
-                      className={`font-mono text-xs font-black tabular-nums ${
-                        net >= 0 ? 'text-[#00e701]' : 'text-rose-400'
-                      }`}
-                    >
-                      {net > 0 ? '+' : ''}
-                      {formatCredits(net)}
-                    </span>
-                  </div>
-
-                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-panel)]">
-                    <div
-                      className="h-full rounded-full transition-all"
-                      style={{
-                        width: `${b.wagered > 0 ? Math.max(4, sharePct) : 0}%`,
-                        backgroundColor: meta.color,
-                      }}
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: meta.color }}
                     />
+                    <Link
+                      to={meta.route}
+                      className="text-sm font-black text-white hover:underline"
+                    >
+                      {meta.label}
+                    </Link>
                   </div>
-
-                  <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--text-muted)] tabular-nums">
-                    <span>Wagered {formatCredits(b.wagered)}</span>
-                    <span>Win Rate {b.rounds > 0 ? formatPct(winPct) : '—'}</span>
-                  </div>
+                  <span
+                    className={`font-mono text-xs font-black tabular-nums ${
+                      net >= 0 ? 'text-[#00e701]' : 'text-rose-400'
+                    }`}
+                  >
+                    {net > 0 ? '+' : ''}
+                    {formatCredits(net)}
+                  </span>
                 </div>
-              )
-            })}
-          </div>
-        </section>
 
+                <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-panel)]">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${b.wagered > 0 ? Math.max(4, sharePct) : 0}%`,
+                      backgroundColor: meta.color,
+                    }}
+                  />
+                </div>
+
+                <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--text-muted)] tabular-nums">
+                  <span>{b.rounds} rounds</span>
+                  <span>WR {b.rounds > 0 ? formatPct(winPct) : '—'}</span>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+
+      {/* Bottom Grid: Biggest Hits Hall of Fame + Trophy Relics & Milestones */}
+      <div className="grid gap-6 lg:grid-cols-2">
         {/* Biggest Hits Hall of Fame */}
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-lg">
           <div className="mb-4 flex items-center justify-between">
@@ -593,6 +605,115 @@ export default function InsightsPage() {
               ))}
             </div>
           )}
+        </section>
+
+        {/* Trophy Relics & Milestones Showcase */}
+        <section className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-lg">
+          <div>
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Award className="h-5 w-5 text-fuchsia-300" />
+                <h2 className="text-lg font-black text-white">Trophy Relics & Milestones</h2>
+              </div>
+              <Link
+                to="/vip"
+                className="text-xs font-bold text-sky-400 transition hover:text-sky-300"
+              >
+                Open Vault →
+              </Link>
+            </div>
+
+            <div className="mb-4 grid grid-cols-3 gap-2.5">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Relics
+                </span>
+                <strong className="mt-0.5 block font-mono text-lg font-black text-fuchsia-300 tabular-nums">
+                  {unlockedRelics.length}
+                </strong>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Bonus XP
+                </span>
+                <strong className="mt-0.5 block font-mono text-lg font-black text-sky-300 tabular-nums">
+                  +{bonusVipXp.toLocaleString('en-US')}
+                </strong>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Streak
+                </span>
+                <strong className="mt-0.5 block font-mono text-lg font-black text-[#00e701] tabular-nums">
+                  Day {activeStreakDay}/7
+                </strong>
+              </div>
+            </div>
+
+            {unlockedRelics.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-canvas)]/60 py-10 text-center">
+                <Sparkles className="h-7 w-7 text-fuchsia-300/70" />
+                <p className="mt-2 text-xs font-bold text-[var(--text-secondary)]">
+                  No Trophy Relics unlocked yet
+                </p>
+                <p className="mt-1 max-w-xs text-[11px] text-[var(--text-muted)]">
+                  Land a 35×+ Mega Win, 75×+ Super Win, or 150×+ Epic Win to earn permanent Relics
+                  and Bonus VIP XP.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {unlockedRelics.slice(0, 5).map((relic) => {
+                  const accent =
+                    relic.tier === 'epic'
+                      ? '#99e9f2'
+                      : relic.tier === 'super'
+                        ? '#00e701'
+                        : '#ff922b'
+                  return (
+                    <div
+                      key={relic.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-2.5"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span
+                          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg"
+                          style={{ backgroundColor: `${accent}20`, color: accent }}
+                        >
+                          <Award className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-black text-white">
+                            {relic.relicTitle}
+                          </p>
+                          <p className="truncate text-[10px] text-[var(--text-muted)]">
+                            {relic.gameTitle} · {formatMultiplier(relic.multiplier)}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right font-mono text-[11px] font-black tabular-nums">
+                        <p className="text-[#00e701]">+{formatCredits(relic.bonusGc)}</p>
+                        <p className="text-[10px] text-sky-300">+{relic.bonusVipXp} XP</p>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3 text-[11px] text-[var(--text-muted)]">
+            <span>
+              Lifetime milestones claimed:{' '}
+              <strong className="text-white">{claimedLifetimeMissions.length} / 6</strong>
+            </span>
+            <span>
+              Total rewards:{' '}
+              <strong className="font-mono text-[var(--accent-gold)]">
+                {formatCredits(totalRewardsClaimedGc)}
+              </strong>
+            </span>
+          </div>
         </section>
       </div>
     </main>

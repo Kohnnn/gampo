@@ -12,6 +12,12 @@ import { GameWorkspace } from '../../ui'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import {
+  getOddsModeConfig,
+  oddsBoostedRtp,
+  oddsModeStore,
+  oddsPayoutMultiplier,
+} from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
@@ -62,8 +68,14 @@ export function PlinkoGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(97, oddsMode)
 
-  const multipliers = useMemo(() => getPlinkoMultipliers(rows, risk), [rows, risk])
+  const multipliers = useMemo(
+    () => getPlinkoMultipliers(rows, risk).map((m) => oddsPayoutMultiplier(m, 0.97, oddsMode)),
+    [rows, risk, oddsMode],
+  )
   const maxMultiplier = useMemo(() => Math.max(...multipliers), [multipliers])
 
   useEffect(() => {
@@ -79,7 +91,9 @@ export function PlinkoGame() {
       if (!placeStake(totalStake, 'plinko')) return null
 
       lastStakeRef.current = amount
-      const currentMults = getPlinkoMultipliers(rows, risk)
+      const currentMults = getPlinkoMultipliers(rows, risk).map((m) =>
+        oddsPayoutMultiplier(m, 0.97, oddsMode),
+      )
       const droppedIds: string[] = []
       const staggerMs = turboMode ? 45 : 95
 
@@ -121,7 +135,7 @@ export function PlinkoGame() {
       }
       return droppedIds
     },
-    [balls, placeStake, risk, rows, turboMode],
+    [balls, oddsMode, placeStake, risk, rows, turboMode],
   )
 
   const onPlay = useCallback(
@@ -313,6 +327,16 @@ export function PlinkoGame() {
         <span className="text-[var(--text-muted)]">Max Payout</span>
         <span className="font-extrabold tabular-nums text-[var(--accent-gold)]">
           {maxMultiplier.toLocaleString()}×
+        </span>
+      </div>
+
+      <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
+        <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+          <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+          {oddsCfg.shortLabel} Odds
+        </span>
+        <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
+          {effectiveRtpPct.toFixed(1)}% RTP
         </span>
       </div>
     </div>

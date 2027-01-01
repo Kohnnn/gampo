@@ -5,6 +5,7 @@ import { GameWorkspace } from '../../ui/GameWorkspace'
 import { formatMultiplier, round2 } from '../../core/format'
 import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
@@ -133,6 +134,9 @@ export function LimboGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtp = oddsBoostedRtp(HOUSE_EDGE_FACTOR, oddsMode)
 
   const [target, setTarget] = useState(2)
   const [displayValue, setDisplayValue] = useState(1.0)
@@ -153,7 +157,7 @@ export function LimboGame() {
     }
   }, [])
 
-  const winChance = Number(clamp(HOUSE_EDGE_FACTOR / Math.max(MIN_TARGET, target), 0.01, 96.04).toFixed(4))
+  const winChance = Number(clamp(effectiveRtp / Math.max(MIN_TARGET, target), 0.01, 98.8).toFixed(4))
 
   const updateFromTarget = (nextTargetRaw: number) => {
     if (!Number.isFinite(nextTargetRaw)) return
@@ -162,8 +166,8 @@ export function LimboGame() {
 
   const updateFromChance = (nextChanceRaw: number) => {
     if (!Number.isFinite(nextChanceRaw) || nextChanceRaw <= 0) return
-    const boundedChance = clamp(nextChanceRaw, 0.01, 96.04)
-    const impliedTarget = HOUSE_EDGE_FACTOR / boundedChance
+    const boundedChance = clamp(nextChanceRaw, 0.01, 98.8)
+    const impliedTarget = effectiveRtp / boundedChance
     setTarget(Number(clamp(impliedTarget, MIN_TARGET, MAX_TARGET).toFixed(2)))
   }
 
@@ -180,7 +184,7 @@ export function LimboGame() {
 
       const receipt = nextRoll('limbo')
       const generated = Number(
-        clamp(1.01 + Math.pow(Math.max(0.0001, receipt.roll), 2.35) * 9998.99, 1.0, MAX_TARGET).toFixed(2),
+        clamp((effectiveRtp / 100) / Math.max(0.0001, 1 - receipt.roll), 1.0, MAX_TARGET).toFixed(2),
       )
 
       const finishRound = (resolve: (value: { profit: number; won: boolean }) => void) => {
@@ -190,7 +194,7 @@ export function LimboGame() {
         setRolling(false)
 
         const won = generated >= target
-        const chance = clamp(HOUSE_EDGE_FACTOR / target, 0.01, 99)
+        const chance = clamp(effectiveRtp / target, 0.01, 99)
         const payout = won ? round2(stake * target) : 0
         const net = round2(payout - stake)
 
@@ -254,7 +258,7 @@ export function LimboGame() {
         rafRef.current = window.requestAnimationFrame(step)
       })
     },
-    [creditReturn, placeStake, target, turboMode],
+    [creditReturn, effectiveRtp, placeStake, target, turboMode],
   )
 
   const handlePlay = useCallback(
@@ -356,6 +360,15 @@ export function LimboGame() {
                 {preset}×
               </button>
             ))}
+          </div>
+          <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
+            <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+              {oddsCfg.shortLabel} Odds
+            </span>
+            <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
+              {effectiveRtp.toFixed(1)}% RTP
+            </span>
           </div>
         </div>
       }

@@ -5,6 +5,13 @@ import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { OdometerDisplay, PixiPressureGauge } from '../../engines/curve'
 import { nextRange, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import {
+  getOddsModeConfig,
+  oddsBoostedRtp,
+  oddsModeStore,
+  oddsPayoutMultiplier,
+  oddsWinChance,
+} from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
@@ -40,6 +47,9 @@ export function PumpGame() {
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const reducedMotion = useWalletStore((state) => state.reducedMotion)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(96, oddsMode)
 
   const [mode, setMode] = useState<PumpMode>('Medium')
   const [pressure, setPressure] = useState(0)
@@ -99,25 +109,30 @@ export function PumpGame() {
       setBigWin(null)
       setCollectedBadge(null)
       const fairness = nextRoll('pump')
-      const sampled = BURST_FLOOR[mode] + fairness.roll * (0.98 - BURST_FLOOR[mode])
+      const boostedFloor = Math.min(0.95, oddsWinChance(BURST_FLOOR[mode], oddsMode))
+      const sampled = boostedFloor + fairness.roll * Math.max(0.03, 0.99 - boostedFloor)
       setStake(nextStake)
       setRoundNonce(fairness.nonce)
       setBurstPoint(sampled)
       setPressure(0.14)
-      setMultiplier(round2(1 + 0.14 * MULTIPLIER_SCALE[mode] * 0.45))
+      setMultiplier(oddsPayoutMultiplier(1 + 0.14 * MULTIPLIER_SCALE[mode] * 0.45, 0.96, oddsMode))
       setBurst(false)
       setCashoutFlash(false)
       setActive(true)
       playSound('spin')
     },
-    [mode, placeStake],
+    [mode, oddsMode, placeStake],
   )
 
   const pump = useCallback(() => {
     if (!active) return
     const increment = nextRange('pump-step', 0.08, 0.145)
     const nextPressure = Math.min(1, pressure + increment)
-    const nextMultiplier = round2(1 + Math.pow(nextPressure, 1.35) * MULTIPLIER_SCALE[mode])
+    const nextMultiplier = oddsPayoutMultiplier(
+      1 + Math.pow(nextPressure, 1.35) * MULTIPLIER_SCALE[mode],
+      0.96,
+      oddsMode,
+    )
     setPressure(nextPressure)
     setMultiplier(nextMultiplier)
     playSound('tick')
@@ -135,7 +150,7 @@ export function PumpGame() {
       )
       playSound('explode')
     }
-  }, [active, burstPoint, mode, pressure, roundNonce, stake])
+  }, [active, burstPoint, mode, oddsMode, pressure, roundNonce, stake])
 
   useEffect(() => {
     if (!active) return undefined
@@ -188,6 +203,15 @@ export function PumpGame() {
                 {item}
               </button>
             ))}
+          </div>
+          <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
+            <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+              {oddsCfg.shortLabel} Odds
+            </span>
+            <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
+              {effectiveRtpPct.toFixed(1)}% RTP
+            </span>
           </div>
         </div>
       }

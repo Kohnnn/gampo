@@ -294,7 +294,224 @@ aside {
   display: none;
 }
 
+/* ==========================================================================
+   GPU-Accelerated Living Mascot Rig & Cinema Win Celebration Keyframes
+   ========================================================================== */
+@keyframes gampo-mascot-breathe {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0) rotate(-1.2deg) scale(1.018);
+  }
+}
+
+@keyframes gampo-mascot-tease {
+  0%, 100% {
+    transform: translate3d(-4px, -2px, 0) rotate(-2.5deg) scale(1.05);
+  }
+  25% {
+    transform: translate3d(-8px, -5px, 0) rotate(-3.4deg) scale(1.07);
+  }
+  50% {
+    transform: translate3d(-5px, -1px, 0) rotate(-1.8deg) scale(1.06);
+  }
+  75% {
+    transform: translate3d(-9px, -4px, 0) rotate(-3.2deg) scale(1.075);
+  }
+}
+
+@keyframes gampo-mascot-attack {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  18% {
+    transform: translate3d(8px, 2px, 0) rotate(3deg) scale(0.96);
+  }
+  44% {
+    transform: translate3d(-26px, -6px, 0) rotate(-6deg) scale(1.13);
+  }
+  68% {
+    transform: translate3d(-12px, -3px, 0) rotate(-2deg) scale(1.05);
+  }
+  84% {
+    transform: translate3d(4px, 0, 0) rotate(1deg) scale(0.99);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes gampo-mascot-celebrate {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1.04);
+  }
+  22% {
+    transform: translate3d(-4px, -16px, 0) rotate(-3deg) scale(1.12);
+  }
+  46% {
+    transform: translate3d(0, -2px, 0) rotate(1.5deg) scale(1.03);
+  }
+  68% {
+    transform: translate3d(-3px, -12px, 0) rotate(-2deg) scale(1.1);
+  }
+  86% {
+    transform: translate3d(0, -1px, 0) rotate(0.8deg) scale(1.04);
+  }
+}
+
+@keyframes gampo-mascot-nearmiss {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  18% {
+    transform: translate3d(10px, 2px, 0) rotate(4deg);
+  }
+  38% {
+    transform: translate3d(-8px, 1px, 0) rotate(-3.5deg);
+  }
+  58% {
+    transform: translate3d(6px, 1px, 0) rotate(2.4deg);
+  }
+  78% {
+    transform: translate3d(-4px, 0, 0) rotate(-1.5deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+@keyframes gampo-medallion-spin {
+  0% {
+    transform: perspective(640px) rotateY(0deg) scale(1);
+  }
+  25% {
+    transform: perspective(640px) rotateY(90deg) scale(1.05);
+  }
+  50% {
+    transform: perspective(640px) rotateY(180deg) scale(1);
+  }
+  75% {
+    transform: perspective(640px) rotateY(270deg) scale(1.05);
+  }
+  100% {
+    transform: perspective(640px) rotateY(360deg) scale(1);
+  }
+}
+
+@keyframes gampo-sunbeam-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes gampo-callout-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.58) rotate(-4deg);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1.08) rotate(1.5deg);
+  }
+  80% {
+    opacity: 1;
+    transform: translate3d(0, 1px, 0) scale(0.97) rotate(-0.6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes gampo-shockwave-ring {
+  0% {
+    opacity: 0.92;
+    transform: scale(0.65);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.05);
+  }
+}
+
+@keyframes gampo-spark-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.5);
+  }
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -42px, 0) scale(1.1);
+  }
+}
+
+.gampo-mascot-idle {
+  animation: gampo-mascot-breathe 3.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.gampo-mascot-tease {
+  animation: gampo-mascot-tease 0.52s ease-in-out infinite;
+  will-change: transform;
+}
+
+.gampo-mascot-attack {
+  animation: gampo-mascot-attack 0.66s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
+}
+
+.gampo-mascot-celebrate {
+  animation: gampo-mascot-celebrate 0.92s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+}
+
+.gampo-mascot-nearmiss {
+  animation: gampo-mascot-nearmiss 0.58s ease-out 2;
+  will-change: transform;
+}
+
+.gampo-medallion-spin {
+  animation: gampo-medallion-spin 3.8s linear infinite;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.gampo-sunbeam-spin {
+  animation: gampo-sunbeam-spin 16s linear infinite;
+  will-change: transform;
+}
+
+.gampo-callout-pop {
+  animation: gampo-callout-pop 340ms cubic-bezier(0.22, 1.32, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.gampo-shockwave-ring {
+  animation: gampo-shockwave-ring 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .gampo-mascot-idle,
+  .gampo-mascot-tease,
+  .gampo-mascot-attack,
+  .gampo-mascot-celebrate,
+  .gampo-mascot-nearmiss,
+  .gampo-medallion-spin,
+  .gampo-sunbeam-spin,
+  .gampo-callout-pop,
+  .gampo-shockwave-ring {
+    animation: none !important;
+    transform: none !important;
+  }
+
   *,
   *::before,
   *::after {

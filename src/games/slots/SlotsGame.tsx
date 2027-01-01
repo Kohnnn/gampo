@@ -35,6 +35,7 @@ import {
   type RecordedReplay,
 } from '../../core/bonusHuntStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { progressionStore } from '../../core/progressionStore'
 import { nextFloat, nextInt, verifyRoll } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
@@ -2224,6 +2225,25 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               roamingWilds={roamingWilds}
               onSpinComplete={handleSpinComplete}
               onWinCountUp={(val) => setLastWin(round2(val))}
+              onMilestoneWin={({ roundKey, multiplier, payoutGc }) => {
+                if (replayModeRef.current) return
+                const prog = progressionStore.getState() as ReturnType<typeof progressionStore.getState> & {
+                  recordMilestoneWin?: (params: {
+                    roundKey: string
+                    gameSlug: string
+                    gameTitle: string
+                    multiplier: number
+                    payoutGc: number
+                  }) => unknown
+                }
+                prog.recordMilestoneWin?.({
+                  roundKey,
+                  gameSlug: template.id,
+                  gameTitle: template.title,
+                  multiplier,
+                  payoutGc,
+                })
+              }}
               onOpenFeatureBuy={openFeatureBuyModal}
               cinemaMode={true}
               ariaLabel={`${template.title} practice-credit slot cabinet`}
@@ -2838,6 +2858,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug={template.id}
+        gameTitle={template.title}
         onClose={() => setBigWin(null)}
       />
 

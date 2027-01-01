@@ -3,6 +3,12 @@ import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { PixiRunnerCanvas, OdometerDisplay } from '../../engines/curve'
 import { nextRange, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import {
+  getOddsModeConfig,
+  oddsBoostedRtp,
+  oddsModeStore,
+  oddsPayoutMultiplier,
+} from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
@@ -34,6 +40,9 @@ export function DinoGame() {
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const reducedMotion = useWalletStore((state) => state.reducedMotion)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(96, oddsMode)
   const [running, setRunning] = useState(false)
   const [crashed, setCrashed] = useState(false)
   const [jumping, setJumping] = useState(false)
@@ -52,19 +61,25 @@ export function DinoGame() {
     return () => window.clearTimeout(timer)
   }, [bigWin])
 
+  const effectiveMultiplier = useMemo(
+    () => oddsPayoutMultiplier(multiplier, 0.96, oddsMode),
+    [multiplier, oddsMode],
+  )
+
   const settle = useCallback(
     (cashOut: boolean) => {
       if (!running || stake <= 0) return
       if (cashOut) {
-        const payout = round2(stake * multiplier)
+        const finalMult = oddsPayoutMultiplier(multiplier, 0.96, oddsMode)
+        const payout = round2(stake * finalMult)
         creditReturn(payout, 'dino', {
           distance: Math.round(distance),
-          multiplier: round2(multiplier),
+          multiplier: finalMult,
           checkpoint: lastCheckpoint,
         })
         setResults((current) =>
           [
-            makeResult(stake, payout, multiplier, true, roundNonce, {
+            makeResult(stake, payout, finalMult, true, roundNonce, {
               distance: Math.round(distance),
               checkpoint: lastCheckpoint,
             }),
@@ -73,8 +88,8 @@ export function DinoGame() {
         )
         setRunning(false)
         setCashoutFlash(true)
-        if (multiplier >= 5) {
-          setBigWin({ amount: payout, multiplier: round2(multiplier) })
+        if (finalMult >= 5) {
+          setBigWin({ amount: payout, multiplier: finalMult })
           playSound('bigwin')
         } else {
           playSound('cashout')
@@ -95,7 +110,7 @@ export function DinoGame() {
       )
       playSound('explode')
     },
-    [creditReturn, distance, lastCheckpoint, multiplier, reducedMotion, roundNonce, running, stake],
+    [creditReturn, distance, lastCheckpoint, multiplier, oddsMode, reducedMotion, roundNonce, running, stake],
   )
 
   const startRun = useCallback(
@@ -179,8 +194,19 @@ export function DinoGame() {
       activeRound={running}
       onCashOut={running ? () => settle(true) : undefined}
       supportsAuto={false}
-      expectedMultiplier={running ? round2(multiplier) : 2.5}
+      expectedMultiplier={running ? effectiveMultiplier : oddsPayoutMultiplier(2.5, 0.96, oddsMode)}
       results={results}
+      betDockChildren={
+        <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
+          <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+            {oddsCfg.shortLabel} Odds
+          </span>
+          <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
+            {effectiveRtpPct.toFixed(1)}% RTP
+          </span>
+        </div>
+      }
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -226,7 +252,7 @@ export function DinoGame() {
               </div>
               <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
                 <p className="text-[var(--text-muted)]">Current</p>
-                <p className="mt-0.5 text-base font-black tabular-nums text-[var(--accent-primary)]">{formatMultiplier(multiplier)}</p>
+                <p className="mt-0.5 text-base font-black tabular-nums text-[var(--accent-primary)]">{formatMultiplier(effectiveMultiplier)}</p>
               </div>
               <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
                 <p className="text-[var(--text-muted)]">Checkpoint</p>
@@ -236,7 +262,7 @@ export function DinoGame() {
           </section>
 
           <aside className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
-            <OdometerDisplay value={multiplier} target={Math.max(1.1, multiplier)} min={1} max={12} label="Sprint multiplier" />
+            <OdometerDisplay value={effectiveMultiplier} target={Math.max(1.1, effectiveMultiplier)} min={1} max={12} label="Sprint multiplier" />
             <button
               type="button"
               onClick={jump}
@@ -251,7 +277,7 @@ export function DinoGame() {
               disabled={!running}
               className="stake-cta-primary rounded-xl px-4 py-3 text-sm font-black disabled:opacity-40"
             >
-              Cash Out {running ? formatMultiplier(multiplier) : ''}
+              Cash Out {running ? formatMultiplier(effectiveMultiplier) : ''}
             </button>
             <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5 text-center text-xs text-[var(--text-muted)]">
               Stake <span className="font-bold text-[var(--accent-gold)] tabular-nums">{formatCredits(stake)}</span>

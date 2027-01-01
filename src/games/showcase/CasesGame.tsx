@@ -39,6 +39,12 @@ import { resolveCaseImageUrl } from '../../engines/showcase/PixiCaseReel'
 import { nextFloat } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
+import {
+  getOddsModeConfig,
+  oddsBoostedRtp,
+  oddsModeStore,
+  oddsWinChance,
+} from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import {
   buildCodexSummary,
@@ -1392,6 +1398,8 @@ export function CasesGame() {
   const storeDailyClaims = useWalletStore((s) => s.dailyCaseClaims)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
   const addCaseDrop = useWalletStore((s) => s.addCaseDrop)
   const updateCaseInventory = useWalletStore((s) => s.updateCaseInventory)
   const recordContainerOpen = useWalletStore((s) => s.recordContainerOpen)
@@ -1658,11 +1666,24 @@ export function CasesGame() {
     const sourceCategory = inferContainerCategory(targetCase)
     const now = Date.now()
     const picks = Array.from({ length: unboxLanes }, (_, laneIdx) => {
-      const rolled = rollCaseDrop(
+      let rolled = rollCaseDrop(
         targetCase,
         `cases:unbox:${targetCase.id}:l${laneIdx}:${now}`,
         pricesIndex,
       )
+      if (oddsMode !== 'strict' && rolled.valueGc < targetCase.openPriceGc) {
+        const rerollChance = oddsWinChance(oddsMode === 'lucky' ? 0.18 : 0.08, oddsMode)
+        if (nextFloat(`cases:odds-luck:${targetCase.id}:l${laneIdx}:${now}`) < rerollChance) {
+          const secondRoll = rollCaseDrop(
+            targetCase,
+            `cases:unbox-luck:${targetCase.id}:l${laneIdx}:${now}`,
+            pricesIndex,
+          )
+          if (secondRoll.valueGc > rolled.valueGc) {
+            rolled = secondRoll
+          }
+        }
+      }
       const itemIdx = Math.max(
         0,
         targetCase.items.findIndex((it) => it.id === rolled.item.id),
@@ -2407,8 +2428,22 @@ export function CasesGame() {
                       }}
                     >
                       {unboxCategory === 'custom'
-                        ? `${Math.round(activeCase.rtpPct ?? evStats.rtpPct)}% RTP`
+                        ? `${oddsBoostedRtp(activeCase.rtpPct ?? evStats.rtpPct, oddsMode).toFixed(1)}% RTP`
                         : catMeta.badge}
+                    </span>
+                    <span
+                      className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider"
+                      style={{
+                        borderColor: `${oddsCfg.accentHex}55`,
+                        backgroundColor: `${oddsCfg.accentHex}1a`,
+                        color: oddsCfg.accentHex,
+                      }}
+                    >
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: oddsCfg.accentHex }}
+                      />
+                      {oddsCfg.shortLabel} Odds
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-400">

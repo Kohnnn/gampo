@@ -5,6 +5,13 @@ import { GameWorkspace } from '../../ui'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
+import {
+  getOddsModeConfig,
+  oddsBoostedRtp,
+  oddsModeStore,
+  oddsPayoutMultiplier,
+  type OddsMode,
+} from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { getBlackjackHint, type BlackjackStrategyAction } from '../../core/blackjackStrategy'
 import type { BetResult } from '../../core/types'
@@ -77,13 +84,15 @@ export function settleBlackjackHand(
   hand: Pick<BlackjackPlayerHand, 'cards' | 'stake'>,
   dealerCards: readonly BlackjackCard[],
   isSplit: boolean,
+  oddsMode: OddsMode = 'strict',
 ): { outcome: 'blackjack' | 'win' | 'push' | 'lose'; payout: number } {
   const playerEval = evaluateBlackjackHand(hand.cards, !isSplit)
   const dealerEval = evaluateBlackjackHand(dealerCards, true)
 
   if (playerEval.isBust) return { outcome: 'lose', payout: 0 }
   if (playerEval.isBlackjack && !dealerEval.isBlackjack) {
-    return { outcome: 'blackjack', payout: round2(hand.stake * 2.5) }
+    const bjMult = oddsMode === 'strict' ? 2.5 : oddsPayoutMultiplier(2.5, 0.985, oddsMode)
+    return { outcome: 'blackjack', payout: round2(hand.stake * bjMult) }
   }
   if (dealerEval.isBlackjack && !playerEval.isBlackjack) {
     return { outcome: 'lose', payout: 0 }
@@ -92,7 +101,8 @@ export function settleBlackjackHand(
     return { outcome: 'push', payout: hand.stake }
   }
   if (dealerEval.isBust || playerEval.total > dealerEval.total) {
-    return { outcome: 'win', payout: round2(hand.stake * 2) }
+    const winMult = oddsMode === 'strict' ? 2 : oddsPayoutMultiplier(2, 0.985, oddsMode)
+    return { outcome: 'win', payout: round2(hand.stake * winMult) }
   }
   if (playerEval.total === dealerEval.total) {
     return { outcome: 'push', payout: hand.stake }
@@ -281,6 +291,9 @@ export function BlackjackGame() {
   const turboMode = useWalletStore((s) => s.turboMode)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(98.5, oddsMode)
 
   useEffect(() => () => {
     if (bjTimerRef.current !== null) window.clearTimeout(bjTimerRef.current)
@@ -309,7 +322,7 @@ export function BlackjackGame() {
 
       let totalPayout = 0
       const settledHands = finalHands.map((h) => {
-        const res = settleBlackjackHand(h, house, isSplit)
+        const res = settleBlackjackHand(h, house, isSplit, oddsMode)
         totalPayout = round2(totalPayout + res.payout)
         return { ...h, stood: true, outcome: res.outcome, payout: res.payout }
       })
@@ -369,7 +382,7 @@ export function BlackjackGame() {
         playSound('lose')
       }
     },
-    [creditReturn],
+    [creditReturn, oddsMode],
   )
 
   const deal = (amount: number) => {
@@ -680,6 +693,16 @@ export function BlackjackGame() {
           <span>Double</span>
           <ChevronsUp className="h-4 w-4 text-[var(--accent-gold)]" />
         </button>
+      </div>
+
+      <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
+        <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+          <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+          {oddsCfg.shortLabel} Odds
+        </span>
+        <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
+          {effectiveRtpPct.toFixed(1)}% RTP
+        </span>
       </div>
     </div>
   )

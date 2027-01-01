@@ -20,6 +20,12 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { audioEngine, playSound, type AudioEvent } from '../core/audio'
+import {
+  ODDS_MODES,
+  oddsModeStore,
+  oddsSlotWeightModifiers,
+  type OddsMode,
+} from '../core/oddsModeStore'
 import { getFairnessState, rotateSeeds } from '../core/rng'
 import { formatCredits } from '../core/format'
 import { STARTING_BALANCE, walletStore } from '../core/walletStore'
@@ -101,6 +107,8 @@ export default function SettingsPage() {
   const toggleBgm = walletStore((s) => s.toggleBgm)
   const setTurboMode = walletStore((s) => s.setTurboMode)
   const resetBalance = walletStore((s) => s.resetBalance)
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const setOddsMode = oddsModeStore((s) => s.setMode)
 
   const [seed, setSeed] = useState(() => getFairnessState().clientSeed)
   const [clientSeed, setClientSeed] = useState('')
@@ -158,9 +166,125 @@ export default function SettingsPage() {
         </p>
         <h1 className="mt-2 text-3xl font-black tracking-tight">Settings</h1>
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          Mix studio audio buses, audition 44.1 kHz sound effects, tune turbo speed, and manage your deterministic client seed.
+          Tune Practice Odds Mode, mix studio audio buses, audition 44.1 kHz sound effects, and manage your deterministic client seed.
         </p>
       </header>
+
+      {/* Practice Odds Mode 3-Segment Radio Card */}
+      <section className={`${panel} relative overflow-hidden`}>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-[var(--accent-gold)]/75 to-transparent"
+        />
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-9 w-9 place-items-center rounded-xl border border-[var(--accent-gold)]/40 bg-[var(--accent-gold)]/12 text-[var(--accent-gold)]">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-lg font-extrabold leading-tight">Practice Odds Mode</h2>
+              <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Virtual GC simulator tuning · Provably-fair deterministic rolls stay verifiable in every mode
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[var(--text-secondary)]">
+            Practice GC Only
+          </span>
+        </div>
+
+        <div
+          role="radiogroup"
+          aria-label="Practice Odds Mode"
+          className="grid gap-3 sm:grid-cols-3"
+        >
+          {ODDS_MODES.map((cfg) => {
+            const selected = oddsMode === cfg.id
+            const slotMods = oddsSlotWeightModifiers(cfg.id)
+            const winLiftLabel =
+              cfg.winBoost > 1 ? `+${Math.round((cfg.winBoost - 1) * 100)}% win lift` : '1.00× win odds'
+            const payoutLiftLabel =
+              cfg.payoutBoost > 1 ? `+${Math.round((cfg.payoutBoost - 1) * 100)}% payout` : '1.00× payout'
+            const rtpCapLabel =
+              cfg.id === 'strict' ? 'Baseline' : `≤ ${(cfg.maxRtp * 100).toFixed(1)}%`
+
+            return (
+              <button
+                key={cfg.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => {
+                  playSound('click')
+                  setOddsMode(cfg.id as OddsMode)
+                }}
+                className={`group relative flex flex-col justify-between rounded-xl border p-3.5 text-left transition ${
+                  selected
+                    ? 'bg-[var(--bg-canvas)] shadow-[0_0_24px_rgba(0,0,0,0.35)]'
+                    : 'border-[var(--border)] bg-[var(--bg-canvas)]/70 hover:border-white/25 hover:bg-[var(--bg-canvas)]'
+                }`}
+                style={
+                  selected
+                    ? {
+                        borderColor: cfg.accentHex,
+                        boxShadow: `0 0 22px ${cfg.accentHex}24`,
+                      }
+                    : undefined
+                }
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="inline-flex items-center gap-1.5 text-xs font-black tracking-wide"
+                      style={{ color: selected ? cfg.accentHex : 'var(--text-primary)' }}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: cfg.accentHex }}
+                      />
+                      {cfg.label}
+                    </span>
+                    <span
+                      className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border ${
+                        selected ? 'border-transparent text-[#04150a]' : 'border-[var(--border)]'
+                      }`}
+                      style={selected ? { backgroundColor: cfg.accentHex } : undefined}
+                    >
+                      {selected && <Check className="h-3 w-3 stroke-[3]" />}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-muted)]">
+                    {cfg.subtitle}
+                  </p>
+                </div>
+
+                <dl className="mt-3 space-y-1 border-t border-[var(--border)]/70 pt-2.5 text-[11px] tabular-nums">
+                  <div className="flex items-center justify-between">
+                    <dt className="text-[var(--text-muted)]">Win chance</dt>
+                    <dd className="font-extrabold text-[var(--text-primary)]">{winLiftLabel}</dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-[var(--text-muted)]">Payout lift</dt>
+                    <dd className="font-extrabold text-[var(--text-primary)]">{payoutLiftLabel}</dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-[var(--text-muted)]">RTP cap</dt>
+                    <dd className="font-extrabold" style={{ color: cfg.accentHex }}>
+                      {rtpCapLabel}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-[var(--text-muted)]">Slot bonus</dt>
+                    <dd className="font-extrabold text-[var(--text-secondary)]">
+                      ~{slotMods.bonusCadenceTarget} spins
+                    </dd>
+                  </div>
+                </dl>
+              </button>
+            )
+          })}
+        </div>
+      </section>
 
       {/* Studio Audio Mixer + Interactive SFX Test Pad */}
       <section className={`${panel} relative overflow-hidden`}>

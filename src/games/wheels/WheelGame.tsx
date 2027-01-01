@@ -6,6 +6,13 @@ import { PixiPrizeWheel, type PrizeWheelSegment } from '../../engines/wheel'
 import { nextRoll } from '../../core/rng'
 import { round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import {
+  getOddsModeConfig,
+  oddsBoostedRtp,
+  oddsModeStore,
+  oddsPayoutMultiplier,
+  type OddsMode,
+} from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
@@ -30,9 +37,10 @@ function segmentColorFor(mult: number): string {
   return '#ed4163'
 }
 
-function makeSegments(count: SegmentCount, risk: Risk): PrizeWheelSegment[] {
+function makeSegments(count: SegmentCount, risk: Risk, oddsMode: OddsMode = 'strict'): PrizeWheelSegment[] {
   if (risk === 'High') {
-    const highMult = round2(count * 0.99)
+    const baseHighMult = round2(count * 0.96)
+    const highMult = oddsPayoutMultiplier(baseHighMult, 0.96, oddsMode)
     return Array.from({ length: count }, (_, idx) => {
       const value = idx === 0 ? highMult : 0
       return {
@@ -44,7 +52,8 @@ function makeSegments(count: SegmentCount, risk: Risk): PrizeWheelSegment[] {
   }
   const base = RISK_TABLE[risk]
   return Array.from({ length: count }, (_, idx) => {
-    const tier = base[idx % base.length]
+    const rawTier = base[idx % base.length]
+    const tier = rawTier > 0 ? oddsPayoutMultiplier(rawTier, 0.96, oddsMode) : 0
     return {
       label: `${tier}×`,
       value: tier,
@@ -85,6 +94,9 @@ export function WheelGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(96, oddsMode)
 
   useEffect(() => {
     if (!bigWin) return undefined
@@ -92,7 +104,7 @@ export function WheelGame() {
     return () => window.clearTimeout(timer)
   }, [bigWin])
 
-  const segments = useMemo(() => makeSegments(segmentCount, risk), [segmentCount, risk])
+  const segments = useMemo(() => makeSegments(segmentCount, risk, oddsMode), [segmentCount, risk, oddsMode])
 
   const legendEntries = useMemo(() => {
     const counts = new Map<number, number>()
@@ -252,6 +264,16 @@ export function WheelGame() {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
+            <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+              {oddsCfg.shortLabel} Odds
+            </span>
+            <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
+              {effectiveRtpPct.toFixed(1)}% RTP
+            </span>
           </div>
         </div>
       }

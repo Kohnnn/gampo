@@ -7,6 +7,8 @@ import { LiveFloorDrawer } from './LiveFloorDrawer'
 import { MobileNav } from './MobileNav'
 import { ToastRail } from './ToastRail'
 import { FairnessModal } from './FairnessModal'
+import { MissionAchievementToast } from './MissionAchievementToast'
+import { RewardChestModal } from './RewardChestModal'
 
 const UI_PREFS_KEY = 'gampo_v2_shell_prefs'
 
@@ -107,6 +109,8 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
 
       <MobileNav />
       <ToastRail />
+      <MissionAchievementToast />
+      <RewardChestModal />
       <FairnessModal open={fairnessOpen} onClose={() => setFairnessOpen(false)} />
     </div>
   )
