@@ -1239,11 +1239,11 @@ export function StockMarketLiveGame() {
           </div>
 
           {/* Bull vs Bear Sentiment Meter */}
-          <div className="w-full min-w-[200px] sm:w-auto sm:min-w-[230px]">
-            <div className="mb-1 flex items-center justify-between text-[10px] font-black uppercase tracking-wider tabular-nums">
-              <span className="text-[#6ee7b7]">BULL ▲ {sentiment.bullPct}%</span>
-              <span className="text-[#94a3b8]">20-Candle Pulse</span>
-              <span className="text-[#fda4af]">{sentiment.bearPct}% ▼ BEAR</span>
+          <div className="w-full min-w-[220px] sm:w-auto sm:min-w-[270px]">
+            <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-black uppercase tracking-wider tabular-nums">
+              <span className="shrink-0 text-[#6ee7b7]">BULL ▲ {sentiment.bullPct}%</span>
+              <span className="shrink-0 text-[9px] text-[#94a3b8]">20-BAR</span>
+              <span className="shrink-0 text-[#fda4af]">{sentiment.bearPct}% ▼ BEAR</span>
             </div>
             <div className="flex h-2 w-full overflow-hidden rounded-full bg-white/10 p-[1px]">
               <div

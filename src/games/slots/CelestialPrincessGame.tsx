@@ -1888,7 +1888,7 @@ export function CelestialPrincessGame() {
 
                 {/* 6 Columns × 5 Rows Fluid Responsive Grid */}
                 <div
-                  className="grid grid-cols-6 gap-1 sm:gap-1.5"
+                  className="mx-auto grid w-full grid-cols-6 gap-1 sm:gap-1.5 lg:max-w-[590px]"
                   role="grid"
                   aria-label="Celestial Princess 1000 6 by 5 scatter-pay cascade grid"
                 >
