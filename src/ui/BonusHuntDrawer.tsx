@@ -4,6 +4,9 @@ import {
   Activity,
   ArrowUpRight,
   BookmarkCheck,
+  Check,
+  Copy,
+  Film,
   Flame,
   Play,
   RotateCcw,
@@ -18,6 +21,7 @@ import {
   computeHuntSummary,
   useBonusHuntStore,
   type QueuedBonusEntry,
+  type RecordedReplay,
 } from '../core/bonusHuntStore'
 import { formatCredits, formatMultiplier, round2 } from '../core/format'
 import { slotTemplates, type SlotTemplateId } from '../engines/slot'
@@ -53,16 +57,20 @@ export function BonusHuntDrawer({
   const sessionReturnedGc = useBonusHuntStore((s) => s.sessionReturnedGc)
   const sessionPoints = useBonusHuntStore((s) => s.sessionPoints)
   const bestHit = useBonusHuntStore((s) => s.bestHit)
+  const replays = useBonusHuntStore((s) => s.replays)
   const setCollectMode = useBonusHuntStore((s) => s.setCollectMode)
   const removeQueuedBonus = useBonusHuntStore((s) => s.removeQueuedBonus)
   const startOpeningHunt = useBonusHuntStore((s) => s.startOpeningHunt)
   const clearHunt = useBonusHuntStore((s) => s.clearHunt)
   const resetSessionTelemetry = useBonusHuntStore((s) => s.resetSessionTelemetry)
+  const requestReplay = useBonusHuntStore((s) => s.requestReplay)
+  const clearReplays = useBonusHuntStore((s) => s.clearReplays)
 
   const summary = useMemo(() => computeHuntSummary(queuedBonuses), [queuedBonuses])
-  const [activeTab, setActiveTab] = useState<'telemetry' | 'hunt'>(() =>
+  const [activeTab, setActiveTab] = useState<'telemetry' | 'hunt' | 'replays'>(() =>
     summary.queuedCount > 0 || collectMode ? 'hunt' : 'telemetry',
   )
+  const [copiedReplayId, setCopiedReplayId] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -178,6 +186,45 @@ export function BonusHuntDrawer({
     navigate(slotRouteForId(bestHit.slotId))
   }
 
+  const handleWatchReplay = (replay: RecordedReplay) => {
+    playSound('click')
+    requestReplay(replay)
+    onClose()
+    if (isKnownSlotId(replay.slotId) && replay.slotId === currentSlotId) {
+      return
+    }
+    if (
+      isKnownSlotId(replay.slotId) &&
+      onJumpToSlot &&
+      replay.slotId !== 'tome-of-life' &&
+      currentSlotId !== 'tome-of-life'
+    ) {
+      onJumpToSlot(replay.slotId)
+      return
+    }
+    navigate(slotRouteForId(replay.slotId))
+  }
+
+  const handleCopyHitCard = (replay: RecordedReplay) => {
+    playSound('click')
+    const modeSuffix = replay.bonusMode ? ` [${replay.bonusMode}]` : ''
+    const summaryText = [
+      `GamPo Practice Hit Card — ${replay.slotTitle}${modeSuffix}`,
+      `Multiplier: ${formatMultiplier(replay.totalMult)}`,
+      `Win: ${formatCredits(replay.totalWinGc)} (Stake: ${formatCredits(replay.stakeGc)})`,
+      `Seed: ${replay.seed} · 100% Virtual GC Practice Credits`,
+    ].join('\n')
+    try {
+      void navigator.clipboard?.writeText(summaryText)
+    } catch {
+      // Clipboard may be unavailable in restricted contexts.
+    }
+    setCopiedReplayId(replay.id)
+    setTimeout(() => {
+      setCopiedReplayId((curr) => (curr === replay.id ? null : curr))
+    }, 2000)
+  }
+
   const bestHitTemplate = bestHit && isKnownSlotId(bestHit.slotId) ? slotTemplates[bestHit.slotId] : null
 
   return (
@@ -196,13 +243,19 @@ export function BonusHuntDrawer({
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div className="grid h-9 w-9 place-items-center rounded-xl border border-amber-400/35 bg-amber-400/15 text-amber-300">
-              {activeTab === 'hunt' ? <Trophy className="h-4 w-4" /> : <Activity className="h-4 w-4" />}
+              {activeTab === 'hunt' ? (
+                <Trophy className="h-4 w-4" />
+              ) : activeTab === 'replays' ? (
+                <Film className="h-4 w-4" />
+              ) : (
+                <Activity className="h-4 w-4" />
+              )}
             </div>
             <div>
               <p className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-300/90">
                 Cinema Command
               </p>
-              <h2 className="text-base font-black text-white">Session &amp; Bonus Hunt</h2>
+              <h2 className="text-base font-black text-white">Session, Hunt &amp; Replays</h2>
             </div>
           </div>
           <button
@@ -216,21 +269,21 @@ export function BonusHuntDrawer({
         </div>
 
         {/* Tabs */}
-        <div className="grid grid-cols-2 gap-1.5 border-b border-white/10 bg-black/25 p-2.5">
+        <div className="grid grid-cols-3 gap-1.5 border-b border-white/10 bg-black/25 p-2.5">
           <button
             type="button"
             onClick={() => {
               playSound('click')
               setActiveTab('telemetry')
             }}
-            className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition ${
+            className={`flex items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-extrabold transition ${
               activeTab === 'telemetry'
                 ? 'border border-emerald-400/45 bg-emerald-500/15 text-emerald-200 shadow-inner'
                 : 'border border-transparent text-slate-400 hover:bg-white/5 hover:text-slate-200'
             }`}
           >
-            <Activity className="h-3.5 w-3.5" />
-            Session Telemetry
+            <Activity className="h-3.5 w-3.5 shrink-0" />
+            <span>Telemetry</span>
           </button>
           <button
             type="button"
@@ -238,17 +291,37 @@ export function BonusHuntDrawer({
               playSound('click')
               setActiveTab('hunt')
             }}
-            className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition ${
+            className={`flex items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-extrabold transition ${
               activeTab === 'hunt'
                 ? 'border border-amber-400/45 bg-amber-500/15 text-amber-200 shadow-inner'
                 : 'border border-transparent text-slate-400 hover:bg-white/5 hover:text-slate-200'
             }`}
           >
-            <Trophy className="h-3.5 w-3.5" />
-            Bonus Hunt
+            <Trophy className="h-3.5 w-3.5 shrink-0" />
+            <span>Hunt</span>
             {summary.queuedCount > 0 && (
-              <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950 tabular-nums">
+              <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[9.5px] font-black text-slate-950 tabular-nums">
                 {summary.queuedCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playSound('click')
+              setActiveTab('replays')
+            }}
+            className={`flex items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-extrabold transition ${
+              activeTab === 'replays'
+                ? 'border border-violet-400/50 bg-violet-500/18 text-violet-200 shadow-inner'
+                : 'border border-transparent text-slate-400 hover:bg-white/5 hover:text-slate-200'
+            }`}
+          >
+            <Film className="h-3.5 w-3.5 shrink-0" />
+            <span>Replay Hall</span>
+            {replays.length > 0 && (
+              <span className="rounded-full bg-violet-400 px-1.5 py-0.5 text-[9.5px] font-black text-slate-950 tabular-nums">
+                {replays.length}
               </span>
             )}
           </button>
@@ -435,7 +508,7 @@ export function BonusHuntDrawer({
                 </button>
               )}
             </div>
-          ) : (
+          ) : activeTab === 'hunt' ? (
             <div className="space-y-4">
               {/* Bonus Collect Mode Toggle */}
               <div
@@ -655,6 +728,127 @@ export function BonusHuntDrawer({
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   Clear Bonus Hunt
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-violet-400/35 bg-gradient-to-br from-violet-500/14 via-[#0d1220] to-[#080c15] p-3.5">
+                <div className="flex items-center gap-2">
+                  <Film className="h-4 w-4 text-violet-300" />
+                  <h3 className="text-sm font-black text-white">Deterministic Replay Hall</h3>
+                </div>
+                <p className="mt-1 text-[11px] leading-4 text-slate-300">
+                  Every hit ≥ 20× is automatically archived locally (up to 30 hits). Watch any hit live on the slot cabinet with zero GC deducted.
+                </p>
+              </div>
+
+              {replays.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-white/12 bg-black/25 p-6 text-center">
+                  <Sparkles className="mx-auto h-7 w-7 text-violet-400/70" />
+                  <p className="mt-2 text-sm font-bold text-white">No Replays Recorded Yet</p>
+                  <p className="mt-1 text-xs leading-5 text-slate-400">
+                    Hit <strong className="text-violet-300">20× or higher</strong> on any slot spin or bonus round to unlock instant Replay Theater playback.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {replays.map((replay) => {
+                    const tpl = isKnownSlotId(replay.slotId) ? slotTemplates[replay.slotId] : null
+                    const isCopied = copiedReplayId === replay.id
+                    return (
+                      <div
+                        key={replay.id}
+                        className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 transition hover:border-violet-400/40"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="relative h-14 w-11 shrink-0 overflow-hidden rounded-lg bg-slate-900 ring-1 ring-white/15">
+                            {tpl?.cover ? (
+                              <img
+                                src={tpl.cover}
+                                alt={replay.slotTitle}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="grid h-full w-full place-items-center text-[10px] font-black text-violet-300">
+                                20×+
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-xs font-black text-white">
+                                {replay.slotTitle}
+                              </span>
+                              <span className="shrink-0 rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950 tabular-nums">
+                                {formatMultiplier(replay.totalMult)}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-sm font-black text-emerald-300 tabular-nums">
+                              {formatCredits(replay.totalWinGc)}
+                            </p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400 tabular-nums">
+                              <span>Stake {formatCredits(replay.stakeGc)}</span>
+                              {replay.bonusMode && (
+                                <span className="rounded bg-violet-500/20 px-1.5 py-0.5 font-bold text-violet-200">
+                                  {replay.bonusMode}
+                                </span>
+                              )}
+                              <span className="truncate text-slate-500">
+                                #{replay.seed.slice(0, 8)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-2.5 grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleWatchReplay(replay)}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-3 py-1.5 text-[11px] font-black text-white shadow-md transition hover:brightness-110"
+                          >
+                            <Play className="h-3 w-3 fill-current" />
+                            Watch Replay
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyHitCard(replay)}
+                            className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition ${
+                              isCopied
+                                ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                                : 'border-white/15 bg-white/[0.05] text-slate-200 hover:border-white/30 hover:bg-white/10'
+                            }`}
+                          >
+                            {isCopied ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-300" />
+                                Copied!
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" />
+                                Copy Hit Card
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              {replays.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSound('click')
+                    clearReplays()
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-semibold text-slate-400 transition hover:border-rose-400/40 hover:bg-rose-500/10 hover:text-rose-200"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Clear Replay Hall
                 </button>
               )}
             </div>

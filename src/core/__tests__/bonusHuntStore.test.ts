@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   BONUS_HUNT_STORAGE_KEY,
+  MAX_RECORDED_REPLAYS,
   MAX_SESSION_SPIN_POINTS,
   bonusHuntStore,
   computeHuntSummary,
@@ -11,6 +12,7 @@ describe('core/bonusHuntStore', () => {
   beforeEach(() => {
     bonusHuntStore.getState().clearHunt()
     bonusHuntStore.getState().resetSessionTelemetry()
+    bonusHuntStore.getState().clearReplays()
   })
 
   afterEach(() => {
@@ -361,5 +363,101 @@ describe('core/bonusHuntStore', () => {
     expect(after.sessionPoints).toEqual([])
     expect(after.bestHit).toBeNull()
     expect(after.queuedBonuses).toHaveLength(1)
+  })
+
+  it('records slot replays newest-first, validates inputs, and enforces the 30-item cap', () => {
+    expect(
+      bonusHuntStore.getState().recordReplay({
+        slotId: '',
+        slotTitle: 'Invalid',
+        seed: 'abc',
+        stakeGc: 10,
+        totalMult: 25,
+        totalWinGc: 250,
+      }),
+    ).toBeNull()
+    expect(
+      bonusHuntStore.getState().recordReplay({
+        slotId: 'wanted-revelation',
+        slotTitle: 'Wanted Revelation',
+        seed: '',
+        stakeGc: 10,
+        totalMult: 25,
+        totalWinGc: 250,
+      }),
+    ).toBeNull()
+
+    for (let i = 1; i <= 35; i += 1) {
+      const rec = bonusHuntStore.getState().recordReplay({
+        id: `rep-${i}`,
+        slotId: 'wanted-revelation',
+        slotTitle: 'Wanted Revelation',
+        seed: `seed-${i}`,
+        stakeGc: 10,
+        totalMult: 20 + i,
+        totalWinGc: (20 + i) * 10,
+        bonusMode: i % 2 === 0 ? 'Duel at Dawn' : 'Dead Man’s Hand',
+        timestamp: 1000 + i,
+      })
+      expect(rec).not.toBeNull()
+    }
+
+    const replays = bonusHuntStore.getState().replays
+    expect(replays).toHaveLength(MAX_RECORDED_REPLAYS)
+    expect(replays[0].id).toBe('rep-35')
+    expect(replays[0].bonusMode).toBe('Dead Man’s Hand')
+    expect(replays[MAX_RECORDED_REPLAYS - 1].id).toBe('rep-6')
+  })
+
+  it('supports requestReplay and single-shot consumePendingReplay without leaking into persisted storage', () => {
+    const backing = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => backing.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        backing.set(key, value)
+      },
+      removeItem: (key: string) => {
+        backing.delete(key)
+      },
+      clear: () => {
+        backing.clear()
+      },
+      key: (index: number) => Array.from(backing.keys())[index] ?? null,
+      get length() {
+        return backing.size
+      },
+    })
+
+    const saved = bonusHuntStore.getState().recordReplay({
+      slotId: 'gates-ascent',
+      slotTitle: 'Gates Ascent',
+      seed: 'olympus-seed-99',
+      stakeGc: 10,
+      totalMult: 88.5,
+      totalWinGc: 885,
+      timestamp: 5000,
+    })!
+
+    expect(saved.slotId).toBe('gates-ascent')
+    expect(bonusHuntStore.getState().pendingReplay).toBeNull()
+
+    bonusHuntStore.getState().requestReplay(saved)
+    expect(bonusHuntStore.getState().pendingReplay?.id).toBe(saved.id)
+
+    // Verify replays persist via shared storage wrapper while pendingReplay stays transient
+    const persisted = readStorage<{ replays?: unknown[]; pendingReplay?: unknown } | null>(
+      BONUS_HUNT_STORAGE_KEY,
+      null,
+    )
+    expect(persisted?.replays).toHaveLength(1)
+    expect(persisted?.pendingReplay).toBeUndefined()
+
+    const consumed = bonusHuntStore.getState().consumePendingReplay()
+    expect(consumed?.id).toBe(saved.id)
+    expect(bonusHuntStore.getState().pendingReplay).toBeNull()
+    expect(bonusHuntStore.getState().consumePendingReplay()).toBeNull()
+
+    bonusHuntStore.getState().clearReplays()
+    expect(bonusHuntStore.getState().replays).toEqual([])
   })
 })

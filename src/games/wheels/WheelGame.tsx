@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { PixiPrizeWheel, type PrizeWheelSegment } from '../../engines/wheel'
 import { nextRoll } from '../../core/rng'
@@ -19,7 +21,7 @@ const RISK_TABLE: Record<Risk, readonly number[]> = {
   High: [0, 0, 0, 0, 0, 0, 0, 0, 0, 9.9],
 }
 
-function stakeColorFor(mult: number): string {
+function segmentColorFor(mult: number): string {
   if (mult <= 0) return '#3b4e5c'
   if (mult < 1.5) return '#00e701'
   if (mult < 2) return '#1475e1'
@@ -36,7 +38,7 @@ function makeSegments(count: SegmentCount, risk: Risk): PrizeWheelSegment[] {
       return {
         label: `${value}×`,
         value,
-        color: stakeColorFor(value),
+        color: segmentColorFor(value),
       }
     })
   }
@@ -46,7 +48,7 @@ function makeSegments(count: SegmentCount, risk: Risk): PrizeWheelSegment[] {
     return {
       label: `${tier}×`,
       value: tier,
-      color: stakeColorFor(tier),
+      color: segmentColorFor(tier),
     }
   })
 }
@@ -62,6 +64,8 @@ function readDockStake(game: string, fallback: number): number {
   return Number.isFinite(val) && val > 0 ? val : fallback
 }
 
+const BEZEL_STUDS = Array.from({ length: 12 }, (_, idx) => idx * 30)
+
 export function WheelGame() {
   const [risk, setRisk] = useState<Risk>('Medium')
   const [segmentCount, setSegmentCount] = useState<SegmentCount>(20)
@@ -69,6 +73,8 @@ export function WheelGame() {
   const [spinning, setSpinning] = useState(false)
   const [lastReturn, setLastReturn] = useState<number | null>(null)
   const [lastMultiplier, setLastMultiplier] = useState<number | null>(null)
+  const [shockwaveKey, setShockwaveKey] = useState(0)
+  const [shockwaveColor, setShockwaveColor] = useState('#00e701')
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
@@ -88,7 +94,6 @@ export function WheelGame() {
 
   const segments = useMemo(() => makeSegments(segmentCount, risk), [segmentCount, risk])
 
-  // Unique color-coded bottom multiplier legend entries
   const legendEntries = useMemo(() => {
     const counts = new Map<number, number>()
     for (const seg of segments) {
@@ -101,7 +106,7 @@ export function WheelGame() {
         mult,
         count,
         chancePct: round2((count / segments.length) * 100),
-        color: stakeColorFor(mult),
+        color: segmentColorFor(mult),
       }))
   }, [segments])
 
@@ -150,6 +155,10 @@ export function WheelGame() {
     const payout = round2(Math.max(0, round.stake * multiplier))
     const net = round2(payout - round.stake)
     creditReturn(payout, 'wheel', { multiplier, segment: index, nonce: round.nonce })
+    playSound('slotWheelLand')
+    setShockwaveColor(segmentColorFor(multiplier))
+    setShockwaveKey((k) => k + 1)
+
     if (payout > 0) {
       if (multiplier >= 5) {
         setBigWin({ amount: payout, multiplier })
@@ -173,7 +182,7 @@ export function WheelGame() {
       createdAt: Date.now(),
       meta: { risk, segments: segments.length },
     }
-    setResults((current) => [result, ...current].slice(0, 12))
+    setResults((current) => [result, ...current].slice(0, 14))
     setLastReturn(payout)
     setLastMultiplier(multiplier)
     setSpinning(false)
@@ -248,9 +257,10 @@ export function WheelGame() {
       }
     >
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-        {/* Top Row: Last Return Badge + Recent Outcomes Pill Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-1.5 text-xs">
+        {/* Live Recent-Multiplier History Ribbon */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-500/30 bg-[#0d1924]/90 px-3.5 py-2 shadow-inner">
+          <div className="inline-flex items-center gap-2 text-xs">
+            <Sparkles className="h-3.5 w-3.5 text-amber-300" />
             <span className="font-semibold text-[var(--text-muted)]">Last Return</span>
             <strong className="font-black text-[var(--accent-primary)] tabular-nums">
               {lastReturn == null ? '—' : `${lastReturn.toFixed(2)} GC`}
@@ -261,36 +271,90 @@ export function WheelGame() {
             aria-label="Recent wheel multipliers"
             className="no-scrollbar flex items-center gap-1.5 overflow-x-auto"
           >
-            {results.slice(0, 8).map((item) => (
-              <span
-                key={item.id}
-                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                  item.won
-                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
-                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                }`}
-              >
-                {item.multiplier.toFixed(2)}×
-              </span>
-            ))}
+            {results.length === 0 ? (
+              <span className="text-[11px] font-semibold text-slate-500">Spin to log multiplier history</span>
+            ) : (
+              results.slice(0, 10).map((item) => {
+                const segColor = segmentColorFor(item.multiplier)
+                return (
+                  <span
+                    key={item.id}
+                    style={{
+                      borderColor: `${segColor}99`,
+                      backgroundColor: item.won ? `${segColor}26` : 'rgba(15,23,42,0.75)',
+                      color: item.won ? '#ffffff' : '#94a3b8',
+                    }}
+                    className="shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums"
+                  >
+                    {item.multiplier.toFixed(2)}×
+                  </span>
+                )
+              })
+            )}
           </div>
         </div>
 
-        {/* Center Stake Wheel Stage */}
-        <div className="flex min-h-[390px] items-center justify-center rounded-2xl border border-[var(--border)] bg-[radial-gradient(circle_at_center,var(--bg-stage-glow),transparent_58%),var(--bg-panel)] p-4">
-          <PixiPrizeWheel
-            segments={segments}
-            selectedIndex={selectedIndex}
-            spinning={spinning}
-            turbo={turboMode}
-            centerLabel={lastMultiplier !== null ? `${lastMultiplier.toFixed(2)}×` : `${topMultiplier.toFixed(2)}×`}
-            onSpinStart={() => playSound('spin')}
-            onComplete={handleComplete}
-            size={390}
-          />
+        {/* Center Metallic-Bezel Wheel Stage with Brass Pointer Glow & Shockwave Ring */}
+        <div className="relative flex min-h-[420px] items-center justify-center overflow-hidden rounded-2xl border border-slate-400/30 bg-[radial-gradient(circle_at_center,rgba(251,191,36,0.08),transparent_56%),linear-gradient(180deg,#122230_0%,#09131c_100%)] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_22px_50px_rgba(0,0,0,0.55)]">
+          {/* High-Contrast Metallic Outer Bezel Ring */}
+          <div className="relative flex items-center justify-center rounded-full border-[5px] border-slate-400/60 bg-[conic-gradient(from_0deg,#334155,#94a3b8,#1e293b,#cbd5e1,#334155)] p-2.5 shadow-[0_0_45px_rgba(0,0,0,0.75),inset_0_2px_6px_rgba(255,255,255,0.4)]">
+            {/* Cardinal Metallic Bezel LED Studs */}
+            {BEZEL_STUDS.map((deg) => (
+              <span
+                key={deg}
+                aria-hidden="true"
+                style={{
+                  transform: `rotate(${deg}deg) translateY(-198px)`,
+                }}
+                className={`pointer-events-none absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity ${
+                  spinning
+                    ? 'animate-pulse bg-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.95)]'
+                    : 'bg-slate-200/80 shadow-[0_0_6px_rgba(255,255,255,0.5)]'
+                }`}
+              />
+            ))}
+
+            {/* Crisp Brass Pointer Glow Crown at 12-o'clock */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-3.5 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center"
+            >
+              <span className="h-5 w-8 rounded-t-full border border-amber-200 bg-gradient-to-b from-amber-200 via-amber-400 to-amber-700 shadow-[0_0_22px_rgba(251,191,36,0.85)]" />
+              <span className="h-2 w-2 -mt-1 rotate-45 bg-amber-300 shadow-[0_0_14px_rgba(251,191,36,0.9)]" />
+            </div>
+
+            {/* Landing Shockwave Ring */}
+            <AnimatePresence>
+              {shockwaveKey > 0 && !spinning && (
+                <motion.div
+                  key={shockwaveKey}
+                  initial={{ scale: 0.72, opacity: 0.95 }}
+                  animate={{ scale: 1.16, opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.65, ease: 'easeOut' }}
+                  aria-hidden="true"
+                  style={{ borderColor: shockwaveColor, boxShadow: `0 0 36px ${shockwaveColor}` }}
+                  className="pointer-events-none absolute inset-0 z-20 rounded-full border-4"
+                />
+              )}
+            </AnimatePresence>
+
+            <div className="rounded-full bg-[#09121a] p-1 shadow-[inset_0_0_24px_rgba(0,0,0,0.85)]">
+              <PixiPrizeWheel
+                segments={segments}
+                selectedIndex={selectedIndex}
+                spinning={spinning}
+                turbo={turboMode}
+                centerLabel={lastMultiplier !== null ? `${lastMultiplier.toFixed(2)}×` : `${topMultiplier.toFixed(2)}×`}
+                onSpinStart={() => playSound('spin')}
+                onComplete={handleComplete}
+                size={380}
+              />
+            </div>
+          </div>
         </div>
 
-        {/* Stake Color-Coded Bottom Multiplier Payout Legend Strip */}
+        {/* Color-Coded Bottom Multiplier Payout Legend Strip */}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {legendEntries.map((entry) => {
             const isLanded = !spinning && lastMultiplier === entry.mult

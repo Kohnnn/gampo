@@ -3,7 +3,7 @@ import { readStorage, writeStorage } from '../utils/storage.js'
 import { applySkinToDocument, walletStore, type AppSkin } from '../core/walletStore'
 import { Header } from './Header'
 import { Sidebar } from './Sidebar'
-import { ChatDock, type ChatDockTab } from './ChatDock'
+import { LiveFloorDrawer } from './LiveFloorDrawer'
 import { MobileNav } from './MobileNav'
 import { ToastRail } from './ToastRail'
 import { FairnessModal } from './FairnessModal'
@@ -13,25 +13,19 @@ const UI_PREFS_KEY = 'gampo_v2_shell_prefs'
 interface ShellPrefs {
   sidebarCollapsed: boolean
   chatOpen: boolean
-  chatTab: ChatDockTab
 }
 
 const DEFAULT_PREFS: ShellPrefs = {
   sidebarCollapsed: false,
   chatOpen: false,
-  chatTab: 'chat',
 }
 
 function loadShellPrefs(): ShellPrefs {
   const stored = readStorage<Partial<ShellPrefs> | null>(UI_PREFS_KEY, null)
   if (!stored || typeof stored !== 'object') return DEFAULT_PREFS
-  const validTab = stored.chatTab === 'chat' || stored.chatTab === 'stats' || stored.chatTab === 'milestones'
-    ? stored.chatTab
-    : 'chat'
   return {
     sidebarCollapsed: Boolean(stored.sidebarCollapsed),
     chatOpen: Boolean(stored.chatOpen),
-    chatTab: validTab,
   }
 }
 
@@ -47,7 +41,6 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
   const [prefs, setPrefs] = useState<ShellPrefs>(loadShellPrefs)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [fairnessOpen, setFairnessOpen] = useState(false)
-  const [chatUnread, setChatUnread] = useState(0)
 
   useEffect(() => {
     applySkinToDocument(activeSkin)
@@ -57,18 +50,12 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
     writeStorage(UI_PREFS_KEY, prefs)
   }, [prefs])
 
-  // Support custom events from any component to open a specific ChatDock tab
   useEffect(() => {
-    const onOpenChat = (event: Event) => {
-      const detail = (event as CustomEvent<{ tab?: ChatDockTab }>).detail
-      const nextTab: ChatDockTab = detail?.tab === 'stats' || detail?.tab === 'milestones'
-        ? detail.tab
-        : 'chat'
-      setPrefs((prev) => ({ ...prev, chatOpen: true, chatTab: nextTab }))
-      if (nextTab === 'chat') setChatUnread(0)
+    const onOpenFloor = () => {
+      setPrefs((prev) => ({ ...prev, chatOpen: true }))
     }
-    document.addEventListener('gampo:open-chat', onOpenChat)
-    return () => document.removeEventListener('gampo:open-chat', onOpenChat)
+    document.addEventListener('gampo:open-chat', onOpenFloor)
+    return () => document.removeEventListener('gampo:open-chat', onOpenFloor)
   }, [])
 
   const handleToggleSidebar = useCallback(() => {
@@ -79,21 +66,8 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
     }
   }, [])
 
-  const handleToggleChat = useCallback(() => {
-    setPrefs((prev) => {
-      const nextOpen = !prev.chatOpen
-      if (nextOpen && prev.chatTab === 'chat') setChatUnread(0)
-      return { ...prev, chatOpen: nextOpen }
-    })
-  }, [])
-
-  const handleChatTabChange = useCallback((tab: ChatDockTab) => {
-    if (tab === 'chat') setChatUnread(0)
-    setPrefs((prev) => ({ ...prev, chatTab: tab }))
-  }, [])
-
-  const handleUnreadDelta = useCallback((count: number) => {
-    setChatUnread((prev) => Math.min(99, prev + count))
+  const handleToggleFloor = useCallback(() => {
+    setPrefs((prev) => ({ ...prev, chatOpen: !prev.chatOpen }))
   }, [])
 
   return (
@@ -113,9 +87,8 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
             onFairness={() => setFairnessOpen(true)}
             onToggleSidebar={handleToggleSidebar}
             sidebarOpen={!prefs.sidebarCollapsed}
-            onToggleChat={handleToggleChat}
+            onToggleChat={handleToggleFloor}
             chatOpen={prefs.chatOpen}
-            chatUnread={chatUnread}
             skin={activeSkin}
           />
 
@@ -126,12 +99,9 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
           </footer>
         </div>
 
-        <ChatDock
+        <LiveFloorDrawer
           open={prefs.chatOpen}
-          tab={prefs.chatTab}
-          onTabChange={handleChatTabChange}
           onClose={() => setPrefs((prev) => ({ ...prev, chatOpen: false }))}
-          onUnreadDelta={handleUnreadDelta}
         />
       </div>
 

@@ -1,34 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { RefreshCw, Shield } from 'lucide-react'
+import { GraduationCap, RefreshCw, Shield, Sparkles, Wand2 } from 'lucide-react'
+import confetti from 'canvas-confetti'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
+import {
+  getVideoPokerOptimalHold,
+  type VideoPokerCard,
+  type VideoPokerRank,
+  type VideoPokerSuit,
+} from '../../core/videoPokerStrategy'
 import type { BetResult } from '../../core/types'
 
-export type VideoPokerSuit = 'clubs' | 'diamonds' | 'hearts' | 'spades'
-export type VideoPokerRank =
-  | '2'
-  | '3'
-  | '4'
-  | '5'
-  | '6'
-  | '7'
-  | '8'
-  | '9'
-  | '10'
-  | 'J'
-  | 'Q'
-  | 'K'
-  | 'A'
-
-export interface VideoPokerCard {
-  rank: VideoPokerRank
-  suit: VideoPokerSuit
-  value: number
-}
+export type { VideoPokerCard, VideoPokerRank, VideoPokerSuit }
 
 export type VideoPokerTier =
   | 'Royal Flush'
@@ -165,9 +152,11 @@ export function VideoPokerGame() {
   const [cards, setCards] = useState<VideoPokerCard[]>(PREVIEW_HAND)
   const [shoe, setShoe] = useState<VideoPokerCard[]>([])
   const [held, setHeld] = useState<boolean[]>([false, false, false, false, false])
+  const [coachEnabled, setCoachEnabled] = useState(true)
   const [stake, setStake] = useState(0)
   const [roundId, setRoundId] = useState(0)
-  const [status, setStatus] = useState('Place a practice stake to deal 5 cards')
+  const [status, setStatus] = useState('Place a practice bet to deal 5 cards')
+  const [jackpotBanner, setJackpotBanner] = useState<string | null>(null)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
@@ -181,14 +170,28 @@ export function VideoPokerGame() {
     return () => window.clearTimeout(timer)
   }, [bigWin])
 
+  useEffect(() => {
+    if (!jackpotBanner) return undefined
+    const timer = window.setTimeout(() => setJackpotBanner(null), 3200)
+    return () => window.clearTimeout(timer)
+  }, [jackpotBanner])
+
   const currentEvaluation = useMemo(() => evaluateVideoPokerHand(cards), [cards])
+  const optimalHold = useMemo(() => getVideoPokerOptimalHold(cards), [cards])
+  const optimalSet = useMemo(() => new Set(optimalHold.holdIndices), [optimalHold.holdIndices])
   const activeWinningTier = phase === 'settled' && currentEvaluation.multiplier > 0 ? currentEvaluation.tier : null
   const previewHoldingTier = phase === 'holding' && currentEvaluation.multiplier > 0 ? currentEvaluation.tier : null
+
+  const matchesOptimal = useMemo(() => {
+    if (phase !== 'holding') return false
+    return held.every((isHeld, idx) => isHeld === optimalSet.has(idx))
+  }, [held, optimalSet, phase])
 
   const dealNewHand = (amount: number) => {
     if (phase === 'holding') return
     if (!placeStake(amount, 'videopoker')) return
     setBigWin(null)
+    setJackpotBanner(null)
 
     const shuffled = shuffle(`videopoker:deal:${Date.now()}`, buildDeck())
     const dealt = shuffled.slice(0, 5)
@@ -200,7 +203,7 @@ export function VideoPokerGame() {
     setHeld([false, false, false, false, false])
     setPhase('holding')
     setRoundId((current) => current + 1)
-    setStatus('Tap cards to HOLD, then press Draw')
+    setStatus('Select cards to HOLD or apply the 9/6 Coach, then Draw')
     playSound('deal')
   }
 
@@ -208,6 +211,12 @@ export function VideoPokerGame() {
     if (phase !== 'holding') return
     setHeld((prev) => prev.map((value, idx) => (idx === index ? !value : value)))
     playSound('click')
+  }
+
+  const applyOptimalHold = () => {
+    if (phase !== 'holding') return
+    setHeld(Array.from({ length: 5 }, (_, idx) => optimalSet.has(idx)))
+    playSound('flip')
   }
 
   const drawCards = () => {
@@ -237,6 +246,20 @@ export function VideoPokerGame() {
         ? `${evaluation.tier} · ${evaluation.multiplier}× (${formatCredits(payout)})`
         : 'No qualifying pair · Deal again',
     )
+
+    if (
+      evaluation.tier === 'Royal Flush' ||
+      evaluation.tier === 'Straight Flush' ||
+      evaluation.tier === 'Four of a Kind'
+    ) {
+      setJackpotBanner(`${evaluation.tier.toUpperCase()} · ${evaluation.multiplier}×`)
+      confetti({
+        particleCount: evaluation.tier === 'Royal Flush' ? 140 : 90,
+        spread: 85,
+        origin: { y: 0.55 },
+        colors: ['#ffce00', '#00e701', '#38bdf8', '#f472b6'],
+      })
+    }
 
     if (evaluation.multiplier >= 5) {
       setBigWin({ amount: payout, multiplier: evaluation.multiplier })
@@ -272,7 +295,7 @@ export function VideoPokerGame() {
       betDockChildren={
         <div className="space-y-2.5">
           <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
-            <span className="text-[var(--text-muted)]">Phase</span>
+            <span className="text-[var(--text-muted)]">Cabinet Phase</span>
             <span
               className={`font-extrabold uppercase tracking-wider ${
                 phase === 'holding'
@@ -285,11 +308,50 @@ export function VideoPokerGame() {
               {phase === 'holding' ? `Hold (${heldCount}/5)` : phase === 'settled' ? 'Settled' : 'Ready'}
             </span>
           </div>
+
+          {/* 9/6 Optimal Hold Coach Toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              setCoachEnabled((v) => !v)
+              playSound('click')
+            }}
+            aria-pressed={coachEnabled}
+            className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-xs font-extrabold transition ${
+              coachEnabled
+                ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.2)]'
+                : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <GraduationCap className="h-3.5 w-3.5" />
+              Hold Coach
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                coachEnabled ? 'bg-emerald-400 text-[#041d11]' : 'bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+              }`}
+            >
+              {coachEnabled ? 'ON' : 'OFF'}
+            </span>
+          </button>
+
+          {coachEnabled && phase === 'holding' && (
+            <button
+              type="button"
+              onClick={applyOptimalHold}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-400/15 py-2 text-xs font-black uppercase tracking-wider text-amber-300 transition hover:bg-amber-400/25"
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              Apply Optimal Hold
+            </button>
+          )}
+
           <button
             type="button"
             disabled={phase !== 'holding'}
             onClick={drawCards}
-            className="stake-cta-primary flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-black uppercase tracking-wider disabled:opacity-35"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] py-2.5 text-xs font-black uppercase tracking-wider text-[var(--accent-primary-ink)] shadow-[0_0_18px_rgba(0,231,1,0.3)] transition hover:brightness-110 disabled:opacity-35"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Draw {phase === 'holding' ? `(${5 - heldCount})` : ''}
@@ -297,13 +359,77 @@ export function VideoPokerGame() {
         </div>
       }
     >
-      <div className="relative flex min-h-[480px] w-full flex-col items-center justify-between gap-5 overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_50%_30%,var(--bg-surface)_0%,var(--bg-canvas)_74%)] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_50px_rgba(0,0,0,0.45)] sm:p-6">
-        {/* Animated 9-Tier Jacks-or-Better Paytable */}
-        <div className="relative z-10 w-full max-w-3xl rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/90 p-3">
+      {/* Glowing Neon Vegas Jacks-or-Better Cabinet */}
+      <div className="relative flex min-h-[520px] w-full flex-col items-center justify-between gap-4 overflow-hidden rounded-2xl border-2 border-amber-400/35 bg-[radial-gradient(ellipse_at_50%_18%,rgba(59,130,246,0.22),rgba(13,20,38,0.96)_48%,rgba(7,10,20,1)_85%)] p-4 shadow-[inset_0_1px_0_rgba(255,215,0,0.22),0_24px_60px_rgba(0,0,0,0.6)] sm:p-6">
+        {/* Neon Vegas Cabinet Rim Glow */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-cyan-400 via-amber-400 to-fuchsia-500 shadow-[0_0_24px_rgba(251,191,36,0.75)]"
+        />
+
+        {/* Marquee Header Bar */}
+        <div className="relative z-10 flex w-full max-w-3xl flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-400/15 px-3 py-1 text-[11px] font-black uppercase tracking-[0.2em] text-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.25)]">
+              <Sparkles className="h-3.5 w-3.5" />
+              9/6 Jacks or Better
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setCoachEnabled((v) => !v)
+                playSound('click')
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-extrabold transition ${
+                coachEnabled
+                  ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
+                  : 'border-white/15 bg-black/35 text-slate-400 hover:text-white'
+              }`}
+            >
+              <GraduationCap className="h-3.5 w-3.5" />
+              Coach: {coachEnabled ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 6).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-emerald-400 text-[#051a05]'
+                    : 'border border-white/15 bg-white/5 text-slate-400'
+                }`}
+              >
+                {item.multiplier}×
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Celebratory Royal Flush / Four-of-a-Kind Neon Burst Banner */}
+        <AnimatePresence>
+          {jackpotBanner && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.82, y: -8 }}
+              animate={{ opacity: 1, scale: [0.96, 1.04, 1], y: 0 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              className="relative z-20 flex items-center gap-2 rounded-xl border-2 border-amber-300 bg-gradient-to-r from-amber-500/30 via-yellow-300/35 to-amber-500/30 px-5 py-2 text-sm font-black tracking-[0.22em] text-amber-100 shadow-[0_0_32px_rgba(251,191,36,0.6)]"
+            >
+              <Sparkles className="h-4 w-4 text-amber-300" />
+              <span>{jackpotBanner}</span>
+              <Sparkles className="h-4 w-4 text-amber-300" />
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Illuminated Interactive 9-Tier Vegas Paytable Ladder */}
+        <div className="relative z-10 w-full max-w-3xl rounded-xl border border-cyan-400/25 bg-[#081226]/90 p-3 shadow-[inset_0_0_24px_rgba(14,165,233,0.12)]">
           <div className="grid grid-cols-3 gap-1.5">
             {VIDEO_POKER_PAYTABLE.map((row) => {
               const isWinner = activeWinningTier === row.tier
               const isCurrentHint = previewHoldingTier === row.tier
+              const isRoyal = row.tier === 'Royal Flush'
               return (
                 <motion.div
                   key={row.tier}
@@ -311,16 +437,18 @@ export function VideoPokerGame() {
                   transition={isWinner ? { repeat: 2, duration: 0.45 } : undefined}
                   className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] transition ${
                     isWinner
-                      ? 'border-[#00e701] bg-[#00e701]/22 text-white shadow-[0_0_20px_rgba(0,231,1,0.38)]'
+                      ? 'border-[#00e701] bg-[#00e701]/22 text-white shadow-[0_0_22px_rgba(0,231,1,0.45)]'
                       : isCurrentHint
-                        ? 'border-[var(--accent-gold)]/75 bg-[var(--accent-gold)]/15 text-[var(--text-primary)] shadow-[0_0_14px_rgba(255,206,0,0.2)]'
-                        : 'border-[var(--border)] bg-[var(--bg-canvas)]/75 text-[var(--text-secondary)]'
+                        ? 'border-amber-400/85 bg-amber-400/20 text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.28)]'
+                        : isRoyal
+                          ? 'border-amber-400/35 bg-gradient-to-r from-amber-500/12 to-fuchsia-500/12 text-amber-100'
+                          : 'border-cyan-400/15 bg-[#0b1933]/85 text-slate-300'
                   }`}
                 >
                   <span className="truncate font-bold">{row.tier}</span>
                   <strong
                     className={`ml-2 shrink-0 font-black tabular-nums ${
-                      isWinner ? 'text-[#00e701]' : 'text-[var(--accent-gold)]'
+                      isWinner ? 'text-[#00e701]' : isRoyal ? 'text-amber-300' : 'text-[var(--accent-gold)]'
                     }`}
                   >
                     {row.multiplier}×
@@ -331,11 +459,12 @@ export function VideoPokerGame() {
           </div>
         </div>
 
-        {/* 5 Crisp High-Contrast Playing Cards with Glowing HELD Ribbon Stamp */}
+        {/* 5 3D-Styled Playing Cards with Crisp Gold HELD Badges & Optimal Hold Emerald Pulse */}
         <div className="relative z-10 grid w-full max-w-3xl grid-cols-5 justify-items-center gap-2 sm:gap-3.5">
           {cards.map((card, index) => {
             const isHeld = phase === 'holding' && held[index]
             const isInteractive = phase === 'holding'
+            const isOptimalTarget = coachEnabled && phase === 'holding' && optimalSet.has(index)
             const isWinningCard = phase === 'settled' && currentEvaluation.multiplier > 0
             const red = card.suit === 'hearts' || card.suit === 'diamonds'
             const symbol = SUIT_SYMBOL[card.suit]
@@ -346,35 +475,56 @@ export function VideoPokerGame() {
                 type="button"
                 disabled={!isInteractive}
                 onClick={() => toggleHold(index)}
-                animate={{ y: isHeld ? -10 : 0 }}
-                whileHover={isInteractive ? { y: isHeld ? -13 : -5 } : undefined}
-                transition={turboMode ? { duration: 0.08 } : { type: 'spring', stiffness: 360, damping: 24 }}
+                initial={turboMode ? { opacity: 0.7 } : { opacity: 0, y: -16, rotateY: -35 }}
+                animate={{ opacity: 1, y: isHeld ? -10 : 0, rotateY: 0 }}
+                whileHover={isInteractive ? { y: isHeld ? -14 : -6, scale: 1.02 } : undefined}
+                transition={turboMode ? { duration: 0.08 } : { type: 'spring', stiffness: 340, damping: 24 }}
                 aria-pressed={isHeld}
-                aria-label={`${card.rank} of ${card.suit}${isHeld ? ' held' : ''}`}
-                className="group relative flex w-full max-w-[116px] flex-col items-center focus:outline-none disabled:cursor-default"
+                aria-label={`${card.rank} of ${card.suit}${isHeld ? ' held' : ''}${isOptimalTarget ? ' recommended hold' : ''}`}
+                className="group relative flex w-full max-w-[122px] flex-col items-center focus:outline-none disabled:cursor-default"
               >
-                <div className="mb-1.5 flex h-5 items-center justify-center">
+                <div className="mb-1.5 flex h-6 items-center justify-center">
                   {isHeld ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#00e701] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#051a05] shadow-[0_0_16px_rgba(0,231,1,0.55)]">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-200/80 bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-300 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#1a1102] shadow-[0_0_18px_rgba(251,191,36,0.7)]">
                       <Shield className="h-2.5 w-2.5" />
                       HELD
                     </span>
+                  ) : isOptimalTarget ? (
+                    <motion.span
+                      animate={{ opacity: [0.65, 1, 0.65] }}
+                      transition={{ duration: 1.4, repeat: Infinity }}
+                      className="inline-flex items-center gap-1 rounded-full border border-emerald-400/70 bg-emerald-500/20 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-300"
+                    >
+                      COACH
+                    </motion.span>
                   ) : (
-                    <span className="text-[9px] font-bold uppercase tracking-widest text-[var(--text-muted)]">
+                    <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500">
                       {isInteractive ? 'TAP' : '—'}
                     </span>
                   )}
                 </div>
 
+                {/* Soft Emerald Pulse Halo on Coach Optimal Holds */}
+                {isOptimalTarget && !isHeld && (
+                  <motion.div
+                    aria-hidden="true"
+                    animate={{ opacity: [0.35, 0.85, 0.35], scale: [0.99, 1.03, 0.99] }}
+                    transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
+                    className="pointer-events-none absolute -inset-1 top-6 rounded-[14px] border-2 border-emerald-400/80 shadow-[0_0_24px_rgba(16,185,129,0.55)]"
+                  />
+                )}
+
                 <div
-                  className={`relative flex aspect-[0.71] w-full select-none flex-col justify-between overflow-hidden rounded-[10px] border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] to-[#f4f7fa] p-2 shadow-[0_14px_26px_rgba(0,0,0,0.46),inset_0_1px_0_#ffffff] transition sm:p-2.5 ${
+                  className={`relative flex aspect-[0.71] w-full select-none flex-col justify-between overflow-hidden rounded-[12px] border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] via-[#f8fafc] to-[#e9eef5] p-2 shadow-[0_18px_30px_rgba(0,0,0,0.58),inset_0_2px_0_#ffffff] transition sm:p-2.5 ${
                     red ? 'text-[#dc2626]' : 'text-[#0f172a]'
                   } ${
                     isHeld
-                      ? 'ring-2 ring-[#00e701] shadow-[0_0_26px_rgba(0,231,1,0.45)]'
-                      : isWinningCard
-                        ? 'ring-2 ring-[var(--accent-gold)] shadow-[0_0_22px_rgba(255,206,0,0.35)]'
-                        : ''
+                      ? 'ring-2 ring-amber-400 shadow-[0_0_28px_rgba(251,191,36,0.52)]'
+                      : isOptimalTarget
+                        ? 'ring-2 ring-emerald-400/90'
+                        : isWinningCard
+                          ? 'ring-2 ring-[#00e701] shadow-[0_0_24px_rgba(0,231,1,0.42)]'
+                          : ''
                   }`}
                 >
                   <div className="flex flex-col items-start leading-none">
@@ -384,7 +534,9 @@ export function VideoPokerGame() {
                     <span className="mt-0.5 text-[13px] leading-none sm:text-[16px]">{symbol}</span>
                   </div>
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                    <span className="text-[34px] leading-none opacity-95 sm:text-[46px]">{symbol}</span>
+                    <span className="text-[34px] leading-none opacity-95 drop-shadow-[0_2px_4px_rgba(0,0,0,0.12)] sm:text-[46px]">
+                      {symbol}
+                    </span>
                   </div>
                   <div className="flex rotate-180 flex-col items-start self-end leading-none">
                     <span className="text-[15px] font-black tracking-tight sm:text-[20px]">
@@ -393,7 +545,7 @@ export function VideoPokerGame() {
                     <span className="mt-0.5 text-[13px] leading-none sm:text-[16px]">{symbol}</span>
                   </div>
 
-                  {/* Crisp Glowing HELD Ribbon Stamp across held card */}
+                  {/* Crisp Gold HELD Ribbon Stamp across held card */}
                   <AnimatePresence>
                     {isHeld && (
                       <motion.div
@@ -402,7 +554,7 @@ export function VideoPokerGame() {
                         exit={{ opacity: 0, scale: 0.8 }}
                         transition={{ duration: 0.14 }}
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 bg-[#00e701]/95 py-1 text-center text-[11px] font-black tracking-[0.24em] text-[#051a05] shadow-[0_0_18px_rgba(0,231,1,0.75)]"
+                        className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 border-y border-amber-200 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 py-1 text-center text-[11px] font-black tracking-[0.26em] text-[#1c1202] shadow-[0_0_20px_rgba(251,191,36,0.85)]"
                       >
                         HELD
                       </motion.div>
@@ -414,13 +566,53 @@ export function VideoPokerGame() {
           })}
         </div>
 
+        {/* Optimal Hold Coach Rationale Bar */}
+        <AnimatePresence>
+          {coachEnabled && phase === 'holding' && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 6 }}
+              className="relative z-10 flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-400/40 bg-emerald-950/45 px-4 py-2.5 text-xs backdrop-blur-sm"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 font-black uppercase tracking-wider text-emerald-300">
+                    <GraduationCap className="h-3.5 w-3.5" />
+                    Optimal Play: {optimalHold.handCategory}
+                  </span>
+                  <span className="rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-black text-amber-300 tabular-nums">
+                    {optimalHold.expectedReturnHint}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-emerald-100/85">
+                  {optimalHold.rationale}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={applyOptimalHold}
+                disabled={matchesOptimal}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-[11px] font-black uppercase tracking-wider transition ${
+                  matchesOptimal
+                    ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-300'
+                    : 'bg-amber-400 text-[#1c1202] shadow-[0_0_16px_rgba(251,191,36,0.4)] hover:brightness-110'
+                }`}
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+                {matchesOptimal ? 'Optimal Locked' : 'Apply Optimal Hold'}
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Bottom Draw CTA + Status Pill */}
         <div className="relative z-10 flex flex-col items-center gap-2.5">
           <button
             type="button"
             disabled={phase !== 'holding'}
             onClick={drawCards}
-            className="stake-cta-primary inline-flex items-center gap-2 rounded-xl px-8 py-3 text-sm font-black uppercase tracking-wider disabled:opacity-35"
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-primary)] px-8 py-3 text-sm font-black uppercase tracking-wider text-[var(--accent-primary-ink)] shadow-[0_0_24px_rgba(0,231,1,0.38)] transition hover:brightness-110 disabled:opacity-35"
           >
             <RefreshCw className="h-4 w-4" />
             Draw {phase === 'holding' ? `(${5 - heldCount} ${5 - heldCount === 1 ? 'card' : 'cards'})` : ''}

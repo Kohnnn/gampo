@@ -5,14 +5,18 @@ import {
   BookOpen,
   ChevronRight,
   Coins,
+  Film,
   Flame,
   Gift,
   Layers,
+  Lock,
   Play,
+  RotateCcw,
   RotateCw,
   ShieldCheck,
   Sparkles,
   Star,
+  Swords,
   X,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -28,14 +32,16 @@ import {
   bonusHuntStore,
   useBonusHuntStore,
   type QueuedBonusEntry,
+  type RecordedReplay,
 } from '../../core/bonusHuntStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
-import { nextInt } from '../../core/rng'
+import { nextFloat, nextInt, verifyRoll } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
 import {
   PixiSlotCabinet,
   STANDALONE_SLOT_IDS,
+  evaluateSlot,
   slotTemplates,
   type PixiSlotCabinetHandle,
   type SlotEvaluation,
@@ -46,6 +52,7 @@ import {
 import {
   chooseBookSpecialSymbol,
   rollHoldAndWinRespin,
+  type HoldAndWinCoin,
   type HoldAndWinState,
   type RoamingWild,
 } from '../../engines/slot/slotMath'
@@ -67,6 +74,76 @@ type BonusBanner = {
   nextHuntEntry?: QueuedBonusEntry | null
 }
 
+type WantedBonusMode = 'train-robbery' | 'duel-at-dawn' | 'dead-mans-hand'
+
+const WANTED_BONUS_MODES: ReadonlyArray<{
+  id: WantedBonusMode
+  label: string
+  badge: string
+  costMultiplier: number
+  summary: string
+}> = [
+  {
+    id: 'train-robbery',
+    label: 'Great Train Robbery',
+    badge: '10 FS · STICKY WILDS',
+    costMultiplier: 80,
+    summary: '10 Free Spins where every expanded Wild reel locks sticky across the entire bonus.',
+  },
+  {
+    id: 'duel-at-dawn',
+    label: 'Duel at Dawn',
+    badge: '10 FS · VS UP TO 100×',
+    costMultiplier: 100,
+    summary: '10 Free Spins with elevated VS Duel shootouts locking up to 100× multipliers.',
+  },
+  {
+    id: 'dead-mans-hand',
+    label: 'Dead Man’s Hand',
+    badge: '2-PHASE COLLECT → SHOWDOWN',
+    costMultiplier: 250,
+    summary: 'Phase 1: 3-Respin Collect Wilds & Multipliers → Phase 2: 3 Showdown Spins applying ALL collected Wilds & total Multiplier.',
+  },
+]
+
+const VEGAS_INTERACTIVE_WEDGES = [
+  { label: '10×', mult: 10, color: '#1e293b', accent: '#38bdf8' },
+  { label: '15×', mult: 15, color: '#3b1224', accent: '#fb7185' },
+  { label: '25×', mult: 25, color: '#172554', accent: '#60a5fa' },
+  { label: '40×', mult: 40, color: '#3b0764', accent: '#c084fc' },
+  { label: '75×', mult: 75, color: '#064e3b', accent: '#34d399' },
+  { label: '100×', mult: 100, color: '#7c2d12', accent: '#fb923c' },
+  { label: '250×', mult: 250, color: '#701a75', accent: '#f472b6' },
+  { label: 'GRAND 500×', mult: 500, color: '#713f12', accent: '#fde047' },
+] as const
+
+type DeadMansHandState = {
+  phase: 'collect' | 'showdown'
+  respinsLeft: number
+  collectedWilds: number
+  collectedMult: number
+  wave: number
+  lastReveal: string
+  pending: PendingSpin
+}
+
+type VaultDoorPickState = {
+  pickedDoor: number | null
+  revealedPrize: { label: string; detail: string; modifier: HoldAndWinCoin['modifier']; value: number } | null
+  session: HoldSession
+}
+
+type VegasWheelStageState = {
+  stake: number
+  debit: number
+  isSuper: boolean
+  spinning: boolean
+  rotationDeg: number
+  landedIndex: number | null
+  wonGc: number
+  seed: string
+}
+
 type PendingSpin = {
   stake: number
   roundDebit: number
@@ -83,9 +160,12 @@ type PendingSpin = {
   bookSpecialSymbolId?: string
   spots: Record<string, number>
   globalOrbMult: number
+  orbHistory: number[]
   trailStep: number
   roamingWilds: RoamingWild[]
   huntBonusId?: string
+  wantedMode?: WantedBonusMode
+  bestSpinEval?: SlotEvaluation | null
 }
 
 type PreBonusOffer = {
@@ -121,6 +201,64 @@ function rollPreBonusChest(slotId: string, chestIndex: number, sequence: number)
 function slotRouteForId(slotId: string): string {
   if (slotId === 'tome-of-life' || slotId === 'tomeoflife') return '/tome-of-life'
   return `/${slotId}`
+}
+
+function buildDeterministicReplayEvaluation(
+  replay: RecordedReplay,
+  slotId: SlotTemplateId,
+): SlotEvaluation {
+  const tpl = slotTemplates[slotId]
+  const seed = replay.seed || replay.id
+  const fairness = {
+    serverSeedHash: seed.padEnd(16, '0'),
+    clientSeed: 'replay-theater',
+    nonce: Math.max(1, Math.floor(verifyRoll(seed, 'replay-nonce', 1, slotId) * 9999)),
+    roll: verifyRoll(seed, 'replay-roll', 1, slotId),
+    game: slotId,
+    digest: seed,
+    verifiedAt: replay.timestamp,
+  }
+
+  let grid: string[][]
+  let reelHeights: number[]
+
+  if (replay.snapshot && replay.snapshot.grid.length === tpl.reels) {
+    grid = replay.snapshot.grid.map((col) => [...col])
+    reelHeights = replay.snapshot.reelHeights.length === tpl.reels
+      ? [...replay.snapshot.reelHeights]
+      : Array.from({ length: tpl.reels }, () => tpl.rows)
+  } else {
+    const heroSym = tpl.symbols.find((s) => s.id.endsWith('-hero')) ?? tpl.symbols[0]
+    const wildSym = tpl.symbols.find((s) => s.kind === 'wild') ?? heroSym
+    reelHeights = Array.from({ length: tpl.reels }, () => tpl.rows)
+    grid = Array.from({ length: tpl.reels }, (_, col) =>
+      Array.from({ length: tpl.rows }, (_, row) => {
+        if (row === Math.floor(tpl.rows / 2)) {
+          return col === 2 ? wildSym.id : heroSym.id
+        }
+        const roll = verifyRoll(seed, 'replay-cell', col * 11 + row + 1, slotId)
+        const idx = Math.floor(roll * tpl.symbols.length)
+        return tpl.symbols[idx % tpl.symbols.length].id
+      }),
+    )
+  }
+
+  const baseEval = evaluateSlot(slotId, grid, replay.stakeGc, fairness, {
+    reelHeights,
+    allowCascades: false,
+    topTrackerRow: replay.snapshot?.topTrackerRow,
+    syncedReels: replay.snapshot?.syncedReels,
+  })
+
+  return {
+    ...baseEval,
+    stake: replay.stakeGc,
+    totalPayout: replay.totalWinGc,
+    effectiveMultiplier: replay.totalMult,
+    waysToWin: replay.snapshot?.waysToWin ?? baseEval.waysToWin,
+    freeSpinsAwarded: replay.snapshot?.freeSpinsAwarded ?? baseEval.freeSpinsAwarded,
+    bonusWheelMultiplier: replay.snapshot?.bonusWheelMultiplier ?? baseEval.bonusWheelMultiplier,
+  }
 }
 
 function makeResult(
@@ -271,6 +409,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const togglePinnedGame = useWalletStore((state) => state.togglePinnedGame)
 
   const collectMode = useBonusHuntStore((s) => s.collectMode)
+  const pendingReplay = useBonusHuntStore((s) => s.pendingReplay)
   const openingBonus = useBonusHuntStore((s) =>
     s.openingIndex !== null ? s.queuedBonuses[s.openingIndex] ?? null : null,
   )
@@ -295,6 +434,21 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const [bonusBanner, setBonusBanner] = useState<BonusBanner | null>(null)
   const [preBonusOffer, setPreBonusOffer] = useState<PreBonusOffer | null>(null)
   const [lastEvaluation, setLastEvaluation] = useState<SlotEvaluation | null>(null)
+
+  // Bespoke Flagship Bonus Stage states
+  const [deadMansHand, setDeadMansHand] = useState<DeadMansHandState | null>(null)
+  const [vaultDoorPick, setVaultDoorPick] = useState<VaultDoorPickState | null>(null)
+  const [vegasWheel, setVegasWheel] = useState<VegasWheelStageState | null>(null)
+  const [vegasFlapKick, setVegasFlapKick] = useState(false)
+  const [orbHistory, setOrbHistory] = useState<number[]>([])
+  const vegasRafRef = useRef<number | null>(null)
+  const dmhTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const vaultPickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Deterministic Slot Replay Theater state
+  const [activeReplay, setActiveReplay] = useState<RecordedReplay | null>(null)
+  const [replaySpeed, setReplaySpeed] = useState<SlotSpinSpeed>('normal')
+  const replayModeRef = useRef(false)
 
   // Smart Auto-Spin state
   const [autoConfig, setAutoConfig] = useState<AutoSpinConfig>(DEFAULT_AUTO_SPIN_CONFIG)
@@ -368,11 +522,11 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   }, [])
 
   const openFeatureBuyModal = useCallback(() => {
-    if (busy || freeSpins > 0 || preBonusOffer) return
+    if (busy || freeSpins > 0 || preBonusOffer || deadMansHand || vaultDoorPick || vegasWheel || activeReplay) return
     setPaytableOpen(false)
     setFeatureBuyOpen(true)
     playSound('click')
-  }, [busy, freeSpins, preBonusOffer])
+  }, [activeReplay, busy, deadMansHand, freeSpins, preBonusOffer, vaultDoorPick, vegasWheel])
 
   const selectSpeed = useCallback((option: SlotSpinSpeed) => {
     playSound('click')
@@ -410,8 +564,17 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     stopAutoSpin()
     if (timerRef.current) clearTimeout(timerRef.current)
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current)
+    if (dmhTimerRef.current) clearTimeout(dmhTimerRef.current)
+    if (vaultPickTimerRef.current) clearTimeout(vaultPickTimerRef.current)
+    if (vegasRafRef.current !== null) cancelAnimationFrame(vegasRafRef.current)
     holdSessionRef.current = null
     pendingRef.current = null
+    replayModeRef.current = false
+    setActiveReplay(null)
+    setDeadMansHand(null)
+    setVaultDoorPick(null)
+    setVegasWheel(null)
+    setOrbHistory([])
     setBusy(false)
     setPreBonusOffer(null)
     setHoldAndWinLive(null)
@@ -441,6 +604,9 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current)
     if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current)
     if (autoTimerRef.current) clearTimeout(autoTimerRef.current)
+    if (dmhTimerRef.current) clearTimeout(dmhTimerRef.current)
+    if (vaultPickTimerRef.current) clearTimeout(vaultPickTimerRef.current)
+    if (vegasRafRef.current !== null) cancelAnimationFrame(vegasRafRef.current)
     pendingRef.current = null
     holdSessionRef.current = null
     autoActiveRef.current = false
@@ -449,9 +615,9 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
 
   // Dynamic per-slot Idle -> Bonus BGM crossfade
   useEffect(() => {
-    const inBonus = freeSpins > 0 || Boolean(holdAndWinLive?.triggered)
+    const inBonus = freeSpins > 0 || Boolean(holdAndWinLive?.triggered) || Boolean(deadMansHand) || Boolean(vegasWheel)
     bgmEngine.setSlotTheme(template.id, inBonus ? 'bonus' : 'idle')
-  }, [freeSpins, holdAndWinLive?.triggered, template.id])
+  }, [deadMansHand, freeSpins, holdAndWinLive?.triggered, template.id, vegasWheel])
 
   const addResult = useCallback((result: SlotEvaluation, betStake: number, freeSpin: boolean) => {
     const entry = makeResult(result, betStake, workspaceGame, templateId, freeSpin)
@@ -465,8 +631,11 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     } else if (!freeSpin) {
       setLastWin(0)
     }
-    if (payout >= betStake * 10 && betStake > 0) {
+    // Zero modal stacking: >= 15x uses PixiSlotCabinet's extended 4-tier Beat 4 celebration; 10x-14.99x uses BigWinOverlay
+    if (betStake > 0 && payout >= betStake * 10 && payout < betStake * 15) {
       setBigWin({ amount: payout, multiplier: payout / betStake })
+      playSound('bigwin')
+    } else if (betStake > 0 && payout >= betStake * 15) {
       playSound('bigwin')
     }
   }, [templateId, workspaceGame])
@@ -537,6 +706,39 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     }, delay)
   }, [stake, stopAutoSpin])
 
+  const recordHitReplayIfEligible = useCallback((
+    stakeGc: number,
+    totalWinGc: number,
+    seed: string,
+    bonusMode?: string,
+    bestEval?: SlotEvaluation | null,
+  ) => {
+    if (replayModeRef.current || stakeGc <= 0 || totalWinGc <= 0) return
+    const totalMult = round2(totalWinGc / stakeGc)
+    if (totalMult < 20) return
+    bonusHuntStore.getState().recordReplay({
+      slotId: template.id,
+      slotTitle: template.title,
+      seed: seed || `${template.id}-${Date.now().toString(36)}`,
+      stakeGc,
+      totalMult,
+      totalWinGc: round2(totalWinGc),
+      bonusMode,
+      snapshot: bestEval
+        ? {
+            grid: bestEval.grid,
+            reelHeights: bestEval.reelHeights,
+            effectiveMultiplier: bestEval.effectiveMultiplier,
+            waysToWin: bestEval.waysToWin,
+            freeSpinsAwarded: bestEval.freeSpinsAwarded,
+            bonusWheelMultiplier: bestEval.bonusWheelMultiplier,
+            topTrackerRow: bestEval.topTrackerRow,
+            syncedReels: bestEval.syncedReels,
+          }
+        : undefined,
+    })
+  }, [template.id, template.title])
+
   const finishOrContinue = useCallback((pending: PendingSpin) => {
     if (pending.freeRemaining > 0) {
       setFreeSpins(pending.freeRemaining)
@@ -553,6 +755,20 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       winGc: pending.roundPayout,
     })
 
+    // Auto-record Replay Hall entry for >= 20x hits
+    const modeLabel = pending.wantedMode
+      ? WANTED_BONUS_MODES.find((m) => m.id === pending.wantedMode)?.label
+      : pending.freeSpinsPlayed > 0
+        ? 'Free Spins'
+        : undefined
+    recordHitReplayIfEligible(
+      pending.stake,
+      pending.roundPayout,
+      pending.bestSpinEval?.fairness.digest ?? `${template.id}-${Date.now().toString(36)}`,
+      modeLabel,
+      pending.bestSpinEval,
+    )
+
     let nextHuntEntry: QueuedBonusEntry | null = null
     if (pending.huntBonusId) {
       bonusHuntStore.getState().recordOpenedBonus(pending.huntBonusId, pending.roundPayout)
@@ -565,7 +781,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       showBanner(
         {
           kind: 'recap',
-          badge: pending.huntBonusId ? 'BONUS HUNT OPENED' : 'BONUS COMPLETE',
+          badge: pending.huntBonusId ? 'BONUS HUNT OPENED' : modeLabel ? `${modeLabel.toUpperCase()} RECAP` : 'BONUS COMPLETE',
           title: `${formatCredits(pending.roundPayout)} Won`,
           subtitle: `${pending.freeSpinsPlayed} Free Spins · Peak ${formatMultiplier(pending.peakMultiplier)}`,
           detail: nextHuntEntry
@@ -580,6 +796,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       }
     }
 
+    setDeadMansHand(null)
     setFreeSpins(0)
     setFreeSpinsTotal(0)
     setGlobalMult(1)
@@ -587,6 +804,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     setActiveSpots(null)
     setCollectorTrailStep(0)
     setGlobalOrbMult(0)
+    setOrbHistory([])
     setRoamingWilds(null)
     pendingRef.current = null
     setBusy(false)
@@ -597,7 +815,279 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       pending.roundPayout,
       pending.bonusTriggeredInRound,
     )
-  }, [evaluateAutoContinuation, queue, showBanner, startFreeSpin, template.id, template.title])
+  }, [evaluateAutoContinuation, queue, recordHitReplayIfEligible, showBanner, startFreeSpin, template.id, template.title])
+
+  // Wanted Revelation: Launch one of the 3 selectable flagship bonus modes
+  const launchWantedBonusMode = useCallback((offer: PreBonusOffer, mode: WantedBonusMode) => {
+    setPreBonusOffer(null)
+    if (mode === 'dead-mans-hand') {
+      // Phase 1: 3-Respin Collect Wilds & Multipliers
+      const dmhPending: PendingSpin = {
+        ...offer.pending,
+        wantedMode: 'dead-mans-hand',
+        featureTier: 'super',
+        freeRemaining: 3,
+        freeTotal: 3,
+      }
+      pendingRef.current = dmhPending
+      playSound('slotBonusIntro')
+      setDeadMansHand({
+        phase: 'collect',
+        respinsLeft: 3,
+        collectedWilds: 2,
+        collectedMult: Math.max(2, offer.startMultiplier),
+        wave: 0,
+        lastReveal: 'Phase 1: Collect Wild cards & Multipliers (3 Respins reset on hit)!',
+        pending: dmhPending,
+      })
+      return
+    }
+
+    const totalSpins = Math.max(10, offer.freeSpins)
+    const startMult = mode === 'duel-at-dawn' ? Math.max(2, offer.startMultiplier) : Math.max(1, offer.startMultiplier)
+    const nextPending: PendingSpin = {
+      ...offer.pending,
+      wantedMode: mode,
+      featureTier: mode === 'duel-at-dawn' ? 'super' : 'standard',
+      freeRemaining: totalSpins,
+      freeTotal: totalSpins,
+      globalMultiplier: startMult,
+      stickyWildReels: mode === 'train-robbery' ? (offer.pending.stickyWildReels.length > 0 ? offer.pending.stickyWildReels : [2]) : [],
+      peakMultiplier: Math.max(offer.pending.peakMultiplier, startMult),
+    }
+    pendingRef.current = nextPending
+    setFreeSpins(totalSpins)
+    setFreeSpinsTotal(totalSpins)
+    setGlobalMult(startMult)
+    playSound('slotBonusIntro')
+    showBanner(
+      {
+        kind: 'intro',
+        badge: mode === 'train-robbery' ? 'GREAT TRAIN ROBBERY' : 'DUEL AT DAWN',
+        title: `${totalSpins} Free Spins Started`,
+        subtitle:
+          mode === 'train-robbery'
+            ? 'Sticky Wild reels lock across the entire bonus!'
+            : 'Elevated VS Duel shootouts up to 100× every spin!',
+      },
+      3200,
+    )
+    queue(startFreeSpin)
+  }, [queue, showBanner, startFreeSpin])
+
+  // Wanted Revelation: Step Dead Man's Hand Phase 1 Collect Respin -> Phase 2 Showdown
+  const stepDeadMansHandCollect = useCallback(() => {
+    setDeadMansHand((curr) => {
+      if (!curr || curr.phase !== 'collect') return curr
+      const nextWave = curr.wave + 1
+      const hitRoll = nextInt(`wanted:dmh-hit:${sequenceRef.current}:${nextWave}`, 100)
+      const landed = hitRoll < 68 && nextWave <= 6
+      let addWilds = 0
+      let addMult = 0
+      if (landed) {
+        addWilds = 1 + nextInt(`wanted:dmh-w:${sequenceRef.current}:${nextWave}`, 3)
+        const multPool = [1, 2, 3, 5, 10]
+        addMult = multPool[nextInt(`wanted:dmh-m:${sequenceRef.current}:${nextWave}`, multPool.length)]
+        playSound('slotHoldFill', { step: Math.min(10, nextWave) })
+      } else {
+        playSound('slotStop')
+      }
+
+      const nextWilds = Math.min(20, curr.collectedWilds + addWilds)
+      const nextMult = curr.collectedMult + addMult
+      const nextRespins = landed && nextWave < 6 ? 3 : curr.respinsLeft - 1
+
+      if (nextRespins <= 0 || nextWave >= 6) {
+        // Transition to Phase 2: 3 Showdown Spins applying ALL collected Wilds & total Multiplier!
+        const wildReelCount = Math.min(4, Math.max(1, Math.ceil(nextWilds / 4)))
+        const stickyCols = [1, 2, 3, 0].slice(0, wildReelCount)
+        const showdownPending: PendingSpin = {
+          ...curr.pending,
+          wantedMode: 'dead-mans-hand',
+          featureTier: 'super',
+          freeRemaining: 3,
+          freeTotal: 3,
+          globalMultiplier: nextMult,
+          stickyWildReels: stickyCols,
+          peakMultiplier: Math.max(curr.pending.peakMultiplier, nextMult),
+        }
+        pendingRef.current = showdownPending
+        setFreeSpins(3)
+        setFreeSpinsTotal(3)
+        setGlobalMult(nextMult)
+        playSound('slotDuelShot')
+        showBanner(
+          {
+            kind: 'intro',
+            badge: 'DEAD MAN’S HAND · PHASE 2 SHOWDOWN',
+            title: `3 Showdown Spins · ${nextWilds} Wilds · ${nextMult}× Mult`,
+            subtitle: `${stickyCols.length} Sticky Wild Reels locked for all 3 Showdown spins!`,
+          },
+          3600,
+        )
+        if (dmhTimerRef.current) clearTimeout(dmhTimerRef.current)
+        dmhTimerRef.current = setTimeout(() => {
+          setDeadMansHand(null)
+          startFreeSpin()
+        }, speedRef.current === 'instant' ? 140 : 760)
+        return {
+          ...curr,
+          phase: 'showdown',
+          respinsLeft: 0,
+          collectedWilds: nextWilds,
+          collectedMult: nextMult,
+          wave: nextWave,
+          lastReveal: `SHOWDOWN READY! ${nextWilds} Wilds + ${nextMult}× locked for 3 spins!`,
+          pending: showdownPending,
+        }
+      }
+
+      return {
+        ...curr,
+        respinsLeft: nextRespins,
+        collectedWilds: nextWilds,
+        collectedMult: nextMult,
+        wave: nextWave,
+        lastReveal: landed
+          ? `Collected +${addWilds} Wilds & +${addMult}× Mult! Respins reset to 3.`
+          : `Blank draw — ${nextRespins} collect respin${nextRespins === 1 ? '' : 's'} left.`,
+      }
+    })
+  }, [showBanner, startFreeSpin])
+
+  // Bars: Interactive 3D Neon Vegas Bonus Wheel Spin & Settlement
+  const spinVegasBonusWheel = useCallback(() => {
+    setVegasWheel((curr) => {
+      if (!curr || curr.spinning || curr.landedIndex !== null) return curr
+      const roll = nextFloat(`bars:neon-wheel:${sequenceRef.current++}`)
+      const weights = curr.isSuper
+        ? [8, 12, 20, 22, 18, 12, 6, 2]
+        : [26, 24, 20, 14, 8, 5, 2.2, 0.8]
+      const totalWeight = weights.reduce((a, b) => a + b, 0)
+      let cursor = roll * totalWeight
+      let targetIdx = 0
+      for (let i = 0; i < weights.length; i += 1) {
+        cursor -= weights[i]
+        if (cursor <= 0) {
+          targetIdx = i
+          break
+        }
+      }
+
+      const wedgeSpan = 360 / VEGAS_INTERACTIVE_WEDGES.length
+      // Align chosen wedge center cleanly under top pointer (0 deg)
+      const targetCenter = targetIdx * wedgeSpan + wedgeSpan / 2
+      const finalRot = 360 * 6 + (360 - targetCenter)
+      const durationMs = speedRef.current === 'instant' ? 350 : speedRef.current === 'turbo' ? 2200 : 4400
+      const startTs = performance.now()
+      let lastWedgeTick = -1
+
+      playSound('slotStart')
+
+      const animate = (now: number) => {
+        const u = Math.min(1, (now - startTs) / durationMs)
+        const eased = 1 - Math.pow(1 - u, 4)
+        const deg = finalRot * eased
+        const wedgeIdx = Math.floor(deg / wedgeSpan)
+        if (wedgeIdx !== lastWedgeTick && u < 0.995) {
+          lastWedgeTick = wedgeIdx
+          playSound('upgraderTick', { rate: 0.85 + (1 - u) * 0.45, volumeScale: 0.55 })
+          setVegasFlapKick(true)
+          setTimeout(() => setVegasFlapKick(false), 65)
+        }
+
+        if (u < 1) {
+          setVegasWheel((prev) => (prev ? { ...prev, rotationDeg: deg } : prev))
+          vegasRafRef.current = requestAnimationFrame(animate)
+        } else {
+          const prize = VEGAS_INTERACTIVE_WEDGES[targetIdx]
+          const wonGc = round2(curr.stake * prize.mult)
+          playSound(prize.mult >= 100 ? 'slotJackpot' : 'slotWheelLand')
+          creditReturn(wonGc, workspaceGame, {
+            templateId: 'bars',
+            vegasWheelBonus: true,
+            multiplier: prize.mult,
+          })
+          bonusHuntStore.getState().recordSessionSpin({
+            slotId: 'bars',
+            slotTitle: template.title,
+            stakeGc: curr.debit,
+            winGc: wonGc,
+          })
+          recordHitReplayIfEligible(curr.stake, wonGc, curr.seed, `Vegas Wheel ${prize.label}`, lastEvaluation)
+          setLastWin(wonGc)
+          setWinPulseKey((k) => k + 1)
+          setVegasWheel((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  spinning: false,
+                  rotationDeg: finalRot,
+                  landedIndex: targetIdx,
+                  wonGc,
+                }
+              : prev,
+          )
+        }
+      }
+      vegasRafRef.current = requestAnimationFrame(animate)
+
+      return { ...curr, spinning: true }
+    })
+  }, [creditReturn, lastEvaluation, recordHitReplayIfEligible, template.title, workspaceGame])
+
+  const closeVegasBonusWheel = useCallback(() => {
+    if (vegasRafRef.current !== null) {
+      cancelAnimationFrame(vegasRafRef.current)
+      vegasRafRef.current = null
+    }
+    const finished = vegasWheel
+    setVegasWheel(null)
+    pendingRef.current = null
+    setBusy(false)
+    if (finished && finished.landedIndex !== null) {
+      evaluateAutoContinuation(finished.stake, finished.debit, finished.wonGc, true)
+    }
+  }, [evaluateAutoContinuation, vegasWheel])
+
+  // Launch Deterministic Slot Replay Playback
+  const startReplayPlayback = useCallback((replay: RecordedReplay, speedOverride?: SlotSpinSpeed) => {
+    if (!cabinetRef.current) return
+    stopAutoSpin()
+    setBigWin(null)
+    clearBanner()
+    setPreBonusOffer(null)
+    setDeadMansHand(null)
+    setVaultDoorPick(null)
+    setVegasWheel(null)
+    pendingRef.current = null
+    holdSessionRef.current = null
+    replayModeRef.current = true
+    setActiveReplay(replay)
+    setStake(replay.stakeGc)
+    setLastWin(0)
+    setBusy(true)
+    const evalRes = buildDeterministicReplayEvaluation(replay, templateId)
+    const chosenSpeed = speedOverride ?? replaySpeed
+    cabinetRef.current.playReplay(evalRes, chosenSpeed)
+  }, [clearBanner, replaySpeed, stopAutoSpin, templateId])
+
+  const exitReplayMode = useCallback(() => {
+    replayModeRef.current = false
+    setActiveReplay(null)
+    setBusy(false)
+  }, [])
+
+  // Auto-consume pendingReplay targeting this slot
+  useEffect(() => {
+    if (!pendingReplay) return
+    if (pendingReplay.slotId !== template.id) return
+    if (busy || freeSpins > 0 || preBonusOffer || deadMansHand || vaultDoorPick || vegasWheel) return
+    if (!cabinetRef.current) return
+    const consumed = bonusHuntStore.getState().consumePendingReplay()
+    if (!consumed) return
+    startReplayPlayback(consumed)
+  }, [busy, deadMansHand, freeSpins, pendingReplay, preBonusOffer, startReplayPlayback, template.id, vaultDoorPick, vegasWheel])
 
   // Launch Free Spins from a Pre-Bonus Offer (optionally boosted by Mystery Chest)
   const launchPreBonusOffer = useCallback((
@@ -710,9 +1200,11 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       bookSpecialSymbolId: chosenBookId,
       spots: {},
       globalOrbMult: 0,
+      orbHistory: [],
       trailStep: 0,
       roamingWilds: [],
       huntBonusId: openingBonus.id,
+      bestSpinEval: null,
     }
 
     setStake(openingBonus.stakeGc)
@@ -806,12 +1298,14 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       setLastWin(round2(res.totalValue))
       setWinPulseKey((k) => k + 1)
 
-      if (res.totalValue >= finishedPending.stake * 10) {
+      if (res.totalValue >= finishedPending.stake * 10 && res.totalValue < finishedPending.stake * 15) {
         playSound(res.jackpotDrop ? 'slotJackpot' : 'slotCoinShower')
         setBigWin({
           amount: round2(res.totalValue),
           multiplier: res.totalValue / Math.max(1, finishedPending.stake),
         })
+      } else if (res.totalValue >= finishedPending.stake * 15) {
+        playSound(res.jackpotDrop ? 'slotJackpot' : 'slotCoinShower')
       }
 
       showBanner(
@@ -836,7 +1330,95 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     holdTimerRef.current = setTimeout(stepHoldAndWinRespin, delay)
   }, [creditReturn, finishOrContinue, showBanner, templateId, workspaceGame])
 
+  // Vault Rush: Interactive Pick-a-Vault Steel Door before Respin 1
+  const handlePickVaultDoor = useCallback((doorIdx: number) => {
+    setVaultDoorPick((curr) => {
+      if (!curr || curr.pickedDoor !== null) return curr
+      const prizeRoll = nextInt(`vault:steel-door:${sequenceRef.current++}:${doorIdx}`, 3)
+      const existing = [...curr.session.state.lockedCoins]
+      const occupied = new Set(existing.map((c) => `${c.col}:${c.row}`))
+      let openCol = 0
+      let openRow = 0
+      outer: for (let c = 0; c < template.reels; c += 1) {
+        for (let r = 0; r < template.rows; r += 1) {
+          if (!occupied.has(`${c}:${r}`)) {
+            openCol = c
+            openRow = r
+            break outer
+          }
+        }
+      }
+
+      let revealedPrize: NonNullable<VaultDoorPickState['revealedPrize']>
+      const nextCoins = existing.map((c) => ({ ...c }))
+      if (prizeRoll === 0) {
+        const sumVals = Math.max(10, nextCoins.reduce((s, c) => s + c.value, 0))
+        nextCoins.push({ col: openCol, row: openRow, value: sumVals, modifier: 'collector' })
+        revealedPrize = {
+          label: `COLLECTOR (${sumVals}×)`,
+          detail: 'Pre-locked Collector absorbs all starting vault coins!',
+          modifier: 'collector',
+          value: sumVals,
+        }
+      } else if (prizeRoll === 1) {
+        for (const coin of nextCoins) {
+          coin.value = Math.min(500, coin.value * 2)
+        }
+        nextCoins.push({ col: openCol, row: openRow, value: 10, modifier: 'doubler' })
+        revealedPrize = {
+          label: 'DOUBLER ×2',
+          detail: 'All locked vault coins doubled + Doubler pre-locked!',
+          modifier: 'doubler',
+          value: 10,
+        }
+      } else {
+        nextCoins.push({ col: openCol, row: openRow, value: 50, modifier: 'coin' })
+        revealedPrize = {
+          label: '50× GOLD COIN',
+          detail: '50× Bullion Coin pre-locked onto the vault grid!',
+          modifier: 'coin',
+          value: 50,
+        }
+      }
+
+      const nextTotalValue = round2(nextCoins.reduce((s, c) => s + c.value * curr.session.pending.stake, 0))
+      const updatedState: HoldAndWinState = {
+        ...curr.session.state,
+        lockedCoins: nextCoins,
+        totalValue: nextTotalValue,
+      }
+      const updatedSession: HoldSession = {
+        ...curr.session,
+        state: updatedState,
+      }
+      holdSessionRef.current = updatedSession
+      setHoldAndWinLive({ ...updatedState, triggered: true })
+      playSound('slotJackpot')
+
+      if (vaultPickTimerRef.current) clearTimeout(vaultPickTimerRef.current)
+      vaultPickTimerRef.current = setTimeout(() => {
+        setVaultDoorPick(null)
+        stepHoldAndWinRespin()
+      }, speedRef.current === 'instant' ? 180 : 980)
+
+      return {
+        pickedDoor: doorIdx,
+        revealedPrize,
+        session: updatedSession,
+      }
+    })
+  }, [stepHoldAndWinRespin, template.reels, template.rows])
+
   const handleSpinComplete = useCallback((evaluation: SlotEvaluation) => {
+    // Deterministic Replay Mode: NEVER deduct or credit GC, never pollute session stats or re-record!
+    if (replayModeRef.current) {
+      setLastEvaluation(evaluation)
+      setLastWin(round2(evaluation.totalPayout))
+      setWinPulseKey((k) => k + 1)
+      setBusy(false)
+      return
+    }
+
     const pending = pendingRef.current
     if (!pending) return
     const freeSpin = pending.freeRemaining > 0
@@ -858,17 +1440,48 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     if (evaluation.globalOrbMultiplier !== undefined) setGlobalOrbMult(evaluation.globalOrbMultiplier)
     if (evaluation.roamingWilds) setRoamingWilds(evaluation.roamingWilds)
 
+    const landedOrbs = (evaluation.multiplierOrbs ?? []).map((o) => o.value)
+    const nextOrbHistory = landedOrbs.length > 0 ? [...pending.orbHistory, ...landedOrbs].slice(-18) : pending.orbHistory
+    if (landedOrbs.length > 0) setOrbHistory(nextOrbHistory)
+
     const nextSpots = evaluation.multiplierSpots ?? pending.spots
     const nextOrbMult = evaluation.globalOrbMultiplier ?? pending.globalOrbMult
     const nextTrail = evaluation.collectorTrail?.trailStep ?? pending.trailStep
     const nextRoaming = evaluation.roamingWilds ?? pending.roamingWilds
     const nextPeak = Math.max(pending.peakMultiplier, evaluation.effectiveMultiplier)
+    const nextBestEval =
+      !pending.bestSpinEval || evaluation.totalPayout >= pending.bestSpinEval.totalPayout
+        ? evaluation
+        : pending.bestSpinEval
 
     const newlyAwarded =
       evaluation.freeSpinsAwarded +
       (pending.featureTrigger && !freeSpin && evaluation.freeSpinsAwarded === 0 ? template.freeSpinCount : 0)
 
-    // Interactive Hold & Win 3-Respin Loop for Vault Rush
+    // Flagship Stage 3: Bars Interactive 3D Neon Vegas Bonus Wheel when triggered
+    if (
+      !freeSpin &&
+      template.id === 'bars' &&
+      (pending.featureTrigger || evaluation.freeSpinsAwarded > 0 || evaluation.bonusTriggered)
+    ) {
+      if (autoActiveRef.current && autoConfigRef.current.stopOnBonus) {
+        stopAutoSpin('Vegas Bonus Wheel triggered!')
+      }
+      playSound('slotBonusIntro')
+      setVegasWheel({
+        stake: pending.stake,
+        debit: pending.roundDebit,
+        isSuper: pending.featureTier === 'super',
+        spinning: false,
+        rotationDeg: 0,
+        landedIndex: null,
+        wonGc: 0,
+        seed: evaluation.fairness.digest || `bars-wheel-${Date.now().toString(36)}`,
+      })
+      return
+    }
+
+    // Flagship Stage 2: Vault Rush Pick-a-Vault Steel Door BEFORE Hold & Win Respin 1!
     if (!freeSpin && template.signatureMechanic === 'hold-and-win' && evaluation.holdAndWin?.triggered) {
       if (autoActiveRef.current && autoConfigRef.current.stopOnBonus) {
         stopAutoSpin('Hold & Win Vault Bonus triggered!')
@@ -883,18 +1496,31 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         bonusTriggeredInRound: true,
         spots: nextSpots,
         globalOrbMult: nextOrbMult,
+        orbHistory: nextOrbHistory,
         trailStep: nextTrail,
         roamingWilds: nextRoaming,
+        bestSpinEval: nextBestEval,
       }
       pendingRef.current = nextPending
-      holdSessionRef.current = {
+      const nextSession: HoldSession = {
         state: { ...evaluation.holdAndWin },
         initialCreditedValue: evaluation.holdAndWin.totalValue,
         respinIndex: 0,
         pending: nextPending,
       }
+      holdSessionRef.current = nextSession
       setHoldAndWinLive({ ...evaluation.holdAndWin })
       playSound('slotBonusIntro')
+
+      if (template.id === 'vault-rush' && speedRef.current !== 'instant') {
+        setVaultDoorPick({
+          pickedDoor: null,
+          revealedPrize: null,
+          session: nextSession,
+        })
+        return
+      }
+
       showBanner(
         {
           kind: 'intro',
@@ -912,7 +1538,11 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
 
     if (freeSpin) {
       const nextMult = pending.globalMultiplier + (evaluation.totalPayout > 0 ? 1 : 0)
-      const nextSticky = Array.from(new Set([...pending.stickyWildReels, ...evaluation.expandedWildReels])).slice(0, 3)
+      const stickyCap = pending.wantedMode === 'dead-mans-hand' ? 4 : 3
+      const nextSticky =
+        pending.wantedMode === 'duel-at-dawn'
+          ? pending.stickyWildReels
+          : Array.from(new Set([...pending.stickyWildReels, ...evaluation.expandedWildReels])).slice(0, stickyCap)
       const remaining = pending.freeRemaining - 1 + evaluation.freeSpinsAwarded
       const nextTotal = pending.freeTotal + evaluation.freeSpinsAwarded
       const nextPending: PendingSpin = {
@@ -926,8 +1556,10 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         stickyWildReels: nextSticky,
         spots: nextSpots,
         globalOrbMult: nextOrbMult,
+        orbHistory: nextOrbHistory,
         trailStep: nextTrail,
         roamingWilds: nextRoaming,
+        bestSpinEval: nextBestEval,
       }
       pendingRef.current = nextPending
       setFreeSpins(remaining)
@@ -976,8 +1608,10 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         bookSpecialSymbolId: chosenBookId,
         spots: nextSpots,
         globalOrbMult: nextOrbMult,
+        orbHistory: nextOrbHistory,
         trailStep: nextTrail,
         roamingWilds: nextRoaming,
+        bestSpinEval: nextBestEval,
       }
 
       const offer: PreBonusOffer = {
@@ -986,6 +1620,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         startMultiplier: startMult,
         chosenBookLabel: chosenBookLabel || undefined,
         triggerCostGc: pending.roundDebit,
+      }
+
+      // If Wanted Revelation Feature Buy explicitly chose a mode, launch it directly!
+      if (template.id === 'wanted-revelation' && pending.wantedMode) {
+        launchWantedBonusMode(offer, pending.wantedMode)
+        return
       }
 
       const isCollectMode = bonusHuntStore.getState().collectMode
@@ -1004,19 +1644,26 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         return
       }
 
-      // Present non-blocking Pre-Bonus card (1-click Start, Pick 1 of 3 Chests, or Save to Bonus Hunt)
+      // Present non-blocking Pre-Bonus card (Wanted 3-Mode Selector OR Start / 1-of-3 Chests / Save to Bonus Hunt)
       pendingRef.current = nextPending
       setPreBonusOffer(offer)
       return
     }
 
-    finishOrContinue({ ...pending, roundPayout: updatedPayout, peakMultiplier: nextPeak })
+    finishOrContinue({
+      ...pending,
+      roundPayout: updatedPayout,
+      peakMultiplier: nextPeak,
+      orbHistory: nextOrbHistory,
+      bestSpinEval: nextBestEval,
+    })
   }, [
     addResult,
     bankOfferToBonusHunt,
     creditReturn,
     finishOrContinue,
     launchPreBonusOffer,
+    launchWantedBonusMode,
     queue,
     showBanner,
     startFreeSpin,
@@ -1034,6 +1681,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     betStake: number,
     options?: {
       tier?: FeatureBuyTier
+      wantedMode?: WantedBonusMode
+      customCostMultiplier?: number
     },
   ): boolean => {
     setBigWin(null)
@@ -1041,13 +1690,24 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     setFeatureBuyOpen(false)
     setPaytableOpen(false)
 
-    if (busy || pendingRef.current || holdSessionRef.current || preBonusOffer || !cabinetRef.current) {
+    if (
+      busy ||
+      pendingRef.current ||
+      holdSessionRef.current ||
+      preBonusOffer ||
+      deadMansHand ||
+      vaultDoorPick ||
+      vegasWheel ||
+      activeReplay ||
+      !cabinetRef.current
+    ) {
       return false
     }
 
     const tier = options?.tier
     const boostTier = template.featureBuyTiers.find((t) => t.id === 'boost')
-    const effectiveMult = tier ? tier.costMultiplier : ante ? (boostTier?.costMultiplier ?? 1.5) : 1
+    const effectiveMult =
+      options?.customCostMultiplier ?? (tier ? tier.costMultiplier : ante ? (boostTier?.costMultiplier ?? 1.5) : 1)
     const baseStake = round2(Math.max(0.5, betStake))
     const debit = round2(baseStake * effectiveMult)
 
@@ -1064,15 +1724,23 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     }
 
     playSound('chip')
-    const isFeatureEntry = Boolean(tier && (tier.id === 'standard' || tier.id === 'super'))
-    const activeTierId: FeatureBuyTier['id'] | undefined = tier?.id ?? (ante ? 'boost' : undefined)
-    const startMult = tier?.startMultiplier ?? 1
+    const isFeatureEntry = Boolean(
+      options?.wantedMode || (tier && (tier.id === 'standard' || tier.id === 'super')),
+    )
+    const activeTierId: FeatureBuyTier['id'] | undefined =
+      options?.wantedMode === 'dead-mans-hand' || options?.wantedMode === 'duel-at-dawn'
+        ? 'super'
+        : options?.wantedMode === 'train-robbery'
+          ? 'standard'
+          : tier?.id ?? (ante ? 'boost' : undefined)
+    const startMult = tier?.startMultiplier ?? (options?.wantedMode === 'dead-mans-hand' ? 2 : 1)
 
     setHoldAndWinLive(null)
     setBookSpecialSymbolId(null)
     setActiveSpots(null)
     setCollectorTrailStep(0)
     setGlobalOrbMult(0)
+    setOrbHistory([])
     setRoamingWilds(null)
 
     pendingRef.current = {
@@ -1090,8 +1758,11 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       stickyWildReels: [],
       spots: {},
       globalOrbMult: 0,
+      orbHistory: [],
       trailStep: 0,
       roamingWilds: [],
+      wantedMode: options?.wantedMode,
+      bestSpinEval: null,
     }
     setStake(baseStake)
     setGlobalMult(startMult)
@@ -1099,12 +1770,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     queue(() =>
       cabinetRef.current?.spin(speedRef.current, {
         featureTier: activeTierId,
-        guaranteedScatters: tier?.guaranteedScatters ?? 0,
+        guaranteedScatters: options?.wantedMode ? (options.wantedMode === 'dead-mans-hand' ? 4 : 3) : (tier?.guaranteedScatters ?? 0),
         persistentMultiplier: startMult,
       }),
     )
     return true
-  }, [ante, busy, clearBanner, placeStake, preBonusOffer, pushToast, queue, template.featureBuyTiers, workspaceGame])
+  }, [activeReplay, ante, busy, clearBanner, deadMansHand, placeStake, preBonusOffer, pushToast, queue, template.featureBuyTiers, vaultDoorPick, vegasWheel, workspaceGame])
 
   useEffect(() => {
     startPaidSpinRef.current = startPaidSpin
@@ -1112,8 +1783,36 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
 
   const handlePrimarySpin = useCallback(() => {
     setBigWin(null)
+    if (activeReplay) {
+      if (busy) {
+        cabinetRef.current?.slamStop()
+      } else {
+        startReplayPlayback(activeReplay)
+      }
+      return
+    }
+    if (vegasWheel) {
+      if (!vegasWheel.spinning && vegasWheel.landedIndex === null) {
+        spinVegasBonusWheel()
+      } else if (vegasWheel.landedIndex !== null) {
+        closeVegasBonusWheel()
+      }
+      return
+    }
+    if (vaultDoorPick) {
+      if (vaultDoorPick.pickedDoor === null) handlePickVaultDoor(0)
+      return
+    }
+    if (deadMansHand) {
+      if (deadMansHand.phase === 'collect') stepDeadMansHandCollect()
+      return
+    }
     if (preBonusOffer) {
-      launchPreBonusOffer(preBonusOffer)
+      if (template.id === 'wanted-revelation') {
+        launchWantedBonusMode(preBonusOffer, 'duel-at-dawn')
+      } else {
+        launchPreBonusOffer(preBonusOffer)
+      }
       return
     }
     if (holdSessionRef.current) {
@@ -1125,10 +1824,28 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       return
     }
     startPaidSpin(stake)
-  }, [busy, launchPreBonusOffer, preBonusOffer, stake, startPaidSpin, stepHoldAndWinRespin])
+  }, [
+    activeReplay,
+    busy,
+    closeVegasBonusWheel,
+    deadMansHand,
+    handlePickVaultDoor,
+    launchPreBonusOffer,
+    launchWantedBonusMode,
+    preBonusOffer,
+    spinVegasBonusWheel,
+    stake,
+    startPaidSpin,
+    startReplayPlayback,
+    stepDeadMansHandCollect,
+    stepHoldAndWinRespin,
+    template.id,
+    vaultDoorPick,
+    vegasWheel,
+  ])
 
   const handleStartAuto = useCallback((cfg: AutoSpinConfig) => {
-    if (busy || freeSpins > 0 || preBonusOffer) return
+    if (busy || freeSpins > 0 || preBonusOffer || deadMansHand || vaultDoorPick || vegasWheel || activeReplay) return
     setAutoConfig(cfg)
     autoConfigRef.current = cfg
     autoActiveRef.current = true
@@ -1139,7 +1856,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     setAutoRemaining(initialCount)
     const ok = startPaidSpin(stake)
     if (!ok) stopAutoSpin('Insufficient practice balance.')
-  }, [busy, freeSpins, preBonusOffer, stake, startPaidSpin, stopAutoSpin])
+  }, [activeReplay, busy, deadMansHand, freeSpins, preBonusOffer, stake, startPaidSpin, stopAutoSpin, vaultDoorPick, vegasWheel])
 
   const handleBuyTier = useCallback((tier: FeatureBuyTier) => {
     stopAutoSpin()
@@ -1152,7 +1869,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     startPaidSpin(stake, { tier })
   }, [stake, startPaidSpin, stopAutoSpin])
 
-  // Spacebar: spin when idle, launch bonus on pre-bonus card, or slam-stop mid-spin
+  const handleBuyWantedMode = useCallback((mode: WantedBonusMode, costMultiplier: number) => {
+    stopAutoSpin()
+    startPaidSpin(stake, { wantedMode: mode, customCostMultiplier: costMultiplier })
+  }, [stake, startPaidSpin, stopAutoSpin])
+
+  // Spacebar: spin when idle, interact with flagship bonus stages, or slam-stop mid-spin/celebration
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code !== 'Space' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
@@ -1175,19 +1897,55 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       event.preventDefault()
       event.stopImmediatePropagation()
       setBigWin(null)
-      if (preBonusOffer) {
-        launchPreBonusOffer(preBonusOffer)
+      if (vegasWheel) {
+        if (!vegasWheel.spinning && vegasWheel.landedIndex === null) {
+          spinVegasBonusWheel()
+        } else if (vegasWheel.landedIndex !== null) {
+          closeVegasBonusWheel()
+        }
+      } else if (vaultDoorPick) {
+        if (vaultDoorPick.pickedDoor === null) handlePickVaultDoor(0)
+      } else if (deadMansHand) {
+        if (deadMansHand.phase === 'collect') stepDeadMansHandCollect()
+      } else if (preBonusOffer) {
+        if (template.id === 'wanted-revelation') {
+          launchWantedBonusMode(preBonusOffer, 'duel-at-dawn')
+        } else {
+          launchPreBonusOffer(preBonusOffer)
+        }
       } else if (holdSessionRef.current) {
         stepHoldAndWinRespin()
       } else if (busy || pendingRef.current) {
         cabinetRef.current?.slamStop()
+      } else if (activeReplay) {
+        startReplayPlayback(activeReplay)
       } else if (!autoActiveRef.current) {
+        // Also let Spacebar dismiss Beat 4 celebration overlay if active while idle
+        cabinetRef.current?.slamStop()
         startPaidSpin(stake)
       }
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [busy, launchPreBonusOffer, preBonusOffer, stake, startPaidSpin, stepHoldAndWinRespin])
+  }, [
+    activeReplay,
+    busy,
+    closeVegasBonusWheel,
+    deadMansHand,
+    handlePickVaultDoor,
+    launchPreBonusOffer,
+    launchWantedBonusMode,
+    preBonusOffer,
+    spinVegasBonusWheel,
+    stake,
+    startPaidSpin,
+    startReplayPlayback,
+    stepDeadMansHandCollect,
+    stepHoldAndWinRespin,
+    template.id,
+    vaultDoorPick,
+    vegasWheel,
+  ])
 
   const handleJumpToSlot = useCallback((nextId: SlotTemplateId) => {
     if (nextId === 'tome-of-life') {
@@ -1462,13 +2220,316 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               activeSpots={activeSpots}
               collectorTrailStep={collectorTrailStep}
               globalOrbMultiplier={globalOrbMult}
+              orbHistory={orbHistory}
               roamingWilds={roamingWilds}
               onSpinComplete={handleSpinComplete}
+              onWinCountUp={(val) => setLastWin(round2(val))}
               onOpenFeatureBuy={openFeatureBuyModal}
               cinemaMode={true}
               ariaLabel={`${template.title} practice-credit slot cabinet`}
               className="h-full w-full"
             />
+
+            {/* REPLAY MODE · NO GC DEDUCTED Top Stage Banner */}
+            {activeReplay && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="pointer-events-auto absolute inset-x-3 top-2.5 z-[34] flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-400/70 bg-[#0b071c]/94 px-3.5 py-2 text-xs text-white shadow-[0_0_32px_rgba(139,92,246,0.45)] backdrop-blur-xl"
+                role="region"
+                aria-label="Deterministic replay theater controls"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-violet-500 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
+                    <Film className="h-3 w-3" />
+                    REPLAY MODE · NO GC DEDUCTED
+                  </span>
+                  <span className="font-black text-amber-300 tabular-nums">
+                    {formatMultiplier(activeReplay.totalMult)} · {formatCredits(activeReplay.totalWinGc)}
+                  </span>
+                  <span className="hidden text-[10px] text-slate-400 sm:inline">
+                    Seed #{activeReplay.seed.slice(0, 10)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="inline-flex rounded-lg border border-white/15 bg-black/50 p-0.5">
+                    {(['normal', 'turbo', 'instant'] as const).map((sp) => (
+                      <button
+                        key={sp}
+                        type="button"
+                        onClick={() => {
+                          playSound('click')
+                          setReplaySpeed(sp)
+                        }}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold capitalize transition ${
+                          replaySpeed === sp ? 'bg-violet-500 text-white' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {sp}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => startReplayPlayback(activeReplay)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-2.5 py-1 text-[11px] font-black text-slate-950 transition hover:brightness-110 disabled:opacity-40"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Replay
+                  </button>
+                  <button
+                    type="button"
+                    onClick={exitReplayMode}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-white/20"
+                  >
+                    <X className="h-3 w-3" />
+                    Exit
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* FLAGSHIP STAGE 1: Wanted Revelation — Dead Man's Hand 2-Phase Collect Overlay */}
+            {deadMansHand && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute inset-0 z-[32] flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
+                role="region"
+                aria-label="Dead Man's Hand Phase 1 Collect Stage"
+              >
+                <div className="w-full max-w-md rounded-3xl border-2 border-amber-400/75 bg-gradient-to-b from-[#25130b] via-[#130a07] to-[#080403] p-5 text-center text-white shadow-[0_0_54px_rgba(246,161,65,0.45)]">
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-amber-400/20 px-3 py-0.5 text-[10px] font-black uppercase tracking-[0.2em] text-amber-200">
+                    <Swords className="h-3.5 w-3.5" />
+                    DEAD MAN’S HAND · {deadMansHand.phase === 'collect' ? 'PHASE 1 COLLECT' : 'PHASE 2 SHOWDOWN'}
+                  </div>
+                  <h3 className="mt-2 text-xl font-black text-amber-100">
+                    Collect Wilds &amp; Multipliers
+                  </h3>
+                  <p className="mt-1 text-xs text-amber-200/80">{deadMansHand.lastReveal}</p>
+
+                  <div className="mt-4 grid grid-cols-3 gap-2.5">
+                    <div className="rounded-2xl border border-amber-400/35 bg-black/55 p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Wilds</p>
+                      <p className="mt-0.5 text-2xl font-black text-amber-300 tabular-nums">
+                        {deadMansHand.collectedWilds}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-orange-400/45 bg-black/55 p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Mult</p>
+                      <p className="mt-0.5 text-2xl font-black text-orange-300 tabular-nums">
+                        {deadMansHand.collectedMult}×
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-rose-400/40 bg-black/55 p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Respins</p>
+                      <p className="mt-0.5 text-2xl font-black text-white tabular-nums">
+                        {deadMansHand.respinsLeft}/3
+                      </p>
+                    </div>
+                  </div>
+
+                  {deadMansHand.phase === 'collect' ? (
+                    <button
+                      type="button"
+                      onClick={stepDeadMansHandCollect}
+                      className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-rose-500 px-5 py-3 text-sm font-black text-slate-950 shadow-[0_0_28px_rgba(246,161,65,0.45)] transition hover:brightness-110 active:scale-[0.98]"
+                    >
+                      <RotateCw className="h-4 w-4" />
+                      Draw Collect Hand ({deadMansHand.respinsLeft}/3 Respins)
+                    </button>
+                  ) : (
+                    <p className="mt-4 text-xs font-black uppercase tracking-widest text-emerald-300">
+                      Launching 3 Showdown Spins…
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* FLAGSHIP STAGE 2: Vault Rush — Pick-a-Vault Steel Door before Hold & Win Respin 1 */}
+            {vaultDoorPick && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute inset-0 z-[32] flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
+                role="region"
+                aria-label="Vault Rush Pick-a-Vault Steel Door"
+              >
+                <div className="w-full max-w-lg rounded-3xl border-2 border-amber-400/70 bg-gradient-to-b from-[#17263a] via-[#0c1422] to-[#060a12] p-5 text-center text-white shadow-[0_0_54px_rgba(245,200,75,0.38)]">
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-amber-400/15 px-3 py-0.5 text-[10px] font-black uppercase tracking-[0.2em] text-amber-200">
+                    <Lock className="h-3.5 w-3.5" />
+                    VAULT RUSH · PICK-A-VAULT STEEL DOOR
+                  </div>
+                  <h3 className="mt-2 text-xl font-black text-white">
+                    {vaultDoorPick.revealedPrize
+                      ? vaultDoorPick.revealedPrize.label
+                      : 'Crack 1 Armored Vault Before Respin 1'}
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-300">
+                    {vaultDoorPick.revealedPrize
+                      ? vaultDoorPick.revealedPrize.detail
+                      : 'Deterministically pre-locks a Collector, Doubler ×2, or 50× Gold Coin onto your Hold & Win grid!'}
+                  </p>
+
+                  <div className="mt-4 grid grid-cols-3 gap-3">
+                    {(['Door I', 'Door II', 'Door III'] as const).map((doorName, idx) => {
+                      const isPicked = vaultDoorPick.pickedDoor === idx
+                      const isDisabled = vaultDoorPick.pickedDoor !== null
+                      return (
+                        <button
+                          key={doorName}
+                          type="button"
+                          disabled={isDisabled}
+                          onClick={() => handlePickVaultDoor(idx)}
+                          className={`group flex flex-col items-center justify-center rounded-2xl border-2 px-3 py-5 transition-all ${
+                            isPicked
+                              ? 'scale-[1.04] border-emerald-300 bg-gradient-to-b from-emerald-500/35 to-amber-500/25 shadow-[0_0_28px_rgba(52,211,153,0.5)]'
+                              : isDisabled
+                                ? 'border-slate-700/60 bg-slate-900/50 opacity-45'
+                                : 'border-amber-400/50 bg-gradient-to-b from-slate-700/60 via-slate-800/80 to-slate-950 hover:scale-[1.04] hover:border-amber-300 hover:shadow-[0_0_24px_rgba(245,200,75,0.4)]'
+                          }`}
+                        >
+                          <div
+                            className={`grid h-12 w-12 place-items-center rounded-full border-2 transition ${
+                              isPicked
+                                ? 'border-emerald-200 bg-emerald-400/25 text-emerald-200'
+                                : 'border-amber-300/60 bg-slate-900/90 text-amber-300 group-hover:rotate-45'
+                            }`}
+                          >
+                            <Lock className="h-5 w-5" />
+                          </div>
+                          <span className="mt-2.5 text-xs font-black uppercase tracking-wider text-amber-100">
+                            {doorName}
+                          </span>
+                          <span className="mt-0.5 text-[10px] font-bold text-slate-400">
+                            {isPicked && vaultDoorPick.revealedPrize
+                              ? vaultDoorPick.revealedPrize.label
+                              : 'ARMORED STEEL'}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* FLAGSHIP STAGE 3: Bars — Interactive Click-to-Spin 3D Neon Vegas Bonus Wheel */}
+            {vegasWheel && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute inset-0 z-[32] flex items-center justify-center bg-black/78 p-3 backdrop-blur-md"
+                role="region"
+                aria-label="Bars Interactive 3D Neon Vegas Bonus Wheel"
+              >
+                <div className="flex w-full max-w-md flex-col items-center rounded-3xl border-2 border-amber-300/75 bg-gradient-to-b from-[#330d20] via-[#170612] to-[#080207] px-5 py-4 text-center text-white shadow-[0_0_64px_rgba(255,107,107,0.42)]">
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/60 bg-amber-400/15 px-3 py-0.5 text-[10px] font-black uppercase tracking-[0.22em] text-amber-200">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {vegasWheel.isSuper ? 'VIP CHROME VEGAS WHEEL' : 'NEON VEGAS BONUS WHEEL'}
+                  </div>
+
+                  {/* 3D Perspective Chrome Wheel */}
+                  <div className="relative mt-3 flex items-center justify-center" style={{ perspective: '760px' }}>
+                    {/* Brass Top Flapper Pointer */}
+                    <div
+                      aria-hidden="true"
+                      className="absolute -top-2.5 z-20 transition-transform duration-75"
+                      style={{
+                        transform: vegasFlapKick ? 'rotate(-22deg)' : 'rotate(0deg)',
+                      }}
+                    >
+                      <div className="h-0 w-0 border-x-[11px] border-t-[22px] border-x-transparent border-t-amber-300 drop-shadow-[0_0_10px_rgba(255,209,102,0.95)]" />
+                    </div>
+
+                    <div
+                      className="relative h-52 w-52 rounded-full border-[5px] border-amber-300 shadow-[0_0_40px_rgba(255,209,102,0.55),inset_0_0_18px_rgba(0,0,0,0.8)] sm:h-60 sm:w-60"
+                      style={{
+                        transform: 'rotateX(10deg)',
+                        transformStyle: 'preserve-3d',
+                      }}
+                    >
+                      <svg
+                        viewBox="-110 -110 220 220"
+                        className="h-full w-full"
+                        style={{
+                          transform: `rotate(${vegasWheel.rotationDeg}deg)`,
+                          willChange: 'transform',
+                        }}
+                      >
+                        {VEGAS_INTERACTIVE_WEDGES.map((wedge, i) => {
+                          const count = VEGAS_INTERACTIVE_WEDGES.length
+                          const a0 = ((i * 360) / count - 90) * (Math.PI / 180)
+                          const a1 = (((i + 1) * 360) / count - 90) * (Math.PI / 180)
+                          const x0 = Math.cos(a0) * 104
+                          const y0 = Math.sin(a0) * 104
+                          const x1 = Math.cos(a1) * 104
+                          const y1 = Math.sin(a1) * 104
+                          const midDeg = (i + 0.5) * (360 / count)
+                          return (
+                            <g key={wedge.label}>
+                              <path
+                                d={`M 0 0 L ${x0.toFixed(2)} ${y0.toFixed(2)} A 104 104 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z`}
+                                fill={wedge.color}
+                                stroke="#ffd166"
+                                strokeWidth="1.8"
+                              />
+                              <text
+                                x="0"
+                                y="-68"
+                                textAnchor="middle"
+                                dominantBaseline="middle"
+                                fill={wedge.accent}
+                                fontSize={wedge.mult >= 500 ? '9.5' : '12.5'}
+                                fontWeight="900"
+                                transform={`rotate(${midDeg})`}
+                              >
+                                {wedge.label}
+                              </text>
+                            </g>
+                          )
+                        })}
+                        <circle cx="0" cy="0" r="28" fill="#140710" stroke="#ffd166" strokeWidth="3.2" />
+                        <text
+                          x="0"
+                          y="1"
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          fill="#fff3bf"
+                          fontSize="10"
+                          fontWeight="900"
+                        >
+                          VEGAS
+                        </text>
+                      </svg>
+                    </div>
+                  </div>
+
+                  {vegasWheel.landedIndex !== null ? (
+                    <div className="mt-3 w-full space-y-2">
+                      <p className="text-lg font-black text-amber-300 tabular-nums">
+                        {VEGAS_INTERACTIVE_WEDGES[vegasWheel.landedIndex].label} HIT · +{formatCredits(vegasWheel.wonGc)}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={closeVegasBonusWheel}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 px-5 py-2.5 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110"
+                      >
+                        Collect Practice GC &amp; Continue
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={vegasWheel.spinning}
+                      onClick={spinVegasBonusWheel}
+                      className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-300 via-yellow-400 to-rose-400 px-6 py-3 text-sm font-black uppercase tracking-wider text-slate-950 shadow-[0_0_28px_rgba(255,209,102,0.5)] transition hover:brightness-110 disabled:opacity-55"
+                    >
+                      <RotateCw className={`h-4 w-4 ${vegasWheel.spinning ? 'animate-spin' : ''}`} />
+                      {vegasWheel.spinning ? 'SPINNING VEGAS WHEEL…' : 'SPIN WHEEL'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Floating Hold & Win Respin Button (Vault Rush) */}
             {holdAndWinLive && (
@@ -1487,7 +2548,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               </div>
             )}
 
-            {/* Non-blocking Pre-Bonus Interactive Card (Start / 1-of-3 Mystery Chests / Save to Bonus Hunt) */}
+            {/* Non-blocking Pre-Bonus Interactive Card (Wanted 3-Mode Selector OR Start / 1-of-3 Mystery Chests / Save to Bonus Hunt) */}
             {preBonusOffer && (
               <div
                 className="pointer-events-none absolute inset-x-3 top-3 z-30 flex justify-center"
@@ -1496,84 +2557,135 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               >
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="pointer-events-auto w-full max-w-lg rounded-2xl border bg-[#090e1c]/95 p-4 text-white shadow-[0_24px_64px_rgba(0,0,0,0.8)] backdrop-blur-xl"
+                  className="pointer-events-auto w-full max-w-xl rounded-2xl border bg-[#090e1c]/95 p-4 text-white shadow-[0_24px_64px_rgba(0,0,0,0.8)] backdrop-blur-xl"
                   style={{ borderColor: `${template.atmosphere.accentHex}99` }}
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p
-                        className="text-[10px] font-black uppercase tracking-[0.22em]"
-                        style={{ color: template.atmosphere.accentHex }}
-                      >
-                        Free Spins Unlocked · Pre-Bonus Pick
-                      </p>
-                      <h3 className="mt-0.5 text-lg font-black text-white">
-                        {preBonusOffer.freeSpins} Free Spins · {preBonusOffer.startMultiplier}× Start
-                      </h3>
-                      {preBonusOffer.chosenBookLabel && (
-                        <p className="text-xs font-bold text-amber-300">
-                          Special Expanding Symbol: {preBonusOffer.chosenBookLabel}
-                        </p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => launchPreBonusOffer(preBonusOffer)}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110"
-                    >
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                      Start Free Spins
-                    </button>
-                  </div>
-
-                  {/* 1-Click Mystery Chest Pick */}
-                  <div className="mt-3 rounded-xl border border-white/10 bg-black/35 p-2.5">
-                    <p className="mb-2 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
-                      <Gift className="h-3.5 w-3.5" />
-                      Pick 1 of 3 Mystery Chests (+2/+4 Spins or +1×/+2× Mult)
-                    </p>
-                    <div className="grid grid-cols-3 gap-2">
-                      {[0, 1, 2].map((chestIdx) => (
+                  {template.id === 'wanted-revelation' ? (
+                    <>
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-[10px] font-black uppercase tracking-[0.22em] text-amber-300">
+                            Wanted Revelation · Select Bonus Mode
+                          </p>
+                          <h3 className="mt-0.5 text-lg font-black text-white">
+                            Choose Your Shootout Bonus
+                          </h3>
+                        </div>
                         <button
-                          key={chestIdx}
                           type="button"
-                          onClick={() => {
-                            const reward = rollPreBonusChest(
-                              template.id,
-                              chestIdx,
-                              sequenceRef.current++,
-                            )
-                            launchPreBonusOffer(preBonusOffer, reward)
-                          }}
-                          className="group flex flex-col items-center justify-center rounded-xl border border-amber-400/40 bg-gradient-to-b from-amber-500/20 to-amber-900/15 px-2 py-2.5 text-center transition hover:scale-[1.03] hover:border-amber-300 hover:bg-amber-400/25"
+                          onClick={() => bankOfferToBonusHunt(preBonusOffer)}
+                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                            collectMode
+                              ? 'border-amber-300 bg-amber-400 text-slate-950'
+                              : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                          }`}
                         >
-                          <Gift className="h-5 w-5 text-amber-300 transition group-hover:scale-110" />
-                          <span className="mt-1 text-[11px] font-black text-amber-100">
-                            Chest {chestIdx + 1}
-                          </span>
+                          <BookmarkCheck className="h-3.5 w-3.5" />
+                          Save Hunt
                         </button>
-                      ))}
-                    </div>
-                  </div>
+                      </div>
+                      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                        {WANTED_BONUS_MODES.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => launchWantedBonusMode(preBonusOffer, m.id)}
+                            className="flex flex-col justify-between rounded-xl border border-amber-400/45 bg-gradient-to-b from-amber-500/18 to-black/50 p-3 text-left transition hover:scale-[1.02] hover:border-amber-300 hover:bg-amber-500/25"
+                          >
+                            <div>
+                              <span className="inline-block rounded bg-amber-400/25 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-200">
+                                {m.badge}
+                              </span>
+                              <p className="mt-1.5 text-xs font-black text-white">{m.label}</p>
+                              <p className="mt-1 text-[10.5px] leading-4 text-slate-300">{m.summary}</p>
+                            </div>
+                            <span className="mt-2 inline-flex items-center gap-1 text-[10px] font-black uppercase text-emerald-300">
+                              <Play className="h-3 w-3 fill-current" />
+                              Play Mode
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p
+                            className="text-[10px] font-black uppercase tracking-[0.22em]"
+                            style={{ color: template.atmosphere.accentHex }}
+                          >
+                            Free Spins Unlocked · Pre-Bonus Pick
+                          </p>
+                          <h3 className="mt-0.5 text-lg font-black text-white">
+                            {preBonusOffer.freeSpins} Free Spins · {preBonusOffer.startMultiplier}× Start
+                          </h3>
+                          {preBonusOffer.chosenBookLabel && (
+                            <p className="text-xs font-bold text-amber-300">
+                              Special Expanding Symbol: {preBonusOffer.chosenBookLabel}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => launchPreBonusOffer(preBonusOffer)}
+                          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110"
+                        >
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          Start Free Spins
+                        </button>
+                      </div>
 
-                  {/* Save to Bonus Hunt option */}
-                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-400">
-                      Single click launches immediately · Space also starts.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => bankOfferToBonusHunt(preBonusOffer)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
-                        collectMode
-                          ? 'border-amber-300 bg-amber-400 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.45)] hover:brightness-110'
-                          : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                      }`}
-                    >
-                      <BookmarkCheck className="h-3.5 w-3.5" />
-                      Save to Bonus Hunt
-                    </button>
-                  </div>
+                      {/* 1-Click Mystery Chest Pick */}
+                      <div className="mt-3 rounded-xl border border-white/10 bg-black/35 p-2.5">
+                        <p className="mb-2 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
+                          <Gift className="h-3.5 w-3.5" />
+                          Pick 1 of 3 Mystery Chests (+2/+4 Spins or +1×/+2× Mult)
+                        </p>
+                        <div className="grid grid-cols-3 gap-2">
+                          {[0, 1, 2].map((chestIdx) => (
+                            <button
+                              key={chestIdx}
+                              type="button"
+                              onClick={() => {
+                                const reward = rollPreBonusChest(
+                                  template.id,
+                                  chestIdx,
+                                  sequenceRef.current++,
+                                )
+                                launchPreBonusOffer(preBonusOffer, reward)
+                              }}
+                              className="group flex flex-col items-center justify-center rounded-xl border border-amber-400/40 bg-gradient-to-b from-amber-500/20 to-amber-900/15 px-2 py-2.5 text-center transition hover:scale-[1.03] hover:border-amber-300 hover:bg-amber-400/25"
+                            >
+                              <Gift className="h-5 w-5 text-amber-300 transition group-hover:scale-110" />
+                              <span className="mt-1 text-[11px] font-black text-amber-100">
+                                Chest {chestIdx + 1}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Save to Bonus Hunt option */}
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-400">
+                          Single click launches immediately · Space also starts.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => bankOfferToBonusHunt(preBonusOffer)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                            collectMode
+                              ? 'border-amber-300 bg-amber-400 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.45)] hover:brightness-110'
+                              : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                          }`}
+                        >
+                          <BookmarkCheck className="h-3.5 w-3.5" />
+                          Save to Bonus Hunt
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             )}
@@ -1768,69 +2880,124 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
             </div>
 
             <div className="mt-4 grid gap-3">
-              {template.featureBuyTiers.map((tier) => {
-                const tierCost = round2(stake * tier.costMultiplier)
-                const affordable = balance >= tierCost && !busy
-                const isSuper = tier.id === 'super'
-                const isStandard = tier.id === 'standard'
-                return (
-                  <div
-                    key={tier.id}
-                    className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center ${
-                      isSuper
-                        ? 'border-amber-400/55 bg-gradient-to-r from-amber-500/12 via-fuchsia-500/10 to-transparent'
-                        : isStandard
-                          ? 'border-violet-400/45 bg-violet-500/10'
-                          : 'border-[var(--border)] bg-[var(--bg-canvas)]/70'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
-                            isSuper
-                              ? 'bg-amber-400 text-slate-950'
-                              : isStandard
-                                ? 'bg-violet-400 text-slate-950'
-                                : 'bg-slate-700 text-slate-100'
+              {template.id === 'wanted-revelation' ? (
+                <>
+                  {WANTED_BONUS_MODES.map((mode) => {
+                    const modeCost = round2(stake * mode.costMultiplier)
+                    const affordable = balance >= modeCost && !busy
+                    const isDeadMans = mode.id === 'dead-mans-hand'
+                    const isDuel = mode.id === 'duel-at-dawn'
+                    return (
+                      <div
+                        key={mode.id}
+                        className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center ${
+                          isDeadMans
+                            ? 'border-amber-400/55 bg-gradient-to-r from-amber-500/14 via-rose-500/10 to-transparent'
+                            : isDuel
+                              ? 'border-violet-400/45 bg-violet-500/10'
+                              : 'border-emerald-400/35 bg-emerald-500/10'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                                isDeadMans
+                                  ? 'bg-amber-400 text-slate-950'
+                                  : isDuel
+                                    ? 'bg-violet-400 text-slate-950'
+                                    : 'bg-emerald-400 text-slate-950'
+                              }`}
+                            >
+                              {mode.costMultiplier}× · {mode.badge}
+                            </span>
+                            <h4 className="text-sm font-extrabold text-[var(--text-primary)]">{mode.label}</h4>
+                          </div>
+                          <p className="mt-1 text-xs text-[var(--text-secondary)]">{mode.summary}</p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!affordable}
+                          onClick={() => handleBuyWantedMode(mode.id, mode.costMultiplier)}
+                          className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-black tabular-nums transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                            isDeadMans
+                              ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 hover:brightness-110'
+                              : isDuel
+                                ? 'bg-violet-400 text-slate-950 hover:bg-violet-300'
+                                : 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
                           }`}
                         >
-                          {tier.badge}
-                        </span>
-                        <h4 className="text-sm font-extrabold text-[var(--text-primary)]">{tier.label}</h4>
+                          {formatCredits(modeCost)}
+                        </button>
                       </div>
-                      <p className="mt-1 text-xs text-[var(--text-secondary)]">{tier.subtitle}</p>
-                      <div className="mt-1.5 flex flex-wrap gap-2 text-[10px] text-[var(--text-muted)]">
-                        {tier.guaranteedScatters ? (
-                          <span className="rounded bg-black/30 px-1.5 py-0.5 text-slate-200">
-                            {tier.guaranteedScatters} Guaranteed Scatters
-                          </span>
-                        ) : null}
-                        {tier.startMultiplier ? (
-                          <span className="rounded bg-black/30 px-1.5 py-0.5 text-amber-200">
-                            {tier.startMultiplier}× Start Multiplier
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={!affordable}
-                      onClick={() => handleBuyTier(tier)}
-                      className={`shrink-0 rounded-xl px-4 py-2.5 text-xs font-black tabular-nums transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                    )
+                  })}
+                </>
+              ) : (
+                template.featureBuyTiers.map((tier) => {
+                  const tierCost = round2(stake * tier.costMultiplier)
+                  const affordable = balance >= tierCost && !busy
+                  const isSuper = tier.id === 'super'
+                  const isStandard = tier.id === 'standard'
+                  return (
+                    <div
+                      key={tier.id}
+                      className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center ${
                         isSuper
-                          ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 hover:brightness-110'
+                          ? 'border-amber-400/55 bg-gradient-to-r from-amber-500/12 via-fuchsia-500/10 to-transparent'
                           : isStandard
-                            ? 'bg-violet-400 text-slate-950 hover:bg-violet-300'
-                            : 'border border-white/20 bg-white/10 text-white hover:bg-white/20'
+                            ? 'border-violet-400/45 bg-violet-500/10'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)]/70'
                       }`}
                     >
-                      {formatCredits(tierCost)}
-                    </button>
-                  </div>
-                )
-              })}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                              isSuper
+                                ? 'bg-amber-400 text-slate-950'
+                                : isStandard
+                                  ? 'bg-violet-400 text-slate-950'
+                                  : 'bg-slate-700 text-slate-100'
+                            }`}
+                          >
+                            {tier.badge}
+                          </span>
+                          <h4 className="text-sm font-extrabold text-[var(--text-primary)]">{tier.label}</h4>
+                        </div>
+                        <p className="mt-1 text-xs text-[var(--text-secondary)]">{tier.subtitle}</p>
+                        <div className="mt-1.5 flex flex-wrap gap-2 text-[10px] text-[var(--text-muted)]">
+                          {tier.guaranteedScatters ? (
+                            <span className="rounded bg-black/30 px-1.5 py-0.5 text-slate-200">
+                              {tier.guaranteedScatters} Guaranteed Scatters
+                            </span>
+                          ) : null}
+                          {tier.startMultiplier ? (
+                            <span className="rounded bg-black/30 px-1.5 py-0.5 text-amber-200">
+                              {tier.startMultiplier}× Start Multiplier
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!affordable}
+                        onClick={() => handleBuyTier(tier)}
+                        className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-black tabular-nums transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                          isSuper
+                            ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 hover:brightness-110'
+                            : isStandard
+                              ? 'bg-violet-400 text-slate-950 hover:bg-violet-300'
+                              : 'border border-white/20 bg-white/10 text-white hover:bg-white/20'
+                        }`}
+                      >
+                        {formatCredits(tierCost)}
+                      </button>
+                    </div>
+                  )
+                })
+              )}
             </div>
 
             <p className="mt-4 flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
@@ -1919,7 +3086,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                       </span>
                     ) : (
                       <img
-                        src={symbol.asset}
+                        src={`${symbol.asset}?v=293`}
                         alt={symbol.label}
                         className="h-10 w-10 shrink-0 rounded-lg bg-black/40 object-contain p-0.5"
                       />

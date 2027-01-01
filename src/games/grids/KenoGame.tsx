@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { RotateCcw, Shuffle, X } from 'lucide-react'
+import { Flame, RotateCcw, Shuffle, Sparkles, X } from 'lucide-react'
 import confetti from 'canvas-confetti'
 import { GameWorkspace } from '../../ui'
 import { shuffle } from '../../core/rng'
@@ -41,11 +41,23 @@ function payoutFor(risk: KenoRisk, picked: number, matches: number): number {
   const riskExponent =
     risk === 'low' ? 0.62 : risk === 'classic' ? 0.78 : risk === 'medium' ? 0.92 : 1.08
   const riskFloor =
-    risk === 'low' ? 1 : risk === 'classic' ? (picked >= 5 ? 2 : 1) : risk === 'medium' ? (picked >= 4 ? 2 : 1) : Math.min(picked, picked >= 5 ? 3 : 2)
+    risk === 'low'
+      ? 1
+      : risk === 'classic'
+        ? picked >= 5
+          ? 2
+          : 1
+        : risk === 'medium'
+          ? picked >= 4
+            ? 2
+            : 1
+          : Math.min(picked, picked >= 5 ? 3 : 2)
   if (matches < riskFloor) {
     return risk === 'low' && matches === 1 ? 0.5 : 0
   }
-  const raw = Math.pow(1 / prob, riskExponent) * (risk === 'low' ? 0.65 : risk === 'classic' ? 0.68 : risk === 'medium' ? 0.64 : 0.62)
+  const raw =
+    Math.pow(1 / prob, riskExponent) *
+    (risk === 'low' ? 0.65 : risk === 'classic' ? 0.68 : risk === 'medium' ? 0.64 : 0.62)
   return round2(Math.min(1000, Math.max(risk === 'low' ? 0.5 : 1, raw)))
 }
 
@@ -63,7 +75,7 @@ function KenoGemIcon({ size = 'md' }: { size?: 'sm' | 'md' }) {
       viewBox="0 0 64 64"
       fill="none"
       aria-hidden="true"
-      className={`${cls} shrink-0 drop-shadow-[0_0_12px_rgba(0,231,1,0.75)]`}
+      className={`${cls} shrink-0 drop-shadow-[0_0_12px_rgba(0,231,1,0.85)]`}
     >
       <polygon points="20,10 44,10 56,24 32,56 8,24" fill="#00e701" />
       <polygon points="20,10 44,10 48,24 16,24" fill="#b8ffbe" fillOpacity="0.68" />
@@ -71,8 +83,8 @@ function KenoGemIcon({ size = 'md' }: { size?: 'sm' | 'md' }) {
       <polygon points="56,24 42,24 32,56" fill="#047857" fillOpacity="0.82" />
       <polygon
         points="20,10 44,10 56,24 32,56 8,24"
-        stroke="#d1fae5"
-        strokeWidth="1.8"
+        stroke="#fef08a"
+        strokeWidth="1.9"
         strokeLinejoin="round"
       />
     </svg>
@@ -100,6 +112,7 @@ export function KenoGame() {
 
   const drawn = useMemo(() => balls.slice(0, drawIndex), [balls, drawIndex])
   const drawnSet = useMemo(() => new Set(drawn), [drawn])
+  const latestDrawnBall = drawIndex > 0 ? balls[drawIndex - 1] : null
   const selectedSet = useMemo(() => new Set(selected), [selected])
   const matches = useMemo(
     () => selected.filter((num) => drawnSet.has(num)).length,
@@ -114,7 +127,7 @@ export function KenoGame() {
         const next = current + 1
         const nextBall = balls[next - 1]
         const picks = activePicksRef.current.length ? activePicksRef.current : selected
-        playSound(picks.includes(nextBall) ? 'flip' : 'tick')
+        playSound(picks.includes(nextBall) ? 'flip' : 'tick', { step: next })
 
         if (next >= 10) {
           const finalBalls = balls.slice(0, 10)
@@ -259,6 +272,8 @@ export function KenoGame() {
       ? Math.max(...payoutLadder.map((t) => t.mult), 1)
       : payoutFor(risk, 5, 5)
 
+  const hitRatioPct = selected.length > 0 ? Math.min(100, Math.round((matches / selected.length) * 100)) : 0
+
   return (
     <GameWorkspace
       game="keno"
@@ -270,10 +285,10 @@ export function KenoGame() {
       results={results}
       betDockChildren={
         <div className="space-y-3">
-          {/* Risk Selector: Classic | Low | Medium | High */}
+          {/* Risk Tier Selector */}
           <div>
             <div className="mb-1.5 flex items-center justify-between text-[11px]">
-              <span className="font-semibold text-[var(--text-secondary)]">Risk</span>
+              <span className="font-semibold text-[var(--text-secondary)]">Risk Tier</span>
               <span className="font-bold text-[var(--text-muted)] tabular-nums">
                 {selected.length}/10 Selected
               </span>
@@ -300,16 +315,16 @@ export function KenoGame() {
             </div>
           </div>
 
-          {/* Auto Pick & Clear Table Actions */}
+          {/* Quick Auto-Pick & Clear Controls */}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               disabled={inRound}
               onClick={() => autoPick()}
-              className="flex items-center justify-center gap-1.5 rounded-lg border border-[#3a5465] bg-[#2f4553] px-2.5 py-2.5 text-xs font-extrabold text-white shadow-[0_3px_0_#1e3340] transition hover:bg-[#3a5465] active:translate-y-[2px] active:shadow-[0_1px_0_#1e3340] disabled:opacity-40"
+              className="flex items-center justify-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-2.5 text-xs font-extrabold text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-40"
             >
-              <Shuffle className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-              Auto Pick
+              <Shuffle className="h-3.5 w-3.5 text-cyan-300" />
+              Auto-Pick
             </button>
             <button
               type="button"
@@ -318,24 +333,44 @@ export function KenoGame() {
               className="flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-2.5 text-xs font-extrabold text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Clear Table
+              Clear
             </button>
           </div>
         </div>
       }
     >
-      <div className="relative mx-auto flex w-full max-w-[740px] flex-col gap-4 py-1">
-        {/* Top Row: Live Hit Status + Recent Outcomes Strip */}
+      {/* 40-Tile Neon Lottery Matrix Container */}
+      <div className="relative mx-auto flex w-full max-w-[760px] flex-col gap-4 overflow-hidden rounded-2xl border border-cyan-400/25 bg-[radial-gradient(ellipse_at_50%_18%,rgba(139,92,246,0.16),rgba(11,22,34,0.96)_58%,#081019_100%)] p-4 shadow-[0_22px_54px_rgba(0,0,0,0.5)] sm:p-5">
+        {/* Top Row: Quick Controls (Auto-Pick / Clear / Risk) + Live Orb Telemetry */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs">
-            <span className="rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1 font-bold text-[var(--text-secondary)] tabular-nums">
-              {inRound ? `Drawing ${drawIndex}/10` : `${selected.length}/10 Tiles`}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/35 bg-cyan-500/12 px-3 py-1 font-extrabold text-cyan-200 tabular-nums">
+              <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
+              {inRound ? `Orb ${drawIndex}/10` : `${selected.length}/10 Picked`}
             </span>
             {(inRound || drawIndex > 0) && (
-              <span className="rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/15 px-3 py-1 font-extrabold text-[var(--accent-primary)] tabular-nums">
+              <span className="rounded-full border border-[#00e701]/50 bg-[#00e701]/15 px-3 py-1 font-black text-[#00e701] tabular-nums shadow-[0_0_16px_rgba(0,231,1,0.22)]">
                 {matches} Hit{matches === 1 ? '' : 's'} · {formatMultiplier(liveMultiplier)}
               </span>
             )}
+            <button
+              type="button"
+              disabled={inRound}
+              onClick={() => autoPick()}
+              className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-bold text-slate-200 transition hover:border-cyan-400/60 hover:text-white disabled:opacity-40"
+            >
+              <Shuffle className="h-3 w-3 text-cyan-300" />
+              Auto-Pick
+            </button>
+            <button
+              type="button"
+              disabled={inRound}
+              onClick={clearTable}
+              className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-bold text-slate-300 transition hover:border-rose-400/50 hover:text-white disabled:opacity-40"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Clear
+            </button>
           </div>
 
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
@@ -354,7 +389,7 @@ export function KenoGame() {
           </div>
         </div>
 
-        {/* 5×8 (40-Tile) Authentic Stake 3D Beveled Slate Tile Grid */}
+        {/* 5×8 (40-Tile) Neon Lottery Matrix with Cascading Orb-Draw Highlights */}
         <div className="relative">
           <div
             role="grid"
@@ -365,6 +400,7 @@ export function KenoGame() {
               const num = idx + 1
               const isSelected = selectedSet.has(num)
               const isDrawn = drawnSet.has(num)
+              const isLatestOrb = latestDrawnBall === num
               const isHit = isSelected && isDrawn
               const isMiss = !isSelected && isDrawn
 
@@ -379,40 +415,51 @@ export function KenoGame() {
                   initial={false}
                   animate={
                     isHit
-                      ? { scale: [0.88, 1.08, 1] }
-                      : isMiss
-                        ? { scale: [0.95, 1] }
+                      ? { scale: [0.85, 1.12, 1] }
+                      : isLatestOrb
+                        ? { scale: [0.92, 1.06, 1] }
                         : { scale: 1 }
                   }
-                  transition={{ duration: turboMode ? 0.08 : 0.22 }}
+                  transition={{ duration: turboMode ? 0.08 : 0.24 }}
                   className={`relative flex aspect-square items-center justify-center overflow-hidden rounded-xl text-sm font-black tabular-nums transition-all duration-150 sm:text-base ${
                     isHit
-                      ? 'border-2 border-[#00e701] bg-[radial-gradient(circle_at_50%_46%,rgba(0,231,1,0.32),rgba(7,24,36,0.96)_74%)] text-white shadow-[0_0_22px_rgba(0,231,1,0.4)]'
+                      ? 'border-2 border-amber-300 bg-[radial-gradient(circle_at_50%_46%,rgba(0,231,1,0.42),rgba(7,24,36,0.96)_74%)] text-white ring-2 ring-[#00e701] shadow-[0_0_26px_rgba(0,231,1,0.55),0_0_14px_rgba(251,191,36,0.5)]'
                       : isSelected
-                        ? 'bg-[#8b5cf6] text-white shadow-[0_4px_0_#5b21b6,0_0_16px_rgba(139,92,246,0.38)] hover:-translate-y-0.5 hover:bg-[#996ff9] active:translate-y-[2px]'
+                        ? 'bg-gradient-to-b from-[#9333ea] to-[#6d28d9] text-white shadow-[0_4px_0_#4c1d95,0_0_18px_rgba(147,51,234,0.42)] hover:-translate-y-0.5 hover:brightness-110 active:translate-y-[2px]'
                         : isMiss
-                          ? 'border border-[#ed4163]/35 bg-[#0a1620]/90 text-[#ed4163]'
-                          : 'bg-[#2f4553] text-[var(--text-primary)] shadow-[0_4px_0_#1e3340] hover:-translate-y-0.5 hover:bg-[#3a5465] hover:shadow-[0_5px_0_#1e3340] active:translate-y-[2px] active:shadow-[0_2px_0_#1e3340]'
+                          ? 'border border-rose-500/40 bg-[#120d1b]/90 text-rose-400'
+                          : 'border border-white/[0.06] bg-[#243847] text-[var(--text-primary)] shadow-[0_4px_0_#15232e] hover:-translate-y-0.5 hover:border-cyan-400/40 hover:bg-[#2d4557] active:translate-y-[2px]'
                   } disabled:cursor-default`}
                 >
+                  {/* Gold ring pulse on emerald hit burst */}
+                  {isHit && (
+                    <motion.span
+                      aria-hidden="true"
+                      initial={{ opacity: 0.9, scale: 0.7 }}
+                      animate={{ opacity: [0.85, 0.2, 0.85], scale: [0.95, 1.06, 0.95] }}
+                      transition={{ duration: 1.5, repeat: Infinity }}
+                      className="pointer-events-none absolute inset-1 rounded-lg border border-amber-300/80"
+                    />
+                  )}
+
                   {!isHit && !isMiss && (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-1.5 top-1 h-[2px] rounded-full bg-white/10"
+                      className="pointer-events-none absolute inset-x-1.5 top-1 h-[2px] rounded-full bg-white/12"
                     />
                   )}
 
                   {isHit ? (
                     <div className="relative flex flex-col items-center justify-center">
                       <KenoGemIcon />
-                      <span className="absolute text-[11px] font-black text-[#042410] drop-shadow-[0_1px_1px_rgba(255,255,255,0.6)]">
+                      <span className="absolute text-[11px] font-black text-[#042410] drop-shadow-[0_1px_1px_rgba(255,255,255,0.65)]">
                         {num}
                       </span>
                     </div>
                   ) : isMiss ? (
                     <div className="relative flex flex-col items-center justify-center">
-                      <X className="h-5 w-5 opacity-70 sm:h-6 sm:w-6" strokeWidth={2.75} />
-                      <span className="text-[10px] font-bold opacity-60">{num}</span>
+                      <X className="h-5 w-5 opacity-75 sm:h-6 sm:w-6" strokeWidth={2.75} />
+                      <span className="text-[10px] font-bold opacity-65">{num}</span>
                     </div>
                   ) : (
                     <span>{num}</span>
@@ -422,7 +469,7 @@ export function KenoGame() {
             })}
           </div>
 
-          {/* Floating Stake Win Modal on Match Collect */}
+          {/* Floating Win Modal */}
           <AnimatePresence>
             {winBanner && !inRound && (
               <motion.button
@@ -449,14 +496,33 @@ export function KenoGame() {
           </AnimatePresence>
         </div>
 
-        {/* Stake Horizontal Hit-Tier Payout Ladder Bar with Probability Tooltip */}
-        <div className="relative rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-2.5">
+        {/* Dynamic Hit-Payout Heat Strip */}
+        <div className="relative rounded-xl border border-cyan-400/20 bg-[#0a1522]/95 p-3">
           {payoutLadder.length === 0 ? (
             <div className="py-2 text-center text-xs font-bold text-[var(--text-muted)]">
-              Select 1 – 10 numbers to view payout tiers &amp; hit probabilities
+              Select 1 – 10 numbers (or tap Auto-Pick) to activate the Hit-Payout Heat Strip
             </div>
           ) : (
             <>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-[0.16em]">
+                <span className="inline-flex items-center gap-1.5 text-amber-300">
+                  <Flame className="h-3.5 w-3.5 text-orange-400" />
+                  Live Hit-Payout Heat Strip ({risk})
+                </span>
+                <span className="text-emerald-300 tabular-nums">
+                  Match Heat: {matches}/{selected.length} ({hitRatioPct}%)
+                </span>
+              </div>
+
+              {/* Animated Heat Progress Bar */}
+              <div className="mb-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                <motion.div
+                  className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-[#00e701] to-amber-300 shadow-[0_0_12px_rgba(0,231,1,0.65)]"
+                  animate={{ width: `${drawIndex > 0 ? Math.max(4, hitRatioPct) : 0}%` }}
+                  transition={{ duration: 0.2 }}
+                />
+              </div>
+
               {/* Probability Tooltip for Hovered / Focused Tier */}
               <AnimatePresence>
                 {hoveredTier !== null && payoutLadder[hoveredTier] && (
@@ -465,7 +531,7 @@ export function KenoGame() {
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 4 }}
                     transition={{ duration: 0.12 }}
-                    className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[11px]"
+                    className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-400/25 bg-[var(--bg-canvas)] px-3 py-1.5 text-[11px]"
                   >
                     <span className="font-bold text-[var(--text-secondary)]">
                       {payoutLadder[hoveredTier].hits} Hits · Payout{' '}
@@ -492,6 +558,7 @@ export function KenoGame() {
               >
                 {payoutLadder.map((tier, idx) => {
                   const isCurrentHit = drawIndex > 0 && matches === tier.hits
+                  const isPassedHit = drawIndex > 0 && tier.hits < matches
                   const isPaying = tier.mult > 0
                   return (
                     <button
@@ -504,10 +571,12 @@ export function KenoGame() {
                       title={`${tier.hits} hits: ${tier.mult.toFixed(2)}× (${tier.probPct.toFixed(3)}% chance)`}
                       className={`flex flex-col overflow-hidden rounded-lg border text-center transition ${
                         isCurrentHit
-                          ? 'border-[#00e701] bg-[#00e701]/20 shadow-[0_0_16px_rgba(0,231,1,0.3)]'
-                          : hoveredTier === idx
-                            ? 'border-[var(--accent-secondary)] bg-[var(--bg-surface-hover)]'
-                            : 'border-[var(--border)] bg-[var(--bg-surface)]'
+                          ? 'scale-[1.04] border-amber-300 bg-gradient-to-b from-[#00e701]/30 to-amber-400/20 shadow-[0_0_20px_rgba(0,231,1,0.45)]'
+                          : isPassedHit
+                            ? 'border-emerald-400/40 bg-emerald-500/12'
+                            : hoveredTier === idx
+                              ? 'border-cyan-400/60 bg-white/10'
+                              : 'border-white/10 bg-[#122233]'
                       }`}
                     >
                       <span
@@ -515,17 +584,17 @@ export function KenoGame() {
                           isCurrentHit
                             ? 'text-[#00e701]'
                             : isPaying
-                              ? 'text-[var(--text-primary)]'
-                              : 'text-[var(--text-muted)]'
+                              ? 'text-white'
+                              : 'text-slate-500'
                         }`}
                       >
                         {tier.mult.toFixed(2)}×
                       </span>
                       <span
-                        className={`flex w-full items-center justify-center gap-0.5 border-t border-[var(--border)] py-1 text-[10px] font-extrabold tabular-nums ${
+                        className={`flex w-full items-center justify-center gap-0.5 border-t border-white/10 py-1 text-[10px] font-extrabold tabular-nums ${
                           isCurrentHit
-                            ? 'bg-[#00e701]/20 text-[#00e701]'
-                            : 'bg-[var(--bg-canvas)]/70 text-[var(--text-secondary)]'
+                            ? 'bg-[#00e701]/25 text-amber-200'
+                            : 'bg-black/35 text-slate-300'
                         }`}
                       >
                         <span>{tier.hits}×</span>

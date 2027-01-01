@@ -522,11 +522,11 @@ export function SlotCinemaConsole({
                 type="button"
                 disabled={controlsLocked}
                 onClick={onOpenFeatureBuy}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-violet-300/55 bg-gradient-to-r from-violet-600/35 via-fuchsia-600/25 to-amber-500/25 px-3 text-xs font-black text-white shadow-[0_0_20px_rgba(168,85,247,0.26)] transition hover:border-violet-200/80 hover:brightness-115 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-violet-300/55 bg-gradient-to-r from-violet-600/35 via-fuchsia-600/25 to-amber-500/25 px-3 text-xs font-black text-white shadow-[0_0_20px_rgba(168,85,247,0.26)] transition hover:border-violet-200/80 hover:brightness-115 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                <span>Feature Buy</span>
-                <span className="hidden rounded-md bg-black/45 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 tabular-nums sm:inline">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                <span className="whitespace-nowrap">Feature Buy</span>
+                <span className="hidden whitespace-nowrap rounded-md bg-black/45 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 tabular-nums sm:inline">
                   {featureBuyTierCount > 1 ? formatCredits(featureBuyCostGc) : formatCredits(featureBuyCostGc)}
                 </span>
               </button>

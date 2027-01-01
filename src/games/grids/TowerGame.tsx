@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { Crown, Flame, ShieldAlert } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { TowerBoard, type TowerFloor, type TowerTileState } from '../../engines/grid'
 import { shuffle } from '../../core/rng'
@@ -19,16 +20,31 @@ interface TowerRow {
 
 const TOTAL_FLOORS = 9
 
-const MODES: Record<
-  TowerMode,
-  { label: string; shortLabel: string; tiles: number; safe: number; multipliers: readonly number[] }
-> = {
+interface ModeConfig {
+  label: string
+  shortLabel: string
+  tiles: number
+  safe: number
+  multipliers: readonly number[]
+  accentHex: string
+  borderClass: string
+  badgeClass: string
+  beamGradient: string
+  frameBg: string
+}
+
+const MODES: Record<TowerMode, ModeConfig> = {
   easy: {
     label: '3 / 4 safe',
     shortLabel: 'Easy',
     tiles: 4,
     safe: 3,
     multipliers: [1.31, 1.74, 2.32, 3.1, 4.13, 5.51, 7.34, 9.79, 13.05],
+    accentHex: '#10b981',
+    borderClass: 'border-emerald-400/50',
+    badgeClass: 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300',
+    beamGradient: 'from-emerald-500/35 via-emerald-400/12 to-transparent',
+    frameBg: 'bg-[radial-gradient(ellipse_at_50%_15%,rgba(16,185,129,0.2),rgba(8,19,26,0.96)_62%)]',
   },
   medium: {
     label: '2 / 3 safe',
@@ -36,6 +52,11 @@ const MODES: Record<
     tiles: 3,
     safe: 2,
     multipliers: [1.47, 2.21, 3.31, 4.96, 7.44, 11.16, 16.74, 25.11, 37.67],
+    accentHex: '#22d3ee',
+    borderClass: 'border-cyan-400/50',
+    badgeClass: 'border-cyan-400/60 bg-cyan-500/15 text-cyan-300',
+    beamGradient: 'from-cyan-500/35 via-cyan-400/12 to-transparent',
+    frameBg: 'bg-[radial-gradient(ellipse_at_50%_15%,rgba(34,211,238,0.2),rgba(8,19,28,0.96)_62%)]',
   },
   hard: {
     label: '1 / 2 safe',
@@ -43,6 +64,11 @@ const MODES: Record<
     tiles: 2,
     safe: 1,
     multipliers: [1.96, 3.92, 7.84, 15.68, 31.36, 62.72, 125.44, 250.88, 501.76],
+    accentHex: '#f59e0b',
+    borderClass: 'border-amber-400/50',
+    badgeClass: 'border-amber-400/60 bg-amber-500/15 text-amber-300',
+    beamGradient: 'from-amber-500/35 via-amber-400/12 to-transparent',
+    frameBg: 'bg-[radial-gradient(ellipse_at_50%_15%,rgba(245,158,11,0.2),rgba(20,16,12,0.96)_62%)]',
   },
   expert: {
     label: '1 / 3 safe',
@@ -50,13 +76,23 @@ const MODES: Record<
     tiles: 3,
     safe: 1,
     multipliers: [2.94, 8.82, 26.46, 79.38, 238.14, 714.42, 2143.26, 6429.78, 19289.34],
+    accentHex: '#fb923c',
+    borderClass: 'border-orange-400/55',
+    badgeClass: 'border-orange-400/60 bg-orange-500/15 text-orange-300',
+    beamGradient: 'from-orange-500/35 via-orange-400/12 to-transparent',
+    frameBg: 'bg-[radial-gradient(ellipse_at_50%_15%,rgba(249,115,22,0.22),rgba(22,12,14,0.96)_62%)]',
   },
   master: {
     label: '1 / 4 safe',
-    shortLabel: 'Master',
+    shortLabel: 'Nightmare',
     tiles: 4,
     safe: 1,
     multipliers: [3.92, 15.68, 62.72, 250.88, 1003.52, 4014.08, 16056.32, 64225.28, 256901.12],
+    accentHex: '#f43f5e',
+    borderClass: 'border-rose-500/60',
+    badgeClass: 'border-rose-500/65 bg-rose-500/20 text-rose-300',
+    beamGradient: 'from-rose-500/40 via-rose-500/14 to-transparent',
+    frameBg: 'bg-[radial-gradient(ellipse_at_50%_15%,rgba(244,63,94,0.24),rgba(24,8,14,0.97)_62%)]',
   },
 }
 
@@ -74,7 +110,7 @@ function playEscalatingChime(floorIndex: number, muted: boolean, volume: number)
     if (climbAudioCtx.state === 'suspended') {
       void climbAudioCtx.resume().catch(() => {})
     }
-    const baseFreq = 440 * Math.pow(1.12246, floorIndex) // whole-tone harmonic climb per floor
+    const baseFreq = 440 * Math.pow(1.12246, floorIndex)
     const osc = climbAudioCtx.createOscillator()
     const gain = climbAudioCtx.createGain()
     osc.type = 'triangle'
@@ -121,6 +157,8 @@ export function TowerGame() {
   const [roundStake, setRoundStake] = useState(0)
   const [rows, setRows] = useState<TowerRow[]>(() => buildRows('easy'))
   const [hazards, setHazards] = useState<Set<number>[]>([])
+  const [collapseCount, setCollapseCount] = useState(0)
+  const [collapsed, setCollapsed] = useState(false)
   const [winBanner, setWinBanner] = useState<{ multiplier: number; profit: number; payout: number } | null>(null)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
@@ -131,11 +169,19 @@ export function TowerGame() {
     return () => window.clearTimeout(timer)
   }, [bigWin])
 
+  useEffect(() => {
+    if (!collapsed) return undefined
+    const timer = window.setTimeout(() => setCollapsed(false), 680)
+    return () => window.clearTimeout(timer)
+  }, [collapsed])
+
   const config = MODES[mode]
   const multiplier = activeFloor > 0 ? config.multipliers[Math.min(activeFloor - 1, TOTAL_FLOORS - 1)] : 1
   const nextMultiplier = config.multipliers[Math.min(activeFloor, TOTAL_FLOORS - 1)]
+  const summitMultiplier = config.multipliers[TOTAL_FLOORS - 1]
   const profit = round2(roundStake * (multiplier - 1))
   const canCashOut = inRound && activeFloor > 0
+  const ascentPct = Math.round((activeFloor / TOTAL_FLOORS) * 100)
 
   const handleModeChange = (nextMode: TowerMode) => {
     if (inRound) return
@@ -145,12 +191,14 @@ export function TowerGame() {
     setHazards([])
     setWinBanner(null)
     setBigWin(null)
+    setCollapsed(false)
     playSound('click')
   }
 
   const startRound = (stake: number) => {
     if (inRound || !placeStake(stake, 'tower')) return
     setBigWin(null)
+    setCollapsed(false)
     const cfg = MODES[mode]
     const hazardCount = cfg.tiles - cfg.safe
     const generatedHazards = Array.from({ length: TOTAL_FLOORS }, (_, floorIdx) => {
@@ -226,6 +274,8 @@ export function TowerGame() {
       settle(0, false, { mode, floor: floorIndex + 1 })
       setWinBanner(null)
       setInRound(false)
+      setCollapsed(true)
+      setCollapseCount((c) => c + 1)
       playSound('explode')
       return
     }
@@ -304,23 +354,26 @@ export function TowerGame() {
               <span className="font-bold text-[var(--text-muted)]">{config.label}</span>
             </div>
             <div className="grid grid-cols-2 gap-1.5">
-              {MODE_LIST.map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  disabled={inRound}
-                  onClick={() => handleModeChange(key)}
-                  className={`rounded-lg border px-2 py-2 text-xs font-extrabold transition ${
-                    key === 'master' ? 'col-span-2' : ''
-                  } ${
-                    mode === key
-                      ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
-                      : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  } disabled:opacity-45`}
-                >
-                  {MODES[key].shortLabel}
-                </button>
-              ))}
+              {MODE_LIST.map((key) => {
+                const m = MODES[key]
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={inRound}
+                    onClick={() => handleModeChange(key)}
+                    className={`rounded-lg border px-2 py-2 text-xs font-extrabold transition ${
+                      key === 'master' ? 'col-span-2' : ''
+                    } ${
+                      mode === key
+                        ? m.badgeClass
+                        : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    } disabled:opacity-45`}
+                  >
+                    {m.shortLabel}
+                  </button>
+                )
+              })}
             </div>
           </div>
 
@@ -345,20 +398,44 @@ export function TowerGame() {
         </div>
       }
     >
-      <div className="relative mx-auto flex w-full max-w-[560px] flex-col gap-3.5 py-1">
-        {/* Top Live Multiplier Badge + Recent Outcomes Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <motion.span
-            key={multiplier}
-            initial={{ scale: 0.9 }}
-            animate={{ scale: 1 }}
-            className="inline-flex items-center gap-2 rounded-full border border-[#ffce00]/45 bg-[#ffce00]/12 px-3.5 py-1 text-xs font-black text-[#ffce00] tabular-nums"
-          >
-            <span>{formatMultiplier(multiplier)}</span>
-            {canCashOut && (
-              <span className="text-[var(--accent-primary)]">+{formatCredits(profit)}</span>
-            )}
-          </motion.span>
+      {/* Architectural Vertical Climbing Tower Stage */}
+      <motion.div
+        key={`tower-stage-${collapseCount}`}
+        animate={collapsed ? { x: [0, -11, 11, -8, 8, -4, 4, 0] } : { x: 0 }}
+        transition={{ duration: 0.45 }}
+        className={`relative mx-auto flex w-full max-w-[660px] flex-col gap-3.5 overflow-hidden rounded-2xl border-2 p-4 shadow-[0_22px_54px_rgba(0,0,0,0.55)] transition-colors duration-300 sm:p-5 ${config.borderClass} ${config.frameBg}`}
+      >
+        {/* Glowing Vertical Ascent Beams */}
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-y-0 left-6 w-24 bg-gradient-to-t blur-2xl transition-opacity duration-500 ${config.beamGradient}`}
+          style={{ opacity: inRound ? 0.45 + ascentPct * 0.005 : 0.2 }}
+        />
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-y-0 right-6 w-24 bg-gradient-to-t blur-2xl transition-opacity duration-500 ${config.beamGradient}`}
+          style={{ opacity: inRound ? 0.45 + ascentPct * 0.005 : 0.2 }}
+        />
+
+        {/* Top Telemetry Bar + Difficulty Theme Pill + Recent Results */}
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-black uppercase tracking-wider ${config.badgeClass}`}>
+              {mode === 'master' ? <Flame className="h-3.5 w-3.5" /> : null}
+              {config.shortLabel}
+            </span>
+            <motion.span
+              key={multiplier}
+              initial={{ scale: 0.9 }}
+              animate={{ scale: 1 }}
+              className="inline-flex items-center gap-2 rounded-full border border-[#ffce00]/45 bg-[#ffce00]/12 px-3.5 py-1 text-xs font-black text-[#ffce00] tabular-nums"
+            >
+              <span>{formatMultiplier(multiplier)}</span>
+              {canCashOut && (
+                <span className="text-[var(--accent-primary)]">+{formatCredits(profit)}</span>
+              )}
+            </motion.span>
+          </div>
 
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
             {results.slice(0, 6).map((item) => (
@@ -376,46 +453,128 @@ export function TowerGame() {
           </div>
         </div>
 
-        {/* Stake Dragon Tower 3D Board */}
-        <div className="relative">
-          <TowerBoard
-            floors={boardFloors}
-            activeFloor={activeFloor}
-            tilesPerFloor={config.tiles}
-            inRound={inRound}
-            turbo={turboMode}
-            onFloorClick={(floorIndex, _floor, tileIndex) => {
-              if (tileIndex !== undefined) onTileClick(floorIndex, tileIndex)
-            }}
-          />
-
-          {/* Floating Stake Win Modal */}
-          <AnimatePresence>
-            {winBanner && !inRound && (
-              <motion.button
-                type="button"
-                initial={{ opacity: 0, scale: 0.86 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                transition={{ duration: 0.2 }}
-                onClick={() => setWinBanner(null)}
-                className="absolute left-1/2 top-1/2 z-30 flex min-w-[210px] -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-2xl border-[3px] border-[#00e701] bg-[var(--bg-panel)]/95 px-6 py-4 text-center shadow-[0_18px_48px_rgba(0,0,0,0.75),0_0_30px_rgba(0,231,1,0.34)] backdrop-blur-sm"
-              >
-                <span className="text-3xl font-black tracking-tight tabular-nums text-[#00e701]">
-                  {formatMultiplier(winBanner.multiplier)}
-                </span>
-                <span className="my-2 h-px w-14 bg-[var(--border)]" aria-hidden="true" />
-                <span className="text-sm font-extrabold tabular-nums text-[var(--text-primary)]">
-                  +{formatCredits(winBanner.profit)}
-                </span>
-                <span className="mt-0.5 text-[11px] font-semibold text-[var(--text-secondary)]">
-                  Return {formatCredits(winBanner.payout)}
-                </span>
-              </motion.button>
-            )}
-          </AnimatePresence>
+        {/* Golden Crown Summit Marker */}
+        <div
+          className={`relative z-10 flex items-center justify-between rounded-xl border px-3.5 py-2 transition ${
+            activeFloor >= TOTAL_FLOORS
+              ? 'border-amber-300 bg-amber-400/25 shadow-[0_0_28px_rgba(251,191,36,0.5)]'
+              : 'border-amber-400/35 bg-black/35'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <Crown
+              className={`h-5 w-5 ${
+                activeFloor >= TOTAL_FLOORS
+                  ? 'animate-bounce text-amber-300'
+                  : 'text-amber-400'
+              }`}
+            />
+            <span className="text-[11px] font-black uppercase tracking-[0.2em] text-amber-200">
+              Summit Crown · Floor {TOTAL_FLOORS}
+            </span>
+          </div>
+          <span className="rounded-full border border-amber-400/50 bg-amber-400/15 px-2.5 py-0.5 text-xs font-black text-amber-300 tabular-nums">
+            {formatMultiplier(summitMultiplier)}
+          </span>
         </div>
-      </div>
+
+        {/* Main Tower Body + Edge Multiplier Ascent Ladder */}
+        <div className="relative z-10 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_92px]">
+          <div className="relative">
+            <TowerBoard
+              floors={boardFloors}
+              activeFloor={activeFloor}
+              tilesPerFloor={config.tiles}
+              inRound={inRound}
+              turbo={turboMode}
+              onFloorClick={(floorIndex, _floor, tileIndex) => {
+                if (tileIndex !== undefined) onTileClick(floorIndex, tileIndex)
+              }}
+            />
+
+            {/* Dramatic Floor-Collapse Overlay Flash */}
+            <AnimatePresence>
+              {collapsed && (
+                <motion.div
+                  initial={{ opacity: 0.8 }}
+                  animate={{ opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.55 }}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-2xl border-2 border-rose-500 bg-rose-600/20"
+                >
+                  <span className="inline-flex items-center gap-2 rounded-xl border border-rose-400 bg-rose-950/90 px-4 py-2 text-xs font-black uppercase tracking-[0.2em] text-rose-200 shadow-2xl">
+                    <ShieldAlert className="h-4 w-4 text-rose-400" />
+                    Floor Collapsed!
+                  </span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Floating Win Modal */}
+            <AnimatePresence>
+              {winBanner && !inRound && (
+                <motion.button
+                  type="button"
+                  initial={{ opacity: 0, scale: 0.86 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  transition={{ duration: 0.2 }}
+                  onClick={() => setWinBanner(null)}
+                  className="absolute left-1/2 top-1/2 z-30 flex min-w-[210px] -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-2xl border-[3px] border-[#00e701] bg-[var(--bg-panel)]/95 px-6 py-4 text-center shadow-[0_18px_48px_rgba(0,0,0,0.75),0_0_30px_rgba(0,231,1,0.34)] backdrop-blur-sm"
+                >
+                  <span className="text-3xl font-black tracking-tight tabular-nums text-[#00e701]">
+                    {formatMultiplier(winBanner.multiplier)}
+                  </span>
+                  <span className="my-2 h-px w-14 bg-[var(--border)]" aria-hidden="true" />
+                  <span className="text-sm font-extrabold tabular-nums text-[var(--text-primary)]">
+                    +{formatCredits(winBanner.profit)}
+                  </span>
+                  <span className="mt-0.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+                    Return {formatCredits(winBanner.payout)}
+                  </span>
+                </motion.button>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* Live Floor Multiplier Ladder along the right edge */}
+          <div className="hidden flex-col justify-between rounded-2xl border border-white/10 bg-black/40 p-2 sm:flex">
+            <div className="mb-1 text-center text-[9px] font-black uppercase tracking-[0.18em] text-slate-400">
+              Ascent
+            </div>
+            <div className="flex flex-1 flex-col-reverse justify-between gap-1">
+              {config.multipliers.map((mult, idx) => {
+                const isCurrent = inRound && idx === activeFloor
+                const isReached = idx < activeFloor
+                return (
+                  <div
+                    key={idx}
+                    className={`flex items-center justify-between rounded-lg border px-1.5 py-1 text-[10px] font-black tabular-nums transition ${
+                      isCurrent
+                        ? config.badgeClass
+                        : isReached
+                          ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                          : 'border-white/5 bg-white/[0.03] text-slate-500'
+                    }`}
+                  >
+                    <span>F{idx + 1}</span>
+                    <span>{mult >= 1000 ? `${(mult / 1000).toFixed(1)}k×` : `${mult.toFixed(1)}×`}</span>
+                  </div>
+                )
+              })}
+            </div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+              <motion.div
+                className="h-full rounded-full"
+                style={{ backgroundColor: config.accentHex }}
+                animate={{ width: `${ascentPct}%` }}
+                transition={{ duration: 0.25 }}
+              />
+            </div>
+          </div>
+        </div>
+      </motion.div>
 
       <BigWinOverlay
         open={Boolean(bigWin)}

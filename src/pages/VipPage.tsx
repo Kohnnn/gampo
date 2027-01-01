@@ -1,29 +1,565 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Crown, Gauge, Sparkles } from 'lucide-react'
+import confetti from 'canvas-confetti'
+import {
+  CheckCircle2,
+  Coins,
+  Crown,
+  Gift,
+  Lock,
+  Percent,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Timer,
+} from 'lucide-react'
 import { formatCredits, formatPct } from '../core/format'
+import { playSound } from '../core/audio'
 import { useWalletStore } from '../core/walletStore'
-import type { VipRank } from '../core/types'
+import {
+  DAILY_RELOAD_GC,
+  VIP_TIERS,
+  computePendingRakeback,
+  getDailyReloadRemainingMs,
+  getVipProgress,
+  useProgressionStore,
+  type VipTierId,
+} from '../core/progressionStore'
 
-const ranks: { rank: VipRank; xp: number; rakeback: number; faucet: number; perk: string }[] = [
-  { rank: 'bronze', xp: 0, rakeback: 0.5, faucet: 50, perk: 'Core probability lessons' },
-  { rank: 'silver', xp: 500, rakeback: 0.75, faucet: 75, perk: 'Extended session insights' },
-  { rank: 'gold', xp: 1500, rakeback: 1, faucet: 100, perk: 'Advanced strategy templates' },
-  { rank: 'platinum', xp: 3500, rakeback: 1.25, faucet: 140, perk: 'Priority experiment presets' },
-  { rank: 'diamond', xp: 7000, rakeback: 1.5, faucet: 200, perk: 'Expanded analytics snapshots' },
-  { rank: 'obsidian', xp: 12000, rakeback: 2, faucet: 300, perk: 'Full observatory toolkit' },
-]
-
-const label = (rank: VipRank) => rank[0].toUpperCase() + rank.slice(1)
+function formatDurationHms(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000))
+  const hrs = Math.floor(totalSec / 3600)
+  const mins = Math.floor((totalSec % 3600) / 60)
+  const secs = totalSec % 60
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+}
 
 export default function VipPage() {
-  const xp = useWalletStore((state) => state.xp)
-  const currentIndex = Math.max(0, ranks.findIndex((entry, index) => xp < (ranks[index + 1]?.xp ?? Number.POSITIVE_INFINITY)) )
-  const current = ranks[currentIndex]
-  const next = ranks[currentIndex + 1]
-  const progress = next ? Math.min(100, ((xp - current.xp) / (next.xp - current.xp)) * 100) : 100
-  return <main className="mx-auto w-full max-w-6xl space-y-8 px-4 py-8 text-slate-100 sm:px-6 lg:px-8">
-    <header className="overflow-hidden rounded-3xl border border-fuchsia-400/20 bg-gradient-to-br from-fuchsia-400/15 via-slate-900 to-slate-950 p-6 sm:p-8"><div className="flex flex-wrap items-center justify-between gap-6"><div><p className="text-xs font-semibold uppercase tracking-[0.24em] text-fuchsia-300">Progression ladder</p><h1 className="mt-2 text-3xl font-semibold sm:text-4xl">VIP study ranks</h1><p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">Earn XP by reviewing practice outcomes and unlock increasingly useful simulator perks.</p></div><div className="rounded-2xl border border-fuchsia-300/20 bg-slate-950/60 px-5 py-4"><p className="text-xs text-slate-400">Current rank</p><p className="mt-1 text-2xl font-semibold text-fuchsia-200">{label(current.rank)}</p><p className="text-sm text-slate-400">{xp.toLocaleString()} XP</p></div></div><div className="mt-8"><div className="mb-2 flex justify-between text-xs text-slate-400"><span>{current.xp.toLocaleString()} XP</span><span>{next ? `${next.xp.toLocaleString()} XP to ${label(next.rank)}` : 'Max rank reached'}</span></div><div className="h-3 overflow-hidden rounded-full bg-slate-800"><motion.div initial={{ width: 0 }} animate={{ width: `${progress}%` }} className="h-full rounded-full bg-gradient-to-r from-fuchsia-300 to-violet-400" /></div></div></header>
-    <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{ranks.map((entry, index) => <article key={entry.rank} className={`rounded-2xl border p-5 ${index === currentIndex ? 'border-fuchsia-300/60 bg-fuchsia-400/10' : 'border-white/10 bg-slate-900/70'}`}><div className="flex items-center justify-between"><div className="flex items-center gap-3"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/5 text-fuchsia-200"><Crown size={19} /></div><h2 className="font-semibold">{label(entry.rank)}</h2></div>{index <= currentIndex && <span className="text-xs text-emerald-300">Unlocked</span>}</div><p className="mt-4 text-sm text-slate-400">{entry.perk}</p><div className="mt-5 grid grid-cols-2 gap-3 text-sm"><div className="rounded-xl bg-slate-950/50 p-3"><p className="text-xs text-slate-500">Virtual rakeback</p><p className="mt-1 font-medium text-fuchsia-200">{formatPct(entry.rakeback)}</p></div><div className="rounded-xl bg-slate-950/50 p-3"><p className="text-xs text-slate-500">Faucet refill</p><p className="mt-1 font-medium text-amber-200">{formatCredits(entry.faucet)}</p></div></div></article>)}</section>
-    <div className="grid gap-4 md:grid-cols-2"><div className="rounded-2xl border border-white/10 bg-slate-900/60 p-5"><Gauge className="text-fuchsia-300" size={20} /><h2 className="mt-4 font-semibold">How XP works</h2><p className="mt-2 text-sm leading-6 text-slate-400">Practice stakes award a small amount of XP. Use the ladder to compare learning milestones without changing your virtual balance.</p></div><div className="rounded-2xl border border-white/10 bg-slate-900/60 p-5"><Sparkles className="text-amber-300" size={20} /><h2 className="mt-4 font-semibold">Keep experimenting</h2><p className="mt-2 text-sm leading-6 text-slate-400">Try a new game, inspect the expected value, and return to the observatory to see how your approach changes.</p></div></div>
-  </main>
+  const totalWagered = useWalletStore((s) => s.totalWagered)
+  const balance = useWalletStore((s) => s.balance)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
+
+  const claimedRakebackWagered = useProgressionStore((s) => s.claimedRakebackWagered)
+  const totalRakebackClaimedGc = useProgressionStore((s) => s.totalRakebackClaimedGc)
+  const lastDailyReloadAt = useProgressionStore((s) => s.lastDailyReloadAt)
+  const claimedTierBonuses = useProgressionStore((s) => s.claimedTierBonuses)
+  const totalRewardsClaimedGc = useProgressionStore((s) => s.totalRewardsClaimedGc)
+
+  const claimRakeback = useProgressionStore((s) => s.claimRakeback)
+  const claimDailyReload = useProgressionStore((s) => s.claimDailyReload)
+  const claimTierBonus = useProgressionStore((s) => s.claimTierBonus)
+
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const [feedback, setFeedback] = useState<{ text: string; tone: 'success' | 'info' } | null>(null)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const progress = getVipProgress(totalWagered)
+  const rakeback = computePendingRakeback(totalWagered, claimedRakebackWagered)
+  const reloadRemainingMs = getDailyReloadRemainingMs(lastDailyReloadAt, nowMs)
+  const reloadReady = reloadRemainingMs <= 0
+
+  const unlockedTiers = VIP_TIERS.filter((tier) => totalWagered >= tier.minWagered)
+  const unclaimedChests = unlockedTiers.filter((tier) => !claimedTierBonuses.includes(tier.id))
+  const nextClaimableChest = unclaimedChests[0] ?? null
+
+  const ringRadius = 54
+  const ringCircumference = 2 * Math.PI * ringRadius
+  const ringOffset = ringCircumference * (1 - progress.progressPct / 100)
+
+  const celebrate = () => {
+    playSound('win')
+    if (!reducedMotion) {
+      confetti({
+        particleCount: 70,
+        spread: 72,
+        origin: { y: 0.5 },
+        colors: ['#00e701', '#f5c451', '#c084fc'],
+      })
+    }
+  }
+
+  const handleClaimRakeback = () => {
+    const res = claimRakeback(Date.now())
+    if (res.ok) {
+      celebrate()
+      setFeedback({
+        text: `Claimed +${formatCredits(res.amountGc)} virtual practice rakeback!`,
+        tone: 'success',
+      })
+    } else {
+      playSound('click')
+      setFeedback({ text: res.reason ?? 'No rakeback ready yet.', tone: 'info' })
+    }
+  }
+
+  const handleClaimDailyReload = () => {
+    const now = Date.now()
+    const res = claimDailyReload(now)
+    setNowMs(now)
+    if (res.ok) {
+      celebrate()
+      setFeedback({
+        text: `Daily Practice Reload claimed: +${formatCredits(res.amountGc)} added to balance!`,
+        tone: 'success',
+      })
+    } else {
+      playSound('click')
+      setFeedback({ text: res.reason ?? 'Daily reload is cooling down.', tone: 'info' })
+    }
+  }
+
+  const handleClaimChest = (tierId: VipTierId) => {
+    const res = claimTierBonus(tierId, Date.now())
+    if (res.ok) {
+      celebrate()
+      const tier = VIP_TIERS.find((t) => t.id === tierId)
+      setFeedback({
+        text: `${tier?.name ?? 'VIP'} Level-Up Chest opened: +${formatCredits(res.amountGc)}!`,
+        tone: 'success',
+      })
+    } else {
+      playSound('click')
+      setFeedback({ text: res.reason ?? 'Chest not yet available.', tone: 'info' })
+    }
+  }
+
+  return (
+    <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 text-[var(--text-primary)] sm:px-6 lg:px-8">
+      {/* Luxury VIP Club Hero with Live Progress Ring */}
+      <section className="relative overflow-hidden rounded-3xl border border-[var(--accent-gold)]/30 bg-[radial-gradient(ellipse_at_top_right,rgba(245,196,81,0.16),transparent_55%),radial-gradient(ellipse_at_bottom_left,rgba(0,231,1,0.12),transparent_55%),var(--bg-panel)] p-6 shadow-[0_24px_60px_rgba(0,0,0,0.45)] sm:p-8">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-3">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-gold)]/40 bg-[var(--accent-gold)]/12 px-3 py-1 text-[11px] font-black uppercase tracking-[0.2em] text-[var(--accent-gold)]">
+              <Crown className="h-3.5 w-3.5" />
+              GamPo VIP Club
+            </div>
+            <h1 className="text-3xl font-black tracking-tight sm:text-4xl">
+              {progress.current.name} Tier
+              <span className="ml-2.5 text-lg font-extrabold text-[#00e701] tabular-nums">
+                {formatPct(progress.current.rakebackPct)} Rakeback
+              </span>
+            </h1>
+            <p className="max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
+              Climb from Bronze to Diamond purely through virtual practice volume. Unlock higher
+              virtual rakeback rates, daily +500 GC practice reloads, and one-time Level-Up Chests.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
+              <span className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-3 py-2 font-bold tabular-nums">
+                Wagered:{' '}
+                <strong className="text-white">{formatCredits(totalWagered)}</strong>
+              </span>
+              <span className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-3 py-2 font-bold tabular-nums">
+                Balance:{' '}
+                <strong className="text-[#00e701]">{formatCredits(balance)}</strong>
+              </span>
+              <span className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-3 py-2 font-bold tabular-nums">
+                VIP Rewards Claimed:{' '}
+                <strong className="text-[var(--accent-gold)]">
+                  {formatCredits(totalRewardsClaimedGc)}
+                </strong>
+              </span>
+            </div>
+          </div>
+
+          {/* Live SVG Progress Ring */}
+          <div className="flex shrink-0 items-center gap-4 self-start rounded-2xl border border-white/10 bg-[var(--bg-canvas)]/80 p-4 backdrop-blur-sm lg:self-center">
+            <div className="relative flex h-32 w-32 items-center justify-center">
+              <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90" aria-label="VIP tier progress ring">
+                <circle
+                  cx="64"
+                  cy="64"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.08)"
+                  strokeWidth="10"
+                />
+                <circle
+                  cx="64"
+                  cy="64"
+                  r={ringRadius}
+                  fill="none"
+                  stroke={progress.current.accent}
+                  strokeWidth="10"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringOffset}
+                  style={{ transition: 'stroke-dashoffset 0.5s ease-out' }}
+                />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                <Crown className="h-5 w-5" style={{ color: progress.current.accent }} />
+                <span className="mt-0.5 font-mono text-lg font-black tabular-nums">
+                  {progress.progressPct.toFixed(0)}%
+                </span>
+                <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  {progress.next ? `To ${progress.next.name}` : 'Max Tier'}
+                </span>
+              </div>
+            </div>
+
+            <div className="min-w-[140px] space-y-1.5 text-xs">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Next Milestone
+              </p>
+              <p className="text-base font-black text-white">
+                {progress.next ? progress.next.name : 'Diamond Apex'}
+              </p>
+              {progress.next ? (
+                <>
+                  <p className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                    {formatCredits(progress.remainingGc)} remaining
+                  </p>
+                  <p className="text-[11px] font-bold text-[var(--accent-gold)]">
+                    Unlocks +{formatCredits(progress.next.levelUpBonusGc)} chest
+                  </p>
+                </>
+              ) : (
+                <p className="text-[11px] font-bold text-fuchsia-300">
+                  All 5 VIP tiers unlocked!
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Full-Width Tier Progress Bar */}
+        <div className="mt-6">
+          <div className="mb-2 flex items-center justify-between text-xs font-bold">
+            <span style={{ color: progress.current.accent }}>
+              {progress.current.name} ({formatCredits(progress.current.minWagered)})
+            </span>
+            <span className="text-[var(--text-secondary)] tabular-nums">
+              {progress.next
+                ? `${formatCredits(totalWagered)} / ${formatCredits(progress.next.minWagered)} (${progress.next.name})`
+                : `${formatCredits(totalWagered)} · Diamond Max Reached`}
+            </span>
+          </div>
+          <div className="h-3 overflow-hidden rounded-full bg-[var(--bg-canvas)] ring-1 ring-white/10">
+            <motion.div
+              initial={reducedMotion ? false : { width: 0 }}
+              animate={{ width: `${progress.progressPct}%` }}
+              transition={{ duration: 0.55, ease: 'easeOut' }}
+              className="h-full rounded-full bg-gradient-to-r from-[#00e701] via-[var(--accent-gold)] to-fuchsia-400"
+            />
+          </div>
+        </div>
+
+        {feedback && (
+          <div
+            className={`mt-4 flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold ${
+              feedback.tone === 'success'
+                ? 'border-[#00e701]/45 bg-[#00e701]/12 text-[#00e701]'
+                : 'border-sky-400/35 bg-sky-500/10 text-sky-200'
+            }`}
+          >
+            <Sparkles className="h-4 w-4 shrink-0" />
+            <span>{feedback.text}</span>
+          </div>
+        )}
+      </section>
+
+      {/* 3 Instant Practice Reward Claim Cards */}
+      <section className="grid gap-4 md:grid-cols-3">
+        {/* Card 1: Claim Rakeback */}
+        <article className="flex flex-col justify-between rounded-2xl border border-[#00e701]/35 bg-[var(--bg-panel)] p-5 shadow-lg">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#00e701]/15 text-[#00e701]">
+                <Percent className="h-5 w-5" />
+              </span>
+              <span className="rounded-full bg-[#00e701]/15 px-2.5 py-1 font-mono text-[11px] font-black text-[#00e701]">
+                {formatPct(rakeback.tier.rakebackPct)} Rate
+              </span>
+            </div>
+            <h2 className="mt-4 text-lg font-black text-white">Virtual Practice Rakeback</h2>
+            <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
+              Earn {formatPct(rakeback.tier.rakebackPct)} back on every unclaimed practice GC
+              wagered across all 60 games.
+            </p>
+            <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                <span>Unclaimed Volume</span>
+                <span className="font-mono font-bold text-slate-200 tabular-nums">
+                  {formatCredits(rakeback.unclaimedVolumeGc)}
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline justify-between">
+                <span className="text-xs font-bold text-[var(--text-secondary)]">Ready to Claim</span>
+                <strong className="font-mono text-xl font-black text-[#00e701] tabular-nums">
+                  {formatCredits(rakeback.rakebackGc)}
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 space-y-2">
+            <button
+              type="button"
+              disabled={rakeback.rakebackGc < 0.01}
+              onClick={handleClaimRakeback}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#00e701] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-[#04180b] shadow-[0_0_20px_rgba(0,231,1,0.22)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Coins className="h-4 w-4" />
+              {rakeback.rakebackGc >= 0.01
+                ? `Claim Rakeback (+${formatCredits(rakeback.rakebackGc)})`
+                : 'Claim Rakeback'}
+            </button>
+            <p className="text-center text-[10px] text-[var(--text-muted)] tabular-nums">
+              Lifetime virtual rakeback claimed: {formatCredits(totalRakebackClaimedGc)}
+            </p>
+          </div>
+        </article>
+
+        {/* Card 2: Claim Daily Practice Reload (+500 GC) */}
+        <article className="flex flex-col justify-between rounded-2xl border border-[var(--accent-gold)]/35 bg-[var(--bg-panel)] p-5 shadow-lg">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]">
+                <RefreshCw className="h-5 w-5" />
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-1 text-[11px] font-black ${
+                  reloadReady
+                    ? 'bg-[#00e701]/20 text-[#00e701]'
+                    : 'bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                }`}
+              >
+                {reloadReady ? 'Ready Now' : '24h Cooldown'}
+              </span>
+            </div>
+            <h2 className="mt-4 text-lg font-black text-white">Daily Practice Reload</h2>
+            <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
+              Refill your simulator bankroll once every 24 hours with a complimentary virtual GC
+              practice drop.
+            </p>
+            <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+              <div className="flex items-baseline justify-between">
+                <span className="text-xs font-bold text-[var(--text-secondary)]">Daily Grant</span>
+                <strong className="font-mono text-xl font-black text-[var(--accent-gold)] tabular-nums">
+                  +{formatCredits(DAILY_RELOAD_GC)}
+                </strong>
+              </div>
+              <div className="mt-1.5 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                <span className="inline-flex items-center gap-1">
+                  <Timer className="h-3.5 w-3.5" />
+                  Status
+                </span>
+                <span className="font-mono font-bold text-slate-200 tabular-nums">
+                  {reloadReady ? 'Available now' : formatDurationHms(reloadRemainingMs)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={!reloadReady}
+            onClick={handleClaimDailyReload}
+            className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#ffce00] to-[#d49b27] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-[#0f212e] shadow-[0_0_20px_rgba(245,196,81,0.22)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <Sparkles className="h-4 w-4" />
+            {reloadReady
+              ? `Claim Daily Reload (+${DAILY_RELOAD_GC} GC)`
+              : `Next Reload in ${formatDurationHms(reloadRemainingMs)}`}
+          </button>
+        </article>
+
+        {/* Card 3: Claim Level-Up Chest */}
+        <article className="flex flex-col justify-between rounded-2xl border border-fuchsia-400/35 bg-[var(--bg-panel)] p-5 shadow-lg">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-fuchsia-400/15 text-fuchsia-300">
+                <Gift className="h-5 w-5" />
+              </span>
+              <span className="rounded-full bg-fuchsia-400/15 px-2.5 py-1 text-[11px] font-black text-fuchsia-200 tabular-nums">
+                {unclaimedChests.length} Ready
+              </span>
+            </div>
+            <h2 className="mt-4 text-lg font-black text-white">Level-Up Chests</h2>
+            <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
+              Open a one-time virtual GC chest for every VIP tier you unlock — up to 25,000 GC at
+              Diamond!
+            </p>
+            <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                <span>Chests Claimed</span>
+                <span className="font-mono font-bold text-slate-200 tabular-nums">
+                  {claimedTierBonuses.length} / {VIP_TIERS.length}
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline justify-between">
+                <span className="text-xs font-bold text-[var(--text-secondary)]">
+                  {nextClaimableChest ? `${nextClaimableChest.name} Chest` : 'Next Unlock'}
+                </span>
+                <strong className="font-mono text-xl font-black text-fuchsia-300 tabular-nums">
+                  {nextClaimableChest
+                    ? `+${formatCredits(nextClaimableChest.levelUpBonusGc)}`
+                    : progress.next
+                      ? `+${formatCredits(progress.next.levelUpBonusGc)}`
+                      : 'All Open'}
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={!nextClaimableChest}
+            onClick={() => nextClaimableChest && handleClaimChest(nextClaimableChest.id)}
+            className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-fuchsia-300/60 bg-fuchsia-500/20 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-fuchsia-100 transition hover:bg-fuchsia-500/35 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <Gift className="h-4 w-4" />
+            {nextClaimableChest
+              ? `Claim ${nextClaimableChest.name} Chest`
+              : progress.next
+                ? `Unlock at ${formatCredits(progress.next.minWagered)}`
+                : 'All Chests Claimed'}
+          </button>
+        </article>
+      </section>
+
+      {/* Interactive 5-Tier VIP Benefits Ladder */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-xl font-black tracking-tight text-white">
+              5-Tier VIP Benefits Ladder
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Bronze → Silver → Gold → Platinum → Diamond · Automatic progression from practice volume
+            </p>
+          </div>
+          <Link
+            to="/missions"
+            className="rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-bold text-[var(--text-secondary)] transition hover:border-[#00e701]/50 hover:text-white"
+          >
+            View Daily Missions →
+          </Link>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
+          {VIP_TIERS.map((tier) => {
+            const isCurrent = tier.id === progress.current.id
+            const isUnlocked = totalWagered >= tier.minWagered
+            const isClaimed = claimedTierBonuses.includes(tier.id)
+            return (
+              <article
+                key={tier.id}
+                className={`relative flex flex-col justify-between rounded-2xl border p-4 transition ${
+                  isCurrent
+                    ? 'border-[#00e701]/70 bg-gradient-to-b from-[#00e701]/12 to-[var(--bg-panel)] shadow-[0_0_26px_rgba(0,231,1,0.14)]'
+                    : isUnlocked
+                      ? 'border-white/15 bg-[var(--bg-panel)]'
+                      : 'border-[var(--border)] bg-[var(--bg-panel)]/65 opacity-85'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br ${tier.badgeBg} ring-1 ring-white/10`}
+                    >
+                      <Crown className="h-5 w-5" style={{ color: tier.accent }} />
+                    </span>
+                    {isCurrent ? (
+                      <span className="rounded-full bg-[#00e701] px-2 py-0.5 text-[10px] font-black uppercase text-[#04180b]">
+                        Current
+                      </span>
+                    ) : isUnlocked ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                        <CheckCircle2 className="h-3 w-3" />
+                        Unlocked
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-muted)]">
+                        <Lock className="h-3 w-3" />
+                        Locked
+                      </span>
+                    )}
+                  </div>
+
+                  <h3 className="mt-3 text-lg font-black" style={{ color: tier.accent }}>
+                    {tier.name}
+                  </h3>
+                  <p className="font-mono text-xs font-bold text-[var(--text-muted)] tabular-nums">
+                    {formatCredits(tier.minWagered)} wagered
+                  </p>
+
+                  <div className="mt-3 space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-2.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--text-muted)]">Rakeback</span>
+                      <strong className="font-mono font-black text-[#00e701]">
+                        {formatPct(tier.rakebackPct)}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--text-muted)]">Level Chest</span>
+                      <strong className="font-mono font-black text-[var(--accent-gold)]">
+                        {formatCredits(tier.levelUpBonusGc)}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <ul className="mt-3 space-y-1.5 text-[11px] text-[var(--text-secondary)]">
+                    {tier.perks.map((perk) => (
+                      <li key={perk} className="flex items-start gap-1.5">
+                        <Sparkles
+                          className="mt-0.5 h-3 w-3 shrink-0"
+                          style={{ color: tier.accent }}
+                        />
+                        <span>{perk}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!isUnlocked || isClaimed}
+                  onClick={() => handleClaimChest(tier.id)}
+                  className={`mt-4 flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black transition ${
+                    isClaimed
+                      ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      : isUnlocked
+                        ? 'bg-[#00e701] text-[#04180b] hover:brightness-110'
+                        : 'border border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                  } disabled:cursor-not-allowed`}
+                >
+                  {isClaimed ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Chest Claimed
+                    </>
+                  ) : isUnlocked ? (
+                    <>
+                      <Gift className="h-3.5 w-3.5" />
+                      Claim +{formatCredits(tier.levelUpBonusGc)}
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="h-3.5 w-3.5" />
+                      Locked
+                    </>
+                  )}
+                </button>
+              </article>
+            )
+          })}
+        </div>
+      </section>
+
+      <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/70 p-4 text-xs text-[var(--text-secondary)]">
+        <ShieldCheck className="h-4 w-4 shrink-0 text-[#00e701]" />
+        <span>
+          All VIP tiers, rakeback grants, reloads, and level-up chests award virtual practice GC
+          only inside this educational simulator — no real money is ever at risk.
+        </span>
+      </div>
+    </main>
+  )
 }

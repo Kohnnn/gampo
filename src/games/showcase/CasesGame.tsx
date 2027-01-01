@@ -661,8 +661,9 @@ export function resolveCaseBattleV2(
       }
     }
 
+    const isCrazy = ruleset === 'cursed' || Boolean(options?.crazyMode)
     const bestScore = round2(
-      ruleset === 'cursed'
+      isCrazy
         ? Math.min(...teamEntries.map((t) => t.score))
         : Math.max(...teamEntries.map((t) => t.score)),
     )
@@ -680,7 +681,7 @@ export function resolveCaseBattleV2(
       payoutPerWinner,
       humanWon,
       humanPayout: humanWon ? payoutPerWinner : 0,
-      crazyMode: ruleset === 'cursed',
+      crazyMode: isCrazy,
       winningTeam:
         winningTeamV2 === 'A' || winningTeamV2 === 'B' || winningTeamV2 === 'tie'
           ? winningTeamV2
@@ -726,9 +727,10 @@ export function resolveCaseBattleV2(
     }
   }
 
+  const isCrazySolo = ruleset === 'cursed' || Boolean(options?.crazyMode)
   const scores = seats.map((s) => seatEffectiveScore(s, ruleset))
   const winningScore = round2(
-    ruleset === 'cursed' ? Math.min(...scores) : Math.max(...scores),
+    isCrazySolo ? Math.min(...scores) : Math.max(...scores),
   )
   const winners = seats.filter((_, idx) => Math.abs(scores[idx] - winningScore) < 0.005)
   const winnerIds = winners.map((w) => w.id)
@@ -742,7 +744,7 @@ export function resolveCaseBattleV2(
     payoutPerWinner,
     humanWon,
     humanPayout: humanWon ? payoutPerWinner : 0,
-    crazyMode: ruleset === 'cursed',
+    crazyMode: isCrazySolo,
     format: inferredFormat,
     ruleset,
     potDrops,
@@ -1463,6 +1465,7 @@ export function CasesGame() {
   >([])
   const [soldRevealIds, setSoldRevealIds] = useState<Set<string>>(new Set())
   const [keptRevealIds, setKeptRevealIds] = useState<Set<string>>(new Set())
+  const [nearMissTension, setNearMissTension] = useState<'none' | 'covert' | 'gold'>('none')
   const [bigWinBanner, setBigWinBanner] = useState<{ amount: number; multiplier: number } | null>(null)
 
   // Modals: Odds & Float Inspector + SkinInspectModal
@@ -1476,6 +1479,8 @@ export function CasesGame() {
   const [battlePickerSearch, setBattlePickerSearch] = useState('')
   const [battleFormat, setBattleFormat] = useState<CaseBattleFormat>('1v1')
   const [battleRuleset, setBattleRuleset] = useState<CaseBattleRuleset>('standard')
+  const [battleCrazyMode, setBattleCrazyMode] = useState(false)
+  const [battleTerminalMode, setBattleTerminalMode] = useState(false)
   const [battleActive, setBattleActive] = useState(false)
   const [battleRoundIndex, setBattleRoundIndex] = useState(0)
   const [battleSeats, setBattleSeats] = useState<CaseBattleV2Seat[]>([])
@@ -1670,13 +1675,39 @@ export function CasesGame() {
     setUnboxReveals(picks)
     setSoldRevealIds(new Set())
     setKeptRevealIds(new Set())
+    setNearMissTension('none')
     setSpinNonce((n) => n + 1)
     setSpinning(true)
     playSound('caseOpen')
 
+    // Trigger dramatic Gold Knife/Glove or Covert Slow-Mo Near-Miss Tension Glow as reel decelerates
+    const caseHasGold = targetCase.items.some((it) => it.isRare || /★/.test(it.name))
+    const caseHasCovert = targetCase.items.some((it) => rarityTier(it.rarity) >= 6)
+    const landedGold = picks.some((p) => p.rolled.isRare || /★/.test(p.rolled.name))
+    const landedCovert = picks.some((p) => rarityTier(p.rolled.rarity) >= 6)
+    const tensionRoll = nextFloat(`cases:tension:${targetCase.id}:${now}`)
+    const tensionLevel: 'none' | 'covert' | 'gold' = landedGold
+      ? 'gold'
+      : landedCovert
+        ? 'covert'
+        : caseHasGold && tensionRoll < 0.42
+          ? 'gold'
+          : caseHasCovert && tensionRoll < 0.55
+            ? 'covert'
+            : 'none'
+
     const spinMs = quick ? 480 : 2350
+    if (tensionLevel !== 'none') {
+      scheduleTimer(() => {
+        setNearMissTension(tensionLevel)
+      }, Math.round(spinMs * 0.48))
+    }
+
     scheduleTimer(() => {
       setSpinning(false)
+      if (tensionLevel !== 'none') {
+        scheduleTimer(() => setNearMissTension('none'), landedGold || landedCovert ? 900 : 320)
+      }
       const drops = picks.map((p) => p.drop)
       drops.forEach((d) => addCaseDrop(d))
       recordContainerOpen(totalCost, drops)
@@ -1798,6 +1829,8 @@ export function CasesGame() {
       ].filter((x): x is CsCaseDef => Boolean(x))
       if (next.length) setBattleQueue(next)
       setBattleRuleset('standard')
+      setBattleCrazyMode(false)
+      setBattleTerminalMode(false)
     } else if (preset === 'knife') {
       const next = [
         findC('ten-pct-karambit'),
@@ -1808,6 +1841,8 @@ export function CasesGame() {
       if (next.length) setBattleQueue(next)
       setBattleFormat('1v1')
       setBattleRuleset('standard')
+      setBattleCrazyMode(false)
+      setBattleTerminalMode(false)
     } else if (preset === 'souvenir') {
       const next = [
         containersBundle.collections[0],
@@ -1816,6 +1851,8 @@ export function CasesGame() {
       ].filter((x): x is CsCaseDef => Boolean(x))
       if (next.length) setBattleQueue(next)
       setBattleRuleset('jackpot')
+      setBattleCrazyMode(false)
+      setBattleTerminalMode(false)
     } else {
       const next = [
         findC('crate-4904'),
@@ -1825,8 +1862,38 @@ export function CasesGame() {
       ].filter((x): x is CsCaseDef => Boolean(x))
       if (next.length) setBattleQueue(next)
       setBattleRuleset('terminal')
+      setBattleCrazyMode(false)
+      setBattleTerminalMode(true)
     }
     playSound('click')
+  }
+
+  const toggleBattleCrazyMode = () => {
+    if (battleActive) return
+    playSound('click')
+    setBattleCrazyMode((prev) => {
+      const next = !prev
+      if (next) {
+        if (!battleTerminalMode) setBattleRuleset('cursed')
+      } else if (battleRuleset === 'cursed') {
+        setBattleRuleset(battleTerminalMode ? 'terminal' : 'standard')
+      }
+      return next
+    })
+  }
+
+  const toggleBattleTerminalMode = () => {
+    if (battleActive) return
+    playSound('click')
+    setBattleTerminalMode((prev) => {
+      const next = !prev
+      if (next) {
+        setBattleRuleset('terminal')
+      } else if (battleRuleset === 'terminal') {
+        setBattleRuleset(battleCrazyMode ? 'cursed' : 'standard')
+      }
+      return next
+    })
   }
 
   const startBattleV2 = () => {
@@ -1836,7 +1903,13 @@ export function CasesGame() {
     if (totalEntry <= 0 || !placeStake(totalEntry, game)) return
 
     const activeFormat = battleFormat
-    const activeRuleset = battleRuleset
+    const activeTerminal = battleTerminalMode || battleRuleset === 'terminal'
+    const activeCrazy = battleCrazyMode || battleRuleset === 'cursed'
+    const activeRuleset: CaseBattleRuleset = activeTerminal
+      ? 'terminal'
+      : activeCrazy
+        ? 'cursed'
+        : battleRuleset
     const initialSeats = buildSeatsForFormat(activeFormat)
 
     setBattleResolution(null)
@@ -1850,6 +1923,7 @@ export function CasesGame() {
       const resolution = resolveCaseBattleV2(finalSeats, {
         format: activeFormat,
         ruleset: activeRuleset,
+        crazyMode: activeCrazy,
         rngScope: `cases:battle:v2:jackpot:${Date.now()}`,
       })
 
@@ -2422,28 +2496,68 @@ export function CasesGame() {
               </div>
             </div>
 
-            {/* Synchronized GPU Reels (1x to 4x lanes) */}
+            {/* Synchronized GPU Reels (1x to 4x lanes) with Gold/Covert Near-Miss Slow-Mo Tension Glow */}
             <div
-              className={`mt-4 grid gap-2.5 ${
-                unboxLanes >= 3 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
+              className={`relative mt-4 rounded-2xl p-[2px] transition-all duration-300 ${
+                nearMissTension === 'gold'
+                  ? 'animate-pulse bg-gradient-to-r from-[#ffce00] via-[#ff3b9a] via-[#38bdf8] to-[#ffce00] shadow-[0_0_38px_rgba(255,206,0,0.55),0_0_18px_rgba(236,72,153,0.35)]'
+                  : nearMissTension === 'covert'
+                    ? 'animate-pulse bg-gradient-to-r from-[#eb4b4b] via-[#ffce00] to-[#d32ce6] shadow-[0_0_28px_rgba(235,75,75,0.45)]'
+                    : 'bg-transparent'
               }`}
             >
-              {Array.from({ length: unboxLanes }, (_, laneIdx) => {
-                const revealSlot = unboxReveals[laneIdx]
-                const laneItems = revealSlot?.reelItems ?? activeUnboxIdleReelItems
-                const laneTargetIdx = revealSlot?.reelIndex ?? 0
-                return (
-                  <PixiCaseReel
-                    key={`${activeCase.id}-${laneIdx}-${spinNonce}`}
-                    items={laneItems}
-                    spinning={spinning}
-                    selectedIndex={laneTargetIdx}
-                    durationMs={quick ? 460 : 2250}
-                    compact={unboxLanes >= 2}
-                    seatLabel={unboxLanes > 1 ? `Lane #${laneIdx + 1}` : undefined}
-                  />
-                )
-              })}
+              {nearMissTension !== 'none' && (
+                <div className="pointer-events-none absolute inset-x-0 -top-3 z-30 flex justify-center">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-[10px] font-black uppercase tracking-widest shadow-lg ${
+                      nearMissTension === 'gold'
+                        ? 'border-[#fde047] bg-gradient-to-r from-[#b45309] via-[#f59e0b] to-[#db2777] text-white shadow-[0_0_18px_rgba(250,204,21,0.75)]'
+                        : 'border-rose-300 bg-gradient-to-r from-rose-600 via-amber-500 to-fuchsia-600 text-white'
+                    }`}
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    {nearMissTension === 'gold'
+                      ? '★ GOLD KNIFE / GLOVE TENSION'
+                      : 'COVERT NEAR-MISS TENSION'}
+                  </span>
+                </div>
+              )}
+
+              {nearMissTension !== 'none' && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-1/2 z-20 w-16 -translate-x-1/2 animate-pulse rounded-full blur-xl"
+                  style={{
+                    background:
+                      nearMissTension === 'gold'
+                        ? 'linear-gradient(180deg, rgba(255,206,0,0.55), rgba(236,72,153,0.45), rgba(56,189,248,0.45))'
+                        : 'linear-gradient(180deg, rgba(235,75,75,0.45), rgba(245,158,11,0.35))',
+                  }}
+                />
+              )}
+
+              <div
+                className={`grid gap-2.5 rounded-[14px] ${
+                  nearMissTension !== 'none' ? 'bg-[#09151f]/95 p-1' : ''
+                } ${unboxLanes >= 3 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}
+              >
+                {Array.from({ length: unboxLanes }, (_, laneIdx) => {
+                  const revealSlot = unboxReveals[laneIdx]
+                  const laneItems = revealSlot?.reelItems ?? activeUnboxIdleReelItems
+                  const laneTargetIdx = revealSlot?.reelIndex ?? 0
+                  return (
+                    <PixiCaseReel
+                      key={`${activeCase.id}-${laneIdx}-${spinNonce}`}
+                      items={laneItems}
+                      spinning={spinning}
+                      selectedIndex={laneTargetIdx}
+                      durationMs={quick ? 460 : 2250}
+                      compact={unboxLanes >= 2}
+                      seatLabel={unboxLanes > 1 ? `Lane #${laneIdx + 1}` : undefined}
+                    />
+                  )
+                })}
+              </div>
             </div>
 
             {/* Rich Drop Result Cards with Pattern Seed, Pattern Callout, Sticker & Inspect */}
@@ -2907,41 +3021,91 @@ export function CasesGame() {
 
             <div>
               <p className="mb-1.5 text-[11px] font-black uppercase tracking-wider text-slate-400">
-                Battle Ruleset
+                Battle Modes & Ruleset
               </p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={battleActive}
+                  aria-pressed={battleCrazyMode}
+                  onClick={toggleBattleCrazyMode}
+                  title="Crazy Mode: lowest total unboxed value wins the entire pot!"
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-black transition ${
+                    battleCrazyMode
+                      ? 'border-rose-400 bg-rose-500/25 text-rose-100 shadow-[0_0_16px_rgba(244,63,94,0.28)]'
+                      : 'border-[#2f4553] bg-[#0a1620] text-slate-300 hover:border-rose-400/60'
+                  }`}
+                >
+                  <Zap className="h-3.5 w-3.5 text-rose-400" />
+                  <span>Crazy Mode</span>
+                  <span
+                    className={`rounded px-1 py-0.5 text-[9px] font-black uppercase ${
+                      battleCrazyMode ? 'bg-rose-400 text-[#1b050b]' : 'bg-white/10 text-slate-400'
+                    }`}
+                  >
+                    {battleCrazyMode ? 'CRAZY ON' : 'OFF'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={battleActive}
+                  aria-pressed={battleTerminalMode}
+                  onClick={toggleBattleTerminalMode}
+                  title="Terminal Mode: final case round alone decides the entire battle winner!"
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-black transition ${
+                    battleTerminalMode
+                      ? 'border-amber-400 bg-amber-500/25 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.28)]'
+                      : 'border-[#2f4553] bg-[#0a1620] text-slate-300 hover:border-amber-400/60'
+                  }`}
+                >
+                  <Flame className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Terminal Mode</span>
+                  <span
+                    className={`rounded px-1 py-0.5 text-[9px] font-black uppercase ${
+                      battleTerminalMode
+                        ? 'bg-amber-400 text-[#1b1102]'
+                        : 'bg-white/10 text-slate-400'
+                    }`}
+                  >
+                    {battleTerminalMode ? 'TERMINAL ON' : 'OFF'}
+                  </span>
+                </button>
+
                 {(
                   [
                     { id: 'standard', label: 'Standard', desc: 'Highest total wins' },
-                    { id: 'cursed', label: 'Cursed', desc: 'Lowest total wins' },
-                    { id: 'terminal', label: 'Terminal', desc: 'Final round decides all' },
                     { id: 'jackpot', label: 'Jackpot Wheel', desc: 'Weighted ticket wheel' },
                   ] as const
-                ).map((rule) => (
-                  <button
-                    key={rule.id}
-                    type="button"
-                    disabled={battleActive}
-                    title={rule.desc}
-                    onClick={() => {
-                      setBattleRuleset(rule.id)
-                      playSound('click')
-                    }}
-                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
-                      battleRuleset === rule.id
-                        ? rule.id === 'cursed'
-                          ? 'border-rose-400 bg-rose-500/20 text-rose-200'
-                          : rule.id === 'terminal'
-                            ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                            : rule.id === 'jackpot'
-                              ? 'border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-200'
-                              : 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
-                        : 'border-[#2f4553] bg-[#0a1620] text-slate-300 hover:border-slate-500'
-                    }`}
-                  >
-                    {rule.label}
-                  </button>
-                ))}
+                ).map((rule) => {
+                  const isActive =
+                    rule.id === 'standard'
+                      ? battleRuleset === 'standard' && !battleCrazyMode && !battleTerminalMode
+                      : battleRuleset === 'jackpot' && !battleCrazyMode && !battleTerminalMode
+                  return (
+                    <button
+                      key={rule.id}
+                      type="button"
+                      disabled={battleActive}
+                      title={rule.desc}
+                      onClick={() => {
+                        setBattleRuleset(rule.id)
+                        setBattleCrazyMode(false)
+                        setBattleTerminalMode(false)
+                        playSound('click')
+                      }}
+                      className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                        isActive
+                          ? rule.id === 'jackpot'
+                            ? 'border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-200'
+                            : 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
+                          : 'border-[#2f4553] bg-[#0a1620] text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      {rule.label}
+                    </button>
+                  )
+                })}
               </div>
             </div>
           </div>
@@ -3148,7 +3312,19 @@ export function CasesGame() {
                   <span className="font-bold text-white">{currentRoundCase.name}</span>
                 )}
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {(battleCrazyMode || battleRuleset === 'cursed') && (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-rose-400/70 bg-rose-500/25 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-rose-200">
+                    <Zap className="h-3 w-3" />
+                    CRAZY
+                  </span>
+                )}
+                {(battleTerminalMode || battleRuleset === 'terminal') && (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/70 bg-amber-500/25 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                    <Flame className="h-3 w-3" />
+                    TERMINAL
+                  </span>
+                )}
                 <span className="font-bold uppercase tracking-wider text-slate-400">
                   {battleFormat} · {battleRuleset}
                 </span>
@@ -3314,11 +3490,22 @@ export function CasesGame() {
                           : `Team / Split Victory! ${formatCredits(battleResolution.humanPayout)} credited to Balance`
                         : `Battle Lost · Pot of ${formatCredits(battleResolution.totalPot)} claimed by opponent`}
                   </p>
-                  <p className="mt-0.5 text-xs text-slate-300">
-                    Format: {battleResolution.format.toUpperCase()} · Ruleset:{' '}
-                    {battleResolution.ruleset.toUpperCase()} · Total Pot:{' '}
-                    {formatCredits(battleResolution.totalPot)}
-                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-300">
+                    <span>Format: {battleResolution.format.toUpperCase()}</span>
+                    <span>·</span>
+                    <span>Ruleset: {battleResolution.ruleset.toUpperCase()}</span>
+                    {battleResolution.crazyMode && (
+                      <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-black uppercase text-rose-200">
+                        CRAZY · Lowest Wins
+                      </span>
+                    )}
+                    {battleResolution.ruleset === 'terminal' && (
+                      <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-200">
+                        TERMINAL · Final Case Decided
+                      </span>
+                    )}
+                    <span>· Total Pot: {formatCredits(battleResolution.totalPot)}</span>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">

@@ -176,6 +176,37 @@ export function RollGame() {
     }
   }, [history])
 
+  const droughtRadar = useMemo(() => {
+    const greenIdx = history.findIndex((item) => item.pocket === 0)
+    const baitIdx = history.findIndex((item) => item.isBait)
+    const spinsSinceGreen = greenIdx === -1 ? history.length : greenIdx
+    const spinsSinceBait = baitIdx === -1 ? history.length : baitIdx
+
+    const sample20 = history.slice(0, 20)
+    let red20 = 0
+    let black20 = 0
+    let green20 = 0
+    let bait20 = 0
+    for (const item of sample20) {
+      if (item.color === 'red') red20 += 1
+      else if (item.color === 'black') black20 += 1
+      else green20 += 1
+      if (item.isBait) bait20 += 1
+    }
+
+    return {
+      spinsSinceGreen,
+      greenSeen: greenIdx !== -1,
+      spinsSinceBait,
+      baitSeen: baitIdx !== -1,
+      sampleCount: sample20.length,
+      red20,
+      black20,
+      green20,
+      bait20,
+    }
+  }, [history])
+
   const applyTransform = useCallback((offsetPx: number) => {
     currentOffsetRef.current = offsetPx
     if (trackRef.current) {
@@ -591,6 +622,79 @@ export function RollGame() {
                 </span>
               ))
             )}
+          </div>
+        </div>
+
+        {/* Green 0 (14x) & Gold Bait (7x) Drought / Streak Radar Bar */}
+        <div
+          aria-label="Green 0 and Gold Bait drought and streak radar"
+          className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-2.5 shadow-md"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold ${
+                droughtRadar.greenSeen && droughtRadar.spinsSinceGreen === 0
+                  ? 'border-[#00e701] bg-[#00e701]/20 text-[#00e701]'
+                  : droughtRadar.spinsSinceGreen >= 15
+                    ? 'border-[#00e701]/70 bg-[#00e701]/12 text-[#00e701]'
+                    : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+              }`}
+            >
+              <Dices className="h-3.5 w-3.5 text-[#00e701]" />
+              <span>Green 0 (14×)</span>
+              <span className="font-mono font-black text-white tabular-nums">
+                {droughtRadar.greenSeen && droughtRadar.spinsSinceGreen === 0
+                  ? 'JUST HIT!'
+                  : `${droughtRadar.spinsSinceGreen} spins`}
+              </span>
+              {droughtRadar.spinsSinceGreen >= 15 && (
+                <span className="rounded bg-[#00e701] px-1 py-0.5 text-[9px] font-black text-[#04180b]">
+                  DUE
+                </span>
+              )}
+            </div>
+
+            <div
+              className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold ${
+                droughtRadar.baitSeen && droughtRadar.spinsSinceBait === 0
+                  ? 'border-[#f5a623] bg-[#f5a623]/25 text-[#f5a623]'
+                  : droughtRadar.spinsSinceBait >= 8
+                    ? 'border-[#f5a623]/70 bg-[#f5a623]/12 text-[#f5a623]'
+                    : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+              }`}
+            >
+              <Crown className="h-3.5 w-3.5 text-[#f5a623]" />
+              <span>Gold Bait (7×)</span>
+              <span className="font-mono font-black text-white tabular-nums">
+                {droughtRadar.baitSeen && droughtRadar.spinsSinceBait === 0
+                  ? 'JUST HIT!'
+                  : `${droughtRadar.spinsSinceBait} spins`}
+              </span>
+              {droughtRadar.spinsSinceBait >= 8 && (
+                <span className="rounded bg-[#f5a623] px-1 py-0.5 text-[9px] font-black text-[#1a1102]">
+                  HOT
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Last-20 Distribution Pills */}
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-black tabular-nums">
+            <span className="mr-0.5 uppercase tracking-wider text-[var(--text-muted)]">
+              Last {droughtRadar.sampleCount || 20}:
+            </span>
+            <span className="rounded-md bg-[#de4c41]/20 px-2 py-1 text-[#ff766b]">
+              Red {droughtRadar.red20}
+            </span>
+            <span className="rounded-md bg-[#26303d] px-2 py-1 text-slate-200">
+              Black {droughtRadar.black20}
+            </span>
+            <span className="rounded-md bg-[#00e701]/20 px-2 py-1 text-[#00e701]">
+              Green {droughtRadar.green20}
+            </span>
+            <span className="rounded-md bg-[#f5a623]/20 px-2 py-1 text-[#f5a623]">
+              Bait {droughtRadar.bait20}
+            </span>
           </div>
         </div>
 

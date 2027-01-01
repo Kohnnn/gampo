@@ -3,8 +3,46 @@ import { readStorage, writeStorage } from '../utils/storage.js'
 
 export const BONUS_HUNT_STORAGE_KEY = 'gampo_v2_bonus_hunt'
 export const MAX_SESSION_SPIN_POINTS = 120
+export const MAX_RECORDED_REPLAYS = 30
 
 export type QueuedBonusStatus = 'queued' | 'opening' | 'opened'
+
+export interface ReplaySnapshot {
+    grid: string[][]
+    reelHeights: number[]
+    effectiveMultiplier: number
+    waysToWin?: number
+    freeSpinsAwarded?: number
+    bonusWheelMultiplier?: number
+    topTrackerRow?: string[]
+    syncedReels?: number[]
+}
+
+export interface RecordedReplay {
+    id: string
+    slotId: string
+    slotTitle: string
+    seed: string
+    stakeGc: number
+    totalMult: number
+    totalWinGc: number
+    bonusMode?: string
+    timestamp: number
+    snapshot?: ReplaySnapshot
+}
+
+export interface RecordReplayInput {
+    id?: string
+    slotId: string
+    slotTitle: string
+    seed: string
+    stakeGc: number
+    totalMult: number
+    totalWinGc: number
+    bonusMode?: string
+    timestamp?: number
+    snapshot?: ReplaySnapshot
+}
 
 export interface QueuedBonusEntry {
     id: string
@@ -78,6 +116,8 @@ export interface BonusHuntState {
     sessionReturnedGc: number
     sessionPoints: SessionSpinPoint[]
     bestHit: BestHitRecord | null
+    replays: RecordedReplay[]
+    pendingReplay: RecordedReplay | null
     setCollectMode: (enabled: boolean) => void
     addQueuedBonus: (input: AddQueuedBonusInput) => QueuedBonusEntry | null
     removeQueuedBonus: (id: string) => boolean
@@ -87,10 +127,15 @@ export interface BonusHuntState {
     clearHunt: () => void
     recordSessionSpin: (input: RecordSessionSpinInput) => void
     resetSessionTelemetry: () => void
+    recordReplay: (input: RecordReplayInput) => RecordedReplay | null
+    clearReplays: () => void
+    requestReplay: (replay: RecordedReplay) => void
+    consumePendingReplay: () => RecordedReplay | null
 }
 
 type PersistedBonusHunt = Omit<
     BonusHuntState,
+    | 'pendingReplay'
     | 'setCollectMode'
     | 'addQueuedBonus'
     | 'removeQueuedBonus'
@@ -100,6 +145,10 @@ type PersistedBonusHunt = Omit<
     | 'clearHunt'
     | 'recordSessionSpin'
     | 'resetSessionTelemetry'
+    | 'recordReplay'
+    | 'clearReplays'
+    | 'requestReplay'
+    | 'consumePendingReplay'
 >
 
 const defaultBonusHunt: PersistedBonusHunt = {
@@ -112,6 +161,7 @@ const defaultBonusHunt: PersistedBonusHunt = {
     sessionReturnedGc: 0,
     sessionPoints: [],
     bestHit: null,
+    replays: [],
 }
 
 let huntIdCounter = 0
@@ -302,6 +352,84 @@ function sanitizeBestHit(raw: unknown): BestHitRecord | null {
     }
 }
 
+function sanitizeReplaySnapshot(raw: unknown): ReplaySnapshot | undefined {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+    const rec = raw as Partial<ReplaySnapshot>
+    if (!Array.isArray(rec.grid) || rec.grid.length === 0) return undefined
+    const grid: string[][] = []
+    for (const col of rec.grid) {
+        if (!Array.isArray(col) || !col.every((cell) => typeof cell === 'string')) return undefined
+        grid.push([...col])
+    }
+    const reelHeights =
+        Array.isArray(rec.reelHeights) && rec.reelHeights.every((h) => finitePositive(Number(h)))
+            ? rec.reelHeights.map((h) => Math.floor(Number(h)))
+            : grid.map((col) => col.length)
+    const effectiveMultiplier = finitePositive(Number(rec.effectiveMultiplier))
+        ? roundCents(Number(rec.effectiveMultiplier))
+        : 1
+    const snap: ReplaySnapshot = {
+        grid,
+        reelHeights,
+        effectiveMultiplier,
+    }
+    if (finitePositive(Number(rec.waysToWin))) snap.waysToWin = Math.floor(Number(rec.waysToWin))
+    if (finiteNonNegative(Number(rec.freeSpinsAwarded))) snap.freeSpinsAwarded = Math.floor(Number(rec.freeSpinsAwarded))
+    if (finitePositive(Number(rec.bonusWheelMultiplier))) snap.bonusWheelMultiplier = roundCents(Number(rec.bonusWheelMultiplier))
+    if (Array.isArray(rec.topTrackerRow) && rec.topTrackerRow.every((s) => typeof s === 'string')) {
+        snap.topTrackerRow = [...rec.topTrackerRow]
+    }
+    if (Array.isArray(rec.syncedReels) && rec.syncedReels.every((c) => finiteNonNegative(Number(c)))) {
+        snap.syncedReels = rec.syncedReels.map((c) => Math.floor(Number(c)))
+    }
+    return snap
+}
+
+function sanitizeReplays(raw: unknown): RecordedReplay[] {
+    if (!Array.isArray(raw)) return []
+    const out: RecordedReplay[] = []
+    for (const item of raw) {
+        if (!item || typeof item !== 'object') continue
+        const rec = item as Partial<RecordedReplay>
+        if (typeof rec.id !== 'string' || !rec.id.trim()) continue
+        if (typeof rec.slotId !== 'string' || !rec.slotId.trim()) continue
+        if (typeof rec.seed !== 'string' || !rec.seed.trim()) continue
+        const stakeGc = Number(rec.stakeGc)
+        const totalMult = Number(rec.totalMult)
+        const totalWinGc = Number(rec.totalWinGc)
+        const timestamp = Number(rec.timestamp)
+        if (
+            !finitePositive(stakeGc) ||
+            !finitePositive(totalMult) ||
+            !finitePositive(totalWinGc) ||
+            !finiteNonNegative(timestamp)
+        ) {
+            continue
+        }
+        const entry: RecordedReplay = {
+            id: rec.id.trim(),
+            slotId: rec.slotId.trim(),
+            slotTitle:
+                typeof rec.slotTitle === 'string' && rec.slotTitle.trim()
+                    ? rec.slotTitle.trim()
+                    : rec.slotId.trim(),
+            seed: rec.seed.trim(),
+            stakeGc: roundCents(stakeGc),
+            totalMult: roundCents(totalMult),
+            totalWinGc: roundCents(totalWinGc),
+            timestamp,
+        }
+        if (typeof rec.bonusMode === 'string' && rec.bonusMode.trim()) {
+            entry.bonusMode = rec.bonusMode.trim()
+        }
+        const snapshot = sanitizeReplaySnapshot(rec.snapshot)
+        if (snapshot) entry.snapshot = snapshot
+        out.push(entry)
+        if (out.length >= MAX_RECORDED_REPLAYS) break
+    }
+    return out
+}
+
 function loadBonusHuntState(): PersistedBonusHunt {
     const stored = readStorage<Partial<PersistedBonusHunt> | null>(BONUS_HUNT_STORAGE_KEY, null)
     if (!stored || typeof stored !== 'object') {
@@ -335,6 +463,7 @@ function loadBonusHuntState(): PersistedBonusHunt {
             : 0,
         sessionPoints: sanitizeSessionPoints(stored.sessionPoints),
         bestHit: sanitizeBestHit(stored.bestHit),
+        replays: sanitizeReplays(stored.replays),
     }
 }
 
@@ -342,6 +471,7 @@ const initialBonusHunt = loadBonusHuntState()
 
 export const bonusHuntStore = create<BonusHuntState>((set, get) => ({
     ...initialBonusHunt,
+    pendingReplay: null,
 
     setCollectMode(enabled) {
         set({ collectMode: Boolean(enabled) })
@@ -573,10 +703,67 @@ export const bonusHuntStore = create<BonusHuntState>((set, get) => ({
             bestHit: null,
         })
     },
+
+    recordReplay(input) {
+        if (!input || typeof input.slotId !== 'string' || !input.slotId.trim()) return null
+        if (typeof input.seed !== 'string' || !input.seed.trim()) return null
+        if (!finitePositive(input.stakeGc) || !finitePositive(input.totalMult) || !finitePositive(input.totalWinGc)) {
+            return null
+        }
+
+        const id =
+            typeof input.id === 'string' && input.id.trim()
+                ? input.id.trim()
+                : makeBonusId('replay')
+        const timestamp =
+            typeof input.timestamp === 'number' && finiteNonNegative(input.timestamp)
+                ? input.timestamp
+                : Date.now()
+        const entry: RecordedReplay = {
+            id,
+            slotId: input.slotId.trim(),
+            slotTitle:
+                typeof input.slotTitle === 'string' && input.slotTitle.trim()
+                    ? input.slotTitle.trim()
+                    : input.slotId.trim(),
+            seed: input.seed.trim(),
+            stakeGc: roundCents(input.stakeGc),
+            totalMult: roundCents(input.totalMult),
+            totalWinGc: roundCents(input.totalWinGc),
+            timestamp,
+        }
+        if (typeof input.bonusMode === 'string' && input.bonusMode.trim()) {
+            entry.bonusMode = input.bonusMode.trim()
+        }
+        const snap = sanitizeReplaySnapshot(input.snapshot)
+        if (snap) entry.snapshot = snap
+
+        const state = get()
+        const nextReplays = [entry, ...state.replays.filter((r) => r.id !== entry.id)].slice(0, MAX_RECORDED_REPLAYS)
+        set({ replays: nextReplays })
+        return entry
+    },
+
+    clearReplays() {
+        set({ replays: [], pendingReplay: null })
+    },
+
+    requestReplay(replay) {
+        if (!replay || typeof replay.slotId !== 'string' || !replay.slotId.trim()) return
+        set({ pendingReplay: replay })
+    },
+
+    consumePendingReplay() {
+        const current = get().pendingReplay
+        if (!current) return null
+        set({ pendingReplay: null })
+        return current
+    },
 }))
 
 bonusHuntStore.subscribe((state) => {
     const {
+        pendingReplay: _pendingReplay,
         setCollectMode: _setCollectMode,
         addQueuedBonus: _addQueuedBonus,
         removeQueuedBonus: _removeQueuedBonus,
@@ -586,8 +773,13 @@ bonusHuntStore.subscribe((state) => {
         clearHunt: _clearHunt,
         recordSessionSpin: _recordSessionSpin,
         resetSessionTelemetry: _resetSessionTelemetry,
+        recordReplay: _recordReplay,
+        clearReplays: _clearReplays,
+        requestReplay: _requestReplay,
+        consumePendingReplay: _consumePendingReplay,
         ...persisted
     } = state
+    void _pendingReplay
     void _setCollectMode
     void _addQueuedBonus
     void _removeQueuedBonus
@@ -597,6 +789,10 @@ bonusHuntStore.subscribe((state) => {
     void _clearHunt
     void _recordSessionSpin
     void _resetSessionTelemetry
+    void _recordReplay
+    void _clearReplays
+    void _requestReplay
+    void _consumePendingReplay
     writeStorage(BONUS_HUNT_STORAGE_KEY, persisted)
 })
 

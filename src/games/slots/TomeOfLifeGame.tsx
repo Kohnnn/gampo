@@ -4,10 +4,12 @@ import {
   BookmarkCheck,
   BookOpen,
   ChevronRight,
+  Film,
   Flame,
   Gift,
   Layers,
   Play,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   Star,
@@ -26,12 +28,14 @@ import {
   bonusHuntStore,
   useBonusHuntStore,
   type QueuedBonusEntry,
+  type RecordedReplay,
 } from '../../core/bonusHuntStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
-import { nextInt } from '../../core/rng'
+import { nextInt, verifyRoll } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 import {
+  evaluateSlot,
   getSlotTemplate,
   PixiSlotCabinet,
   type PixiSlotCabinetHandle,
@@ -81,6 +85,51 @@ function rollTomePreBonusChest(chestIndex: number, sequence: number): ChestRewar
 function slotRouteForId(slotId: string): string {
   if (slotId === 'tome-of-life' || slotId === 'tomeoflife') return '/tome-of-life'
   return `/${slotId}`
+}
+
+function buildTomeReplayEvaluation(replay: RecordedReplay): SlotEvaluation {
+  const tpl = getSlotTemplate(TEMPLATE_ID)
+  const seed = replay.seed || replay.id
+  const fairness = {
+    serverSeedHash: seed.padEnd(16, '0'),
+    clientSeed: 'replay-theater',
+    nonce: Math.max(1, Math.floor(verifyRoll(seed, 'tome-replay-nonce', 1, TEMPLATE_ID) * 9999)),
+    roll: verifyRoll(seed, 'tome-replay-roll', 1, TEMPLATE_ID),
+    game: 'tomeoflife' as const,
+    digest: seed,
+    verifiedAt: replay.timestamp,
+  }
+
+  let grid: string[][]
+  let reelHeights: number[]
+  if (replay.snapshot && replay.snapshot.grid.length === tpl.reels) {
+    grid = replay.snapshot.grid.map((col) => [...col])
+    reelHeights = replay.snapshot.reelHeights.length === tpl.reels
+      ? [...replay.snapshot.reelHeights]
+      : Array.from({ length: tpl.reels }, () => tpl.rows)
+  } else {
+    const heroSym = tpl.symbols.find((s) => s.id.endsWith('-hero')) ?? tpl.symbols[0]
+    const wildSym = tpl.symbols.find((s) => s.kind === 'wild') ?? heroSym
+    reelHeights = Array.from({ length: tpl.reels }, () => tpl.rows)
+    grid = Array.from({ length: tpl.reels }, (_, col) =>
+      Array.from({ length: tpl.rows }, (_, row) => {
+        if (row === 1) return col === 2 ? wildSym.id : heroSym.id
+        const r = verifyRoll(seed, 'tome-replay-cell', col * 7 + row + 1, TEMPLATE_ID)
+        return tpl.symbols[Math.floor(r * tpl.symbols.length) % tpl.symbols.length].id
+      }),
+    )
+  }
+
+  const baseEval = evaluateSlot(TEMPLATE_ID, grid, replay.stakeGc, fairness, {
+    reelHeights,
+    allowCascades: false,
+  })
+  return {
+    ...baseEval,
+    stake: replay.stakeGc,
+    totalPayout: replay.totalWinGc,
+    effectiveMultiplier: replay.totalMult,
+  }
 }
 
 function makeResult(result: SlotEvaluation, stake: number, sequence: number): BetResult {
@@ -137,6 +186,7 @@ export function TomeOfLifeGame() {
   const togglePinnedGame = useWalletStore((s) => s.togglePinnedGame)
 
   const collectMode = useBonusHuntStore((s) => s.collectMode)
+  const pendingReplay = useBonusHuntStore((s) => s.pendingReplay)
   const openingBonus = useBonusHuntStore((s) =>
     s.openingIndex !== null ? s.queuedBonuses[s.openingIndex] ?? null : null,
   )
@@ -163,6 +213,10 @@ export function TomeOfLifeGame() {
   const [bonusBanner, setBonusBanner] = useState<BonusBanner | null>(null)
   const [preBonusOffer, setPreBonusOffer] = useState<TomePreBonusOffer | null>(null)
   const [chapter, setChapter] = useState(1)
+  const [activeReplay, setActiveReplay] = useState<RecordedReplay | null>(null)
+  const [replaySpeed, setReplaySpeed] = useState<SlotSpinSpeed>('normal')
+  const replayModeRef = useRef(false)
+  const bestSpinEvalRef = useRef<SlotEvaluation | null>(null)
 
   // Smart Auto-Spin state
   const [autoConfig, setAutoConfig] = useState<AutoSpinConfig>(DEFAULT_AUTO_SPIN_CONFIG)
@@ -460,6 +514,37 @@ export function TomeOfLifeGame() {
     template.title,
   ])
 
+  const startReplayPlayback = useCallback((replay: RecordedReplay, speedOverride?: SlotSpinSpeed) => {
+    if (!cabinetRef.current) return
+    stopAutoSpin()
+    setBigWin(null)
+    clearBanner()
+    setPreBonusOffer(null)
+    replayModeRef.current = true
+    setActiveReplay(replay)
+    setStake(replay.stakeGc)
+    setLastWin(0)
+    setSpinning(true)
+    const evalRes = buildTomeReplayEvaluation(replay)
+    cabinetRef.current.playReplay(evalRes, speedOverride ?? replaySpeed)
+  }, [clearBanner, replaySpeed, stopAutoSpin])
+
+  const exitReplayMode = useCallback(() => {
+    replayModeRef.current = false
+    setActiveReplay(null)
+    setSpinning(false)
+  }, [])
+
+  // Auto-consume pendingReplay targeting Tome of Life
+  useEffect(() => {
+    if (!pendingReplay) return
+    if (pendingReplay.slotId !== TEMPLATE_ID && pendingReplay.slotId !== 'tomeoflife') return
+    if (spinning || freeSpinsLeft > 0 || preBonusOffer || !cabinetRef.current) return
+    const consumed = bonusHuntStore.getState().consumePendingReplay()
+    if (!consumed) return
+    startReplayPlayback(consumed)
+  }, [freeSpinsLeft, pendingReplay, preBonusOffer, spinning, startReplayPlayback])
+
   const startPaidSpin = useCallback((
     requestedStake: number,
     options?: {
@@ -471,7 +556,7 @@ export function TomeOfLifeGame() {
     setFeatureBuyOpen(false)
     setPaytableOpen(false)
 
-    if (spinning || freeSpinsLeft > 0 || preBonusOffer || !cabinetRef.current) {
+    if (spinning || freeSpinsLeft > 0 || preBonusOffer || activeReplay || !cabinetRef.current) {
       return false
     }
     const safeStake = round2(Math.max(0.5, Number.isFinite(requestedStake) ? requestedStake : 1))
@@ -501,6 +586,7 @@ export function TomeOfLifeGame() {
     bonusTriggeredRef.current = false
     activeTierRef.current = tierId
     activeHuntBonusIdRef.current = null
+    bestSpinEvalRef.current = null
 
     setStake(safeStake)
     setGlobalMult(startMult)
@@ -517,7 +603,7 @@ export function TomeOfLifeGame() {
     setAnticipation(false)
     playSound('chip')
     return true
-  }, [ante, clearBanner, freeSpinsLeft, placeStake, preBonusOffer, pushToast, spinning, template.featureBuyTiers])
+  }, [activeReplay, ante, clearBanner, freeSpinsLeft, placeStake, preBonusOffer, pushToast, spinning, template.featureBuyTiers])
 
   useEffect(() => {
     startPaidSpinRef.current = startPaidSpin
@@ -525,6 +611,14 @@ export function TomeOfLifeGame() {
 
   const handlePrimarySpin = useCallback(() => {
     setBigWin(null)
+    if (activeReplay) {
+      if (spinning) {
+        cabinetRef.current?.slamStop()
+      } else {
+        startReplayPlayback(activeReplay)
+      }
+      return
+    }
     if (preBonusOffer) {
       launchPreBonusOffer(preBonusOffer)
       return
@@ -534,10 +628,10 @@ export function TomeOfLifeGame() {
       return
     }
     startPaidSpin(stake)
-  }, [launchPreBonusOffer, preBonusOffer, spinning, stake, startPaidSpin])
+  }, [activeReplay, launchPreBonusOffer, preBonusOffer, spinning, stake, startPaidSpin, startReplayPlayback])
 
   const handleStartAuto = useCallback((cfg: AutoSpinConfig) => {
-    if (spinning || freeSpinsLeft > 0 || preBonusOffer) return
+    if (spinning || freeSpinsLeft > 0 || preBonusOffer || activeReplay) return
     setAutoConfig(cfg)
     autoConfigRef.current = cfg
     autoActiveRef.current = true
@@ -588,15 +682,27 @@ export function TomeOfLifeGame() {
         launchPreBonusOffer(preBonusOffer)
       } else if (spinning) {
         cabinetRef.current?.slamStop()
+      } else if (activeReplay) {
+        startReplayPlayback(activeReplay)
       } else if (freeSpinsLeft === 0 && !autoActiveRef.current) {
+        cabinetRef.current?.slamStop()
         startPaidSpin(stake)
       }
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [freeSpinsLeft, launchPreBonusOffer, preBonusOffer, spinning, stake, startPaidSpin])
+  }, [activeReplay, freeSpinsLeft, launchPreBonusOffer, preBonusOffer, spinning, stake, startPaidSpin, startReplayPlayback])
 
   const handleSpinComplete = useCallback((result: SlotEvaluation) => {
+    // Deterministic Replay Mode: NEVER credit or deduct GC or pollute session telemetry
+    if (replayModeRef.current) {
+      setSpinning(false)
+      setLastResult(result)
+      setLastWin(round2(result.totalPayout))
+      setWinPulseKey((k) => k + 1)
+      return
+    }
+
     const isPaidRound = chargedRef.current
     const isFreeRound = freeSpinRef.current
     if (!isPaidRound && !isFreeRound) return
@@ -609,6 +715,9 @@ export function TomeOfLifeGame() {
     const payout = round2(result.totalPayout)
     roundPayoutRef.current = round2(roundPayoutRef.current + payout)
     peakMultRef.current = Math.max(peakMultRef.current, result.effectiveMultiplier)
+    if (!bestSpinEvalRef.current || payout >= bestSpinEvalRef.current.totalPayout) {
+      bestSpinEvalRef.current = result
+    }
 
     if (payout > 0) {
       setLastWin(payout)
@@ -641,7 +750,8 @@ export function TomeOfLifeGame() {
       multiplier: result.effectiveMultiplier,
       bookSpecialSymbolId: result.bookSpecialSymbolId,
     })
-    if (payout >= stake * 10) setBigWin(entry)
+    // Zero modal stacking: >= 15x uses PixiSlotCabinet's extended 4-tier Beat 4 celebration
+    if (payout >= stake * 10 && payout < stake * 15) setBigWin(entry)
 
     if (result.freeSpinsAwarded > 0) {
       bonusTriggeredRef.current = true
@@ -708,6 +818,26 @@ export function TomeOfLifeGame() {
         stakeGc: roundDebitRef.current,
         winGc: roundPayoutRef.current,
       })
+
+      // Auto-record Replay Hall entry when total round/bonus return >= 20x
+      if (stake > 0 && roundPayoutRef.current >= stake * 20) {
+        const bestEval = bestSpinEvalRef.current ?? result
+        bonusHuntStore.getState().recordReplay({
+          slotId: TEMPLATE_ID,
+          slotTitle: template.title,
+          seed: bestEval.fairness.digest || `tome-${Date.now().toString(36)}`,
+          stakeGc: stake,
+          totalMult: round2(roundPayoutRef.current / stake),
+          totalWinGc: round2(roundPayoutRef.current),
+          bonusMode: bonusPlayedRef.current > 0 ? 'Chapter Free Spins' : undefined,
+          snapshot: {
+            grid: bestEval.grid,
+            reelHeights: bestEval.reelHeights,
+            effectiveMultiplier: bestEval.effectiveMultiplier,
+            freeSpinsAwarded: bestEval.freeSpinsAwarded,
+          },
+        })
+      }
 
       let nextHuntEntry: QueuedBonusEntry | null = null
       if (activeHuntBonusIdRef.current) {
@@ -923,11 +1053,71 @@ export function TomeOfLifeGame() {
               globalMultiplier={globalMult}
               bookSpecialSymbolId={bookSpecialSymbolId}
               onSpinComplete={handleSpinComplete}
+              onWinCountUp={(val) => setLastWin(round2(val))}
               onOpenFeatureBuy={openFeatureBuyModal}
               cinemaMode={true}
               ariaLabel="Tome of Life five by three slot cabinet"
               className="h-full w-full"
             />
+
+            {/* REPLAY MODE · NO GC DEDUCTED Top Stage Banner */}
+            {activeReplay && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="pointer-events-auto absolute inset-x-3 top-2.5 z-[34] flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-400/70 bg-[#0b071c]/94 px-3.5 py-2 text-xs text-white shadow-[0_0_32px_rgba(139,92,246,0.45)] backdrop-blur-xl"
+                role="region"
+                aria-label="Tome of Life deterministic replay theater controls"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-violet-500 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
+                    <Film className="h-3 w-3" />
+                    REPLAY MODE · NO GC DEDUCTED
+                  </span>
+                  <span className="font-black text-amber-300 tabular-nums">
+                    {formatMultiplier(activeReplay.totalMult)} · {formatCredits(activeReplay.totalWinGc)}
+                  </span>
+                  <span className="hidden text-[10px] text-slate-400 sm:inline">
+                    Seed #{activeReplay.seed.slice(0, 10)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="inline-flex rounded-lg border border-white/15 bg-black/50 p-0.5">
+                    {(['normal', 'turbo', 'instant'] as const).map((sp) => (
+                      <button
+                        key={sp}
+                        type="button"
+                        onClick={() => {
+                          playSound('click')
+                          setReplaySpeed(sp)
+                        }}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold capitalize transition ${
+                          replaySpeed === sp ? 'bg-violet-500 text-white' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {sp}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={spinning}
+                    onClick={() => startReplayPlayback(activeReplay)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-2.5 py-1 text-[11px] font-black text-slate-950 transition hover:brightness-110 disabled:opacity-40"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Replay
+                  </button>
+                  <button
+                    type="button"
+                    onClick={exitReplayMode}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-white/20"
+                  >
+                    <X className="h-3 w-3" />
+                    Exit
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Non-blocking Pre-Bonus Interactive Card */}
             {preBonusOffer && (
@@ -1322,7 +1512,7 @@ export function TomeOfLifeGame() {
                     className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 px-3 py-2"
                   >
                     <img
-                      src={symbol.asset}
+                      src={`${symbol.asset}?v=293`}
                       alt={symbol.label}
                       className="h-10 w-10 shrink-0 rounded-lg bg-black/40 object-contain p-0.5"
                     />

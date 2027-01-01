@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { Sparkles } from 'lucide-react'
 import type { BetResult } from '../../core/types'
 import { nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
@@ -45,6 +47,14 @@ function readDockStake(game: string, fallback: number): number {
   return Number.isFinite(val) && val > 0 ? val : fallback
 }
 
+function badgeColorFor(mult: number): string {
+  if (mult >= 50) return '#ffce00'
+  if (mult >= 10) return '#a855f7'
+  if (mult >= 3) return '#00e701'
+  if (mult >= 2) return '#1475e1'
+  return '#38bdf8'
+}
+
 export function SlideGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
@@ -52,6 +62,7 @@ export function SlideGame() {
   const [target, setTarget] = useState(2)
   const [round, setRound] = useState<ActiveRound | null>(null)
   const [settled, setSettled] = useState<{ won: boolean; multiplier: number } | null>(null)
+  const [shockwaveKey, setShockwaveKey] = useState(0)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
@@ -103,9 +114,11 @@ export function SlideGame() {
         createdAt: Date.now(),
         meta: { target: active.target, sampledMultiplier: active.sampledMultiplier },
       }
-      setResults((current) => [result, ...current].slice(0, 12))
+      setResults((current) => [result, ...current].slice(0, 14))
       setSettled({ won, multiplier: active.sampledMultiplier })
+      setShockwaveKey((k) => k + 1)
       setRound(null)
+      playSound('slotWheelLand')
       if (won && active.target >= 5) {
         setBigWin({ amount: payout, multiplier: active.target })
         playSound('bigwin')
@@ -228,9 +241,10 @@ export function SlideGame() {
       }
     >
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
-        {/* Top Row: Target Badge + Recent Outcomes Pill Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-1.5 text-xs">
+        {/* Live Recent-Multiplier History Ribbon */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-500/30 bg-[#0d1924]/90 px-3.5 py-2 shadow-inner">
+          <div className="inline-flex items-center gap-2 text-xs">
+            <Sparkles className="h-3.5 w-3.5 text-amber-300" />
             <span className="font-semibold text-[var(--text-muted)]">Target</span>
             <strong className="font-black text-[var(--accent-gold)] tabular-nums">
               {formatMultiplier(target)}
@@ -241,26 +255,65 @@ export function SlideGame() {
             aria-label="Recent slide outcomes"
             className="no-scrollbar flex items-center gap-1.5 overflow-x-auto"
           >
-            {results.slice(0, 8).map((item) => {
-              const drawnMult = Number(item.meta?.sampledMultiplier ?? item.multiplier)
-              return (
-                <span
-                  key={item.id}
-                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                    item.won
-                      ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
-                      : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {drawnMult.toFixed(2)}×
-                </span>
-              )
-            })}
+            {results.length === 0 ? (
+              <span className="text-[11px] font-semibold text-slate-500">Launch ribbon to log outcomes</span>
+            ) : (
+              results.slice(0, 10).map((item) => {
+                const drawnMult = Number(item.meta?.sampledMultiplier ?? item.multiplier)
+                const accent = badgeColorFor(drawnMult)
+                return (
+                  <span
+                    key={item.id}
+                    style={{
+                      borderColor: `${accent}99`,
+                      backgroundColor: item.won ? `${accent}28` : 'rgba(15,23,42,0.75)',
+                      color: item.won ? '#ffffff' : '#94a3b8',
+                    }}
+                    className="shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums"
+                  >
+                    {drawnMult.toFixed(2)}×
+                  </span>
+                )
+              })
+            )}
           </div>
         </div>
 
-        {/* Stake Slide Ribbon Stage */}
-        <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3 shadow-xl">
+        {/* High-Contrast Metallic Bezel Slide Ribbon Stage + Brass Pointer Glow + Shockwave Ring */}
+        <div className="relative overflow-hidden rounded-2xl border-[3px] border-slate-400/55 bg-[linear-gradient(180deg,#253647_0%,#0f1c28_18%,#09131c_82%,#253647_100%)] p-2.5 shadow-[0_22px_50px_rgba(0,0,0,0.6),inset_0_2px_4px_rgba(255,255,255,0.22)]">
+          {/* Crisp Brass Center Pointer Glow Top & Bottom */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1/2 top-0.5 z-20 -translate-x-1/2"
+          >
+            <span className="block h-3.5 w-6 rounded-b-lg border border-amber-200 bg-gradient-to-b from-amber-200 via-amber-400 to-amber-700 shadow-[0_0_20px_rgba(251,191,36,0.9)]" />
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-0.5 left-1/2 z-20 -translate-x-1/2"
+          >
+            <span className="block h-3.5 w-6 rounded-t-lg border border-amber-200 bg-gradient-to-t from-amber-200 via-amber-400 to-amber-700 shadow-[0_0_20px_rgba(251,191,36,0.9)]" />
+          </div>
+
+          {/* Landing Shockwave Ring centered on laser needle */}
+          <AnimatePresence>
+            {shockwaveKey > 0 && settled && (
+              <motion.div
+                key={shockwaveKey}
+                initial={{ scale: 0.35, opacity: 0.9 }}
+                animate={{ scale: 2.1, opacity: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.6, ease: 'easeOut' }}
+                aria-hidden="true"
+                className={`pointer-events-none absolute left-1/2 top-1/2 z-20 h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 ${
+                  settled.won
+                    ? 'border-[#00e701] shadow-[0_0_32px_rgba(0,231,1,0.75)]'
+                    : 'border-rose-500 shadow-[0_0_28px_rgba(244,63,94,0.65)]'
+                }`}
+              />
+            )}
+          </AnimatePresence>
+
           <PixiSlideRibbon
             ref={ribbonRef}
             tiles={TILES}
@@ -268,12 +321,13 @@ export function SlideGame() {
             sliding={false}
             turbo={turboMode}
             width="100%"
-            height={210}
+            height={216}
+            onTileTick={(idx) => playSound('reelTick', { step: idx })}
             onComplete={(tile) => settleRound(tile)}
           />
-          <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
-            <span className="rounded-full border border-[#00e701]/45 bg-[var(--bg-canvas)]/90 px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#00e701]">
-              Laser Settle Line
+          <div className="pointer-events-none absolute inset-x-0 bottom-5 z-20 flex justify-center">
+            <span className="rounded-full border border-amber-300/60 bg-[var(--bg-canvas)]/90 px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.3)]">
+              Brass Laser Settle Line
             </span>
           </div>
         </div>
@@ -314,7 +368,7 @@ export function SlideGame() {
         >
           <span>
             {round
-              ? `Sliding toward laser needle · Target ${formatMultiplier(round.target)}`
+              ? `Sliding toward brass laser needle · Target ${formatMultiplier(round.target)}`
               : settled
                 ? settled.won
                   ? `Target hit! Landed ${formatMultiplier(settled.multiplier)}`

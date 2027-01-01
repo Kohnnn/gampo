@@ -19,6 +19,11 @@ import {
 import { GAME_CATALOG, getGame } from '../core/catalog'
 import { formatCredits } from '../core/format'
 import { STARTING_BALANCE, walletStore, type AppSkin } from '../core/walletStore'
+import {
+  getVipTierForWagered,
+  isPracticeRainReady,
+  progressionStore,
+} from '../core/progressionStore'
 import { audioEngine, playSound } from '../core/audio'
 import type { LedgerEntry } from '../core/types'
 
@@ -74,7 +79,7 @@ export function Header({
   const location = useLocation()
 
   const balance = walletStore((s) => s.balance)
-  const vipRank = walletStore((s) => s.vipRank)
+  const totalWagered = walletStore((s) => s.totalWagered)
   const level = walletStore((s) => s.level)
   const soundMuted = walletStore((s) => s.soundMuted)
   const reducedMotion = walletStore((s) => s.reducedMotion)
@@ -82,6 +87,17 @@ export function Header({
   const claimPracticeCredits = walletStore((s) => s.claimPracticeCredits)
   const resetBalance = walletStore((s) => s.resetBalance)
   const setAudioPrefs = walletStore((s) => s.setAudioPrefs)
+
+  const lastPracticeRainAt = progressionStore((s) => s.lastPracticeRainAt)
+  const [rainClockMs, setRainClockMs] = useState(() => Date.now())
+  const rainReady = isPracticeRainReady(lastPracticeRainAt, rainClockMs)
+  const activeVipTier = getVipTierForWagered(totalWagered)
+
+  useEffect(() => {
+    if (rainReady) return undefined
+    const timer = window.setInterval(() => setRainClockMs(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [rainReady, lastPracticeRainAt])
 
   const prevBalanceRef = useRef(balance)
   const displayBalanceRef = useRef(balance)
@@ -527,7 +543,7 @@ export function Header({
             {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
 
-          {/* ChatDock toggle */}
+          {/* Live Floor & Practice Rain Drawer toggle */}
           {onToggleChat && (
             <button
               type="button"
@@ -535,9 +551,9 @@ export function Header({
                 playSound('click')
                 onToggleChat()
               }}
-              aria-label={chatOpen ? 'Close community dock' : 'Open community dock'}
+              aria-label={chatOpen ? 'Close live casino floor' : 'Open live casino floor and practice rain'}
               aria-pressed={chatOpen}
-              title="Chat, Live Stats & Milestones"
+              title={rainReady ? 'Live Floor · Practice Rain Ready (+250 GC)' : 'Live Casino Floor & Practice Rain'}
               className={`relative grid h-9 w-9 place-items-center rounded-lg transition ${
                 chatOpen
                   ? 'bg-[var(--bg-surface-hover)] text-[var(--accent-primary)]'
@@ -545,12 +561,20 @@ export function Header({
               }`}
             >
               <MessageSquare className="h-4 w-4" />
-              {chatUnread > 0 && !chatOpen && (
+              {rainReady ? (
+                <span
+                  aria-label="Practice Rain ready to claim"
+                  className="absolute right-1 top-1 flex h-2.5 w-2.5"
+                >
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#00e701] opacity-75" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#00e701] ring-2 ring-[var(--bg-panel)]" />
+                </span>
+              ) : chatUnread > 0 && !chatOpen ? (
                 <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--accent-primary)] px-1 text-[9px] font-black text-[var(--accent-primary-ink)]">
                   {chatUnread > 9 ? '9+' : chatUnread}
                 </span>
-              )}
-              {chatOpen && (
+              ) : null}
+              {chatOpen && !rainReady && (
                 <span className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)]" />
               )}
             </button>
@@ -559,13 +583,13 @@ export function Header({
           {/* VIP Rank Pill */}
           <Link
             to="/vip"
-            title={`VIP Club · ${vipRank} Level ${level}`}
+            title={`VIP Club · ${activeVipTier.name} Level ${level}`}
             className={`items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-bold capitalize text-[var(--text-primary)] transition hover:border-[var(--accent-gold)]/50 hover:bg-[var(--bg-surface-hover)] ${
               chatOpen ? 'hidden xl:inline-flex' : 'hidden md:inline-flex'
             }`}
           >
-            <Crown className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
-            <span>{vipRank}</span>
+            <Crown className="h-3.5 w-3.5" style={{ color: activeVipTier.accent }} />
+            <span>{activeVipTier.name}</span>
             <span className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] tabular-nums">
               LV {level}
             </span>

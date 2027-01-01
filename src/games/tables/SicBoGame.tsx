@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Dices, Sparkles } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
+import { Crown, Dices, Flame, Snowflake, Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { ChipStack, DiceDome } from '../../engines/table'
 import { nextInt } from '../../core/rng'
@@ -44,6 +45,11 @@ const TOTAL_MULTIPLIERS: Record<number, number> = {
   15: 18,
   16: 30,
   17: 60,
+}
+
+// Combinatorial ways out of 216 for 3d6 sums 4..17
+const SUM_WAYS: Record<number, number> = {
+  4: 3, 5: 6, 6: 10, 7: 15, 8: 21, 9: 25, 10: 27, 11: 27, 12: 25, 13: 21, 14: 15, 15: 10, 16: 6, 17: 3,
 }
 
 const EXACT_TOTAL_BETS: readonly SicBoBetOption[] = Array.from({ length: 14 }, (_, idx) => {
@@ -91,14 +97,36 @@ function evaluateSicBoBet(bet: SicBoBetOption, dice: [number, number, number]): 
   }
 }
 
+interface RollRecord {
+  dice: [number, number, number]
+  total: number
+  isTriple: boolean
+}
+
+/** Crisp gold Macau casino chip marker placed on the active betting zone */
+function ActiveGoldChip() {
+  return (
+    <motion.span
+      initial={{ scale: 0.5, y: -8, opacity: 0 }}
+      animate={{ scale: 1, y: 0, opacity: 1 }}
+      transition={{ type: 'spring', stiffness: 400, damping: 20 }}
+      aria-hidden="true"
+      className="pointer-events-none absolute -right-1.5 -top-1.5 z-20 flex h-6 w-6 items-center justify-center rounded-full border-2 border-dashed border-amber-100 bg-gradient-to-br from-amber-300 via-yellow-500 to-amber-700 text-[9px] font-black text-[#1d1202] shadow-[0_3px_10px_rgba(251,191,36,0.65)]"
+    >
+      GC
+    </motion.span>
+  )
+}
+
 export function SicBoGame() {
   const [selectedId, setSelectedId] = useState<string>('small')
   const [activeStake, setActiveStake] = useState(10)
   const [dice, setDice] = useState<[number, number, number]>([1, 4, 6])
   const [rollCount, setRollCount] = useState(0)
+  const [rollHistory, setRollHistory] = useState<RollRecord[]>([])
   const rollSeqRef = useRef(0)
   const [outcomeTone, setOutcomeTone] = useState<'idle' | 'win' | 'lose'>('idle')
-  const [message, setMessage] = useState('Choose a field on the felt and shake the dome')
+  const [message, setMessage] = useState('Place your Macau gold chip on the felt and shake the dome')
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
@@ -116,6 +144,26 @@ export function SicBoGame() {
   const currentTotal = dice[0] + dice[1] + dice[2]
   const isTriple = dice[0] === dice[1] && dice[1] === dice[2]
 
+  // Hot / Cold Sum Probability Ribbon telemetry from recent rolls
+  const sumTelemetry = useMemo(() => {
+    const counts = new Map<number, number>()
+    let bigCount = 0
+    let smallCount = 0
+    let tripleCount = 0
+    for (const r of rollHistory) {
+      counts.set(r.total, (counts.get(r.total) ?? 0) + 1)
+      if (r.isTriple) tripleCount += 1
+      else if (r.total >= 11) bigCount += 1
+      else if (r.total >= 4) smallCount += 1
+    }
+    const maxHits = Math.max(1, ...Array.from(counts.values()))
+    const n = rollHistory.length
+    const bigPct = n > 0 ? Math.round((bigCount / n) * 100) : 49
+    const smallPct = n > 0 ? Math.round((smallCount / n) * 100) : 49
+    const triplePct = n > 0 ? Math.round((tripleCount / n) * 100) : 3
+    return { counts, maxHits, bigPct, smallPct, triplePct, sampleCount: n }
+  }, [rollHistory])
+
   const resolveRoll = useCallback(
     (values: [number, number, number], stake = activeStake): { profit: number; won: boolean } | null => {
       if (!placeStake(stake, 'sicbo')) return null
@@ -126,6 +174,9 @@ export function SicBoGame() {
       setRollCount(rollSeqRef.current)
 
       const total = values[0] + values[1] + values[2]
+      const triple = values[0] === values[1] && values[1] === values[2]
+      setRollHistory((prev) => [{ dice: values, total, isTriple: triple }, ...prev].slice(0, 30))
+
       const won = evaluateSicBoBet(selectedBet, values)
       const payout = won ? round2(stake * selectedBet.multiplier) : 0
 
@@ -209,17 +260,17 @@ export function SicBoGame() {
       turboMode={turboMode}
       betDockChildren={
         <div className="space-y-2.5">
-          <div className="rounded-xl border border-[var(--accent-gold)]/40 bg-[var(--accent-gold)]/10 p-3">
+          <div className="rounded-xl border border-amber-400/45 bg-gradient-to-br from-emerald-950/80 to-amber-950/40 p-3">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--accent-gold)]">
-                Active Selection
+              <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-300">
+                Active Gold Chip
               </span>
-              <span className="rounded-md bg-[var(--accent-gold)] px-2 py-0.5 text-xs font-black text-[var(--bg-canvas)]">
+              <span className="rounded-md bg-amber-400 px-2 py-0.5 text-xs font-black text-[#1a1102]">
                 {selectedBet.multiplier}×
               </span>
             </div>
-            <p className="mt-1 text-base font-black text-[var(--text-primary)]">{selectedBet.label}</p>
-            <p className="text-[11px] text-[var(--text-secondary)]">{selectedBet.subtitle}</p>
+            <p className="mt-1 text-base font-black text-white">{selectedBet.label}</p>
+            <p className="text-[11px] text-emerald-200/75">{selectedBet.subtitle}</p>
           </div>
 
           <div className="grid grid-cols-2 gap-1.5">
@@ -227,35 +278,51 @@ export function SicBoGame() {
               <button
                 key={bet.id}
                 type="button"
-                onClick={() => setSelectedId(bet.id)}
+                onClick={() => {
+                  setSelectedId(bet.id)
+                  playSound('chip')
+                }}
                 className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
                   selectedId === bet.id
-                    ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--text-primary)]'
+                    ? 'border-amber-400 bg-amber-400/20 text-white'
                     : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'
                 }`}
               >
                 <span>{bet.label}</span>
-                <strong className="text-[var(--accent-gold)]">{bet.multiplier}×</strong>
+                <strong className="text-amber-300">{bet.multiplier}×</strong>
               </button>
             ))}
           </div>
         </div>
       }
     >
-      <div className="relative flex min-h-[470px] w-full flex-col items-center justify-between gap-4 overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_50%_30%,var(--bg-surface)_0%,var(--bg-canvas)_74%)] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_50px_rgba(0,0,0,0.45)] sm:p-6">
-        {/* Top Recent Outcomes Strip */}
+      {/* Macau Emerald-Gold VIP Hazard Felt */}
+      <div className="relative flex min-h-[520px] w-full flex-col items-center justify-between gap-4 overflow-hidden rounded-2xl border-2 border-amber-400/45 bg-[radial-gradient(ellipse_at_50%_24%,#0d4a36_0%,#072b20_52%,#041712_100%)] p-4 shadow-[inset_0_0_50px_rgba(0,0,0,0.55),0_22px_54px_rgba(0,0,0,0.55)] sm:p-6">
+        {/* Ornate Macau Double Gold Inner Trim */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2.5 rounded-xl border border-amber-400/25"
+        />
+
+        {/* Top VIP Macau Crest + Status + Recent Totals */}
         <div className="relative z-10 flex w-full max-w-3xl flex-wrap items-center justify-between gap-2">
-          <div
-            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-xs font-bold ${
-              outcomeTone === 'win'
-                ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
-                : outcomeTone === 'lose'
-                  ? 'border-[var(--accent-danger)]/45 bg-[var(--accent-danger)]/15 text-[#ff8fa3]'
-                  : 'border-[var(--border)] bg-[var(--bg-panel)]/90 text-[var(--text-secondary)]'
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold)]" />
-            <span>{message}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-400/15 px-3 py-1 text-[10px] font-black uppercase tracking-[0.22em] text-amber-300">
+              <Crown className="h-3 w-3" />
+              Macau VIP Felt
+            </span>
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
+                outcomeTone === 'win'
+                  ? 'border-[#00e701]/60 bg-[#00e701]/15 text-[#00e701]'
+                  : outcomeTone === 'lose'
+                    ? 'border-[#ed4163]/50 bg-[#ed4163]/15 text-[#ff8fa3]'
+                    : 'border-amber-300/25 bg-black/35 text-emerald-100/85'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+              <span>{message}</span>
+            </div>
           </div>
 
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
@@ -264,8 +331,8 @@ export function SicBoGame() {
                 key={item.id}
                 className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
                   item.won
-                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
-                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                    ? 'bg-[#00e701] text-[#051a05]'
+                    : 'border border-amber-400/25 bg-black/40 text-emerald-100'
                 }`}
               >
                 {Number(item.meta?.total ?? 0)}
@@ -274,40 +341,42 @@ export function SicBoGame() {
           </div>
         </div>
 
-        {/* Glass Dice Dome + Live Roll Telemetry */}
+        {/* Glass Dice Dome Framed by Gold-Trimmed Telemetry Pods */}
         <div className="relative z-10 flex w-full max-w-3xl flex-col items-center justify-between gap-4 sm:flex-row">
-          <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/90 px-4 py-3">
-            <ChipStack value={25} count={2} />
+          <div className="flex items-center gap-3 rounded-2xl border border-amber-400/35 bg-black/35 px-4 py-3 backdrop-blur-sm">
+            <ChipStack value={25} count={3} />
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--text-muted)]">
-                Selected Field
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-amber-300/75">
+                Selected Zone
               </p>
-              <p className="text-base font-black text-[var(--accent-gold)]">
+              <p className="text-base font-black text-amber-300">
                 {selectedBet.label}{' '}
-                <span className="text-[var(--accent-primary)]">{selectedBet.multiplier}×</span>
+                <span className="text-[#00e701]">{selectedBet.multiplier}×</span>
               </p>
             </div>
           </div>
 
-          <DiceDome values={dice} rollKey={rollCount} turbo={turboMode} onRoll={(values) => resolveRoll(values)} />
+          <div className="rounded-full p-1 ring-2 ring-amber-400/45 shadow-[0_0_32px_rgba(251,191,36,0.22)]">
+            <DiceDome values={dice} rollKey={rollCount} turbo={turboMode} onRoll={(values) => resolveRoll(values)} />
+          </div>
 
           <div
-            className={`flex items-center gap-3 rounded-2xl border px-4 py-3 transition ${
+            className={`flex items-center gap-3 rounded-2xl border px-4 py-3 backdrop-blur-sm transition ${
               isTriple && rollCount > 0
-                ? 'border-[#ffce00] bg-[#ffce00]/15 shadow-[0_0_24px_rgba(255,206,0,0.35)]'
-                : 'border-[var(--border)] bg-[var(--bg-panel)]/90'
+                ? 'border-amber-300 bg-amber-400/20 shadow-[0_0_28px_rgba(251,191,36,0.45)]'
+                : 'border-amber-400/35 bg-black/35'
             }`}
           >
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--accent-gold)]/35 bg-[var(--accent-gold)]/10 text-[var(--accent-gold)]">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-400/15 text-amber-300">
               <Dices className="h-5 w-5" />
             </span>
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--text-muted)]">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-amber-300/75">
                 Dice Sum
               </p>
-              <p className="text-xl font-black text-[var(--text-primary)] tabular-nums">
+              <p className="text-xl font-black text-white tabular-nums">
                 {currentTotal}
-                <span className="ml-2 text-xs font-semibold text-[var(--accent-gold)]">
+                <span className="ml-2 text-xs font-semibold text-amber-300">
                   {isTriple ? 'TRIPLE!' : currentTotal <= 10 ? 'SMALL' : 'BIG'}
                 </span>
               </p>
@@ -315,51 +384,119 @@ export function SicBoGame() {
           </div>
         </div>
 
-        {/* Grouped Sic Bo Betting Board with Glowing Triple/Sum Table Highlights */}
-        <div className="relative z-10 w-full max-w-3xl space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/90 p-3.5">
+        {/* Hot / Cold Sum Probability Ribbon (4..17 + Big/Small/Triple live stats) */}
+        <div className="relative z-10 w-full max-w-3xl rounded-xl border border-amber-400/25 bg-black/35 p-2.5 backdrop-blur-sm">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-[0.16em]">
+            <span className="inline-flex items-center gap-1.5 text-amber-200/85">
+              <Flame className="h-3 w-3 text-orange-400" />
+              Hot / Cold Sum Ribbon ({sumTelemetry.sampleCount > 0 ? `${sumTelemetry.sampleCount} rolls` : '3d6 Theory'})
+            </span>
+            <div className="flex items-center gap-2 tabular-nums">
+              <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-emerald-300">
+                Small {sumTelemetry.smallPct}%
+              </span>
+              <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-amber-300">
+                Big {sumTelemetry.bigPct}%
+              </span>
+              <span className="rounded-full bg-rose-500/20 px-2 py-0.5 text-rose-300">
+                Triple {sumTelemetry.triplePct}%
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-cols-7 gap-1 sm:grid-cols-14">
+            {Array.from({ length: 14 }, (_, idx) => {
+              const sum = idx + 4
+              const hits = sumTelemetry.counts.get(sum) ?? 0
+              const probPct = round2((SUM_WAYS[sum] / 216) * 100)
+              const isHot = sumTelemetry.sampleCount >= 3 && hits >= Math.max(2, sumTelemetry.maxHits)
+              const isCold = sumTelemetry.sampleCount >= 5 && hits === 0
+              const isLatest = rollCount > 0 && currentTotal === sum
+              return (
+                <button
+                  key={sum}
+                  type="button"
+                  onClick={() => {
+                    setSelectedId(`total-${sum}`)
+                    playSound('chip')
+                  }}
+                  title={`Sum ${sum}: ${probPct}% odds · ${hits} recent hit${hits === 1 ? '' : 's'}`}
+                  className={`flex flex-col items-center rounded-lg border py-1 text-center transition ${
+                    isLatest
+                      ? 'border-[#00e701] bg-[#00e701]/25 text-white'
+                      : isHot
+                        ? 'border-orange-400/60 bg-orange-500/20 text-orange-200'
+                        : isCold
+                          ? 'border-sky-400/35 bg-sky-500/10 text-sky-300/80'
+                          : 'border-white/10 bg-white/[0.04] text-emerald-100/75 hover:border-amber-400/45'
+                  }`}
+                >
+                  <span className="text-[11px] font-black leading-none tabular-nums">{sum}</span>
+                  <span className="mt-0.5 flex items-center justify-center text-[8px] font-bold tabular-nums opacity-80">
+                    {isHot ? (
+                      <Flame className="h-2.5 w-2.5 text-orange-400" />
+                    ) : isCold ? (
+                      <Snowflake className="h-2.5 w-2.5 text-sky-300" />
+                    ) : (
+                      `${hits}`
+                    )}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Grouped Macau Felt Betting Board with Gold Chips & Winning Shimmer */}
+        <div className="relative z-10 w-full max-w-3xl space-y-3 rounded-2xl border border-amber-400/35 bg-[#052017]/85 p-3.5 shadow-[inset_0_1px_0_rgba(251,191,36,0.2)]">
           <div>
-            <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.22em] text-[var(--text-muted)]">
-              Outside &amp; Combination Fields
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300/75">
+              Outside &amp; Combination Zones
             </p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6">
               {[...OUTSIDE_BETS, ...COMBO_BETS].map((bet) => {
                 const active = selectedId === bet.id
                 const justHit = rollCount > 0 && evaluateSicBoBet(bet, dice)
                 return (
-                  <button
+                  <motion.button
                     key={bet.id}
                     type="button"
-                    onClick={() => setSelectedId(bet.id)}
-                    className={`flex flex-col items-center justify-center rounded-xl border px-2.5 py-2.5 text-center transition ${
+                    animate={justHit ? { scale: [1, 1.04, 1] } : { scale: 1 }}
+                    transition={justHit ? { duration: 0.45, repeat: 1 } : undefined}
+                    onClick={() => {
+                      setSelectedId(bet.id)
+                      playSound('chip')
+                    }}
+                    className={`relative flex flex-col items-center justify-center rounded-xl border px-2.5 py-2.5 text-center transition ${
                       active && justHit
-                        ? 'border-[#00e701] bg-[#00e701]/22 text-white shadow-[0_0_22px_rgba(0,231,1,0.38)]'
+                        ? 'border-[#00e701] bg-[#00e701]/25 text-white shadow-[0_0_26px_rgba(0,231,1,0.48)]'
                         : active
-                          ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--text-primary)] shadow-[0_0_16px_rgba(255,206,0,0.24)]'
+                          ? 'border-amber-400 bg-amber-400/20 text-white shadow-[0_0_18px_rgba(251,191,36,0.3)]'
                           : justHit
-                            ? 'border-[#00e701]/65 bg-[#00e701]/12 text-[#00e701] shadow-[0_0_16px_rgba(0,231,1,0.22)]'
-                            : 'border-[var(--border)] bg-[var(--bg-canvas)]/80 text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/45 hover:text-[var(--text-primary)]'
+                            ? 'border-[#00e701]/70 bg-[#00e701]/14 text-[#00e701] shadow-[0_0_18px_rgba(0,231,1,0.28)]'
+                            : 'border-amber-300/20 bg-emerald-950/60 text-emerald-100/80 hover:border-amber-400/55 hover:text-white'
                     }`}
                   >
+                    {active && <ActiveGoldChip />}
                     <span className="text-xs font-extrabold">{bet.label}</span>
                     <span
                       className={`mt-1 rounded-full px-2 py-0.5 text-[10px] font-black tabular-nums ${
                         active
-                          ? 'bg-[var(--accent-gold)] text-[var(--bg-canvas)]'
+                          ? 'bg-amber-400 text-[#1a1102]'
                           : justHit
                             ? 'bg-[#00e701] text-[#051a05]'
-                            : 'bg-[var(--bg-surface)] text-[var(--accent-gold)]'
+                            : 'bg-black/40 text-amber-300'
                       }`}
                     >
                       {bet.multiplier}×
                     </span>
-                  </button>
+                  </motion.button>
                 )
               })}
             </div>
           </div>
 
           <div>
-            <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.22em] text-[var(--text-muted)]">
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300/75">
               Exact Totals (4 – 17)
             </p>
             <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
@@ -367,25 +504,31 @@ export function SicBoGame() {
                 const active = selectedId === bet.id
                 const justHit = rollCount > 0 && currentTotal === bet.targetTotal
                 return (
-                  <button
+                  <motion.button
                     key={bet.id}
                     type="button"
-                    onClick={() => setSelectedId(bet.id)}
-                    className={`flex flex-col items-center justify-center rounded-xl border py-2 transition ${
+                    animate={justHit ? { scale: [1, 1.07, 1] } : { scale: 1 }}
+                    transition={justHit ? { duration: 0.45, repeat: 1 } : undefined}
+                    onClick={() => {
+                      setSelectedId(bet.id)
+                      playSound('chip')
+                    }}
+                    className={`relative flex flex-col items-center justify-center rounded-xl border py-2 transition ${
                       active && justHit
-                        ? 'border-[#00e701] bg-[#00e701]/25 text-white shadow-[0_0_22px_rgba(0,231,1,0.42)]'
+                        ? 'border-[#00e701] bg-[#00e701]/28 text-white shadow-[0_0_24px_rgba(0,231,1,0.5)]'
                         : active
-                          ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/25 text-[var(--text-primary)]'
+                          ? 'border-amber-400 bg-amber-400/25 text-white shadow-[0_0_16px_rgba(251,191,36,0.28)]'
                           : justHit
-                            ? 'border-[#00e701]/70 bg-[#00e701]/16 text-[#00e701] shadow-[0_0_16px_rgba(0,231,1,0.28)]'
-                            : 'border-[var(--border)] bg-[var(--bg-canvas)]/80 text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/45'
+                            ? 'border-[#00e701]/75 bg-[#00e701]/18 text-[#00e701] shadow-[0_0_18px_rgba(0,231,1,0.3)]'
+                            : 'border-amber-300/20 bg-emerald-950/60 text-emerald-100/80 hover:border-amber-400/55'
                     }`}
                   >
+                    {active && <ActiveGoldChip />}
                     <span className="text-sm font-black leading-none tabular-nums">{bet.targetTotal}</span>
-                    <span className="mt-1 text-[10px] font-bold text-[var(--accent-gold)] tabular-nums">
+                    <span className="mt-1 text-[10px] font-bold text-amber-300 tabular-nums">
                       {bet.multiplier}×
                     </span>
-                  </button>
+                  </motion.button>
                 )
               })}
             </div>
