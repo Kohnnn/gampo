@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
+  Bomb,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Crosshair,
   Crown,
   Dices,
+  Disc3,
   Flame,
   Gamepad2,
   Gem,
@@ -19,6 +22,7 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
+  Swords,
   Target,
   Ticket,
   Trophy,
@@ -57,7 +61,16 @@ const CASINO_SECTIONS: NavSection[] = [
       { label: 'GamPo Originals', to: '/originals', icon: Sparkles },
       { label: 'Slots', to: '/slots-lobby', icon: Layers3 },
       { label: 'Live & Tables', to: '/live', icon: Radio },
-      { label: 'Cases & Packs', to: '/cases', icon: Package },
+    ],
+  },
+  {
+    title: 'CS2 Arena',
+    items: [
+      { label: 'Roll', to: '/roll', icon: Disc3, badge: '14×' },
+      { label: "Cluck 'N' Boom", to: '/clucknboom', icon: Bomb },
+      { label: 'Dice Duels', to: '/diceduels', icon: Swords, badge: 'PvP' },
+      { label: 'Upgrader', to: '/upgrader', icon: Crosshair, badge: 'CS2' },
+      { label: 'Cases & Battles', to: '/cases', icon: Package },
     ],
   },
   {
@@ -372,45 +385,58 @@ function SidebarContent({
         ))}
       </nav>
 
-      {/* Bottom Footer: Theme: Stake | Rainbet Segmented Switch + Educational Notice */}
+      {/* Bottom Footer: Theme: Stake | Rainbet | CSGORoll Segmented Switch + Educational Notice */}
       <div className="border-t border-[var(--border)]/70 p-3">
         {!collapsed ? (
           <>
-            <div className="flex items-center justify-between gap-2">
+            <div className="space-y-1.5">
               <span className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--text-muted)]">
                 <Palette className="h-3.5 w-3.5" />
-                Theme:
+                Theme Skin
               </span>
               <div
                 role="group"
                 aria-label="Theme skin switcher"
-                className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5"
+                className="grid grid-cols-3 gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5"
               >
                 <button
                   type="button"
                   onClick={() => handleSelectSkin('stake')}
                   aria-pressed={skin === 'stake'}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                  className={`inline-flex items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[10px] font-bold transition ${
                     skin === 'stake'
                       ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)] shadow-xs'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <span className="h-2 w-2 rounded-full bg-[#00e701]" aria-hidden="true" />
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#1475e1]" aria-hidden="true" />
                   <span>Stake</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSelectSkin('rainbet')}
                   aria-pressed={skin === 'rainbet'}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                  className={`inline-flex items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[10px] font-bold transition ${
                     skin === 'rainbet'
                       ? 'bg-[#7c3aed]/30 text-[var(--text-primary)] ring-1 ring-[#7c3aed]/70'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <span className="h-2 w-2 rounded-full bg-[#7c3aed]" aria-hidden="true" />
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#7c3aed]" aria-hidden="true" />
                   <span>Rainbet</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectSkin('csgoroll')}
+                  aria-pressed={skin === 'csgoroll'}
+                  className={`inline-flex items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[10px] font-bold transition ${
+                    skin === 'csgoroll'
+                      ? 'bg-[#00c74d]/25 text-[#00e701] ring-1 ring-[#00e701]/65'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#00e701]" aria-hidden="true" />
+                  <span>CSGORoll</span>
                 </button>
               </div>
             </div>
@@ -421,14 +447,21 @@ function SidebarContent({
         ) : (
           <button
             type="button"
-            onClick={() => handleSelectSkin(skin === 'stake' ? 'rainbet' : 'stake')}
-            aria-label={`Switch theme skin (current: ${skin === 'stake' ? 'Stake' : 'Rainbet'})`}
-            title={`Theme: ${skin === 'stake' ? 'Stake' : 'Rainbet'} (click to toggle)`}
+            onClick={() =>
+              handleSelectSkin(
+                skin === 'stake' ? 'rainbet' : skin === 'rainbet' ? 'csgoroll' : 'stake',
+              )
+            }
+            aria-label={`Switch theme skin (current: ${skin === 'stake' ? 'Stake' : skin === 'rainbet' ? 'Rainbet' : 'CSGORoll'})`}
+            title={`Theme: ${skin === 'stake' ? 'Stake' : skin === 'rainbet' ? 'Rainbet' : 'CSGORoll'} (click to cycle)`}
             className="mx-auto grid h-9 w-9 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
           >
             <span
               className="h-3 w-3 rounded-full"
-              style={{ backgroundColor: skin === 'stake' ? '#00e701' : '#7c3aed' }}
+              style={{
+                backgroundColor:
+                  skin === 'stake' ? '#1475e1' : skin === 'rainbet' ? '#7c3aed' : '#00e701',
+              }}
               aria-hidden="true"
             />
           </button>

@@ -1,0 +1,693 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Bot, Crown, Flame, RotateCcw, Shield, Swords, Trophy, User } from 'lucide-react'
+import type { BetResult, FairnessReceipt } from '../../core/types'
+import { nextRoll } from '../../core/rng'
+import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { playSound } from '../../core/audio'
+import { useWalletStore } from '../../core/walletStore'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+
+type ArenaFormat = 2 | 3 | 4
+
+interface DuelSeat {
+  id: string
+  name: string
+  tag: string
+  isPlayer: boolean
+  accent: string
+  roll: number | null
+  displayRoll: number
+  isTiedLeader: boolean
+  isWinner: boolean
+  eliminatedInTiebreak: boolean
+}
+
+interface DuelHistoryRow {
+  id: string
+  format: ArenaFormat
+  stake: number
+  pot: number
+  playerWon: boolean
+  winnerName: string
+  playerRoll: number
+  winningRoll: number
+  tieRounds: number
+  createdAt: number
+}
+
+const BOT_PROFILES = [
+  { id: 'bot-kestrel', name: 'KestrelBot', tag: 'CYBER-01', accent: '#38bdf8' },
+  { id: 'bot-mirage', name: 'MirageBot', tag: 'CYBER-02', accent: '#f5a623' },
+  { id: 'bot-viper', name: 'ViperBot', tag: 'CYBER-03', accent: '#de4c41' },
+] as const
+
+const FORMAT_OPTIONS: ReadonlyArray<{ seats: ArenaFormat; label: string; short: string }> = [
+  { seats: 2, label: '1v1 Duel', short: '1v1' },
+  { seats: 3, label: '3-Way Arena', short: '3-Way' },
+  { seats: 4, label: '4-Way Arena', short: '4-Way' },
+]
+
+const PIP_MAP: Record<number, ReadonlyArray<[number, number]>> = {
+  1: [[50, 50]],
+  2: [[28, 28], [72, 72]],
+  3: [[28, 28], [50, 50], [72, 72]],
+  4: [[28, 28], [72, 28], [28, 72], [72, 72]],
+  5: [[28, 28], [72, 28], [50, 50], [28, 72], [72, 72]],
+  6: [[28, 24], [72, 24], [28, 50], [72, 50], [28, 76], [72, 76]],
+}
+
+function buildSeats(format: ArenaFormat): DuelSeat[] {
+  const seats: DuelSeat[] = [
+    {
+      id: 'player',
+      name: 'You',
+      tag: 'OPERATOR',
+      isPlayer: true,
+      accent: '#00e701',
+      roll: null,
+      displayRoll: 0,
+      isTiedLeader: false,
+      isWinner: false,
+      eliminatedInTiebreak: false,
+    },
+  ]
+  for (let i = 0; i < format - 1; i += 1) {
+    const bot = BOT_PROFILES[i]
+    seats.push({
+      id: bot.id,
+      name: bot.name,
+      tag: bot.tag,
+      isPlayer: false,
+      accent: bot.accent,
+      roll: null,
+      displayRoll: 0,
+      isTiedLeader: false,
+      isWinner: false,
+      eliminatedInTiebreak: false,
+    })
+  }
+  return seats
+}
+
+function diceFacesFromScore(score: number): [number, number] {
+  const scaled = Math.max(0, Math.round(score * 100))
+  const d1 = (Math.floor(scaled / 17) % 6) + 1
+  const d2 = (scaled % 6) + 1
+  return [d1, d2]
+}
+
+function NeonDieSvg({
+  value,
+  accent,
+  active,
+}: {
+  value: number
+  accent: string
+  active: boolean
+}) {
+  const pips = PIP_MAP[value] ?? PIP_MAP[1]
+  return (
+    <svg
+      viewBox="0 0 100 100"
+      aria-hidden="true"
+      className="h-11 w-11 shrink-0 transition-transform duration-150"
+      style={{
+        filter: active ? `drop-shadow(0 0 10px ${accent}99)` : 'none',
+      }}
+    >
+      <rect
+        x="7"
+        y="7"
+        width="86"
+        height="86"
+        rx="18"
+        fill="#0d1117"
+        stroke={active ? accent : '#344254'}
+        strokeWidth="5"
+      />
+      <rect
+        x="14"
+        y="14"
+        width="72"
+        height="72"
+        rx="13"
+        fill="#151b23"
+        stroke={accent}
+        strokeOpacity={active ? '0.45' : '0.16'}
+        strokeWidth="2"
+      />
+      {pips.map(([cx, cy], idx) => (
+        <circle
+          key={idx}
+          cx={cx}
+          cy={cy}
+          r="8.5"
+          fill={active ? accent : '#94a3b8'}
+        />
+      ))}
+    </svg>
+  )
+}
+
+function rollHundred(receipt: FairnessReceipt): number {
+  return round2(Math.min(100, Math.floor(receipt.roll * 10001) / 100))
+}
+
+export function DiceDuelsGame() {
+  const placeStake = useWalletStore((s) => s.placeStake)
+  const creditReturn = useWalletStore((s) => s.creditReturn)
+  const turboMode = useWalletStore((s) => s.turboMode)
+
+  const [format, setFormat] = useState<ArenaFormat>(2)
+  const [seats, setSeats] = useState<DuelSeat[]>(() => buildSeats(2))
+  const [rolling, setRolling] = useState(false)
+  const [suddenDeathRound, setSuddenDeathRound] = useState(0)
+  const [activeStake, setActiveStake] = useState(10)
+  const [lastOutcome, setLastOutcome] = useState<DuelHistoryRow | null>(null)
+  const [feed, setFeed] = useState<DuelHistoryRow[]>([])
+  const [results, setResults] = useState<BetResult[]>([])
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+
+  const rafRef = useRef<number | null>(null)
+  const timerRef = useRef<number | null>(null)
+  const rollingRef = useRef(false)
+  const lastStakeRef = useRef(10)
+
+  const potMultiplier = useMemo(() => round2(format * 0.98), [format])
+
+  const cleanupTimers = useCallback(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => () => cleanupTimers(), [cleanupTimers])
+
+  const handleFormatChange = (next: ArenaFormat) => {
+    if (rollingRef.current) return
+    playSound('click')
+    setFormat(next)
+    setSeats(buildSeats(next))
+    setSuddenDeathRound(0)
+    setLastOutcome(null)
+  }
+
+  const runDuelWave = useCallback(
+    (
+      stake: number,
+      arenaFormat: ArenaFormat,
+      activeSeatIds: Set<string>,
+      baseSeats: DuelSeat[],
+      tieRound: number,
+      initialPlayerReceipt: FairnessReceipt | null,
+    ) => {
+      const waveRolls = new Map<string, number>()
+      let primaryReceipt = initialPlayerReceipt
+
+      for (const seat of baseSeats) {
+        if (!activeSeatIds.has(seat.id)) continue
+        const scope = tieRound > 0 ? `diceduels:tiebreak:${tieRound}:${seat.id}` : `diceduels:${seat.id}`
+        const receipt = nextRoll(scope)
+        if (seat.isPlayer && !primaryReceipt) primaryReceipt = receipt
+        waveRolls.set(seat.id, rollHundred(receipt))
+      }
+
+      const durationMs = turboMode ? 480 : 1450
+      const startTs = performance.now()
+      playSound('diceRoll')
+
+      const tick = (now: number) => {
+        const elapsed = now - startTs
+        const progress = Math.min(1, elapsed / durationMs)
+
+        if (progress < 1) {
+          setSeats((prev) =>
+            prev.map((seat, idx) => {
+              if (!activeSeatIds.has(seat.id)) return seat
+              const target = waveRolls.get(seat.id) ?? 50
+              // Deterministic visual scramble during animation using elapsed frame hash
+              const phase = Math.floor(elapsed / 42)
+              const synthetic = ((phase * 37 + (idx + 1) * 29 + Math.round(target * 13)) % 9999) / 100
+              const blended = progress > 0.82 ? target : synthetic
+              return {
+                ...seat,
+                displayRoll: round2(blended),
+                isWinner: false,
+                isTiedLeader: false,
+              }
+            }),
+          )
+          rafRef.current = window.requestAnimationFrame(tick)
+          return
+        }
+
+        rafRef.current = null
+        playSound('diceLand')
+
+        // Compute top score among competing seats
+        let maxRoll = -1
+        for (const id of activeSeatIds) {
+          const val = waveRolls.get(id) ?? 0
+          if (val > maxRoll) maxRoll = val
+        }
+        const topIds = Array.from(activeSeatIds).filter((id) => (waveRolls.get(id) ?? 0) === maxRoll)
+
+        if (topIds.length > 1) {
+          // Sudden-Death Tie-Breaker!
+          const nextTieRound = tieRound + 1
+          setSuddenDeathRound(nextTieRound)
+          const tiedSet = new Set(topIds)
+          const updatedSeats = baseSeats.map((seat) => {
+            if (!activeSeatIds.has(seat.id)) return { ...seat, eliminatedInTiebreak: true }
+            const rolled = waveRolls.get(seat.id) ?? seat.roll ?? 0
+            return {
+              ...seat,
+              roll: rolled,
+              displayRoll: rolled,
+              isTiedLeader: tiedSet.has(seat.id),
+              isWinner: false,
+              eliminatedInTiebreak: !tiedSet.has(seat.id),
+            }
+          })
+          setSeats(updatedSeats)
+          timerRef.current = window.setTimeout(() => {
+            runDuelWave(stake, arenaFormat, tiedSet, updatedSeats, nextTieRound, primaryReceipt)
+          }, turboMode ? 240 : 850)
+          return
+        }
+
+        // Sole Winner Determined!
+        const winnerId = topIds[0]
+        const finalSeats = baseSeats.map((seat) => {
+          const rolled = activeSeatIds.has(seat.id)
+            ? (waveRolls.get(seat.id) ?? 0)
+            : (seat.roll ?? 0)
+          return {
+            ...seat,
+            roll: rolled,
+            displayRoll: rolled,
+            isTiedLeader: false,
+            isWinner: seat.id === winnerId,
+          }
+        })
+        setSeats(finalSeats)
+
+        const winnerSeat = finalSeats.find((s) => s.id === winnerId) ?? finalSeats[0]
+        const playerSeat = finalSeats.find((s) => s.isPlayer) ?? finalSeats[0]
+        const playerWon = winnerSeat.isPlayer
+        const pot = round2(stake * arenaFormat * 0.98)
+        const payout = playerWon ? pot : 0
+        const net = round2(payout - stake)
+        const mult = playerWon ? round2(pot / Math.max(0.01, stake)) : 0
+
+        if (playerWon) {
+          creditReturn(payout, 'diceduels', {
+            format: arenaFormat,
+            playerRoll: playerSeat.roll ?? 0,
+            winningRoll: winnerSeat.roll ?? 0,
+            tieRounds: tieRound,
+          })
+        }
+
+        const row: DuelHistoryRow = {
+          id: `duel-${Date.now()}-${primaryReceipt?.nonce ?? 0}`,
+          format: arenaFormat,
+          stake,
+          pot,
+          playerWon,
+          winnerName: winnerSeat.name,
+          playerRoll: playerSeat.roll ?? 0,
+          winningRoll: winnerSeat.roll ?? 0,
+          tieRounds: tieRound,
+          createdAt: Date.now(),
+        }
+        setLastOutcome(row)
+        setFeed((prev) => [row, ...prev].slice(0, 14))
+
+        const result: BetResult = {
+          id: row.id,
+          game: 'diceduels',
+          stake,
+          payout,
+          net,
+          multiplier: mult,
+          won: playerWon,
+          nonce: primaryReceipt?.nonce,
+          roll: primaryReceipt?.roll,
+          fairness: primaryReceipt ?? undefined,
+          createdAt: row.createdAt,
+          meta: {
+            format: arenaFormat,
+            winner: winnerSeat.name,
+            playerRoll: playerSeat.roll,
+            tieRounds: tieRound,
+          },
+        }
+        setResults((prev) => [result, ...prev].slice(0, 14))
+
+        if (playerWon && mult >= 2.5) {
+          setBigWin({ amount: payout, multiplier: mult })
+          playSound('bigwin')
+        } else if (playerWon) {
+          playSound('win')
+        } else {
+          playSound('lose')
+        }
+
+        rollingRef.current = false
+        setRolling(false)
+      }
+
+      rafRef.current = window.requestAnimationFrame(tick)
+    },
+    [creditReturn, turboMode],
+  )
+
+  const startDuel = useCallback(
+    (stake: number) => {
+      if (rollingRef.current) return
+      const safeStake = round2(Math.max(1, stake))
+      if (!placeStake(safeStake, 'diceduels')) {
+        playSound('lose')
+        return
+      }
+      lastStakeRef.current = safeStake
+      setActiveStake(safeStake)
+      setBigWin(null)
+      setSuddenDeathRound(0)
+      setLastOutcome(null)
+
+      const freshSeats = buildSeats(format)
+      setSeats(freshSeats)
+      rollingRef.current = true
+      setRolling(true)
+
+      const allIds = new Set(freshSeats.map((s) => s.id))
+      runDuelWave(safeStake, format, allIds, freshSeats, 0, null)
+    },
+    [format, placeStake, runDuelWave],
+  )
+
+  const displayedPot = round2(activeStake * format * 0.98)
+
+  return (
+    <GameWorkspace
+      game="diceduels"
+      onPlay={startDuel}
+      activeRound={rolling}
+      supportsAuto={false}
+      expectedMultiplier={potMultiplier}
+      results={results}
+      betDockChildren={
+        <div className="space-y-3">
+          {/* Arena Format Selector */}
+          <div>
+            <span className="mb-1.5 block text-[11px] font-semibold text-[var(--text-secondary)]">
+              Arena Format
+            </span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {FORMAT_OPTIONS.map((opt) => (
+                <button
+                  key={opt.seats}
+                  type="button"
+                  disabled={rolling}
+                  onClick={() => handleFormatChange(opt.seats)}
+                  className={`rounded-lg border py-2 text-xs font-extrabold transition ${
+                    format === opt.seats
+                      ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
+                      : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  } disabled:opacity-45`}
+                >
+                  {opt.short}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Arena Payout Breakdown */}
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[var(--text-muted)]">Seats</span>
+              <strong className="font-extrabold text-[var(--text-primary)] tabular-nums">
+                {format} Players
+              </strong>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between">
+              <span className="text-[var(--text-muted)]">Winner Multiplier</span>
+              <strong className="font-black text-[#00e701] tabular-nums">
+                {formatMultiplier(potMultiplier)}
+              </strong>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between">
+              <span className="text-[var(--text-muted)]">Win Odds</span>
+              <strong className="font-bold text-[#f5a623] tabular-nums">
+                {(100 / format).toFixed(1)}%
+              </strong>
+            </div>
+          </div>
+        </div>
+      }
+    >
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+        {/* Top Arena Header Banner */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-3">
+          <div className="flex items-center gap-3">
+            <div className="grid h-10 w-10 place-items-center rounded-xl border border-[#00e701]/40 bg-[#00e701]/12 text-[#00e701]">
+              <Swords className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-black tracking-tight text-white">
+                  {FORMAT_OPTIONS.find((f) => f.seats === format)?.label}
+                </h2>
+                <span className="rounded bg-[#00e701]/15 px-1.5 py-0.5 text-[10px] font-black text-[#00e701]">
+                  98% POT SWEEP
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Highest 0.00–100.00 roll takes the arena pot · Sudden-death tie-breakers enabled
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-1.5 text-right">
+              <span className="block text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Arena Pot
+              </span>
+              <strong className="text-sm font-black text-[#00e701] tabular-nums">
+                {formatCredits(displayedPot)}
+              </strong>
+            </div>
+            {lastOutcome && !rolling && (
+              <button
+                type="button"
+                onClick={() => startDuel(lastStakeRef.current)}
+                className="stake-cta-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-black"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Re-Duel
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Sudden-Death Tie-Breaker Banner */}
+        {suddenDeathRound > 0 && (
+          <div className="flex items-center justify-center gap-2 rounded-xl border border-[#f5a623]/70 bg-gradient-to-r from-[#de4c41]/25 via-[#f5a623]/20 to-[#de4c41]/25 px-4 py-2 text-xs font-black uppercase tracking-widest text-[#fde047]">
+            <Flame className="h-4 w-4 text-[#de4c41]" />
+            Sudden-Death Tie-Breaker · Round #{suddenDeathRound}
+          </div>
+        )}
+
+        {/* Synchronized Animated Cyber Duel Cards */}
+        <div
+          className={`grid gap-3.5 ${
+            format === 2
+              ? 'grid-cols-1 sm:grid-cols-2'
+              : format === 3
+                ? 'grid-cols-1 sm:grid-cols-3'
+                : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4'
+          }`}
+        >
+          {seats.map((seat) => {
+            const [dieA, dieB] = diceFacesFromScore(seat.displayRoll)
+            const isHighlighted = seat.isWinner || seat.isTiedLeader
+            return (
+              <div
+                key={seat.id}
+                className={`relative flex flex-col justify-between overflow-hidden rounded-2xl border p-4 transition-all duration-200 ${
+                  seat.isWinner
+                    ? 'border-[#00e701] bg-[radial-gradient(circle_at_50%_0%,rgba(0,231,1,0.22),rgba(13,17,23,0.98)_70%)] shadow-[0_0_30px_rgba(0,231,1,0.26)]'
+                    : seat.isTiedLeader
+                      ? 'border-[#f5a623] bg-[radial-gradient(circle_at_50%_0%,rgba(245,166,35,0.2),rgba(13,17,23,0.98)_70%)] shadow-[0_0_24px_rgba(245,166,35,0.24)]'
+                      : seat.eliminatedInTiebreak
+                        ? 'border-[var(--border)] bg-[#0d1117]/75 opacity-55'
+                        : 'border-[var(--border)] bg-[var(--bg-panel)]'
+                }`}
+              >
+                {/* Winner / Leader Crown */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border text-white"
+                      style={{
+                        borderColor: `${seat.accent}66`,
+                        backgroundColor: `${seat.accent}20`,
+                        color: seat.accent,
+                      }}
+                    >
+                      {seat.isPlayer ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-black text-white">{seat.name}</p>
+                      <span className="text-[10px] font-bold tracking-wider text-[var(--text-muted)]">
+                        {seat.tag}
+                      </span>
+                    </div>
+                  </div>
+
+                  {seat.isWinner ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#00e701] px-2 py-0.5 text-[10px] font-black text-[#041d08] shadow-[0_0_12px_rgba(0,231,1,0.65)]">
+                      <Crown className="h-3 w-3" />
+                      WIN
+                    </span>
+                  ) : seat.isTiedLeader ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#f5a623] px-2 py-0.5 text-[10px] font-black text-[#1a1102]">
+                      <Flame className="h-3 w-3" />
+                      TIE
+                    </span>
+                  ) : (
+                    <Shield className="h-4 w-4 text-[var(--text-muted)]/50" />
+                  )}
+                </div>
+
+                {/* Twin Neon Dice Faces */}
+                <div className="my-5 flex items-center justify-center gap-3">
+                  <NeonDieSvg
+                    value={dieA}
+                    accent={seat.isWinner ? '#00e701' : seat.accent}
+                    active={rolling || isHighlighted}
+                  />
+                  <NeonDieSvg
+                    value={dieB}
+                    accent={seat.isWinner ? '#00e701' : seat.accent}
+                    active={rolling || isHighlighted}
+                  />
+                </div>
+
+                {/* Live Rolling Digital 0.00–100.00 Counter */}
+                <div className="rounded-xl border border-white/10 bg-[#0a0e13] px-3 py-2.5 text-center">
+                  <span className="block text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--text-muted)]">
+                    Duel Score
+                  </span>
+                  <p
+                    className={`mt-0.5 font-mono text-3xl font-black tracking-tight tabular-nums ${
+                      seat.isWinner
+                        ? 'text-[#00e701]'
+                        : seat.isTiedLeader
+                          ? 'text-[#f5a623]'
+                          : 'text-white'
+                    }`}
+                  >
+                    {seat.roll === null && !rolling ? '--.--' : seat.displayRoll.toFixed(2)}
+                  </p>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+
+        {/* Duel Outcome Strip */}
+        {lastOutcome && !rolling && (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-bold ${
+              lastOutcome.playerWon
+                ? 'border-[#00e701]/60 bg-[#00e701]/12 text-[#00e701]'
+                : 'border-[#de4c41]/55 bg-[#de4c41]/12 text-[#ff766b]'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Trophy className="h-4 w-4 shrink-0" />
+              <span>
+                {lastOutcome.playerWon
+                  ? `Victory! Your ${lastOutcome.playerRoll.toFixed(2)} swept the ${formatCredits(lastOutcome.pot)} arena pot.`
+                  : `${lastOutcome.winnerName} claimed the pot with ${lastOutcome.winningRoll.toFixed(2)} (your roll: ${lastOutcome.playerRoll.toFixed(2)}).`}
+              </span>
+            </div>
+            {lastOutcome.tieRounds > 0 && (
+              <span className="rounded-full bg-[#f5a623]/20 px-2.5 py-0.5 text-[10px] font-black text-[#f5a623]">
+                {lastOutcome.tieRounds} Sudden-Death Tie-Break{lastOutcome.tieRounds > 1 ? 's' : ''}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Recent Arena Round Feed */}
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5">
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+              Arena Round Feed
+            </span>
+            <span className="text-[10px] font-bold text-[var(--text-muted)] tabular-nums">
+              {feed.length} duel{feed.length === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          {feed.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg-canvas)]/60 py-5 text-center text-xs text-[var(--text-muted)]">
+              Launch a 1v1, 3-Way, or 4-Way cyber dice duel to populate the feed.
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {feed.slice(0, 6).map((row) => (
+                <div
+                  key={row.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)]/60 bg-[var(--bg-canvas)] px-3 py-2 text-xs"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--text-secondary)]">
+                      {row.format === 2 ? '1v1' : `${row.format}-Way`}
+                    </span>
+                    <span className="font-bold text-white">
+                      Winner: <strong className={row.playerWon ? 'text-[#00e701]' : 'text-[#f5a623]'}>{row.winnerName}</strong>
+                    </span>
+                    <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                      ({row.winningRoll.toFixed(2)} vs you {row.playerRoll.toFixed(2)})
+                    </span>
+                    {row.tieRounds > 0 && (
+                      <span className="rounded bg-[#f5a623]/20 px-1.5 py-0.5 text-[9px] font-black text-[#f5a623]">
+                        SD×{row.tieRounds}
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`font-black tabular-nums ${
+                      row.playerWon ? 'text-[#00e701]' : 'text-[#de4c41]'
+                    }`}
+                  >
+                    {row.playerWon ? `+${formatCredits(row.pot)}` : `-${formatCredits(row.stake)}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
+    </GameWorkspace>
+  )
+}
+
+export default DiceDuelsGame

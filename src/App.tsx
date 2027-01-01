@@ -39,28 +39,30 @@ const HiloGame = lazyNamed(loadTables, 'HiloGame')
 const SicBoGame = lazyNamed(loadTables, 'SicBoGame')
 const TarotGame = lazyNamed(loadTables, 'TarotGame')
 
-// 4 Wheel & Ribbon Games (PixiWheelEngine)
+// 5 Wheel & Ribbon Games (PixiWheelEngine + CSGORoll 15-Tile)
 const loadWheels = () => import('./games/wheels')
 const RouletteGame = lazyNamed(loadWheels, 'RouletteGame')
 const WheelGame = lazyNamed(loadWheels, 'WheelGame')
 const ColorPickGame = lazyNamed(loadWheels, 'ColorPickGame')
 const SlideGame = lazyNamed(loadWheels, 'SlideGame')
+const RollGame = lazyNamed(loadWheels, 'RollGame')
 
 // 2 Slot Studios + 20 Standalone Slot Titles (PixiSlotEngine)
 const loadSlots = () => import('./games/slots')
 const SlotsGame = lazyNamed(loadSlots, 'SlotsGame')
 const TomeOfLifeGame = lazyNamed(loadSlots, 'TomeOfLifeGame')
 
-// 6 Curve & Runner Games (PixiCurveEngine)
+// 7 Curve & Runner Games (PixiCurveEngine + CSGORoll PvP Dice Duels)
 const loadCurves = () => import('./games/curves')
 const CrashGame = lazyNamed(loadCurves, 'CrashGame')
 const LimboGame = lazyNamed(loadCurves, 'LimboGame')
 const DiceGame = lazyNamed(loadCurves, 'DiceGame')
+const DiceDuelsGame = lazyNamed(loadCurves, 'DiceDuelsGame')
 const PumpGame = lazyNamed(loadCurves, 'PumpGame')
 const DrillGame = lazyNamed(loadCurves, 'DrillGame')
 const DinoGame = lazyNamed(loadCurves, 'DinoGame')
 
-// 8 Grid & Ascent Games (PixiGridEngine)
+// 9 Grid & Ascent Games (PixiGridEngine + CSGORoll Cluck 'N' Boom)
 const loadGrids = () => import('./games/grids')
 const MinesGame = lazyNamed(loadGrids, 'MinesGame')
 const TowerGame = lazyNamed(loadGrids, 'TowerGame')
@@ -68,13 +70,15 @@ const KenoGame = lazyNamed(loadGrids, 'KenoGame')
 const DiamondsGame = lazyNamed(loadGrids, 'DiamondsGame')
 const SnakesGame = lazyNamed(loadGrids, 'SnakesGame')
 const ChickenCrossGame = lazyNamed(loadGrids, 'ChickenCrossGame')
+const CluckNBoomGame = lazyNamed(loadGrids, 'CluckNBoomGame')
 const MolesGame = lazyNamed(loadGrids, 'MolesGame')
 const LotteryGame = lazyNamed(loadGrids, 'LotteryGame')
 
-// 8 Showcase & Physics Games (PixiShowcasePhysicsEngine)
+// 9 Showcase & Physics Games (PixiShowcasePhysicsEngine + CSGORoll Upgrader)
 const loadShowcase = () => import('./games/showcase')
 const PlinkoGame = lazyNamed(loadShowcase, 'PlinkoGame')
 const CasesGame = lazyNamed(loadShowcase, 'CasesGame')
+const UpgraderGame = lazyNamed(loadShowcase, 'UpgraderGame')
 const PacksGame = lazyNamed(loadShowcase, 'PacksGame')
 const CoinFlipGame = lazyNamed(loadShowcase, 'CoinFlipGame')
 const FlipGame = lazyNamed(loadShowcase, 'FlipGame')
@@ -138,12 +142,15 @@ export default function App() {
           <Route path="/sicbo" element={<SicBoGame />} />
           <Route path="/tarot" element={<TarotGame />} />
 
-          {/* 4 Wheel & Ribbon Games */}
+          {/* 5 Wheel & Ribbon Games */}
           <Route path="/roulette" element={<RouletteGame />} />
           <Route path="/wheel" element={<WheelGame />} />
           <Route path="/color" element={<ColorPickGame />} />
           <Route path="/colorpick" element={<ColorPickGame />} />
           <Route path="/slide" element={<SlideGame />} />
+          <Route path="/roll" element={<RollGame />} />
+          <Route path="/csgoroll" element={<Navigate replace to="/roll" />} />
+          <Route path="/roulette-15" element={<Navigate replace to="/roll" />} />
 
           {/* Slot Studio + Tome of Life + 20 Standalone Slot Titles + 7 V1 Aliases */}
           <Route path="/slots" element={<SlotsGame />} />
@@ -157,27 +164,33 @@ export default function App() {
             <Route key={path} path={path} element={<Navigate replace to={target} />} />
           ))}
 
-          {/* 6 Curve & Runner Games */}
+          {/* 7 Curve & Runner Games */}
           <Route path="/crash" element={<CrashGame />} />
           <Route path="/limbo" element={<LimboGame />} />
           <Route path="/dice" element={<DiceGame />} />
+          <Route path="/diceduels" element={<DiceDuelsGame />} />
+          <Route path="/dice-duels" element={<Navigate replace to="/diceduels" />} />
           <Route path="/pump" element={<PumpGame />} />
           <Route path="/drill" element={<DrillGame />} />
           <Route path="/dino" element={<DinoGame />} />
 
-          {/* 8 Grid & Ascent Games */}
+          {/* 9 Grid & Ascent Games */}
           <Route path="/mines" element={<MinesGame />} />
           <Route path="/tower" element={<TowerGame />} />
           <Route path="/keno" element={<KenoGame />} />
           <Route path="/diamonds" element={<DiamondsGame />} />
           <Route path="/snakes" element={<SnakesGame />} />
           <Route path="/chickencross" element={<ChickenCrossGame />} />
+          <Route path="/clucknboom" element={<CluckNBoomGame />} />
+          <Route path="/cluck-n-boom" element={<Navigate replace to="/clucknboom" />} />
           <Route path="/moles" element={<MolesGame />} />
           <Route path="/lottery" element={<LotteryGame />} />
 
-          {/* 8 Showcase & Physics Games */}
+          {/* 9 Showcase & Physics Games */}
           <Route path="/plinko" element={<PlinkoGame />} />
           <Route path="/cases" element={<CasesGame />} />
+          <Route path="/upgrader" element={<UpgraderGame />} />
+          <Route path="/skin-upgrader" element={<Navigate replace to="/upgrader" />} />
           <Route path="/packs" element={<PacksGame />} />
           <Route path="/coinflip" element={<CoinFlipGame />} />
           <Route path="/coin-flip" element={<CoinFlipGame />} />

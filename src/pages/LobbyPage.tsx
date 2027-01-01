@@ -86,7 +86,7 @@ const PROMO_CARDS: PromoCardDef[] = [
 
 function matchesFilter(game: GameCatalogEntry, filter: LobbyFilter): boolean {
   if (filter === 'all') return true
-  if (filter === 'cases') return game.slug === 'cases' || game.slug === 'packs'
+  if (filter === 'cases') return game.slug === 'cases' || game.slug === 'packs' || game.slug === 'upgrader'
   if (filter === 'showcases') return game.engine === 'showcase'
   return game.category === filter
 }
@@ -183,6 +183,14 @@ export function LobbyPage() {
   const pinnedEntries = useMemo(
     () => pinnedGames.map((slug) => catalogBySlug[slug]).filter(Boolean),
     [pinnedGames],
+  )
+
+  const csArena = useMemo(
+    () =>
+      (['roll', 'upgrader', 'cases', 'clucknboom', 'diceduels'] as const)
+        .map((slug) => catalogBySlug[slug])
+        .filter(Boolean),
+    [],
   )
 
   const originals = useMemo(
@@ -347,6 +355,14 @@ export function LobbyPage() {
                 </div>
               </section>
             )}
+
+            <PortraitCarousel
+              title="CS2 Arena · CSGORoll Originals"
+              badge={`${csArena.length}`}
+              games={csArena}
+              viewAllHref="/roll"
+              eager
+            />
 
             <PortraitCarousel
               title="GamPo Originals"

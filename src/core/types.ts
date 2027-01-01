@@ -1,8 +1,8 @@
 export const GAME_SLUGS = [
   'blackjack', 'baccarat', 'poker', 'war', 'videopoker', 'hilo', 'sicbo', 'tarot',
-  'roulette', 'wheel', 'color', 'slide', 'slots', 'tomeoflife', 'crash', 'limbo',
-  'dice', 'pump', 'drill', 'dino', 'mines', 'tower', 'keno', 'diamonds', 'snakes',
-  'chickencross', 'moles', 'lottery', 'plinko', 'cases', 'packs', 'coinflip', 'flip',
+  'roulette', 'wheel', 'color', 'slide', 'roll', 'slots', 'tomeoflife', 'crash', 'limbo',
+  'dice', 'diceduels', 'pump', 'drill', 'dino', 'mines', 'tower', 'keno', 'diamonds', 'snakes',
+  'chickencross', 'clucknboom', 'moles', 'lottery', 'plinko', 'cases', 'upgrader', 'packs', 'coinflip', 'flip',
   'rps', 'darts', 'guess',
 ] as const
 

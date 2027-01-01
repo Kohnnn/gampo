@@ -11,6 +11,7 @@
         "build": "vite build",
         "optimize:assets": "node scripts/optimizeAssets.mjs",
         "optimize:assets:check": "node scripts/optimizeAssets.mjs --dry-run",
+        "sync:cs-prices": "node scripts/syncCsPrices.mjs",
         "preview": "vite preview",
         "test": "vitest run",
         "test:ci:fast": "vitest run --exclude \"**/slotFactory.test.js\" --exclude \"**/slotRtp.test.js\"",

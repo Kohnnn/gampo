@@ -11,13 +11,13 @@ const VALID_ENGINES = new Set<string>(ENGINE_FAMILIES)
 const PUBLIC_DIR = resolve(process.cwd(), 'public')
 
 describe('core/catalog', () => {
-  it('contains all 56 unique catalog titles covering all 36 core GAME_SLUGS and all 20 standalone slots', () => {
-    expect(GAME_CATALOG).toHaveLength(56)
-    expect(GAME_SLUGS).toHaveLength(36)
+  it('contains all 60 unique catalog titles covering all 40 core GAME_SLUGS and all 20 standalone slots', () => {
+    expect(GAME_CATALOG).toHaveLength(60)
+    expect(GAME_SLUGS).toHaveLength(40)
     expect(STANDALONE_SLOT_IDS).toHaveLength(20)
 
     const slugs = GAME_CATALOG.map((entry) => entry.slug)
-    expect(new Set(slugs).size).toBe(56)
+    expect(new Set(slugs).size).toBe(60)
 
     for (const coreSlug of GAME_SLUGS) {
       expect(catalogBySlug[coreSlug]).toBeDefined()
@@ -68,11 +68,11 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies all 34 dedicated PNG covers in catalog.ts exist on disk under public/', () => {
+  it('verifies all 38 dedicated PNG covers in catalog.ts exist on disk under public/', () => {
     const dedicatedEntries = GAME_CATALOG.filter((entry) =>
       entry.cover.startsWith('/assets/games/covers/'),
     )
-    expect(dedicatedEntries).toHaveLength(34)
+    expect(dedicatedEntries).toHaveLength(38)
 
     for (const entry of dedicatedEntries) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
@@ -80,7 +80,7 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies every cover across all 56 catalog titles exists on disk under public/', () => {
+  it('verifies every cover across all 60 catalog titles exists on disk under public/', () => {
     for (const entry of GAME_CATALOG) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing cover for ${entry.slug}: ${entry.cover}`).toBe(true)

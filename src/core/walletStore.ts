@@ -19,7 +19,12 @@ export const DEFAULT_PINNED_GAMES: GameSlug[] = ['crash', 'mines', 'plinko', 'bl
 const MAX_HISTORY_ENTRIES = 500
 const MAX_SESSION_PNL_POINTS = 120
 
-export type AppSkin = 'stake' | 'rainbet'
+export type AppSkin = 'stake' | 'rainbet' | 'csgoroll'
+
+function normalizeSkin(value: unknown): AppSkin {
+    if (value === 'rainbet' || value === 'csgoroll') return value
+    return 'stake'
+}
 
 export interface SessionPnlPoint {
     t: number
@@ -58,6 +63,7 @@ export interface WalletState {
     sessionWins: number
     sessionLosses: number
     caseInventory: CaseDrop[]
+    dailyCaseClaims: Record<string, string>
     placeStake: (amount: number, game: GameSlug) => boolean
     creditReturn: (amount: number, game: GameSlug, meta?: Record<string, unknown>) => boolean
     claimPracticeCredits: (amount?: number) => boolean
@@ -75,6 +81,7 @@ export interface WalletState {
     setTurboMode: (enabled: boolean) => void
     toggleTurboMode: () => void
     addCaseDrop: (drop: CaseDrop) => void
+    claimDailyCase: (tierId: string, drop: CaseDrop) => boolean
     updateCaseInventory: (
         update: CaseDrop[] | CaseDrop | ((inventory: CaseDrop[]) => CaseDrop[]),
     ) => void
@@ -98,6 +105,7 @@ type PersistedWallet = Omit<WalletState,
     | 'setTurboMode'
     | 'toggleTurboMode'
     | 'addCaseDrop'
+    | 'claimDailyCase'
     | 'updateCaseInventory'
 >
 
@@ -129,6 +137,7 @@ const defaultWallet: PersistedWallet = {
     sessionWins: 0,
     sessionLosses: 0,
     caseInventory: [],
+    dailyCaseClaims: {},
 }
 
 export function applySkinToDocument(skin: AppSkin): void {
@@ -210,9 +219,20 @@ function sanitizeSessionPoints(raw: unknown): SessionPnlPoint[] {
     return valid.slice(-MAX_SESSION_PNL_POINTS)
 }
 
+function sanitizeDailyClaims(raw: unknown): Record<string, string> {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+    const out: Record<string, string> = {}
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+        if (typeof key === 'string' && typeof value === 'string') {
+            out[key] = value
+        }
+    }
+    return out
+}
+
 function loadWallet(): PersistedWallet {
     const stored = readStorage<Partial<PersistedWallet> | null>(WALLET_STORAGE_KEY, null)
-    if (!stored || typeof stored !== 'object') return { ...defaultWallet, pinnedGames: [...DEFAULT_PINNED_GAMES] }
+    if (!stored || typeof stored !== 'object') return { ...defaultWallet, pinnedGames: [...DEFAULT_PINNED_GAMES], dailyCaseClaims: {} }
     const storedVolume = Number(stored.volume)
     const xp = finiteNonNegative(Number(stored.xp)) ? Number(stored.xp) : 0
     const bgmEnabled = typeof stored.bgmEnabled === 'boolean' ? stored.bgmEnabled : defaultWallet.bgmEnabled
@@ -233,7 +253,7 @@ function loadWallet(): PersistedWallet {
         bgmMuted,
         bgmEnabled,
         reducedMotion: typeof stored.reducedMotion === 'boolean' ? stored.reducedMotion : defaultWallet.reducedMotion,
-        skin: stored.skin === 'rainbet' ? 'rainbet' : 'stake',
+        skin: normalizeSkin(stored.skin),
         turboMode: typeof stored.turboMode === 'boolean' ? stored.turboMode : defaultWallet.turboMode,
         history: Array.isArray(stored.history) ? stored.history.slice(-MAX_HISTORY_ENTRIES) : [],
         toasts: Array.isArray(stored.toasts) ? stored.toasts : [],
@@ -251,6 +271,7 @@ function loadWallet(): PersistedWallet {
         sessionWins: finiteNonNegative(Number(stored.sessionWins)) ? Math.floor(Number(stored.sessionWins)) : 0,
         sessionLosses: finiteNonNegative(Number(stored.sessionLosses)) ? Math.floor(Number(stored.sessionLosses)) : 0,
         caseInventory: Array.isArray(stored.caseInventory) ? stored.caseInventory : [],
+        dailyCaseClaims: sanitizeDailyClaims(stored.dailyCaseClaims),
     }
 }
 
@@ -475,13 +496,18 @@ export const walletStore = create<WalletState>((set, get) => ({
     },
 
     setSkin(skin) {
-        const nextSkin: AppSkin = skin === 'rainbet' ? 'rainbet' : 'stake'
+        const nextSkin: AppSkin = normalizeSkin(skin)
         applySkinToDocument(nextSkin)
         set({ skin: nextSkin })
     },
 
     toggleSkin() {
-        const nextSkin: AppSkin = get().skin === 'stake' ? 'rainbet' : 'stake'
+        const current = get().skin
+        const nextSkin: AppSkin = current === 'stake'
+            ? 'rainbet'
+            : current === 'rainbet'
+                ? 'csgoroll'
+                : 'stake'
         applySkinToDocument(nextSkin)
         set({ skin: nextSkin })
     },
@@ -496,6 +522,20 @@ export const walletStore = create<WalletState>((set, get) => ({
 
     addCaseDrop(drop) {
         set((state) => ({ caseInventory: [...state.caseInventory, drop] }))
+    },
+
+    claimDailyCase(tierId, drop) {
+        if (!tierId || !drop) return false
+        const today = new Date().toISOString().slice(0, 10)
+        const state = get()
+        if (state.dailyCaseClaims[tierId] === today) return false
+        const nextClaims = { ...state.dailyCaseClaims, [tierId]: today }
+        const nextInventory = [drop, ...state.caseInventory]
+        set({
+            dailyCaseClaims: nextClaims,
+            caseInventory: nextInventory,
+        })
+        return true
     },
 
     updateCaseInventory(update) {
@@ -528,6 +568,7 @@ walletStore.subscribe((state) => {
         setTurboMode: _setTurboMode,
         toggleTurboMode: _toggleTurboMode,
         addCaseDrop: _addCaseDrop,
+        claimDailyCase: _claimDailyCase,
         updateCaseInventory: _updateCaseInventory,
         ...persisted
     } = state
@@ -548,6 +589,7 @@ walletStore.subscribe((state) => {
     void _setTurboMode
     void _toggleTurboMode
     void _addCaseDrop
+    void _claimDailyCase
     void _updateCaseInventory
     applySkinToDocument(persisted.skin)
     writeStorage(WALLET_STORAGE_KEY, persisted)
