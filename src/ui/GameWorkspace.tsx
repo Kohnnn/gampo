@@ -67,12 +67,18 @@ export function GameWorkspace({
 
   const handleToggleFullscreen = () => {
     playSound('click')
-    if (document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => setTheater((prev) => !prev))
-      setTheater(false)
-    } else if (stageRef.current?.requestFullscreen) {
-      stageRef.current.requestFullscreen().catch(() => setTheater((prev) => !prev))
-    } else {
+    try {
+      if (typeof document === 'undefined') return
+      if (document.fullscreenElement) {
+        void document.exitFullscreen?.().catch(() => setTheater((prev) => !prev))
+        setTheater(false)
+      } else if (stageRef.current?.requestFullscreen) {
+        void stageRef.current.requestFullscreen().catch(() => setTheater((prev) => !prev))
+      } else {
+        setTheater((prev) => !prev)
+      }
+    } catch {
+      /* Fullscreen API is optional in embedded/headless environments. */
       setTheater((prev) => !prev)
     }
   }
@@ -126,7 +132,8 @@ export function GameWorkspace({
             <button
               type="button"
               onClick={handleToggleSound}
-              aria-label={soundMuted ? 'Unmute sounds' : 'Mute sounds'}
+              aria-label="Toggle sound"
+              aria-pressed={soundMuted}
               title={soundMuted ? 'Unmute sounds' : 'Mute sounds'}
               className="grid h-8 w-8 place-items-center rounded-lg border border-[#2f4553] bg-[#213743] text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white"
             >
@@ -136,8 +143,8 @@ export function GameWorkspace({
             <button
               type="button"
               onClick={handleToggleFullscreen}
-              aria-label={theater ? 'Exit theater mode' : 'Fullscreen stage'}
-              title="Fullscreen stage"
+              aria-label="Fullscreen"
+              title={theater ? 'Exit theater mode' : 'Fullscreen stage'}
               className="grid h-8 w-8 place-items-center rounded-lg border border-[#2f4553] bg-[#213743] text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white"
             >
               {theater ? <Minimize2 className="h-4 w-4" /> : <Expand className="h-4 w-4" />}
@@ -149,7 +156,7 @@ export function GameWorkspace({
                 playSound('click')
                 setFairness(true)
               }}
-              aria-label="Verify fairness"
+              aria-label="Fairness"
               title="Verify provable fairness"
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#2f4553] bg-[#213743] px-2.5 py-1.5 text-xs font-bold text-[#b1bad3] transition hover:border-[#00e701]/50 hover:bg-[#2f4553] hover:text-[#00e701]"
             >

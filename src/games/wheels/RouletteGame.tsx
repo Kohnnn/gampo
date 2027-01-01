@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BetResult } from '../../core/types'
 import { nextRoll } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
@@ -63,9 +63,17 @@ export function RouletteGame() {
   const [racetrackEnabled, setRacetrackEnabled] = useState(false)
   const pendingReceiptRef = useRef<ReturnType<typeof nextRoll> | null>(null)
   const activeBetsRef = useRef<BetMap>({})
+  const spinDelayTimerRef = useRef<number | null>(null)
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const [message, setMessage] = useState('Select a chip, then choose one or more positions on the felt.')
+
+  useEffect(() => () => {
+    if (spinDelayTimerRef.current !== null) {
+      window.clearTimeout(spinDelayTimerRef.current)
+      spinDelayTimerRef.current = null
+    }
+  }, [])
 
   const totalStake = useMemo(() => Object.values(bets).reduce<number>((sum, amount) => sum + (amount ?? 0), 0), [bets])
   const placedChips = useMemo(() => Object.entries(bets).reduce<Partial<Record<string, ChipPlacement>>>((map, [key, value]) => {
@@ -139,7 +147,11 @@ export function RouletteGame() {
     setSpinning(true)
     setMessage(autoPlaced ? `Placed ${formatCredits(roundStake)} on Red. Wheel in motion…` : 'Wheel in motion…')
     playSound('spin')
-    window.setTimeout(() => wheelRef.current?.spin(selected), 60)
+    if (spinDelayTimerRef.current !== null) window.clearTimeout(spinDelayTimerRef.current)
+    spinDelayTimerRef.current = window.setTimeout(() => {
+      spinDelayTimerRef.current = null
+      wheelRef.current?.spin(selected)
+    }, 60)
     pendingReceiptRef.current = receipt
   }, [bets, chipValue, placeStake, spinning, totalStake])
 
@@ -205,7 +217,7 @@ export function RouletteGame() {
       <div className="grid gap-4 xl:grid-cols-[minmax(260px,0.85fr)_minmax(0,1.15fr)] xl:items-center">
         <div className="flex items-center justify-center"><PixiRouletteWheel ref={wheelRef} target={target} onComplete={onComplete} size={340} /></div>
         <div className="space-y-3">
-          <EuropeanFelt selectedNumbers={Object.keys(bets).filter((key) => key.startsWith('number:')).map((key) => Number(key.slice(7)))} placedChips={placedChips} onSelect={(key: FeltBetKey) => chooseBet(key)} onNumberSelect={(number) => chooseBet(`number:${number}`)} showRacetrack racetrackEnabled={racetrackEnabled} onRacetrackToggle={setRacetrackEnabled} />
+          <EuropeanFelt selectedNumbers={Object.keys(bets).filter((key) => key.startsWith('number:')).map((key) => Number(key.slice(7)))} placedChips={placedChips} onSelect={(key: FeltBetKey) => chooseBet(key)} showRacetrack racetrackEnabled={racetrackEnabled} onRacetrackToggle={setRacetrackEnabled} />
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/20 px-3 py-2.5"><span className="text-xs text-slate-300">{message}</span><span className="text-[11px] font-semibold text-gold-200">{totalStake > 0 ? `Placed: ${formatCredits(totalStake)}` : `Default Red: ${formatCredits(chipValue)}`}</span></div>
         </div>
       </div>

@@ -29,10 +29,11 @@ export function PixiPressureGauge({ pressure = 0.45, active = true, mode = 'Pump
     let disposed = false; let app: Application | null = null; let observer: ResizeObserver | null = null; let ticker: ((ticker: Ticker) => void) | null = null
     const embers: Ember[] = []
     const mount = async () => {
+      try {
       const box = host.getBoundingClientRect(); const dimension = Math.max(180, Math.round(Math.min(box.width || size, size))); const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1))
       const instance = new Application()
       await instance.init({ width: dimension, height: dimension, antialias: true, autoDensity: true, resolution: dpr, backgroundAlpha: 0, preference: 'webgl' })
-      if (disposed) { instance.destroy(true, { children: true }); return }
+      if (disposed) { try { instance.destroy(true, { children: true }) } catch { /* optional */ } return }
       app = instance; host.replaceChildren(instance.canvas); instance.canvas.style.width = '100%'; instance.canvas.style.height = '100%'
       const stage = new Container(); const background = new Graphics(); const ring = new Graphics(); const orb = new Graphics(); const shockwave = new Graphics(); const emberLayer = new Container()
       stage.addChild(background, ring, emberLayer, orb, shockwave); instance.stage.addChild(stage)
@@ -56,10 +57,13 @@ export function PixiPressureGauge({ pressure = 0.45, active = true, mode = 'Pump
         if (cashoutRef.current && !previousCashout) onCashoutRef.current?.(); previousCashout = cashoutRef.current
       }
       ticker = tick; instance.ticker.add(tick)
-      observer = new ResizeObserver(() => { if (!app || disposed) return; const next = host.getBoundingClientRect(); const nextSize = Math.max(180, Math.round(Math.min(next.width || size, size))); app.renderer.resize(nextSize, nextSize) }); observer.observe(host)
+      if (typeof ResizeObserver !== 'undefined') {
+        observer = new ResizeObserver(() => { if (!app || !app.renderer || disposed) return; const next = host.getBoundingClientRect(); if (next.width <= 0 || next.height <= 0) return; const nextSize = Math.max(180, Math.round(Math.min(next.width, size))); app.renderer.resize(nextSize, nextSize) }); observer.observe(host)
+      }
+      } catch { host.dataset.pixiFallback = 'true' }
     }
     void mount()
-    return () => { disposed = true; observer?.disconnect(); if (app && ticker) app.ticker.remove(ticker); app?.destroy(true, { children: true }); app = null; host.replaceChildren() }
+    return () => { disposed = true; observer?.disconnect(); observer = null; if (app && ticker) { try { app.ticker.remove(ticker) } catch { /* already stopped */ } } ticker = null; try { app?.destroy(true, { children: true }) } catch { /* optional */ } app = null; host.replaceChildren() }
   }, [size])
   return <div ref={hostRef} className={className} style={{ width: '100%', height: size, maxWidth: size, ...style }} aria-label={`${mode} pressure gauge`} />
 }

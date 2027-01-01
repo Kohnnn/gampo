@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Infinity as InfinityIcon, Keyboard, Play, Square, Zap } from 'lucide-react'
 import { formatCredits, round2 } from '../core/format'
@@ -21,6 +28,63 @@ export interface BetDockProps {
 
 type AutoActionMode = 'reset' | 'increase'
 
+export interface StakeValidation {
+  valid: boolean
+  value: number | null
+  reason?: 'empty' | 'invalid' | 'non-positive' | 'below-min' | 'over-balance' | 'over-max'
+}
+
+export function clampBetStake(value: number, minStake: number, maxCap: number): number {
+  const safeMin = Number.isFinite(minStake) && minStake > 0 ? minStake : 1
+  const safeCap = Number.isFinite(maxCap) && maxCap >= safeMin ? maxCap : safeMin
+  if (!Number.isFinite(value) || value <= 0) return safeMin
+  return round2(Math.min(Math.max(safeMin, value), safeCap))
+}
+
+export function validateBetStake(
+  raw: string | number,
+  balance: number,
+  minStake = 1,
+  maxStake?: number,
+): StakeValidation {
+  const safeMin = Number.isFinite(minStake) && minStake > 0 ? minStake : 1
+  const safeBalance = Number.isFinite(balance) && balance >= 0 ? balance : 0
+  if (typeof raw === 'string' && raw.trim() === '') {
+    return { valid: false, value: null, reason: 'empty' }
+  }
+  const numeric = typeof raw === 'number' ? raw : Number(raw)
+  if (!Number.isFinite(numeric)) {
+    return { valid: false, value: null, reason: 'invalid' }
+  }
+  if (numeric <= 0) {
+    return { valid: false, value: null, reason: 'non-positive' }
+  }
+  if (numeric < safeMin) {
+    return { valid: false, value: numeric, reason: 'below-min' }
+  }
+  if (maxStake !== undefined && Number.isFinite(maxStake) && numeric > maxStake) {
+    return { valid: false, value: numeric, reason: 'over-max' }
+  }
+  if (numeric > safeBalance) {
+    return { valid: false, value: numeric, reason: 'over-balance' }
+  }
+  return { valid: true, value: round2(numeric) }
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false
+  const el = target as { tagName?: string; isContentEditable?: boolean }
+  const tag = String(el.tagName ?? '').toUpperCase()
+  return (
+    tag === 'INPUT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    tag === 'BUTTON' ||
+    tag === 'A' ||
+    Boolean(el.isContentEditable)
+  )
+}
+
 export function BetDock({
   game,
   onPlay,
@@ -35,9 +99,10 @@ export function BetDock({
 }: BetDockProps) {
   const balance = walletStore((s) => s.balance)
   const reduced = useReducedMotion()
+  const safeMin = Number.isFinite(minStake) && minStake > 0 ? minStake : 1
 
   const [mode, setMode] = useState<'manual' | 'auto'>('manual')
-  const [stake, setStake] = useState(() => Math.max(10, minStake))
+  const [stakeText, setStakeText] = useState(() => String(Math.max(10, safeMin)))
 
   // Auto-bet configuration state
   const [autoRounds, setAutoRounds] = useState<number>(10) // 0 = unlimited
@@ -54,34 +119,42 @@ export function BetDock({
   const [sessionProfit, setSessionProfit] = useState(0)
   const [stopReason, setStopReason] = useState<string>('')
 
+  const submittingRef = useRef(false)
   const autoRunningRef = useRef(false)
   const autoTimerRef = useRef<number | null>(null)
-  const baseStakeRef = useRef(stake)
-  const currentStakeRef = useRef(stake)
+  const baseStakeRef = useRef(Math.max(10, safeMin))
+  const currentStakeRef = useRef(Math.max(10, safeMin))
   const roundsDoneRef = useRef(0)
   const sessionProfitRef = useRef(0)
   const activeRoundRef = useRef(activeRound)
+  activeRoundRef.current = activeRound
 
   useEffect(() => {
-    activeRoundRef.current = activeRound
+    if (!activeRound) {
+      submittingRef.current = false
+    }
   }, [activeRound])
 
-  const cap = Math.max(minStake, maxStake ?? Math.max(minStake, balance))
-  const safeStake = round2(
-    Math.min(Math.max(minStake, Number.isFinite(stake) ? stake : minStake), cap),
-  )
+  const effectiveMax =
+    maxStake !== undefined && Number.isFinite(maxStake)
+      ? Math.max(safeMin, Math.min(maxStake, balance))
+      : Math.max(safeMin, balance)
+  const cap =
+    maxStake !== undefined && Number.isFinite(maxStake)
+      ? Math.max(safeMin, maxStake)
+      : Math.max(safeMin, balance)
+  const validation = validateBetStake(stakeText, balance, safeMin, maxStake)
+  const parsedOrFallback = validation.value !== null && validation.value > 0 ? validation.value : safeMin
+  const locked = activeRound || autoRunning
 
-  const changeStake = useCallback(
+  const applyClampedStake = useCallback(
     (nextValue: number) => {
-      if (!Number.isFinite(nextValue)) {
-        setStake(minStake)
-        return
-      }
-      const clamped = round2(Math.min(Math.max(minStake, nextValue), cap))
-      setStake(clamped)
+      if (activeRoundRef.current || autoRunningRef.current) return
+      const clamped = clampBetStake(nextValue, safeMin, effectiveMax)
+      setStakeText(String(clamped))
       currentStakeRef.current = clamped
     },
-    [minStake, cap],
+    [effectiveMax, safeMin],
   )
 
   const stopAuto = useCallback((reason = '') => {
@@ -97,6 +170,7 @@ export function BetDock({
   // Clean up on unmount or game switch
   useEffect(() => {
     return () => {
+      submittingRef.current = false
       autoRunningRef.current = false
       if (autoTimerRef.current !== null) {
         window.clearTimeout(autoTimerRef.current)
@@ -111,21 +185,19 @@ export function BetDock({
       autoTimerRef.current = window.setTimeout(async () => {
         if (!autoRunningRef.current) return
 
-        // Wait if the previous round animation is still active
         if (activeRoundRef.current) {
           scheduleNextTick(180)
           return
         }
 
         const liveBalance = walletStore.getState().balance
-        const tickStake = round2(
-          Math.min(
-            Math.max(minStake, currentStakeRef.current),
-            Math.max(minStake, maxStake ?? liveBalance),
-          ),
-        )
+        const tickCap =
+          maxStake !== undefined && Number.isFinite(maxStake)
+            ? Math.max(safeMin, Math.min(maxStake, liveBalance))
+            : Math.max(safeMin, liveBalance)
+        const tickStake = clampBetStake(currentStakeRef.current, safeMin, tickCap)
 
-        if (tickStake > liveBalance || liveBalance < minStake) {
+        if (tickStake > liveBalance || liveBalance < safeMin) {
           stopAuto('Stopped: practice balance reached minimum.')
           return
         }
@@ -148,39 +220,37 @@ export function BetDock({
 
         const balanceAfter = walletStore.getState().balance
         const inferredDelta = round2(balanceAfter - balanceBefore)
-        const roundProfit = outcome && typeof outcome.profit === 'number'
-          ? outcome.profit
-          : inferredDelta
-        const roundWon = outcome && typeof outcome.won === 'boolean'
-          ? outcome.won
-          : roundProfit > 0
+        const roundProfit =
+          outcome && typeof outcome.profit === 'number' ? outcome.profit : inferredDelta
+        const roundWon =
+          outcome && typeof outcome.won === 'boolean' ? outcome.won : roundProfit > 0
 
         roundsDoneRef.current += 1
         sessionProfitRef.current = round2(sessionProfitRef.current + roundProfit)
         setRoundsDone(roundsDoneRef.current)
         setSessionProfit(sessionProfitRef.current)
 
-        // Adjust stake for next round based on On Win / On Loss rules
         let nextStake = baseStakeRef.current
         if (roundWon) {
-          nextStake = onWinMode === 'increase' && onWinPct > 0
-            ? round2(tickStake * (1 + onWinPct / 100))
-            : baseStakeRef.current
+          nextStake =
+            onWinMode === 'increase' && onWinPct > 0
+              ? round2(tickStake * (1 + onWinPct / 100))
+              : baseStakeRef.current
         } else {
-          nextStake = onLossMode === 'increase' && onLossPct > 0
-            ? round2(tickStake * (1 + onLossPct / 100))
-            : baseStakeRef.current
+          nextStake =
+            onLossMode === 'increase' && onLossPct > 0
+              ? round2(tickStake * (1 + onLossPct / 100))
+              : baseStakeRef.current
         }
-        const boundedNext = round2(
-          Math.min(
-            Math.max(minStake, nextStake),
-            Math.max(minStake, maxStake ?? walletStore.getState().balance),
-          ),
-        )
+        const postBalance = walletStore.getState().balance
+        const nextCap =
+          maxStake !== undefined && Number.isFinite(maxStake)
+            ? Math.max(safeMin, Math.min(maxStake, postBalance))
+            : Math.max(safeMin, postBalance)
+        const boundedNext = clampBetStake(nextStake, safeMin, nextCap)
         currentStakeRef.current = boundedNext
-        setStake(boundedNext)
+        setStakeText(String(boundedNext))
 
-        // Stop conditions
         if (autoRounds > 0 && roundsDoneRef.current >= autoRounds) {
           stopAuto(`Completed ${autoRounds} auto rounds.`)
           return
@@ -200,13 +270,13 @@ export function BetDock({
     [
       autoRounds,
       maxStake,
-      minStake,
       onAutoTick,
       onLossMode,
       onLossPct,
       onPlay,
       onWinMode,
       onWinPct,
+      safeMin,
       stopAuto,
       stopOnLoss,
       stopOnProfit,
@@ -214,10 +284,12 @@ export function BetDock({
   )
 
   const startAuto = useCallback(() => {
-    if (!supportsAuto || safeStake > balance) return
+    if (!supportsAuto || activeRoundRef.current || submittingRef.current) return
+    const check = validateBetStake(stakeText, balance, safeMin, maxStake)
+    if (!check.valid || check.value === null) return
     playSound('click')
-    baseStakeRef.current = safeStake
-    currentStakeRef.current = safeStake
+    baseStakeRef.current = check.value
+    currentStakeRef.current = check.value
     roundsDoneRef.current = 0
     sessionProfitRef.current = 0
     setRoundsDone(0)
@@ -226,10 +298,28 @@ export function BetDock({
     autoRunningRef.current = true
     setAutoRunning(true)
     scheduleNextTick(40)
-  }, [balance, safeStake, scheduleNextTick, supportsAuto])
+  }, [balance, maxStake, safeMin, scheduleNextTick, stakeText, supportsAuto])
+
+  const handleTriggerPlay = useCallback(() => {
+    if (activeRoundRef.current || submittingRef.current) return
+    if (!onPlay) return
+    const check = validateBetStake(stakeText, balance, safeMin, maxStake)
+    if (!check.valid || check.value === null) return
+    submittingRef.current = true
+    try {
+      playSound('click')
+      onPlay(check.value, mode)
+    } finally {
+      queueMicrotask(() => {
+        if (!activeRoundRef.current) {
+          submittingRef.current = false
+        }
+      })
+    }
+  }, [balance, maxStake, mode, onPlay, safeMin, stakeText])
 
   const triggerPrimaryAction = useCallback(() => {
-    if (activeRound && onCashOut) {
+    if (activeRoundRef.current && onCashOut) {
       playSound('cashout')
       onCashOut()
       return
@@ -243,42 +333,43 @@ export function BetDock({
       }
       return
     }
-    if (safeStake > balance || activeRound) return
-    playSound('click')
-    onPlay?.(safeStake, 'manual')
-  }, [activeRound, balance, mode, onCashOut, onPlay, safeStake, startAuto, stopAuto, supportsAuto])
+    handleTriggerPlay()
+  }, [handleTriggerPlay, mode, onCashOut, startAuto, stopAuto, supportsAuto])
 
-  // Spacebar hotkey support (only when focus is outside form fields)
+  // Spacebar hotkey support (blocked during activeRound, editable elements, or open dialogs)
   useEffect(() => {
-    if (!hotkeyEnabled) return
+    if (!hotkeyEnabled || typeof window === 'undefined') return undefined
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.code !== 'Space' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
+      if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
         return
       }
-      const target = event.target as HTMLElement | null
-      if (target) {
-        const tag = target.tagName
-        if (
-          tag === 'INPUT'
-          || tag === 'TEXTAREA'
-          || tag === 'SELECT'
-          || tag === 'BUTTON'
-          || target.isContentEditable
-        ) {
-          return
-        }
-      }
-      // Don't fire if a modal dialog is open
-      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      if (event.code !== 'Space' && event.key !== ' ') return
+      if (activeRoundRef.current || submittingRef.current) return
+      if (isEditableElement(event.target)) return
+      if (typeof document !== 'undefined' && document.querySelector?.('[role="dialog"]')) return
+      const check = validateBetStake(stakeText, balance, safeMin, maxStake)
+      if (!check.valid) return
+      if (mode === 'manual' && !onPlay) return
       event.preventDefault()
       triggerPrimaryAction()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [hotkeyEnabled, triggerPrimaryAction])
+  }, [balance, hotkeyEnabled, maxStake, mode, onPlay, safeMin, stakeText, triggerPrimaryAction])
 
-  const canPlayManual = safeStake <= balance && !activeRound
-  const canStartAuto = supportsAuto && safeStake <= balance
+  const handleInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      if (mode === 'auto' && supportsAuto) {
+        if (!autoRunningRef.current) startAuto()
+      } else {
+        handleTriggerPlay()
+      }
+    }
+  }
+
+  const canPlayManual = Boolean(onPlay) && !activeRound && validation.valid && validation.value !== null
+  const canStartAuto = supportsAuto && !activeRound && validation.valid && validation.value !== null
 
   return (
     <section
@@ -289,11 +380,12 @@ export function BetDock({
       <div className="grid grid-cols-2 rounded-full bg-[#0f212e] p-1">
         <button
           type="button"
+          disabled={activeRound}
           onClick={() => {
             if (autoRunning) stopAuto('Switched to Manual.')
             setMode('manual')
           }}
-          className={`rounded-full py-2 text-xs font-bold transition ${
+          className={`rounded-full py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
             mode === 'manual'
               ? 'bg-[#2f4553] text-white shadow-sm'
               : 'text-[#b1bad3] hover:text-white'
@@ -303,7 +395,7 @@ export function BetDock({
         </button>
         <button
           type="button"
-          disabled={!supportsAuto}
+          disabled={!supportsAuto || activeRound}
           onClick={() => setMode('auto')}
           className={`rounded-full py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
             mode === 'auto'
@@ -326,32 +418,46 @@ export function BetDock({
           </span>
         </div>
 
-        <div className="flex items-center overflow-hidden rounded-lg border border-[#2f4553] bg-[#0f212e] focus-within:border-[#1475e1]">
+        <div
+          className={`flex items-center overflow-hidden rounded-lg border bg-[#0f212e] focus-within:border-[#1475e1] ${
+            validation.valid ? 'border-[#2f4553]' : 'border-[#ed4163]'
+          }`}
+        >
           <input
             id={`stake-${game}`}
+            data-betdock-stake="true"
             type="number"
-            min={minStake}
+            min={safeMin}
             max={cap}
             step="any"
-            disabled={autoRunning}
-            value={stake}
-            onChange={(event) => changeStake(Number(event.target.value))}
+            disabled={locked}
+            aria-invalid={!validation.valid}
+            value={stakeText}
+            onChange={(event) => {
+              const next = event.target.value
+              setStakeText(next)
+              const parsed = Number(next)
+              if (Number.isFinite(parsed) && parsed > 0) {
+                currentStakeRef.current = parsed
+              }
+            }}
+            onKeyDown={handleInputKeyDown}
             className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm font-bold text-white outline-none tabular-nums disabled:opacity-60"
           />
           <span className="pr-2 text-[11px] font-black text-[#ffce00]">GC</span>
           <div className="flex border-l border-[#2f4553] bg-[#213743]">
             <button
               type="button"
-              disabled={autoRunning}
-              onClick={() => changeStake(Math.max(minStake, round2(safeStake / 2)))}
+              disabled={locked || balance < safeMin}
+              onClick={() => applyClampedStake(parsedOrFallback / 2)}
               className="px-2.5 py-2.5 text-xs font-bold text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white disabled:opacity-40"
             >
               ½
             </button>
             <button
               type="button"
-              disabled={autoRunning}
-              onClick={() => changeStake(round2(safeStake * 2))}
+              disabled={locked || balance < safeMin}
+              onClick={() => applyClampedStake(parsedOrFallback * 2)}
               className="border-l border-[#2f4553] px-2.5 py-2.5 text-xs font-bold text-[#b1bad3] transition hover:bg-[#2f4553] hover:text-white disabled:opacity-40"
             >
               2×
@@ -363,19 +469,19 @@ export function BetDock({
         <div className="mt-2 grid grid-cols-4 gap-1.5">
           {(
             [
-              ['½', Math.max(minStake, round2(safeStake / 2))],
-              ['2×', round2(safeStake * 2)],
-              ['Min', minStake],
-              ['Max', cap],
+              ['½', parsedOrFallback / 2],
+              ['2×', parsedOrFallback * 2],
+              ['Min', safeMin],
+              ['Max', effectiveMax],
             ] as const
           ).map(([label, val]) => (
             <button
               key={label}
               type="button"
-              disabled={autoRunning}
+              disabled={locked || balance < safeMin}
               onClick={() => {
                 playSound('chip')
-                changeStake(val)
+                applyClampedStake(val)
               }}
               className="rounded-md border border-[#2f4553] bg-[#1a2c38] py-1.5 text-[11px] font-bold text-[#b1bad3] transition hover:border-[#405b6d] hover:bg-[#2f4553] hover:text-white disabled:opacity-40"
             >
@@ -589,7 +695,9 @@ export function BetDock({
       {mode === 'auto' && supportsAuto ? (
         <motion.button
           type="button"
+          data-betdock-action="primary"
           disabled={!autoRunning && !canStartAuto}
+          aria-disabled={!autoRunning && !canStartAuto}
           onClick={() => (autoRunning ? stopAuto('Auto-bet stopped.') : startAuto())}
           whileTap={reduced ? undefined : { scale: 0.98 }}
           className={`flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3.5 text-sm font-extrabold transition ${
@@ -613,13 +721,12 @@ export function BetDock({
       ) : (
         <motion.button
           type="button"
+          data-betdock-action="primary"
           disabled={!canPlayManual}
-          onClick={() => {
-            playSound('click')
-            onPlay?.(safeStake, 'manual')
-          }}
+          aria-disabled={!canPlayManual}
+          onClick={handleTriggerPlay}
           whileTap={reduced ? undefined : { scale: 0.98 }}
-          className="stake-cta-primary flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3.5 text-sm font-extrabold"
+          className="stake-cta-primary flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3.5 text-sm font-extrabold disabled:opacity-40"
         >
           <Zap className="h-4 w-4 fill-current" />
           Place Practice Stake

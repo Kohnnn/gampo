@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GameWorkspace } from '../../ui'
 import { PixiDartboard } from '../../engines/showcase'
 import { nextFloat } from '../../core/rng'
@@ -18,9 +18,17 @@ export function DartsGame() {
   const [hitOutcome, setHitOutcome] = useState<boolean | null>(null)
   const [throwKey, setThrowKey] = useState(0)
   const [results, setResults] = useState<BetResult[]>([])
+  const throwTimerRef = useRef<number | null>(null)
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const tier = tiers.find((item) => item.id === tierId) ?? tiers[1]
+
+  useEffect(() => () => {
+    if (throwTimerRef.current !== null) {
+      window.clearTimeout(throwTimerRef.current)
+      throwTimerRef.current = null
+    }
+  }, [])
 
   const onPlay = (stake: number) => {
     if (throwing || !placeStake(stake, game)) return
@@ -30,7 +38,9 @@ export function DartsGame() {
     setThrowKey((k) => k + 1)
     setThrowing(true)
     playSound('deal')
-    window.setTimeout(() => {
+    if (throwTimerRef.current !== null) window.clearTimeout(throwTimerRef.current)
+    throwTimerRef.current = window.setTimeout(() => {
+      throwTimerRef.current = null
       setThrowing(false)
       const payout = success ? round2(stake * tier.multiplier) : 0
       if (payout > 0) creditReturn(payout, game, { tier: tier.id })

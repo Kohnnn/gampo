@@ -108,6 +108,7 @@ export function PixiRunnerCanvas({
     const hurdles: Hurdle[] = []
 
     const mount = async () => {
+      try {
       const rect = host.getBoundingClientRect()
       const width = Math.max(260, Math.round(rect.width || 640))
       const resolvedHeight = typeof height === 'number' ? height : Math.max(190, Number.parseFloat(height) || 260)
@@ -123,7 +124,7 @@ export function PixiRunnerCanvas({
         preference: 'webgl',
       })
       if (disposed) {
-        instance.destroy(true, { children: true })
+        try { instance.destroy(true, { children: true }) } catch { /* optional cleanup */ }
         return
       }
       app = instance
@@ -379,20 +380,30 @@ export function PixiRunnerCanvas({
 
       ticker = tick
       instance.ticker.add(tick)
-      observer = new ResizeObserver(() => {
-        if (!app || disposed) return
-        const next = host.getBoundingClientRect()
-        app.renderer.resize(Math.max(260, Math.round(next.width || width)), resolvedHeight)
-      })
-      observer.observe(host)
+      if (typeof ResizeObserver !== 'undefined') {
+        observer = new ResizeObserver(() => {
+          if (!app || !app.renderer || disposed) return
+          const next = host.getBoundingClientRect()
+          if (next.width <= 0 || next.height <= 0) return
+          app.renderer.resize(Math.max(260, Math.round(next.width)), resolvedHeight)
+        })
+        observer.observe(host)
+      }
+      } catch {
+        host.dataset.pixiFallback = 'true'
+      }
     }
 
     void mount()
     return () => {
       disposed = true
       observer?.disconnect()
-      if (app && ticker) app.ticker.remove(ticker)
-      app?.destroy(true, { children: true, texture: false })
+      observer = null
+      if (app && ticker) {
+        try { app.ticker.remove(ticker) } catch { /* already stopped */ }
+      }
+      ticker = null
+      try { app?.destroy(true, { children: true, texture: false }) } catch { /* optional cleanup */ }
       app = null
       host.replaceChildren()
     }

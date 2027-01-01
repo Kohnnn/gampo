@@ -66,6 +66,18 @@ export function TomeOfLifeGame() {
     }
   }, [])
 
+  useEffect(() => {
+    if (!paytableOpen || typeof window === 'undefined') return undefined
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setPaytableOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [paytableOpen])
+
   const launchFreeSpin = useCallback(() => {
     if (!mountedRef.current || spinning || freeSpinsLeft <= 0) return
     setFreeSpinsLeft((remaining) => Math.max(0, remaining - 1))
@@ -193,7 +205,7 @@ export function TomeOfLifeGame() {
         </div>
         {freeSpinsTotal > 0 && <div className="relative mt-3 rounded-xl border border-fuchsia-300/20 bg-fuchsia-400/5 px-3 py-2 text-center text-xs text-fuchsia-100">Free-spin chapter {freeSpinsTotal - freeSpinsLeft + (freeSpinsLeft > 0 ? 1 : 0)} of {freeSpinsTotal}</div>}
       </section>
-      {paytableOpen && <div className="fixed inset-0 z-[70] grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="Tome of Life paytable"><div className="w-full max-w-lg rounded-3xl border border-violet-300/30 bg-obsidian-900 p-5 shadow-2xl"><div className="flex items-center justify-between"><div><p className="text-[10px] tracking-[.25em] text-violet-300 uppercase">Chapter ledger</p><h3 className="mt-1 text-xl font-bold text-white">How it pays</h3></div><button type="button" onClick={() => setPaytableOpen(false)} aria-label="Close paytable"><X className="h-5 w-5 text-slate-400" /></button></div><div className="mt-4 space-y-2">{paytable.map((symbol) => <div key={symbol.id} className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-2"><span className="font-semibold" style={{ color: `#${symbol.color.toString(16).padStart(6, '0')}` }}>{symbol.label}</span><span className="text-xs text-slate-400">3× {symbol.payouts[3] ?? 0} · 4× {symbol.payouts[4] ?? 0} · 5× {symbol.payouts[5] ?? 0}</span></div>)}</div><p className="mt-4 text-[11px] text-slate-500">All outcomes use the displayed practice-credit paytable.</p></div></div>}
+      {paytableOpen && <div className="fixed inset-0 z-[70] grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="Tome of Life paytable" onClick={(event) => { if (event.target === event.currentTarget) setPaytableOpen(false) }}><div className="w-full max-w-lg rounded-3xl border border-violet-300/30 bg-obsidian-900 p-5 shadow-2xl"><div className="flex items-center justify-between"><div><p className="text-[10px] tracking-[.25em] text-violet-300 uppercase">Chapter ledger</p><h3 className="mt-1 text-xl font-bold text-white">How it pays</h3></div><button type="button" onClick={() => setPaytableOpen(false)} aria-label="Close paytable"><X className="h-5 w-5 text-slate-400" /></button></div><div className="mt-4 space-y-2">{paytable.map((symbol) => <div key={symbol.id} className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-2"><span className="font-semibold" style={{ color: `#${symbol.color.toString(16).padStart(6, '0')}` }}>{symbol.label}</span><span className="text-xs text-slate-400">3× {symbol.payouts[3] ?? 0} · 4× {symbol.payouts[4] ?? 0} · 5× {symbol.payouts[5] ?? 0}</span></div>)}</div><p className="mt-4 text-[11px] text-slate-500">All outcomes use the displayed practice-credit paytable.</p></div></div>}
       <BigWinOverlay open={Boolean(bigWin)} amount={bigWin?.payout ?? 0} multiplier={bigWin?.multiplier} onClose={() => setBigWin(null)} />
     </GameWorkspace>
   )

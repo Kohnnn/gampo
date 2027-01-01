@@ -95,6 +95,7 @@ export function CrashGame() {
   }
 
   function startRound(stake: number) {
+    if (active) return
     const remaining = balance - stake
     const second = dual && remaining >= 1 && Number.isFinite(secondStake) && secondStake >= 1
       ? Math.min(secondStake, remaining)

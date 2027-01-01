@@ -19,19 +19,40 @@ export function BigWinOverlay({
 
   useEffect(() => {
     if (open && !reduced) {
-      void confetti({
-        particleCount: 100,
-        spread: 75,
-        origin: { y: 0.55 },
-        colors: ['#00e701', '#ffce00', '#1475e1', '#ffffff'],
-      })
+      try {
+        void confetti({
+          particleCount: 100,
+          spread: 75,
+          origin: { y: 0.55 },
+          colors: ['#00e701', '#ffce00', '#1475e1', '#ffffff'],
+        })
+      } catch {
+        /* Confetti is optional in headless/non-canvas environments. */
+      }
     }
   }, [open, reduced])
+
+  useEffect(() => {
+    if (!open || !onClose || typeof window === 'undefined') return undefined
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [open, onClose])
 
   if (!open) return null
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-[80] grid place-items-center bg-black/45 p-4 backdrop-blur-xs">
+    <div
+      className="pointer-events-none fixed inset-0 z-[80] grid place-items-center bg-black/45 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Big practice win"
+    >
       <motion.div
         initial={{ opacity: 0, scale: reduced ? 1 : 0.78 }}
         animate={{ opacity: 1, scale: 1 }}

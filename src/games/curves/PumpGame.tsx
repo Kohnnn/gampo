@@ -88,7 +88,7 @@ export function PumpGame() {
 
   const startRound = useCallback(
     (nextStake: number) => {
-      if (!placeStake(nextStake, 'pump')) return
+      if (active || !placeStake(nextStake, 'pump')) return
       const fairness = nextRoll('pump')
       const sampledBurst = pumpBurstStepFromRoll(mode, fairness.roll)
       setStake(nextStake)
@@ -102,7 +102,7 @@ export function PumpGame() {
       setActive(true)
       playSound('spin')
     },
-    [mode, placeStake],
+    [active, mode, placeStake],
   )
 
   const pump = useCallback(() => {

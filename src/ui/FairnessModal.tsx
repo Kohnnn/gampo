@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CheckCircle2, Copy, RefreshCw, ShieldCheck, X } from 'lucide-react'
 import { getFairnessState, rotateSeeds, sha256Hex, verifyRoll } from '../core/rng'
 
@@ -15,6 +15,18 @@ export function FairnessModal({ open, onClose, game = 'gampo', nonce }: Fairness
   const [n, setN] = useState(nonce ?? state.nonce)
   const [result, setResult] = useState<number | null>(null)
   const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') return undefined
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [open, onClose])
 
   if (!open) return null
 

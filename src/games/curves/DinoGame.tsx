@@ -90,7 +90,7 @@ export function DinoGame() {
 
   const startRun = useCallback(
     (nextStake: number) => {
-      if (!placeStake(nextStake, 'dino')) return
+      if (running || !placeStake(nextStake, 'dino')) return
       const fairness = nextRoll('dino')
       const sampledCrash = dinoCrashPointFromRoll(fairness.roll)
       setStake(nextStake)
@@ -105,7 +105,7 @@ export function DinoGame() {
       setCashoutFlash(false)
       playSound('spin')
     },
-    [placeStake],
+    [placeStake, running],
   )
 
   const jump = useCallback(() => {

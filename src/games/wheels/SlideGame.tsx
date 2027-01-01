@@ -56,11 +56,16 @@ export function SlideGame() {
 
   const ribbonRef = useRef<PixiSlideRibbonHandle | null>(null)
   const pendingRef = useRef<ActiveRound | null>(null)
+  const startTimerRef = useRef<number | null>(null)
   const completionTimerRef = useRef<number | null>(null)
   const lastStakeRef = useRef(10)
   const autoResolveRef = useRef<((res: { profit: number; won: boolean }) => void) | null>(null)
 
-  const clearCompletionTimer = () => {
+  const clearTimers = () => {
+    if (startTimerRef.current !== null) {
+      window.clearTimeout(startTimerRef.current)
+      startTimerRef.current = null
+    }
     if (completionTimerRef.current !== null) {
       window.clearTimeout(completionTimerRef.current)
       completionTimerRef.current = null
@@ -72,7 +77,7 @@ export function SlideGame() {
       const active = pendingRef.current
       if (!active) return
       pendingRef.current = null
-      clearCompletionTimer()
+      clearTimers()
       const evaluated = evaluateSlide(active.receipt.roll, active.target)
       const won = evaluated.won
       const payout = won ? round2(active.stake * evaluated.multiplier) : 0
@@ -111,7 +116,7 @@ export function SlideGame() {
     [creditReturn],
   )
 
-  useEffect(() => () => clearCompletionTimer(), [])
+  useEffect(() => () => clearTimers(), [])
 
   const startSlide = useCallback(
     (stake: number) => {
@@ -135,7 +140,11 @@ export function SlideGame() {
       setSettled(null)
       setRound(active)
       playSound('spin')
-      window.setTimeout(() => ribbonRef.current?.slide(active.outcomeIndex), 60)
+      clearTimers()
+      startTimerRef.current = window.setTimeout(() => {
+        startTimerRef.current = null
+        ribbonRef.current?.slide(active.outcomeIndex)
+      }, 60)
       completionTimerRef.current = window.setTimeout(() => settleRound(), 3200)
       return true
     },

@@ -45,7 +45,7 @@ export function CoinFlipGame() {
 
   const startRound = useCallback(
     (amount: number, isAuto: boolean) => {
-      if (active || !placeStake(amount, 'coinflip')) return false
+      if (active || spinning || !placeStake(amount, 'coinflip')) return false
       lastStakeRef.current = amount
       autoModeRef.current = isAuto
       setStake(amount)
@@ -55,7 +55,7 @@ export function CoinFlipGame() {
       flip()
       return true
     },
-    [active, flip, placeStake],
+    [active, flip, placeStake, spinning],
   )
 
   const onPlay = useCallback(

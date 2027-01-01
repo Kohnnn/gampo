@@ -282,12 +282,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     const pad = 10
     const gap = 7
     let initialized = false
+    let appInitialized = false
+    let canvasEl: HTMLCanvasElement | null = null
 
     const initialEval = spinSlot(template.id, stakeRef.current)
     let currentGrid: string[][] = initialEval.grid
     let currentReelHeights: number[] = initialEval.reelHeights
     let lastSettledEval: SlotEvaluation | null = initialEval
-
     const assetLoads = new Map<string, Promise<Texture>>()
     const loadedTextures = new Map<string, Texture>()
 
@@ -495,7 +496,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       }
     }
 
-    const layout = () => {
+    const layout = (isResizeEvent = false) => {
+      if (cancelled || !app.renderer) return
+      if (isResizeEvent && initialized && (host.clientWidth <= 0 || host.clientHeight <= 0)) {
+        return
+      }
       width = Math.max(320, host.clientWidth || 640)
       height = Math.max(360, host.clientHeight || 430)
       frameW = Math.min(width - 36, 680)
@@ -607,234 +612,248 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       renderExpandedWildOverlays(lastSettledEval, false)
     }
 
-    const handleResize = () => layout()
+    const handleResize = () => layout(true)
 
     const init = async () => {
-      await app.init({
-        antialias: true,
-        background: 0x030712,
-        preference: 'webgl',
-        resolution: Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1)),
-        autoDensity: true,
-      })
-      if (cancelled || !host) {
-        app.destroy(true, { children: true })
-        return
-      }
-      app.stage.addChild(stage)
-      host.appendChild(app.canvas)
-      app.canvas.style.display = 'block'
-      app.canvas.style.width = '100%'
-      app.canvas.style.height = '100%'
-      app.canvas.setAttribute('aria-label', ariaLabel)
-
-      // Preload all template symbol assets upfront
-      template.symbols.forEach((sym) => {
-        if (!assetLoads.has(sym.asset)) {
-          const p = Assets.load<Texture>(sym.asset)
-          assetLoads.set(sym.asset, p)
-          void p.then((tex) => { loadedTextures.set(sym.asset, tex) }).catch(() => undefined)
+      try {
+        await app.init({
+          antialias: true,
+          background: 0x030712,
+          preference: 'webgl',
+          resolution: Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1)),
+          autoDensity: true,
+        })
+        appInitialized = true
+        if (cancelled || !host) {
+          try { app.destroy(true, { children: true }) } catch { /* optional cleanup */ }
+          return
         }
-      })
+        canvasEl = app.canvas
+        app.stage.addChild(stage)
+        host.appendChild(app.canvas)
+        app.canvas.style.display = 'block'
+        app.canvas.style.width = '100%'
+        app.canvas.style.height = '100%'
+        app.canvas.setAttribute('aria-label', ariaLabel)
 
-      layout()
-
-      const ticker = (tickerArg: { deltaTime: number }) => {
-        if (!initialized) return
-        const dt = tickerArg.deltaTime / 60
-
-        // Update golden burst particles
-        for (let i = burstPool.length - 1; i >= 0; i--) {
-          const p = burstPool[i]
-          p.life += dt
-          p.gfx.position.x += p.vx * dt
-          p.gfx.position.y += p.vy * dt
-          p.vy += 120 * dt
-          p.gfx.alpha = Math.max(0, 1 - p.life / p.maxLife)
-          if (p.life >= p.maxLife) {
-            p.gfx.destroy()
-            burstPool.splice(i, 1)
+        // Preload all template symbol assets upfront
+        template.symbols.forEach((sym) => {
+          if (!assetLoads.has(sym.asset)) {
+            const p = Assets.load<Texture>(sym.asset)
+            assetLoads.set(sym.asset, p)
+            void p.then((tex) => { loadedTextures.set(sym.asset, tex) }).catch(() => undefined)
           }
-        }
-
-        const active = spinRef.current
-        if (!active) return
-
-        active.elapsed += dt
-        const duration = speedDurations[active.speed]
-        const reelTop = frameY + pad
-        const heights = active.result.reelHeights
-        const anticipationSet = new Set(active.result.anticipationReels)
-        let allStopped = true
-        let activeAnticipationCol = -1
-
-        // Clear overlays during spin
-        anticipationOverlay.clear()
-
-        for (let column = 0; column < template.reels; column += 1) {
-          const extraWait =
-            active.speed === 'instant'
-              ? 0
-              : active.result.anticipationReels.filter((c) => c <= column).length * (active.speed === 'turbo' ? 0.2 : 0.38)
-          const stopAt = active.speed === 'instant' ? 0 : duration * (0.54 + column * 0.095) + extraWait
-          if (active.elapsed >= stopAt) active.stopped[column] = true
-
-          const columnContainer = columnContainers[column]
-          if (columnContainer) {
-            const settle = active.stopped[column] ? Math.min(1, Math.max(0, (active.elapsed - stopAt) / 0.22)) : 0
-            const overshoot = Math.sin(settle * Math.PI) * (1 - settle) * 0.055
-            columnContainer.scale.y = 1 + overshoot
-            columnContainer.position.y = reelTop - overshoot * 24
-          }
-
-          if (!active.stopped[column]) {
-            allStopped = false
-            if (anticipationSet.has(column) && (column === 0 || active.stopped[column - 1])) {
-              activeAnticipationCol = column
-            }
-            const cycle = Math.floor(active.elapsed * (anticipationSet.has(column) ? 28 : 22) + column * 3)
-            if (cycle !== active.lastCycle[column]) {
-              active.lastCycle[column] = cycle
-              const activeRows = heights[column] ?? template.rows
-              const dynH = getColumnCellHeight(column, heights)
-              const colCells = columnViews[column] ?? []
-              for (let row = 0; row < colCells.length; row++) {
-                const cell = colCells[row]
-                if (row >= activeRows) {
-                  cell.container.visible = false
-                  continue
-                }
-                cell.container.visible = true
-                cell.container.position.set(0, row * (dynH + gap))
-                const symbol = template.symbols[(cycle + row + column) % template.symbols.length]
-                cell.label.text = symbol.label
-                cell.badgeBg.visible = false
-                cell.badgeText.visible = false
-                drawCell(cell, symbolColor(cycle + row), false, cellW, dynH, atm.rim)
-                setArtwork(cell, symbol.asset, cellW, dynH)
-              }
-            }
-          }
-        }
-
-        // Draw pulsing anticipation frame around active anticipating reel
-        if (activeAnticipationCol >= 0) {
-          const ax = frameX + pad + activeAnticipationCol * (cellW + gap) - 3
-          const ay = frameY + pad - 3
-          const pulseAlpha = 0.55 + Math.sin(active.elapsed * 22) * 0.35
-          anticipationOverlay.roundRect(ax, ay, cellW + 6, frameH - pad * 2 + 6, 12)
-          anticipationOverlay.stroke({ color: 0x38bdf8, width: 3, alpha: pulseAlpha })
-          anticipationOverlay.fill({ color: 0x38bdf8, alpha: 0.08 })
-        }
-
-        currentReelHeights = heights
-
-        // Top badge live telemetry
-        const waysText =
-          template.mechanicFamily === 'megaways'
-            ? `${active.result.waysToWin.toLocaleString()} WAYS`
-            : active.result.cascades.length > 1 && allStopped
-              ? `CASCADE ${active.result.cascades[Math.min(active.cascadeIndex, active.result.cascades.length - 1)]?.cascadeMultiplier ?? 1}×`
-              : active.result.collectorTotal > 0 && allStopped
-                ? `COLLECT +${active.result.collectorTotal.toFixed(0)}`
-                : active.result.duelMultipliers.length > 0 && allStopped
-                  ? `DUEL ${active.result.duelMultipliers.reduce((s, d) => s + d.value, 0)}×`
-                  : template.mechanicLabel.toUpperCase()
-
-        const rightText =
-          freeSpinsRef.current > 0
-            ? `FS ${freeSpinsRef.current} · ${Math.max(1, globalMultRef.current)}×`
-            : `${active.result.effectiveMultiplier.toFixed(active.result.effectiveMultiplier % 1 === 0 ? 0 : 1)}× MULT`
-        updateTopBadges(waysText, rightText, allStopped && (active.result.totalPayout > 0 || freeSpinsRef.current > 0))
-
-        // Handle cascade playback once all reels stop
-        const hasCascades = active.result.cascades.length > 1 && active.speed !== 'instant'
-        if (allStopped && hasCascades) {
-          const stepDur = active.speed === 'turbo' ? 0.36 : 0.58
-          active.cascadeElapsed += dt
-          const targetIdx = Math.min(active.result.cascades.length - 1, Math.floor(active.cascadeElapsed / stepDur))
-          if (targetIdx !== active.cascadeIndex || active.cascadeSoundPlayed < 0) {
-            active.cascadeIndex = targetIdx
-            if (active.cascadeSoundPlayed !== targetIdx) {
-              active.cascadeSoundPlayed = targetIdx
-              const step = active.result.cascades[targetIdx]
-              if (step) {
-                spawnGoldenBurst(step.winningCells, heights)
-                playSound('win')
-              }
-            }
-          }
-          const step = active.result.cascades[active.cascadeIndex]
-          const localPhase = (active.cascadeElapsed % stepDur) / stepDur
-          const dropOffset = active.cascadeIndex > 0 ? Math.max(0, (1 - Math.min(1, localPhase * 3.5)) * 22) : 0
-          currentGrid = step.grid
-          renderSymbols(step.grid, heights, false, active.stopped, active.result, step.winningCells, dropOffset)
-          renderExpandedWildOverlays(active.result, false)
-        } else {
-          currentGrid = active.result.grid
-          renderSymbols(active.result.grid, heights, !allStopped, active.stopped, active.result)
-          renderExpandedWildOverlays(active.result, allStopped)
-          if (allStopped && active.cascadeSoundPlayed < 0 && active.result.winningCells.length > 0 && active.speed !== 'instant') {
-            active.cascadeSoundPlayed = 0
-            spawnGoldenBurst(active.result.winningCells, heights)
-          }
-        }
-
-        const totalCascadeDur = hasCascades
-          ? active.result.cascades.length * (active.speed === 'turbo' ? 0.36 : 0.58)
-          : 0
-        const finishAt = active.speed === 'instant' ? 0 : active.settleTime + 0.24 + totalCascadeDur
-
-        const counterProgress = finishAt <= 0 ? 1 : Math.min(1, Math.max(0, (active.elapsed - active.settleTime * 0.85) / 0.55))
-        const easedCounter = 1 - Math.pow(1 - counterProgress, 3)
-        winCounter.text = `${(active.result.totalPayout * easedCounter).toFixed(2)} GC`
-
-        const pulse = 0.85 + Math.sin(active.elapsed * 7) * 0.08
-        glow.alpha = allStopped ? pulse : 0.92
-        spotlight.alpha = allStopped && active.result.totalPayout > 0 ? 0.65 + Math.sin(active.elapsed * 5) * 0.25 : 0.2
-
-        streaks.clear()
-        if (!allStopped) {
-          for (let stripe = 0; stripe < 8; stripe += 1) {
-            const y = frameY + pad + ((active.elapsed * 260 + stripe * 32) % Math.max(1, frameH - pad * 2))
-            streaks.rect(frameX + pad, y, frameW - pad * 2, 2)
-            streaks.fill({ color: atm.glow, alpha: 0.05 + stripe * 0.008 })
-          }
-        }
-
-        sparkles.forEach((sparkle, index) => {
-          sparkle.alpha = allStopped && active.result.totalPayout > 0 ? 0.22 + (Math.sin(active.elapsed * 4 + index) + 1) * 0.32 : 0.04
         })
 
-        if (allStopped && active.elapsed >= finishAt) {
-          columnContainers.forEach((col) => {
-            col.scale.y = 1
-            col.position.y = reelTop
-          })
-          anticipationOverlay.clear()
-          lastSettledEval = active.result
-          winCounter.text = `${active.result.totalPayout.toFixed(2)} GC`
-          spinRef.current = null
-          playSound(active.result.totalPayout > 0 ? 'win' : 'lose')
-          onCompleteRef.current?.(active.result)
-        }
-      }
+        layout(false)
 
-      app.ticker.add(ticker)
-      const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null
-      observer?.observe(host)
-      ;(app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: typeof ticker }).__slotObserver = observer ?? undefined
-      ;(app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: typeof ticker }).__slotTicker = ticker
+        const ticker = (tickerArg: { deltaTime: number }) => {
+          if (!initialized || cancelled) return
+          const dt = tickerArg.deltaTime / 60
+
+          // Update golden burst particles
+          for (let i = burstPool.length - 1; i >= 0; i--) {
+            const p = burstPool[i]
+            p.life += dt
+            p.gfx.position.x += p.vx * dt
+            p.gfx.position.y += p.vy * dt
+            p.vy += 120 * dt
+            p.gfx.alpha = Math.max(0, 1 - p.life / p.maxLife)
+            if (p.life >= p.maxLife) {
+              p.gfx.destroy()
+              burstPool.splice(i, 1)
+            }
+          }
+
+          const active = spinRef.current
+          if (!active) return
+
+          active.elapsed += dt
+          const duration = speedDurations[active.speed]
+          const reelTop = frameY + pad
+          const heights = active.result.reelHeights
+          const anticipationSet = new Set(active.result.anticipationReels)
+          let allStopped = true
+          let activeAnticipationCol = -1
+
+          // Clear overlays during spin
+          anticipationOverlay.clear()
+
+          for (let column = 0; column < template.reels; column += 1) {
+            const extraWait =
+              active.speed === 'instant'
+                ? 0
+                : active.result.anticipationReels.filter((c) => c <= column).length * (active.speed === 'turbo' ? 0.2 : 0.38)
+            const stopAt = active.speed === 'instant' ? 0 : duration * (0.54 + column * 0.095) + extraWait
+            if (active.elapsed >= stopAt) active.stopped[column] = true
+
+            const columnContainer = columnContainers[column]
+            if (columnContainer) {
+              const settle = active.stopped[column] ? Math.min(1, Math.max(0, (active.elapsed - stopAt) / 0.22)) : 0
+              const overshoot = Math.sin(settle * Math.PI) * (1 - settle) * 0.055
+              columnContainer.scale.y = 1 + overshoot
+              columnContainer.position.y = reelTop - overshoot * 24
+            }
+
+            if (!active.stopped[column]) {
+              allStopped = false
+              if (anticipationSet.has(column) && (column === 0 || active.stopped[column - 1])) {
+                activeAnticipationCol = column
+              }
+              const cycle = Math.floor(active.elapsed * (anticipationSet.has(column) ? 28 : 22) + column * 3)
+              if (cycle !== active.lastCycle[column]) {
+                active.lastCycle[column] = cycle
+                const activeRows = heights[column] ?? template.rows
+                const dynH = getColumnCellHeight(column, heights)
+                const colCells = columnViews[column] ?? []
+                for (let row = 0; row < colCells.length; row++) {
+                  const cell = colCells[row]
+                  if (row >= activeRows) {
+                    cell.container.visible = false
+                    continue
+                  }
+                  cell.container.visible = true
+                  cell.container.position.set(0, row * (dynH + gap))
+                  const symbol = template.symbols[(cycle + row + column) % template.symbols.length]
+                  cell.label.text = symbol.label
+                  cell.badgeBg.visible = false
+                  cell.badgeText.visible = false
+                  drawCell(cell, symbolColor(cycle + row), false, cellW, dynH, atm.rim)
+                  setArtwork(cell, symbol.asset, cellW, dynH)
+                }
+              }
+            }
+          }
+
+          // Draw pulsing anticipation frame around active anticipating reel
+          if (activeAnticipationCol >= 0) {
+            const ax = frameX + pad + activeAnticipationCol * (cellW + gap) - 3
+            const ay = frameY + pad - 3
+            const pulseAlpha = 0.55 + Math.sin(active.elapsed * 22) * 0.35
+            anticipationOverlay.roundRect(ax, ay, cellW + 6, frameH - pad * 2 + 6, 12)
+            anticipationOverlay.stroke({ color: 0x38bdf8, width: 3, alpha: pulseAlpha })
+            anticipationOverlay.fill({ color: 0x38bdf8, alpha: 0.08 })
+          }
+
+          currentReelHeights = heights
+
+          // Top badge live telemetry
+          const waysText =
+            template.mechanicFamily === 'megaways'
+              ? `${active.result.waysToWin.toLocaleString()} WAYS`
+              : active.result.cascades.length > 1 && allStopped
+                ? `CASCADE ${active.result.cascades[Math.min(active.cascadeIndex, active.result.cascades.length - 1)]?.cascadeMultiplier ?? 1}×`
+                : active.result.collectorTotal > 0 && allStopped
+                  ? `COLLECT +${active.result.collectorTotal.toFixed(0)}`
+                  : active.result.duelMultipliers.length > 0 && allStopped
+                    ? `DUEL ${active.result.duelMultipliers.reduce((s, d) => s + d.value, 0)}×`
+                    : template.mechanicLabel.toUpperCase()
+
+          const rightText =
+            freeSpinsRef.current > 0
+              ? `FS ${freeSpinsRef.current} · ${Math.max(1, globalMultRef.current)}×`
+              : `${active.result.effectiveMultiplier.toFixed(active.result.effectiveMultiplier % 1 === 0 ? 0 : 1)}× MULT`
+          updateTopBadges(waysText, rightText, allStopped && (active.result.totalPayout > 0 || freeSpinsRef.current > 0))
+
+          // Handle cascade playback once all reels stop
+          const hasCascades = active.result.cascades.length > 1 && active.speed !== 'instant'
+          if (allStopped && hasCascades) {
+            const stepDur = active.speed === 'turbo' ? 0.36 : 0.58
+            active.cascadeElapsed += dt
+            const targetIdx = Math.min(active.result.cascades.length - 1, Math.floor(active.cascadeElapsed / stepDur))
+            if (targetIdx !== active.cascadeIndex || active.cascadeSoundPlayed < 0) {
+              active.cascadeIndex = targetIdx
+              if (active.cascadeSoundPlayed !== targetIdx) {
+                active.cascadeSoundPlayed = targetIdx
+                const step = active.result.cascades[targetIdx]
+                if (step) {
+                  spawnGoldenBurst(step.winningCells, heights)
+                  playSound('win')
+                }
+              }
+            }
+            const step = active.result.cascades[active.cascadeIndex]
+            const localPhase = (active.cascadeElapsed % stepDur) / stepDur
+            const dropOffset = active.cascadeIndex > 0 ? Math.max(0, (1 - Math.min(1, localPhase * 3.5)) * 22) : 0
+            currentGrid = step.grid
+            renderSymbols(step.grid, heights, false, active.stopped, active.result, step.winningCells, dropOffset)
+            renderExpandedWildOverlays(active.result, false)
+          } else {
+            currentGrid = active.result.grid
+            renderSymbols(active.result.grid, heights, !allStopped, active.stopped, active.result)
+            renderExpandedWildOverlays(active.result, allStopped)
+            if (allStopped && active.cascadeSoundPlayed < 0 && active.result.winningCells.length > 0 && active.speed !== 'instant') {
+              active.cascadeSoundPlayed = 0
+              spawnGoldenBurst(active.result.winningCells, heights)
+            }
+          }
+
+          const totalCascadeDur = hasCascades
+            ? active.result.cascades.length * (active.speed === 'turbo' ? 0.36 : 0.58)
+            : 0
+          const finishAt = active.speed === 'instant' ? 0 : active.settleTime + 0.24 + totalCascadeDur
+
+          const counterProgress = finishAt <= 0 ? 1 : Math.min(1, Math.max(0, (active.elapsed - active.settleTime * 0.85) / 0.55))
+          const easedCounter = 1 - Math.pow(1 - counterProgress, 3)
+          winCounter.text = `${(active.result.totalPayout * easedCounter).toFixed(2)} GC`
+
+          const pulse = 0.85 + Math.sin(active.elapsed * 7) * 0.08
+          glow.alpha = allStopped ? pulse : 0.92
+          spotlight.alpha = allStopped && active.result.totalPayout > 0 ? 0.65 + Math.sin(active.elapsed * 5) * 0.25 : 0.2
+
+          streaks.clear()
+          if (!allStopped) {
+            for (let stripe = 0; stripe < 8; stripe += 1) {
+              const y = frameY + pad + ((active.elapsed * 260 + stripe * 32) % Math.max(1, frameH - pad * 2))
+              streaks.rect(frameX + pad, y, frameW - pad * 2, 2)
+              streaks.fill({ color: atm.glow, alpha: 0.05 + stripe * 0.008 })
+            }
+          }
+
+          sparkles.forEach((sparkle, index) => {
+            sparkle.alpha = allStopped && active.result.totalPayout > 0 ? 0.22 + (Math.sin(active.elapsed * 4 + index) + 1) * 0.32 : 0.04
+          })
+
+          if (allStopped && active.elapsed >= finishAt) {
+            columnContainers.forEach((col) => {
+              col.scale.y = 1
+              col.position.y = reelTop
+            })
+            anticipationOverlay.clear()
+            lastSettledEval = active.result
+            winCounter.text = `${active.result.totalPayout.toFixed(2)} GC`
+            spinRef.current = null
+            playSound(active.result.totalPayout > 0 ? 'win' : 'lose')
+            onCompleteRef.current?.(active.result)
+          }
+        }
+
+        app.ticker.add(ticker)
+        const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null
+        observer?.observe(host)
+        ;(app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: typeof ticker }).__slotObserver = observer ?? undefined
+        ;(app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: typeof ticker }).__slotTicker = ticker
+      } catch {
+        host.dataset.pixiFallback = 'true'
+      }
     }
     void init()
     return () => {
       cancelled = true
       const internal = app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: (ticker: { deltaTime: number }) => void }
       internal.__slotObserver?.disconnect()
-      if (internal.__slotTicker) app.ticker.remove(internal.__slotTicker)
-      app.destroy(true, { children: true, texture: false, context: true })
+      internal.__slotObserver = undefined
+      if (appInitialized && internal.__slotTicker) {
+        try { app.ticker.remove(internal.__slotTicker) } catch { /* ticker already stopped */ }
+      }
+      internal.__slotTicker = undefined
+      if (appInitialized) {
+        try { app.destroy(true, { children: true, texture: false, context: true }) } catch { /* optional cleanup */ }
+      }
       appRef.current = null
       spinRef.current = null
+      try { canvasEl?.remove() } catch { /* already detached */ }
+      canvasEl = null
       if (host) host.replaceChildren()
     }
   }, [ariaLabel, template])

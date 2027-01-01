@@ -126,6 +126,18 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const template = slotTemplates[templateId]
   const workspaceGame = (standalone ? templateId : 'slots') as GameSlug
 
+  useEffect(() => {
+    if (!paytableOpen || typeof window === 'undefined') return undefined
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setPaytableOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [paytableOpen])
+
   const addResult = useCallback((result: SlotEvaluation, stake: number, freeSpin: boolean) => {
     const entry = makeResult(result, stake, workspaceGame, templateId, freeSpin)
     entry.id = `slots-${Date.now().toString(36)}-${sequenceRef.current++}`
@@ -525,7 +537,6 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
           </div>
         </div>
       </GameWorkspace>
-
       <BigWinOverlay
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
@@ -539,11 +550,14 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
           role="dialog"
           aria-modal="true"
           aria-label={`${template.title} paytable`}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setPaytableOpen(false)
+          }}
         >
           <div className="max-h-[85vh] w-full max-w-2xl overflow-auto rounded-3xl border border-gold-300/30 bg-obsidian-900 p-5 shadow-2xl">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[.2em] text-gold-300">Paytable & Mechanics</p>
+                <p className="text-[10px] font-bold uppercase tracking-[.2em] text-gold-300">Paytable &amp; Mechanics</p>
                 <h3 className="mt-1 text-xl font-bold text-white">{template.title}</h3>
                 <p className="mt-0.5 text-xs text-slate-400">
                   {template.mechanicLabel} · {template.nominalRtpPct.toFixed(1)}% Nominal RTP · {template.volatility} Volatility

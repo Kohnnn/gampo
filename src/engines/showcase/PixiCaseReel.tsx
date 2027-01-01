@@ -90,8 +90,8 @@ export function PixiCaseReel({
       reelStrip.mask = reelMask
       root.addChild(bg, reelFrame, reelMask, reelStrip, glowBar, needle, caption)
 
-      let curW = width
-      let curH = heightPx
+      let curW = Math.max(1, width)
+      let curH = Math.max(1, heightPx)
       let elapsed = 0
       let done = !spinning
       const tileW = compact ? 102 : 126
@@ -102,6 +102,7 @@ export function PixiCaseReel({
       let currentOffset = startOffset
 
       const draw = (w: number, h: number) => {
+        if (w <= 0 || h <= 0) return
         curW = w
         curH = h
         const cy = compact ? h * 0.48 : h * 0.46
