@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import type { BetResult } from '../../core/types'
 import { nextFloat, nextRoll } from '../../core/rng'
-import { formatCredits, formatMultiplier } from '../../core/format'
+import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { MOLES_BOMB_PROB, MOLES_MAX_HITS, molesMultiplier } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import { GameWorkspace } from '../../ui/GameWorkspace'
@@ -43,7 +44,7 @@ export function MolesGame() {
 
   const reveal = (index: number) => {
     if (!active || cells[index]?.revealed) return
-    const bomb = nextFloat(`moles:bomb:${index}:${revealedCount}`) < 0.24
+    const bomb = nextFloat(`moles:bomb:${index}:${revealedCount}`) < MOLES_BOMB_PROB
     const kind: GridTileKind = bomb ? 'bomb' : 'gem'
     const nextCells: GridTile[] = cells.map((cell, cellIndex): GridTile => cellIndex === index ? { ...cell, revealed: true, kind, label: bomb ? 'BOMB' : 'GEM' } : cell)
     setCells(nextCells)
@@ -54,22 +55,22 @@ export function MolesGame() {
     }
     playSound('win')
     const nextHits = hits + 1
-    const nextMultiplier = 1 + nextHits * 0.32
+    const nextMultiplier = molesMultiplier(nextHits)
     setHits(nextHits)
     setMultiplier(nextMultiplier)
-    if (nextHits >= 6 || nextCells.every(cell => cell.revealed)) {
-      const payout = stake * nextMultiplier
+    if (nextHits >= MOLES_MAX_HITS || nextCells.every(cell => cell.revealed)) {
+      const payout = round2(stake * nextMultiplier)
       creditReturn(payout, 'moles', { multiplier: nextMultiplier, reason: 'clear' })
       playSound('bigwin')
       finish(payout, true, `Gem streak complete at ${formatMultiplier(nextMultiplier)}.`)
       return
     }
-    setMessage(`Gem found. ${formatCredits(stake * nextMultiplier)} available to secure.`)
+    setMessage(`Gem found. ${formatCredits(round2(stake * nextMultiplier))} available to secure.`)
   }
 
   const cashOut = () => {
     if (!active || hits === 0) return
-    const payout = stake * multiplier
+    const payout = round2(stake * multiplier)
     creditReturn(payout, 'moles', { multiplier, reason: 'cashout' })
     playSound('cashout')
     finish(payout, true, `Gem streak secured at ${formatMultiplier(multiplier)}.`)

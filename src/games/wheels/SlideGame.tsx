@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { BetResult } from '../../core/types'
 import { nextRoll } from '../../core/rng'
-import { formatCredits, formatMultiplier } from '../../core/format'
+import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { evaluateSlide, slideOutcomeFromRoll } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import { GameWorkspace } from '../../ui'
@@ -35,9 +36,7 @@ function outcomeIndexFor(multiplier: number) {
 }
 
 function sampledMultiplierFor(roll: number) {
-  // The curve is intentionally front-loaded so lower targets remain common while
-  // every round still comes from the provable fairness receipt.
-  return 1.1 + Math.pow(Math.min(1, Math.max(0, roll)), 2.15) * 98.9
+  return slideOutcomeFromRoll(roll)
 }
 
 export function SlideGame() {
@@ -63,8 +62,9 @@ export function SlideGame() {
     if (!active) return
     pendingRef.current = null
     clearCompletionTimer()
-    const won = active.sampledMultiplier >= active.target
-    const payout = won ? active.stake * active.target : 0
+    const evaluated = evaluateSlide(active.receipt.roll, active.target)
+    const won = evaluated.won
+    const payout = won ? round2(active.stake * evaluated.multiplier) : 0
     creditReturn(payout, 'slide', {
       target: active.target,
       sampledMultiplier: active.sampledMultiplier,

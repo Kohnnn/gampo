@@ -1,16 +1,19 @@
 import { useCallback, useState } from 'react'
 import { PixiPlinkoBoard, type PlinkoRisk } from '../../engines/showcase'
 import { GameWorkspace } from '../../ui'
-import { nextInt, nextRoll } from '../../core/rng'
+import { nextFloat, nextRoll } from '../../core/rng'
+import { round2 } from '../../core/format'
+import { PLINKO_LADDERS, PLINKO_PEG_STEPS, plinkoBucketFromRolls } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
 const risks: PlinkoRisk[] = ['low', 'medium', 'high']
-const ladders: Record<PlinkoRisk, number[]> = {
-  low: [1.4, 1.15, 1, 0.85, 0.7, 0.85, 1, 1.15, 1.4],
-  medium: [5, 2, 1.4, 0.9, 0.5, 0.9, 1.4, 2, 5],
-  high: [15, 5, 2, 0.5, 0.2, 0.5, 2, 5, 15],
+const ladders = PLINKO_LADDERS
+
+function sampleBinomialBucket(): number {
+  const steps = Array.from({ length: PLINKO_PEG_STEPS }, (_, idx) => nextFloat(`plinko:peg:${idx}`))
+  return plinkoBucketFromRolls(steps)
 }
 
 export function PlinkoGame() {
@@ -26,7 +29,6 @@ export function PlinkoGame() {
   const [targetBucket, setTargetBucket] = useState<number | undefined>()
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
-  const multipliers = ladders[risk]
 
   const onPlay = useCallback((amount: number) => {
     const total = amount * balls
@@ -35,28 +37,28 @@ export function PlinkoGame() {
     setRemaining(balls)
     setRunning(true)
     setRoundKey((value) => value + 1)
-    setTargetBucket(nextInt(`plinko:bucket:${Date.now()}`, multipliers.length))
+    setTargetBucket(sampleBinomialBucket())
     playSound('chip')
-  }, [balls, multipliers.length, placeStake])
+  }, [balls, placeStake])
 
   const onBucket = useCallback((bucket: number, multiplier: number) => {
     setLastMultiplier(multiplier)
     playSound(multiplier >= 2 ? 'win' : 'tick')
     const nextRemaining = remaining - 1
-    const payout = stake * multiplier
+    const payout = round2(stake * multiplier)
     creditReturn(payout, 'plinko', { risk, rows, bucket, multiplier })
     const receipt = nextRoll('plinko')
-    const result: BetResult = { id: `plinko-${receipt.nonce}`, game: 'plinko', stake, payout, net: payout - stake, multiplier, won: payout >= stake, nonce: receipt.nonce, roll: receipt.roll, fairness: receipt, createdAt: Date.now(), meta: { risk, rows, bucket } }
+    const result: BetResult = { id: `plinko-${receipt.nonce}`, game: 'plinko', stake, payout, net: round2(payout - stake), multiplier, won: payout >= stake, nonce: receipt.nonce, roll: receipt.roll, fairness: receipt, createdAt: Date.now(), meta: { risk, rows, bucket } }
     setResults((current) => [result, ...current].slice(0, 8))
     if (nextRemaining > 0) {
       setRemaining(nextRemaining)
       setRoundKey((value) => value + 1)
-      setTargetBucket(nextInt(`plinko:bucket:${receipt.nonce}`, multipliers.length))
+      setTargetBucket(sampleBinomialBucket())
     } else {
       setRemaining(0)
       setRunning(false)
     }
-  }, [creditReturn, remaining, risk, rows, stake, multipliers.length])
+  }, [creditReturn, remaining, risk, rows, stake])
 
   return <GameWorkspace game="plinko" onPlay={onPlay} results={results} activeRound={running}>
     <div className="space-y-3">

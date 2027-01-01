@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { GameWorkspace } from '../../ui/GameWorkspace'
 import { PixiCrashCanvas } from '../../engines/curve'
-import { formatMultiplier } from '../../core/format'
+import { formatMultiplier, round2 } from '../../core/format'
+import { crashPointFromRoll } from '../../core/gameMath'
 import { nextRange, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
@@ -40,7 +41,12 @@ export function CrashGame() {
   }, [active, crashed, crashAt, reducedMotion])
 
   useEffect(() => {
-    if (!active || crashed || multiplier < crashAt) return
+    if (!active || crashed) return
+    if (crashAt >= autoTarget && multiplier >= autoTarget) {
+      cashOut(autoTarget)
+      return
+    }
+    if (multiplier < crashAt) return
     setCrashed(true)
     setActive(false)
     playSound('explode')
@@ -59,16 +65,12 @@ export function CrashGame() {
         meta: { outcome: 'burst' },
       }))
     setResults((current) => [...losses, ...current].slice(0, 10))
-  }, [active, crashed, multiplier, crashAt, roundStake, secondRoundStake])
+  }, [active, crashed, multiplier, crashAt, autoTarget, roundStake, secondRoundStake])
 
-  useEffect(() => {
-    if (!active || crashed || multiplier < autoTarget || multiplier >= crashAt) return
-    cashOut()
-  }, [active, crashed, multiplier, autoTarget])
-
-  function cashOut() {
+  function cashOut(targetOverride?: number) {
     if (!active || crashed) return
-    const exitMultiplier = Math.max(1, multiplier)
+    const exitMultiplier = Math.min(crashAt, Math.max(1, targetOverride ?? multiplier))
+    if (exitMultiplier <= 1 && crashAt <= 1) return
     setActive(false)
     setCashoutFlash(true)
     window.setTimeout(() => setCashoutFlash(false), 700)
@@ -76,14 +78,14 @@ export function CrashGame() {
     const now = Date.now()
     const stakes = [roundStake, secondRoundStake].filter((stake) => stake > 0)
     const wins = stakes.map((stake, index) => {
-      const payout = Number((stake * exitMultiplier).toFixed(2))
+      const payout = round2(stake * exitMultiplier)
       creditReturn(payout, 'crash', { multiplier: exitMultiplier, line: index + 1 })
       return {
         id: `crash-${now}-${index}`,
         game: 'crash' as const,
         stake,
         payout,
-        net: payout - stake,
+        net: round2(payout - stake),
         multiplier: exitMultiplier,
         won: true,
         createdAt: now,
@@ -93,12 +95,15 @@ export function CrashGame() {
   }
 
   function startRound(stake: number) {
-    const second = dual ? Math.max(1, Math.min(secondStake, balance - stake)) : 0
+    const remaining = balance - stake
+    const second = dual && remaining >= 1 && Number.isFinite(secondStake) && secondStake >= 1
+      ? Math.min(secondStake, remaining)
+      : 0
     const total = stake + second
     if (total > balance || !placeStake(stake, 'crash') || (second > 0 && !placeStake(second, 'crash'))) return
     const stopRoll = nextRoll('crash:stop')
-    const generatedStop = Number((1.2 + Math.pow(Math.max(0.02, 1 - stopRoll.roll), -0.42) * 0.65).toFixed(3))
-    setCrashAt(Math.min(1000, Math.max(1.2, generatedStop)))
+    const generatedStop = crashPointFromRoll(stopRoll.roll)
+    setCrashAt(generatedStop)
     setMultiplier(1)
     setCrashed(false)
     setCashoutFlash(false)
@@ -128,7 +133,7 @@ export function CrashGame() {
       game="crash"
       onPlay={startRound}
       activeRound={active}
-      onCashOut={active ? cashOut : undefined}
+      onCashOut={active && multiplier > 1 ? () => cashOut() : undefined}
       results={results}
       betDockChildren={
         <>
@@ -230,10 +235,10 @@ export function CrashGame() {
               <span className="text-xs text-slate-500">Flight multipliers will appear here after each launch.</span>
             )}
           </div>
-          {active && (
+          {active && multiplier > 1 && (
             <button
               type="button"
-              onClick={cashOut}
+              onClick={() => cashOut()}
               className="rounded-2xl border-2 border-emerald-300 bg-emerald-400 px-6 py-3 text-sm font-black text-obsidian-950 shadow-[0_0_30px_rgba(52,211,153,.65)] transition hover:bg-emerald-300"
             >
               Cash Out {formatMultiplier(multiplier)}

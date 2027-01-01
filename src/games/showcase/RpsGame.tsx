@@ -1,17 +1,24 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { Flame, ShieldCheck, Swords, Trophy } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
 import { nextInt } from '../../core/rng'
+import { round2 } from '../../core/format'
+import {
+  RPS_CHOICES,
+  RPS_TIE_MULTIPLIER,
+  RPS_WIN_MULTIPLIER,
+  evaluateRps,
+  type RpsChoice,
+} from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
 
-type Choice = 'rock' | 'paper' | 'scissors'
+type Choice = RpsChoice
 type Outcome = 'idle' | 'win' | 'tie' | 'lose'
 
-const CHOICES: readonly Choice[] = ['rock', 'paper', 'scissors']
-const BEATS: Record<Choice, Choice> = { rock: 'scissors', paper: 'rock', scissors: 'paper' }
+const CHOICES = RPS_CHOICES
 const CHOICE_META: Record<Choice, { label: string; beatsLabel: string; accent: string }> = {
   rock: { label: 'Rock', beatsLabel: 'Crushes Scissors', accent: 'from-amber-400/30 to-amber-600/10 border-amber-300/50 text-amber-200' },
   paper: { label: 'Paper', beatsLabel: 'Wraps Rock', accent: 'from-cyan-400/30 to-cyan-600/10 border-cyan-300/50 text-cyan-200' },
@@ -112,7 +119,7 @@ export function RpsGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
 
-  const multiplier = useMemo(() => Math.min(8, Number((1.8 + streak * 0.35).toFixed(2))), [streak])
+  const multiplier = RPS_WIN_MULTIPLIER
 
   const onPlay = (stake: number) => {
     if (!placeStake(stake, GAME)) return
@@ -121,16 +128,17 @@ export function RpsGame() {
     setOpponent(enemy)
     setRound(nextRound)
 
-    const won = BEATS[choice] === enemy
-    const tied = choice === enemy
-    const nextOutcome: Outcome = won ? 'win' : tied ? 'tie' : 'lose'
-    const payout = Math.round(((won ? stake * multiplier : tied ? stake * 0.25 : 0) + Number.EPSILON) * 100) / 100
+    const evaluated = evaluateRps(choice, enemy)
+    const won = evaluated.outcome === 'win'
+    const tied = evaluated.outcome === 'tie'
+    const nextOutcome: Outcome = evaluated.outcome
+    const payout = round2(stake * evaluated.multiplier)
 
     if (payout > 0) {
       creditReturn(payout, GAME, { choice, opponent: enemy, streak: won ? streak + 1 : streak })
     }
 
-    const nextStreak = won ? streak + 1 : 0
+    const nextStreak = won ? streak + 1 : tied ? streak : 0
     setStreak(nextStreak)
     setOutcome(nextOutcome)
     setLastPayout(payout)
@@ -141,8 +149,8 @@ export function RpsGame() {
       game: GAME,
       stake,
       payout,
-      net: payout - stake,
-      multiplier: payout ? payout / stake : 0,
+      net: round2(payout - stake),
+      multiplier: evaluated.multiplier,
       won,
       createdAt: Date.now(),
       meta: { choice, opponent: enemy, tied },
@@ -154,7 +162,7 @@ export function RpsGame() {
     outcome === 'win'
       ? `VICTORY · ${CHOICE_META[choice].beatsLabel.toUpperCase()} · +${lastPayout.toFixed(2)} CR`
       : outcome === 'tie'
-        ? `MIRRORED SIGN · 0.25x REFUND (+${lastPayout.toFixed(2)} CR)`
+        ? `MIRRORED SIGN · ${RPS_TIE_MULTIPLIER.toFixed(2)}x PUSH (+${lastPayout.toFixed(2)} CR)`
         : outcome === 'lose'
           ? `RIVAL TAKES ROUND · ${CHOICE_META[opponent].beatsLabel.toUpperCase()}`
           : 'SELECT YOUR SIGN & LAUNCH THE DUEL'
@@ -289,21 +297,21 @@ export function RpsGame() {
               </span>
             </div>
             <span className="text-lg font-black text-gold-300">
-              {multiplier.toFixed(2)}x <span className="text-xs font-normal text-slate-500">/ 8.00x max</span>
+              {multiplier.toFixed(2)}x <span className="text-xs font-normal text-slate-500">per win</span>
             </span>
           </div>
           <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-white/10">
             <motion.div
               className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-teal-300 to-gold-300"
               initial={false}
-              animate={{ width: `${Math.min(100, (multiplier / 8) * 100)}%` }}
+              animate={{ width: `${Math.min(100, (streak / 5) * 100)}%` }}
               transition={{ type: 'spring', stiffness: 200, damping: 24 }}
             />
           </div>
           <div className="mt-2 flex justify-between text-[10px] font-semibold text-slate-500">
-            <span>Base 1.80x</span>
-            <span>+0.35x / Win</span>
-            <span>Tie = 0.25x Refund</span>
+            <span>Win = {RPS_WIN_MULTIPLIER.toFixed(2)}x</span>
+            <span>Tie = {RPS_TIE_MULTIPLIER.toFixed(2)}x Push</span>
+            <span>98.00% RTP</span>
           </div>
         </div>
       </div>

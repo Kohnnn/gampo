@@ -5,84 +5,23 @@ import { ChipStack, DiceDome, PixiTableStage } from '../../engines/table'
 import { nextInt } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
+import {
+  SIC_BO_ALL_BETS,
+  SIC_BO_COMBO_BETS,
+  SIC_BO_EXACT_TOTAL_BETS,
+  SIC_BO_OUTSIDE_BETS,
+  evaluateSicBoBet,
+  type SicBoBetDef,
+} from '../../core/gameMath'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
-export interface SicBoBetOption {
-  readonly id: string
-  readonly label: string
-  readonly subtitle: string
-  readonly multiplier: number
-  readonly group: 'outside' | 'combo' | 'total'
-  readonly targetTotal?: number
-}
+export type SicBoBetOption = SicBoBetDef
 
-const OUTSIDE_BETS: readonly SicBoBetOption[] = [
-  { id: 'small', label: 'Small', subtitle: '4–10 (no triple)', multiplier: 2, group: 'outside' },
-  { id: 'big', label: 'Big', subtitle: '11–17 (no triple)', multiplier: 2, group: 'outside' },
-  { id: 'odd', label: 'Odd', subtitle: 'Odd sum (no triple)', multiplier: 2, group: 'outside' },
-  { id: 'even', label: 'Even', subtitle: 'Even sum (no triple)', multiplier: 2, group: 'outside' },
-]
-
-const COMBO_BETS: readonly SicBoBetOption[] = [
-  { id: 'any-double', label: 'Any Double', subtitle: 'Two+ matching dice', multiplier: 2, group: 'combo' },
-  { id: 'any-triple', label: 'Any Triple', subtitle: 'All 3 dice match', multiplier: 30, group: 'combo' },
-]
-
-const TOTAL_MULTIPLIERS: Record<number, number> = {
-  4: 60,
-  5: 30,
-  6: 18,
-  7: 12,
-  8: 8,
-  9: 6,
-  10: 6,
-  11: 6,
-  12: 6,
-  13: 8,
-  14: 12,
-  15: 18,
-  16: 30,
-  17: 60,
-}
-
-const EXACT_TOTAL_BETS: readonly SicBoBetOption[] = Array.from({ length: 14 }, (_, idx) => {
-  const total = idx + 4
-  const mult = TOTAL_MULTIPLIERS[total]
-  return {
-    id: `total-${total}`,
-    label: `Total ${total}`,
-    subtitle: `Exact sum ${total}`,
-    multiplier: mult,
-    group: 'total',
-    targetTotal: total,
-  }
-})
-
-const ALL_BETS: readonly SicBoBetOption[] = [...OUTSIDE_BETS, ...COMBO_BETS, ...EXACT_TOTAL_BETS]
-
-function evaluateSicBoBet(bet: SicBoBetOption, dice: [number, number, number]): boolean {
-  const total = dice[0] + dice[1] + dice[2]
-  const isTriple = dice[0] === dice[1] && dice[1] === dice[2]
-  const hasDouble = new Set(dice).size < 3
-
-  switch (bet.id) {
-    case 'small':
-      return total >= 4 && total <= 10 && !isTriple
-    case 'big':
-      return total >= 11 && total <= 17 && !isTriple
-    case 'odd':
-      return total % 2 === 1 && !isTriple
-    case 'even':
-      return total % 2 === 0 && !isTriple
-    case 'any-double':
-      return hasDouble
-    case 'any-triple':
-      return isTriple
-    default:
-      return bet.targetTotal !== undefined && total === bet.targetTotal
-  }
-}
+const OUTSIDE_BETS = SIC_BO_OUTSIDE_BETS
+const COMBO_BETS = SIC_BO_COMBO_BETS
+const EXACT_TOTAL_BETS = SIC_BO_EXACT_TOTAL_BETS
+const ALL_BETS = SIC_BO_ALL_BETS
 
 export function SicBoGame() {
   const [selectedId, setSelectedId] = useState<string>('small')

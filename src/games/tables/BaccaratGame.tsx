@@ -2,6 +2,13 @@ import { useState } from 'react'
 import { GameWorkspace } from '../../ui'
 import { ChipStack, PixiTableStage, PlayingCard } from '../../engines/table'
 import { shuffle } from '../../core/rng'
+import { round2 } from '../../core/format'
+import {
+  baccaratBankerDraws,
+  baccaratHandValue,
+  baccaratPayoutMultiplier,
+  type BaccaratSelection,
+} from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
@@ -26,19 +33,8 @@ function makeShoe() {
   )
 }
 
-function handValue(cards: Card[]) {
-  return cards.reduce((sum, card) => sum + card.value, 0) % 10
-}
-
-function bankerDraws(bankerTotal: number, playerThird: number | undefined) {
-  if (playerThird === undefined) return bankerTotal <= 5
-  if (bankerTotal <= 2) return true
-  if (bankerTotal === 3) return playerThird !== 8
-  if (bankerTotal === 4) return ![0, 1, 8, 9].includes(playerThird)
-  if (bankerTotal === 5) return ![0, 1, 2, 3, 8, 9].includes(playerThird)
-  if (bankerTotal === 6) return [6, 7].includes(playerThird)
-  return false
-}
+const handValue = baccaratHandValue
+const bankerDraws = baccaratBankerDraws
 
 function IdleBaccaratSlots({ label }: { label: string }) {
   return (
@@ -109,7 +105,7 @@ export function BaccaratGame() {
   const [player, setPlayer] = useState<Card[]>([])
   const [banker, setBanker] = useState<Card[]>([])
   const [message, setMessage] = useState('Select a side and place a practice stake')
-  const [selection, setSelection] = useState<'Player' | 'Banker' | 'Tie' | 'Player Pair' | 'Banker Pair'>('Player')
+  const [selection, setSelection] = useState<BaccaratSelection>('Player')
   const [results, setResults] = useState<BetResult[]>([])
   const [stake, setStake] = useState(0)
   const placeStake = useWalletStore((state) => state.placeStake)
@@ -137,43 +133,29 @@ export function BaccaratGame() {
     setStake(amount)
     const playerTotal = handValue(nextPlayer)
     const bankerTotal = handValue(nextBanker)
-    const outcome = playerTotal > bankerTotal ? 'Player' : playerTotal < bankerTotal ? 'Banker' : 'Tie'
-    const pair =
-      nextPlayer[0].rank === nextPlayer[1].rank
-        ? 'Player Pair'
-        : nextBanker[0].rank === nextBanker[1].rank
-          ? 'Banker Pair'
-          : ''
-    const multiplier =
-      selection === 'Tie'
-        ? outcome === 'Tie'
-          ? 9
-          : 0
-        : selection.endsWith('Pair')
-          ? selection === pair
-            ? 12
-            : 0
-          : selection === outcome
-            ? outcome === 'Banker'
-              ? 1.95
-              : 2
-            : 0
-    const payout = multiplier ? amount * multiplier : 0
-    if (payout) creditReturn(payout, 'baccarat', { selection, outcome })
+    const settled = baccaratPayoutMultiplier(nextPlayer, nextBanker, selection)
+    const { outcome, multiplier, playerPair, bankerPair } = settled
+    const pair = playerPair && bankerPair ? 'Both Pairs' : playerPair ? 'Player Pair' : bankerPair ? 'Banker Pair' : ''
+    const payout = multiplier > 0 ? round2(amount * multiplier) : 0
+    if (payout > 0) creditReturn(payout, 'baccarat', { selection, outcome })
     const result: BetResult = {
       id: `bac-${Date.now()}`,
       game: 'baccarat',
       stake: amount,
       payout,
-      net: payout - amount,
+      net: round2(payout - amount),
       multiplier,
-      won: payout > 0,
+      won: payout > amount,
       createdAt: Date.now(),
-      meta: { outcome, player: playerTotal, banker: bankerTotal, pair, playerThird },
+      meta: { outcome, player: playerTotal, banker: bankerTotal, pair, playerPair, bankerPair, playerThird },
     }
     setResults((old) => [result, ...old].slice(0, 8))
-    setMessage(`${outcome} wins · P ${playerTotal} / B ${bankerTotal}`)
-    playSound(payout ? 'win' : 'lose')
+    setMessage(
+      outcome === 'Tie' && (selection === 'Player' || selection === 'Banker')
+        ? `Tie push · stake returned (P ${playerTotal} / B ${bankerTotal})`
+        : `${outcome} wins · P ${playerTotal} / B ${bankerTotal}`,
+    )
+    playSound(payout > amount ? 'win' : payout > 0 ? 'click' : 'lose')
   }
 
   const dock = (

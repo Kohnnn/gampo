@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { GameWorkspace } from '../../ui/GameWorkspace'
 import { OdometerDisplay } from '../../engines/curve'
-import { formatMultiplier, formatPct } from '../../core/format'
+import { formatMultiplier, formatPct, round2 } from '../../core/format'
+import { evaluateLimbo, limboWinChance } from '../../core/gameMath'
 import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
@@ -20,21 +21,18 @@ export function LimboGame() {
     setRolling(true)
     playSound('spin')
     const receipt = nextRoll('limbo')
-    const generated = Number((1.01 + Math.pow(Math.max(0.0001, receipt.roll), 2.35) * 9998.99).toFixed(2))
+    const evaluation = evaluateLimbo(receipt.roll, target)
     window.setTimeout(() => {
-      setRolled(generated)
+      setRolled(evaluation.generated)
       setRolling(false)
-      const won = generated >= target
-      const chance = Math.max(0.01, Math.min(99, (1 / target) * 97))
-      const multiplier = Number((100 / chance).toFixed(4))
-      const payout = won ? Number((stake * multiplier).toFixed(2)) : 0
-      if (won) { creditReturn(payout, 'limbo', { target, chance, roll: receipt.roll }); playSound('win') } else playSound('lose')
-      const result: BetResult = { id: `limbo-${Date.now()}`, game: 'limbo', stake, payout, net: payout - stake, multiplier: won ? multiplier : 0, won, nonce: receipt.nonce, roll: receipt.roll, fairness: receipt, createdAt: Date.now(), meta: { target, generated, chance } }
+      const payout = evaluation.won ? round2(stake * evaluation.multiplier) : 0
+      if (evaluation.won) { creditReturn(payout, 'limbo', { target: evaluation.target, chance: evaluation.chance, roll: receipt.roll }); playSound('win') } else playSound('lose')
+      const result: BetResult = { id: `limbo-${Date.now()}`, game: 'limbo', stake, payout, net: round2(payout - stake), multiplier: evaluation.multiplier, won: evaluation.won, nonce: receipt.nonce, roll: receipt.roll, fairness: receipt, createdAt: Date.now(), meta: { target: evaluation.target, generated: evaluation.generated, chance: evaluation.chance } }
       setResults((current) => [result, ...current].slice(0, 10))
     }, 260)
   }
 
-  const winChance = Math.max(0.01, Math.min(99, (1 / target) * 97))
+  const winChance = limboWinChance(target)
   return <GameWorkspace game="limbo" onPlay={play} results={results} betDockChildren={<div className="rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-3 text-xs text-slate-300">Targets from <strong className="text-white">1.01x</strong> to <strong className="text-white">10,000x</strong>. Higher targets show a slimmer practice win zone.</div>}>
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex items-center justify-between"><div><p className="text-xs uppercase tracking-[.2em] text-slate-500">Instant multiplier lab</p><h2 className="mt-1 text-2xl font-black text-white">Set the target, read the roll</h2></div><span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs text-cyan-200">{rolling ? 'Rolling' : 'Ready'}</span></div>

@@ -2,17 +2,14 @@ import { useState } from 'react'
 import { GameWorkspace } from '../../ui'
 import { PixiDartboard } from '../../engines/showcase'
 import { nextFloat } from '../../core/rng'
+import { round2 } from '../../core/format'
+import { DARTS_TIERS } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
 
 const game: GameSlug = 'darts'
-const tiers = [
-  { id: 'easy', label: 'Easy', multiplier: 1.25, chance: 0.82 },
-  { id: 'med', label: 'Med', multiplier: 2.1, chance: 0.58 },
-  { id: 'hard', label: 'Hard', multiplier: 4.2, chance: 0.31 },
-  { id: 'expert', label: 'Expert', multiplier: 8.5, chance: 0.14 },
-] as const
+const tiers = DARTS_TIERS
 
 export function DartsGame() {
   const [tierId, setTierId] = useState<(typeof tiers)[number]['id']>('med')
@@ -35,7 +32,7 @@ export function DartsGame() {
     playSound('deal')
     window.setTimeout(() => {
       setThrowing(false)
-      const payout = success ? stake * tier.multiplier : 0
+      const payout = success ? round2(stake * tier.multiplier) : 0
       if (payout > 0) creditReturn(payout, game, { tier: tier.id })
       setHit(success ? tier.multiplier : 0)
       playSound(success ? (tier.id === 'expert' ? 'bigwin' : 'win') : 'lose')

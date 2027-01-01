@@ -18,6 +18,7 @@ import {
 import { GameWorkspace } from '../../ui'
 import { PixiTableStage } from '../../engines/table'
 import { shuffle } from '../../core/rng'
+import { tarotPayoutMultiplier } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
@@ -47,19 +48,7 @@ const ARCANA_DECK: readonly ArcanaCard[] = [
   { name: 'Strength', numeral: 'VIII', epithet: 'Quiet Resolve', radiant: false, icon: Gem },
 ]
 
-function payoutMultiplier(radiantCount: number, spread: 3 | 5): number {
-  if (spread === 3) {
-    if (radiantCount >= 3) return 8
-    if (radiantCount === 2) return 4
-    if (radiantCount === 1) return 2
-    return 0
-  }
-  if (radiantCount >= 4) return 10
-  if (radiantCount === 3) return 5
-  if (radiantCount === 2) return 3
-  if (radiantCount === 1) return 1.4
-  return 0
-}
+const payoutMultiplier = tarotPayoutMultiplier
 
 export function TarotGame() {
   const [count, setCount] = useState<3 | 5>(3)
@@ -330,30 +319,30 @@ export function TarotGame() {
               <>
                 <div className="rounded-xl border border-white/10 bg-obsidian-950/60 p-2.5">
                   <span className="block text-[10px] uppercase tracking-wider text-slate-400">1 Radiant</span>
-                  <strong className="mt-0.5 block text-sm font-black text-gold-300">2.0x</strong>
+                  <strong className="mt-0.5 block text-sm font-black text-gold-300">0.8x</strong>
                 </div>
                 <div className="rounded-xl border border-gold-300/25 bg-gold-400/10 p-2.5">
                   <span className="block text-[10px] uppercase tracking-wider text-gold-200/80">2 Radiant</span>
-                  <strong className="mt-0.5 block text-sm font-black text-gold-300">4.0x</strong>
+                  <strong className="mt-0.5 block text-sm font-black text-gold-300">2.1x</strong>
                 </div>
                 <div className="rounded-xl border border-gold-300/45 bg-gold-400/15 p-2.5">
                   <span className="block text-[10px] uppercase tracking-wider text-gold-200">3 Radiant</span>
-                  <strong className="mt-0.5 block text-sm font-black text-gold-200">8.0x</strong>
+                  <strong className="mt-0.5 block text-sm font-black text-gold-200">5.5x</strong>
                 </div>
               </>
             ) : (
               <>
                 <div className="rounded-xl border border-white/10 bg-obsidian-950/60 p-2.5">
                   <span className="block text-[10px] uppercase tracking-wider text-slate-400">1 Radiant</span>
-                  <strong className="mt-0.5 block text-sm font-black text-gold-300">1.4x</strong>
+                  <strong className="mt-0.5 block text-sm font-black text-gold-300">0.4x</strong>
                 </div>
                 <div className="rounded-xl border border-gold-300/25 bg-gold-400/10 p-2.5">
                   <span className="block text-[10px] uppercase tracking-wider text-gold-200/80">2 Radiant</span>
-                  <strong className="mt-0.5 block text-sm font-black text-gold-300">3.0x</strong>
+                  <strong className="mt-0.5 block text-sm font-black text-gold-300">1.0x</strong>
                 </div>
                 <div className="rounded-xl border border-gold-300/45 bg-gold-400/15 p-2.5">
-                  <span className="block text-[10px] uppercase tracking-wider text-gold-200">3+ Radiant</span>
-                  <strong className="mt-0.5 block text-sm font-black text-gold-200">5.0x – 10x</strong>
+                  <span className="block text-[10px] uppercase tracking-wider text-gold-200">3–4 Radiant</span>
+                  <strong className="mt-0.5 block text-sm font-black text-gold-200">2.5x – 4.5x</strong>
                 </div>
               </>
             )}

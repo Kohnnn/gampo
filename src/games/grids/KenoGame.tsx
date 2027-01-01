@@ -5,15 +5,12 @@ import { shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { playSound } from '../../core/audio'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { kenoPayoutMultiplier, type KenoRiskLevel } from '../../core/gameMath'
 import type { BetResult } from '../../core/types'
 
-type KenoRisk = 'low' | 'medium' | 'high'
+type KenoRisk = KenoRiskLevel
 const riskLabels: Record<KenoRisk, string> = { low: 'Low', medium: 'Med', high: 'High' }
-const payoutFor = (risk: KenoRisk, picked: number, matches: number) => {
-  if (matches === 0) return 0
-  const base = risk === 'low' ? 0.35 : risk === 'medium' ? 0.5 : 0.75
-  return round2(Math.max(0, (matches * matches * base) / Math.max(1, picked / 2)))
-}
+const payoutFor = kenoPayoutMultiplier
 
 export function KenoGame() {
   const placeStake = useWalletStore((state) => state.placeStake)

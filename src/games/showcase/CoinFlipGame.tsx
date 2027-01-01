@@ -2,6 +2,8 @@ import { useCallback, useState } from 'react'
 import { PixiCoinFlip, type CoinFace } from '../../engines/showcase'
 import { GameWorkspace } from '../../ui'
 import { nextFloat, nextRoll } from '../../core/rng'
+import { round2 } from '../../core/format'
+import { coinFlipOutcome, coinFlipStreakMultiplier } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
@@ -21,7 +23,7 @@ export function CoinFlipGame() {
   const creditReturn = useWalletStore((state) => state.creditReturn)
 
   const flip = useCallback(() => {
-    const nextFace: CoinFace = nextFloat('coinflip:outcome') >= 0.5 ? 'heads' : 'tails'
+    const nextFace: CoinFace = coinFlipOutcome(nextFloat('coinflip:outcome'))
     setFace(nextFace)
     setLanded(false)
     setSpinning(true)
@@ -69,17 +71,17 @@ export function CoinFlipGame() {
         return
       }
       const nextStreak = streak + 1
-      const nextMultiplier = Number((multiplier * 1.85).toFixed(2))
+      const nextMultiplier = coinFlipStreakMultiplier(nextStreak)
       setStreak(nextStreak)
       setMultiplier(nextMultiplier)
       playSound('win')
     },
-    [choice, multiplier, stake, streak],
+    [choice, stake, streak],
   )
 
   const cashOut = useCallback(() => {
     if (!active || !landed || multiplier <= 1) return
-    const payout = stake * multiplier
+    const payout = round2(stake * multiplier)
     creditReturn(payout, 'coinflip', { streak, multiplier, choice })
     const receipt = nextRoll('coinflip:cashout')
     const result: BetResult = {

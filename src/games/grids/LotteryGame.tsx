@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { BetResult } from '../../core/types'
 import { nextRoll, shuffle } from '../../core/rng'
-import { formatCredits } from '../../core/format'
+import { formatCredits, round2 } from '../../core/format'
+import { lotteryMultiplier } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import { GameWorkspace } from '../../ui/GameWorkspace'
 import { GridTileBoard, type GridTile, type GridTileKind } from '../../engines/grid'
 
 const NUMBERS = Array.from({ length: 49 }, (_, index) => index + 1)
-const TIERS = [['6 matches', '25.00x'], ['5 matches', '5.00x'], ['4 matches', '2.00x'], ['3 matches', '1.00x'], ['Bonus only', '1.50x']]
+const TIERS = [['6 matches', '250,000x'], ['5 matches', '5,000x'], ['4 matches', '250x'], ['3 matches', '25x'], ['Bonus only', '7.80x']]
 
 export function LotteryGame() {
   const [stake, setStake] = useState(10)
@@ -37,8 +38,8 @@ export function LotteryGame() {
     const winningBonus = winning[6]
     const matches = ticket.filter(number => drawnMain.includes(number)).length
     const bonusHit = bonus !== null && bonus === winningBonus
-    const multiplier = matches >= 6 ? 25 : matches === 5 ? 5 : matches === 4 ? 2 : matches === 3 ? 1 : bonusHit ? 1.5 : 0
-    const payout = stake * multiplier
+    const multiplier = lotteryMultiplier(matches, bonusHit)
+    const payout = round2(stake * multiplier)
     if (payout > 0) creditReturn(payout, 'lottery', { matches, bonusHit, multiplier })
     const result: BetResult = { id: `lottery-${Date.now()}`, game: 'lottery', stake, payout, net: payout - stake, multiplier, won: payout > 0, nonce: nextRoll('lottery:result').nonce, createdAt: Date.now(), meta: { matches, bonusHit, winningBonus } }
     setResults(previous => [result, ...previous].slice(0, 8))
@@ -59,7 +60,12 @@ export function LotteryGame() {
 
   const toggleNumber = (number: number) => {
     if (active || drawing) return
-    if (bonusMode) { setBonus(current => current === number ? null : number); return }
+    if (bonusMode) {
+      if (ticket.includes(number)) return
+      setBonus(current => current === number ? null : number)
+      return
+    }
+    if (bonus === number) return
     setTicket(current => current.includes(number) ? current.filter(value => value !== number) : current.length >= 6 ? current : [...current, number])
   }
   const quickPick = () => {

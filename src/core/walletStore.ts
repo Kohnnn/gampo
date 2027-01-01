@@ -3,6 +3,7 @@ import {
     readStorage,
     writeStorage,
 } from '../utils/storage.js'
+import { round2 } from './format'
 import type {
     AchievementDef,
     CaseDrop,
@@ -146,37 +147,46 @@ export const walletStore = create<WalletState>((set, get) => ({
 
     placeStake(amount, game) {
         if (!finitePositive(amount)) return false
+        const safeAmount = round2(amount)
+        if (!finitePositive(safeAmount)) return false
         const state = get()
-        if (amount > state.balance) return false
-        const balance = state.balance - amount
+        if (safeAmount > state.balance) return false
+        const balance = round2(state.balance - safeAmount)
+        if (!finiteNonNegative(balance)) return false
         set({
             balance,
-            totalWagered: state.totalWagered + amount,
-            history: [...state.history, ledgerEntry('stake', -amount, game, balance)],
-            xp: state.xp + Math.max(1, Math.floor(amount / 10)),
+            totalWagered: round2(state.totalWagered + safeAmount),
+            history: [...state.history, ledgerEntry('stake', -safeAmount, game, balance)],
+            xp: state.xp + Math.max(1, Math.floor(safeAmount / 10)),
         })
         return true
     },
 
     creditReturn(amount, game, meta) {
         if (!finiteNonNegative(amount)) return false
+        const safeAmount = round2(amount)
+        if (!finiteNonNegative(safeAmount)) return false
         const state = get()
-        const balance = state.balance + amount
+        const balance = round2(state.balance + safeAmount)
+        if (!finiteNonNegative(balance)) return false
         set({
             balance,
-            totalWon: state.totalWon + amount,
-            history: [...state.history, ledgerEntry('return', amount, game, balance, meta)],
+            totalWon: round2(state.totalWon + safeAmount),
+            history: [...state.history, ledgerEntry('return', safeAmount, game, balance, meta)],
         })
         return true
     },
 
     claimPracticeCredits(amount = 100) {
         if (!finitePositive(amount)) return false
+        const safeAmount = round2(amount)
+        if (!finitePositive(safeAmount)) return false
         const state = get()
-        const balance = state.balance + amount
+        const balance = round2(state.balance + safeAmount)
+        if (!finiteNonNegative(balance)) return false
         set({
             balance,
-            history: [...state.history, ledgerEntry('practice-credit', amount, undefined, balance)],
+            history: [...state.history, ledgerEntry('practice-credit', safeAmount, undefined, balance)],
         })
         return true
     },

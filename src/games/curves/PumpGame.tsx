@@ -2,15 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { GameWorkspace } from '../../ui'
 import { OdometerDisplay } from '../../engines/curve'
-import { nextRange, nextRoll } from '../../core/rng'
+import { nextRoll } from '../../core/rng'
+import { pumpBurstStepFromRoll, pumpMultiplier, type PumpMode } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
-
-type PumpMode = 'Easy' | 'Medium' | 'Hard' | 'Expert'
-const BURST_FLOOR: Record<PumpMode, number> = { Easy: 0.86, Medium: 0.74, Hard: 0.62, Expert: 0.5 }
-const MULTIPLIER_SCALE: Record<PumpMode, number> = { Easy: 4.4, Medium: 5.2, Hard: 6, Expert: 7 }
 
 function makeResult(
   stake: number,
@@ -52,6 +49,7 @@ export function PumpGame() {
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const reducedMotion = useWalletStore((state) => state.reducedMotion)
   const [mode, setMode] = useState<PumpMode>('Medium')
+  const [pumps, setPumps] = useState(0)
   const [pressure, setPressure] = useState(0)
   const [multiplier, setMultiplier] = useState(1)
   const [active, setActive] = useState(false)
@@ -59,17 +57,18 @@ export function PumpGame() {
   const [cashoutFlash, setCashoutFlash] = useState(false)
   const [stake, setStake] = useState(0)
   const [roundNonce, setRoundNonce] = useState<number>()
-  const [burstPoint, setBurstPoint] = useState(0.8)
+  const [burstStep, setBurstStep] = useState(5)
   const [results, setResults] = useState<BetResult[]>([])
 
   const settle = useCallback(
     (cashOut: boolean) => {
       if (!active || stake <= 0) return
       if (cashOut) {
+        if (pumps <= 0) return
         const payout = round2(stake * multiplier)
-        creditReturn(payout, 'pump', { mode, pressure: round2(pressure), multiplier: round2(multiplier) })
+        creditReturn(payout, 'pump', { mode, pumps, pressure: round2(pressure), multiplier: round2(multiplier) })
         setResults((current) =>
-          [makeResult(stake, payout, multiplier, true, roundNonce, { mode, pressure }), ...current].slice(0, 8),
+          [makeResult(stake, payout, multiplier, true, roundNonce, { mode, pumps, pressure }), ...current].slice(0, 8),
         )
         setCashoutFlash(true)
         playSound('cashout')
@@ -80,23 +79,24 @@ export function PumpGame() {
       setBurst(true)
       setActive(false)
       setResults((current) =>
-        [makeResult(stake, 0, 0, false, roundNonce, { mode, pressure, burstPoint }), ...current].slice(0, 8),
+        [makeResult(stake, 0, 0, false, roundNonce, { mode, pumps, pressure, burstStep }), ...current].slice(0, 8),
       )
       playSound('explode')
     },
-    [active, burstPoint, creditReturn, mode, multiplier, pressure, reducedMotion, roundNonce, stake],
+    [active, burstStep, creditReturn, mode, multiplier, pressure, pumps, reducedMotion, roundNonce, stake],
   )
 
   const startRound = useCallback(
     (nextStake: number) => {
       if (!placeStake(nextStake, 'pump')) return
       const fairness = nextRoll('pump')
-      const sampled = BURST_FLOOR[mode] + fairness.roll * (0.98 - BURST_FLOOR[mode])
+      const sampledBurst = pumpBurstStepFromRoll(mode, fairness.roll)
       setStake(nextStake)
       setRoundNonce(fairness.nonce)
-      setBurstPoint(sampled)
-      setPressure(0.12)
-      setMultiplier(1.08)
+      setBurstStep(sampledBurst)
+      setPumps(0)
+      setPressure(0)
+      setMultiplier(1)
       setBurst(false)
       setCashoutFlash(false)
       setActive(true)
@@ -107,26 +107,29 @@ export function PumpGame() {
 
   const pump = useCallback(() => {
     if (!active) return
-    const increment = nextRange('pump-step', 0.075, 0.14)
-    const nextPressure = Math.min(1, pressure + increment)
-    const nextMultiplier = 1 + nextPressure * MULTIPLIER_SCALE[mode]
-    setPressure(nextPressure)
-    setMultiplier(nextMultiplier)
+    const nextPumps = pumps + 1
     playSound('tick')
-    if (nextPressure >= burstPoint) {
+    if (nextPumps >= burstStep) {
+      setPumps(nextPumps)
       setPressure(1)
       setMultiplier(0)
       setBurst(true)
       setActive(false)
       setResults((current) =>
         [
-          makeResult(stake, 0, 0, false, roundNonce, { mode, pressure: nextPressure, burstPoint }),
+          makeResult(stake, 0, 0, false, roundNonce, { mode, pumps: nextPumps, burstStep }),
           ...current,
         ].slice(0, 8),
       )
       playSound('explode')
+      return
     }
-  }, [active, burstPoint, mode, pressure, roundNonce, stake])
+    const nextPressure = Math.min(0.96, nextPumps / 10)
+    const nextMultiplier = pumpMultiplier(mode, nextPumps)
+    setPumps(nextPumps)
+    setPressure(nextPressure)
+    setMultiplier(nextMultiplier)
+  }, [active, burstStep, mode, pumps, roundNonce, stake])
 
   useEffect(() => {
     if (!active) return undefined
@@ -157,7 +160,7 @@ export function PumpGame() {
       game="pump"
       onPlay={startRound}
       activeRound={active}
-      onCashOut={active ? () => settle(true) : undefined}
+      onCashOut={active && pumps > 0 ? () => settle(true) : undefined}
       results={results}
       betDockChildren={
         <label className="block text-xs text-slate-400">
@@ -347,7 +350,7 @@ export function PumpGame() {
           <button
             type="button"
             onClick={() => settle(true)}
-            disabled={!active}
+            disabled={!active || pumps <= 0}
             className="rounded-xl border border-emerald-300/70 bg-emerald-400/20 px-4 py-3 text-sm font-black text-emerald-100 shadow-[0_0_30px_rgba(52,211,153,.35)] transition hover:bg-emerald-400/30 disabled:opacity-40"
           >
             Cash Out {active ? formatMultiplier(multiplier) : 'Before Burst'}

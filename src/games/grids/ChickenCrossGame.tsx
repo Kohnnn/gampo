@@ -1,19 +1,15 @@
 import { useMemo, useState } from 'react'
 import type { BetResult } from '../../core/types'
 import { nextFloat, nextRoll } from '../../core/rng'
-import { formatCredits, formatMultiplier } from '../../core/format'
+import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { CHICKEN_SETTINGS, chickenMultiplier, type ChickenDifficulty } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import { GameWorkspace } from '../../ui/GameWorkspace'
 import { LaneBoard, type Lane } from '../../engines/grid'
 
-type Difficulty = 'Easy' | 'Medium' | 'Hard' | 'Daredevil'
-const SETTINGS: Record<Difficulty, { hazard: number; step: number }> = {
-  Easy: { hazard: 0.12, step: 1.25 },
-  Medium: { hazard: 0.2, step: 1.45 },
-  Hard: { hazard: 0.29, step: 1.75 },
-  Daredevil: { hazard: 0.4, step: 2.2 },
-}
+type Difficulty = ChickenDifficulty
+const SETTINGS = CHICKEN_SETTINGS
 
 export function ChickenCrossGame() {
   const [stake, setStake] = useState(10)
@@ -74,22 +70,22 @@ export function ChickenCrossGame() {
       finish(0, false, 'A road hazard stopped the crossing. Try a new route.')
       return
     }
-    const nextMultiplier = 1 + (nextLane + 1) * 0.22 * config.step
+    const nextMultiplier = chickenMultiplier(difficulty, nextLane + 1)
     setLaneIndex(nextLane)
     setMultiplier(nextMultiplier)
     if (nextLane >= 6) {
-      const payout = stake * nextMultiplier
+      const payout = round2(stake * nextMultiplier)
       creditReturn(payout, 'chickencross', { difficulty, multiplier: nextMultiplier, reason: 'coop' })
       playSound('bigwin')
       finish(payout, true, `Coop reached at ${formatMultiplier(nextMultiplier)}.`)
       return
     }
-    setMessage(`Lane ${nextLane + 1} clear. Current return ${formatCredits(stake * nextMultiplier)}.`)
+    setMessage(`Lane ${nextLane + 1} clear. Current return ${formatCredits(round2(stake * nextMultiplier))}.`)
   }
 
   const cashOut = () => {
     if (!active || laneIndex < 0) return
-    const payout = stake * multiplier
+    const payout = round2(stake * multiplier)
     creditReturn(payout, 'chickencross', { difficulty, multiplier, reason: 'cashout' })
     playSound('cashout')
     finish(payout, true, `Crossing secured at ${formatMultiplier(multiplier)}.`)

@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react'
 import type { BetResult } from '../../core/types'
 import { nextFloat, nextInt, nextRoll, shuffle } from '../../core/rng'
-import { formatCredits, formatMultiplier } from '../../core/format'
+import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { SNAKES_MULTIPLIERS, snakesStepFromDice } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import { GameWorkspace } from '../../ui/GameWorkspace'
 import { LaneBoard, type Lane } from '../../engines/grid'
 
-const MULTIPLIERS = [1, 1.12, 1.28, 1.5, 1.8, 2.2, 2.8, 3.6, 4.8, 6.4]
+const MULTIPLIERS = SNAKES_MULTIPLIERS
 
 export function SnakesGame() {
   const [stake, setStake] = useState(10)
@@ -22,12 +23,15 @@ export function SnakesGame() {
   const placeStake = useWalletStore(state => state.placeStake)
   const creditReturn = useWalletStore(state => state.creditReturn)
 
-  const lanes = useMemo<Lane[]>(() => MULTIPLIERS.map((value, index) => ({
-    label: index === 0 ? 'Start' : index === MULTIPLIERS.length - 1 ? 'Nest' : viperTiles.has(index) ? `Viper ${index}` : `Tile ${index}`,
-    progress: index <= position ? 1 : 0.12,
-    status: index < position ? 'safe' : index === position ? 'active' : viperTiles.has(index) ? 'hazard' : 'locked',
-    color: viperTiles.has(index) ? 0xf05a63 : index === position ? 0xf2c95c : 0x38dca2,
-  })), [position, viperTiles])
+  const lanes = useMemo<Lane[]>(() => MULTIPLIERS.map((_, index) => {
+    const showViper = !active && viperTiles.has(index)
+    return {
+      label: index === 0 ? 'Start' : index === MULTIPLIERS.length - 1 ? 'Nest' : showViper ? `Viper ${index}` : `Tile ${index}`,
+      progress: index <= position ? 1 : 0.12,
+      status: index < position ? 'safe' : index === position ? (showViper ? 'hazard' : 'active') : showViper ? 'hazard' : 'locked',
+      color: showViper ? 0xf05a63 : index === position ? 0xf2c95c : 0x38dca2,
+    }
+  }), [active, position, viperTiles])
 
   const finish = (payout: number, won: boolean, text: string) => {
     const result: BetResult = {
@@ -66,7 +70,7 @@ export function SnakesGame() {
     const second = nextInt('snakes:dice-b', 6) + 1
     setDice([first, second])
     playSound('tick')
-    const nextPosition = Math.min(MULTIPLIERS.length - 1, position + Math.max(1, Math.ceil((first + second) / 3)))
+    const nextPosition = Math.min(MULTIPLIERS.length - 1, position + snakesStepFromDice(first, second))
     const viper = viperTiles.has(nextPosition) && nextPosition < MULTIPLIERS.length - 1
     if (viper) {
       playSound('explode')
@@ -78,18 +82,18 @@ export function SnakesGame() {
     setPosition(nextPosition)
     setMultiplier(nextMultiplier)
     if (nextPosition === MULTIPLIERS.length - 1) {
-      const payout = stake * nextMultiplier
+      const payout = round2(stake * nextMultiplier)
       creditReturn(payout, 'snakes', { multiplier: nextMultiplier, reason: 'nest' })
       playSound('bigwin')
       finish(payout, true, `Nest reached. ${formatCredits(payout)} returned.`)
       return
     }
-    setMessage(`Safe tile. Current return ${formatCredits(stake * nextMultiplier)}.`)
+    setMessage(`Safe tile. Current return ${formatCredits(round2(stake * nextMultiplier))}.`)
   }
 
   const cashOut = () => {
     if (!active || position === 0) return
-    const payout = stake * multiplier
+    const payout = round2(stake * multiplier)
     creditReturn(payout, 'snakes', { multiplier, reason: 'cashout' })
     playSound('cashout')
     finish(payout, true, `Path secured at ${formatMultiplier(multiplier)}.`)

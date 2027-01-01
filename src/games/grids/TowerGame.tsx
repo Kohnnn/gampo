@@ -5,38 +5,14 @@ import { shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { playSound } from '../../core/audio'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { TOWER_MODES, TOWER_TOTAL_FLOORS, type TowerModeKey } from '../../core/gameMath'
 import type { BetResult } from '../../core/types'
 
-type TowerMode = 'easy' | 'medium' | 'hard'
+type TowerMode = TowerModeKey
 
-const TOTAL_FLOORS = 8
+const TOTAL_FLOORS = TOWER_TOTAL_FLOORS
 
-const modes: Record<
-  TowerMode,
-  { label: string; shortLabel: string; tiles: number; safe: number; multipliers: readonly number[] }
-> = {
-  easy: {
-    label: 'Easy · 3 / 4 safe',
-    shortLabel: 'Easy',
-    tiles: 4,
-    safe: 3,
-    multipliers: [1.28, 1.71, 2.28, 3.03, 4.05, 5.4, 7.19, 9.59],
-  },
-  medium: {
-    label: 'Medium · 2 / 3 safe',
-    shortLabel: 'Medium',
-    tiles: 3,
-    safe: 2,
-    multipliers: [1.44, 2.16, 3.24, 4.86, 7.29, 10.94, 16.4, 24.5],
-  },
-  hard: {
-    label: 'Hard · 1 / 2 safe',
-    shortLabel: 'Hard',
-    tiles: 2,
-    safe: 1,
-    multipliers: [1.92, 3.84, 7.68, 15.36, 30.72, 61.44, 122.88, 245.76],
-  },
-}
+const modes = TOWER_MODES
 
 function buildIdleFloors(mode: TowerMode): TowerFloor[] {
   const cfg = modes[mode]

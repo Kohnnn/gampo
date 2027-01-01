@@ -1,10 +1,22 @@
 import type { FairnessReceipt, GameSlug } from './types'
 
-type FairnessState = {
+export type FairnessState = {
   serverSeed: string
   previousServerSeed: string | null
   clientSeed: string
   nonce: number
+}
+
+export interface FairnessStream {
+  readonly serverSeed: string
+  readonly serverSeedHash: string
+  readonly clientSeed: string
+  getNonce: () => number
+  nextRoll: (game: GameSlug | string) => FairnessReceipt
+  nextFloat: (scope?: string) => number
+  nextInt: (scope: string, max: number) => number
+  nextRange: (scope: string, min: number, max: number) => number
+  shuffle: <T>(scope: string, items: readonly T[]) => T[]
 }
 
 let seedCounter = 0
@@ -30,7 +42,7 @@ function rotr(value: number, bits: number): number {
   return (value >>> bits) | (value << (32 - bits))
 }
 
-function sha256Bytes(input: Uint8Array): Uint8Array {
+export function sha256Bytes(input: Uint8Array): Uint8Array {
   const bitLength = input.length * 8
   const paddedLength = (((input.length + 9 + 63) >> 6) << 6)
   const data = new Uint8Array(paddedLength)
@@ -70,8 +82,128 @@ function sha256Bytes(input: Uint8Array): Uint8Array {
 }
 
 const encoder = new TextEncoder()
-function sha256Hex(input: string): string {
-  return Array.from(sha256Bytes(encoder.encode(input)), byte => byte.toString(16).padStart(2, '0')).join('')
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function bytesToNormalizedFloat(bytes: Uint8Array, offset = 0): number {
+  const b0 = bytes[offset] ?? 0
+  const b1 = bytes[offset + 1] ?? 0
+  const b2 = bytes[offset + 2] ?? 0
+  const b3 = bytes[offset + 3] ?? 0
+  return ((b0 * 0x1000000) + (b1 * 0x10000) + (b2 * 0x100) + b3) / 0x100000000
+}
+
+function sanitizeIndex(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0
+}
+
+export function sha256Hex(input: string): string {
+  return bytesToHex(sha256Bytes(encoder.encode(input)))
+}
+
+/** RFC 2104 HMAC-SHA256 returning 32 raw bytes. */
+export function hmacSha256Bytes(key: string | Uint8Array, message: string | Uint8Array): Uint8Array {
+  const rawKey = typeof key === 'string' ? encoder.encode(key) : key
+  const rawMessage = typeof message === 'string' ? encoder.encode(message) : message
+  const blockSize = 64
+  const keyBlock = new Uint8Array(blockSize)
+  if (rawKey.length > blockSize) {
+    keyBlock.set(sha256Bytes(rawKey))
+  } else {
+    keyBlock.set(rawKey)
+  }
+
+  const innerPad = new Uint8Array(blockSize + rawMessage.length)
+  const outerPad = new Uint8Array(blockSize + 32)
+  for (let i = 0; i < blockSize; i += 1) {
+    innerPad[i] = keyBlock[i] ^ 0x36
+    outerPad[i] = keyBlock[i] ^ 0x5c
+  }
+  innerPad.set(rawMessage, blockSize)
+  const innerDigest = sha256Bytes(innerPad)
+  outerPad.set(innerDigest, blockSize)
+  return sha256Bytes(outerPad)
+}
+
+/** RFC 2104 HMAC-SHA256 hex digest. */
+export function hmacSha256Hex(key: string, message: string): string {
+  return bytesToHex(hmacSha256Bytes(key, message))
+}
+
+function hmacCursorMessage(clientSeed: string, nonce: number, round: number, scope: string): string {
+  const base = `${String(clientSeed)}:${sanitizeIndex(nonce)}:${sanitizeIndex(round)}`
+  return scope ? `${base}:${scope}` : base
+}
+
+/**
+ * Derive a 32-byte HMAC-SHA256 block for provably-fair cursor playback:
+ * HMAC-SHA256(key = serverSeed, message = `${clientSeed}:${nonce}:${round}[:${scope}]`).
+ */
+export function deriveCursorBytes(
+  serverSeed: string,
+  clientSeed: string,
+  nonce: number,
+  round = 0,
+  scope = '',
+): Uint8Array {
+  return hmacSha256Bytes(String(serverSeed), hmacCursorMessage(clientSeed, nonce, round, scope))
+}
+
+/**
+ * Derive a deterministic uniform float in [0, 1) at the given cursor index
+ * (8 independent 32-bit floats per 32-byte HMAC-SHA256 block).
+ */
+export function deriveCursorFloat(
+  serverSeed: string,
+  clientSeed: string,
+  nonce: number,
+  cursor = 0,
+  scope = '',
+): number {
+  const safeCursor = sanitizeIndex(cursor)
+  const round = Math.floor(safeCursor / 8)
+  const byteOffset = (safeCursor % 8) * 4
+  const block = deriveCursorBytes(serverSeed, clientSeed, nonce, round, scope)
+  return bytesToNormalizedFloat(block, byteOffset)
+}
+
+export function verifyHmacRoll(
+  serverSeed: string,
+  clientSeed: string,
+  nonce: number,
+  scope = '',
+  cursor = 0,
+): number {
+  return deriveCursorFloat(serverSeed, clientSeed, nonce, cursor, scope)
+}
+
+export async function verifyHmacRollAsync(
+  serverSeed: string,
+  clientSeed: string,
+  nonce: number,
+  scope = '',
+  cursor = 0,
+): Promise<number> {
+  const subtle = globalThis.crypto?.subtle
+  if (!subtle) return verifyHmacRoll(serverSeed, clientSeed, nonce, scope, cursor)
+  const safeCursor = sanitizeIndex(cursor)
+  const round = Math.floor(safeCursor / 8)
+  const byteOffset = (safeCursor % 8) * 4
+  const key = await subtle.importKey(
+    'raw',
+    encoder.encode(String(serverSeed)),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  )
+  const signature = await subtle.sign(
+    'HMAC',
+    key,
+    encoder.encode(hmacCursorMessage(clientSeed, nonce, round, scope)),
+  )
+  return bytesToNormalizedFloat(new Uint8Array(signature), byteOffset)
 }
 
 function ensureState(): FairnessState {
@@ -82,16 +214,21 @@ function ensureState(): FairnessState {
 }
 
 export function generateSeedHex(bytes = 32): string {
-  const safeBytes = Math.max(1, Math.floor(bytes))
+  const safeBytes = Number.isFinite(bytes) ? Math.max(1, Math.floor(bytes)) : 32
   const values = new Uint8Array(safeBytes)
   const webCrypto = globalThis.crypto
   if (webCrypto?.getRandomValues) {
     webCrypto.getRandomValues(values)
   } else {
     const fallback = sha256Hex(`${Date.now()}:${seedCounter++}:gampo-v2`)
-    for (let index = 0; index < values.length; index++) values[index] = Number.parseInt(fallback[(index * 2) % fallback.length] + fallback[(index * 2 + 1) % fallback.length], 16)
+    for (let index = 0; index < values.length; index++) {
+      values[index] = Number.parseInt(
+        fallback[(index * 2) % fallback.length] + fallback[(index * 2 + 1) % fallback.length],
+        16,
+      )
+    }
   }
-  return Array.from(values, byte => byte.toString(16).padStart(2, '0')).join('')
+  return bytesToHex(values)
 }
 
 export function getFairnessState(): FairnessState {
@@ -111,21 +248,90 @@ export function rotateSeeds(newClientSeed?: string): FairnessState {
 }
 
 function digestFor(serverSeed: string, clientSeed: string, nonce: number, scope: string): string {
-  return sha256Hex(`${serverSeed}:${clientSeed}:${nonce}:${scope}`)
+  return sha256Hex(`${serverSeed}:${clientSeed}:${sanitizeIndex(nonce)}:${scope}`)
 }
 
 export function verifyRoll(serverSeed: string, clientSeed: string, nonce: number, scope = ''): number {
-  const digest = digestFor(String(serverSeed), String(clientSeed), Math.max(0, Math.floor(nonce)), scope)
+  const digest = digestFor(String(serverSeed), String(clientSeed), nonce, scope)
   return Number.parseInt(digest.slice(0, 8), 16) / 0x100000000
 }
 
 export async function verifyRollAsync(serverSeed: string, clientSeed: string, nonce: number, scope = ''): Promise<number> {
-  const message = `${serverSeed}:${clientSeed}:${Math.max(0, Math.floor(nonce))}:${scope}`
+  const message = `${String(serverSeed)}:${String(clientSeed)}:${sanitizeIndex(nonce)}:${scope}`
   const subtle = globalThis.crypto?.subtle
   if (!subtle) return verifyRoll(serverSeed, clientSeed, nonce, scope)
   const digest = await subtle.digest('SHA-256', encoder.encode(message))
-  const bytes = new Uint8Array(digest)
-  return ((bytes[0] * 0x1000000) + (bytes[1] * 0x10000) + (bytes[2] * 0x100) + bytes[3]) / 0x100000000
+  return bytesToNormalizedFloat(new Uint8Array(digest), 0)
+}
+
+/**
+ * Pure deterministic fairness stream with an isolated monotonic nonce counter.
+ * Ideal for verification replays and deterministic statistical checks without
+ * mutating session state.
+ */
+export function createSeededStream(
+  serverSeed: string,
+  clientSeed: string,
+  startNonce = 0,
+): FairnessStream {
+  const seedServer = String(serverSeed)
+  const seedClient = String(clientSeed)
+  const serverSeedHash = sha256Hex(seedServer)
+  let nonce = sanitizeIndex(startNonce)
+
+  const streamNextRoll = (game: GameSlug | string): FairnessReceipt => {
+    nonce += 1
+    const digest = digestFor(seedServer, seedClient, nonce, String(game))
+    const roll = Number.parseInt(digest.slice(0, 8), 16) / 0x100000000
+    return {
+      serverSeedHash,
+      clientSeed: seedClient,
+      nonce,
+      roll,
+      game,
+      digest,
+      verifiedAt: 0,
+    }
+  }
+
+  const streamNextFloat = (scope = 'default'): number => streamNextRoll(scope).roll
+
+  const streamNextInt = (scope: string, max: number): number => {
+    const limit = Number.isFinite(max) ? Math.max(1, Math.floor(max)) : 1
+    return Math.floor(streamNextFloat(scope) * limit)
+  }
+
+  const streamNextRange = (scope: string, min: number, max: number): number => {
+    const low = Number(min)
+    const high = Number(max)
+    if (!Number.isFinite(low) || !Number.isFinite(high)) return 0
+    const lo = Math.min(low, high)
+    const hi = Math.max(low, high)
+    return lo + (hi - lo) * streamNextFloat(scope)
+  }
+
+  const streamShuffle = <T>(scope: string, items: readonly T[]): T[] => {
+    const output = [...items]
+    for (let index = output.length - 1; index > 0; index -= 1) {
+      const swap = streamNextInt(`${scope}:${index}`, index + 1)
+      const current = output[index]
+      output[index] = output[swap]
+      output[swap] = current
+    }
+    return output
+  }
+
+  return {
+    serverSeed: seedServer,
+    serverSeedHash,
+    clientSeed: seedClient,
+    getNonce: () => nonce,
+    nextRoll: streamNextRoll,
+    nextFloat: streamNextFloat,
+    nextInt: streamNextInt,
+    nextRange: streamNextRange,
+    shuffle: streamShuffle,
+  }
 }
 
 export function nextRoll(game: GameSlug | string): FairnessReceipt {
@@ -150,14 +356,17 @@ export function nextFloat(scope = 'default'): number {
 }
 
 export function nextInt(scope: string, max: number): number {
-  const limit = Math.max(1, Math.floor(max))
+  const limit = Number.isFinite(max) ? Math.max(1, Math.floor(max)) : 1
   return Math.floor(nextFloat(scope) * limit)
 }
 
 export function nextRange(scope: string, min: number, max: number): number {
-  const low = Number(min); const high = Number(max)
+  const low = Number(min)
+  const high = Number(max)
   if (!Number.isFinite(low) || !Number.isFinite(high)) return 0
-  return low + (high - low) * nextFloat(scope)
+  const lo = Math.min(low, high)
+  const hi = Math.max(low, high)
+  return lo + (hi - lo) * nextFloat(scope)
 }
 
 export function shuffle<T>(scope: string, items: readonly T[]): T[] {

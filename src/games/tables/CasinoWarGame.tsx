@@ -5,6 +5,7 @@ import { CardDeckView, ChipStack, PixiTableStage, type PlayingCardProps } from '
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
+import { settleCasinoWarBattle, settleCasinoWarShowdown } from '../../core/gameMath'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
@@ -91,8 +92,9 @@ export function CasinoWarGame() {
     setRoundId((current) => current + 1)
     playSound('deal')
 
-    if (playerCard.value > dealerCard.value) {
-      const payout = round2(stake * 2)
+    const showdown = settleCasinoWarShowdown(playerCard.value, dealerCard.value, stake, tieSideBet)
+    if (showdown.outcome === 'player') {
+      const payout = showdown.mainPayout
       creditReturn(payout, 'war', { result: 'player' })
       setPhase('settled')
       setTone('win')
@@ -104,7 +106,7 @@ export function CasinoWarGame() {
       return
     }
 
-    if (playerCard.value < dealerCard.value) {
+    if (showdown.outcome === 'dealer') {
       setPhase('settled')
       setTone('lose')
       setBanner(`Dealer wins · ${cardLabel(dealerCard)} beats ${cardLabel(playerCard)}`)
@@ -114,9 +116,8 @@ export function CasinoWarGame() {
     }
 
     // Tie state: settle optional Tie side bet immediately, then let player choose Go to War or Surrender
-    let sideWin = 0
-    if (tieSideBet) {
-      sideWin = round2(stake * 11)
+    const sideWin = showdown.sidePayout
+    if (sideWin > 0) {
       creditReturn(sideWin, 'war', { result: 'tie-side' })
     }
     setPendingStake(stake)
@@ -145,8 +146,9 @@ export function CasinoWarGame() {
     setRoundId((current) => current + 1)
     playSound('flip')
 
-    if (playerWarCard.value >= dealerWarCard.value) {
-      const warPayout = round2(pendingStake * 3)
+    const battle = settleCasinoWarBattle(playerWarCard.value, dealerWarCard.value, pendingStake)
+    if (battle.won) {
+      const warPayout = battle.payout
       const totalPayout = round2(warPayout + tieSidePayout)
       creditReturn(warPayout, 'war', { result: 'war-win' })
       setPhase('settled')

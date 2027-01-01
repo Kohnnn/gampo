@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Container, Graphics, Text } from 'pixi.js'
-import { nextFloat, nextRoll } from '../../core/rng'
+import { nextFloat } from '../../core/rng'
+import { PLINKO_LADDERS, PLINKO_PEG_STEPS, plinkoBucketFromRolls } from '../../core/gameMath'
 import { addTicker, clamp, mountPixiScene } from './pixiShared'
 
 export type PlinkoRisk = 'low' | 'medium' | 'high'
@@ -14,11 +15,7 @@ export interface PixiPlinkoBoardProps {
 }
 
 const colors: Record<PlinkoRisk, number> = { low: 0x10b981, medium: 0xf5c451, high: 0xef4444 }
-const ladders: Record<PlinkoRisk, number[]> = {
-  low: [1.4, 1.15, 1, 0.85, 0.7, 0.85, 1, 1.15, 1.4],
-  medium: [5, 2, 1.4, 0.9, 0.5, 0.9, 1.4, 2, 5],
-  high: [15, 5, 2, 0.5, 0.2, 0.5, 2, 5, 15],
-}
+const ladders = PLINKO_LADDERS
 const fillCircle = (g: Graphics, x: number, y: number, r: number, color: number, alpha = 1) => g.circle(x, y, r).fill({ color, alpha })
 
 /** Deterministic, animated PixiJS v8 Plinko board. */
@@ -45,9 +42,12 @@ export function PixiPlinkoBoard({ rows = 12, risk = 'medium', targetBucket, runn
       const pegs: { x: number; y: number; ring: Graphics }[] = []
       const pulses: { g: Graphics; age: number }[] = []
       const layout = { totalBucketWidth: 0, boardLeft: 0, top: 0, gap: 0, radius: 0, bucketW: 0 }
-      const targetReceipt = nextRoll(`plinko:${risk}:target`)
       const chosen = clamp(
-        Number.isFinite(targetBucket) ? Math.floor(targetBucket as number) : Math.floor(targetReceipt.roll * multipliers.length),
+        Number.isFinite(targetBucket)
+          ? Math.floor(targetBucket as number)
+          : plinkoBucketFromRolls(
+              Array.from({ length: PLINKO_PEG_STEPS }, (_, stepIdx) => nextFloat(`plinko:${risk}:peg:${stepIdx}`)),
+            ),
         0,
         multipliers.length - 1,
       )

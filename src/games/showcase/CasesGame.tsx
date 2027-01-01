@@ -3,6 +3,8 @@ import confetti from 'canvas-confetti'
 import { GameWorkspace } from '../../ui'
 import { CaseArt, PixiCaseReel } from '../../engines/showcase'
 import { nextFloat, nextInt, nextRange } from '../../core/rng'
+import { round2 } from '../../core/format'
+import { caseRarityName, caseRarityTier, selectWeightedCaseEntry } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, CaseDrop, GameSlug } from '../../core/types'
@@ -14,16 +16,8 @@ const fallbackCases: ManifestCase[] = [
   { id: 'practice-neon', name: 'Neon Circuit Case', tier: 'classified', openPriceGc: 20, items: [{ id: 'neon-common', name: 'Neon MP9', rarity: 'Mil-Spec Grade', multiplier: 1.5 }, { id: 'neon-rare', name: 'Neon AK', rarity: 'Restricted', multiplier: 4 }, { id: 'neon-epic', name: 'Neon Dragon', rarity: 'Covert', multiplier: 12 }] },
 ]
 const game: GameSlug = 'cases'
-const rarityName = (value?: string) => {
-  const text = String(value ?? 'common').toLowerCase()
-  if (text.includes('covert') || text.includes('extraordinary') || text.includes('contraband')) return 'mythic'
-  if (text.includes('classified')) return 'legendary'
-  if (text.includes('restricted')) return 'epic'
-  if (text.includes('industrial')) return 'uncommon'
-  if (text.includes('mil-spec')) return 'rare'
-  return 'common'
-}
-const rarityTier = (value?: string) => ({ common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, mythic: 6 }[rarityName(value)] ?? 1)
+const rarityName = caseRarityName
+const rarityTier = caseRarityTier
 
 export function CasesGame() {
   const [manifest, setManifest] = useState<ManifestCase[]>(fallbackCases)
@@ -60,22 +54,20 @@ export function CasesGame() {
     const matchesSearch = !search || `${drop.label ?? ''} ${drop.caseId} ${drop.rarity ?? ''}`.toLowerCase().includes(search.toLowerCase())
     return matchesFilter && matchesSearch
   }), [inventory, filter, search])
-  const makeDrop = (item: ManifestItem, index: number, sourceCase: ManifestCase): CaseDrop => {
+  const makeDrop = (item: ManifestItem, index: number, sourceCase: ManifestCase, creditValue: number): CaseDrop => {
     const wear = nextRange(`cases:wear:${sourceCase.id}:${index}`, 0.01, 0.98)
     const label = item.name || 'Mystery finish'
-    const value = Number(item.valueGc ?? item.multiplier ?? 1)
-    return { id: `drop-${Date.now()}-${index}-${nextInt('cases:id', 9999)}`, caseId: sourceCase.id, rarity: item.rarity ?? 'Consumer Grade', label, value, opened: true, createdAt: Date.now(), meta: { image: item.image, wear: Number(wear.toFixed(4)), color: item.color, rarityTier: rarityTier(item.rarity) } }
+    return { id: `drop-${Date.now()}-${index}-${nextInt('cases:id', 9999)}`, caseId: sourceCase.id, rarity: item.rarity ?? 'Consumer Grade', label, value: round2(creditValue), opened: true, createdAt: Date.now(), meta: { image: item.image, wear: Number(wear.toFixed(4)), color: item.color, rarityTier: rarityTier(item.rarity) } }
   }
   const openCases = (stake: number) => {
-    const totalStake = stake * quantity
+    const totalStake = round2(stake * quantity)
     if (spinning || !activeCase || !placeStake(totalStake, game)) return
     const drops = Array.from({ length: quantity }, (_, index) => {
-      const item = caseItems[nextInt(`cases:item:${index}`, caseItems.length)] ?? caseItems[0]
-      return makeDrop(item, index, activeCase)
+      const selected = selectWeightedCaseEntry(caseItems, nextFloat(`cases:item:${index}`))
+      return makeDrop(selected.item, index, activeCase, stake * selected.payoutMultiplier)
     })
     drops.forEach(addCaseDrop)
-    const totalValue = drops.reduce((sum, item) => sum + Number(item.value ?? 0), 0)
-    const payout = Math.min(totalStake * 3, totalValue)
+    const payout = round2(drops.reduce((sum, item) => sum + Number(item.value ?? 0), 0))
     if (payout > 0) creditReturn(payout, game, { quantity, caseId: activeCase.id })
     setReveal(drops); setSpinning(true); playSound('spin')
     if (quick) window.setTimeout(() => setSpinning(false), 180)

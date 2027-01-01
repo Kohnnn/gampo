@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { GameWorkspace } from '../../ui'
 import { ChipStack, PixiTableStage, PlayingCard } from '../../engines/table'
 import { shuffle } from '../../core/rng'
+import { round2 } from '../../core/format'
+import { blackjackHandTotal, settleBlackjackHand } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
@@ -27,15 +29,7 @@ function shoe(): Card[] {
   ).map(({ deck: _deck, ...card }) => card)
 }
 
-function total(hand: Card[]) {
-  let sum = hand.reduce((n, card) => n + card.value, 0)
-  let aces = hand.filter((card) => card.rank === 'A').length
-  while (sum > 21 && aces) {
-    sum -= 10
-    aces -= 1
-  }
-  return sum
-}
+const total = blackjackHandTotal
 
 function IdleCardSlots({ label }: { label: string }) {
   return (
@@ -131,26 +125,36 @@ export function BlackjackGame() {
     playSound('deal')
   }
 
-  const finish = (action: 'stand' | 'double', nextPlayer = player) => {
-    const deck = [...cards]
+  const finish = (
+    action: 'stand' | 'double',
+    nextPlayer = player,
+    deckOverride?: Card[],
+    handStakeOverride?: number,
+  ) => {
+    const deck = [...(deckOverride ?? cards)]
     const house = [...dealer]
-    while (total(house) < 17) house.push(deck.shift()!)
+    const hands = splitHand ? [nextPlayer, splitHand] : [nextPlayer]
+    const allBusted = hands.every((hand) => total(hand) > 21)
+    if (!allBusted) {
+      while (total(house) < 17) {
+        if (deck.length === 0) deck.push(...shoe())
+        house.push(deck.shift()!)
+      }
+    }
     setCards(deck)
     const dealerTotal = total(house)
-    const dealerBlackjack = house.length === 2 && dealerTotal === 21
-    const hands = splitHand ? [nextPlayer, splitHand] : [nextPlayer]
+    const perHandStake = handStakeOverride ?? (action === 'double' && !splitHand ? stake * 2 : stake)
     let payout = 0
     hands.forEach((hand) => {
-      const playerTotal = total(hand)
-      const blackjack = !splitHand && hand.length === 2 && playerTotal === 21
-      if (blackjack && !dealerBlackjack) payout += stake * 2.5
-      else if (!dealerBlackjack && (dealerTotal > 21 || playerTotal > dealerTotal)) {
-        payout += stake * (action === 'double' && !splitHand ? 4 : 2)
-      } else if (playerTotal === dealerTotal) {
-        payout += stake
-      }
+      const settled = settleBlackjackHand({
+        playerHand: hand,
+        dealerHand: house,
+        handStake: perHandStake,
+        isSplit: Boolean(splitHand),
+      })
+      payout = round2(payout + settled.payout)
     })
-    if (payout) {
+    if (payout > 0) {
       creditReturn(payout, 'blackjack', {
         action,
         playerTotal: total(nextPlayer),
@@ -158,14 +162,14 @@ export function BlackjackGame() {
         split: Boolean(splitHand),
       })
     }
-    const wager = action === 'double' ? stake * 2 : splitHand ? stake * 2 : stake
+    const wager = round2(perHandStake * hands.length)
     const result: BetResult = {
       id: 'bj-' + Date.now(),
       game: 'blackjack',
       stake: wager,
       payout,
-      net: payout - wager,
-      multiplier: payout / Math.max(1, wager),
+      net: round2(payout - wager),
+      multiplier: wager > 0 ? round2(payout / wager) : 0,
       won: payout > wager,
       createdAt: Date.now(),
       meta: { playerTotal: total(nextPlayer), dealerTotal, split: Boolean(splitHand) },
@@ -175,29 +179,32 @@ export function BlackjackGame() {
     setPlayer(nextPlayer)
     setRound(false)
     setSplitHand(null)
-    setMessage(payout > wager ? 'You win the hand' : payout === wager ? 'Push — stake returned' : 'Dealer wins')
+    setMessage(payout > wager ? 'You win the hand' : payout === wager && wager > 0 ? 'Push — stake returned' : 'Dealer wins')
     playSound(payout > wager ? 'win' : payout ? 'click' : 'lose')
   }
 
   const hit = () => {
     if (!round) return
-    const card = cards[0]
-    setCards(cards.slice(1))
+    const workingDeck = cards.length > 0 ? [...cards] : shoe()
+    const card = workingDeck.shift()!
+    setCards(workingDeck)
     const next = [...player, card]
     setPlayer(next)
     playSound('flip')
-    if (total(next) >= 21) finish('stand', next)
+    if (total(next) >= 21) finish('stand', next, workingDeck, stake)
   }
 
   const stand = () => round && finish('stand')
 
   const double = () => {
-    if (!round || player.length !== 2 || !placeStake(stake, 'blackjack')) return
-    setStake(stake * 2)
-    const next = [...player, cards[0]]
-    setCards(cards.slice(1))
+    if (!round || player.length !== 2 || splitHand || !placeStake(stake, 'blackjack')) return
+    const doubledStake = round2(stake * 2)
+    setStake(doubledStake)
+    const workingDeck = cards.length > 0 ? [...cards] : shoe()
+    const next = [...player, workingDeck.shift()!]
+    setCards(workingDeck)
     setPlayer(next)
-    finish('double', next)
+    finish('double', next, workingDeck, doubledStake)
   }
 
   const split = () => {
