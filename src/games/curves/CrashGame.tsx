@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { Rocket, Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
-import { PixiCrashCanvas, type CrashPopBadge } from '../../engines/curve/PixiCrashCanvas'
+import {
+  CRASH_REGIMES,
+  getCrashRegime,
+  PixiCrashCanvas,
+  type CrashPopBadge,
+  type CrashRegimeId,
+} from '../../engines/curve/PixiCrashCanvas'
 import { formatMultiplier, round2 } from '../../core/format'
 import { nextRange, nextRoll } from '../../core/rng'
 import { bgmEngine, playSound } from '../../core/audio'
@@ -20,6 +27,34 @@ type FeedEntry = {
 type CrashPill = {
   id: string
   value: number
+}
+
+type CashoutCallout = {
+  id: number
+  multiplier: number
+  payout: number
+  profit: number
+  regimeLabel: string
+  isBig: boolean
+}
+
+const REGIME_PILL_STYLES: Record<CrashRegimeId, { active: string; dot: string }> = {
+  emerald: {
+    active: 'border-[#00e701]/65 bg-[#00e701]/16 text-[#86efac] shadow-[0_0_16px_rgba(0,231,1,0.28)]',
+    dot: 'bg-[#00e701]',
+  },
+  cyan: {
+    active: 'border-cyan-400/70 bg-cyan-500/18 text-cyan-200 shadow-[0_0_18px_rgba(34,211,238,0.34)]',
+    dot: 'bg-cyan-400',
+  },
+  gold: {
+    active: 'border-amber-400/75 bg-amber-500/20 text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.38)]',
+    dot: 'bg-amber-400',
+  },
+  plasma: {
+    active: 'border-fuchsia-400/80 bg-fuchsia-500/22 text-fuchsia-100 shadow-[0_0_24px_rgba(232,121,249,0.45)]',
+    dot: 'bg-fuchsia-400',
+  },
 }
 
 const PRACTICE_BOT_NAMES = ['Nova', 'Kestrel', 'Miko', 'Atlas', 'Vex', 'Sora']
@@ -57,11 +92,13 @@ export function CrashGame() {
   const [historyPills, setHistoryPills] = useState<CrashPill[]>([])
   const [feed, setFeed] = useState<FeedEntry[]>([])
   const [popBadges, setPopBadges] = useState<CrashPopBadge[]>([])
+  const [cashoutCallout, setCashoutCallout] = useState<CashoutCallout | null>(null)
 
   const lastStakeRef = useRef(10)
   const flightStartRef = useRef(0)
   const triggeredBotsRef = useRef<Set<string>>(new Set())
   const badgeTimersRef = useRef<number[]>([])
+  const cashoutCalloutTimerRef = useRef<number | null>(null)
   const autoResolveRef = useRef<((res: { profit: number; won: boolean }) => void) | null>(null)
   const bonusBgmActiveRef = useRef(false)
 
@@ -79,6 +116,10 @@ export function CrashGame() {
   useEffect(() => () => {
     badgeTimersRef.current.forEach((id) => window.clearTimeout(id))
     badgeTimersRef.current = []
+    if (cashoutCalloutTimerRef.current !== null) {
+      window.clearTimeout(cashoutCalloutTimerRef.current)
+      cashoutCalloutTimerRef.current = null
+    }
   }, [])
 
   // Escalate Crash BGM into high-tension bonus layer past 3.00x and return to idle on crash/cashout
@@ -172,6 +213,23 @@ export function CrashGame() {
     })
     setResults((current) => [...wins, ...current].slice(0, 10))
     setHistoryPills((current) => [{ id: `pill-${now}`, value: crashAt }, ...current].slice(0, 14))
+    const totalProfit = round2(totalPayout - totalStake)
+    const exitRegime = getCrashRegime(exitMultiplier)
+    if (cashoutCalloutTimerRef.current !== null) {
+      window.clearTimeout(cashoutCalloutTimerRef.current)
+    }
+    setCashoutCallout({
+      id: now,
+      multiplier: exitMultiplier,
+      payout: round2(totalPayout),
+      profit: totalProfit,
+      regimeLabel: exitRegime.label,
+      isBig: exitMultiplier >= 5,
+    })
+    cashoutCalloutTimerRef.current = window.setTimeout(() => {
+      setCashoutCallout(null)
+      cashoutCalloutTimerRef.current = null
+    }, turboMode ? 1100 : 2500)
     if (exitMultiplier >= getBigWinThreshold('crash')) {
       setBigWin({ amount: round2(totalPayout), multiplier: exitMultiplier })
       playSound('bigwin')
@@ -237,6 +295,11 @@ export function CrashGame() {
       const cappedStop = Math.min(1000, Math.max(1.08, generatedStop))
 
       triggeredBotsRef.current = new Set()
+      if (cashoutCalloutTimerRef.current !== null) {
+        window.clearTimeout(cashoutCalloutTimerRef.current)
+        cashoutCalloutTimerRef.current = null
+      }
+      setCashoutCallout(null)
       setPopBadges([])
       setCrashAt(cappedStop)
       setMultiplier(1)
@@ -370,53 +433,145 @@ export function CrashGame() {
       }
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-3.5">
-        {/* Sleek Top Horizontal Pill Strip of Recent Crash Multipliers */}
-        <div
-          aria-label="Recent crash multipliers"
-          className="no-scrollbar flex min-h-[34px] items-center justify-end gap-1.5 overflow-x-auto"
-        >
-          <AnimatePresence initial={false}>
-            {historyPills.length === 0 ? (
-              <span className="text-xs font-semibold text-[var(--text-muted)]">
-                Recent crash points appear here
-              </span>
-            ) : (
-              historyPills.map((pill) => {
-                const isHigh = pill.value >= 2
-                return (
-                  <motion.span
-                    key={pill.id}
-                    initial={turboMode ? { opacity: 1 } : { opacity: 0, x: 16, scale: 0.82 }}
-                    animate={{ opacity: 1, x: 0, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.75 }}
-                    transition={{ duration: turboMode ? 0.05 : 0.18 }}
-                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-extrabold tabular-nums ${
-                      isHigh
-                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)] shadow-[0_0_14px_rgba(0,231,1,0.28)]'
-                        : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+        {/* Live Regime Tier Progression Pill + Recent Crash Multipliers Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {(() => {
+            const liveRegime = getCrashRegime(multiplier)
+            const activeStyle = REGIME_PILL_STYLES[liveRegime.id]
+            return (
+              <div
+                aria-label={`Multiplier regime ${liveRegime.label}`}
+                className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5"
+              >
+                <span
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-black uppercase tracking-[0.14em] transition-all duration-200 ${
+                    crashed
+                      ? 'border-[var(--accent-danger)]/60 bg-[var(--accent-danger)]/18 text-[#fda4af]'
+                      : active
+                        ? activeStyle.active
+                        : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <Rocket className="h-3 w-3 shrink-0" />
+                  <span>{crashed ? 'BURST' : liveRegime.label}</span>
+                </span>
+
+                <div
+                  aria-hidden="true"
+                  className="hidden items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg-panel)]/85 px-2 py-1 text-[10px] font-extrabold tracking-wide sm:inline-flex"
+                >
+                  {CRASH_REGIMES.map((step, idx) => {
+                    const reached = active && !crashed && liveRegime.tierIndex >= step.tierIndex
+                    const isCurrent = active && !crashed && liveRegime.tierIndex === step.tierIndex
+                    return (
+                      <span key={step.id} className="inline-flex items-center gap-1">
+                        {idx > 0 && <span className="text-[var(--text-muted)]/55">→</span>}
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 transition-colors ${
+                            isCurrent
+                              ? REGIME_PILL_STYLES[step.id].active
+                              : reached
+                                ? 'text-[var(--text-primary)]'
+                                : 'text-[var(--text-muted)]/75'
+                          }`}
+                        >
+                          {step.label}
+                        </span>
+                      </span>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })()}
+
+          {/* Sleek Top Horizontal Pill Strip of Recent Crash Multipliers */}
+          <div
+            aria-label="Recent crash multipliers"
+            className="no-scrollbar flex min-h-[34px] min-w-0 max-w-full flex-1 items-center justify-end gap-1.5 overflow-x-auto"
+          >
+            <AnimatePresence initial={false}>
+              {historyPills.length === 0 ? (
+                <span className="text-xs font-semibold text-[var(--text-muted)]">
+                  Recent crash points appear here
+                </span>
+              ) : (
+                historyPills.map((pill) => {
+                  const isHigh = pill.value >= 2
+                  return (
+                    <motion.span
+                      key={pill.id}
+                      initial={turboMode ? { opacity: 1 } : { opacity: 0, x: 16, scale: 0.82 }}
+                      animate={{ opacity: 1, x: 0, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.75 }}
+                      transition={{ duration: turboMode ? 0.05 : 0.18 }}
+                      className={`shrink-0 rounded-full px-3 py-1 text-xs font-extrabold tabular-nums ${
+                        isHigh
+                          ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)] shadow-[0_0_14px_rgba(0,231,1,0.28)]'
+                          : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {formatMultiplier(pill.value)}
+                    </motion.span>
+                  )
+                })
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+
+        {/* Live Parabolic Charting Canvas + Crisp Cashout Burst Callout */}
+        <div className="relative">
+          <PixiCrashCanvas
+            multiplier={multiplier}
+            running={active}
+            crashed={crashed}
+            cashoutFlash={cashoutFlash}
+            elapsedSeconds={elapsedSeconds}
+            autoTarget={autoTarget}
+            popBadges={popBadges}
+            reducedMotion={reducedMotion}
+            height={390}
+            maxMultiplier={1000}
+          />
+
+          <AnimatePresence>
+            {cashoutCallout && !active && (
+              <motion.div
+                key={`crash-cashout-callout-${cashoutCallout.id}`}
+                role="status"
+                aria-live="polite"
+                initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: -12, scale: 0.9 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.94 }}
+                transition={{ duration: turboMode ? 0.1 : 0.24, ease: 'easeOut' }}
+                className={`pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2.5 gap-y-1 rounded-2xl border px-4 py-2 text-center backdrop-blur-md ${
+                  cashoutCallout.isBig
+                    ? 'border-amber-300/80 bg-[#231804]/92 text-amber-100 shadow-[0_10px_34px_rgba(0,0,0,0.6),0_0_28px_rgba(251,191,36,0.42)]'
+                    : 'border-[#00e701]/70 bg-[#072013]/92 text-emerald-100 shadow-[0_10px_30px_rgba(0,0,0,0.55),0_0_24px_rgba(0,231,1,0.32)]'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-[0.14em]">
+                  <Sparkles
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      cashoutCallout.isBig ? 'text-amber-300' : 'text-[#00e701]'
                     }`}
-                  >
-                    {formatMultiplier(pill.value)}
-                  </motion.span>
-                )
-              })
+                  />
+                  <span>
+                    {cashoutCallout.isBig ? `${cashoutCallout.regimeLabel} COLLECT` : 'COLLECTED'} ·{' '}
+                    {formatMultiplier(cashoutCallout.multiplier)}
+                  </span>
+                </span>
+                <span className="text-xs font-black tabular-nums text-[#00e701]">
+                  +{cashoutCallout.profit.toFixed(2)} GC
+                </span>
+                <span className="text-[11px] font-bold tabular-nums text-white/80">
+                  Return {cashoutCallout.payout.toFixed(2)} GC
+                </span>
+              </motion.div>
             )}
           </AnimatePresence>
         </div>
-
-        {/* Live Parabolic Charting Canvas */}
-        <PixiCrashCanvas
-          multiplier={multiplier}
-          running={active}
-          crashed={crashed}
-          cashoutFlash={cashoutFlash}
-          elapsedSeconds={elapsedSeconds}
-          autoTarget={autoTarget}
-          popBadges={popBadges}
-          reducedMotion={reducedMotion}
-          height={390}
-          maxMultiplier={1000}
-        />
 
         {/* Compact Active Collect Action / Practice Flight Bar */}
         {active && (

@@ -28,6 +28,7 @@ import {
   Tag,
   Trash2,
   TrendingUp,
+  Users,
   X,
   Zap,
 } from 'lucide-react'
@@ -69,6 +70,7 @@ import {
   simulateBulkContainerOpens,
   SOUVENIR_RARITY_ODDS,
   VALVE_RARITY_ODDS,
+  WEAR_BANDS,
   WEAR_META,
   type AllContainersBundle,
   type BulkSimCurvePoint,
@@ -302,6 +304,101 @@ const DOPPLER_STYLES: Record<DopplerPhase, { gradient: string; text: string; bor
 }
 
 const JACKPOT_PALETTE = ['#00e701', '#38bdf8', '#f59e0b', '#ec4899', '#a855f7', '#ef4444'] as const
+
+const WEAR_BADGE_STYLES: Readonly<
+  Record<
+    WearShort,
+    { label: string; short: WearShort; hex: string; border: string; bg: string; text: string }
+  >
+> = {
+  FN: {
+    label: 'Factory New',
+    short: 'FN',
+    hex: '#10b981',
+    border: 'border-emerald-400/65',
+    bg: 'bg-emerald-500/20',
+    text: 'text-emerald-300',
+  },
+  MW: {
+    label: 'Minimal Wear',
+    short: 'MW',
+    hex: '#38bdf8',
+    border: 'border-sky-400/65',
+    bg: 'bg-sky-500/20',
+    text: 'text-sky-300',
+  },
+  FT: {
+    label: 'Field-Tested',
+    short: 'FT',
+    hex: '#f59e0b',
+    border: 'border-amber-400/65',
+    bg: 'bg-amber-500/20',
+    text: 'text-amber-300',
+  },
+  WW: {
+    label: 'Well-Worn',
+    short: 'WW',
+    hex: '#fb923c',
+    border: 'border-orange-400/65',
+    bg: 'bg-orange-500/20',
+    text: 'text-orange-300',
+  },
+  BS: {
+    label: 'Battle-Scarred',
+    short: 'BS',
+    hex: '#f43f5e',
+    border: 'border-rose-400/65',
+    bg: 'bg-rose-500/20',
+    text: 'text-rose-300',
+  },
+}
+
+const BATTLE_TEAM_META: Readonly<
+  Record<
+    BattleTeamId,
+    {
+      name: string
+      shortName: string
+      rosterHint: string
+      badgeClasses: string
+      cardBorder: string
+      scoreText: string
+      barColor: string
+      glowColor: string
+    }
+  >
+> = {
+  A: {
+    name: 'Team Alpha',
+    shortName: 'Alpha',
+    rosterHint: 'You + Bot Ally',
+    badgeClasses: 'border-cyan-400/65 bg-cyan-500/20 text-cyan-200',
+    cardBorder: 'border-cyan-400/55 bg-cyan-950/20',
+    scoreText: 'text-cyan-300',
+    barColor: '#22d3ee',
+    glowColor: 'rgba(34,211,238,0.22)',
+  },
+  B: {
+    name: 'Team Bravo',
+    shortName: 'Bravo',
+    rosterHint: '2 Rival Bots',
+    badgeClasses: 'border-amber-400/65 bg-amber-500/20 text-amber-200',
+    cardBorder: 'border-amber-400/50 bg-amber-950/15',
+    scoreText: 'text-amber-300',
+    barColor: '#f59e0b',
+    glowColor: 'rgba(245,158,11,0.2)',
+  },
+  C: {
+    name: 'Team Charlie',
+    shortName: 'Charlie',
+    rosterHint: '2 Rival Bots',
+    badgeClasses: 'border-violet-400/65 bg-violet-500/20 text-violet-200',
+    cardBorder: 'border-violet-400/50 bg-violet-950/15',
+    scoreText: 'text-violet-300',
+    barColor: '#a78bfa',
+    glowColor: 'rgba(167,139,250,0.2)',
+  },
+}
 
 const FALLBACK_OFFICIAL_CASES: CsCaseDef[] = [
   {
@@ -834,10 +931,32 @@ function isClaimedToday(claimStamp?: string): boolean {
   return false
 }
 
+function hashDeterministicUnit(seed: string): number {
+  let h = 2166136261
+  for (let i = 0; i < seed.length; i += 1) {
+    h ^= seed.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return ((h >>> 0) % 9998 + 1) / 10000
+}
+
 function extractDropFloat(drop: CaseDrop): number {
-  const raw = drop.meta?.float ?? drop.meta?.wear
-  const num = Number(raw)
-  return Number.isFinite(num) && num >= 0 && num <= 1 ? num : 0.22
+  const raw = drop.meta?.float
+  if (raw !== undefined && raw !== null) {
+    const num = Number(raw)
+    if (Number.isFinite(num) && num >= 0 && num <= 1) return num
+  }
+  const fairness = drop.meta?.fairness as { digest?: string } | undefined
+  const unit = hashDeterministicUnit(
+    `${fairness?.digest ?? ''}|${drop.id}|${drop.caseId}|${drop.label ?? ''}`,
+  )
+  const hint = drop.meta?.wearShort
+  if (hint === 'FN' || hint === 'MW' || hint === 'FT' || hint === 'WW' || hint === 'BS') {
+    const [lo, hi] = WEAR_BANDS[hint]
+    const span = Math.max(0.002, hi - lo - 0.001)
+    return Math.round((lo + 0.0005 + unit * span) * 1_000_000) / 1_000_000
+  }
+  return Math.round(unit * 1_000_000) / 1_000_000
 }
 
 function extractDropWearShort(drop: CaseDrop): WearShort {
@@ -1079,11 +1198,11 @@ function FloatBar({
     <div className="w-full">
       <div className="relative h-2 w-full overflow-hidden rounded-full bg-[#09131c] ring-1 ring-white/10">
         <div className="flex h-full w-full opacity-90">
-          <div style={{ width: '7%', backgroundColor: '#22c55e' }} />
+          <div style={{ width: '7%', backgroundColor: '#10b981' }} />
           <div style={{ width: '8%', backgroundColor: '#38bdf8' }} />
-          <div style={{ width: '23%', backgroundColor: '#a855f7' }} />
-          <div style={{ width: '7%', backgroundColor: '#f59e0b' }} />
-          <div style={{ width: '55%', backgroundColor: '#ef4444' }} />
+          <div style={{ width: '23%', backgroundColor: '#f59e0b' }} />
+          <div style={{ width: '7%', backgroundColor: '#fb923c' }} />
+          <div style={{ width: '55%', backgroundColor: '#f43f5e' }} />
         </div>
 
         {hasRange && (
@@ -1129,6 +1248,7 @@ function FloatBar({
 
 function SkinBadges({
   wearShort,
+  floatValue,
   statTrak,
   souvenir,
   sticker,
@@ -1137,6 +1257,7 @@ function SkinBadges({
   patternTag,
 }: {
   wearShort?: WearShort
+  floatValue?: number
   statTrak?: boolean
   souvenir?: boolean
   sticker?: boolean
@@ -1144,8 +1265,9 @@ function SkinBadges({
   patternSeed?: number
   patternTag?: string
 }) {
-  const wearMeta = wearShort ? (WEAR_META[wearShort] ?? WEAR_META.FT) : null
+  const wearStyle = wearShort ? (WEAR_BADGE_STYLES[wearShort] ?? WEAR_BADGE_STYLES.FT) : null
   const phaseStyle = phase ? DOPPLER_STYLES[phase] : null
+  const hasFloat = typeof floatValue === 'number' && Number.isFinite(floatValue)
 
   return (
     <div className="flex flex-wrap items-center gap-1">
@@ -1155,17 +1277,17 @@ function SkinBadges({
           Sticker
         </span>
       ) : (
-        wearMeta && (
+        wearStyle && (
           <span
-            className="rounded px-1.5 py-0.5 text-[10px] font-black tracking-wide"
-            style={{
-              backgroundColor: `${wearMeta.badgeColor}24`,
-              color: wearMeta.badgeColor,
-              border: `1px solid ${wearMeta.badgeColor}66`,
-            }}
-            title={wearMeta.wear}
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-black tracking-wide ${wearStyle.border} ${wearStyle.bg} ${wearStyle.text}`}
+            title={hasFloat ? `${wearStyle.label} · Float ${floatValue.toFixed(6)}` : wearStyle.label}
           >
-            {wearMeta.wearShort}
+            <span>{wearStyle.short}</span>
+            {hasFloat && (
+              <span className="font-mono text-[9px] font-bold opacity-85 tabular-nums">
+                {floatValue.toFixed(4)}
+              </span>
+            )}
           </span>
         )
       )}
@@ -1481,9 +1603,9 @@ export function CasesGame() {
   const [inspectorCase, setInspectorCase] = useState<CsCaseDef | null>(null)
   const [inspectedDrop, setInspectedDrop] = useState<CaseDrop | null>(null)
 
-  // Case Battles · Arena Ruleset State (Mix Queue across all 5 categories!)
+  // Case Battles 2.0 · Arena Ruleset State (Mix Queue across all 5 categories!)
   const [battleQueue, setBattleQueue] = useState<CsCaseDef[]>([])
-  const [battlePickerOpen, setBattlePickerOpen] = useState(false)
+  const [battlePickerOpen, setBattlePickerOpen] = useState(true)
   const [battlePickerCat, setBattlePickerCat] = useState<ContainerCategory>('custom')
   const [battlePickerSearch, setBattlePickerSearch] = useState('')
   const [battleFormat, setBattleFormat] = useState<CaseBattleFormat>('1v1')
@@ -1826,6 +1948,14 @@ export function CasesGame() {
     [battleQueue],
   )
 
+  const battleQueueCountById = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const c of battleQueue) {
+      map.set(c.id, (map.get(c.id) ?? 0) + 1)
+    }
+    return map
+  }, [battleQueue])
+
   const addCaseToBattleQueue = (c: CsCaseDef) => {
     if (battleActive || battleQueue.length >= MAX_BATTLE_QUEUE) return
     setBattleQueue((prev) => [...prev, c])
@@ -1838,11 +1968,74 @@ export function CasesGame() {
     playSound('click')
   }
 
-  const applyBattlePreset = (preset: 'budget' | 'knife' | 'doppler' | 'souvenir') => {
+  const removeOneCaseByIdFromQueue = (caseId: string) => {
+    if (battleActive) return
+    setBattleQueue((prev) => {
+      for (let i = prev.length - 1; i >= 0; i -= 1) {
+        if (prev[i].id === caseId) {
+          return [...prev.slice(0, i), ...prev.slice(i + 1)]
+        }
+      }
+      return prev
+    })
+    playSound('click')
+  }
+
+  const applyBattlePreset = (
+    preset: 'quick3' | 'highroller5' | 'marathon10' | 'budget' | 'knife' | 'doppler' | 'souvenir',
+  ) => {
     if (battleActive) return
     const findC = (id: string) => containersBundle.all.find((c) => c.id === id)
+    const fallbackPool = containersBundle.all.length ? containersBundle.all : FALLBACK_OFFICIAL_CASES
 
-    if (preset === 'budget') {
+    if (preset === 'quick3') {
+      const picks = [
+        findC('budget-1gc') ?? containersBundle.custom[0],
+        findC('crate-4904') ?? containersBundle.cases[0],
+        findC('fifty-fifty-redline') ?? containersBundle.custom[1] ?? containersBundle.cases[1],
+      ].filter((x): x is CsCaseDef => Boolean(x))
+      while (picks.length < 3 && fallbackPool.length > 0) {
+        picks.push(fallbackPool[picks.length % fallbackPool.length])
+      }
+      setBattleQueue(picks.slice(0, 3))
+    } else if (preset === 'highroller5') {
+      const highTier = [...containersBundle.all].sort((a, b) => b.openPriceGc - a.openPriceGc)
+      const preferred = [
+        findC('ten-pct-karambit'),
+        findC('ten-pct-butterfly'),
+        findC('doppler-gem-hunt'),
+        findC('knife-only'),
+        findC('crate-4904'),
+      ].filter((x): x is CsCaseDef => Boolean(x))
+      const picks = [...preferred]
+      for (let i = 0; picks.length < 5 && i < highTier.length; i += 1) {
+        picks.push(highTier[i])
+      }
+      while (picks.length < 5 && fallbackPool.length > 0) {
+        picks.push(fallbackPool[picks.length % fallbackPool.length])
+      }
+      setBattleQueue(picks.slice(0, 5))
+    } else if (preset === 'marathon10') {
+      const mixSeed = [
+        findC('budget-1gc'),
+        findC('sidearm-3gc'),
+        findC('crate-4904'),
+        findC('fifty-fifty-redline'),
+        containersBundle.cases[0],
+        containersBundle.cases[1],
+        containersBundle.custom[0],
+        containersBundle.custom[1],
+        containersBundle.souvenirs[0],
+        containersBundle.collections[0],
+      ].filter((x): x is CsCaseDef => Boolean(x))
+      const picks = [...mixSeed]
+      let cursor = 0
+      while (picks.length < MAX_BATTLE_QUEUE && fallbackPool.length > 0) {
+        picks.push(fallbackPool[cursor % fallbackPool.length])
+        cursor += 1
+      }
+      setBattleQueue(picks.slice(0, MAX_BATTLE_QUEUE))
+    } else if (preset === 'budget') {
       const next = [
         findC('budget-1gc'),
         findC('budget-1gc'),
@@ -2673,6 +2866,7 @@ export function CasesGame() {
                               </div>
                               <SkinBadges
                                 wearShort={rolled.wearShort}
+                                floatValue={rolled.floatValue}
                                 statTrak={rolled.statTrak}
                                 souvenir={isSouvenir}
                                 sticker={isSticker}
@@ -2919,11 +3113,7 @@ export function CasesGame() {
                         ) : (
                           item.wear && (
                             <span
-                              className="rounded px-1 text-[9px] font-black"
-                              style={{
-                                color: WEAR_META[item.wear].badgeColor,
-                                backgroundColor: `${WEAR_META[item.wear].badgeColor}20`,
-                              }}
+                              className={`rounded border px-1 text-[9px] font-black ${WEAR_BADGE_STYLES[item.wear].border} ${WEAR_BADGE_STYLES[item.wear].bg} ${WEAR_BADGE_STYLES[item.wear].text}`}
                             >
                               {item.wear}
                             </span>
@@ -2949,7 +3139,7 @@ export function CasesGame() {
   }
 
   // -------------------------------------------------------------------------
-  // Render Tab 2: Case Battles · Arena Ruleset (All 5 Categories Mix Queue)
+  // Render Tab 2: CS2 Case Battles 2.0 (2v2 Teams, Crazy Mode, 10-Case Builder)
   // -------------------------------------------------------------------------
 
   const renderCaseBattlesTab = () => {
@@ -2960,44 +3150,105 @@ export function CasesGame() {
         c.name.toLowerCase().includes(battlePickerSearch.trim().toLowerCase()),
     )
 
-    const currentRoundCase =
-      battleQueue[Math.max(0, Math.min(battleQueue.length - 1, battleRoundIndex - 1))]
+    const totalRounds = battleActive
+      ? Math.max(1, battleQueue.length)
+      : Math.max(1, battleSeats[0]?.drops?.length || battleQueue.length)
+    const activeRoundNum = Math.max(1, Math.min(totalRounds, battleRoundIndex || totalRounds))
+    const currentRoundCase = battleQueue[Math.min(battleQueue.length - 1, activeRoundNum - 1)]
+    const isCrazyActive = battleCrazyMode || battleRuleset === 'cursed'
+    const isTerminalActive = battleTerminalMode || battleRuleset === 'terminal'
     const isTerminalFinalRound =
       battleActive &&
-      battleRuleset === 'terminal' &&
+      isTerminalActive &&
       battleQueue.length > 0 &&
       battleRoundIndex === battleQueue.length
     const runningPot = round2(battleSeats.reduce((s, seat) => s + seat.totalValue, 0))
 
+    // Live Team Totals for 2v2 / 2v2v2 Team Scoreboard
+    const activeTeamIds: BattleTeamId[] = []
+    for (const s of battleSeats) {
+      if (s.team && !activeTeamIds.includes(s.team)) activeTeamIds.push(s.team)
+    }
+    const isTeamArena = activeTeamIds.length >= 2
+    const teamStandings = activeTeamIds.map((tid) => {
+      const members = battleSeats.filter((s) => s.team === tid)
+      const total = round2(members.reduce((sum, m) => sum + m.totalValue, 0))
+      const finalRound = round2(members.reduce((sum, m) => sum + (m.lastRoundValue ?? 0), 0))
+      const effectiveScore = isTerminalActive ? finalRound : total
+      return {
+        teamId: tid,
+        meta: BATTLE_TEAM_META[tid],
+        members,
+        total,
+        finalRound,
+        effectiveScore,
+      }
+    })
+    const bestTeamScore = teamStandings.length
+      ? isCrazyActive
+        ? Math.min(...teamStandings.map((t) => t.effectiveScore))
+        : Math.max(...teamStandings.map((t) => t.effectiveScore))
+      : 0
+    const alphaStanding = teamStandings.find((t) => t.teamId === 'A')
+    const bravoStanding = teamStandings.find((t) => t.teamId === 'B')
+    const alphaSharePct =
+      alphaStanding && bravoStanding && alphaStanding.total + bravoStanding.total > 0
+        ? Math.round((alphaStanding.total / (alphaStanding.total + bravoStanding.total)) * 100)
+        : 50
+    const progressPct =
+      battleSeats.length > 0
+        ? Math.min(100, Math.round((Math.max(1, battleRoundIndex) / totalRounds) * 100))
+        : 0
+
     return (
       <div className="space-y-4">
-        <div className="space-y-4 rounded-2xl border border-[#2f4553] bg-[#0e1d29] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-4 rounded-2xl border border-[#2f4553] bg-[#0e1d29] p-3.5 sm:p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2.5">
             <div>
-              <h2 className="flex items-center gap-2 text-base font-black text-white">
+              <h2 className="flex flex-wrap items-center gap-2 text-base font-black text-white">
                 <Swords className="h-4 w-4 text-[#00e701]" />
-                Case Battles · Arena Ruleset
+                <span>Case Battles 2.0</span>
+                <span className="rounded-md border border-cyan-400/50 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-cyan-200">
+                  2v2 · Crazy · 10-Case
+                </span>
               </h2>
-              <p className="text-xs text-slate-400">
-                Mix up to {MAX_BATTLE_QUEUE} containers across all 5 CS2 categories, 6 seat formats,
-                and 4 rulesets.
+              <p className="mt-0.5 text-xs text-slate-400">
+                Stack up to {MAX_BATTLE_QUEUE} cases across all 5 CS2 categories, team up in 2v2
+                Alpha vs Bravo, or flip Crazy Mode so the lowest pull wins the pot.
               </p>
             </div>
 
+            {/* Quick Queue Presets */}
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 disabled={battleActive}
-                onClick={() => applyBattlePreset('budget')}
-                className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
+                onClick={() => applyBattlePreset('quick3')}
+                className="rounded-lg border border-emerald-400/55 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-black text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
               >
-                Budget Mix
+                Quick 3-Case
+              </button>
+              <button
+                type="button"
+                disabled={battleActive}
+                onClick={() => applyBattlePreset('highroller5')}
+                className="rounded-lg border border-amber-400/55 bg-amber-500/15 px-2.5 py-1 text-[11px] font-black text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
+              >
+                High-Roller 5-Case
+              </button>
+              <button
+                type="button"
+                disabled={battleActive}
+                onClick={() => applyBattlePreset('marathon10')}
+                className="rounded-lg border border-cyan-400/55 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-black text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-50"
+              >
+                10-Case Marathon
               </button>
               <button
                 type="button"
                 disabled={battleActive}
                 onClick={() => applyBattlePreset('knife')}
-                className="rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-50"
+                className="rounded-lg border border-slate-500/50 bg-white/5 px-2 py-1 text-[11px] font-bold text-slate-300 transition hover:border-amber-400/50 hover:text-amber-200 disabled:opacity-50"
               >
                 Knife Duel
               </button>
@@ -3005,7 +3256,7 @@ export function CasesGame() {
                 type="button"
                 disabled={battleActive}
                 onClick={() => applyBattlePreset('doppler')}
-                className="rounded-lg border border-fuchsia-400/40 bg-fuchsia-500/10 px-2.5 py-1 text-[11px] font-bold text-fuchsia-300 transition hover:bg-fuchsia-500/20 disabled:opacity-50"
+                className="rounded-lg border border-slate-500/50 bg-white/5 px-2 py-1 text-[11px] font-bold text-slate-300 transition hover:border-fuchsia-400/50 hover:text-fuchsia-200 disabled:opacity-50"
               >
                 Doppler Terminal
               </button>
@@ -3013,9 +3264,9 @@ export function CasesGame() {
                 type="button"
                 disabled={battleActive}
                 onClick={() => applyBattlePreset('souvenir')}
-                className="rounded-lg border border-pink-400/40 bg-pink-500/10 px-2.5 py-1 text-[11px] font-bold text-pink-300 transition hover:bg-pink-500/20 disabled:opacity-50"
+                className="rounded-lg border border-slate-500/50 bg-white/5 px-2 py-1 text-[11px] font-bold text-slate-300 transition hover:border-pink-400/50 hover:text-pink-200 disabled:opacity-50"
               >
-                5-Category Jackpot
+                Jackpot Mix
               </button>
             </div>
           </div>
@@ -3030,31 +3281,51 @@ export function CasesGame() {
                 {(
                   [
                     { id: '1v1', label: '1v1' },
-                    { id: '1v1v1', label: '1v1v1' },
-                    { id: '1v1v1v1', label: '1v1v1v1' },
+                    { id: '1v1v1', label: '3-Way' },
+                    { id: '1v1v1v1', label: '4-Way' },
                     { id: '2v2', label: '2v2 Team' },
                     { id: '2v2v2', label: '2v2v2' },
                     { id: 'group', label: 'Group / Share' },
                   ] as const
-                ).map((fmt) => (
-                  <button
-                    key={fmt.id}
-                    type="button"
-                    disabled={battleActive}
-                    onClick={() => {
-                      setBattleFormat(fmt.id)
-                      playSound('click')
-                    }}
-                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
-                      battleFormat === fmt.id
-                        ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
-                        : 'border-[#2f4553] bg-[#0a1620] text-slate-300 hover:border-slate-500'
-                    }`}
-                  >
-                    {fmt.label}
-                  </button>
-                ))}
+                ).map((fmt) => {
+                  const isSelected = battleFormat === fmt.id
+                  const is2v2 = fmt.id === '2v2'
+                  return (
+                    <button
+                      key={fmt.id}
+                      type="button"
+                      disabled={battleActive}
+                      onClick={() => {
+                        setBattleFormat(fmt.id)
+                        playSound('click')
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                        isSelected
+                          ? is2v2
+                            ? 'border-cyan-400 bg-gradient-to-r from-cyan-500/25 via-sky-500/20 to-amber-500/25 text-white shadow-[0_0_16px_rgba(34,211,238,0.25)]'
+                            : 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
+                          : 'border-[#2f4553] bg-[#0a1620] text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      {is2v2 && <Users className="h-3.5 w-3.5 text-cyan-300" />}
+                      <span>{fmt.label}</span>
+                    </button>
+                  )
+                })}
               </div>
+
+              {battleFormat === '2v2' && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-[#091622] px-2.5 py-1.5 text-[11px]">
+                  <span className="rounded border border-cyan-400/60 bg-cyan-500/20 px-1.5 py-0.5 font-black text-cyan-200">
+                    Team Alpha (You + NovaAlly)
+                  </span>
+                  <span className="font-black text-slate-500">vs</span>
+                  <span className="rounded border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 font-black text-amber-200">
+                    Team Bravo (ViperBot + ApexBot)
+                  </span>
+                  <span className="text-slate-400">· Winning team splits 50/50</span>
+                </div>
+              )}
             </div>
 
             <div>
@@ -3065,48 +3336,50 @@ export function CasesGame() {
                 <button
                   type="button"
                   disabled={battleActive}
-                  aria-pressed={battleCrazyMode}
+                  aria-pressed={isCrazyActive}
                   onClick={toggleBattleCrazyMode}
-                  title="Crazy Mode: lowest total unboxed value wins the entire pot!"
+                  title="Crazy Mode: the seat (or team in 2v2) with the LOWEST total unboxed value wins the entire pot!"
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-black transition ${
-                    battleCrazyMode
-                      ? 'border-rose-400 bg-rose-500/25 text-rose-100 shadow-[0_0_16px_rgba(244,63,94,0.28)]'
-                      : 'border-[#2f4553] bg-[#0a1620] text-slate-300 hover:border-rose-400/60'
+                    isCrazyActive
+                      ? 'border-fuchsia-400 bg-gradient-to-r from-violet-600/35 via-fuchsia-500/35 to-pink-500/25 text-fuchsia-100 shadow-[0_0_18px_rgba(217,70,239,0.34)]'
+                      : 'border-[#2f4553] bg-[#0a1620] text-slate-300 hover:border-fuchsia-400/60 hover:text-fuchsia-200'
                   }`}
                 >
-                  <Zap className="h-3.5 w-3.5 text-rose-400" />
-                  <span>Crazy Mode</span>
+                  <Zap className={`h-3.5 w-3.5 ${isCrazyActive ? 'text-fuchsia-300' : 'text-violet-400'}`} />
+                  <span>Crazy Mode (Lowest Wins)</span>
                   <span
-                    className={`rounded px-1 py-0.5 text-[9px] font-black uppercase ${
-                      battleCrazyMode ? 'bg-rose-400 text-[#1b050b]' : 'bg-white/10 text-slate-400'
+                    className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                      isCrazyActive
+                        ? 'bg-fuchsia-400 text-[#1b0520]'
+                        : 'bg-white/10 text-slate-400'
                     }`}
                   >
-                    {battleCrazyMode ? 'CRAZY ON' : 'OFF'}
+                    {isCrazyActive ? 'ON' : 'OFF'}
                   </span>
                 </button>
 
                 <button
                   type="button"
                   disabled={battleActive}
-                  aria-pressed={battleTerminalMode}
+                  aria-pressed={isTerminalActive}
                   onClick={toggleBattleTerminalMode}
                   title="Terminal Mode: final case round alone decides the entire battle winner!"
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-black transition ${
-                    battleTerminalMode
+                    isTerminalActive
                       ? 'border-amber-400 bg-amber-500/25 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.28)]'
                       : 'border-[#2f4553] bg-[#0a1620] text-slate-300 hover:border-amber-400/60'
                   }`}
                 >
                   <Flame className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Terminal Mode</span>
+                  <span>Terminal</span>
                   <span
                     className={`rounded px-1 py-0.5 text-[9px] font-black uppercase ${
-                      battleTerminalMode
+                      isTerminalActive
                         ? 'bg-amber-400 text-[#1b1102]'
                         : 'bg-white/10 text-slate-400'
                     }`}
                   >
-                    {battleTerminalMode ? 'TERMINAL ON' : 'OFF'}
+                    {isTerminalActive ? 'ON' : 'OFF'}
                   </span>
                 </button>
 
@@ -3118,8 +3391,8 @@ export function CasesGame() {
                 ).map((rule) => {
                   const isActive =
                     rule.id === 'standard'
-                      ? battleRuleset === 'standard' && !battleCrazyMode && !battleTerminalMode
-                      : battleRuleset === 'jackpot' && !battleCrazyMode && !battleTerminalMode
+                      ? battleRuleset === 'standard' && !isCrazyActive && !isTerminalActive
+                      : battleRuleset === 'jackpot' && !isCrazyActive && !isTerminalActive
                   return (
                     <button
                       key={rule.id}
@@ -3135,7 +3408,7 @@ export function CasesGame() {
                       className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
                         isActive
                           ? rule.id === 'jackpot'
-                            ? 'border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-200'
+                            ? 'border-amber-400 bg-amber-500/20 text-amber-200'
                             : 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
                           : 'border-[#2f4553] bg-[#0a1620] text-slate-300 hover:border-slate-500'
                       }`}
@@ -3148,22 +3421,27 @@ export function CasesGame() {
             </div>
           </div>
 
-          {/* Battle Queue Strip */}
+          {/* Multi-Case Battle Queue Builder (Up to 10 Cases) */}
           <div className="rounded-xl border border-[#2f4553]/80 bg-[#09151f] p-3">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-black uppercase tracking-wider text-slate-300">
-                Battle Mix Queue ({battleQueue.length}/{MAX_BATTLE_QUEUE}) · Entry:{' '}
-                <span className="font-mono text-[#00e701]">{formatCredits(battleTotalEntry)}</span>
-              </span>
-              <div className="flex items-center gap-2">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-black uppercase tracking-wider text-slate-200">
+                  Battle Queue ({battleQueue.length}/{MAX_BATTLE_QUEUE})
+                </span>
+                <span className="rounded-md border border-[#00e701]/40 bg-[#00e701]/10 px-2 py-0.5 font-mono text-xs font-black text-[#00e701] tabular-nums">
+                  Buy-In: {formatCredits(battleTotalEntry)}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={battleActive || battleQueue.length >= MAX_BATTLE_QUEUE}
+                  disabled={battleActive}
                   onClick={() => setBattlePickerOpen((o) => !o)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-sky-400/50 bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-lg border border-sky-400/55 bg-sky-500/15 px-2.5 py-1 text-xs font-black text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  {battlePickerOpen ? 'Hide Picker' : 'Add Containers'}
+                  {battlePickerOpen ? 'Hide Catalog' : '+ Add Case'}
                 </button>
                 {battleQueue.length > 0 && (
                   <button
@@ -3189,16 +3467,40 @@ export function CasesGame() {
                 >
                   <Swords className="h-3.5 w-3.5" />
                   {battleActive
-                    ? `Round ${battleRoundIndex}/${battleQueue.length}`
+                    ? `ROUND ${battleRoundIndex} / ${battleQueue.length}`
                     : `Start Battle · ${formatCredits(battleTotalEntry)}`}
                 </button>
               </div>
             </div>
 
+            {/* 10-Case Capacity Meter */}
+            <div className="mb-2.5 grid grid-cols-10 gap-1" aria-hidden="true">
+              {Array.from({ length: MAX_BATTLE_QUEUE }, (_, slotIdx) => {
+                const filled = slotIdx < battleQueue.length
+                const isSpinningSlot = battleActive && battleRoundIndex === slotIdx + 1
+                const isDoneSlot = battleActive && battleRoundIndex > slotIdx + 1
+                return (
+                  <div
+                    key={slotIdx}
+                    className={`h-1.5 rounded-full transition-all ${
+                      isSpinningSlot
+                        ? 'animate-pulse bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.85)]'
+                        : isDoneSlot
+                          ? 'bg-[#00e701]'
+                          : filled
+                            ? isCrazyActive
+                              ? 'bg-fuchsia-400/80'
+                              : 'bg-[#00e701]/75'
+                            : 'bg-white/10'
+                    }`}
+                  />
+                )
+              })}
+            </div>
+
             {battleQueue.length === 0 ? (
               <p className="py-3 text-center text-xs text-slate-500">
-                Add 1 to 10 containers from any of the 5 CS2 categories above (or choose a preset)
-                to launch a Case Battle.
+                Add 1 to {MAX_BATTLE_QUEUE} cases using the +1 / -1 pills below (or pick Quick 3-Case / High-Roller 5-Case / 10-Case Marathon) to launch a battle.
               </p>
             ) : (
               <div className="flex flex-wrap gap-2">
@@ -3209,7 +3511,7 @@ export function CasesGame() {
                   return (
                     <div
                       key={`${c.id}-${idx}`}
-                      className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs ${
+                      className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs ${
                         isCurrent
                           ? 'border-[#00e701] bg-[#00e701]/15 ring-1 ring-[#00e701]/40'
                           : isDone
@@ -3225,23 +3527,34 @@ export function CasesGame() {
                         alt={c.name}
                         rarity={cCat === 'custom' ? 'legendary' : 'rare'}
                         accentHex={CATEGORY_META[cCat].accent}
-                        size={28}
+                        size={26}
                       />
-                      <div className="max-w-[136px]">
+                      <div className="max-w-[116px]">
                         <p className="truncate font-bold text-white">{c.name}</p>
                         <p className="font-mono text-[10px] text-[#00e701]">
                           {formatCredits(c.openPriceGc)}
                         </p>
                       </div>
                       {!battleActive && (
-                        <button
-                          type="button"
-                          aria-label={`Remove ${c.name} from queue`}
-                          onClick={() => removeCaseFromBattleQueue(idx)}
-                          className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-rose-300"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            disabled={battleQueue.length >= MAX_BATTLE_QUEUE}
+                            aria-label={`Add another ${c.name}`}
+                            onClick={() => addCaseToBattleQueue(c)}
+                            className="rounded border border-emerald-400/40 bg-emerald-500/15 px-1 py-0.5 font-mono text-[10px] font-black text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-35"
+                          >
+                            +1
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${c.name} from queue`}
+                            onClick={() => removeCaseFromBattleQueue(idx)}
+                            className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-rose-300"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       )}
                     </div>
                   )
@@ -3249,7 +3562,7 @@ export function CasesGame() {
               </div>
             )}
 
-            {/* Collapsible 5-Category Multi-Container Mix Picker */}
+            {/* Collapsible 5-Category Multi-Case Builder Catalog with +1 / -1 Pills */}
             {battlePickerOpen && !battleActive && (
               <div className="mt-3 space-y-2.5 border-t border-[#2f4553]/70 pt-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3276,35 +3589,68 @@ export function CasesGame() {
                     type="text"
                     value={battlePickerSearch}
                     onChange={(e) => setBattlePickerSearch(e.target.value)}
-                    placeholder="Search containers to stack…"
-                    className="w-48 rounded-lg border border-[#2f4553] bg-[#0c1a25] px-2.5 py-1 text-xs text-white placeholder-slate-500 focus:border-[#00e701] focus:outline-none"
+                    placeholder="Search cases to add…"
+                    className="w-full rounded-lg border border-[#2f4553] bg-[#0c1a25] px-2.5 py-1 text-xs text-white placeholder-slate-500 focus:border-[#00e701] focus:outline-none sm:w-48"
                   />
                 </div>
 
-                <div className="grid max-h-48 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3 lg:grid-cols-4">
-                  {pickerFiltered.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      disabled={battleQueue.length >= MAX_BATTLE_QUEUE}
-                      onClick={() => addCaseToBattleQueue(c)}
-                      className="flex items-center gap-2 rounded-lg border border-[#2f4553] bg-[#10212e] p-2 text-left transition hover:border-[#00e701] disabled:opacity-40"
-                    >
-                      <SkinThumb
-                        src={c.image}
-                        alt={c.name}
-                        rarity={battlePickerCat === 'custom' ? 'legendary' : 'rare'}
-                        accentHex={CATEGORY_META[battlePickerCat].accent}
-                        size={36}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[11px] font-bold text-white">{c.name}</p>
-                        <p className="font-mono text-[10px] font-black text-[#00e701]">
-                          + {formatCredits(c.openPriceGc)}
-                        </p>
+                <div className="grid max-h-52 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                  {pickerFiltered.map((c) => {
+                    const queuedCount = battleQueueCountById.get(c.id) ?? 0
+                    const canAdd = battleQueue.length < MAX_BATTLE_QUEUE
+                    return (
+                      <div
+                        key={c.id}
+                        className={`flex items-center gap-2 rounded-lg border p-2 transition ${
+                          queuedCount > 0
+                            ? 'border-[#00e701]/60 bg-[#00e701]/8'
+                            : 'border-[#2f4553] bg-[#10212e] hover:border-slate-500'
+                        }`}
+                      >
+                        <SkinThumb
+                          src={c.image}
+                          alt={c.name}
+                          rarity={battlePickerCat === 'custom' ? 'legendary' : 'rare'}
+                          accentHex={CATEGORY_META[battlePickerCat].accent}
+                          size={36}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p className="truncate text-[11px] font-bold text-white">{c.name}</p>
+                            {queuedCount > 0 && (
+                              <span className="shrink-0 rounded bg-[#00e701]/20 px-1 py-0.5 font-mono text-[9px] font-black text-[#00e701] tabular-nums">
+                                ×{queuedCount}
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-mono text-[10px] font-black text-[#00e701] tabular-nums">
+                            {formatCredits(c.openPriceGc)}
+                          </p>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={queuedCount === 0}
+                            aria-label={`Remove one ${c.name}`}
+                            onClick={() => removeOneCaseByIdFromQueue(c.id)}
+                            className="inline-flex h-7 items-center justify-center rounded-md border border-rose-400/45 bg-rose-500/15 px-2 font-mono text-[11px] font-black text-rose-200 transition hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-30"
+                          >
+                            -1
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!canAdd}
+                            aria-label={`Add one ${c.name}`}
+                            onClick={() => addCaseToBattleQueue(c)}
+                            className="inline-flex h-7 items-center justify-center rounded-md border border-emerald-400/55 bg-emerald-500/20 px-2 font-mono text-[11px] font-black text-emerald-200 transition hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-30"
+                          >
+                            +1
+                          </button>
+                        </div>
                       </div>
-                    </button>
-                  ))}
+                    )
+                  })}
                 </div>
               </div>
             )}
@@ -3318,10 +3664,10 @@ export function CasesGame() {
               initial={{ opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0 }}
-              className="flex items-center justify-between gap-3 rounded-xl border-2 border-amber-400 bg-gradient-to-r from-amber-500/25 via-rose-500/25 to-amber-500/25 px-4 py-3 shadow-[0_0_28px_rgba(245,158,11,0.3)]"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-amber-400 bg-gradient-to-r from-amber-500/25 via-rose-500/25 to-amber-500/25 px-4 py-3 shadow-[0_0_28px_rgba(245,158,11,0.3)]"
             >
               <div className="flex items-center gap-2.5">
-                <Flame className="h-5 w-5 animate-pulse text-amber-300" />
+                <Flame className="h-5 w-5 shrink-0 animate-pulse text-amber-300" />
                 <div>
                   <p className="text-xs font-black uppercase tracking-widest text-amber-200">
                     TERMINAL FINAL ROUND
@@ -3341,36 +3687,185 @@ export function CasesGame() {
         {/* Active Battle Arena / Synchronized Multi-Lane Reels */}
         {battleSeats.length > 0 && (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#2f4553] bg-[#0c1a25] px-4 py-2.5 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="rounded bg-[#00e701]/15 px-2 py-0.5 font-black text-[#00e701]">
-                  Round {Math.max(1, battleRoundIndex)} / {Math.max(1, battleQueue.length)}
-                </span>
-                {currentRoundCase && (
-                  <span className="font-bold text-white">{currentRoundCase.name}</span>
-                )}
+            {/* Arena Header: Live ROUND X / N Progress Tracker + Crazy Mode Banner + Pot */}
+            <div
+              className={`space-y-2.5 rounded-xl border px-3.5 py-3 text-xs sm:px-4 ${
+                isCrazyActive
+                  ? 'border-fuchsia-400/70 bg-[radial-gradient(ellipse_at_top_right,rgba(217,70,239,0.2),transparent_60%),#0c1824] shadow-[0_0_24px_rgba(217,70,239,0.18)]'
+                  : 'border-[#2f4553] bg-[#0c1a25]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-[#00e701]/50 bg-[#00e701]/15 px-2.5 py-1 font-mono text-xs font-black tracking-wider text-[#00e701] tabular-nums">
+                    ROUND {activeRoundNum} / {totalRounds}
+                  </span>
+                  {currentRoundCase && (
+                    <span className="truncate font-bold text-white">{currentRoundCase.name}</span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {isCrazyActive ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-fuchsia-400/80 bg-gradient-to-r from-violet-600/40 via-fuchsia-500/40 to-pink-500/30 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-fuchsia-100 shadow-[0_0_16px_rgba(217,70,239,0.35)]">
+                      <Zap className="h-3 w-3 text-fuchsia-200" />
+                      CRAZY MODE · LOWEST TOTAL WINS
+                    </span>
+                  ) : (
+                    !battleActive && (
+                      <button
+                        type="button"
+                        onClick={toggleBattleCrazyMode}
+                        className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/45 bg-fuchsia-500/10 px-2 py-0.5 text-[10px] font-bold text-fuchsia-200 transition hover:bg-fuchsia-500/20"
+                      >
+                        <Zap className="h-3 w-3" />
+                        Crazy Mode (Lowest Wins)
+                      </button>
+                    )
+                  )}
+
+                  {isTerminalActive && (
+                    <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/70 bg-amber-500/25 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                      <Flame className="h-3 w-3" />
+                      TERMINAL
+                    </span>
+                  )}
+
+                  <span className="font-mono text-sm font-black text-[#00e701] tabular-nums">
+                    Pot: {formatCredits(runningPot)}
+                  </span>
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {(battleCrazyMode || battleRuleset === 'cursed') && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-rose-400/70 bg-rose-500/25 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-rose-200">
-                    <Zap className="h-3 w-3" />
-                    CRAZY
-                  </span>
+
+              {/* Live Sequential Case Round Progress Bar */}
+              <div className="space-y-1.5">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/45">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      isCrazyActive
+                        ? 'bg-gradient-to-r from-violet-500 via-fuchsia-400 to-pink-400'
+                        : 'bg-gradient-to-r from-[#00e701] via-emerald-400 to-cyan-400'
+                    }`}
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                {battleQueue.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {battleQueue.map((qCase, idx) => {
+                      const roundNum = idx + 1
+                      const completed = !battleActive
+                        ? true
+                        : roundNum < activeRoundNum
+                      const activeNow = battleActive && roundNum === activeRoundNum
+                      return (
+                        <span
+                          key={`tracker-${qCase.id}-${idx}`}
+                          title={`Round ${roundNum}: ${qCase.name}`}
+                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold transition ${
+                            activeNow
+                              ? 'border border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
+                              : completed
+                                ? 'border border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                                : 'border border-white/10 bg-white/5 text-slate-500'
+                          }`}
+                        >
+                          {completed && <Check className="h-2.5 w-2.5" />}
+                          <span>R{roundNum}</span>
+                        </span>
+                      )
+                    })}
+                  </div>
                 )}
-                {(battleTerminalMode || battleRuleset === 'terminal') && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/70 bg-amber-500/25 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200">
-                    <Flame className="h-3 w-3" />
-                    TERMINAL
-                  </span>
-                )}
-                <span className="font-bold uppercase tracking-wider text-slate-400">
-                  {battleFormat} · {battleRuleset}
-                </span>
-                <span className="font-mono text-sm font-black text-[#00e701] tabular-nums">
-                  Total Pot: {formatCredits(runningPot)}
-                </span>
               </div>
             </div>
+
+            {/* Live Team Alpha (Cyan) vs Team Bravo (Amber) Combined Scoreboard */}
+            {isTeamArena && (
+              <div className="space-y-2.5 rounded-xl border border-[#2f4553] bg-[linear-gradient(90deg,rgba(34,211,238,0.12)_0%,rgba(12,26,37,0.95)_50%,rgba(245,158,11,0.12)_100%)] p-3.5">
+                <div
+                  className={`grid gap-2.5 ${
+                    teamStandings.length === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'
+                  }`}
+                >
+                  {teamStandings.map((team) => {
+                    const isTeamWinner =
+                      battleResolution?.winningTeamV2 === team.teamId ||
+                      (battleResolution?.winningTeamV2 === 'tie' && !battleActive)
+                    const isLeading =
+                      runningPot > 0 && Math.abs(team.effectiveScore - bestTeamScore) < 0.005
+                    const memberNames = team.members.map((m) => m.name).join(' + ')
+                    return (
+                      <div
+                        key={team.teamId}
+                        className={`flex items-center justify-between gap-2 rounded-xl border p-3 transition ${
+                          isTeamWinner
+                            ? 'border-[#00e701] bg-[#00e701]/12 shadow-[0_0_20px_rgba(0,231,1,0.18)]'
+                            : team.meta.cardBorder
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${team.meta.badgeClasses}`}
+                            >
+                              <Users className="h-3 w-3" />
+                              {team.meta.name}
+                            </span>
+                            {isLeading && (
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                                  isCrazyActive
+                                    ? 'bg-fuchsia-500/30 text-fuchsia-200'
+                                    : 'bg-[#00e701]/20 text-[#00e701]'
+                                }`}
+                              >
+                                {isCrazyActive ? 'CRAZY LEAD' : 'LEADING'}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 truncate text-[11px] font-semibold text-slate-300">
+                            {memberNames}
+                          </p>
+                        </div>
+
+                        <div className="shrink-0 text-right">
+                          <p className={`font-mono text-base font-black tabular-nums ${team.meta.scoreText}`}>
+                            {formatCredits(team.total)}
+                          </p>
+                          <p className="text-[10px] text-slate-400">
+                            {isTerminalActive
+                              ? `Final: ${formatCredits(team.finalRound)}`
+                              : 'Combined GC'}
+                          </p>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+
+                {teamStandings.length === 2 && (
+                  <div className="space-y-1">
+                    <div className="flex h-2 w-full overflow-hidden rounded-full bg-black/50 ring-1 ring-white/10">
+                      <div
+                        className="h-full bg-gradient-to-r from-cyan-500 to-cyan-300 transition-all duration-300"
+                        style={{ width: `${alphaSharePct}%` }}
+                      />
+                      <div
+                        className="h-full bg-gradient-to-r from-amber-400 to-amber-500 transition-all duration-300"
+                        style={{ width: `${100 - alphaSharePct}%` }}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-bold">
+                      <span className="text-cyan-300">Team Alpha · {alphaSharePct}%</span>
+                      <span className="font-mono text-slate-300 tabular-nums">
+                        50% Winner Split: {formatCredits(round2(runningPot / 2))} each
+                      </span>
+                      <span className="text-amber-300">Team Bravo · {100 - alphaSharePct}%</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {battleJackpotPhase && (
               <JackpotWheelVisual
@@ -3394,31 +3889,39 @@ export function CasesGame() {
               {battleSeats.map((seat, seatIdx) => {
                 const isWinner = battleResolution?.winnerIds.includes(seat.id) ?? false
                 const laneData = battleLaneReels[seatIdx]
+                const teamInfo = seat.team ? BATTLE_TEAM_META[seat.team] : null
                 return (
                   <div
                     key={seat.id}
                     className={`flex flex-col gap-2.5 rounded-xl border p-3 transition ${
                       isWinner
                         ? 'border-[#00e701] bg-[#00e701]/10 shadow-[0_0_24px_rgba(0,231,1,0.18)]'
-                        : seat.isHuman
-                          ? 'border-sky-400/50 bg-[#10212e]'
-                          : 'border-[#2f4553] bg-[#0c1a25]'
+                        : teamInfo
+                          ? teamInfo.cardBorder
+                          : seat.isHuman
+                            ? 'border-sky-400/50 bg-[#10212e]'
+                            : 'border-[#2f4553] bg-[#0c1a25]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span
                           className={`rounded-md px-2 py-0.5 text-[11px] font-black ${
                             seat.isHuman
                               ? 'bg-[#00e701]/20 text-[#00e701]'
-                              : 'bg-white/10 text-slate-200'
+                              : seat.team === 'A'
+                                ? 'bg-cyan-500/20 text-cyan-200'
+                                : 'bg-white/10 text-slate-200'
                           }`}
                         >
                           {seat.name}
                         </span>
-                        {seat.team && (
-                          <span className="rounded border border-sky-400/40 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-black text-sky-300">
-                            Team {seat.team}
+                        {teamInfo && (
+                          <span
+                            className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${teamInfo.badgeClasses}`}
+                          >
+                            {teamInfo.name}
+                            {!seat.isHuman && seat.team === 'A' ? ' · Ally' : ''}
                           </span>
                         )}
                         {isWinner && (
@@ -3429,15 +3932,18 @@ export function CasesGame() {
                         )}
                       </div>
                       <div className="text-right">
-                        <p className="font-mono text-sm font-black text-[#00e701] tabular-nums">
+                        <p
+                          className={`font-mono text-sm font-black tabular-nums ${
+                            teamInfo ? teamInfo.scoreText : 'text-[#00e701]'
+                          }`}
+                        >
                           {formatCredits(seat.totalValue)}
                         </p>
-                        {battleRuleset === 'terminal' &&
-                          typeof seat.lastRoundValue === 'number' && (
-                            <p className="font-mono text-[10px] text-amber-300 tabular-nums">
-                              Final: {formatCredits(seat.lastRoundValue)}
-                            </p>
-                          )}
+                        {isTerminalActive && typeof seat.lastRoundValue === 'number' && (
+                          <p className="font-mono text-[10px] text-amber-300 tabular-nums">
+                            Final: {formatCredits(seat.lastRoundValue)}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -3454,7 +3960,7 @@ export function CasesGame() {
                     )}
 
                     {(seat.drops?.length ?? 0) > 0 && (
-                      <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                      <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
                         {(seat.drops ?? []).map((d) => {
                           const rk = rarityName(d.rarity)
                           const wearShort = extractDropWearShort(d)
@@ -3485,16 +3991,12 @@ export function CasesGame() {
                                 <div className="mt-0.5 flex flex-wrap items-center gap-1">
                                   <SkinBadges
                                     wearShort={wearShort}
+                                    floatValue={!sticker ? flt : undefined}
                                     statTrak={st}
                                     sticker={sticker}
                                     phase={phase}
                                     patternTag={patternTag}
                                   />
-                                  {!sticker && (
-                                    <span className="font-mono text-[9px] text-slate-400">
-                                      {flt.toFixed(4)}
-                                    </span>
-                                  )}
                                 </div>
                               </div>
                               <span className="shrink-0 font-mono font-black text-[#00e701] tabular-nums">
@@ -3513,29 +4015,56 @@ export function CasesGame() {
             {battleResolution && !battleActive && (
               <div
                 className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ${
-                  battleResolution.humanWon
-                    ? 'border-[#00e701] bg-[#00e701]/12'
-                    : 'border-rose-500/45 bg-rose-500/10'
+                  battleResolution.crazyMode
+                    ? battleResolution.humanWon
+                      ? 'border-fuchsia-400 bg-gradient-to-r from-violet-600/20 via-fuchsia-500/15 to-[#00e701]/15 shadow-[0_0_24px_rgba(217,70,239,0.22)]'
+                      : 'border-fuchsia-500/55 bg-gradient-to-r from-violet-900/25 via-fuchsia-900/20 to-rose-900/20'
+                    : battleResolution.humanWon
+                      ? 'border-[#00e701] bg-[#00e701]/12'
+                      : 'border-rose-500/45 bg-rose-500/10'
                 }`}
               >
-                <div>
+                <div className="space-y-1.5">
+                  {battleResolution.crazyMode && (
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-fuchsia-400/80 bg-gradient-to-r from-violet-600/40 via-fuchsia-500/40 to-pink-500/30 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-fuchsia-100">
+                      <Zap className="h-3 w-3 text-fuchsia-200" />
+                      CRAZY MODE · LOWEST TOTAL WINS
+                    </span>
+                  )}
+
                   <p className="text-sm font-black text-white">
                     {battleResolution.isGroupSplit
                       ? `Group Split Complete! Everyone receives ${formatCredits(battleResolution.payoutPerWinner)}`
-                      : battleResolution.humanWon
-                        ? battleResolution.winnerIds.length === 1
-                          ? `Victory! ${battleResolution.potDrops.length} Battle Items added to your Inventory (${formatCredits(battleResolution.totalPot)})`
-                          : `Team / Split Victory! ${formatCredits(battleResolution.humanPayout)} credited to Balance`
-                        : `Battle Lost · Pot of ${formatCredits(battleResolution.totalPot)} claimed by opponent`}
+                      : battleResolution.format === '2v2'
+                        ? battleResolution.winningTeamV2 === 'A'
+                          ? `Team Alpha Victory! 4-Seat Pot (${formatCredits(battleResolution.totalPot)}) split 50/50 — ${formatCredits(battleResolution.humanPayout)} credited to your balance`
+                          : battleResolution.winningTeamV2 === 'tie'
+                            ? `Team Tie! Pot split evenly — ${formatCredits(battleResolution.humanPayout)} credited to your balance`
+                            : `Team Bravo Wins · Combined 4-Seat Pot of ${formatCredits(battleResolution.totalPot)} claimed by Team Bravo`
+                        : battleResolution.humanWon
+                          ? battleResolution.winnerIds.length === 1
+                            ? `Victory! ${battleResolution.potDrops.length} Battle Items added to your CS2 Inventory (${formatCredits(battleResolution.totalPot)})`
+                            : `Team / Split Victory! ${formatCredits(battleResolution.humanPayout)} credited to Balance`
+                          : `Battle Lost · Pot of ${formatCredits(battleResolution.totalPot)} claimed by opponent`}
                   </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-300">
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-300">
                     <span>Format: {battleResolution.format.toUpperCase()}</span>
                     <span>·</span>
-                    <span>Ruleset: {battleResolution.ruleset.toUpperCase()}</span>
-                    {battleResolution.crazyMode && (
-                      <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-black uppercase text-rose-200">
-                        CRAZY · Lowest Wins
-                      </span>
+                    <span>
+                      Rounds: {totalRounds}/{totalRounds}
+                    </span>
+                    {alphaStanding && bravoStanding && battleResolution.format === '2v2' && (
+                      <>
+                        <span>·</span>
+                        <span className="font-mono font-bold text-cyan-300">
+                          Alpha {formatCredits(alphaStanding.total)}
+                        </span>
+                        <span className="text-slate-500">vs</span>
+                        <span className="font-mono font-bold text-amber-300">
+                          Bravo {formatCredits(bravoStanding.total)}
+                        </span>
+                      </>
                     )}
                     {battleResolution.ruleset === 'terminal' && (
                       <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-200">

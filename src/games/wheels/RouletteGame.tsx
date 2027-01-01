@@ -13,6 +13,7 @@ import {
   oddsPayoutMultiplier,
 } from '../../core/oddsModeStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import {
   EUROPEAN_ROULETTE_NUMBERS,
@@ -426,6 +427,45 @@ export function RouletteGame() {
     return 2
   }, [bets])
 
+  const { hostMood, hostCallout } = useMemo<{
+    hostMood: TableHostMood
+    hostCallout: string | null
+  }>(() => {
+    if (spinning) {
+      return { hostMood: 'tension', hostCallout: 'BALL IN MOTION…' }
+    }
+    const latest = results[0]
+    if (latest) {
+      const landed = typeof latest.meta?.number === 'number' ? latest.meta.number : null
+      if (latest.won && (latest.multiplier >= 5 || landed === 0)) {
+        const calloutText =
+          landed === 0
+            ? 'ZERO HIT!'
+            : latest.multiplier >= 18
+              ? `STRAIGHT #${landed} HIT!`
+              : `${formatMultiplier(latest.multiplier)} MEGA HIT!`
+        return { hostMood: 'bigwin', hostCallout: calloutText }
+      }
+      if (latest.won) {
+        return {
+          hostMood: 'win',
+          hostCallout:
+            landed !== null
+              ? `HIT #${landed} · ${formatMultiplier(latest.multiplier)}`
+              : 'WINNING POCKET!',
+        }
+      }
+      return {
+        hostMood: 'bust',
+        hostCallout: landed !== null ? `POCKET #${landed} · MISS` : 'NO HIT · SPIN AGAIN',
+      }
+    }
+    if (totalStake > 0) {
+      return { hostMood: 'deal', hostCallout: 'CHIPS ON FELT!' }
+    }
+    return { hostMood: 'idle', hostCallout: null }
+  }, [results, spinning, totalStake])
+
   const betDockChildren = (
     <div className="space-y-3">
       {/* 5-Denomination Clay Casino Chip Selector */}
@@ -647,8 +687,15 @@ export function RouletteGame() {
 
         {/* Main Split: Mahogany European Wheel Showcase + Emerald-Brass Betting Felt */}
         <div className="grid gap-4 2xl:grid-cols-[276px_minmax(0,1fr)] 2xl:items-center">
-          {/* Mahogany Wheel Showcase */}
-          <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-[#b78f44]/60 bg-[radial-gradient(circle_at_50%_45%,#28150e_0%,#140b08_78%)] p-3 shadow-[0_18px_40px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,232,163,0.28)]">
+          {/* Mahogany Wheel Showcase + Live2D Neon Croupier */}
+          <div className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-[#b78f44]/60 bg-[radial-gradient(circle_at_50%_45%,#28150e_0%,#140b08_78%)] p-3 shadow-[0_18px_40px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,232,163,0.28)]">
+            <Live2DTableHost
+              hostId="roulette"
+              mood={hostMood}
+              callout={hostCallout}
+              compact
+              className="w-full"
+            />
             <PixiRouletteWheel
               ref={wheelRef}
               target={target}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Brain, ChevronsUp, Hand, PlusCircle, Shield, Sparkles, Split } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
@@ -284,9 +285,20 @@ export function BlackjackGame() {
   const [insuranceStake, setInsuranceStake] = useState(0)
   const [coachEnabled, setCoachEnabled] = useState(true)
   const [bjCelebrationKey, setBjCelebrationKey] = useState(0)
+  const [dealPulse, setDealPulse] = useState(false)
   const [message, setMessage] = useState('Place a practice stake to deal')
   const [results, setResults] = useState<BetResult[]>([])
   const bjTimerRef = useRef<number | null>(null)
+  const dealPulseTimerRef = useRef<number | null>(null)
+
+  const triggerDealPulse = useCallback(() => {
+    setDealPulse(true)
+    if (dealPulseTimerRef.current !== null) window.clearTimeout(dealPulseTimerRef.current)
+    dealPulseTimerRef.current = window.setTimeout(() => {
+      dealPulseTimerRef.current = null
+      setDealPulse(false)
+    }, 680)
+  }, [])
 
   const balance = useWalletStore((s) => s.balance)
   const turboMode = useWalletStore((s) => s.turboMode)
@@ -299,6 +311,7 @@ export function BlackjackGame() {
 
   useEffect(() => () => {
     if (bjTimerRef.current !== null) window.clearTimeout(bjTimerRef.current)
+    if (dealPulseTimerRef.current !== null) window.clearTimeout(dealPulseTimerRef.current)
   }, [])
 
   const settleAllHands = useCallback(
@@ -410,6 +423,7 @@ export function BlackjackGame() {
     setDealer(dealerCards)
     setInsuranceStake(0)
     setRound(true)
+    triggerDealPulse()
     playSound('deal')
 
     const playerEval = evaluateBlackjackHand(playerCards, true)
@@ -496,6 +510,7 @@ export function BlackjackGame() {
       stood: evalRes.total >= 21,
     }
     const nextHands = hands.map((h, i) => (i === activeHandIndex ? updatedHand : h))
+    triggerDealPulse()
     playSound(evalRes.isBust ? 'lose' : 'flip')
 
     if (evalRes.total >= 21) {
@@ -534,6 +549,7 @@ export function BlackjackGame() {
       busted: evalRes.isBust,
     }
     const nextHands = hands.map((h, i) => (i === activeHandIndex ? updatedHand : h))
+    triggerDealPulse()
     playSound('chip')
     advanceOrSettle(nextHands, deck, activeHandIndex)
   }
@@ -570,6 +586,7 @@ export function BlackjackGame() {
     setHands([handA, handB])
     setActiveHandIndex(0)
     setMessage('Pair split — play Hand 1, then Hand 2')
+    triggerDealPulse()
     playSound('deal')
   }
 
@@ -600,6 +617,50 @@ export function BlackjackGame() {
       rule: 'S17',
     })
   }, [activeHand, canAct, canDouble, canSplit, coachEnabled, dealer])
+
+  const { hostMood, hostCallout } = useMemo<{
+    hostMood: TableHostMood
+    hostCallout: string | null
+  }>(() => {
+    if (!round && hands.length > 0) {
+      if (hands.some((h) => h.outcome === 'blackjack')) {
+        return { hostMood: 'bigwin', hostCallout: 'BLACKJACK 3:2!' }
+      }
+      if (hands.some((h) => h.outcome === 'win')) {
+        return {
+          hostMood: 'win',
+          hostCallout: dealerEval?.isBust ? 'DEALER BUST · WIN!' : 'CLEAN TABLE WIN!',
+        }
+      }
+      if (hands.every((h) => h.outcome === 'lose')) {
+        return {
+          hostMood: 'bust',
+          hostCallout: hands.every((h) => h.busted) ? 'BUSTED · NEXT SHOE' : 'DEALER TAKES IT',
+        }
+      }
+      if (hands.some((h) => h.outcome === 'push')) {
+        return { hostMood: 'idle', hostCallout: 'PUSH · STAKE BACK' }
+      }
+    }
+    if (insurancePrompt) {
+      return {
+        hostMood: 'tension',
+        hostCallout: coachEnabled ? 'COACH: DECLINE INS' : 'ACE UP · INSURANCE?',
+      }
+    }
+    if (round) {
+      const tip = strategyHint
+        ? `COACH: ${strategyHint.action} (${strategyHint.total} vs ${dealer[0]?.rank ?? '?'})`
+        : dealPulse
+          ? 'CARDS OUT!'
+          : 'YOUR MOVE!'
+      return {
+        hostMood: dealPulse ? 'deal' : 'tension',
+        hostCallout: tip,
+      }
+    }
+    return { hostMood: 'idle', hostCallout: null }
+  }, [coachEnabled, dealPulse, dealer, dealerEval?.isBust, hands, insurancePrompt, round, strategyHint])
 
   // Tactile 2×2 Action Grid + Inline Insurance Prompt
   const dock = (
@@ -754,9 +815,16 @@ export function BlackjackGame() {
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_22%,rgba(245,207,107,0.08),transparent_58%)]"
           />
 
-          {/* Top Felt Row: Status Pill + Strategy Coach Toggle + Glowing Shoe Corner */}
+          {/* Top Felt Row: Live2D VIP Dealer + Status Pill + Strategy Coach Toggle + Glowing Shoe Corner */}
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Live2DTableHost
+                hostId="blackjack"
+                mood={hostMood}
+                callout={hostCallout}
+                compact
+                className="w-full sm:w-auto sm:max-w-[270px]"
+              />
               <span className="rounded-full border border-[#d6b25e]/35 bg-[#061e15]/90 px-3.5 py-1.5 text-xs font-bold text-[#e7efe9] shadow-md backdrop-blur-sm">
                 {message}
               </span>

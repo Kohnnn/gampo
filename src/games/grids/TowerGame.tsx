@@ -1,13 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Crown, Flame, ShieldAlert } from 'lucide-react'
+import { Crown, Flame, ShieldAlert, Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { TowerBoard, type TowerFloor, type TowerTileState } from '../../engines/grid'
 import { shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
-import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
+import {
+  getOddsModeConfig,
+  oddsBoostedRtp,
+  oddsModeStore,
+  oddsPayoutMultiplier,
+  type OddsMode,
+} from '../../core/oddsModeStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import type { BetResult } from '../../core/types'
 
@@ -100,6 +106,74 @@ const MODES: Record<TowerMode, ModeConfig> = {
 
 const MODE_LIST: readonly TowerMode[] = ['easy', 'medium', 'hard', 'expert', 'master']
 
+// Deterministic 8-ray sparkle burst geometry for safe-tile climb bursts
+const CLIMB_BURST_RAYS = [
+  { angle: 0, dist: 38, size: 6, color: '#fef08a' },
+  { angle: 45, dist: 32, size: 5, color: '#00e701' },
+  { angle: 90, dist: 36, size: 6, color: '#ffce00' },
+  { angle: 135, dist: 32, size: 5, color: '#38bdf8' },
+  { angle: 180, dist: 38, size: 6, color: '#fef08a' },
+  { angle: 225, dist: 32, size: 5, color: '#00e701' },
+  { angle: 270, dist: 36, size: 6, color: '#ffce00' },
+  { angle: 315, dist: 32, size: 5, color: '#38bdf8' },
+] as const
+
+type ClimbBurstState = {
+  seq: number
+  floorIndex: number
+  tileIndex: number
+  cols: number
+  multiplier: number
+}
+
+type TrapImpactState = {
+  seq: number
+  floorIndex: number
+  tileIndex: number
+  cols: number
+}
+
+function getAltitudeAura(activeFloor: number, inRound: boolean, accentHex: string) {
+  if (activeFloor >= 8) {
+    return {
+      label: 'SUMMIT ZONE',
+      glowColor: '#ffce00',
+      rimShadow: '0 0 46px rgba(255,206,0,0.42), inset 0 0 36px rgba(255,206,0,0.22)',
+      badgeClass: 'border-amber-300/75 bg-amber-400/22 text-amber-100',
+    }
+  }
+  if (activeFloor >= 6) {
+    return {
+      label: 'HIGH ALTITUDE',
+      glowColor: '#fb923c',
+      rimShadow: '0 0 38px rgba(251,146,60,0.34), inset 0 0 28px rgba(251,191,36,0.18)',
+      badgeClass: 'border-orange-400/65 bg-orange-500/20 text-orange-100',
+    }
+  }
+  if (activeFloor >= 3) {
+    return {
+      label: 'ASCENDING',
+      glowColor: accentHex,
+      rimShadow: `0 0 32px ${accentHex}44, inset 0 0 24px ${accentHex}28`,
+      badgeClass: 'border-cyan-400/55 bg-cyan-500/18 text-cyan-100',
+    }
+  }
+  if (inRound && activeFloor >= 1) {
+    return {
+      label: 'CLIMBING',
+      glowColor: '#00e701',
+      rimShadow: '0 0 26px rgba(0,231,1,0.24), inset 0 0 18px rgba(0,231,1,0.14)',
+      badgeClass: 'border-emerald-400/50 bg-emerald-500/18 text-emerald-200',
+    }
+  }
+  return {
+    label: 'BASE CAMP',
+    glowColor: accentHex,
+    rimShadow: '0 22px 54px rgba(0,0,0,0.55)',
+    badgeClass: 'border-white/15 bg-black/35 text-slate-300',
+  }
+}
+
 let climbAudioCtx: AudioContext | null = null
 
 function playEscalatingChime(floorIndex: number, muted: boolean, volume: number) {
@@ -150,9 +224,12 @@ export function TowerGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const reducedMotion = useWalletStore((state) => state.reducedMotion)
   const soundMuted = useWalletStore((state) => state.soundMuted)
   const volume = useWalletStore((state) => state.volume)
   const oddsMode = oddsModeStore((state) => state.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(97, oddsMode)
 
   const [mode, setMode] = useState<TowerMode>('easy')
   const [inRound, setInRound] = useState(false)
@@ -162,6 +239,8 @@ export function TowerGame() {
   const [hazards, setHazards] = useState<Set<number>[]>([])
   const [collapseCount, setCollapseCount] = useState(0)
   const [collapsed, setCollapsed] = useState(false)
+  const [climbBurst, setClimbBurst] = useState<ClimbBurstState | null>(null)
+  const [trapImpact, setTrapImpact] = useState<TrapImpactState | null>(null)
   const [winBanner, setWinBanner] = useState<{ multiplier: number; profit: number; payout: number } | null>(null)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
@@ -174,9 +253,15 @@ export function TowerGame() {
 
   useEffect(() => {
     if (!collapsed) return undefined
-    const timer = window.setTimeout(() => setCollapsed(false), 680)
+    const timer = window.setTimeout(() => setCollapsed(false), 720)
     return () => window.clearTimeout(timer)
   }, [collapsed])
+
+  useEffect(() => {
+    if (!climbBurst) return undefined
+    const timer = window.setTimeout(() => setClimbBurst(null), turboMode ? 280 : 620)
+    return () => window.clearTimeout(timer)
+  }, [climbBurst, turboMode])
 
   const config = MODES[mode]
   const effectiveMultipliers = useMemo(
@@ -189,6 +274,7 @@ export function TowerGame() {
   const profit = round2(roundStake * (multiplier - 1))
   const canCashOut = inRound && activeFloor > 0
   const ascentPct = Math.round((activeFloor / TOTAL_FLOORS) * 100)
+  const altitudeAura = getAltitudeAura(activeFloor, inRound, config.accentHex)
 
   const handleModeChange = (nextMode: TowerMode) => {
     if (inRound) return
@@ -199,6 +285,8 @@ export function TowerGame() {
     setWinBanner(null)
     setBigWin(null)
     setCollapsed(false)
+    setClimbBurst(null)
+    setTrapImpact(null)
     playSound('click')
   }
 
@@ -206,6 +294,8 @@ export function TowerGame() {
     if (inRound || !placeStake(stake, 'tower')) return
     setBigWin(null)
     setCollapsed(false)
+    setClimbBurst(null)
+    setTrapImpact(null)
     const cfg = MODES[mode]
     const hazardCount = cfg.tiles - cfg.safe
     const generatedHazards = Array.from({ length: TOTAL_FLOORS }, (_, floorIdx) => {
@@ -281,6 +371,13 @@ export function TowerGame() {
       settle(0, false, { mode, floor: floorIndex + 1 })
       setWinBanner(null)
       setInRound(false)
+      setClimbBurst(null)
+      setTrapImpact({
+        seq: Date.now(),
+        floorIndex,
+        tileIndex,
+        cols: config.tiles,
+      })
       setCollapsed(true)
       setCollapseCount((c) => c + 1)
       playSound('explode')
@@ -288,6 +385,14 @@ export function TowerGame() {
     }
 
     const nextFloor = floorIndex + 1
+    const clearedMult = effectiveMultipliers[floorIndex] ?? 1
+    setClimbBurst({
+      seq: Date.now(),
+      floorIndex,
+      tileIndex,
+      cols: config.tiles,
+      multiplier: clearedMult,
+    })
     playEscalatingChime(floorIndex, soundMuted, volume)
     playSound('win')
 
@@ -402,16 +507,85 @@ export function TowerGame() {
               </p>
             </div>
           </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
+            <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+              {oddsCfg.shortLabel} Odds
+            </span>
+            <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
+              {effectiveRtpPct.toFixed(1)}% RTP
+            </span>
+          </div>
         </div>
       }
     >
-      {/* Architectural Vertical Climbing Tower Stage */}
+      {/* Architectural Vertical Climbing Tower Stage with Glowing Altitude Progress Aura */}
       <motion.div
         key={`tower-stage-${collapseCount}`}
-        animate={collapsed ? { x: [0, -11, 11, -8, 8, -4, 4, 0] } : { x: 0 }}
-        transition={{ duration: 0.45 }}
-        className={`relative mx-auto flex w-full max-w-[660px] flex-col gap-3.5 overflow-hidden rounded-2xl border-2 p-4 shadow-[0_22px_54px_rgba(0,0,0,0.55)] transition-colors duration-300 sm:p-5 ${config.borderClass} ${config.frameBg}`}
+        animate={
+          collapsed && !reducedMotion
+            ? {
+                x: [0, -11, 11, -8, 8, -4, 4, 0],
+                y: [0, 5, -4, 3, -2, 1, 0],
+                scale: [1, 0.985, 1.008, 0.995, 1],
+              }
+            : { x: 0, y: 0, scale: 1 }
+        }
+        transition={{ duration: 0.46 }}
+        style={{
+          boxShadow: collapsed
+            ? '0 0 46px rgba(244,63,94,0.48), inset 0 0 36px rgba(244,63,94,0.28)'
+            : altitudeAura.rimShadow,
+        }}
+        className={`relative mx-auto flex w-full max-w-[660px] flex-col gap-3.5 overflow-hidden rounded-2xl border-2 p-4 transition-all duration-300 sm:p-5 ${
+          collapsed ? 'border-rose-500/85' : config.borderClass
+        } ${config.frameBg}`}
       >
+        {/* Rising Luminous Altitude Progress Aura Curtain (climbs smoothly with activeFloor) */}
+        <motion.div
+          aria-hidden="true"
+          animate={{
+            height: `${Math.max(10, ascentPct)}%`,
+            opacity: activeFloor > 0 ? Math.min(0.88, 0.28 + ascentPct * 0.006) : 0.08,
+          }}
+          transition={{ duration: reducedMotion ? 0.1 : 0.45, ease: 'easeOut' }}
+          className="pointer-events-none absolute inset-x-0 bottom-0"
+          style={{
+            background: `linear-gradient(to top, ${altitudeAura.glowColor}38 0%, ${altitudeAura.glowColor}16 55%, transparent 100%)`,
+          }}
+        />
+
+        {/* Twin Edge Altitude Progress Light Rails */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-4 left-1.5 w-1 overflow-hidden rounded-full bg-white/10"
+        >
+          <motion.div
+            animate={{ height: `${ascentPct}%` }}
+            transition={{ duration: reducedMotion ? 0.1 : 0.35, ease: 'easeOut' }}
+            className="absolute inset-x-0 bottom-0 rounded-full"
+            style={{
+              backgroundColor: altitudeAura.glowColor,
+              boxShadow: `0 0 12px ${altitudeAura.glowColor}`,
+            }}
+          />
+        </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-4 right-1.5 w-1 overflow-hidden rounded-full bg-white/10"
+        >
+          <motion.div
+            animate={{ height: `${ascentPct}%` }}
+            transition={{ duration: reducedMotion ? 0.1 : 0.35, ease: 'easeOut' }}
+            className="absolute inset-x-0 bottom-0 rounded-full"
+            style={{
+              backgroundColor: altitudeAura.glowColor,
+              boxShadow: `0 0 12px ${altitudeAura.glowColor}`,
+            }}
+          />
+        </div>
+
         {/* Glowing Vertical Ascent Beams */}
         <div
           aria-hidden="true"
@@ -433,7 +607,7 @@ export function TowerGame() {
             </span>
             <motion.span
               key={multiplier}
-              initial={{ scale: 0.9 }}
+              initial={reducedMotion ? false : { scale: 0.9 }}
               animate={{ scale: 1 }}
               className="inline-flex items-center gap-2 rounded-full border border-[#ffce00]/45 bg-[#ffce00]/12 px-3.5 py-1 text-xs font-black text-[#ffce00] tabular-nums"
             >
@@ -444,7 +618,7 @@ export function TowerGame() {
             </motion.span>
           </div>
 
-          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+          <div className="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto">
             {results.slice(0, 6).map((item) => (
               <span
                 key={item.id}
@@ -460,6 +634,33 @@ export function TowerGame() {
           </div>
         </div>
 
+        {/* Live Altitude Progress Aura Bar (Visible on Mobile & Desktop) */}
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/35 px-3 py-1.5">
+          <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.16em]">
+            <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 ${altitudeAura.badgeClass}`}>
+              <Sparkles className="h-3 w-3" />
+              {altitudeAura.label}
+            </span>
+            <span className="text-slate-300 tabular-nums">
+              Floor {activeFloor}/{TOTAL_FLOORS}
+            </span>
+          </div>
+          <div className="flex min-w-[110px] flex-1 items-center gap-2 sm:max-w-[240px]">
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10">
+              <motion.div
+                className="h-full rounded-full"
+                animate={{ width: `${ascentPct}%` }}
+                transition={{ duration: reducedMotion ? 0.1 : 0.3, ease: 'easeOut' }}
+                style={{
+                  background: `linear-gradient(90deg, ${config.accentHex}, ${altitudeAura.glowColor})`,
+                  boxShadow: `0 0 12px ${altitudeAura.glowColor}`,
+                }}
+              />
+            </div>
+            <span className="text-[10px] font-black tabular-nums text-slate-200">{ascentPct}%</span>
+          </div>
+        </div>
+
         {/* Golden Crown Summit Marker */}
         <div
           className={`relative z-10 flex items-center justify-between rounded-xl border px-3.5 py-2 transition ${
@@ -472,7 +673,9 @@ export function TowerGame() {
             <Crown
               className={`h-5 w-5 ${
                 activeFloor >= TOTAL_FLOORS
-                  ? 'animate-bounce text-amber-300'
+                  ? reducedMotion
+                    ? 'text-amber-300'
+                    : 'animate-bounce text-amber-300'
                   : 'text-amber-400'
               }`}
             />
@@ -499,20 +702,108 @@ export function TowerGame() {
               }}
             />
 
-            {/* Dramatic Floor-Collapse Overlay Flash */}
+            {/* Sparkling Safe-Tile Climb Burst Overlay */}
+            <AnimatePresence>
+              {climbBurst && !collapsed && (
+                (() => {
+                  const visualRow = TOTAL_FLOORS - 1 - climbBurst.floorIndex
+                  const yPct = ((visualRow + 0.5) / TOTAL_FLOORS) * 100
+                  const xPct = 22 + ((climbBurst.tileIndex + 0.5) / Math.max(1, climbBurst.cols)) * 74
+                  return (
+                    <motion.div
+                      key={`tower-climb-burst-${climbBurst.seq}`}
+                      aria-hidden="true"
+                      initial={{ opacity: 1 }}
+                      animate={{ opacity: 0 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: turboMode ? 0.24 : 0.56, ease: 'easeOut' }}
+                      style={{ left: `${xPct}%`, top: `${yPct}%` }}
+                      className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2"
+                    >
+                      {!reducedMotion && (
+                        <>
+                          <motion.span
+                            initial={{ scale: 0.25, opacity: 0.95 }}
+                            animate={{ scale: 2.3, opacity: 0 }}
+                            transition={{ duration: turboMode ? 0.22 : 0.48, ease: 'easeOut' }}
+                            className="absolute left-1/2 top-1/2 h-14 w-14 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-amber-300 shadow-[0_0_24px_rgba(255,206,0,0.85)]"
+                          />
+                          {CLIMB_BURST_RAYS.map((ray) => {
+                            const rad = (ray.angle * Math.PI) / 180
+                            const tx = Math.cos(rad) * ray.dist
+                            const ty = Math.sin(rad) * ray.dist
+                            return (
+                              <motion.span
+                                key={ray.angle}
+                                initial={{ x: 0, y: 0, scale: 1.2, opacity: 1, rotate: 45 }}
+                                animate={{ x: tx, y: ty, scale: 0.15, opacity: 0, rotate: 135 }}
+                                transition={{ duration: turboMode ? 0.2 : 0.48, ease: 'easeOut' }}
+                                style={{
+                                  width: ray.size,
+                                  height: ray.size,
+                                  backgroundColor: ray.color,
+                                  boxShadow: `0 0 10px ${ray.color}`,
+                                }}
+                                className="absolute left-1/2 top-1/2 -ml-[3px] -mt-[3px] rounded-[1px]"
+                              />
+                            )
+                          })}
+                        </>
+                      )}
+                      <motion.span
+                        initial={reducedMotion ? { opacity: 1, y: 0 } : { opacity: 0.98, y: 4, scale: 0.85 }}
+                        animate={reducedMotion ? { opacity: 0, y: 0 } : { opacity: 0, y: -28, scale: 1.06 }}
+                        transition={{ duration: turboMode ? 0.24 : 0.54, ease: 'easeOut' }}
+                        className="inline-flex whitespace-nowrap rounded-full border border-amber-300/80 bg-[#1a1506]/92 px-2.5 py-0.5 text-[11px] font-black tabular-nums text-amber-200 shadow-[0_0_18px_rgba(255,206,0,0.5)]"
+                      >
+                        F{climbBurst.floorIndex + 1} · {formatMultiplier(climbBurst.multiplier)}
+                      </motion.span>
+                    </motion.div>
+                  )
+                })()
+              )}
+            </AnimatePresence>
+
+            {/* Dramatic Hazard Trap Recoil Shockwave & Flash Overlay */}
             <AnimatePresence>
               {collapsed && (
                 <motion.div
-                  initial={{ opacity: 0.8 }}
+                  key={`tower-trap-overlay-${collapseCount}`}
+                  initial={{ opacity: reducedMotion ? 0.65 : 0.92 }}
                   animate={{ opacity: 0 }}
                   exit={{ opacity: 0 }}
-                  transition={{ duration: 0.55 }}
+                  transition={{ duration: reducedMotion ? 0.3 : 0.68, ease: 'easeOut' }}
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-2xl border-2 border-rose-500 bg-rose-600/20"
+                  className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center overflow-hidden rounded-2xl border-2 border-rose-500 bg-[radial-gradient(circle_at_center,rgba(244,63,94,0.28),rgba(136,19,55,0.46)_85%)]"
                 >
-                  <span className="inline-flex items-center gap-2 rounded-xl border border-rose-400 bg-rose-950/90 px-4 py-2 text-xs font-black uppercase tracking-[0.2em] text-rose-200 shadow-2xl">
+                  {trapImpact && !reducedMotion && (
+                    (() => {
+                      const visualRow = TOTAL_FLOORS - 1 - trapImpact.floorIndex
+                      const yPct = ((visualRow + 0.5) / TOTAL_FLOORS) * 100
+                      const xPct = 22 + ((trapImpact.tileIndex + 0.5) / Math.max(1, trapImpact.cols)) * 74
+                      return (
+                        <>
+                          <motion.span
+                            initial={{ scale: 0.15, opacity: 1 }}
+                            animate={{ scale: 3.4, opacity: 0 }}
+                            transition={{ duration: 0.6, ease: 'easeOut' }}
+                            style={{ left: `${xPct}%`, top: `${yPct}%` }}
+                            className="absolute h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full border-[4px] border-rose-400 shadow-[0_0_32px_rgba(244,63,94,0.95)]"
+                          />
+                          <motion.span
+                            initial={{ scale: 0.1, opacity: 0.85 }}
+                            animate={{ scale: 4.1, opacity: 0 }}
+                            transition={{ duration: 0.68, delay: 0.06, ease: 'easeOut' }}
+                            style={{ left: `${xPct}%`, top: `${yPct}%` }}
+                            className="absolute h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-amber-300/80"
+                          />
+                        </>
+                      )
+                    })()
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-2 rounded-xl border border-rose-400 bg-rose-950/94 px-4 py-2 text-xs font-black uppercase tracking-[0.2em] text-rose-100 shadow-2xl">
                     <ShieldAlert className="h-4 w-4 text-rose-400" />
-                    Floor Collapsed!
+                    Trap Triggered{trapImpact ? ` · Floor ${trapImpact.floorIndex + 1}` : ''}
                   </span>
                 </motion.div>
               )}

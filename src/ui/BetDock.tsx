@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Infinity as InfinityIcon, Keyboard, Play, Square, Zap } from 'lucide-react'
 import { formatCredits, round2 } from '../core/format'
@@ -23,6 +23,59 @@ export interface BetDockProps {
 }
 
 type AutoActionMode = 'reset' | 'increase'
+
+interface QuickStakeChip {
+  label: string
+  amount: number
+  isPct?: boolean
+}
+
+function formatCompactCredits(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0
+  const abs = Math.abs(safe)
+  const sign = safe < 0 ? '-' : ''
+  if (abs >= 1_000_000_000) {
+    return `${sign}${(abs / 1_000_000_000).toFixed(2)}B GC`
+  }
+  if (abs >= 1_000_000) {
+    return `${sign}${(abs / 1_000_000).toFixed(2)}M GC`
+  }
+  return formatCredits(safe)
+}
+
+function getHighRollerQuickStakes(balance: number, minStake: number, cap: number): QuickStakeChip[] {
+  if (balance < 5000) return []
+  const rawChips: QuickStakeChip[] =
+    balance >= 1_000_000
+      ? [
+          { label: '1K', amount: 1_000 },
+          { label: '10K', amount: 10_000 },
+          { label: '50K', amount: 50_000 },
+          { label: '100K', amount: 100_000 },
+          { label: '1%', amount: Math.max(minStake, Math.round(balance * 0.01)), isPct: true },
+          { label: '5%', amount: Math.max(minStake, Math.round(balance * 0.05)), isPct: true },
+        ]
+      : balance >= 50_000
+        ? [
+            { label: '100', amount: 100 },
+            { label: '1K', amount: 1_000 },
+            { label: '5K', amount: 5_000 },
+            { label: '25K', amount: 25_000 },
+            { label: '1%', amount: Math.max(minStake, Math.round(balance * 0.01)), isPct: true },
+            { label: '5%', amount: Math.max(minStake, Math.round(balance * 0.05)), isPct: true },
+          ]
+        : [
+            { label: '10', amount: 10 },
+            { label: '50', amount: 50 },
+            { label: '250', amount: 250 },
+            { label: '1K', amount: 1_000 },
+          ]
+
+  return rawChips.map((chip) => ({
+    ...chip,
+    amount: round2(Math.min(cap, Math.max(minStake, chip.amount))),
+  }))
+}
 
 export function BetDock({
   game,
@@ -83,6 +136,10 @@ export function BetDock({
   const cap = Math.max(minStake, maxStake ?? Math.max(minStake, balance))
   const safeStake = round2(
     Math.min(Math.max(minStake, Number.isFinite(stake) ? stake : minStake), cap),
+  )
+  const quickStakes = useMemo(
+    () => getHighRollerQuickStakes(balance, minStake, cap),
+    [balance, minStake, cap],
   )
 
   const showProfitOnWin =
@@ -342,8 +399,13 @@ export function BetDock({
           <label htmlFor={`stake-${game}`} className="font-semibold text-[var(--text-secondary)]">
             Practice Stake
           </label>
-          <span className="inline-flex items-center gap-1 font-semibold text-[var(--text-muted)] tabular-nums">
-            <strong className="text-[var(--text-primary)]">{formatCredits(balance)}</strong>
+          <span className="inline-flex min-w-0 items-center gap-1 font-semibold text-[var(--text-muted)] tabular-nums">
+            <strong
+              title={formatCredits(balance)}
+              className="truncate text-[var(--text-primary)]"
+            >
+              {formatCompactCredits(balance)}
+            </strong>
             <span aria-hidden="true">·</span>
             <button
               type="button"
@@ -352,7 +414,7 @@ export function BetDock({
                 playSound('chip')
                 changeStake(cap)
               }}
-              className="font-bold text-[var(--text-secondary)] transition hover:text-[var(--accent-primary)] disabled:opacity-40"
+              className="shrink-0 font-bold text-[var(--text-secondary)] transition hover:text-[var(--accent-primary)] disabled:opacity-40"
             >
               Max
             </button>
@@ -397,6 +459,45 @@ export function BetDock({
             </button>
           </div>
         </div>
+
+        {/* Adaptive High-Roller Quick-Stake Strip (shown when balance >= 5,000 GC) */}
+        {quickStakes.length > 0 && (
+          <div
+            data-high-roller-quick-stakes="bet-dock"
+            role="group"
+            aria-label="Quick practice stake presets"
+            className={`mt-1.5 grid w-full gap-1 ${
+              quickStakes.length === 6 ? 'grid-cols-6' : 'grid-cols-4'
+            }`}
+          >
+            {quickStakes.map((chip) => {
+              const isSelected = Math.abs(safeStake - chip.amount) < 0.01
+              const disabled = autoRunning || chip.amount > balance
+              return (
+                <button
+                  key={chip.label}
+                  type="button"
+                  disabled={disabled}
+                  title={`Set practice stake to ${formatCredits(chip.amount)}`}
+                  aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
+                  onClick={() => {
+                    playSound('chip')
+                    changeStake(chip.amount)
+                  }}
+                  className={`min-w-0 truncate rounded-md border px-1 py-1 text-[10px] font-black leading-tight tabular-nums transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                    isSelected
+                      ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)] shadow-[0_0_10px_rgba(255,206,0,0.2)]'
+                      : chip.isPct
+                        ? 'border-[var(--accent-primary)]/35 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)] hover:border-[var(--accent-primary)]/70 hover:bg-[var(--accent-primary)]/20'
+                        : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/55 hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       {/* Profit on Win Read-Only Display (when expectedMultiplier is provided) */}
@@ -410,12 +511,13 @@ export function BetDock({
           </div>
           <div
             aria-label={`Profit on win ${profitOnWin.toFixed(2)} GC`}
+            title={formatCredits(profitOnWin)}
             className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2"
           >
-            <span className="text-sm font-extrabold text-[var(--accent-primary)] tabular-nums">
-              {profitOnWin.toFixed(2)} GC
+            <span className="truncate text-sm font-extrabold text-[var(--accent-primary)] tabular-nums">
+              {profitOnWin >= 1_000_000 ? formatCompactCredits(profitOnWin) : `${profitOnWin.toFixed(2)} GC`}
             </span>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+            <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
               Est. Net
             </span>
           </div>
@@ -601,12 +703,13 @@ export function BetDock({
                   {autoRounds > 0 ? ` / ${autoRounds}` : ' / ∞'}
                 </span>
                 <span
+                  title={formatCredits(sessionProfit)}
                   className={`font-bold tabular-nums ${
                     sessionProfit >= 0 ? 'text-[var(--accent-primary)]' : 'text-[var(--accent-danger)]'
                   }`}
                 >
                   {sessionProfit >= 0 ? '+' : ''}
-                  {formatCredits(sessionProfit)}
+                  {formatCompactCredits(sessionProfit)}
                 </span>
               </div>
               {stopReason && (

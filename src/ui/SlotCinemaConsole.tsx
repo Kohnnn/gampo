@@ -95,7 +95,63 @@ export interface SlotCinemaConsoleProps {
 
 const ALL_21_SLOT_IDS: readonly SlotTemplateId[] = [...STANDALONE_SLOT_IDS, 'tome-of-life']
 const AUTO_COUNTS: readonly AutoSpinCount[] = [10, 25, 50, 100, 'infinite']
-const STAKE_STEPS = [0.5, 1, 2, 5, 10, 20, 25, 50, 100, 250, 500, 1000]
+const STAKE_STEPS = [
+  0.5, 1, 2, 5, 10, 20, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000,
+  250000, 500000, 1000000, 2500000, 5000000,
+]
+
+interface QuickStakeChip {
+  label: string
+  amount: number
+  isPct?: boolean
+}
+
+function formatCompactCredits(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0
+  const abs = Math.abs(safe)
+  const sign = safe < 0 ? '-' : ''
+  if (abs >= 1_000_000_000) {
+    return `${sign}${(abs / 1_000_000_000).toFixed(2)}B GC`
+  }
+  if (abs >= 1_000_000) {
+    return `${sign}${(abs / 1_000_000).toFixed(2)}M GC`
+  }
+  return formatCredits(safe)
+}
+
+function getHighRollerQuickStakes(balance: number, minStake: number, maxCap: number): QuickStakeChip[] {
+  if (balance < 5000) return []
+  const rawChips: QuickStakeChip[] =
+    balance >= 1_000_000
+      ? [
+          { label: '1K', amount: 1_000 },
+          { label: '10K', amount: 10_000 },
+          { label: '50K', amount: 50_000 },
+          { label: '100K', amount: 100_000 },
+          { label: '1%', amount: Math.max(minStake, Math.round(balance * 0.01)), isPct: true },
+          { label: '5%', amount: Math.max(minStake, Math.round(balance * 0.05)), isPct: true },
+        ]
+      : balance >= 50_000
+        ? [
+            { label: '100', amount: 100 },
+            { label: '1K', amount: 1_000 },
+            { label: '5K', amount: 5_000 },
+            { label: '25K', amount: 25_000 },
+            { label: '1%', amount: Math.max(minStake, Math.round(balance * 0.01)), isPct: true },
+            { label: '5%', amount: Math.max(minStake, Math.round(balance * 0.05)), isPct: true },
+          ]
+        : [
+            { label: '10', amount: 10 },
+            { label: '50', amount: 50 },
+            { label: '250', amount: 250 },
+            { label: '1K', amount: 1_000 },
+          ]
+
+  return rawChips.map((chip) => ({
+    ...chip,
+    amount: round2(Math.min(maxCap, Math.max(minStake, chip.amount))),
+  }))
+}
 
 function stepStakeValue(current: number, direction: -1 | 1, min: number, max: number): number {
   if (direction > 0) {
@@ -118,7 +174,7 @@ export function SlotCinemaConsole({
   winPulseKey = 0,
   stake,
   minStake = 0.5,
-  maxStake = 5000,
+  maxStake,
   onStakeChange,
   ante,
   anteLabel = 'Ante',
@@ -225,13 +281,22 @@ export function SlotCinemaConsole({
     })
   }, [switcherQuery])
 
+  const effectiveMaxStake = useMemo(
+    () => maxStake ?? Math.max(5000, round2(Math.max(minStake, balance))),
+    [balance, maxStake, minStake],
+  )
+  const quickStakes = useMemo(
+    () => getHighRollerQuickStakes(balance, minStake, effectiveMaxStake),
+    [balance, effectiveMaxStake, minStake],
+  )
+
   const commitStake = (raw: string) => {
     const parsed = Number(raw)
     if (!Number.isFinite(parsed) || parsed <= 0) {
       setStakeDraft(String(stake))
       return
     }
-    const clamped = round2(Math.min(maxStake, Math.max(minStake, parsed)))
+    const clamped = round2(Math.min(effectiveMaxStake, Math.max(minStake, parsed)))
     onStakeChange(clamped)
     setStakeDraft(String(clamped))
   }
@@ -239,7 +304,7 @@ export function SlotCinemaConsole({
   const adjustStake = (nextVal: number) => {
     if (spinning || freeSpinsRemaining > 0 || autoActive) return
     playSound('click')
-    const clamped = round2(Math.min(maxStake, Math.max(minStake, nextVal)))
+    const clamped = round2(Math.min(effectiveMaxStake, Math.max(minStake, nextVal)))
     onStakeChange(clamped)
   }
 
@@ -557,8 +622,11 @@ export function SlotCinemaConsole({
               <span className="block text-[8px] font-black uppercase tracking-[0.14em] text-slate-400">
                 Balance
               </span>
-              <span className="block truncate text-xs font-black text-white tabular-nums">
-                {formatCredits(balance)}
+              <span
+                title={formatCredits(balance)}
+                className="block truncate text-xs font-black text-white tabular-nums"
+              >
+                {formatCompactCredits(balance)}
               </span>
             </div>
 
@@ -575,6 +643,7 @@ export function SlotCinemaConsole({
                 Last Win
               </span>
               <span
+                title={formatCredits(lastWin)}
                 className={`block truncate text-xs font-black tabular-nums ${
                   winFlashing
                     ? 'text-emerald-200'
@@ -583,7 +652,7 @@ export function SlotCinemaConsole({
                       : 'text-slate-300'
                 }`}
               >
-                {formatCredits(lastWin)}
+                {formatCompactCredits(lastWin)}
               </span>
             </div>
 
@@ -591,7 +660,7 @@ export function SlotCinemaConsole({
               <button
                 type="button"
                 disabled={controlsLocked || stake <= minStake}
-                onClick={() => adjustStake(stepStakeValue(stake, -1, minStake, maxStake))}
+                onClick={() => adjustStake(stepStakeValue(stake, -1, minStake, effectiveMaxStake))}
                 aria-label="Decrease stake"
                 className="grid h-7 w-7 place-items-center rounded-lg bg-white/[0.07] text-slate-200 active:scale-95 disabled:opacity-35"
               >
@@ -604,7 +673,7 @@ export function SlotCinemaConsole({
                 <input
                   type="number"
                   min={minStake}
-                  max={maxStake}
+                  max={effectiveMaxStake}
                   step="0.5"
                   disabled={controlsLocked}
                   value={stakeDraft}
@@ -617,13 +686,13 @@ export function SlotCinemaConsole({
                     }
                   }}
                   aria-label="Mobile practice stake in GC"
-                  className="w-11 bg-transparent text-center text-[11px] font-black text-white tabular-nums outline-none disabled:opacity-50"
+                  className="w-13 bg-transparent text-center text-[11px] font-black text-white tabular-nums outline-none disabled:opacity-50"
                 />
               </div>
               <button
                 type="button"
-                disabled={controlsLocked || stake >= maxStake}
-                onClick={() => adjustStake(stepStakeValue(stake, 1, minStake, maxStake))}
+                disabled={controlsLocked || stake >= effectiveMaxStake}
+                onClick={() => adjustStake(stepStakeValue(stake, 1, minStake, effectiveMaxStake))}
                 aria-label="Increase stake"
                 className="grid h-7 w-7 place-items-center rounded-lg bg-white/[0.07] text-slate-200 active:scale-95 disabled:opacity-35"
               >
@@ -631,6 +700,42 @@ export function SlotCinemaConsole({
               </button>
             </div>
           </div>
+
+          {/* Adaptive Mobile High-Roller Quick-Stake Strip (single row, zero overflow on 390px) */}
+          {quickStakes.length > 0 && (
+            <div
+              data-high-roller-quick-stakes="mobile"
+              role="group"
+              aria-label="Quick practice stake presets"
+              className={`grid w-full gap-1 ${
+                quickStakes.length === 6 ? 'grid-cols-6' : 'grid-cols-4'
+              }`}
+            >
+              {quickStakes.map((chip) => {
+                const isSelected = Math.abs(stake - chip.amount) < 0.01
+                const disabled = controlsLocked || chip.amount > balance
+                return (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    disabled={disabled}
+                    title={`Set practice stake to ${formatCredits(chip.amount)}`}
+                    aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
+                    onClick={() => adjustStake(chip.amount)}
+                    className={`h-6 min-w-0 truncate rounded-lg border px-1 text-[10px] font-black tabular-nums transition active:scale-95 disabled:opacity-35 ${
+                      isSelected
+                        ? 'border-amber-300/80 bg-amber-400/25 text-amber-200'
+                        : chip.isPct
+                          ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300'
+                          : 'border-white/10 bg-white/[0.05] text-slate-200'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                )
+              })}
+            </div>
+          )}
 
           {/* Row 2: Quick Feature Buy / Auto / Turbo / Hunt pills + Giant Ergonomic Circular SPIN (h-14 w-14) */}
           <div className="flex items-center justify-between gap-2">
@@ -883,8 +988,11 @@ export function SlotCinemaConsole({
                 <span className="block text-[9px] font-black uppercase tracking-[0.18em] text-slate-400">
                   Balance (GC)
                 </span>
-                <span className="block truncate text-sm font-black text-white tabular-nums">
-                  {formatCredits(balance)}
+                <span
+                  title={formatCredits(balance)}
+                  className="block truncate text-sm font-black text-white tabular-nums"
+                >
+                  {formatCompactCredits(balance)}
                 </span>
               </div>
 
@@ -901,6 +1009,7 @@ export function SlotCinemaConsole({
                   Last Win (GC)
                 </span>
                 <span
+                  title={formatCredits(lastWin)}
                   className={`block truncate text-sm font-black tabular-nums ${
                     winFlashing
                       ? 'text-emerald-200'
@@ -909,7 +1018,7 @@ export function SlotCinemaConsole({
                         : 'text-slate-300'
                   }`}
                 >
-                  {formatCredits(lastWin)}
+                  {formatCompactCredits(lastWin)}
                 </span>
               </div>
             </div>
@@ -919,7 +1028,7 @@ export function SlotCinemaConsole({
               <button
                 type="button"
                 disabled={controlsLocked || stake <= minStake}
-                onClick={() => adjustStake(stepStakeValue(stake, -1, minStake, maxStake))}
+                onClick={() => adjustStake(stepStakeValue(stake, -1, minStake, effectiveMaxStake))}
                 aria-label="Decrease stake"
                 className="grid h-8 w-8 place-items-center rounded-lg bg-white/[0.06] text-slate-200 transition hover:bg-white/15 disabled:opacity-35"
               >
@@ -937,7 +1046,7 @@ export function SlotCinemaConsole({
                   id={`cinema-stake-${currentSlotId}`}
                   type="number"
                   min={minStake}
-                  max={maxStake}
+                  max={effectiveMaxStake}
                   step="0.5"
                   disabled={controlsLocked}
                   value={stakeDraft}
@@ -950,14 +1059,14 @@ export function SlotCinemaConsole({
                     }
                   }}
                   aria-label="Practice stake in GC"
-                  className="w-16 bg-transparent text-center text-xs font-black text-white tabular-nums outline-none disabled:opacity-50"
+                  className="w-20 bg-transparent text-center text-xs font-black text-white tabular-nums outline-none disabled:opacity-50"
                 />
               </div>
 
               <button
                 type="button"
-                disabled={controlsLocked || stake >= maxStake}
-                onClick={() => adjustStake(stepStakeValue(stake, 1, minStake, maxStake))}
+                disabled={controlsLocked || stake >= effectiveMaxStake}
+                onClick={() => adjustStake(stepStakeValue(stake, 1, minStake, effectiveMaxStake))}
                 aria-label="Increase stake"
                 className="grid h-8 w-8 place-items-center rounded-lg bg-white/[0.06] text-slate-200 transition hover:bg-white/15 disabled:opacity-35"
               >
@@ -1015,8 +1124,13 @@ export function SlotCinemaConsole({
               >
                 <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                 <span className="whitespace-nowrap">Feature Buy</span>
-                <span className="hidden whitespace-nowrap rounded-md bg-black/45 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 tabular-nums sm:inline">
-                  {featureBuyTierCount > 1 ? formatCredits(featureBuyCostGc) : formatCredits(featureBuyCostGc)}
+                <span
+                  title={formatCredits(featureBuyCostGc)}
+                  className="hidden whitespace-nowrap rounded-md bg-black/45 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 tabular-nums sm:inline"
+                >
+                  {featureBuyTierCount > 1
+                    ? formatCompactCredits(featureBuyCostGc)
+                    : formatCompactCredits(featureBuyCostGc)}
                 </span>
               </button>
             </div>
@@ -1145,6 +1259,45 @@ export function SlotCinemaConsole({
             </button>
           </div>
         </div>
+
+        {/* Adaptive Desktop / Tablet High-Roller Quick-Stake Strip (single row, balance >= 5,000 GC) */}
+        {quickStakes.length > 0 && (
+          <div
+            data-high-roller-quick-stakes="desktop"
+            role="group"
+            aria-label="Quick practice stake presets"
+            className="mt-2 hidden items-center justify-center gap-1.5 border-t border-white/8 pt-2 sm:flex"
+          >
+            <span className="text-[9px] font-black uppercase tracking-[0.18em] text-amber-300/80">
+              {balance >= 1_000_000 ? 'VIP Stakes' : 'Quick Stakes'}
+            </span>
+            <div className="flex items-center gap-1">
+              {quickStakes.map((chip) => {
+                const isSelected = Math.abs(stake - chip.amount) < 0.01
+                const disabled = controlsLocked || chip.amount > balance
+                return (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    disabled={disabled}
+                    title={`Set practice stake to ${formatCredits(chip.amount)}`}
+                    aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
+                    onClick={() => adjustStake(chip.amount)}
+                    className={`h-7 min-w-[44px] rounded-lg border px-2 text-[11px] font-black tabular-nums transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${
+                      isSelected
+                        ? 'border-amber-300/80 bg-amber-400/22 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.22)]'
+                        : chip.isPct
+                          ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300 hover:border-emerald-300/75 hover:bg-emerald-500/22'
+                          : 'border-white/12 bg-white/[0.05] text-slate-200 hover:border-amber-300/50 hover:bg-white/[0.1] hover:text-white'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 21 SLOTS QUICK-SWITCHER DRAWER */}

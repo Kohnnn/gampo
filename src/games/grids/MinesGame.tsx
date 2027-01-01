@@ -14,17 +14,81 @@ import type { BetResult } from '../../core/types'
 const TOTAL_TILES = 25
 const MINE_COUNTS = Array.from({ length: 24 }, (_, idx) => idx + 1)
 
-// Deterministic 8-ray sparkle burst geometry for safe gem reveals
+// Deterministic 8-ray faceted diamond spark burst geometry for safe gem reveals
 const GEM_SPARKLE_RAYS = [
-  { angle: 0, dist: 30, size: 5.5, color: '#86efac' },
-  { angle: 45, dist: 26, size: 4.5, color: '#fde047' },
-  { angle: 90, dist: 30, size: 5.5, color: '#00e701' },
-  { angle: 135, dist: 26, size: 4.5, color: '#fde047' },
-  { angle: 180, dist: 30, size: 5.5, color: '#86efac' },
-  { angle: 225, dist: 26, size: 4.5, color: '#fde047' },
-  { angle: 270, dist: 30, size: 5.5, color: '#00e701' },
-  { angle: 315, dist: 26, size: 4.5, color: '#fde047' },
+  { angle: 0, dist: 34, size: 6, color: '#86efac' },
+  { angle: 45, dist: 28, size: 5, color: '#fde047' },
+  { angle: 90, dist: 34, size: 6, color: '#00e701' },
+  { angle: 135, dist: 28, size: 5, color: '#67e8f9' },
+  { angle: 180, dist: 34, size: 6, color: '#86efac' },
+  { angle: 225, dist: 28, size: 5, color: '#fde047' },
+  { angle: 270, dist: 34, size: 6, color: '#00e701' },
+  { angle: 315, dist: 28, size: 5, color: '#67e8f9' },
 ] as const
+
+const GEM_GLINT_NEEDLES = [0, 90, 45, 135] as const
+
+type ComboHeatTier = {
+  level: 0 | 1 | 2 | 3
+  label: string | null
+  borderClass: string
+  outerGlow: string
+  insetGlow: string
+  badgeClass: string
+}
+
+function getComboHeatTier(picks: number, inRound: boolean): ComboHeatTier {
+  if (!inRound || picks < 3) {
+    return {
+      level: 0,
+      label: null,
+      borderClass: 'border-amber-400/20 shadow-[0_14px_36px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,224,130,0.14)]',
+      outerGlow: 'transparent',
+      insetGlow: 'inset 0 0 22px rgba(0, 231, 1, 0.16)',
+      badgeClass: 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300',
+    }
+  }
+  if (picks >= 10) {
+    return {
+      level: 3,
+      label: '10+ INFERNO',
+      borderClass:
+        'border-fuchsia-400/80 shadow-[0_0_52px_rgba(244,63,94,0.48),0_0_26px_rgba(232,121,249,0.34),inset_0_0_34px_rgba(244,63,94,0.24)]',
+      outerGlow:
+        'radial-gradient(ellipse at 50% 50%, rgba(244,63,94,0.32), rgba(217,70,239,0.18) 48%, transparent 74%)',
+      insetGlow:
+        'inset 0 0 46px rgba(244, 63, 94, 0.62), inset 0 0 20px rgba(251, 191, 36, 0.42)',
+      badgeClass:
+        'border-fuchsia-400/75 bg-gradient-to-r from-rose-500/30 via-fuchsia-500/25 to-amber-500/30 text-fuchsia-100 shadow-[0_0_16px_rgba(244,63,94,0.45)]',
+    }
+  }
+  if (picks >= 6) {
+    return {
+      level: 2,
+      label: '6+ BLAZING',
+      borderClass:
+        'border-orange-400/75 shadow-[0_0_42px_rgba(249,115,22,0.38),inset_0_0_28px_rgba(245,158,11,0.2)]',
+      outerGlow:
+        'radial-gradient(ellipse at 50% 50%, rgba(249,115,22,0.26), rgba(251,191,36,0.14) 50%, transparent 74%)',
+      insetGlow:
+        'inset 0 0 38px rgba(249, 115, 22, 0.52), inset 0 0 14px rgba(253, 224, 71, 0.34)',
+      badgeClass:
+        'border-orange-400/65 bg-orange-500/22 text-amber-100 shadow-[0_0_14px_rgba(249,115,22,0.35)]',
+    }
+  }
+  return {
+    level: 1,
+    label: '3+ HEAT',
+    borderClass:
+      'border-emerald-400/65 shadow-[0_0_36px_rgba(0,231,1,0.28),inset_0_0_22px_rgba(0,231,1,0.16)]',
+    outerGlow:
+      'radial-gradient(ellipse at 50% 50%, rgba(0,231,1,0.22), rgba(251,191,36,0.12) 52%, transparent 74%)',
+    insetGlow:
+      'inset 0 0 30px rgba(0, 231, 1, 0.42), inset 0 0 12px rgba(251, 191, 36, 0.24)',
+    badgeClass:
+      'border-emerald-400/60 bg-emerald-500/20 text-emerald-200 shadow-[0_0_12px_rgba(0,231,1,0.28)]',
+  }
+}
 
 type TileState = {
   id: number
@@ -117,12 +181,30 @@ function EmeraldGemSvg({ dimmed }: { dimmed?: boolean }) {
 function GemBurstSparkles({ turbo }: { turbo: boolean }) {
   return (
     <span aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible">
+      {/* Crisp faceted diamond shockwave pop */}
       <motion.span
-        initial={{ scale: 0.3, opacity: 0.9 }}
-        animate={{ scale: 1.55, opacity: 0 }}
-        transition={{ duration: turbo ? 0.16 : 0.42, ease: 'easeOut' }}
-        className="absolute inset-2 rounded-full border-2 border-emerald-300/80 shadow-[0_0_16px_rgba(0,231,1,0.7)]"
+        initial={{ scale: 0.28, opacity: 0.95, rotate: 45 }}
+        animate={{ scale: 1.48, opacity: 0, rotate: 45 }}
+        transition={{ duration: turbo ? 0.16 : 0.4, ease: 'easeOut' }}
+        className="absolute inset-2.5 rounded-[4px] border-2 border-emerald-200/95 shadow-[0_0_18px_rgba(0,231,1,0.85)]"
       />
+      {/* Secondary circular neon burst ring */}
+      <motion.span
+        initial={{ scale: 0.35, opacity: 0.85 }}
+        animate={{ scale: 1.72, opacity: 0 }}
+        transition={{ duration: turbo ? 0.18 : 0.46, ease: 'easeOut' }}
+        className="absolute inset-1.5 rounded-full border border-amber-200/75"
+      />
+      {/* Starlight diamond glint needles */}
+      {GEM_GLINT_NEEDLES.map((deg) => (
+        <motion.span
+          key={`glint-${deg}`}
+          initial={{ scaleX: 0.15, opacity: 0.95, rotate: deg }}
+          animate={{ scaleX: 1.35, opacity: 0, rotate: deg }}
+          transition={{ duration: turbo ? 0.14 : 0.32, ease: 'easeOut' }}
+          className="absolute left-1/2 top-1/2 h-[2px] w-10 -ml-5 -mt-[1px] rounded-full bg-gradient-to-r from-transparent via-white to-transparent"
+        />
+      ))}
       {GEM_SPARKLE_RAYS.map((ray) => {
         const rad = (ray.angle * Math.PI) / 180
         const tx = Math.cos(rad) * ray.dist
@@ -130,16 +212,16 @@ function GemBurstSparkles({ turbo }: { turbo: boolean }) {
         return (
           <motion.span
             key={ray.angle}
-            initial={{ x: 0, y: 0, scale: 1.1, opacity: 1, rotate: 0 }}
-            animate={{ x: tx, y: ty, scale: 0.15, opacity: 0, rotate: 90 }}
+            initial={{ x: 0, y: 0, scale: 1.2, opacity: 1, rotate: 45 }}
+            animate={{ x: tx, y: ty, scale: 0.15, opacity: 0, rotate: 135 }}
             transition={{ duration: turbo ? 0.18 : 0.46, ease: 'easeOut' }}
             style={{
               width: ray.size,
               height: ray.size,
               backgroundColor: ray.color,
-              boxShadow: `0 0 8px ${ray.color}`,
+              boxShadow: `0 0 10px ${ray.color}`,
             }}
-            className="absolute left-1/2 top-1/2 -ml-[2.5px] -mt-[2.5px] rotate-45 rounded-[1px]"
+            className="absolute left-1/2 top-1/2 -ml-[3px] -mt-[3px] rounded-[1px]"
           />
         )
       })}
@@ -227,9 +309,10 @@ export function MinesGame() {
   const profit = round2(roundStake * (multiplier - 1))
   const canCashOut = inRound && picks > 0
 
-  // Escalating ambient danger pulse intensity as safe picks stack up
+  // Escalating Combo Heat Aura tiers (3+ / 6+ / 10+ consecutive safe gems)
+  const comboHeat = getComboHeatTier(picks, inRound)
   const dangerLevel = inRound
-    ? Math.min(1, (picks / Math.max(1, Math.min(7, safeTotal))) * (0.72 + bombCount / 36))
+    ? Math.min(1, (picks / Math.max(1, Math.min(10, safeTotal))) * (0.72 + bombCount / 36))
     : 0
 
   const finish = (payout: number, won: boolean, meta?: Record<string, unknown>) => {
@@ -353,12 +436,12 @@ export function MinesGame() {
     onTileClick(chosen)
   }
 
-  const dangerBorderClass =
-    dangerLevel >= 0.65
-      ? 'border-rose-500/65 shadow-[0_0_40px_rgba(244,63,94,0.34),inset_0_0_28px_rgba(244,63,94,0.16)]'
+  const boardAuraBorderClass =
+    comboHeat.level > 0
+      ? comboHeat.borderClass
       : dangerLevel >= 0.25
-        ? 'border-amber-400/55 shadow-[0_0_32px_rgba(245,196,81,0.24),inset_0_0_20px_rgba(245,196,81,0.12)]'
-        : 'border-amber-400/20 shadow-[0_14px_36px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,224,130,0.14)]'
+        ? 'border-amber-400/50 shadow-[0_0_30px_rgba(245,196,81,0.22),inset_0_0_18px_rgba(245,196,81,0.1)]'
+        : comboHeat.borderClass
 
   return (
     <GameWorkspace
@@ -472,16 +555,35 @@ export function MinesGame() {
             <span className="text-[var(--accent-primary)]">+{formatCompactGc(nextSafeProfit)}</span>
           </div>
 
-          <div className="flex items-center gap-1.5 text-[11px] font-black tabular-nums">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black tabular-nums">
+            {inRound && comboHeat.label && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 uppercase tracking-wider ${comboHeat.badgeClass} ${
+                  comboHeat.level >= 2 && !reducedMotion ? 'animate-pulse' : ''
+                }`}
+              >
+                <Flame
+                  className={`h-3 w-3 ${
+                    comboHeat.level === 3
+                      ? 'text-fuchsia-300'
+                      : comboHeat.level === 2
+                        ? 'text-orange-300'
+                        : 'text-emerald-300'
+                  }`}
+                />
+                {comboHeat.label}
+              </span>
+            )}
             {inRound && picks > 0 ? (
               <span
                 className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 ${
-                  dangerLevel >= 0.65
-                    ? 'border-rose-400/50 bg-rose-500/20 text-rose-200 animate-pulse'
-                    : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                  comboHeat.level >= 3
+                    ? 'border-rose-400/55 bg-rose-500/20 text-rose-100'
+                    : comboHeat.level >= 2
+                      ? 'border-amber-400/50 bg-amber-500/18 text-amber-200'
+                      : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
                 }`}
               >
-                {dangerLevel >= 0.5 && <Flame className="h-3 w-3 text-rose-400" />}
                 {picks}/{safeTotal} Cleared
               </span>
             ) : (
@@ -492,170 +594,220 @@ export function MinesGame() {
           </div>
         </div>
 
-        {/* Escalating Ambient Danger-Pulse Obsidian Vault Frame */}
-        <motion.div
-          key={`mines-board-shake-${detonationSeq}`}
-          animate={
-            detonationSeq > 0 && !reducedMotion && !inRound
-              ? { x: [0, -7, 7, -4, 4, 0], y: [0, 3, -3, 2, -1, 0] }
-              : { x: 0, y: 0 }
-          }
-          transition={{ duration: 0.34 }}
-          className={`relative flex w-full max-w-[476px] items-center justify-center overflow-hidden rounded-2xl border bg-gradient-to-b from-[#0d1420]/95 via-[#090e17]/95 to-[#060910]/95 p-3.5 transition-all duration-300 sm:p-4 ${dangerBorderClass}`}
-        >
-          <PixiGridBackdrop ref={backdropRef} className="pointer-events-none opacity-65" intensity={1.15} />
-
-          {/* Escalating Ambient Danger-Pulse Edge Glow Aura */}
-          {inRound && picks > 0 && (
+        {/* Escalating Combo Heat Aura + Obsidian Vault Frame */}
+        <div className="relative flex w-full max-w-[488px] items-center justify-center overflow-hidden rounded-3xl p-1.5">
+          {/* Outer Combo Heat Aura Halo (escalates at 3+ / 6+ / 10+ consecutive gems) */}
+          {inRound && comboHeat.level > 0 && (
             <motion.div
               aria-hidden="true"
               animate={
                 reducedMotion
-                  ? { opacity: 0.35 + dangerLevel * 0.4 }
-                  : { opacity: [0.22 + dangerLevel * 0.25, 0.55 + dangerLevel * 0.38, 0.22 + dangerLevel * 0.25] }
+                  ? { opacity: 0.5 + comboHeat.level * 0.14 }
+                  : {
+                      opacity: [0.38 + comboHeat.level * 0.1, 0.78 + comboHeat.level * 0.07, 0.38 + comboHeat.level * 0.1],
+                      scale: [0.99, 1.015, 0.99],
+                    }
               }
-              transition={{ duration: Math.max(0.65, 1.8 - dangerLevel * 0.95), repeat: Infinity, ease: 'easeInOut' }}
-              className="pointer-events-none absolute inset-0 rounded-2xl"
-              style={{
-                boxShadow:
-                  dangerLevel >= 0.65
-                    ? 'inset 0 0 38px rgba(244, 63, 94, 0.55), inset 0 0 14px rgba(251, 191, 36, 0.32)'
-                    : 'inset 0 0 28px rgba(245, 196, 81, 0.36)',
+              transition={{
+                duration: comboHeat.level === 3 ? 0.85 : comboHeat.level === 2 ? 1.15 : 1.55,
+                repeat: Infinity,
+                ease: 'easeInOut',
               }}
+              className="pointer-events-none absolute inset-0 rounded-3xl blur-lg"
+              style={{ background: comboHeat.outerGlow }}
             />
           )}
 
-          {/* Dramatic Crimson Shockwave Ring + Flash on Mine Detonation */}
-          <AnimatePresence>
-            {detonationSeq > 0 && !inRound && !reducedMotion && (
-              <motion.div
-                key={`crimson-shockwave-${detonationSeq}`}
-                aria-hidden="true"
-                initial={{ opacity: 0.95 }}
-                animate={{ opacity: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.65, ease: 'easeOut' }}
-                className="pointer-events-none absolute inset-0 z-30 overflow-hidden rounded-2xl"
-              >
-                <div
-                  className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,46,85,0.28),rgba(190,18,60,0.42)_85%)]"
-                />
-                <motion.span
-                  initial={{ scale: 0.15, opacity: 1 }}
-                  animate={{ scale: 3.4, opacity: 0 }}
-                  transition={{ duration: 0.62, ease: 'easeOut' }}
-                  style={{
-                    left: `${detonatedOrigin.xPct}%`,
-                    top: `${detonatedOrigin.yPct}%`,
-                  }}
-                  className="absolute h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full border-[4px] border-rose-400 shadow-[0_0_32px_rgba(255,46,85,0.95),inset_0_0_24px_rgba(255,46,85,0.5)]"
-                />
-                <motion.span
-                  initial={{ scale: 0.1, opacity: 0.9 }}
-                  animate={{ scale: 4.2, opacity: 0 }}
-                  transition={{ duration: 0.72, delay: 0.06, ease: 'easeOut' }}
-                  style={{
-                    left: `${detonatedOrigin.xPct}%`,
-                    top: `${detonatedOrigin.yPct}%`,
-                  }}
-                  className="absolute h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-amber-300/80"
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* 5x5 3D Beveled Obsidian-and-Gold Tile Grid */}
-          <div
-            className="relative z-10 grid w-full grid-cols-5 gap-2.5 sm:gap-3"
-            role="grid"
-            aria-label="5 by 5 mines vault board"
-          >
-            {cells.map((tile, index) => {
-              const isGem = tile.revealed && tile.kind === 'gem'
-              const isBomb = tile.revealed && tile.kind === 'bomb'
-              const clickable = inRound && !tile.revealed
-
-              return (
-                <motion.button
-                  key={tile.id}
-                  type="button"
-                  disabled={!clickable}
-                  onClick={() => onTileClick(index)}
-                  aria-label={`Vault tile ${index + 1}`}
-                  initial={false}
-                  animate={
-                    tile.revealed
-                      ? { scale: tile.detonated ? [1.16, 0.96, 1] : tile.missed ? 1 : [0.84, 1.07, 1] }
-                      : { scale: 1 }
+          <motion.div
+            key={`mines-board-shake-${detonationSeq}`}
+            animate={
+              detonationSeq > 0 && !reducedMotion && !inRound
+                ? {
+                    x: [0, -8, 8, -5, 5, -2, 2, 0],
+                    y: [0, 4, -4, 3, -2, 1, 0],
+                    scale: [1, 0.985, 1.01, 0.995, 1],
                   }
-                  transition={{ duration: turboMode ? 0.08 : 0.24, ease: 'easeOut' }}
-                  className={`group relative flex aspect-square items-center justify-center overflow-visible rounded-xl transition-all duration-150 ${
-                    isGem
-                      ? tile.missed
-                        ? 'border border-[#1e293b] bg-[#09111c]/85 opacity-55'
-                        : 'border border-[#00e701]/60 bg-[radial-gradient(circle_at_50%_46%,rgba(0,231,1,0.34),rgba(7,24,22,0.96)_72%)] shadow-[inset_0_2px_12px_rgba(0,0,0,0.7),0_0_24px_rgba(0,231,1,0.3)]'
-                      : isBomb
-                        ? tile.detonated
-                          ? 'border-2 border-rose-500 bg-[radial-gradient(circle_at_50%_50%,rgba(255,46,85,0.56),rgba(38,9,18,0.98)_72%)] shadow-[0_0_32px_rgba(244,63,94,0.72)]'
-                          : 'border border-rose-500/25 bg-[#09111c]/85 opacity-55'
-                        : clickable
-                          ? 'cursor-pointer border border-amber-400/30 bg-gradient-to-b from-[#232d3f] via-[#151c29] to-[#0d121c] shadow-[0_6px_0_#070a10,0_7px_0_rgba(245,196,81,0.22),inset_0_1px_0_rgba(255,225,140,0.28)] hover:-translate-y-0.5 hover:border-amber-300/65 hover:from-[#2b374d] hover:via-[#1b2434] hover:to-[#111826] hover:shadow-[0_7px_0_#070a10,0_8px_14px_rgba(245,196,81,0.22),inset_0_1px_0_rgba(255,235,165,0.4)] active:translate-y-[4px] active:shadow-[0_2px_0_#070a10,inset_0_2px_6px_rgba(0,0,0,0.65)]'
-                          : 'border border-amber-400/18 bg-gradient-to-b from-[#1e2636]/90 via-[#131925]/90 to-[#0c111a]/90 shadow-[0_5px_0_#070a10,inset_0_1px_0_rgba(255,225,140,0.16)] opacity-90'
-                  }`}
+                : { x: 0, y: 0, scale: 1 }
+            }
+            transition={{ duration: 0.38 }}
+            className={`relative flex w-full items-center justify-center overflow-hidden rounded-2xl border bg-gradient-to-b from-[#0d1420]/95 via-[#090e17]/95 to-[#060910]/95 p-3.5 transition-all duration-300 sm:p-4 ${boardAuraBorderClass}`}
+          >
+            <PixiGridBackdrop ref={backdropRef} className="pointer-events-none opacity-65" intensity={1.15} />
+
+            {/* Escalating Combo Heat Inner Rim Aura */}
+            {inRound && picks > 0 && (
+              <motion.div
+                aria-hidden="true"
+                animate={
+                  reducedMotion
+                    ? { opacity: 0.35 + comboHeat.level * 0.18 + dangerLevel * 0.2 }
+                    : {
+                        opacity: [
+                          0.26 + comboHeat.level * 0.12,
+                          0.62 + comboHeat.level * 0.12,
+                          0.26 + comboHeat.level * 0.12,
+                        ],
+                      }
+                }
+                transition={{
+                  duration: Math.max(0.6, 1.75 - comboHeat.level * 0.34),
+                  repeat: Infinity,
+                  ease: 'easeInOut',
+                }}
+                className="pointer-events-none absolute inset-0 rounded-2xl"
+                style={{ boxShadow: comboHeat.insetGlow }}
+              />
+            )}
+
+            {/* Dramatic Crimson Shockwave Ring + Red Flash on Mine Detonation */}
+            <AnimatePresence>
+              {detonationSeq > 0 && !inRound && (
+                <motion.div
+                  key={`crimson-shockwave-${detonationSeq}`}
+                  aria-hidden="true"
+                  initial={{ opacity: reducedMotion ? 0.55 : 0.95 }}
+                  animate={{ opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: reducedMotion ? 0.25 : 0.68, ease: 'easeOut' }}
+                  className="pointer-events-none absolute inset-0 z-30 overflow-hidden rounded-2xl"
                 >
-                  {/* 3D Obsidian-and-Gold Bevel Sheen + Engraved Diamond Crest on Unrevealed Tiles */}
-                  {!tile.revealed && (
+                  <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,46,85,0.32),rgba(190,18,60,0.48)_85%)]" />
+                  {!reducedMotion && (
                     <>
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-2 top-1 h-[2px] rounded-full bg-gradient-to-r from-transparent via-amber-200/40 to-transparent"
+                      <motion.span
+                        initial={{ scale: 0.15, opacity: 1 }}
+                        animate={{ scale: 3.6, opacity: 0 }}
+                        transition={{ duration: 0.62, ease: 'easeOut' }}
+                        style={{
+                          left: `${detonatedOrigin.xPct}%`,
+                          top: `${detonatedOrigin.yPct}%`,
+                        }}
+                        className="absolute h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full border-[4px] border-rose-400 shadow-[0_0_34px_rgba(255,46,85,0.95),inset_0_0_24px_rgba(255,46,85,0.55)]"
                       />
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-[5px] rounded-lg border border-amber-400/10 transition-colors group-hover:border-amber-300/30"
-                      />
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none h-2.5 w-2.5 rotate-45 rounded-[2px] border border-amber-400/30 bg-amber-400/10 transition-all group-hover:scale-110 group-hover:border-amber-300/65 group-hover:bg-amber-300/20"
+                      <motion.span
+                        initial={{ scale: 0.1, opacity: 0.92 }}
+                        animate={{ scale: 4.4, opacity: 0 }}
+                        transition={{ duration: 0.74, delay: 0.06, ease: 'easeOut' }}
+                        style={{
+                          left: `${detonatedOrigin.xPct}%`,
+                          top: `${detonatedOrigin.yPct}%`,
+                        }}
+                        className="absolute h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-amber-300/85"
                       />
                     </>
                   )}
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-                  {isGem && !tile.missed && !reducedMotion && <GemBurstSparkles turbo={turboMode} />}
-                  {isGem && <EmeraldGemSvg dimmed={tile.missed} />}
-                  {isBomb && <NavalMineSvg detonated={tile.detonated} dimmed={tile.missed} />}
+            {/* 5x5 3D Beveled Obsidian-and-Gold Tile Grid */}
+            <div
+              className="relative z-10 grid w-full grid-cols-5 gap-2.5 sm:gap-3"
+              role="grid"
+              aria-label="5 by 5 mines vault board"
+            >
+              {cells.map((tile, index) => {
+                const isGem = tile.revealed && tile.kind === 'gem'
+                const isBomb = tile.revealed && tile.kind === 'bomb'
+                const clickable = inRound && !tile.revealed
+
+                return (
+                  <motion.button
+                    key={tile.id}
+                    type="button"
+                    disabled={!clickable}
+                    onClick={() => onTileClick(index)}
+                    aria-label={`Vault tile ${index + 1}`}
+                    initial={false}
+                    animate={
+                      tile.revealed && !reducedMotion
+                        ? {
+                            scale: tile.detonated
+                              ? [1.2, 0.94, 1.04, 1]
+                              : tile.missed
+                                ? 1
+                                : [0.76, 1.12, 0.97, 1],
+                          }
+                        : { scale: 1 }
+                    }
+                    transition={{ duration: turboMode ? 0.09 : 0.28, ease: 'easeOut' }}
+                    className={`group relative flex aspect-square items-center justify-center overflow-visible rounded-xl transition-all duration-150 ${
+                      isGem
+                        ? tile.missed
+                          ? 'border border-[#1e293b] bg-[#09111c]/85 opacity-55'
+                          : 'border border-[#00e701]/65 bg-[radial-gradient(circle_at_50%_46%,rgba(0,231,1,0.36),rgba(7,24,22,0.96)_72%)] shadow-[inset_0_2px_12px_rgba(0,0,0,0.7),0_0_26px_rgba(0,231,1,0.34)]'
+                        : isBomb
+                          ? tile.detonated
+                            ? 'border-2 border-rose-500 bg-[radial-gradient(circle_at_50%_50%,rgba(255,46,85,0.62),rgba(38,9,18,0.98)_72%)] shadow-[0_0_34px_rgba(244,63,94,0.78)]'
+                            : 'border border-rose-500/25 bg-[#09111c]/85 opacity-55'
+                          : clickable
+                            ? 'cursor-pointer border border-amber-400/30 bg-gradient-to-b from-[#232d3f] via-[#151c29] to-[#0d121c] shadow-[0_6px_0_#070a10,0_7px_0_rgba(245,196,81,0.22),inset_0_1px_0_rgba(255,225,140,0.28)] hover:-translate-y-0.5 hover:border-amber-300/65 hover:from-[#2b374d] hover:via-[#1b2434] hover:to-[#111826] hover:shadow-[0_7px_0_#070a10,0_8px_14px_rgba(245,196,81,0.22),inset_0_1px_0_rgba(255,235,165,0.4)] active:translate-y-[4px] active:shadow-[0_2px_0_#070a10,inset_0_2px_6px_rgba(0,0,0,0.65)]'
+                            : 'border border-amber-400/18 bg-gradient-to-b from-[#1e2636]/90 via-[#131925]/90 to-[#0c111a]/90 shadow-[0_5px_0_#070a10,inset_0_1px_0_rgba(255,225,140,0.16)] opacity-90'
+                    }`}
+                  >
+                    {/* 3D Obsidian-and-Gold Bevel Sheen + Engraved Diamond Crest on Unrevealed Tiles */}
+                    {!tile.revealed && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-2 top-1 h-[2px] rounded-full bg-gradient-to-r from-transparent via-amber-200/40 to-transparent"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-[5px] rounded-lg border border-amber-400/10 transition-colors group-hover:border-amber-300/30"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none h-2.5 w-2.5 rotate-45 rounded-[2px] border border-amber-400/30 bg-amber-400/10 transition-all group-hover:scale-110 group-hover:border-amber-300/65 group-hover:bg-amber-300/20"
+                        />
+                      </>
+                    )}
+
+                    {isGem && !tile.missed && !reducedMotion && <GemBurstSparkles turbo={turboMode} />}
+                    {isGem && (
+                      <motion.span
+                        initial={tile.missed || reducedMotion ? false : { scale: 0.4, opacity: 0.4 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        transition={{ type: 'spring', stiffness: 520, damping: 20 }}
+                        className="flex h-full w-full items-center justify-center"
+                      >
+                        <EmeraldGemSvg dimmed={tile.missed} />
+                      </motion.span>
+                    )}
+                    {isBomb && <NavalMineSvg detonated={tile.detonated} dimmed={tile.missed} />}
+                  </motion.button>
+                )
+              })}
+            </div>
+
+            {/* Centered Floating Win Modal over Grid upon Collecting */}
+            <AnimatePresence>
+              {winBanner && !inRound && (
+                <motion.button
+                  type="button"
+                  initial={{ opacity: 0, scale: 0.86 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  transition={{ duration: 0.2, ease: 'easeOut' }}
+                  onClick={() => setWinBanner(null)}
+                  aria-label={`Collected ${formatMultiplier(winBanner.multiplier)} for ${formatCredits(winBanner.payout)}`}
+                  className="absolute z-40 flex min-w-[214px] flex-col items-center rounded-2xl border-[3px] border-[#00e701] bg-[#121e28]/96 px-7 py-5 text-center shadow-[0_16px_48px_rgba(0,0,0,0.75),0_0_36px_rgba(0,231,1,0.38)] backdrop-blur-sm"
+                >
+                  <span className="text-3xl font-black tracking-tight tabular-nums text-[#00e701]">
+                    {formatMultiplier(winBanner.multiplier)}
+                  </span>
+                  <span className="my-2.5 h-px w-16 bg-amber-400/35" aria-hidden="true" />
+                  <span className="text-sm font-extrabold tabular-nums text-white">
+                    +{formatCredits(winBanner.profit)}
+                  </span>
+                  <span className="mt-0.5 text-[11px] font-semibold tabular-nums text-[#b1bad3]">
+                    Return {formatCredits(winBanner.payout)}
+                  </span>
                 </motion.button>
-              )
-            })}
-          </div>
-
-          {/* Centered Floating Win Modal over Grid upon Collecting */}
-          <AnimatePresence>
-            {winBanner && !inRound && (
-              <motion.button
-                type="button"
-                initial={{ opacity: 0, scale: 0.86 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
-                onClick={() => setWinBanner(null)}
-                aria-label={`Collected ${formatMultiplier(winBanner.multiplier)} for ${formatCredits(winBanner.payout)}`}
-                className="absolute z-40 flex min-w-[214px] flex-col items-center rounded-2xl border-[3px] border-[#00e701] bg-[#121e28]/96 px-7 py-5 text-center shadow-[0_16px_48px_rgba(0,0,0,0.75),0_0_36px_rgba(0,231,1,0.38)] backdrop-blur-sm"
-              >
-                <span className="text-3xl font-black tracking-tight tabular-nums text-[#00e701]">
-                  {formatMultiplier(winBanner.multiplier)}
-                </span>
-                <span className="my-2.5 h-px w-16 bg-amber-400/35" aria-hidden="true" />
-                <span className="text-sm font-extrabold tabular-nums text-white">
-                  +{formatCredits(winBanner.profit)}
-                </span>
-                <span className="mt-0.5 text-[11px] font-semibold tabular-nums text-[#b1bad3]">
-                  Return {formatCredits(winBanner.payout)}
-                </span>
-              </motion.button>
-            )}
-          </AnimatePresence>
-        </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        </div>
       </div>
 
       <BigWinOverlay

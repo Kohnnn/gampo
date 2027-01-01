@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { nextFloat, shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
@@ -448,6 +449,7 @@ export function PokerGame() {
   const [raiseAmount, setRaiseAmount] = useState(20)
   const [heroTurn, setHeroTurn] = useState(false)
   const [actingBots, setActingBots] = useState(false)
+  const [dealPulse, setDealPulse] = useState(false)
   const [heroWonShowdown, setHeroWonShowdown] = useState(false)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [message, setMessage] = useState('Choose a blind stake and press Deal Hand for 6-Max Hold’em')
@@ -494,6 +496,16 @@ export function PokerGame() {
   const currentDecisionsRef = useRef<GradedDecisionEntry[]>([])
   const handCounterRef = useRef(0)
   const timerRef = useRef<number | null>(null)
+  const dealPulseTimerRef = useRef<number | null>(null)
+
+  const triggerDealPulse = () => {
+    setDealPulse(true)
+    if (dealPulseTimerRef.current !== null) window.clearTimeout(dealPulseTimerRef.current)
+    dealPulseTimerRef.current = window.setTimeout(() => {
+      dealPulseTimerRef.current = null
+      setDealPulse(false)
+    }, 640)
+  }
   const balance = useWalletStore((s) => s.balance)
   const turboMode = useWalletStore((s) => s.turboMode)
   const placeStake = useWalletStore((s) => s.placeStake)
@@ -522,6 +534,7 @@ export function PokerGame() {
   useEffect(
     () => () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+      if (dealPulseTimerRef.current !== null) window.clearTimeout(dealPulseTimerRef.current)
     },
     [],
   )
@@ -748,6 +761,7 @@ export function PokerGame() {
     const dealtCode = canonicalizeHand(nextHero[0], nextHero[1])
     if (dealtCode) setInspectedHand(dealtCode)
     setMessage('Pre-Flop · Fold, Call, or Raise')
+    triggerDealPulse()
     playSound('deal')
   }
 
@@ -969,6 +983,7 @@ export function PokerGame() {
         setRaiseAmount(Math.max(10, round2(nextPot * 0.5)))
         setHeroTurn(true)
         setMessage(nextBet > 0 ? `Flop · Facing ${formatCredits(nextBet)}` : 'Flop · Checked to you')
+        triggerDealPulse()
         playSound('deal')
       } else if (street === 'flop') {
         const turnCard = nextDeck.shift()!
@@ -980,6 +995,7 @@ export function PokerGame() {
         setRaiseAmount(Math.max(10, round2(nextPot * 0.5)))
         setHeroTurn(true)
         setMessage(nextBet > 0 ? `Turn · Facing ${formatCredits(nextBet)}` : 'Turn · Check or Raise')
+        triggerDealPulse()
         playSound('deal')
       } else if (street === 'turn') {
         const riverCard = nextDeck.shift()!
@@ -991,6 +1007,7 @@ export function PokerGame() {
         setRaiseAmount(Math.max(10, round2(nextPot * 0.6)))
         setHeroTurn(true)
         setMessage(nextBet > 0 ? `River · Facing ${formatCredits(nextBet)}` : 'River · Final Check or Raise')
+        triggerDealPulse()
         playSound('deal')
       } else {
         finishShowdown(community, updatedBots, nextPot, nextCommitted, false)
@@ -1089,6 +1106,76 @@ export function PokerGame() {
   const minRaiseVal = Math.max(10, toCall || 10)
   const maxRaiseVal = Math.max(minRaiseVal, Math.round(balance || 500))
   const clampedRaise = Math.min(Math.max(minRaiseVal, raiseAmount), maxRaiseVal)
+
+  const { hostMood, hostCallout } = useMemo<{
+    hostMood: TableHostMood
+    hostCallout: string | null
+  }>(() => {
+    if (street === 'showdown') {
+      const latest = results[0]
+      if (heroWonShowdown) {
+        const isBig = Boolean(bigWin) || (latest?.multiplier ?? 0) >= 3
+        return {
+          hostMood: isBig ? 'bigwin' : 'win',
+          hostCallout: isBig ? 'MONSTER POT!' : 'SHOWDOWN WIN!',
+        }
+      }
+      return {
+        hostMood: 'bust',
+        hostCallout: latest?.meta?.folded ? 'DISCIPLINED FOLD' : 'TOUGH SHOWDOWN',
+      }
+    }
+    if (actingBots) {
+      return { hostMood: 'tension', hostCallout: 'TABLE ACTING…' }
+    }
+    if (dealPulse && roundActive) {
+      return {
+        hostMood: 'deal',
+        hostCallout: street === 'preflop' ? 'CARDS IN THE AIR!' : `${street.toUpperCase()} DEALT!`,
+      }
+    }
+    if (roundActive && gtoEnabled && liveAdvice) {
+      const rec = liveAdvice.recommendedAction
+      if (lastGrade?.grade === 'Optimal') {
+        return {
+          hostMood: 'win',
+          hostCallout:
+            rec === 'call'
+              ? 'GTO SNAP CALL!'
+              : rec === 'raise'
+                ? 'OPTIMAL · GTO RAISE!'
+                : `OPTIMAL · GTO ${rec.toUpperCase()}!`,
+        }
+      }
+      const gtoCallout =
+        rec === 'call'
+          ? 'GTO SNAP CALL!'
+          : rec === 'raise'
+            ? 'GTO VALUE RAISE!'
+            : rec === 'check'
+              ? 'GTO CHECK BACK!'
+              : 'GTO FOLD DISCIPLINE'
+      return {
+        hostMood: street === 'river' || street === 'turn' ? 'tension' : 'deal',
+        hostCallout: gtoCallout,
+      }
+    }
+    if (roundActive) {
+      return { hostMood: 'deal', hostCallout: `${street.toUpperCase()} ACTION` }
+    }
+    return { hostMood: 'idle', hostCallout: null }
+  }, [
+    actingBots,
+    bigWin,
+    dealPulse,
+    gtoEnabled,
+    heroWonShowdown,
+    lastGrade?.grade,
+    liveAdvice,
+    results,
+    roundActive,
+    street,
+  ])
 
   const renderLiveGtoCoachBody = (isDrawer = false) => (
     <div className="flex h-full flex-col justify-between gap-3">
@@ -1452,8 +1539,15 @@ export function PokerGame() {
         {/* =================================================================== */}
         {studioMode === 'table' && (
           <div className="space-y-3">
-            {/* SLEEK COMPACT TOP CONTROL BAR: FORMAT + STAKE + DEAL HAND */}
+            {/* SLEEK COMPACT TOP CONTROL BAR: LIVE2D POKER SHARK + FORMAT + STAKE + DEAL HAND */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/95 px-3 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)]">
+              <Live2DTableHost
+                hostId="poker"
+                mood={hostMood}
+                callout={hostCallout}
+                compact
+                className="w-full sm:w-auto sm:max-w-[260px]"
+              />
               {/* Format Selector */}
               <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-1">
                 {(['Practice Ring', '6-Max SNG'] as const).map((item) => (

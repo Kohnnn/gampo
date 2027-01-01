@@ -32,7 +32,11 @@ import {
   WEEKLY_MISSIONS,
   canClaimDailyStreak,
   evaluateMissionProgress,
+  formatCompactGc,
   getEffectiveStreakDay,
+  getMissionScaleBracket,
+  getScaledMission,
+  getVipProgress,
   isMissionClaimed,
   useProgressionStore,
   type MissionDefinition,
@@ -84,6 +88,7 @@ export default function MissionsPage() {
   const streakDays = useProgressionStore((s) => s.streakDays)
   const lastStreakClaimDay = useProgressionStore((s) => s.lastStreakClaimDay)
   const totalStreakClaims = useProgressionStore((s) => s.totalStreakClaims)
+  const bonusVipXp = useProgressionStore((s) => s.bonusVipXp)
   const unlockedRelicsCount = useProgressionStore((s) => s.unlockedRelics.length)
 
   const claimTrackedMission = useProgressionStore((s) => s.claimTrackedMission)
@@ -94,6 +99,19 @@ export default function MissionsPage() {
   const [banner, setBanner] = useState<string>('')
 
   const now = Date.now()
+  const vipProgress = getVipProgress(totalWagered, bonusVipXp)
+  const effectiveVolume = vipProgress.effectiveVolumeGc
+  const scaleBracket = getMissionScaleBracket(effectiveVolume)
+
+  const scaledDailyMissions = useMemo(
+    () => DAILY_MISSIONS.map((m) => getScaledMission(m, effectiveVolume)),
+    [effectiveVolume],
+  )
+  const scaledWeeklyMissions = useMemo(
+    () => WEEKLY_MISSIONS.map((m) => getScaledMission(m, effectiveVolume)),
+    [effectiveVolume],
+  )
+
   const claimSnapshot = useMemo(
     () => ({
       claimedMissions,
@@ -122,11 +140,11 @@ export default function MissionsPage() {
       })
 
     return {
-      daily: evalList(DAILY_MISSIONS),
-      weekly: evalList(WEEKLY_MISSIONS),
+      daily: evalList(scaledDailyMissions),
+      weekly: evalList(scaledWeeklyMissions),
       lifetime: evalList(LIFETIME_MISSIONS),
     }
-  }, [history, now, evalCtx, claimSnapshot])
+  }, [scaledDailyMissions, scaledWeeklyMissions, history, now, evalCtx, claimSnapshot])
 
   const allEvaluated = useMemo(
     () => [
@@ -206,7 +224,14 @@ export default function MissionsPage() {
   )
 
   const activeItems = evaluatedByTrack[activeTrack]
-  const totalMissionPool = ALL_MISSIONS.reduce((sum, m) => sum + m.rewardGc, 0)
+  const totalMissionPool = useMemo(
+    () =>
+      [...scaledDailyMissions, ...scaledWeeklyMissions, ...LIFETIME_MISSIONS].reduce(
+        (sum, m) => sum + m.rewardGc,
+        0,
+      ),
+    [scaledDailyMissions, scaledWeeklyMissions],
+  )
   const totalCompletedAll = allEvaluated.filter((item) => item.progress.ready).length
 
   const celebrate = () => {
@@ -357,26 +382,45 @@ export default function MissionsPage() {
       <header className="relative overflow-hidden rounded-3xl border border-amber-400/30 bg-[radial-gradient(ellipse_at_top_right,rgba(245,196,81,0.16),transparent_55%),var(--bg-panel)] p-6 shadow-[0_20px_50px_rgba(0,0,0,0.42)] sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/12 px-3 py-1 text-[11px] font-black uppercase tracking-[0.2em] text-amber-300">
-              <Target className="h-3.5 w-3.5" />
-              Practice Quests & Milestones
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/12 px-3 py-1 text-[11px] font-black uppercase tracking-[0.2em] text-amber-300">
+                <Target className="h-3.5 w-3.5" />
+                Practice Quests & Milestones
+              </div>
+              <Link
+                to="/vip"
+                title={`Daily & Weekly quest rewards scale ${scaleBracket.scale}× based on your ${vipProgress.current.name} volume`}
+                className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-black uppercase tracking-wider transition hover:brightness-110"
+                style={{
+                  borderColor: `${scaleBracket.accent}66`,
+                  backgroundColor: `${scaleBracket.accent}18`,
+                  color: scaleBracket.accent,
+                }}
+              >
+                <Crown className="h-3.5 w-3.5" />
+                {scaleBracket.label}
+              </Link>
             </div>
             <h1 className="mt-3 text-3xl font-black tracking-tight sm:text-4xl">
               Missions & Achievements
             </h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
-              Track Daily quests, Weekly challenges, and Lifetime milestones live from your local
-              practice ledger. Claim virtual practice GC instantly once any goal hits 100%.
+              Track VIP-scaled Daily quests, Weekly challenges, and High-Roller Lifetime milestones
+              live from your local practice ledger. Claim virtual practice GC instantly once any
+              goal hits 100%.
             </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:min-w-[270px]">
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-4 py-3">
+            <div
+              title={formatCredits(totalMissionPool)}
+              className="rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-4 py-3"
+            >
               <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 Total Quest Pool
               </p>
               <p className="mt-1 font-mono text-xl font-black text-[var(--accent-gold)] tabular-nums">
-                +{formatCredits(totalMissionPool)}
+                +{formatCompactGc(totalMissionPool)}
               </p>
             </div>
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-4 py-3">
@@ -444,10 +488,11 @@ export default function MissionsPage() {
               <button
                 type="button"
                 onClick={handleClaimAll}
+                title={formatCredits(totalReadyGc)}
                 className="inline-flex items-center gap-2 rounded-xl bg-[#00e701] px-4 py-2.5 text-xs font-black text-[#04180b] shadow-[0_0_20px_rgba(0,231,1,0.3)] transition hover:brightness-110"
               >
                 <Gift className="h-4 w-4" />
-                Claim All Ready (+{formatCredits(totalReadyGc)})
+                Claim All Ready (+{formatCompactGc(totalReadyGc)})
               </button>
             )}
           </div>
@@ -511,9 +556,16 @@ export default function MissionsPage() {
                 {/* Animated Progress Bar */}
                 <div className="mt-4">
                   <div className="mb-1.5 flex items-center justify-between text-xs font-bold tabular-nums">
-                    <span className="text-[var(--text-secondary)]">
+                    <span
+                      title={
+                        mission.unit === 'gc'
+                          ? `${formatCredits(clamped)} / ${formatCredits(mission.target)}`
+                          : undefined
+                      }
+                      className="text-[var(--text-secondary)]"
+                    >
                       {mission.unit === 'gc'
-                        ? `${Math.floor(clamped).toLocaleString('en-US')} / ${mission.target.toLocaleString('en-US')} GC`
+                        ? `${formatCompactGc(Math.floor(clamped), false)} / ${formatCompactGc(mission.target)}`
                         : `${Math.floor(clamped).toLocaleString('en-US')} / ${mission.target.toLocaleString('en-US')}`}
                     </span>
                     <span style={{ color: ready ? '#00e701' : mission.accent }}>{pct}%</span>
@@ -536,11 +588,32 @@ export default function MissionsPage() {
 
               <div className="mt-5 flex items-center justify-between gap-2 border-t border-[var(--border)] pt-4">
                 <div>
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    Reward
-                  </span>
-                  <strong className="font-mono text-sm font-black text-[var(--accent-gold)] tabular-nums">
-                    +{formatCredits(mission.rewardGc)}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Reward
+                    </span>
+                    {mission.track !== 'lifetime' && scaleBracket.scale > 1 && (
+                      <span
+                        className="rounded px-1.5 py-0.5 font-mono text-[9px] font-black"
+                        style={{
+                          backgroundColor: `${scaleBracket.accent}20`,
+                          color: scaleBracket.accent,
+                        }}
+                      >
+                        {scaleBracket.scale}×
+                      </span>
+                    )}
+                    {mission.track === 'lifetime' && mission.rewardGc >= 25_000 && (
+                      <span className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase text-fuchsia-200">
+                        {mission.rewardGc >= 1_000_000 ? 'Prestige' : 'High-Roller'}
+                      </span>
+                    )}
+                  </div>
+                  <strong
+                    title={formatCredits(mission.rewardGc)}
+                    className="font-mono text-sm font-black text-[var(--accent-gold)] tabular-nums"
+                  >
+                    +{formatCompactGc(mission.rewardGc)}
                   </strong>
                 </div>
 

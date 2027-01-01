@@ -9,18 +9,65 @@ import type { GameSlug, LedgerEntry } from './types'
 export const PROGRESSION_STORAGE_KEY = 'gampo_v2_progression'
 export const DAILY_RELOAD_GC = 500
 export const DAILY_RELOAD_COOLDOWN_MS = 24 * 60 * 60 * 1000
+export const WEEKLY_BOOST_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000
+export const MONTHLY_BOOST_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000
 export const PRACTICE_RAIN_GC = 250
 export const PRACTICE_RAIN_COOLDOWN_MS = 5 * 60 * 1000
-export const MAX_RAKEBACK_CLAIM_GC = 25_000
+export const MAX_RAKEBACK_CLAIM_GC = Number.MAX_SAFE_INTEGER
 export const DAILY_STREAK_REWARDS = [250, 350, 500, 750, 1000, 1500, 2500] as const
+export const APEX_PRESTIGE_BASE_WAGERED = 1_000_000_000
+export const APEX_PRESTIGE_STEP_GC = 1_000_000_000
 
 const MAX_UNLOCKED_RELICS = 40
 const MAX_AWARDED_MILESTONE_KEYS = 60
 const MAX_BOOSTED_CHEST_IDS = 40
 const MAX_PENDING_TOASTS = 5
+const MAX_WALLET_HISTORY = 500
+const MAX_PRESTIGE_LEVEL = 1_000_000
+const MAX_PRESTIGE_BULK_ENUM = 500
 const DAY_MS = 24 * 60 * 60 * 1000
 
-export type VipTierId = 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond'
+export function formatCompactGc(value: number, includeUnit = true): string {
+  const safe = Number.isFinite(value) ? value : 0
+  const sign = safe < 0 ? '-' : ''
+  const abs = Math.abs(safe)
+
+  const formatScaled = (scaled: number, suffix: string) => {
+    const decimals = scaled >= 100 ? 1 : 2
+    const trimmed = scaled.toFixed(decimals).replace(/\.?0+$/, '')
+    return `${sign}${trimmed}${suffix}${includeUnit ? ' GC' : ''}`
+  }
+
+  if (abs >= 1_000_000_000_000) return formatScaled(abs / 1_000_000_000_000, 'T')
+  if (abs >= 1_000_000_000) return formatScaled(abs / 1_000_000_000, 'B')
+  if (abs >= 1_000_000) return formatScaled(abs / 1_000_000, 'M')
+  if (abs >= 10_000) return formatScaled(abs / 1_000, 'K')
+
+  const plain = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(round2(abs))
+  return `${sign}${plain}${includeUnit ? ' GC' : ''}`
+}
+
+export type NamedVipTierId =
+  | 'bronze'
+  | 'silver'
+  | 'gold'
+  | 'platinum'
+  | 'platinum-2'
+  | 'platinum-3'
+  | 'diamond'
+  | 'diamond-2'
+  | 'diamond-3'
+  | 'diamond-4'
+  | 'diamond-5'
+  | 'obsidian-1'
+  | 'obsidian-2'
+  | 'obsidian-3'
+  | 'obsidian-4'
+  | 'obsidian-5'
+
+export type PrestigeVipTierId = `prestige-${number}`
+export type VipTierId = NamedVipTierId | PrestigeVipTierId
+export type VipTierGroup = 'core' | 'platinum' | 'diamond' | 'obsidian' | 'prestige'
 
 export interface VipTierDef {
   id: VipTierId
@@ -32,6 +79,8 @@ export interface VipTierDef {
   dailyReloadGc: number
   accent: string
   badgeBg: string
+  group: VipTierGroup
+  prestigeLevel: number
   perks: readonly string[]
 }
 
@@ -43,13 +92,15 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     rakebackRate: 0.05,
     rakebackPct: 5,
     levelUpBonusGc: 250,
-    dailyReloadGc: DAILY_RELOAD_GC,
+    dailyReloadGc: 500,
     accent: '#d98a4e',
     badgeBg: 'from-amber-700/35 to-orange-950/50',
+    group: 'core',
+    prestigeLevel: 0,
     perks: [
-      '5% Virtual Practice Rakeback',
+      '5% Uncapped Virtual Rakeback',
       '500 GC Daily Practice Reload',
-      'Access to 250 GC Bronze Chest',
+      '250 GC Bronze Level-Up Chest',
     ],
   },
   {
@@ -59,13 +110,15 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     rakebackRate: 0.075,
     rakebackPct: 7.5,
     levelUpBonusGc: 1_000,
-    dailyReloadGc: DAILY_RELOAD_GC,
+    dailyReloadGc: 1_000,
     accent: '#cbd5e1',
     badgeBg: 'from-slate-300/25 to-slate-800/60',
+    group: 'core',
+    prestigeLevel: 0,
     perks: [
-      '7.5% Virtual Practice Rakeback',
+      '7.5% Uncapped Virtual Rakeback',
+      '1,000 GC Daily Practice Reload',
       '1,000 GC Silver Level-Up Chest',
-      'Priority Practice Rain Alerts',
     ],
   },
   {
@@ -75,50 +128,300 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     rakebackRate: 0.1,
     rakebackPct: 10,
     levelUpBonusGc: 2_500,
-    dailyReloadGc: DAILY_RELOAD_GC,
+    dailyReloadGc: 2_500,
     accent: '#f5c451',
     badgeBg: 'from-amber-400/25 to-yellow-950/55',
+    group: 'core',
+    prestigeLevel: 0,
     perks: [
-      '10% Virtual Practice Rakeback',
-      '2,500 GC Gold Level-Up Chest',
-      'Unlocked Gold Race Podium Badge',
+      '10% Uncapped Virtual Rakeback',
+      '2,500 GC Daily Practice Reload',
+      '2,500 GC Gold Multiplier Chest',
     ],
   },
   {
     id: 'platinum',
-    name: 'Platinum',
+    name: 'Platinum I',
     minWagered: 75_000,
-    rakebackRate: 0.125,
-    rakebackPct: 12.5,
+    rakebackRate: 0.12,
+    rakebackPct: 12,
     levelUpBonusGc: 7_500,
-    dailyReloadGc: DAILY_RELOAD_GC,
+    dailyReloadGc: 5_000,
     accent: '#38bdf8',
     badgeBg: 'from-sky-400/25 to-cyan-950/55',
+    group: 'platinum',
+    prestigeLevel: 0,
     perks: [
-      '12.5% Virtual Practice Rakeback',
-      '7,500 GC Platinum Level-Up Chest',
-      'High-Volume Analytics Telemetry',
+      '12% Uncapped Virtual Rakeback',
+      '5,000 GC Daily Practice Reload',
+      '7,500 GC Platinum I Chest',
+    ],
+  },
+  {
+    id: 'platinum-2',
+    name: 'Platinum II',
+    minWagered: 200_000,
+    rakebackRate: 0.13,
+    rakebackPct: 13,
+    levelUpBonusGc: 15_000,
+    dailyReloadGc: 7_500,
+    accent: '#22d3ee',
+    badgeBg: 'from-cyan-400/25 to-sky-950/60',
+    group: 'platinum',
+    prestigeLevel: 0,
+    perks: [
+      '13% Uncapped Virtual Rakeback',
+      '7,500 GC Daily Practice Reload',
+      '15,000 GC Platinum II Chest',
+    ],
+  },
+  {
+    id: 'platinum-3',
+    name: 'Platinum III',
+    minWagered: 500_000,
+    rakebackRate: 0.14,
+    rakebackPct: 14,
+    levelUpBonusGc: 30_000,
+    dailyReloadGc: 12_000,
+    accent: '#06b6d4',
+    badgeBg: 'from-teal-400/25 to-cyan-950/60',
+    group: 'platinum',
+    prestigeLevel: 0,
+    perks: [
+      '14% Uncapped Virtual Rakeback',
+      '12,000 GC Daily Practice Reload',
+      '30,000 GC Platinum III Chest',
     ],
   },
   {
     id: 'diamond',
-    name: 'Diamond',
-    minWagered: 250_000,
+    name: 'Diamond I',
+    minWagered: 1_000_000,
     rakebackRate: 0.15,
     rakebackPct: 15,
-    levelUpBonusGc: 25_000,
-    dailyReloadGc: DAILY_RELOAD_GC,
+    levelUpBonusGc: 50_000,
+    dailyReloadGc: 20_000,
     accent: '#c084fc',
     badgeBg: 'from-fuchsia-400/25 to-purple-950/60',
+    group: 'diamond',
+    prestigeLevel: 0,
     perks: [
-      '15% Maximum Virtual Rakeback',
-      '25,000 GC Diamond Crown Chest',
-      'Apex Practice Observatory Crest',
+      '15% Uncapped Virtual Rakeback',
+      '20K GC Daily Practice Reload',
+      '50K GC Diamond I Crown Chest',
+    ],
+  },
+  {
+    id: 'diamond-2',
+    name: 'Diamond II',
+    minWagered: 2_500_000,
+    rakebackRate: 0.16,
+    rakebackPct: 16,
+    levelUpBonusGc: 100_000,
+    dailyReloadGc: 35_000,
+    accent: '#a855f7',
+    badgeBg: 'from-purple-400/25 to-indigo-950/60',
+    group: 'diamond',
+    prestigeLevel: 0,
+    perks: [
+      '16% Uncapped Virtual Rakeback',
+      '35K GC Daily Practice Reload',
+      '100K GC Diamond II Chest',
+    ],
+  },
+  {
+    id: 'diamond-3',
+    name: 'Diamond III',
+    minWagered: 5_000_000,
+    rakebackRate: 0.17,
+    rakebackPct: 17,
+    levelUpBonusGc: 200_000,
+    dailyReloadGc: 60_000,
+    accent: '#d946ef',
+    badgeBg: 'from-fuchsia-500/25 to-purple-950/65',
+    group: 'diamond',
+    prestigeLevel: 0,
+    perks: [
+      '17% Uncapped Virtual Rakeback',
+      '60K GC Daily Practice Reload',
+      '200K GC Diamond III Chest',
+    ],
+  },
+  {
+    id: 'diamond-4',
+    name: 'Diamond IV',
+    minWagered: 10_000_000,
+    rakebackRate: 0.18,
+    rakebackPct: 18,
+    levelUpBonusGc: 350_000,
+    dailyReloadGc: 100_000,
+    accent: '#e879f9',
+    badgeBg: 'from-fuchsia-400/30 to-violet-950/65',
+    group: 'diamond',
+    prestigeLevel: 0,
+    perks: [
+      '18% Uncapped Virtual Rakeback',
+      '100K GC Daily Practice Reload',
+      '350K GC Diamond IV Chest',
+    ],
+  },
+  {
+    id: 'diamond-5',
+    name: 'Diamond V',
+    minWagered: 25_000_000,
+    rakebackRate: 0.19,
+    rakebackPct: 19,
+    levelUpBonusGc: 750_000,
+    dailyReloadGc: 175_000,
+    accent: '#f472b6',
+    badgeBg: 'from-pink-400/30 to-purple-950/65',
+    group: 'diamond',
+    prestigeLevel: 0,
+    perks: [
+      '19% Uncapped Virtual Rakeback',
+      '175K GC Daily Practice Reload',
+      '750K GC Diamond V Chest',
+    ],
+  },
+  {
+    id: 'obsidian-1',
+    name: 'Obsidian I',
+    minWagered: 50_000_000,
+    rakebackRate: 0.2,
+    rakebackPct: 20,
+    levelUpBonusGc: 1_500_000,
+    dailyReloadGc: 250_000,
+    accent: '#fb7185',
+    badgeBg: 'from-rose-500/30 to-slate-950/80',
+    group: 'obsidian',
+    prestigeLevel: 0,
+    perks: [
+      '20% Uncapped Virtual Rakeback',
+      '250K GC Daily Practice Reload',
+      '1.5M GC Obsidian I Vault Chest',
+    ],
+  },
+  {
+    id: 'obsidian-2',
+    name: 'Obsidian II',
+    minWagered: 100_000_000,
+    rakebackRate: 0.21,
+    rakebackPct: 21,
+    levelUpBonusGc: 3_000_000,
+    dailyReloadGc: 400_000,
+    accent: '#f43f5e',
+    badgeBg: 'from-rose-600/30 to-zinc-950/80',
+    group: 'obsidian',
+    prestigeLevel: 0,
+    perks: [
+      '21% Uncapped Virtual Rakeback',
+      '400K GC Daily Practice Reload',
+      '3M GC Obsidian II Vault Chest',
+    ],
+  },
+  {
+    id: 'obsidian-3',
+    name: 'Obsidian III',
+    minWagered: 250_000_000,
+    rakebackRate: 0.22,
+    rakebackPct: 22,
+    levelUpBonusGc: 6_000_000,
+    dailyReloadGc: 650_000,
+    accent: '#fb923c',
+    badgeBg: 'from-orange-500/30 to-stone-950/80',
+    group: 'obsidian',
+    prestigeLevel: 0,
+    perks: [
+      '22% Uncapped Virtual Rakeback',
+      '650K GC Daily Practice Reload',
+      '6M GC Obsidian III Vault Chest',
+    ],
+  },
+  {
+    id: 'obsidian-4',
+    name: 'Obsidian IV',
+    minWagered: 500_000_000,
+    rakebackRate: 0.23,
+    rakebackPct: 23,
+    levelUpBonusGc: 12_000_000,
+    dailyReloadGc: 1_000_000,
+    accent: '#f97316',
+    badgeBg: 'from-orange-600/30 to-neutral-950/80',
+    group: 'obsidian',
+    prestigeLevel: 0,
+    perks: [
+      '23% Uncapped Virtual Rakeback',
+      '1M GC Daily Practice Reload',
+      '12M GC Obsidian IV Vault Chest',
+    ],
+  },
+  {
+    id: 'obsidian-5',
+    name: 'Obsidian V',
+    minWagered: 1_000_000_000,
+    rakebackRate: 0.24,
+    rakebackPct: 24,
+    levelUpBonusGc: 25_000_000,
+    dailyReloadGc: 1_500_000,
+    accent: '#ef4444',
+    badgeBg: 'from-red-500/35 to-neutral-950/85',
+    group: 'obsidian',
+    prestigeLevel: 0,
+    perks: [
+      '24% Uncapped Virtual Rakeback',
+      '1.5M GC Daily Practice Reload',
+      '25M GC Obsidian V Crown Chest',
     ],
   },
 ] as const
 
-const VALID_TIER_IDS = new Set<VipTierId>(VIP_TIERS.map((t) => t.id))
+const VALID_NAMED_TIER_IDS = new Set<string>(VIP_TIERS.map((t) => t.id))
+
+export function parsePrestigeLevel(tierId: string): number | null {
+  const match = /^prestige-([1-9]\d*)$/.exec(String(tierId ?? '').trim())
+  if (!match) return null
+  const level = Number(match[1])
+  if (!Number.isSafeInteger(level) || level < 1 || level > MAX_PRESTIGE_LEVEL) return null
+  return level
+}
+
+export function getPrestigeTierDef(level: number): VipTierDef {
+  const n = Math.max(1, Math.min(MAX_PRESTIGE_LEVEL, Math.floor(Number(level) || 1)))
+  const minWagered = APEX_PRESTIGE_BASE_WAGERED + n * APEX_PRESTIGE_STEP_GC
+  const dailyReloadGc = 2_000_000 + n * 500_000
+  const levelUpBonusGc = 35_000_000 + n * 10_000_000
+  return {
+    id: `prestige-${n}` as PrestigeVipTierId,
+    name: `Apex Prestige ★${n}`,
+    minWagered,
+    rakebackRate: 0.25,
+    rakebackPct: 25,
+    levelUpBonusGc,
+    dailyReloadGc,
+    accent: '#fde047',
+    badgeBg: 'from-yellow-300/35 via-amber-500/30 to-fuchsia-950/75',
+    group: 'prestige',
+    prestigeLevel: n,
+    perks: [
+      '25% Apex Uncapped Virtual Rakeback',
+      `${formatCompactGc(dailyReloadGc)} Daily Practice Reload`,
+      `${formatCompactGc(levelUpBonusGc)} Prestige ★${n} Chest`,
+    ],
+  }
+}
+
+export function getVipTierById(tierId: string): VipTierDef | null {
+  const named = VIP_TIERS.find((t) => t.id === tierId)
+  if (named) return named
+  const prestigeLevel = parsePrestigeLevel(tierId)
+  if (prestigeLevel !== null) return getPrestigeTierDef(prestigeLevel)
+  return null
+}
+
+function isValidTierId(tierId: unknown): tierId is VipTierId {
+  if (typeof tierId !== 'string') return false
+  return VALID_NAMED_TIER_IDS.has(tierId) || parsePrestigeLevel(tierId) !== null
+}
 
 export type MissionTrack = 'daily' | 'weekly' | 'lifetime'
 
@@ -147,6 +450,9 @@ export type MissionMetric =
   | 'distinct_games'
   | 'total_wins'
   | 'hit_35x'
+  | 'hit_100x'
+  | 'hit_500x'
+  | 'hit_1000x'
   | 'streak_claims'
   | 'unlocked_relics'
 
@@ -410,7 +716,202 @@ export const LIFETIME_MISSIONS: readonly MissionDefinition[] = [
     accent: '#e879f9',
     icon: 'relic',
   },
+  {
+    id: 'life-volume-1m',
+    track: 'lifetime',
+    title: 'Reach 1M Practice Volume',
+    description: 'Cross 1,000,000 GC in lifetime practice wagers to enter Diamond Division.',
+    target: 1_000_000,
+    rewardGc: 50_000,
+    metric: 'wagered_gc',
+    playRoute: '/vip',
+    playLabel: 'View VIP Club',
+    accent: '#c084fc',
+    icon: 'wager',
+    unit: 'gc',
+  },
+  {
+    id: 'life-volume-10m',
+    track: 'lifetime',
+    title: 'Reach 10M Practice Volume',
+    description: 'Accumulate 10,000,000 GC in cumulative high-roller virtual practice stakes.',
+    target: 10_000_000,
+    rewardGc: 250_000,
+    metric: 'wagered_gc',
+    playRoute: '/vip',
+    playLabel: 'View VIP Club',
+    accent: '#e879f9',
+    icon: 'wager',
+    unit: 'gc',
+  },
+  {
+    id: 'life-volume-50m',
+    track: 'lifetime',
+    title: 'Reach 50M Practice Volume',
+    description: 'Reach 50,000,000 GC in lifetime practice volume to forge Obsidian status.',
+    target: 50_000_000,
+    rewardGc: 1_000_000,
+    metric: 'wagered_gc',
+    playRoute: '/vip',
+    playLabel: 'View VIP Club',
+    accent: '#fb7185',
+    icon: 'wager',
+    unit: 'gc',
+  },
+  {
+    id: 'life-volume-250m',
+    track: 'lifetime',
+    title: 'Reach 250M Practice Volume',
+    description: 'Command 250,000,000 GC in lifetime practice stakes across the simulator.',
+    target: 250_000_000,
+    rewardGc: 4_000_000,
+    metric: 'wagered_gc',
+    playRoute: '/vip',
+    playLabel: 'View VIP Club',
+    accent: '#fb923c',
+    icon: 'wager',
+    unit: 'gc',
+  },
+  {
+    id: 'life-volume-1b',
+    track: 'lifetime',
+    title: 'Reach 1B Practice Volume',
+    description: 'Join the Billion-GC club by reaching 1,000,000,000 GC lifetime practice volume.',
+    target: 1_000_000_000,
+    rewardGc: 15_000_000,
+    metric: 'wagered_gc',
+    playRoute: '/vip',
+    playLabel: 'View VIP Club',
+    accent: '#ef4444',
+    icon: 'wager',
+    unit: 'gc',
+  },
+  {
+    id: 'life-volume-5b',
+    track: 'lifetime',
+    title: 'Reach 5B Apex Prestige Volume',
+    description: 'Accumulate 5,000,000,000 GC in lifetime virtual volume for Apex Prestige supremacy.',
+    target: 5_000_000_000,
+    rewardGc: 60_000_000,
+    metric: 'wagered_gc',
+    playRoute: '/vip',
+    playLabel: 'View VIP Club',
+    accent: '#fde047',
+    icon: 'wager',
+    unit: 'gc',
+  },
+  {
+    id: 'life-hit-100x',
+    track: 'lifetime',
+    title: 'Hit a 100×+ Century Win',
+    description: 'Land a single practice multiplier of 100.00× or higher on any floor game.',
+    target: 1,
+    rewardGc: 25_000,
+    metric: 'hit_100x',
+    playRoute: '/limbo',
+    playLabel: 'Hunt 100×',
+    accent: '#c084fc',
+    icon: 'mult',
+  },
+  {
+    id: 'life-hit-500x',
+    track: 'lifetime',
+    title: 'Hit a 500×+ Supernova Win',
+    description: 'Score an extraordinary 500.00×+ single-round practice multiplier.',
+    target: 1,
+    rewardGc: 150_000,
+    metric: 'hit_500x',
+    playRoute: '/crash',
+    playLabel: 'Hunt 500×',
+    accent: '#f43f5e',
+    icon: 'mult',
+  },
+  {
+    id: 'life-hit-1000x',
+    track: 'lifetime',
+    title: 'Hit a 1,000×+ Mythic Win',
+    description: 'Conquer a legendary 1,000.00×+ single-round multiplier in practice mode.',
+    target: 1,
+    rewardGc: 500_000,
+    metric: 'hit_1000x',
+    playRoute: '/limbo',
+    playLabel: 'Hunt 1,000×',
+    accent: '#fde047',
+    icon: 'mult',
+  },
 ] as const
+
+export interface MissionScaleBracket {
+  scale: number
+  label: string
+  shortLabel: string
+  accent: string
+}
+
+export function getMissionScaleForVolume(effectiveVolumeGc: number): number {
+  const safe = Number.isFinite(effectiveVolumeGc) && effectiveVolumeGc > 0 ? effectiveVolumeGc : 0
+  if (safe >= 1_000_000_000) return 1_000
+  if (safe >= 100_000_000) return 250
+  if (safe >= 10_000_000) return 100
+  if (safe >= 1_000_000) return 25
+  if (safe >= 200_000) return 10
+  if (safe >= 15_000) return 3
+  return 1
+}
+
+export function getMissionScaleBracket(effectiveVolumeGc: number): MissionScaleBracket {
+  const scale = getMissionScaleForVolume(effectiveVolumeGc)
+  if (scale >= 1_000) {
+    return { scale, label: '1,000× APEX PRESTIGE SCALE', shortLabel: '1,000× APEX', accent: '#fde047' }
+  }
+  if (scale >= 250) {
+    return { scale, label: '250× OBSIDIAN SCALE', shortLabel: '250× OBSIDIAN', accent: '#f97316' }
+  }
+  if (scale >= 100) {
+    return { scale, label: '100× HIGH-ROLLER SCALE', shortLabel: '100× DIAMOND+', accent: '#fb7185' }
+  }
+  if (scale >= 25) {
+    return { scale, label: '25× DIAMOND SCALE', shortLabel: '25× DIAMOND', accent: '#c084fc' }
+  }
+  if (scale >= 10) {
+    return { scale, label: '10× PLATINUM SCALE', shortLabel: '10× PLATINUM', accent: '#38bdf8' }
+  }
+  if (scale >= 3) {
+    return { scale, label: '3× GOLD SCALE', shortLabel: '3× GOLD', accent: '#f5c451' }
+  }
+  return { scale: 1, label: '1× BASE SCALE', shortLabel: '1× BASE', accent: '#94a3b8' }
+}
+
+export function getScaledMission(
+  def: MissionDefinition,
+  effectiveVolumeGc: number,
+): MissionDefinition {
+  if (def.track === 'lifetime') return def
+  const scale = getMissionScaleForVolume(effectiveVolumeGc)
+  if (scale <= 1) return def
+
+  const rewardGc = round2(def.rewardGc * scale)
+  if (def.unit === 'gc') {
+    const target = Math.round(def.target * scale)
+    const formattedTarget = formatCompactGc(target, false)
+    const periodWord = def.track === 'weekly' ? 'weekly' : 'today'
+    return {
+      ...def,
+      target,
+      rewardGc,
+      title: `Wager ${formattedTarget} Practice GC`,
+      description:
+        def.track === 'weekly'
+          ? `Build ${formatCompactGc(target)} in ${periodWord} practice volume scaled to your VIP bracket.`
+          : `Accumulate ${formatCompactGc(target)} in practice stakes across the casino floor ${periodWord}.`,
+    }
+  }
+
+  return {
+    ...def,
+    rewardGc,
+  }
+}
 
 export const ALL_MISSIONS: readonly MissionDefinition[] = [
   ...DAILY_MISSIONS,
@@ -653,6 +1154,10 @@ function safeEffectiveVolume(totalWagered: number, bonusXp = 0): number {
 
 export function getVipTierForWagered(totalWagered: number, bonusXp = 0): VipTierDef {
   const safe = safeEffectiveVolume(totalWagered, bonusXp)
+  if (safe >= APEX_PRESTIGE_BASE_WAGERED + APEX_PRESTIGE_STEP_GC) {
+    const prestigeLevel = Math.floor((safe - APEX_PRESTIGE_BASE_WAGERED) / APEX_PRESTIGE_STEP_GC)
+    return getPrestigeTierDef(prestigeLevel)
+  }
   let current = VIP_TIERS[0]
   for (const tier of VIP_TIERS) {
     if (safe >= tier.minWagered) current = tier
@@ -660,11 +1165,29 @@ export function getVipTierForWagered(totalWagered: number, bonusXp = 0): VipTier
   return current
 }
 
-export function getNextVipTier(totalWagered: number, bonusXp = 0): VipTierDef | null {
+export function getNextVipTier(totalWagered: number, bonusXp = 0): VipTierDef {
   const current = getVipTierForWagered(totalWagered, bonusXp)
+  if (current.prestigeLevel > 0) {
+    return getPrestigeTierDef(current.prestigeLevel + 1)
+  }
   const idx = VIP_TIERS.findIndex((t) => t.id === current.id)
-  if (idx < 0 || idx >= VIP_TIERS.length - 1) return null
+  if (idx < 0 || idx >= VIP_TIERS.length - 1) {
+    return getPrestigeTierDef(1)
+  }
   return VIP_TIERS[idx + 1]
+}
+
+export function getUnlockedVipTiers(totalWagered: number, bonusXp = 0): VipTierDef[] {
+  const safe = safeEffectiveVolume(totalWagered, bonusXp)
+  const unlocked: VipTierDef[] = VIP_TIERS.filter((tier) => safe >= tier.minWagered)
+  const current = getVipTierForWagered(totalWagered, bonusXp)
+  if (current.prestigeLevel > 0) {
+    const count = Math.min(current.prestigeLevel, MAX_PRESTIGE_BULK_ENUM)
+    for (let level = 1; level <= count; level += 1) {
+      unlocked.push(getPrestigeTierDef(level))
+    }
+  }
+  return unlocked
 }
 
 export function getVipProgress(
@@ -672,32 +1195,30 @@ export function getVipProgress(
   bonusXp = 0,
 ): {
   current: VipTierDef
-  next: VipTierDef | null
+  next: VipTierDef
+  nextTier: VipTierDef
+  prestigeLevel: number
   progressPct: number
   remainingGc: number
+  remainingToNextGc: number
   effectiveVolumeGc: number
 } {
   const safe = safeEffectiveVolume(totalWagered, bonusXp)
   const current = getVipTierForWagered(totalWagered, bonusXp)
   const next = getNextVipTier(totalWagered, bonusXp)
-  if (!next) {
-    return {
-      current,
-      next: null,
-      progressPct: 100,
-      remainingGc: 0,
-      effectiveVolumeGc: safe,
-    }
-  }
   const span = Math.max(1, next.minWagered - current.minWagered)
   const progressed = Math.max(0, safe - current.minWagered)
-  const progressPct = round2(Math.min(100, (progressed / span) * 100))
   const remainingGc = round2(Math.max(0, next.minWagered - safe))
+  const rawPct = round2(Math.min(100, (progressed / span) * 100))
+  const progressPct = remainingGc > 0 ? Math.min(99.9, rawPct) : 99.9
   return {
     current,
     next,
+    nextTier: next,
+    prestigeLevel: current.prestigeLevel,
     progressPct,
     remainingGc,
+    remainingToNextGc: remainingGc,
     effectiveVolumeGc: safe,
   }
 }
@@ -719,12 +1240,84 @@ export function computePendingRakeback(
       : 0
   const tier = getVipTierForWagered(safeWagered, bonusXp)
   const unclaimedVolumeGc = round2(Math.max(0, safeWagered - safeClaimed))
-  const rawRakeback = round2(unclaimedVolumeGc * tier.rakebackRate)
-  const rakebackGc = round2(Math.min(MAX_RAKEBACK_CLAIM_GC, rawRakeback))
+  const rakebackGc = round2(unclaimedVolumeGc * tier.rakebackRate)
   return {
     unclaimedVolumeGc,
     rakebackGc,
     rate: tier.rakebackRate,
+    tier,
+  }
+}
+
+export function getWeeklyBoostRemainingMs(
+  lastWeeklyBoostAt: number | null,
+  now = Date.now(),
+): number {
+  if (lastWeeklyBoostAt === null || !Number.isFinite(lastWeeklyBoostAt)) return 0
+  const elapsed = now - lastWeeklyBoostAt
+  return Math.max(0, WEEKLY_BOOST_COOLDOWN_MS - elapsed)
+}
+
+export function isWeeklyBoostReady(
+  lastWeeklyBoostAt: number | null,
+  now = Date.now(),
+): boolean {
+  return getWeeklyBoostRemainingMs(lastWeeklyBoostAt, now) <= 0
+}
+
+export function getMonthlyBoostRemainingMs(
+  lastMonthlyBoostAt: number | null,
+  now = Date.now(),
+): number {
+  if (lastMonthlyBoostAt === null || !Number.isFinite(lastMonthlyBoostAt)) return 0
+  const elapsed = now - lastMonthlyBoostAt
+  return Math.max(0, MONTHLY_BOOST_COOLDOWN_MS - elapsed)
+}
+
+export function isMonthlyBoostReady(
+  lastMonthlyBoostAt: number | null,
+  now = Date.now(),
+): boolean {
+  return getMonthlyBoostRemainingMs(lastMonthlyBoostAt, now) <= 0
+}
+
+export function computeWeeklyBoostGc(
+  totalWagered: number,
+  claimedRakebackWagered: number,
+  bonusXp = 0,
+): {
+  amountGc: number
+  baseGc: number
+  milestoneBonusGc: number
+  tier: VipTierDef
+} {
+  const safeWagered = Number.isFinite(totalWagered) && totalWagered > 0 ? totalWagered : 0
+  const safeClaimed =
+    Number.isFinite(claimedRakebackWagered) && claimedRakebackWagered > 0
+      ? Math.min(claimedRakebackWagered, safeWagered)
+      : 0
+  const tier = getVipTierForWagered(safeWagered, bonusXp)
+  const unclaimedVolume = Math.max(0, safeWagered - safeClaimed)
+  const baseGc = round2(tier.dailyReloadGc * 5)
+  const milestoneBonusGc = round2((unclaimedVolume + tier.levelUpBonusGc) * 0.01)
+  return {
+    amountGc: round2(baseGc + milestoneBonusGc),
+    baseGc,
+    milestoneBonusGc,
+    tier,
+  }
+}
+
+export function computeMonthlyBoostGc(
+  totalWagered: number,
+  bonusXp = 0,
+): {
+  amountGc: number
+  tier: VipTierDef
+} {
+  const tier = getVipTierForWagered(totalWagered, bonusXp)
+  return {
+    amountGc: round2(tier.dailyReloadGc * 15),
     tier,
   }
 }
@@ -768,6 +1361,8 @@ interface AggregatedRoundStats {
   hit15xCount: number
   hit35xCount: number
   hit100xCount: number
+  hit500xCount: number
+  hit1000xCount: number
   caseOpens: number
   originalsPlayed: number
   wageredGc: number
@@ -792,6 +1387,8 @@ function aggregateRoundStats(
   let hit15xCount = 0
   let hit35xCount = 0
   let hit100xCount = 0
+  let hit500xCount = 0
+  let hit1000xCount = 0
   let caseOpensFromHistory = 0
   let originalsPlayed = 0
   let historyWagered = 0
@@ -867,6 +1464,8 @@ function aggregateRoundStats(
       if (effectiveMult >= 15) hit15xCount += 1
       if (effectiveMult >= 35) hit35xCount += 1
       if (effectiveMult >= 100) hit100xCount += 1
+      if (effectiveMult >= 500) hit500xCount += 1
+      if (effectiveMult >= 1000) hit1000xCount += 1
     }
   }
 
@@ -893,6 +1492,8 @@ function aggregateRoundStats(
     hit15xCount,
     hit35xCount,
     hit100xCount,
+    hit500xCount,
+    hit1000xCount,
     caseOpens,
     originalsPlayed,
     wageredGc,
@@ -993,6 +1594,15 @@ export function evaluateMissionProgress(
     case 'hit_35x':
       raw = stats.hit35xCount
       break
+    case 'hit_100x':
+      raw = stats.hit100xCount
+      break
+    case 'hit_500x':
+      raw = stats.hit500xCount
+      break
+    case 'hit_1000x':
+      raw = stats.hit1000xCount
+      break
     case 'streak_claims':
       raw = context?.totalStreakClaims ?? progressionStore.getState().totalStreakClaims
       break
@@ -1038,11 +1648,30 @@ export interface ClaimResult {
   nextAvailableAt?: number
 }
 
+export interface BulkTierClaimResult {
+  ok: boolean
+  claimedCount: number
+  totalGc: number
+  claimedIds: VipTierId[]
+}
+
+export interface VaultTransferResult {
+  ok: boolean
+  amountGc: number
+  vaultBalanceGc: number
+  reason?: string
+}
+
 interface PersistedProgression {
   claimedRakebackWagered: number
   totalRakebackClaimedGc: number
   lastDailyReloadAt: number | null
   dailyReloadCount: number
+  lastWeeklyBoostAt: number | null
+  weeklyBoostCount: number
+  lastMonthlyBoostAt: number | null
+  monthlyBoostCount: number
+  vaultBalanceGc: number
   claimedTierBonuses: VipTierId[]
   claimedMissions: Record<string, string>
   claimedWeeklyMissions: Record<string, string>
@@ -1065,7 +1694,12 @@ export interface ProgressionState extends PersistedProgression {
   activeChestReward: ChestRewardPayload | null
   claimRakeback: (now?: number) => ClaimResult
   claimDailyReload: (now?: number) => ClaimResult
+  claimWeeklyBoost: (now?: number) => ClaimResult
+  claimMonthlyBoost: (now?: number) => ClaimResult
   claimTierBonus: (tierId: VipTierId, now?: number) => ClaimResult
+  claimAllTierBonuses: (now?: number) => BulkTierClaimResult
+  depositToVault: (amountGc: number, now?: number) => VaultTransferResult
+  withdrawFromVault: (amountGc: number, now?: number) => VaultTransferResult
   claimMission: (missionId: string, rewardGc: number, now?: number) => ClaimResult
   claimTrackedMission: (
     track: MissionTrack,
@@ -1107,6 +1741,11 @@ const DEFAULT_PROGRESSION: PersistedProgression = {
   totalRakebackClaimedGc: 0,
   lastDailyReloadAt: null,
   dailyReloadCount: 0,
+  lastWeeklyBoostAt: null,
+  weeklyBoostCount: 0,
+  lastMonthlyBoostAt: null,
+  monthlyBoostCount: 0,
+  vaultBalanceGc: 0,
   claimedTierBonuses: [],
   claimedMissions: {},
   claimedWeeklyMissions: {},
@@ -1122,6 +1761,12 @@ const DEFAULT_PROGRESSION: PersistedProgression = {
   bonusVipXp: 0,
   unlockedRelics: [],
   awardedMilestoneKeys: [],
+}
+
+let vaultLedgerSeq = 0
+function nextVaultLedgerId(now: number): string {
+  vaultLedgerSeq += 1
+  return `vault-${now.toString(36)}-${String(vaultLedgerSeq).padStart(4, '0')}`
 }
 
 let toastSeq = 0
@@ -1223,13 +1868,7 @@ function loadProgression(): PersistedProgression {
   }
 
   const claimedTierBonuses = Array.isArray(stored.claimedTierBonuses)
-    ? Array.from(
-        new Set(
-          stored.claimedTierBonuses.filter(
-            (id): id is VipTierId => typeof id === 'string' && VALID_TIER_IDS.has(id as VipTierId),
-          ),
-        ),
-      )
+    ? Array.from(new Set(stored.claimedTierBonuses.filter((id): id is VipTierId => isValidTierId(id))))
     : []
 
   const rawStreak = Math.floor(sanitizeFiniteNonNeg(stored.streakDays))
@@ -1243,6 +1882,11 @@ function loadProgression(): PersistedProgression {
     totalRakebackClaimedGc: sanitizeFiniteNonNeg(stored.totalRakebackClaimedGc),
     lastDailyReloadAt: sanitizeTimestamp(stored.lastDailyReloadAt),
     dailyReloadCount: Math.floor(sanitizeFiniteNonNeg(stored.dailyReloadCount)),
+    lastWeeklyBoostAt: sanitizeTimestamp(stored.lastWeeklyBoostAt),
+    weeklyBoostCount: Math.floor(sanitizeFiniteNonNeg(stored.weeklyBoostCount)),
+    lastMonthlyBoostAt: sanitizeTimestamp(stored.lastMonthlyBoostAt),
+    monthlyBoostCount: Math.floor(sanitizeFiniteNonNeg(stored.monthlyBoostCount)),
+    vaultBalanceGc: sanitizeFiniteNonNeg(stored.vaultBalanceGc),
     claimedTierBonuses,
     claimedMissions: sanitizeStringRecord(stored.claimedMissions),
     claimedWeeklyMissions: sanitizeStringRecord(stored.claimedWeeklyMissions),
@@ -1267,6 +1911,11 @@ function extractPersisted(state: ProgressionState): PersistedProgression {
     totalRakebackClaimedGc: state.totalRakebackClaimedGc,
     lastDailyReloadAt: state.lastDailyReloadAt,
     dailyReloadCount: state.dailyReloadCount,
+    lastWeeklyBoostAt: state.lastWeeklyBoostAt,
+    weeklyBoostCount: state.weeklyBoostCount,
+    lastMonthlyBoostAt: state.lastMonthlyBoostAt,
+    monthlyBoostCount: state.monthlyBoostCount,
+    vaultBalanceGc: state.vaultBalanceGc,
     claimedTierBonuses: state.claimedTierBonuses,
     claimedMissions: state.claimedMissions,
     claimedWeeklyMissions: state.claimedWeeklyMissions,
@@ -1334,7 +1983,11 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
       }
     }
 
-    const credited = walletStore.getState().claimPracticeCredits(DAILY_RELOAD_GC)
+    const totalWagered = walletStore.getState().totalWagered
+    const tier = getVipTierForWagered(totalWagered, state.bonusVipXp)
+    const reloadAmount = tier.dailyReloadGc
+
+    const credited = walletStore.getState().claimPracticeCredits(reloadAmount)
     if (!credited) {
       return { ok: false, amountGc: 0, reason: 'Unable to credit daily reload.' }
     }
@@ -1342,23 +1995,91 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
     set({
       lastDailyReloadAt: now,
       dailyReloadCount: state.dailyReloadCount + 1,
-      totalRewardsClaimedGc: round2(state.totalRewardsClaimedGc + DAILY_RELOAD_GC),
+      totalRewardsClaimedGc: round2(state.totalRewardsClaimedGc + reloadAmount),
     })
-    pushRewardToast('Daily Practice Reload', DAILY_RELOAD_GC, now)
+    pushRewardToast(`${tier.name} Daily Practice Reload`, reloadAmount, now)
     return {
       ok: true,
-      amountGc: DAILY_RELOAD_GC,
+      amountGc: reloadAmount,
       nextAvailableAt: now + DAILY_RELOAD_COOLDOWN_MS,
     }
   },
 
+  claimWeeklyBoost(now = Date.now()) {
+    const state = get()
+    const remaining = getWeeklyBoostRemainingMs(state.lastWeeklyBoostAt, now)
+    if (remaining > 0) {
+      return {
+        ok: false,
+        amountGc: 0,
+        nextAvailableAt: now + remaining,
+        reason: 'Weekly VIP boost is cooling down.',
+      }
+    }
+
+    const totalWagered = walletStore.getState().totalWagered
+    const { amountGc, tier } = computeWeeklyBoostGc(
+      totalWagered,
+      state.claimedRakebackWagered,
+      state.bonusVipXp,
+    )
+    const credited = walletStore.getState().claimPracticeCredits(amountGc)
+    if (!credited) {
+      return { ok: false, amountGc: 0, reason: 'Unable to credit weekly VIP boost.' }
+    }
+
+    set({
+      lastWeeklyBoostAt: now,
+      weeklyBoostCount: state.weeklyBoostCount + 1,
+      totalRewardsClaimedGc: round2(state.totalRewardsClaimedGc + amountGc),
+    })
+    pushRewardToast(`${tier.name} Weekly VIP Boost`, amountGc, now)
+    return {
+      ok: true,
+      amountGc,
+      nextAvailableAt: now + WEEKLY_BOOST_COOLDOWN_MS,
+    }
+  },
+
+  claimMonthlyBoost(now = Date.now()) {
+    const state = get()
+    const remaining = getMonthlyBoostRemainingMs(state.lastMonthlyBoostAt, now)
+    if (remaining > 0) {
+      return {
+        ok: false,
+        amountGc: 0,
+        nextAvailableAt: now + remaining,
+        reason: 'Monthly VIP boost is cooling down.',
+      }
+    }
+
+    const totalWagered = walletStore.getState().totalWagered
+    const { amountGc, tier } = computeMonthlyBoostGc(totalWagered, state.bonusVipXp)
+    const credited = walletStore.getState().claimPracticeCredits(amountGc)
+    if (!credited) {
+      return { ok: false, amountGc: 0, reason: 'Unable to credit monthly VIP boost.' }
+    }
+
+    set({
+      lastMonthlyBoostAt: now,
+      monthlyBoostCount: state.monthlyBoostCount + 1,
+      totalRewardsClaimedGc: round2(state.totalRewardsClaimedGc + amountGc),
+    })
+    pushRewardToast(`${tier.name} Monthly VIP Boost`, amountGc, now)
+    return {
+      ok: true,
+      amountGc,
+      nextAvailableAt: now + MONTHLY_BOOST_COOLDOWN_MS,
+    }
+  },
+
   claimTierBonus(tierId, now = Date.now()) {
-    const tier = VIP_TIERS.find((t) => t.id === tierId)
+    const tier = getVipTierById(tierId)
     if (!tier) {
       return { ok: false, amountGc: 0, reason: 'Unknown VIP tier.' }
     }
     const state = get()
-    if (state.claimedTierBonuses.includes(tierId)) {
+    if (state.claimedTierBonuses.includes(tier.id)) {
       return { ok: false, amountGc: 0, reason: `${tier.name} chest already claimed.` }
     }
     const effectiveVolume = safeEffectiveVolume(walletStore.getState().totalWagered, state.bonusVipXp)
@@ -1366,7 +2087,7 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
       return {
         ok: false,
         amountGc: 0,
-        reason: `Reach ${tier.minWagered.toLocaleString('en-US')} GC VIP progress to unlock ${tier.name}.`,
+        reason: `Reach ${formatCompactGc(tier.minWagered)} VIP progress to unlock ${tier.name}.`,
       }
     }
 
@@ -1375,12 +2096,11 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
       return { ok: false, amountGc: 0, reason: 'Unable to credit level-up chest.' }
     }
 
-    const allowMultiplierSpin =
-      tierId === 'gold' || tierId === 'platinum' || tierId === 'diamond'
+    const allowMultiplierSpin = tier.minWagered >= 15_000
     const chestPayload: ChestRewardPayload = {
-      id: `vip-chest-${tierId}-${now}`,
+      id: `vip-chest-${tier.id}-${now}`,
       title: `${tier.name} Level-Up Chest`,
-      subtitle: `Unlocked at ${tier.minWagered.toLocaleString('en-US')} GC VIP progress.`,
+      subtitle: `Unlocked at ${formatCompactGc(tier.minWagered)} VIP progress.`,
       tierLabel: `${tier.name.toUpperCase()} VIP CHEST`,
       accentHex: tier.accent,
       gcReward: tier.levelUpBonusGc,
@@ -1388,12 +2108,162 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
     }
 
     set({
-      claimedTierBonuses: [...state.claimedTierBonuses, tierId],
+      claimedTierBonuses: [...state.claimedTierBonuses, tier.id],
       totalRewardsClaimedGc: round2(state.totalRewardsClaimedGc + tier.levelUpBonusGc),
       activeChestReward: chestPayload,
     })
     pushRewardToast(`${tier.name} Level-Up Chest`, tier.levelUpBonusGc, now)
     return { ok: true, amountGc: tier.levelUpBonusGc }
+  },
+
+  claimAllTierBonuses(now = Date.now()) {
+    const state = get()
+    const totalWagered = walletStore.getState().totalWagered
+    const unlocked = getUnlockedVipTiers(totalWagered, state.bonusVipXp)
+    const claimedSet = new Set(state.claimedTierBonuses)
+    const unclaimed = unlocked.filter((tier) => !claimedSet.has(tier.id))
+
+    if (unclaimed.length === 0) {
+      return { ok: false, claimedCount: 0, totalGc: 0, claimedIds: [] }
+    }
+
+    const totalGc = round2(unclaimed.reduce((sum, tier) => sum + tier.levelUpBonusGc, 0))
+    const credited = walletStore.getState().claimPracticeCredits(totalGc)
+    if (!credited) {
+      return { ok: false, claimedCount: 0, totalGc: 0, claimedIds: [] }
+    }
+
+    const claimedIds = unclaimed.map((tier) => tier.id)
+    const highest = unclaimed[unclaimed.length - 1]
+    const allowMultiplierSpin = highest.minWagered >= 15_000
+    const chestPayload: ChestRewardPayload = {
+      id: `vip-chest-bulk-${highest.id}-${now}`,
+      title:
+        unclaimed.length === 1
+          ? `${highest.name} Level-Up Chest`
+          : `${unclaimed.length} VIP Level-Up Chests`,
+      subtitle:
+        unclaimed.length === 1
+          ? `Unlocked at ${formatCompactGc(highest.minWagered)} VIP progress.`
+          : `Collected ${unclaimed[0].name} through ${highest.name} chests in one sweep.`,
+      tierLabel: `${highest.name.toUpperCase()} VIP CHESTS`,
+      accentHex: highest.accent,
+      gcReward: totalGc,
+      ...(allowMultiplierSpin ? { allowMultiplierSpin: true } : {}),
+    }
+
+    set({
+      claimedTierBonuses: [...state.claimedTierBonuses, ...claimedIds],
+      totalRewardsClaimedGc: round2(state.totalRewardsClaimedGc + totalGc),
+      activeChestReward: chestPayload,
+    })
+    pushRewardToast(
+      unclaimed.length === 1
+        ? `${highest.name} Level-Up Chest`
+        : `${unclaimed.length} VIP Level-Up Chests`,
+      totalGc,
+      now,
+    )
+    return {
+      ok: true,
+      claimedCount: unclaimed.length,
+      totalGc,
+      claimedIds,
+    }
+  },
+
+  depositToVault(amountGc, now = Date.now()) {
+    const state = get()
+    const amount = round2(Number(amountGc))
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return {
+        ok: false,
+        amountGc: 0,
+        vaultBalanceGc: state.vaultBalanceGc,
+        reason: 'Enter a positive virtual GC amount to lock in Vault.',
+      }
+    }
+
+    const wallet = walletStore.getState()
+    const available = round2(Math.max(0, wallet.balance))
+    if (amount > available) {
+      return {
+        ok: false,
+        amountGc: 0,
+        vaultBalanceGc: state.vaultBalanceGc,
+        reason: 'Amount exceeds your active virtual practice bankroll.',
+      }
+    }
+
+    const nextWalletBalance = round2(Math.max(0, available - amount))
+    const nextVaultBalance = round2(state.vaultBalanceGc + amount)
+    const entry: LedgerEntry = {
+      id: nextVaultLedgerId(now),
+      kind: 'adjustment',
+      amount: -amount,
+      balanceAfter: nextWalletBalance,
+      createdAt: now,
+      label: 'VIP Practice Vault Lock',
+      meta: { action: 'vault-lock', vaultBalanceAfter: nextVaultBalance },
+    }
+
+    walletStore.setState({
+      balance: nextWalletBalance,
+      history: [...wallet.history, entry].slice(-MAX_WALLET_HISTORY),
+    })
+    set({ vaultBalanceGc: nextVaultBalance })
+    return {
+      ok: true,
+      amountGc: amount,
+      vaultBalanceGc: nextVaultBalance,
+    }
+  },
+
+  withdrawFromVault(amountGc, now = Date.now()) {
+    const state = get()
+    const amount = round2(Number(amountGc))
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return {
+        ok: false,
+        amountGc: 0,
+        vaultBalanceGc: state.vaultBalanceGc,
+        reason: 'Enter a positive virtual GC amount to release from Vault.',
+      }
+    }
+
+    const availableVault = round2(Math.max(0, state.vaultBalanceGc))
+    if (amount > availableVault) {
+      return {
+        ok: false,
+        amountGc: 0,
+        vaultBalanceGc: state.vaultBalanceGc,
+        reason: 'Amount exceeds your protected VIP Practice Vault balance.',
+      }
+    }
+
+    const wallet = walletStore.getState()
+    const nextVaultBalance = round2(Math.max(0, availableVault - amount))
+    const nextWalletBalance = round2(wallet.balance + amount)
+    const entry: LedgerEntry = {
+      id: nextVaultLedgerId(now),
+      kind: 'adjustment',
+      amount,
+      balanceAfter: nextWalletBalance,
+      createdAt: now,
+      label: 'VIP Practice Vault Release',
+      meta: { action: 'vault-release', vaultBalanceAfter: nextVaultBalance },
+    }
+
+    walletStore.setState({
+      balance: nextWalletBalance,
+      history: [...wallet.history, entry].slice(-MAX_WALLET_HISTORY),
+    })
+    set({ vaultBalanceGc: nextVaultBalance })
+    return {
+      ok: true,
+      amountGc: amount,
+      vaultBalanceGc: nextVaultBalance,
+    }
   },
 
   claimMission(missionId, rewardGc, now = Date.now()) {

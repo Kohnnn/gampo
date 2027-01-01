@@ -22,6 +22,7 @@ import { GAME_CATALOG, getGame } from '../core/catalog'
 import { formatCredits } from '../core/format'
 import { STARTING_BALANCE, walletStore, type AppSkin } from '../core/walletStore'
 import {
+  formatCompactGc,
   getVipTierForWagered,
   isPracticeRainReady,
   progressionStore,
@@ -71,6 +72,11 @@ function ledgerLabel(entry: LedgerEntry): string {
     return entry.meta?.milestoneId ? 'Milestone grant' : 'Practice grant'
   }
   if (entry.kind === 'reset') return 'Balance reset'
+  if (entry.kind === 'adjustment') {
+    if (entry.meta?.action === 'vault-lock') return 'VIP Vault lock'
+    if (entry.meta?.action === 'vault-release') return 'VIP Vault release'
+    return entry.label ?? 'Adjustment'
+  }
   return 'Adjustment'
 }
 
@@ -368,11 +374,12 @@ export function Header({
                 }`}
               >
                 {deltaPopup.amount > 0 ? '+' : ''}
-                {deltaPopup.amount.toLocaleString('en-US', {
-                  minimumFractionDigits: Number.isInteger(deltaPopup.amount) ? 0 : 2,
-                  maximumFractionDigits: 2,
-                })}{' '}
-                GC
+                {Math.abs(deltaPopup.amount) >= 100_000
+                  ? formatCompactGc(deltaPopup.amount)
+                  : `${deltaPopup.amount.toLocaleString('en-US', {
+                      minimumFractionDigits: Number.isInteger(deltaPopup.amount) ? 0 : 2,
+                      maximumFractionDigits: 2,
+                    })} GC`}
               </motion.span>
             )}
           </AnimatePresence>
@@ -394,6 +401,7 @@ export function Header({
                 setWalletOpen(true)
               }}
               aria-label={`Practice balance ${formatCredits(balance)}. Open practice credits modal.`}
+              title={formatCredits(balance)}
               className="flex min-w-0 items-center gap-1.5 px-2 py-1.5 text-left transition hover:bg-[var(--bg-panel)] sm:gap-2 sm:px-3 sm:py-2"
             >
               <span
@@ -405,10 +413,20 @@ export function Header({
                       : 'text-[var(--text-primary)]'
                 }`}
               >
-                {displayBalance.toLocaleString('en-US', {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
+                <span className="sm:hidden">
+                  {Math.abs(displayBalance) >= 10_000
+                    ? formatCompactGc(displayBalance, false)
+                    : displayBalance.toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                </span>
+                <span className="hidden sm:inline">
+                  {displayBalance.toLocaleString('en-US', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </span>
               </span>
               <GcCoinBadge />
             </button>
@@ -697,16 +715,21 @@ export function Header({
             </button>
           )}
 
-          {/* VIP Rank Pill */}
+          {/* VIP Rank Pill (Infinite Tier + Prestige Badge) */}
           <Link
             to="/vip"
-            title={`VIP Club · ${activeVipTier.name} Level ${level}`}
-            className={`items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-bold capitalize text-[var(--text-primary)] transition hover:border-[var(--accent-gold)]/50 hover:bg-[var(--bg-surface-hover)] ${
+            title={`VIP Club · ${activeVipTier.name} (${activeVipTier.rakebackPct}% Uncapped Rakeback) · Level ${level}`}
+            style={{ borderColor: `${activeVipTier.accent}55` }}
+            className={`items-center gap-1.5 rounded-lg border bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)] ${
               chatOpen ? 'hidden 2xl:inline-flex' : 'hidden xl:inline-flex'
             }`}
           >
-            <Crown className="h-3.5 w-3.5" style={{ color: activeVipTier.accent }} />
-            <span>{activeVipTier.name}</span>
+            <Crown className="h-3.5 w-3.5 shrink-0" style={{ color: activeVipTier.accent }} />
+            <span className="whitespace-nowrap" style={{ color: activeVipTier.accent }}>
+              {activeVipTier.prestigeLevel > 0
+                ? `Prestige ★${activeVipTier.prestigeLevel}`
+                : activeVipTier.name}
+            </span>
             <span className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] tabular-nums">
               LV {level}
             </span>

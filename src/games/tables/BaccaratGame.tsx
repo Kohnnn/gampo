@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Eye, Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
@@ -236,6 +237,7 @@ export function BaccaratGame() {
   const coupSeqRef = useRef(0)
   const [selectedCoup, setSelectedCoup] = useState<BaccaratCoup | null>(null)
   const [dealCount, setDealCount] = useState(0)
+  const [dealPulse, setDealPulse] = useState(false)
   const [squeezeMode, setSqueezeMode] = useState(false)
   const [squeezing, setSqueezing] = useState(false)
   const [revealedPlayerCount, setRevealedPlayerCount] = useState(0)
@@ -246,6 +248,7 @@ export function BaccaratGame() {
   const [stake, setStake] = useState(10)
 
   const squeezeTimersRef = useRef<number[]>([])
+  const dealPulseTimerRef = useRef<number | null>(null)
   const pendingFinalizeRef = useRef<(() => void) | null>(null)
 
   const turboMode = useWalletStore((state) => state.turboMode)
@@ -264,7 +267,13 @@ export function BaccaratGame() {
     squeezeTimersRef.current = []
   }, [])
 
-  useEffect(() => () => clearSqueezeTimers(), [clearSqueezeTimers])
+  useEffect(
+    () => () => {
+      clearSqueezeTimers()
+      if (dealPulseTimerRef.current !== null) window.clearTimeout(dealPulseTimerRef.current)
+    },
+    [clearSqueezeTimers],
+  )
 
   const snapRevealSqueeze = useCallback(() => {
     if (!squeezing) return
@@ -459,6 +468,14 @@ export function BaccaratGame() {
 
         squeezeTimersRef.current = steps.map((step) => window.setTimeout(step.fn, step.delay))
       } else {
+        if (!turboMode) {
+          setDealPulse(true)
+          if (dealPulseTimerRef.current !== null) window.clearTimeout(dealPulseTimerRef.current)
+          dealPulseTimerRef.current = window.setTimeout(() => {
+            dealPulseTimerRef.current = null
+            setDealPulse(false)
+          }, 260)
+        }
         finalize()
       }
 
@@ -506,6 +523,36 @@ export function BaccaratGame() {
   }, [coups])
 
   const lastOutcome = !squeezing && coups.length ? coups[coups.length - 1].outcome : null
+  const { hostMood, hostCallout } = useMemo<{
+    hostMood: TableHostMood
+    hostCallout: string | null
+  }>(() => {
+    if (squeezing || dealPulse) {
+      return {
+        hostMood: 'deal',
+        hostCallout: squeezing ? 'PEELING CARDS…' : 'DEALING COUP…',
+      }
+    }
+    const latestCoup = coups[coups.length - 1]
+    const latestRes = results[0]
+    if (latestCoup && latestRes) {
+      if (latestCoup.natural) {
+        const score = Math.max(latestCoup.playerScore, latestCoup.bankerScore)
+        return { hostMood: 'bigwin', hostCallout: `NATURAL ${score}!` }
+      }
+      if (latestCoup.outcome === 'Tie') {
+        return {
+          hostMood: 'bigwin',
+          hostCallout: latestRes.won ? 'TIE 8:1 HIT!' : 'TIE · STAKE PUSHED!',
+        }
+      }
+      if (latestRes.won) {
+        return { hostMood: 'win', hostCallout: `${latestCoup.outcome.toUpperCase()} WINS!` }
+      }
+      return { hostMood: 'bust', hostCallout: `${latestCoup.outcome.toUpperCase()} TAKES COUP` }
+    }
+    return { hostMood: 'idle', hostCallout: null }
+  }, [coups, dealPulse, results, squeezing])
   const visiblePlayerScore =
     player.length > 0 && revealedPlayerCount > 0
       ? computeBaccaratScore(player.slice(0, revealedPlayerCount))
@@ -582,9 +629,16 @@ export function BaccaratGame() {
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_20%,rgba(245,207,107,0.11),transparent_56%)]"
           />
 
-          {/* Top Bar: Status Pill + Squeeze Mode Toggle + 8-Deck Shoe */}
+          {/* Top Bar: Live2D Salon Host + Status Pill + Squeeze Mode Toggle + 8-Deck Shoe */}
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Live2DTableHost
+                hostId="baccarat"
+                mood={hostMood}
+                callout={hostCallout}
+                compact
+                className="w-full sm:w-auto sm:max-w-[268px]"
+              />
               <span className="rounded-full border border-[#e2c06e]/40 bg-[#1a050b]/90 px-3.5 py-1.5 text-xs font-bold text-[#f3e7d3] shadow-md">
                 {message}
               </span>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Flame, Percent, Rocket, TrendingDown, TrendingUp, X } from 'lucide-react'
+import { CheckCircle2, Flame, Percent, Rocket, TrendingDown, TrendingUp, X, XCircle, Zap } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { formatMultiplier, round2 } from '../../core/format'
@@ -131,10 +131,22 @@ function LimboProfitSparkline({ points }: { points: readonly number[] }) {
   )
 }
 
+type LimboOutcomeReadout = {
+  seq: number
+  won: boolean
+  overdrive: boolean
+  target: number
+  rolled: number
+  stake: number
+  payout: number
+  net: number
+}
+
 export function LimboGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const reducedMotion = useWalletStore((state) => state.reducedMotion)
   const oddsMode = oddsModeStore((state) => state.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtp = oddsBoostedRtp(HOUSE_EDGE_FACTOR, oddsMode)
@@ -143,6 +155,7 @@ export function LimboGame() {
   const [target, setTarget] = useState(2)
   const [displayValue, setDisplayValue] = useState(1.0)
   const [lastOutcome, setLastOutcome] = useState<'idle' | 'win' | 'lose'>('idle')
+  const [lastSummary, setLastSummary] = useState<LimboOutcomeReadout | null>(null)
   const [rollSeq, setRollSeq] = useState(0)
   const [rolling, setRolling] = useState(false)
   const [winStreak, setWinStreak] = useState(0)
@@ -191,6 +204,7 @@ export function LimboGame() {
 
       const finishRound = (resolve: (value: { profit: number; won: boolean }) => void) => {
         setDisplayValue(generated)
+        const nextSeq = Date.now()
         setRollSeq((s) => s + 1)
         rollingRef.current = false
         setRolling(false)
@@ -199,8 +213,19 @@ export function LimboGame() {
         const chance = clamp(effectiveRtp / target, 0.01, 99)
         const payout = won ? round2(stake * target) : 0
         const net = round2(payout - stake)
+        const overdrive = won && (target >= 5 || generated >= 5)
 
         setLastOutcome(won ? 'win' : 'lose')
+        setLastSummary({
+          seq: nextSeq,
+          won,
+          overdrive,
+          target,
+          rolled: generated,
+          stake,
+          payout,
+          net,
+        })
         setWinStreak((prev) => (won ? prev + 1 : 0))
         setProfitHistory((prev) => {
           const lastNet = prev[prev.length - 1] ?? 0
@@ -238,21 +263,25 @@ export function LimboGame() {
       }
 
       return new Promise((resolve) => {
-        if (turboMode) {
-          window.setTimeout(() => finishRound(resolve), 40)
+        if (reducedMotion) {
+          window.setTimeout(() => finishRound(resolve), 32)
           return
         }
 
-        const durationMs = 280
+        // Rocket Odometer Roll-Up Animation: fast log-blended ease-out-quart acceleration to target roll
+        const durationMs = turboMode ? 88 : 340
         const startTime = performance.now()
         const startVal = 1.0
+        const logTarget = Math.log(Math.max(1.01, generated))
 
         const step = (now: number) => {
           const elapsed = now - startTime
           const progress = Math.min(1, elapsed / durationMs)
-          const eased = 1 - Math.pow(1 - progress, 3)
-          const current = startVal + (generated - startVal) * eased
-          setDisplayValue(Number(current.toFixed(2)))
+          const eased = 1 - Math.pow(1 - progress, 4)
+          const linearVal = startVal + (generated - startVal) * eased
+          const logVal = Math.exp(eased * logTarget)
+          const current = generated > 3 ? logVal * 0.72 + linearVal * 0.28 : linearVal
+          setDisplayValue(Number(clamp(current, 1.0, generated).toFixed(2)))
 
           if (progress < 1) {
             rafRef.current = window.requestAnimationFrame(step)
@@ -265,7 +294,7 @@ export function LimboGame() {
         rafRef.current = window.requestAnimationFrame(step)
       })
     },
-    [creditReturn, effectiveRtp, placeStake, target, turboMode],
+    [creditReturn, effectiveRtp, placeStake, reducedMotion, target, turboMode],
   )
 
   const handlePlay = useCallback(
@@ -294,22 +323,28 @@ export function LimboGame() {
   const targetInner = polarToCartesian(GAUGE_CX, GAUGE_CY, GAUGE_R - 13, targetDeg)
   const targetOuter = polarToCartesian(GAUGE_CX, GAUGE_CY, GAUGE_R + 13, targetDeg)
 
+  const isGoldOverdrive = !rolling && lastOutcome === 'win' && Boolean(lastSummary?.overdrive)
+
   const gaugeStrokeColor = rolling
     ? '#38bdf8'
-    : lastOutcome === 'win'
-      ? '#00e701'
-      : lastOutcome === 'lose'
-        ? '#ed4163'
-        : '#38bdf8'
+    : isGoldOverdrive
+      ? '#ffce00'
+      : lastOutcome === 'win'
+        ? '#00e701'
+        : lastOutcome === 'lose'
+          ? '#ed4163'
+          : '#38bdf8'
 
   const heroColorClass =
     rolling
-      ? 'text-sky-100 drop-shadow-[0_0_24px_rgba(56,189,248,0.42)]'
-      : lastOutcome === 'win'
-        ? 'text-[#00e701] drop-shadow-[0_0_32px_rgba(0,231,1,0.52)]'
-        : lastOutcome === 'lose'
-          ? 'text-[#ed4163] drop-shadow-[0_0_28px_rgba(237,65,99,0.5)]'
-          : 'text-[var(--text-primary)]'
+      ? 'text-sky-100 drop-shadow-[0_0_26px_rgba(56,189,248,0.52)]'
+      : isGoldOverdrive
+        ? 'text-[#fef08a] drop-shadow-[0_0_36px_rgba(255,206,0,0.68)]'
+        : lastOutcome === 'win'
+          ? 'text-[#00e701] drop-shadow-[0_0_32px_rgba(0,231,1,0.56)]'
+          : lastOutcome === 'lose'
+            ? 'text-[#ff6b8a] drop-shadow-[0_0_28px_rgba(237,65,99,0.55)]'
+            : 'text-[var(--text-primary)]'
 
   return (
     <GameWorkspace
@@ -451,41 +486,104 @@ export function LimboGame() {
         </div>
 
         {/* Animated Radial/Arc Rocket-Multiplier Pressure Gauge Stage */}
-        <div className="relative flex flex-1 flex-col items-center justify-center py-2">
-          {/* Dynamic Neon Emerald / Crimson Ambient Burst Glow */}
+        <motion.div
+          key={`limbo-stage-${lastOutcome === 'lose' ? rollSeq : 0}`}
+          animate={
+            lastOutcome === 'lose' && !rolling && !reducedMotion && rollSeq > 0
+              ? { x: [0, -6, 6, -3, 3, 0] }
+              : { x: 0 }
+          }
+          transition={{ duration: 0.3 }}
+          className="relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl py-2"
+        >
+          {/* Dynamic Emerald / Gold Overdrive / Crimson Ambient Burst Glow */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute h-64 w-64 rounded-full blur-3xl transition-colors duration-300"
             style={{
-              backgroundColor:
-                lastOutcome === 'win'
-                  ? 'rgba(0, 231, 1, 0.20)'
+              backgroundColor: isGoldOverdrive
+                ? 'rgba(255, 206, 0, 0.28)'
+                : lastOutcome === 'win'
+                  ? 'rgba(0, 231, 1, 0.24)'
                   : lastOutcome === 'lose'
-                    ? 'rgba(237, 65, 99, 0.20)'
-                    : 'rgba(56, 189, 248, 0.12)',
+                    ? 'rgba(237, 65, 99, 0.22)'
+                    : 'rgba(56, 189, 248, 0.14)',
             }}
           />
 
-          {/* Outcome Burst Ring */}
+          {/* Dynamic Emerald Shockwave Flash on Target Beat + >= 5x Gold Overdrive Ring */}
           <AnimatePresence>
-            {rollSeq > 0 && !rolling && !turboMode && (
-              <motion.span
-                key={`limbo-burst-${rollSeq}`}
+            {rollSeq > 0 && !rolling && lastOutcome === 'win' && (
+              <motion.div
+                key={`limbo-win-flash-${rollSeq}`}
                 aria-hidden="true"
-                initial={{ scale: 0.72, opacity: 0.9 }}
-                animate={{ scale: 1.38, opacity: 0 }}
+                initial={{ opacity: reducedMotion ? 0.45 : 0.85 }}
+                animate={{ opacity: 0 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.55, ease: 'easeOut' }}
-                className={`pointer-events-none absolute h-60 w-60 rounded-full border-2 ${
-                  lastOutcome === 'win'
-                    ? 'border-[#00e701] shadow-[0_0_32px_rgba(0,231,1,0.65)]'
-                    : 'border-[#ed4163] shadow-[0_0_32px_rgba(237,65,99,0.6)]'
-                }`}
+                transition={{ duration: reducedMotion ? 0.24 : 0.62, ease: 'easeOut' }}
+                className="pointer-events-none absolute inset-0 rounded-2xl"
+                style={{
+                  background: isGoldOverdrive
+                    ? 'radial-gradient(circle at center, rgba(255,206,0,0.28), rgba(0,231,1,0.16) 52%, transparent 80%)'
+                    : 'radial-gradient(circle at center, rgba(0,231,1,0.28), rgba(16,185,129,0.12) 55%, transparent 82%)',
+                }}
               />
             )}
           </AnimatePresence>
 
+          <AnimatePresence>
+            {rollSeq > 0 && !rolling && !reducedMotion && (
+              <>
+                <motion.span
+                  key={`limbo-burst-primary-${rollSeq}`}
+                  aria-hidden="true"
+                  initial={{ scale: 0.66, opacity: 0.96 }}
+                  animate={{ scale: isGoldOverdrive ? 1.56 : 1.4, opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: turboMode ? 0.26 : 0.56, ease: 'easeOut' }}
+                  className={`pointer-events-none absolute h-60 w-60 rounded-full border-[3px] ${
+                    lastOutcome === 'win'
+                      ? 'border-[#00e701] shadow-[0_0_36px_rgba(0,231,1,0.75)]'
+                      : 'border-[#ed4163] shadow-[0_0_32px_rgba(237,65,99,0.62)]'
+                  }`}
+                />
+                {isGoldOverdrive && (
+                  <>
+                    <motion.span
+                      key={`limbo-overdrive-ring-1-${rollSeq}`}
+                      aria-hidden="true"
+                      initial={{ scale: 0.72, opacity: 1 }}
+                      animate={{ scale: 1.72, opacity: 0 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: turboMode ? 0.34 : 0.72, delay: 0.05, ease: 'easeOut' }}
+                      className="pointer-events-none absolute h-64 w-64 rounded-full border-[4px] border-amber-300 shadow-[0_0_44px_rgba(255,206,0,0.92),inset_0_0_24px_rgba(255,206,0,0.45)]"
+                    />
+                    <motion.span
+                      key={`limbo-overdrive-ring-2-${rollSeq}`}
+                      aria-hidden="true"
+                      initial={{ scale: 0.6, opacity: 0.9 }}
+                      animate={{ scale: 1.92, opacity: 0 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: turboMode ? 0.38 : 0.84, delay: 0.12, ease: 'easeOut' }}
+                      className="pointer-events-none absolute h-60 w-60 rounded-full border-2 border-yellow-100/90"
+                    />
+                  </>
+                )}
+              </>
+            )}
+          </AnimatePresence>
+
           <div className="relative flex h-[284px] w-full max-w-[356px] items-center justify-center">
+            {/* Persistent Golden Overdrive Perimeter Ring when >= 5x Win Lands */}
+            {isGoldOverdrive && (
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute h-[254px] w-[254px] rounded-full border-2 border-amber-300/75 shadow-[0_0_36px_rgba(255,206,0,0.45),inset_0_0_24px_rgba(255,206,0,0.2)] ${
+                  reducedMotion ? '' : 'animate-pulse'
+                }`}
+              />
+            )}
+
             <svg
               viewBox="0 0 340 276"
               className="h-full w-full overflow-visible"
@@ -505,9 +603,11 @@ export function LimboGame() {
                     stopColor={
                       lastOutcome === 'lose' && !rolling
                         ? '#9f1239'
-                        : lastOutcome === 'win' && !rolling
-                          ? '#059669'
-                          : '#0284c7'
+                        : isGoldOverdrive
+                          ? '#00e701'
+                          : lastOutcome === 'win' && !rolling
+                            ? '#059669'
+                            : '#0284c7'
                     }
                   />
                   <stop offset="100%" stopColor={gaugeStrokeColor} />
@@ -518,8 +618,8 @@ export function LimboGame() {
               <path
                 d={describeArc(GAUGE_CX, GAUGE_CY, GAUGE_R + 18, GAUGE_START_DEG, GAUGE_START_DEG + GAUGE_SWEEP_DEG)}
                 fill="none"
-                stroke="rgba(148, 163, 184, 0.22)"
-                strokeWidth="2"
+                stroke={isGoldOverdrive ? 'rgba(251, 191, 36, 0.52)' : 'rgba(148, 163, 184, 0.22)'}
+                strokeWidth={isGoldOverdrive ? '2.5' : '2'}
                 strokeLinecap="round"
               />
 
@@ -536,7 +636,13 @@ export function LimboGame() {
                     y1={p1.y}
                     x2={p2.x}
                     y2={p2.y}
-                    stroke={idx % 3 === 0 ? 'rgba(226, 232, 240, 0.45)' : 'rgba(148, 163, 184, 0.25)'}
+                    stroke={
+                      isGoldOverdrive && idx % 3 === 0
+                        ? 'rgba(253, 224, 71, 0.72)'
+                        : idx % 3 === 0
+                          ? 'rgba(226, 232, 240, 0.45)'
+                          : 'rgba(148, 163, 184, 0.25)'
+                    }
                     strokeWidth={idx % 3 === 0 ? 1.8 : 1}
                     strokeLinecap="round"
                   />
@@ -608,47 +714,136 @@ export function LimboGame() {
               </text>
             </svg>
 
-            {/* Centered Hero Multiplier Readout Inside Gauge */}
+            {/* Centered Rocket Odometer Readout Inside Gauge */}
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center pt-5">
-              <span className="mb-1 inline-flex items-center gap-1 rounded-full border border-white/10 bg-[#0e1b26]/90 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-300">
-                <Rocket className="h-3 w-3 text-amber-300" />
-                Pressure Gauge
+              <span
+                className={`mb-1.5 inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.16em] transition-colors ${
+                  rolling
+                    ? 'border-sky-400/60 bg-sky-950/90 text-sky-200'
+                    : isGoldOverdrive
+                      ? 'border-amber-300/80 bg-[#2d2004]/95 text-amber-200 shadow-[0_0_16px_rgba(255,206,0,0.45)]'
+                      : lastOutcome === 'win'
+                        ? 'border-emerald-400/65 bg-[#052613]/95 text-emerald-200'
+                        : lastOutcome === 'lose'
+                          ? 'border-rose-400/60 bg-[#2c0915]/95 text-rose-200'
+                          : 'border-white/10 bg-[#0e1b26]/90 text-slate-300'
+                }`}
+              >
+                {isGoldOverdrive ? (
+                  <Zap className="h-3 w-3 text-amber-300" />
+                ) : (
+                  <Rocket className="h-3 w-3 text-amber-300" />
+                )}
+                {rolling
+                  ? 'Rocket Odometer'
+                  : isGoldOverdrive
+                    ? '5×+ Gold Overdrive'
+                    : lastOutcome === 'win'
+                      ? 'Target Beat'
+                      : lastOutcome === 'lose'
+                        ? 'Below Target'
+                        : 'Pressure Gauge'}
               </span>
 
               <motion.div
                 key={`limbo-hero-${rollSeq}`}
                 initial={
-                  rollSeq > 0 && !turboMode
-                    ? { scale: lastOutcome === 'win' ? 1.12 : 0.92 }
+                  rollSeq > 0 && !reducedMotion && !turboMode
+                    ? { scale: lastOutcome === 'win' ? (isGoldOverdrive ? 1.18 : 1.12) : 0.92 }
                     : false
                 }
-                animate={{ scale: 1 }}
-                transition={{ type: 'spring', stiffness: 360, damping: 20 }}
+                animate={
+                  rolling && !reducedMotion
+                    ? { y: [0, -1.5, 0], scale: 1.02 }
+                    : { y: 0, scale: 1 }
+                }
+                transition={
+                  rolling && !reducedMotion
+                    ? { duration: 0.14, repeat: Infinity, ease: 'easeInOut' }
+                    : { type: 'spring', stiffness: 380, damping: 20 }
+                }
                 aria-live="polite"
-                className={`relative z-10 select-none text-center font-mono text-5xl font-black tracking-tight tabular-nums transition-colors duration-150 sm:text-6xl ${heroColorClass}`}
+                className={`relative z-10 select-none rounded-xl border px-3 py-1 text-center font-mono text-5xl font-black tracking-tight tabular-nums transition-colors duration-150 sm:text-6xl ${
+                  rolling
+                    ? 'border-sky-400/35 bg-[#081521]/75'
+                    : isGoldOverdrive
+                      ? 'border-amber-400/50 bg-[#1c1504]/75'
+                      : lastOutcome === 'win'
+                        ? 'border-emerald-400/40 bg-[#061c10]/70'
+                        : lastOutcome === 'lose'
+                          ? 'border-rose-500/40 bg-[#200811]/70'
+                          : 'border-transparent bg-transparent'
+                } ${heroColorClass}`}
               >
                 {displayValue.toFixed(2)}×
               </motion.div>
 
-              <div className="relative z-10 mt-3 flex items-center gap-2 text-xs font-bold">
-                <span className="rounded-full border border-amber-400/35 bg-[#162330]/95 px-3 py-0.5 text-amber-200 tabular-nums">
+              <div className="relative z-10 mt-2.5 flex items-center gap-2 text-xs font-bold">
+                <span className="rounded-full border border-amber-400/40 bg-[#121d28]/95 px-3 py-0.5 text-amber-200 tabular-nums">
                   Target {target.toFixed(2)}×
                 </span>
-                {lastOutcome !== 'idle' && !rolling && (
-                  <span
-                    className={`rounded-full px-3 py-0.5 font-extrabold ${
-                      lastOutcome === 'win'
-                        ? 'bg-[var(--accent-primary)]/18 text-[var(--accent-primary)]'
-                        : 'bg-[var(--accent-danger)]/18 text-[var(--accent-danger)]'
-                    }`}
-                  >
-                    {lastOutcome === 'win' ? 'Target Hit' : 'Under Target'}
-                  </span>
-                )}
               </div>
             </div>
           </div>
-        </div>
+
+          {/* Clean High-Contrast Win / Miss Readout Strip */}
+          <div className="relative z-10 mt-1 flex min-h-[38px] w-full items-center justify-center px-2">
+            <AnimatePresence mode="wait">
+              {lastSummary && !rolling ? (
+                <motion.div
+                  key={`limbo-readout-${lastSummary.seq}`}
+                  role="status"
+                  aria-live="polite"
+                  initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 6, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: turboMode ? 0.08 : 0.2 }}
+                  className={`inline-flex max-w-full flex-wrap items-center justify-center gap-x-2.5 gap-y-1 rounded-xl border px-3.5 py-1.5 text-xs font-extrabold tabular-nums shadow-lg ${
+                    lastSummary.won
+                      ? lastSummary.overdrive
+                        ? 'border-amber-300/85 bg-[#231904]/95 text-amber-100 shadow-[0_0_24px_rgba(255,206,0,0.34)]'
+                        : 'border-[#00e701]/80 bg-[#052412]/95 text-emerald-100 shadow-[0_0_20px_rgba(0,231,1,0.28)]'
+                      : 'border-rose-500/80 bg-[#2a0914]/95 text-rose-100 shadow-[0_0_18px_rgba(237,65,99,0.25)]'
+                  }`}
+                >
+                  {lastSummary.won ? (
+                    <>
+                      <span className="inline-flex items-center gap-1.5 uppercase tracking-wider">
+                        {lastSummary.overdrive ? (
+                          <Zap className="h-3.5 w-3.5 text-amber-300" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-[#00e701]" />
+                        )}
+                        <span>{lastSummary.overdrive ? 'Overdrive Win' : 'Target Beat'}</span>
+                      </span>
+                      <span className="text-[#4ade80]">+{lastSummary.net.toFixed(2)} GC</span>
+                      <span className="text-[11px] font-bold text-white/85">
+                        Return {lastSummary.payout.toFixed(2)} GC
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="inline-flex items-center gap-1.5 uppercase tracking-wider">
+                        <XCircle className="h-3.5 w-3.5 text-rose-400" />
+                        <span>Missed Target</span>
+                      </span>
+                      <span className="text-rose-200">
+                        {lastSummary.rolled.toFixed(2)}× &lt; {lastSummary.target.toFixed(2)}×
+                      </span>
+                      <span className="text-[11px] font-bold text-rose-300">
+                        -{lastSummary.stake.toFixed(2)} GC
+                      </span>
+                    </>
+                  )}
+                </motion.div>
+              ) : (
+                <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                  {rolling ? 'Rolling rocket multiplier…' : `Beat ${target.toFixed(2)}× to win · ${winChance.toFixed(2)}% chance`}
+                </span>
+              )}
+            </AnimatePresence>
+          </div>
+        </motion.div>
 
         {/* Clean Bottom Two-Column Target Multiplier + Win Chance Stat Strip */}
         <div className="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-4 sm:grid-cols-2">

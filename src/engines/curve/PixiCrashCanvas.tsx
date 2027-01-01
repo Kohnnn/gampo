@@ -1,6 +1,30 @@
-import { useEffect, useRef, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Application, Container, FillGradient, Graphics, Text, Ticker } from 'pixi.js'
 import { AnimatePresence, motion } from 'framer-motion'
+
+export type CrashRegimeId = 'emerald' | 'cyan' | 'gold' | 'plasma'
+
+export interface CrashRegimeMeta {
+  id: CrashRegimeId
+  tierIndex: 0 | 1 | 2 | 3
+  label: 'LIFTOFF' | 'ORBIT 2×' | 'HYPERDRIVE 5×' | 'SUPERNOVA 15×'
+  minMultiplier: number
+  accentHex: string
+}
+
+export const CRASH_REGIMES: readonly CrashRegimeMeta[] = [
+  { id: 'emerald', tierIndex: 0, label: 'LIFTOFF', minMultiplier: 1, accentHex: '#00e701' },
+  { id: 'cyan', tierIndex: 1, label: 'ORBIT 2×', minMultiplier: 2, accentHex: '#22d3ee' },
+  { id: 'gold', tierIndex: 2, label: 'HYPERDRIVE 5×', minMultiplier: 5, accentHex: '#fbbf24' },
+  { id: 'plasma', tierIndex: 3, label: 'SUPERNOVA 15×', minMultiplier: 15, accentHex: '#e879f9' },
+] as const
+
+export function getCrashRegime(multiplier: number): CrashRegimeMeta {
+  if (multiplier >= 15) return CRASH_REGIMES[3]
+  if (multiplier >= 5) return CRASH_REGIMES[2]
+  if (multiplier >= 2) return CRASH_REGIMES[1]
+  return CRASH_REGIMES[0]
+}
 
 export interface CrashPopBadge {
   id: string
@@ -48,8 +72,10 @@ type ThrusterSpark = {
   baseScale: number
 }
 
+type Rgb = readonly [number, number, number]
+
 type ThermalPalette = {
-  tier: 'emerald' | 'gold' | 'plasma'
+  tier: CrashRegimeId
   glowHex: number
   coreStart: string
   coreMid: string
@@ -57,61 +83,200 @@ type ThermalPalette = {
   areaTop: string
   areaMid: string
   ambientTop: string
+  auraRgb: Rgb
   flameOuter: number
   flameInner: number
   sparkPrimary: number
   sparkSecondary: number
 }
 
+type PaletteStop = {
+  glow: Rgb
+  coreStart: Rgb
+  coreMid: Rgb
+  coreEnd: Rgb
+  areaTopAlpha: number
+  areaMid: Rgb
+  areaMidAlpha: number
+  ambientAlpha: number
+  flameOuter: Rgb
+  flameInner: Rgb
+  sparkPrimary: Rgb
+  sparkSecondary: Rgb
+}
+
+const REGIME_STOPS: Record<CrashRegimeId, PaletteStop> = {
+  emerald: {
+    glow: [0, 231, 1],
+    coreStart: [0, 199, 1],
+    coreMid: [0, 231, 1],
+    coreEnd: [167, 243, 208],
+    areaTopAlpha: 0.28,
+    areaMid: [16, 185, 129],
+    areaMidAlpha: 0.11,
+    ambientAlpha: 0.08,
+    flameOuter: [0, 231, 1],
+    flameInner: [220, 252, 231],
+    sparkPrimary: [74, 222, 128],
+    sparkSecondary: [56, 189, 248],
+  },
+  cyan: {
+    glow: [34, 211, 238],
+    coreStart: [2, 132, 199],
+    coreMid: [34, 211, 238],
+    coreEnd: [224, 242, 254],
+    areaTopAlpha: 0.30,
+    areaMid: [14, 165, 233],
+    areaMidAlpha: 0.12,
+    ambientAlpha: 0.10,
+    flameOuter: [14, 165, 233],
+    flameInner: [224, 242, 254],
+    sparkPrimary: [56, 189, 248],
+    sparkSecondary: [103, 232, 249],
+  },
+  gold: {
+    glow: [251, 191, 36],
+    coreStart: [217, 119, 6],
+    coreMid: [251, 191, 36],
+    coreEnd: [254, 249, 195],
+    areaTopAlpha: 0.32,
+    areaMid: [245, 158, 11],
+    areaMidAlpha: 0.13,
+    ambientAlpha: 0.11,
+    flameOuter: [245, 158, 11],
+    flameInner: [254, 249, 195],
+    sparkPrimary: [253, 224, 71],
+    sparkSecondary: [249, 115, 22],
+  },
+  plasma: {
+    glow: [232, 121, 249],
+    coreStart: [244, 63, 94],
+    coreMid: [217, 70, 239],
+    coreEnd: [250, 232, 255],
+    areaTopAlpha: 0.34,
+    areaMid: [236, 72, 153],
+    areaMidAlpha: 0.15,
+    ambientAlpha: 0.13,
+    flameOuter: [244, 63, 94],
+    flameInner: [250, 232, 255],
+    sparkPrimary: [232, 121, 249],
+    sparkSecondary: [251, 113, 133],
+  },
+}
+
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
-function getThermalPalette(multiplier: number): ThermalPalette {
-  if (multiplier >= 10) {
-    return {
-      tier: 'plasma',
-      glowHex: 0xd946ef,
-      coreStart: '#f43f5e',
-      coreMid: '#d946ef',
-      coreEnd: '#f5d0fe',
-      areaTop: 'rgba(217, 70, 239, 0.30)',
-      areaMid: 'rgba(244, 63, 94, 0.13)',
-      ambientTop: 'rgba(217, 70, 239, 0.11)',
-      flameOuter: 0xf43f5e,
-      flameInner: 0xf5d0fe,
-      sparkPrimary: 0xe879f9,
-      sparkSecondary: 0xfb7185,
-    }
-  }
-  if (multiplier >= 2.5) {
-    return {
-      tier: 'gold',
-      glowHex: 0xfbbf24,
-      coreStart: '#d97706',
-      coreMid: '#fbbf24',
-      coreEnd: '#fef08a',
-      areaTop: 'rgba(251, 191, 36, 0.28)',
-      areaMid: 'rgba(245, 158, 11, 0.11)',
-      ambientTop: 'rgba(251, 191, 36, 0.09)',
-      flameOuter: 0xf59e0b,
-      flameInner: 0xfef9c3,
-      sparkPrimary: 0xfde047,
-      sparkSecondary: 0xf97316,
-    }
-  }
+function lerpRgb(a: Rgb, b: Rgb, t: number): Rgb {
+  const k = clamp(t, 0, 1)
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * k),
+    Math.round(a[1] + (b[1] - a[1]) * k),
+    Math.round(a[2] + (b[2] - a[2]) * k),
+  ]
+}
+
+function rgbToNumber(c: Rgb): number {
+  return (c[0] << 16) | (c[1] << 8) | c[2]
+}
+
+function rgbToCss(c: Rgb): string {
+  return `rgb(${c[0]}, ${c[1]}, ${c[2]})`
+}
+
+function rgbaToCss(c: Rgb, alpha: number): string {
+  return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${alpha.toFixed(3)})`
+}
+
+function blendPalette(a: PaletteStop, b: PaletteStop, t: number, tier: CrashRegimeId): ThermalPalette {
+  const k = clamp(t, 0, 1)
+  const glow = lerpRgb(a.glow, b.glow, k)
+  const coreStart = lerpRgb(a.coreStart, b.coreStart, k)
+  const coreMid = lerpRgb(a.coreMid, b.coreMid, k)
+  const coreEnd = lerpRgb(a.coreEnd, b.coreEnd, k)
+  const areaMid = lerpRgb(a.areaMid, b.areaMid, k)
+  const flameOuter = lerpRgb(a.flameOuter, b.flameOuter, k)
+  const flameInner = lerpRgb(a.flameInner, b.flameInner, k)
+  const sparkPrimary = lerpRgb(a.sparkPrimary, b.sparkPrimary, k)
+  const sparkSecondary = lerpRgb(a.sparkSecondary, b.sparkSecondary, k)
+  const areaTopAlpha = a.areaTopAlpha + (b.areaTopAlpha - a.areaTopAlpha) * k
+  const areaMidAlpha = a.areaMidAlpha + (b.areaMidAlpha - a.areaMidAlpha) * k
+  const ambientAlpha = a.ambientAlpha + (b.ambientAlpha - a.ambientAlpha) * k
+
   return {
-    tier: 'emerald',
-    glowHex: 0x00e701,
-    coreStart: '#00c701',
-    coreMid: '#00e701',
-    coreEnd: '#86efac',
-    areaTop: 'rgba(0, 231, 1, 0.26)',
-    areaMid: 'rgba(16, 185, 129, 0.10)',
-    ambientTop: 'rgba(0, 231, 1, 0.07)',
-    flameOuter: 0x00e701,
-    flameInner: 0xdcfce7,
-    sparkPrimary: 0x4ade80,
-    sparkSecondary: 0x38bdf8,
+    tier,
+    glowHex: rgbToNumber(glow),
+    coreStart: rgbToCss(coreStart),
+    coreMid: rgbToCss(coreMid),
+    coreEnd: rgbToCss(coreEnd),
+    areaTop: rgbaToCss(glow, areaTopAlpha),
+    areaMid: rgbaToCss(areaMid, areaMidAlpha),
+    ambientTop: rgbaToCss(glow, ambientAlpha),
+    auraRgb: glow,
+    flameOuter: rgbToNumber(flameOuter),
+    flameInner: rgbToNumber(flameInner),
+    sparkPrimary: rgbToNumber(sparkPrimary),
+    sparkSecondary: rgbToNumber(sparkSecondary),
   }
+}
+
+function getThermalPalette(multiplier: number): ThermalPalette {
+  const tier = getCrashRegime(multiplier).id
+  if (multiplier < 1.8) {
+    return blendPalette(REGIME_STOPS.emerald, REGIME_STOPS.emerald, 0, tier)
+  }
+  if (multiplier < 2.35) {
+    return blendPalette(REGIME_STOPS.emerald, REGIME_STOPS.cyan, (multiplier - 1.8) / 0.55, tier)
+  }
+  if (multiplier < 4.5) {
+    return blendPalette(REGIME_STOPS.cyan, REGIME_STOPS.cyan, 0, tier)
+  }
+  if (multiplier < 5.6) {
+    return blendPalette(REGIME_STOPS.cyan, REGIME_STOPS.gold, (multiplier - 4.5) / 1.1, tier)
+  }
+  if (multiplier < 13.5) {
+    return blendPalette(REGIME_STOPS.gold, REGIME_STOPS.gold, 0, tier)
+  }
+  if (multiplier < 16.5) {
+    return blendPalette(REGIME_STOPS.gold, REGIME_STOPS.plasma, (multiplier - 13.5) / 3, tier)
+  }
+  return blendPalette(REGIME_STOPS.plasma, REGIME_STOPS.plasma, 0, tier)
+}
+
+function clipSegmentToRect(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+): [number, number, number, number] | null {
+  const dx = x1 - x0
+  const dy = y1 - y0
+  let t0 = 0
+  let t1 = 1
+  const checks: Array<[number, number]> = [
+    [-dx, x0 - minX],
+    [dx, maxX - x0],
+    [-dy, y0 - minY],
+    [dy, maxY - y0],
+  ]
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-6) {
+      if (q < 0) return null
+    } else {
+      const r = q / p
+      if (p < 0) {
+        if (r > t1) return null
+        if (r > t0) t0 = r
+      } else {
+        if (r < t0) return null
+        if (r < t1) t1 = r
+      }
+    }
+  }
+  return [x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy]
 }
 
 function deterministicUnit(seed: number): number {
@@ -151,6 +316,9 @@ export function PixiCrashCanvas({
 }: PixiCrashCanvasProps) {
   const wrapperRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
+  const [contextLost, setContextLost] = useState(false)
+  const [recoveryEpoch, setRecoveryEpoch] = useState(0)
+  const recoveryAttemptsRef = useRef(0)
   const cashoutRef = useRef(cashoutFlash)
   const crashedRef = useRef(crashed)
   const multiplierRef = useRef(multiplier)
@@ -192,39 +360,110 @@ export function PixiCrashCanvas({
     const host = hostRef.current
     if (!host) return
     let disposed = false
+    let isContextLost = false
     let app: Application | null = null
     let observer: ResizeObserver | null = null
     let ticker: ((ticker: Ticker) => void) | null = null
+    let boundCanvas: HTMLCanvasElement | null = null
+    let handleContextLost: ((event: Event) => void) | null = null
+    let handleContextRestored: (() => void) | null = null
+    let recoveryTimer: ReturnType<typeof setTimeout> | null = null
     const shards: BurstShard[] = []
     const sparks: ThrusterSpark[] = []
+    const cashoutSparks: ThrusterSpark[] = []
 
     const mount = async () => {
       const rect = host.getBoundingClientRect()
       const width = Math.max(280, Math.round(rect.width || 680))
       const resolvedHeight = typeof height === 'number' ? height : Math.max(260, Number.parseFloat(height) || 380)
-      const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1))
+      const isMobileViewport =
+        typeof window !== 'undefined' &&
+        (window.innerWidth < 768 || (typeof navigator !== 'undefined' && /Mobi|Android/i.test(navigator.userAgent)))
+      const dpr = Math.min(isMobileViewport ? 1.5 : 2, Math.max(1, globalThis.devicePixelRatio || 1))
       const instance = new Application()
-      await instance.init({
-        width,
-        height: resolvedHeight,
-        antialias: true,
-        autoDensity: true,
-        resolution: dpr,
-        backgroundAlpha: 0,
-        preference: 'webgl',
-        failIfMajorPerformanceCaveat: false,
-      })
+      try {
+        await instance.init({
+          width,
+          height: resolvedHeight,
+          antialias: true,
+          autoDensity: true,
+          resolution: dpr,
+          backgroundAlpha: 0,
+          preference: 'webgl',
+          failIfMajorPerformanceCaveat: false,
+        })
+      } catch {
+        if (!disposed) setContextLost(true)
+        try {
+          instance.destroy(true, { children: true })
+        } catch {
+          // ignore cleanup failure on failed init
+        }
+        return
+      }
       if (disposed) {
         instance.destroy(true, { children: true })
         return
       }
       app = instance
+      setContextLost(false)
       host.replaceChildren(instance.canvas)
       instance.canvas.style.width = '100%'
       instance.canvas.style.height = '100%'
       instance.canvas.style.display = 'block'
 
+      boundCanvas = instance.canvas
+      handleContextLost = (event: Event) => {
+        event.preventDefault()
+        isContextLost = true
+        if (!disposed) setContextLost(true)
+        try {
+          if (instance.ticker.started) instance.ticker.stop()
+        } catch {
+          // ignore ticker stop errors during context loss
+        }
+        if (recoveryTimer) {
+          clearTimeout(recoveryTimer)
+          recoveryTimer = null
+        }
+        if (!disposed && recoveryAttemptsRef.current < 5) {
+          const backoffMs = 420 + recoveryAttemptsRef.current * 140
+          recoveryTimer = setTimeout(() => {
+            recoveryTimer = null
+            if (disposed || !isContextLost) return
+            recoveryAttemptsRef.current += 1
+            setRecoveryEpoch((epoch) => epoch + 1)
+          }, backoffMs)
+        }
+      }
+
+      handleContextRestored = () => {
+        isContextLost = false
+        if (recoveryTimer) {
+          clearTimeout(recoveryTimer)
+          recoveryTimer = null
+        }
+        if (disposed) return
+        recoveryAttemptsRef.current = 0
+        setContextLost(false)
+        try {
+          const next = host.getBoundingClientRect()
+          instance.renderer.resize(Math.max(280, Math.round(next.width || width)), resolvedHeight)
+          if (!instance.ticker.started) instance.ticker.start()
+        } catch {
+          if (recoveryAttemptsRef.current < 5) {
+            recoveryAttemptsRef.current += 1
+            setRecoveryEpoch((epoch) => epoch + 1)
+          }
+        }
+      }
+
+      boundCanvas.addEventListener('webglcontextlost', handleContextLost, false)
+      boundCanvas.addEventListener('webglcontextrestored', handleContextRestored, false)
+
+      const sceneRoot = new Container()
       const ambient = new Graphics()
+      const speedStreaks = new Graphics()
       const grid = new Graphics()
       const targetGuide = new Graphics()
       const area = new Graphics()
@@ -232,6 +471,7 @@ export function PixiCrashCanvas({
       const exhaustLayer = new Container()
       const shockwave = new Graphics()
       const shardLayer = new Container()
+      const cashoutSparkLayer = new Container()
       const rocketLayer = new Container()
       const rocketFlame = new Graphics()
       const rocketHull = new Graphics()
@@ -266,8 +506,9 @@ export function PixiCrashCanvas({
       rocketLayer.addChild(rocketFlame, rocketHull)
       rocketLayer.visible = false
 
-      instance.stage.addChild(
+      sceneRoot.addChild(
         ambient,
+        speedStreaks,
         grid,
         axisLabels,
         targetGuide,
@@ -276,9 +517,11 @@ export function PixiCrashCanvas({
         exhaustLayer,
         shockwave,
         shardLayer,
+        cashoutSparkLayer,
         beacon,
         rocketLayer,
       )
+      instance.stage.addChild(sceneRoot)
 
       const yLabels = Array.from({ length: 6 }, () => {
         const label = new Text({
@@ -339,8 +582,8 @@ export function PixiCrashCanvas({
         shards.push({ graphic, x: 0, y: 0, vx: 0, vy: 0, rotSpeed: 0, life: 1, maxLife: 0.72 })
       }
 
-      // Deterministic thruster exhaust spark pool (32 particles)
-      for (let i = 0; i < 32; i += 1) {
+      // Deterministic thruster exhaust spark pool (36 particles)
+      for (let i = 0; i < 36; i += 1) {
         const graphic = new Graphics()
           .circle(0, 0, 2.2)
           .fill({ color: 0xffffff, alpha: 1 })
@@ -359,10 +602,36 @@ export function PixiCrashCanvas({
         })
       }
 
+      // Deterministic cashout celebration spark pool (20 particles)
+      for (let i = 0; i < 20; i += 1) {
+        const graphic = new Graphics()
+          .poly([0, -3.4, 2.4, 0, 0, 3.4, -2.4, 0])
+          .fill({ color: 0xffffff, alpha: 1 })
+        graphic.visible = false
+        cashoutSparkLayer.addChild(graphic)
+        cashoutSparks.push({
+          graphic,
+          x: 0,
+          y: 0,
+          vx: 0,
+          vy: 0,
+          life: 1,
+          maxLife: 0.65,
+          tint: 0xfde047,
+          baseScale: 1,
+        })
+      }
+
       let clock = 0
+      let streakPhase = 0
       let internalFlightTime = 0
       let crashTimer = 0
+      let crashShakeTimer = 1
+      let cashoutTimer = 1
+      let cashoutShakeTimer = 1
+      let cashoutOrigin = { x: 0, y: 0, mult: 1 }
       let previousCrash = crashedRef.current
+      let previousCashout = cashoutRef.current
       let previousRunning = runningRef.current
       let smoothMaxY = 2.2
       let smoothMaxX = 8
@@ -371,6 +640,7 @@ export function PixiCrashCanvas({
       let emitSeed = 1
 
       const tick = (currentTicker: Ticker) => {
+        if (isContextLost || disposed) return
         const delta = reducedMotionRef.current ? 0.016 : Math.min(0.05, currentTicker.deltaMS / 1000)
         clock += delta
 
@@ -417,7 +687,80 @@ export function PixiCrashCanvas({
         const maxY = Math.max(2.2, smoothMaxY)
         const maxX = Math.max(8, smoothMaxX)
 
-        // Subtle ambient plot spotlight reflecting thermal tier
+        const tipProgressX = isIdle ? 0 : clamp(flightSeconds / maxX, 0.015, 0.92)
+        const tipProgressY = isIdle ? 0 : clamp((rawM - 1) / Math.max(0.001, maxY - 1), 0, 0.94)
+        const tipX = padLeft + chartW * tipProgressX
+        const tipY = baseline - chartH * tipProgressY
+
+        if (isCrashed && !previousCrash) {
+          crashTimer = 0
+          crashShakeTimer = 0
+          for (let i = 0; i < shards.length; i += 1) {
+            const s = shards[i]
+            const angle = (i / shards.length) * Math.PI * 2 + (deterministicUnit(i * 7 + rawM * 13) - 0.5) * 0.32
+            const speed = 90 + deterministicUnit(i * 19 + 5) * 195
+            s.x = tipX
+            s.y = tipY
+            s.vx = Math.cos(angle) * speed
+            s.vy = Math.sin(angle) * speed
+            s.rotSpeed = (i % 2 === 0 ? 1 : -1) * (4 + (i % 5) * 2)
+            s.life = 0
+            s.maxLife = 0.48 + (i % 5) * 0.11
+            s.graphic.visible = true
+          }
+        }
+        if (isCrashed) crashTimer += delta
+        if (crashShakeTimer < 0.45) crashShakeTimer += delta
+        previousCrash = isCrashed
+
+        if (isCashout && !previousCashout) {
+          cashoutTimer = 0
+          cashoutShakeTimer = 0
+          cashoutOrigin = { x: tipX, y: tipY, mult: rawM }
+          const bigWinCashout = rawM >= 5
+          for (let i = 0; i < cashoutSparks.length; i += 1) {
+            const sp = cashoutSparks[i]
+            const angle = (i / cashoutSparks.length) * Math.PI * 2 + (deterministicUnit(i * 11 + rawM * 5) - 0.5) * 0.25
+            const speed = (bigWinCashout ? 115 : 80) + deterministicUnit(i * 23 + 3) * (bigWinCashout ? 165 : 110)
+            sp.x = tipX
+            sp.y = tipY
+            sp.vx = Math.cos(angle) * speed
+            sp.vy = Math.sin(angle) * speed
+            sp.life = 0
+            sp.maxLife = (bigWinCashout ? 0.52 : 0.38) + deterministicUnit(i * 17) * 0.22
+            sp.tint = i % 3 === 0 ? 0xffffff : bigWinCashout || i % 2 === 0 ? 0xfbbf24 : 0x00e701
+            sp.baseScale = (bigWinCashout ? 1.15 : 0.85) + deterministicUnit(i * 29) * 0.6
+            sp.graphic.tint = sp.tint
+            sp.graphic.visible = !reducedMotionRef.current
+          }
+        }
+        if (cashoutTimer < 0.82) cashoutTimer += delta
+        if (cashoutShakeTimer < 0.38) cashoutShakeTimer += delta
+        previousCashout = isCashout
+
+        // Deterministic damped micro screen-shake on crash burst OR cashout win
+        if (!reducedMotionRef.current) {
+          let shakeX = 0
+          let shakeY = 0
+          if (crashShakeTimer < 0.42) {
+            const decay = Math.exp(-crashShakeTimer * 9.5) * (1 - crashShakeTimer / 0.42)
+            shakeX += Math.sin(crashShakeTimer * 74 + 0.4) * 7.5 * decay
+            shakeY += Math.cos(crashShakeTimer * 61 + 1.1) * 5.2 * decay
+          }
+          if (cashoutShakeTimer < 0.34) {
+            const amp = cashoutOrigin.mult >= 15 ? 6.5 : cashoutOrigin.mult >= 5 ? 5.2 : cashoutOrigin.mult >= 2 ? 3.0 : 1.8
+            const decay = Math.exp(-cashoutShakeTimer * 10.5) * (1 - cashoutShakeTimer / 0.34)
+            shakeX += Math.sin(cashoutShakeTimer * 66 + 0.8) * amp * decay
+            shakeY += Math.cos(cashoutShakeTimer * 52 + 0.3) * (amp * 0.72) * decay
+          }
+          sceneRoot.position.set(shakeX, shakeY)
+        } else if (sceneRoot.x !== 0 || sceneRoot.y !== 0) {
+          sceneRoot.position.set(0, 0)
+        }
+
+        const pulse = 0.5 + 0.5 * Math.sin(clock * 7.5)
+
+        // Escalating Multiplier Regime Aura backdrop wash + dynamic halo following the rocket
         ambient.clear()
         const washGrad = new FillGradient({
           type: 'linear',
@@ -425,21 +768,77 @@ export function PixiCrashCanvas({
           end: { x: 0, y: baseline },
           colorStops: isCrashed
             ? [
-                { offset: 0, color: 'rgba(237, 65, 99, 0.14)' },
+                { offset: 0, color: 'rgba(237, 65, 99, 0.18)' },
                 { offset: 1, color: 'rgba(15, 33, 46, 0.0)' },
               ]
             : isRunning
               ? [
                   { offset: 0, color: thermal.ambientTop },
+                  { offset: 0.55, color: rgbaToCss(thermal.auraRgb, 0.04) },
                   { offset: 1, color: 'rgba(15, 33, 46, 0.0)' },
                 ]
               : [
-                  { offset: 0, color: 'rgba(20, 117, 225, 0.04)' },
+                  { offset: 0, color: 'rgba(20, 117, 225, 0.045)' },
                   { offset: 1, color: 'rgba(15, 33, 46, 0.0)' },
                 ],
           textureSpace: 'global',
         })
         ambient.roundRect(padLeft, padTop, chartW, chartH, 10).fill(washGrad)
+
+        // Subtle regime bloom concentric rings centered on the live rocket position
+        if (isRunning && !isCrashed) {
+          const regimeBoost = rawM >= 15 ? 1.55 : rawM >= 5 ? 1.32 : rawM >= 2 ? 1.12 : 0.92
+          ambient
+            .circle(tipX, tipY, (62 + pulse * 14) * regimeBoost)
+            .fill({ color: thermal.glowHex, alpha: 0.045 + pulse * 0.025 })
+          ambient
+            .circle(tipX, tipY, (32 + pulse * 8) * regimeBoost)
+            .fill({ color: thermal.glowHex, alpha: 0.075 + pulse * 0.035 })
+        }
+
+        // Accelerating Cinema Speed Streak Lines past 2x / 5x / 10x / 50x
+        speedStreaks.clear()
+        if (isRunning && !isCrashed) {
+          const streakCount = rawM >= 50 ? 34 : rawM >= 10 ? 24 : rawM >= 5 ? 16 : rawM >= 2 ? 10 : 4
+          const streakVelocity = rawM >= 50 ? 520 : rawM >= 10 ? 355 : rawM >= 5 ? 245 : rawM >= 2 ? 160 : 78
+          const streakLenBase = rawM >= 50 ? 64 : rawM >= 10 ? 44 : rawM >= 5 ? 30 : rawM >= 2 ? 20 : 12
+          const streakAlphaBase = rawM >= 50 ? 0.44 : rawM >= 10 ? 0.32 : rawM >= 5 ? 0.24 : rawM >= 2 ? 0.16 : 0.08
+          const streakAngle = rawM >= 10 ? 0.42 : rawM >= 5 ? 0.36 : 0.28
+          const dirX = -Math.cos(streakAngle)
+          const dirY = Math.sin(streakAngle)
+          if (!reducedMotionRef.current) {
+            streakPhase += delta * streakVelocity
+          }
+
+          const wrapW = chartW + 140
+          const wrapH = chartH + 100
+          for (let i = 0; i < streakCount; i += 1) {
+            const u0 = deterministicUnit(i * 13.7 + 1.3)
+            const v0 = deterministicUnit(i * 29.1 + 4.7)
+            const speedMul = 0.72 + deterministicUnit(i * 7.9 + 2.1) * 0.65
+            const len = streakLenBase * (0.65 + deterministicUnit(i * 19.3) * 0.85)
+            const travel = streakPhase * speedMul
+            const rawX = ((u0 * wrapW + dirX * travel) % wrapW + wrapW) % wrapW
+            const rawY = ((v0 * wrapH + dirY * travel) % wrapH + wrapH) % wrapH
+            const sx = padLeft - 40 + rawX
+            const sy = padTop - 30 + rawY
+            const ex = sx - dirX * len
+            const ey = sy - dirY * len
+            const clipped = clipSegmentToRect(sx, sy, ex, ey, padLeft + 2, padTop + 2, padLeft + chartW - 2, baseline - 2)
+            if (!clipped) continue
+            const [cx0, cy0, cx1, cy1] = clipped
+            const isHotCore = rawM >= 10 && i % 4 === 0
+            speedStreaks
+              .moveTo(cx0, cy0)
+              .lineTo(cx1, cy1)
+              .stroke({
+                color: isHotCore ? 0xffffff : i % 3 === 0 ? thermal.sparkSecondary : thermal.glowHex,
+                alpha: clamp(streakAlphaBase * (0.65 + deterministicUnit(i * 5.3) * 0.65), 0.05, 0.72),
+                width: isHotCore ? 1.8 : rawM >= 50 ? 1.5 : 1.15,
+                cap: 'round',
+              })
+          }
+        }
 
         // Coordinate Gridlines & Dynamic Axis Ticks
         grid.clear()
@@ -509,30 +908,6 @@ export function PixiCrashCanvas({
         beacon.clear()
         shockwave.clear()
 
-        const tipProgressX = isIdle ? 0 : clamp(flightSeconds / maxX, 0.015, 0.92)
-        const tipProgressY = isIdle ? 0 : clamp((rawM - 1) / Math.max(0.001, maxY - 1), 0, 0.94)
-        const tipX = padLeft + chartW * tipProgressX
-        const tipY = baseline - chartH * tipProgressY
-
-        if (isCrashed && !previousCrash) {
-          crashTimer = 0
-          for (let i = 0; i < shards.length; i += 1) {
-            const s = shards[i]
-            const angle = (i / shards.length) * Math.PI * 2 + (deterministicUnit(i * 7 + rawM * 13) - 0.5) * 0.32
-            const speed = 90 + deterministicUnit(i * 19 + 5) * 195
-            s.x = tipX
-            s.y = tipY
-            s.vx = Math.cos(angle) * speed
-            s.vy = Math.sin(angle) * speed
-            s.rotSpeed = (i % 2 === 0 ? 1 : -1) * (4 + (i % 5) * 2)
-            s.life = 0
-            s.maxLife = 0.48 + (i % 5) * 0.11
-            s.graphic.visible = true
-          }
-        }
-        if (isCrashed) crashTimer += delta
-        previousCrash = isCrashed
-
         const tipXPct = (tipX / w) * 100
         const tipYPct = (tipY / h) * 100
         liveTipPctRef.current = { x: tipXPct, y: tipYPct }
@@ -541,8 +916,6 @@ export function PixiCrashCanvas({
           wrapperRef.current.style.setProperty('--crash-tip-x', `${tipXPct.toFixed(2)}%`)
           wrapperRef.current.style.setProperty('--crash-tip-y', `${tipYPct.toFixed(2)}%`)
         }
-
-        const pulse = 0.5 + 0.5 * Math.sin(clock * 7.5)
 
         if (isIdle) {
           rocketLayer.visible = false
@@ -583,7 +956,7 @@ export function PixiCrashCanvas({
           for (const pt of pts) area.lineTo(pt.x, pt.y)
           area.lineTo(tipX, baseline).closePath().fill(areaGrad)
 
-          // Ionized plasma trajectory ribbon
+          // Glowing Multi-Layer Plasma Rocket Trail
           const lineGrad = new FillGradient({
             type: 'linear',
             start: { x: padLeft, y: baseline },
@@ -602,28 +975,41 @@ export function PixiCrashCanvas({
           })
 
           const glowColor = isCrashed ? 0xed4163 : thermal.glowHex
+          const trailBoost = rawM >= 15 ? 1.25 : rawM >= 5 ? 1.15 : rawM >= 2 ? 1.06 : 1
 
-          // Wide outer ionized plasma bloom
+          // Layer 1: Wide outer ionized plasma bloom
           line.moveTo(pts[0].x, pts[0].y)
           for (let i = 1; i < pts.length; i += 1) line.lineTo(pts[i].x, pts[i].y)
-          line.stroke({ color: glowColor, alpha: 0.14 + pulse * 0.05, width: 18, cap: 'round', join: 'round' })
+          line.stroke({
+            color: glowColor,
+            alpha: (0.11 + pulse * 0.045) * trailBoost,
+            width: 24 * trailBoost,
+            cap: 'round',
+            join: 'round',
+          })
 
-          // Mid plasma halo
+          // Layer 2: Secondary plasma sheath
           line.moveTo(pts[0].x, pts[0].y)
           for (let i = 1; i < pts.length; i += 1) line.lineTo(pts[i].x, pts[i].y)
-          line.stroke({ color: glowColor, alpha: 0.34, width: 8.5, cap: 'round', join: 'round' })
+          line.stroke({
+            color: glowColor,
+            alpha: 0.28 + pulse * 0.06,
+            width: 12 * trailBoost,
+            cap: 'round',
+            join: 'round',
+          })
 
-          // Crisp gradient plasma core
+          // Layer 3: Crisp gradient plasma core
           line.moveTo(pts[0].x, pts[0].y)
           for (let i = 1; i < pts.length; i += 1) line.lineTo(pts[i].x, pts[i].y)
-          line.stroke({ fill: lineGrad, width: 3.8, cap: 'round', join: 'round' })
+          line.stroke({ fill: lineGrad, width: 4.2, cap: 'round', join: 'round' })
 
-          // White-hot leading plasma filament along upper 45% of curve
+          // Layer 4: White-hot inner leading filament along upper 55% of curve
           if (!isCrashed) {
-            const leadStart = Math.floor(pts.length * 0.55)
+            const leadStart = Math.floor(pts.length * 0.45)
             line.moveTo(pts[leadStart].x, pts[leadStart].y)
             for (let i = leadStart + 1; i < pts.length; i += 1) line.lineTo(pts[i].x, pts[i].y)
-            line.stroke({ color: 0xffffff, alpha: 0.55 + pulse * 0.25, width: 1.5, cap: 'round', join: 'round' })
+            line.stroke({ color: 0xffffff, alpha: 0.62 + pulse * 0.26, width: 1.7, cap: 'round', join: 'round' })
           }
 
           // Compute exact tangent angle at curve tip for the rocket cone
@@ -636,18 +1022,22 @@ export function PixiCrashCanvas({
             rocketLayer.position.set(tipX, tipY)
             rocketLayer.rotation = rocketAngle
 
-            // Animated plasma thruster plume behind nozzle
-            const flameLen = (14 + pulse * 9) * (thermal.tier === 'plasma' ? 1.35 : thermal.tier === 'gold' ? 1.18 : 1)
-            const flameWidth = 4.6 + pulse * 1.4
+            // Multi-layer animated plasma thruster plume behind nozzle
+            const tierScale =
+              thermal.tier === 'plasma' ? 1.48 : thermal.tier === 'gold' ? 1.28 : thermal.tier === 'cyan' ? 1.12 : 1
+            const flameLen = (15 + pulse * 10) * tierScale
+            const flameWidth = (4.8 + pulse * 1.5) * (0.95 + tierScale * 0.08)
             rocketFlame.clear()
             rocketFlame
+              .poly([-11, -flameWidth * 1.45, -12 - flameLen * 1.25, 0, -11, flameWidth * 1.45])
+              .fill({ color: thermal.glowHex, alpha: 0.28 })
               .poly([-12, -flameWidth, -12 - flameLen, 0, -12, flameWidth])
-              .fill({ color: thermal.flameOuter, alpha: 0.72 })
-              .poly([-12, -flameWidth * 0.52, -12 - flameLen * 0.65, 0, -12, flameWidth * 0.52])
-              .fill({ color: thermal.flameInner, alpha: 0.96 })
+              .fill({ color: thermal.flameOuter, alpha: 0.78 })
+              .poly([-12, -flameWidth * 0.5, -12 - flameLen * 0.64, 0, -12, flameWidth * 0.5])
+              .fill({ color: thermal.flameInner, alpha: 0.98 })
 
-            // Subtle plasma aura around rocket nose
-            beacon.circle(tipX, tipY, 20 + pulse * 7).fill({ color: glowColor, alpha: 0.14 + pulse * 0.08 })
+            // Plasma aura around rocket nose
+            beacon.circle(tipX, tipY, 22 + pulse * 8).fill({ color: glowColor, alpha: 0.16 + pulse * 0.08 })
             if (isCashout) {
               beacon.circle(tipX, tipY, 28 + pulse * 9).stroke({ color: 0xffce00, width: 2.5, alpha: 0.9 })
             }
@@ -655,7 +1045,8 @@ export function PixiCrashCanvas({
             // Emit deterministic thruster exhaust sparks while running
             if (isRunning && !reducedMotionRef.current) {
               sparkEmitAccum += delta
-              const emitInterval = thermal.tier === 'plasma' ? 0.018 : 0.028
+              const emitInterval =
+                thermal.tier === 'plasma' ? 0.014 : thermal.tier === 'gold' ? 0.02 : thermal.tier === 'cyan' ? 0.024 : 0.028
               while (sparkEmitAccum >= emitInterval) {
                 sparkEmitAccum -= emitInterval
                 const sp = sparks[sparkCursor % sparks.length]
@@ -663,7 +1054,7 @@ export function PixiCrashCanvas({
                 emitSeed += 1
                 const nozzleOffset = 14
                 const exhaustAngle = rocketAngle + Math.PI + (deterministicUnit(emitSeed * 3.7) - 0.5) * 0.62
-                const speed = 75 + deterministicUnit(emitSeed * 11.3) * 110
+                const speed = (78 + deterministicUnit(emitSeed * 11.3) * 115) * tierScale
                 sp.x = tipX - Math.cos(rocketAngle) * nozzleOffset
                 sp.y = tipY - Math.sin(rocketAngle) * nozzleOffset
                 sp.vx = Math.cos(exhaustAngle) * speed
@@ -671,16 +1062,17 @@ export function PixiCrashCanvas({
                 sp.life = 0
                 sp.maxLife = 0.28 + deterministicUnit(emitSeed * 5.9) * 0.22
                 sp.tint = emitSeed % 3 === 0 ? thermal.sparkSecondary : thermal.sparkPrimary
-                sp.baseScale = 0.7 + deterministicUnit(emitSeed * 9.1) * 0.9
+                sp.baseScale = 0.72 + deterministicUnit(emitSeed * 9.1) * 0.92
                 sp.graphic.tint = sp.tint
                 sp.graphic.visible = true
               }
             }
           } else {
             rocketLayer.visible = false
-            // Dramatic expanding dual shockwave rings + debris blast flash on crash
+            // Dramatic expanding triple shockwave rings + debris blast flash on crash
             const t1 = clamp(crashTimer / 0.68, 0, 1)
-            const t2 = clamp((crashTimer - 0.09) / 0.76, 0, 1)
+            const t2 = clamp((crashTimer - 0.08) / 0.76, 0, 1)
+            const t3 = clamp((crashTimer - 0.16) / 0.82, 0, 1)
             const flashAlpha = clamp(1 - crashTimer * 4.2, 0, 1)
 
             if (flashAlpha > 0) {
@@ -695,7 +1087,7 @@ export function PixiCrashCanvas({
             }
 
             if (t1 < 1) {
-              const r1 = 12 + t1 * 124
+              const r1 = 12 + t1 * (reducedMotionRef.current ? 42 : 128)
               shockwave.circle(tipX, tipY, r1).stroke({
                 color: 0xed4163,
                 width: 4 * (1 - t1 * 0.65),
@@ -707,8 +1099,8 @@ export function PixiCrashCanvas({
               })
             }
 
-            if (t2 > 0 && t2 < 1) {
-              const r2 = 8 + t2 * 162
+            if (t2 > 0 && t2 < 1 && !reducedMotionRef.current) {
+              const r2 = 8 + t2 * 168
               shockwave.circle(tipX, tipY, r2).stroke({
                 color: 0xf97316,
                 width: 2.5 * (1 - t2 * 0.5),
@@ -716,8 +1108,51 @@ export function PixiCrashCanvas({
               })
             }
 
+            if (t3 > 0 && t3 < 1 && !reducedMotionRef.current) {
+              const r3 = 16 + t3 * 204
+              shockwave.circle(tipX, tipY, r3).stroke({
+                color: 0xffd1dc,
+                width: 1.5,
+                alpha: (1 - t3) * 0.48,
+              })
+            }
+
             beacon.circle(tipX, tipY, 6.5).fill({ color: 0xed4163, alpha: 0.95 })
             beacon.circle(tipX, tipY, 3).fill({ color: 0xffe4e6, alpha: 0.98 })
+          }
+        }
+
+        // Expanding golden/emerald shockwave rings on cashout win (extra intense for >= 5x big cashouts)
+        if (cashoutTimer < 0.78) {
+          const isBigCashout = cashoutOrigin.mult >= 5
+          const primaryRingColor = isBigCashout ? 0xffce00 : 0x00e701
+          const secondaryRingColor = isBigCashout ? 0xffffff : 0xfbbf24
+          const ct1 = clamp(cashoutTimer / 0.62, 0, 1)
+          const ct2 = clamp((cashoutTimer - 0.1) / 0.68, 0, 1)
+          const flashA = clamp(1 - cashoutTimer * 4.5, 0, 1)
+
+          if (flashA > 0) {
+            shockwave.circle(cashoutOrigin.x, cashoutOrigin.y, 26 + (1 - flashA) * 38).fill({
+              color: primaryRingColor,
+              alpha: flashA * (isBigCashout ? 0.46 : 0.34),
+            })
+          }
+          if (ct1 < 1) {
+            const maxR1 = reducedMotionRef.current ? 46 : isBigCashout ? 172 : 122
+            const r1 = 10 + ct1 * maxR1
+            shockwave.circle(cashoutOrigin.x, cashoutOrigin.y, r1).stroke({
+              color: primaryRingColor,
+              width: (isBigCashout ? 4.2 : 3.2) * (1 - ct1 * 0.6),
+              alpha: (1 - ct1) * 0.95,
+            })
+          }
+          if (ct2 > 0 && ct2 < 1 && !reducedMotionRef.current) {
+            const r2 = 12 + ct2 * (isBigCashout ? 216 : 154)
+            shockwave.circle(cashoutOrigin.x, cashoutOrigin.y, r2).stroke({
+              color: secondaryRingColor,
+              width: isBigCashout ? 2.6 : 1.8,
+              alpha: (1 - ct2) * (isBigCashout ? 0.85 : 0.62),
+            })
           }
         }
 
@@ -737,6 +1172,25 @@ export function PixiCrashCanvas({
           sp.graphic.position.set(sp.x, sp.y)
           sp.graphic.alpha = (1 - ratio) * 0.9
           sp.graphic.scale.set(sp.baseScale * (1 - ratio * 0.72))
+        }
+
+        // Update deterministic cashout celebration sparks
+        for (let i = 0; i < cashoutSparks.length; i += 1) {
+          const sp = cashoutSparks[i]
+          if (!sp.graphic.visible) continue
+          sp.life += delta
+          if (sp.life >= sp.maxLife) {
+            sp.graphic.visible = false
+            continue
+          }
+          sp.x += sp.vx * delta
+          sp.y += sp.vy * delta
+          sp.vy += 90 * delta
+          const ratio = clamp(sp.life / sp.maxLife, 0, 1)
+          sp.graphic.position.set(sp.x, sp.y)
+          sp.graphic.rotation = ratio * 4.5
+          sp.graphic.alpha = (1 - ratio) * 0.95
+          sp.graphic.scale.set(sp.baseScale * (1 - ratio * 0.6))
         }
 
         // Update bust shatter debris shards
@@ -762,7 +1216,7 @@ export function PixiCrashCanvas({
       ticker = tick
       instance.ticker.add(tick)
       observer = new ResizeObserver(() => {
-        if (!app || disposed) return
+        if (!app || disposed || isContextLost) return
         const next = host.getBoundingClientRect()
         app.renderer.resize(Math.max(280, Math.round(next.width || width)), resolvedHeight)
       })
@@ -772,16 +1226,26 @@ export function PixiCrashCanvas({
     void mount()
     return () => {
       disposed = true
+      if (recoveryTimer) {
+        clearTimeout(recoveryTimer)
+        recoveryTimer = null
+      }
+      if (boundCanvas) {
+        if (handleContextLost) boundCanvas.removeEventListener('webglcontextlost', handleContextLost, false)
+        if (handleContextRestored) boundCanvas.removeEventListener('webglcontextrestored', handleContextRestored, false)
+        boundCanvas = null
+      }
       observer?.disconnect()
       if (app && ticker) app.ticker.remove(ticker)
       app?.destroy(true, { children: true, texture: false })
       app = null
       host.replaceChildren()
     }
-  }, [height])
+  }, [height, recoveryEpoch])
 
   const isIdle = !running && !crashed && multiplier <= 1.005
-  const thermalTier = multiplier >= 10 ? 'plasma' : multiplier >= 2.5 ? 'gold' : 'emerald'
+  const regime = getCrashRegime(multiplier)
+  const thermalTier = regime.id
 
   const multiplierTextClass = crashed
     ? 'text-[var(--accent-danger)] drop-shadow-[0_0_30px_rgba(237,65,99,0.65)]'
@@ -789,16 +1253,36 @@ export function PixiCrashCanvas({
       ? 'text-[var(--accent-gold)] drop-shadow-[0_0_28px_rgba(255,206,0,0.52)]'
       : running
         ? thermalTier === 'plasma'
-          ? 'text-[#f5d0fe] drop-shadow-[0_0_34px_rgba(217,70,239,0.68)]'
+          ? 'text-[#f5d0fe] drop-shadow-[0_0_36px_rgba(232,121,249,0.72)]'
           : thermalTier === 'gold'
-            ? 'text-[#fef08a] drop-shadow-[0_0_32px_rgba(251,191,36,0.58)]'
-            : 'text-white drop-shadow-[0_0_30px_rgba(0,231,1,0.45)]'
+            ? 'text-[#fef08a] drop-shadow-[0_0_32px_rgba(251,191,36,0.62)]'
+            : thermalTier === 'cyan'
+              ? 'text-[#e0f2fe] drop-shadow-[0_0_32px_rgba(34,211,238,0.62)]'
+              : 'text-white drop-shadow-[0_0_30px_rgba(0,231,1,0.48)]'
         : 'text-white/95 drop-shadow-[0_4px_20px_rgba(0,0,0,0.45)]'
+
+  const regimeBorderAuraClass = crashed
+    ? 'border-[var(--accent-danger)]/60 shadow-[inset_0_0_36px_rgba(237,65,99,0.22),0_0_24px_rgba(237,65,99,0.18)]'
+    : cashoutFlash
+      ? 'border-[var(--accent-gold)]/70 shadow-[inset_0_0_36px_rgba(255,206,0,0.24),0_0_28px_rgba(255,206,0,0.22)]'
+      : running
+        ? thermalTier === 'plasma'
+          ? 'border-fuchsia-400/65 shadow-[inset_0_0_44px_rgba(217,70,239,0.26),0_0_30px_rgba(217,70,239,0.22)]'
+          : thermalTier === 'gold'
+            ? 'border-amber-400/60 shadow-[inset_0_0_38px_rgba(251,191,36,0.22),0_0_26px_rgba(251,191,36,0.18)]'
+            : thermalTier === 'cyan'
+              ? 'border-cyan-400/55 shadow-[inset_0_0_34px_rgba(34,211,238,0.18),0_0_24px_rgba(34,211,238,0.16)]'
+              : 'border-[var(--accent-primary)]/45 shadow-[inset_0_0_30px_rgba(0,231,1,0.14)]'
+        : 'border-[var(--border)]'
+
+  const fallbackStroke = crashed ? '#ed4163' : regime.accentHex
+  const fallbackTipX = isIdle ? 58 : clamp(58 + Math.min(1, Math.log10(Math.max(1, multiplier)) / 1.4) * 520, 90, 595)
+  const fallbackTipY = isIdle ? 320 : clamp(320 - Math.min(1, Math.log10(Math.max(1, multiplier)) / 1.4) * 245, 56, 305)
 
   return (
     <div
       ref={wrapperRef}
-      className={`relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)] ${className ?? ''}`}
+      className={`relative overflow-hidden rounded-2xl border bg-[var(--bg-canvas)] transition-all duration-300 ${regimeBorderAuraClass} ${className ?? ''}`}
       style={{
         width: '100%',
         height,
@@ -810,6 +1294,43 @@ export function PixiCrashCanvas({
       aria-label="Crash live parabolic multiplier chart"
     >
       <div ref={hostRef} className="h-full w-full" />
+
+      {/* Resilient SVG Parabolic Fallback when WebGL Context is Recovering */}
+      {contextLost && (
+        <svg
+          viewBox="0 0 640 360"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full"
+        >
+          <defs>
+            <linearGradient id="crash-fallback-area" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={fallbackStroke} stopOpacity="0.28" />
+              <stop offset="100%" stopColor={fallbackStroke} stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          {[80, 140, 200, 260, 320].map((gy) => (
+            <line key={gy} x1="56" y1={gy} x2="612" y2={gy} stroke="#243847" strokeOpacity="0.55" strokeWidth="1" />
+          ))}
+          {!isIdle && (
+            <>
+              <path
+                d={`M 58 320 Q ${(58 + fallbackTipX) * 0.56} 320 ${fallbackTipX} ${fallbackTipY} L ${fallbackTipX} 320 Z`}
+                fill="url(#crash-fallback-area)"
+              />
+              <path
+                d={`M 58 320 Q ${(58 + fallbackTipX) * 0.56} 320 ${fallbackTipX} ${fallbackTipY}`}
+                fill="none"
+                stroke={fallbackStroke}
+                strokeWidth="4"
+                strokeLinecap="round"
+              />
+              <circle cx={fallbackTipX} cy={fallbackTipY} r="7" fill={fallbackStroke} />
+              <circle cx={fallbackTipX} cy={fallbackTipY} r="3" fill="#ffffff" />
+            </>
+          )}
+        </svg>
+      )}
 
       {/* Brief Crimson Debris Flash Vignette on Crash */}
       <AnimatePresence>
@@ -826,6 +1347,21 @@ export function PixiCrashCanvas({
         )}
       </AnimatePresence>
 
+      {/* Brief Golden/Emerald Cashout Burst Vignette */}
+      <AnimatePresence>
+        {cashoutFlash && !reducedMotion && (
+          <motion.div
+            key="cashout-flash-vignette"
+            initial={{ opacity: 0.65 }}
+            animate={{ opacity: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.55, ease: 'easeOut' }}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-2xl bg-[radial-gradient(circle_at_center,rgba(255,206,0,0.24),rgba(0,231,1,0.18)_78%)]"
+          />
+        )}
+      </AnimatePresence>
+
       {/* Centered GamPo Tabular Multiplier Readout */}
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
         <motion.div
@@ -834,7 +1370,7 @@ export function PixiCrashCanvas({
             crashed && !reducedMotion
               ? { scale: 1.2, opacity: 0.92 }
               : cashoutFlash && !reducedMotion
-                ? { scale: 1.08 }
+                ? { scale: 1.1 }
                 : false
           }
           animate={
@@ -856,7 +1392,7 @@ export function PixiCrashCanvas({
               CRASHED @ {multiplier.toFixed(2)}×
             </span>
           ) : cashoutFlash ? (
-            <span className="mt-3 rounded-full border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/20 px-4 py-1 text-xs font-black uppercase tracking-[0.18em] text-[var(--accent-primary)] backdrop-blur-sm">
+            <span className="mt-3 rounded-full border border-[var(--accent-gold)]/70 bg-[#2a2107]/88 px-4 py-1 text-xs font-black uppercase tracking-[0.18em] text-[var(--accent-gold)] shadow-[0_0_24px_rgba(255,206,0,0.38)] backdrop-blur-sm">
               COLLECTED @ {multiplier.toFixed(2)}×
             </span>
           ) : isIdle ? (
@@ -865,28 +1401,28 @@ export function PixiCrashCanvas({
             </span>
           ) : (
             <span
-              className={`mt-2.5 inline-flex items-center gap-1.5 rounded-full border bg-[var(--bg-panel)]/75 px-3 py-0.5 text-[11px] font-bold uppercase tracking-[0.16em] transition-colors ${
+              className={`mt-2.5 inline-flex items-center gap-1.5 rounded-full border bg-[var(--bg-panel)]/80 px-3 py-0.5 text-[11px] font-bold uppercase tracking-[0.16em] transition-colors ${
                 thermalTier === 'plasma'
-                  ? 'border-fuchsia-400/45 text-fuchsia-300'
+                  ? 'border-fuchsia-400/55 text-fuchsia-200 shadow-[0_0_18px_rgba(232,121,249,0.35)]'
                   : thermalTier === 'gold'
-                    ? 'border-amber-400/45 text-amber-300'
-                    : 'border-[var(--accent-primary)]/30 text-[var(--accent-primary)]'
+                    ? 'border-amber-400/55 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.3)]'
+                    : thermalTier === 'cyan'
+                      ? 'border-cyan-400/55 text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.28)]'
+                      : 'border-[var(--accent-primary)]/40 text-[var(--accent-primary)]'
               }`}
             >
               <span
-                className={`h-1.5 w-1.5 animate-pulse rounded-full ${
+                className={`h-1.5 w-1.5 rounded-full ${reducedMotion ? '' : 'animate-pulse'} ${
                   thermalTier === 'plasma'
                     ? 'bg-fuchsia-400'
                     : thermalTier === 'gold'
                       ? 'bg-amber-400'
-                      : 'bg-[var(--accent-primary)]'
+                      : thermalTier === 'cyan'
+                        ? 'bg-cyan-400'
+                        : 'bg-[var(--accent-primary)]'
                 }`}
               />
-              {thermalTier === 'plasma'
-                ? 'Hyper Plasma'
-                : thermalTier === 'gold'
-                  ? 'Overdrive'
-                  : 'Climbing'}
+              {regime.label}
             </span>
           )}
         </motion.div>
