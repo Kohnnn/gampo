@@ -29,6 +29,7 @@ export function PacksGame() {
   const reelItems = useMemo<CaseReelItem[]>(() => pack.items.map((label, index) => ({ id: `${kind}-${index}`, label, rarity: index === pack.items.length - 1 ? 'mythic' : kind === 'rare' && index === 2 ? 'epic' : kind, color: rarityColors[index === pack.items.length - 1 ? 'mythic' : kind] })), [kind, pack.items])
 
   const onPlay = useCallback(() => {
+    if (spinning) return
     const amount = pack.cost
     if (!placeStake(amount, 'packs')) return
     const index = nextInt(`packs:${kind}:index`, reelItems.length)
@@ -38,7 +39,7 @@ export function PacksGame() {
     setSpinning(true)
     setRoundKey((value) => value + 1)
     playSound('spin')
-  }, [kind, pack.cost, placeStake, reelItems.length])
+  }, [kind, pack.cost, placeStake, reelItems.length, spinning])
 
   const onDrop = useCallback((item: CaseReelItem) => {
     const rarity = item.rarity ?? kind
@@ -54,7 +55,7 @@ export function PacksGame() {
     playSound(multiplier >= 4 ? 'bigwin' : 'drop')
   }, [creditReturn, kind, pack.mult, stake])
 
-  return <GameWorkspace game="packs" onPlay={onPlay} results={results}>
+  return <GameWorkspace game="packs" onPlay={onPlay} activeRound={spinning} results={results}>
     <div className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs uppercase tracking-[.2em] text-gold-300">Luxury foil collection</p><h2 className="text-xl font-bold">{revealed ?? 'Select a booster pack'}</h2></div><div className="flex gap-2">{(Object.keys(packData) as PackKind[]).map((item) => <button key={item} type="button" onClick={() => !spinning && setKind(item)} className={`rounded-xl border px-3 py-2 text-xs capitalize ${kind === item ? 'border-gold-300/70 bg-gold-300/15 text-gold-100' : 'border-white/10 text-slate-400'}`}>{item} · {packData[item].cost} GC</button>)}</div></div>
       <div className="relative overflow-hidden rounded-2xl border border-gold-300/20 bg-gradient-to-br from-gold-300/10 via-black/30 to-fuchsia-500/10 p-3"><img src={pack.image} alt={`${kind} foil pack`} className="pointer-events-none absolute right-4 top-4 h-24 w-24 object-contain opacity-70" loading="eager"/><PixiCaseReel key={`${roundKey}-${kind}`} items={reelItems} spinning={spinning} selectedIndex={selectedIndex} onDrop={onDrop} /><div className="pointer-events-none absolute inset-0 bg-[linear-gradient(120deg,transparent,rgba(255,255,255,.14),transparent)] opacity-50"/></div>
       {revealed && <div className="rounded-2xl border border-fuchsia-300/40 bg-fuchsia-300/10 p-4 text-center"><p className="text-xs uppercase tracking-[.2em] text-fuchsia-200">Holographic reveal</p><p className="mt-1 text-2xl font-black text-white">{revealed}</p><p className="mt-1 text-sm text-slate-300">Drop confirmed at {pack.mult.toFixed(2)}x base value</p></div>}

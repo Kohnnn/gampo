@@ -100,7 +100,7 @@ export function DrillGame() {
 
   const startRound = useCallback(
     (nextStake: number) => {
-      if (!placeStake(nextStake, 'drill')) return
+      if (active || !placeStake(nextStake, 'drill')) return
       const fairness = nextRoll('drill')
       const targetBias = Math.min(0.18, (depthTarget - 100) / 7000)
       const sampledCollapse = Math.min(
@@ -118,7 +118,7 @@ export function DrillGame() {
       setActive(true)
       playSound('spin')
     },
-    [depthTarget, placeStake],
+    [active, depthTarget, placeStake],
   )
 
   const drill = useCallback(() => {

@@ -184,6 +184,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     const pad = 12
     const gap = 8
     let initialized = false
+    let appInitialized = false
+    let canvasEl: HTMLCanvasElement | null = null
     let currentGrid: string[][] = spinSlot(template.id, stakeRef.current).grid
     const assetLoads = new Map<string, Promise<Texture>>()
     const loadedTextures = new Map<string, Texture>()
@@ -253,7 +255,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       })
     }
 
-    const layout = () => {
+    const layout = (isResizeEvent = false) => {
+      if (cancelled || !app.renderer) return
+      if (isResizeEvent && initialized && (host.clientWidth <= 0 || host.clientHeight <= 0)) {
+        return
+      }
       width = Math.max(320, host.clientWidth || 640)
       height = Math.max(340, host.clientHeight || 420)
       frameW = Math.min(width - 40, 640)
@@ -334,122 +340,136 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       renderSymbols(currentGrid, false, Array.from({ length: template.reels }, () => true))
     }
 
-    const handleResize = () => layout()
+    const handleResize = () => layout(true)
 
     const init = async () => {
-      await app.init({
-        antialias: true,
-        background: 0x030712,
-        preference: 'webgl',
-        resolution: Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1)),
-        autoDensity: true,
-      })
-      if (cancelled || !host) {
-        app.destroy(true, { children: true })
-        return
-      }
-      app.stage.addChild(stage)
-      host.appendChild(app.canvas)
-      app.canvas.style.display = 'block'
-      app.canvas.style.width = '100%'
-      app.canvas.style.height = '100%'
-      app.canvas.setAttribute('aria-label', ariaLabel)
-
-      // Preload all template symbol assets upfront
-      template.symbols.forEach((sym) => {
-        if (!assetLoads.has(sym.asset)) {
-          const p = Assets.load<Texture>(sym.asset)
-          assetLoads.set(sym.asset, p)
-          void p.then((tex) => { loadedTextures.set(sym.asset, tex) }).catch(() => undefined)
+      try {
+        await app.init({
+          antialias: true,
+          background: 0x030712,
+          preference: 'webgl',
+          resolution: Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1)),
+          autoDensity: true,
+        })
+        appInitialized = true
+        if (cancelled || !host) {
+          try { app.destroy(true, { children: true }) } catch { /* optional cleanup */ }
+          return
         }
-      })
+        canvasEl = app.canvas
+        app.stage.addChild(stage)
+        host.appendChild(app.canvas)
+        app.canvas.style.display = 'block'
+        app.canvas.style.width = '100%'
+        app.canvas.style.height = '100%'
+        app.canvas.setAttribute('aria-label', ariaLabel)
 
-      layout()
-
-      const ticker = (tickerArg: { deltaTime: number }) => {
-        if (!initialized) return
-        const active = spinRef.current
-        if (!active) return
-        active.elapsed += tickerArg.deltaTime / 60
-        const duration = speedDurations[active.speed]
-        const reelTop = frameY + pad
-        let allStopped = true
-
-        for (let column = 0; column < template.reels; column += 1) {
-          const stopAt = active.speed === 'instant' ? 0 : duration * (0.58 + column * 0.1)
-          if (active.elapsed >= stopAt) active.stopped[column] = true
-          const columnContainer = columnContainers[column]
-          if (columnContainer) {
-            const settle = active.stopped[column] ? Math.min(1, Math.max(0, (active.elapsed - stopAt) / 0.24)) : 0
-            const overshoot = Math.sin(settle * Math.PI) * (1 - settle) * 0.06
-            columnContainer.scale.y = 1 + overshoot
-            columnContainer.position.y = reelTop - overshoot * 28
+        // Preload all template symbol assets upfront
+        template.symbols.forEach((sym) => {
+          if (!assetLoads.has(sym.asset)) {
+            const p = Assets.load<Texture>(sym.asset)
+            assetLoads.set(sym.asset, p)
+            void p.then((tex) => { loadedTextures.set(sym.asset, tex) }).catch(() => undefined)
           }
-          if (!active.stopped[column]) {
-            allStopped = false
-            const cycle = Math.floor(active.elapsed * 22 + column * 3)
-            if (cycle !== active.lastCycle[column]) {
-              active.lastCycle[column] = cycle
-              const columnGrid = active.result.grid[column] ?? []
-              columnGrid.forEach((_, row) => {
-                const symbol = template.symbols[(cycle + row + column) % template.symbols.length]
-                const cell = columnViews[column]?.[row]
-                if (!cell) return
-                cell.label.text = symbol.label
-                drawCell(cell, symbolColor(cycle + row), false, cellW, cellH)
-                setArtwork(cell, symbol.asset)
-              })
-            }
-          }
-        }
-
-        currentGrid = active.result.grid
-        renderSymbols(active.result.grid, !allStopped, active.stopped)
-
-        const counterProgress = Math.min(1, Math.max(0, (active.elapsed - duration) / 0.65))
-        const easedCounter = 1 - Math.pow(1 - counterProgress, 3)
-        winCounter.text = `${(active.result.totalPayout * easedCounter).toFixed(2)} GC`
-        const pulse = 0.85 + Math.sin(active.elapsed * 7) * 0.08
-        glow.alpha = allStopped ? pulse : 0.92
-        spotlight.alpha = allStopped && active.result.totalPayout > 0 ? 0.6 + Math.sin(active.elapsed * 5) * 0.25 : 0.2
-        streaks.clear()
-        if (!allStopped) {
-          for (let stripe = 0; stripe < 8; stripe += 1) {
-            const y = frameY + pad + ((active.elapsed * 260 + stripe * 32) % Math.max(1, frameH - pad * 2))
-            streaks.rect(frameX + pad, y, frameW - pad * 2, 2)
-            streaks.fill({ color: 0x8be9ff, alpha: 0.05 + stripe * 0.008 })
-          }
-        }
-        sparkles.forEach((sparkle, index) => {
-          sparkle.alpha = allStopped && active.result.totalPayout > 0 ? 0.2 + (Math.sin(active.elapsed * 4 + index) + 1) * 0.3 : 0.04
         })
 
-        if (allStopped && active.elapsed >= duration + 0.24) {
-          columnContainers.forEach((col) => {
-            col.scale.y = 1
-            col.position.y = reelTop
-          })
-          spinRef.current = null
-          playSound(active.result.totalPayout > 0 ? 'win' : 'lose')
-          onCompleteRef.current?.(active.result)
-        }
-      }
+        layout(false)
 
-      app.ticker.add(ticker)
-      const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null
-      observer?.observe(host)
-      ;(app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: typeof ticker }).__slotObserver = observer ?? undefined
-      ;(app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: typeof ticker }).__slotTicker = ticker
+        const ticker = (tickerArg: { deltaTime: number }) => {
+          if (!initialized || cancelled) return
+          const active = spinRef.current
+          if (!active) return
+          active.elapsed += tickerArg.deltaTime / 60
+          const duration = speedDurations[active.speed]
+          const reelTop = frameY + pad
+          let allStopped = true
+
+          for (let column = 0; column < template.reels; column += 1) {
+            const stopAt = active.speed === 'instant' ? 0 : duration * (0.58 + column * 0.1)
+            if (active.elapsed >= stopAt) active.stopped[column] = true
+            const columnContainer = columnContainers[column]
+            if (columnContainer) {
+              const settle = active.stopped[column] ? Math.min(1, Math.max(0, (active.elapsed - stopAt) / 0.24)) : 0
+              const overshoot = Math.sin(settle * Math.PI) * (1 - settle) * 0.06
+              columnContainer.scale.y = 1 + overshoot
+              columnContainer.position.y = reelTop - overshoot * 28
+            }
+            if (!active.stopped[column]) {
+              allStopped = false
+              const cycle = Math.floor(active.elapsed * 22 + column * 3)
+              if (cycle !== active.lastCycle[column]) {
+                active.lastCycle[column] = cycle
+                const columnGrid = active.result.grid[column] ?? []
+                columnGrid.forEach((_, row) => {
+                  const symbol = template.symbols[(cycle + row + column) % template.symbols.length]
+                  const cell = columnViews[column]?.[row]
+                  if (!cell) return
+                  cell.label.text = symbol.label
+                  drawCell(cell, symbolColor(cycle + row), false, cellW, cellH)
+                  setArtwork(cell, symbol.asset)
+                })
+              }
+            }
+          }
+
+          currentGrid = active.result.grid
+          renderSymbols(active.result.grid, !allStopped, active.stopped)
+
+          const counterProgress = Math.min(1, Math.max(0, (active.elapsed - duration) / 0.65))
+          const easedCounter = 1 - Math.pow(1 - counterProgress, 3)
+          winCounter.text = `${(active.result.totalPayout * easedCounter).toFixed(2)} GC`
+          const pulse = 0.85 + Math.sin(active.elapsed * 7) * 0.08
+          glow.alpha = allStopped ? pulse : 0.92
+          spotlight.alpha = allStopped && active.result.totalPayout > 0 ? 0.6 + Math.sin(active.elapsed * 5) * 0.25 : 0.2
+          streaks.clear()
+          if (!allStopped) {
+            for (let stripe = 0; stripe < 8; stripe += 1) {
+              const y = frameY + pad + ((active.elapsed * 260 + stripe * 32) % Math.max(1, frameH - pad * 2))
+              streaks.rect(frameX + pad, y, frameW - pad * 2, 2)
+              streaks.fill({ color: 0x8be9ff, alpha: 0.05 + stripe * 0.008 })
+            }
+          }
+          sparkles.forEach((sparkle, index) => {
+            sparkle.alpha = allStopped && active.result.totalPayout > 0 ? 0.2 + (Math.sin(active.elapsed * 4 + index) + 1) * 0.3 : 0.04
+          })
+
+          if (allStopped && active.elapsed >= duration + 0.24) {
+            columnContainers.forEach((col) => {
+              col.scale.y = 1
+              col.position.y = reelTop
+            })
+            spinRef.current = null
+            playSound(active.result.totalPayout > 0 ? 'win' : 'lose')
+            onCompleteRef.current?.(active.result)
+          }
+        }
+
+        app.ticker.add(ticker)
+        const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null
+        observer?.observe(host)
+        ;(app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: typeof ticker }).__slotObserver = observer ?? undefined
+        ;(app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: typeof ticker }).__slotTicker = ticker
+      } catch {
+        host.dataset.pixiFallback = 'true'
+      }
     }
     void init()
     return () => {
       cancelled = true
       const internal = app as Application & { __slotObserver?: ResizeObserver; __slotTicker?: (ticker: { deltaTime: number }) => void }
       internal.__slotObserver?.disconnect()
-      if (internal.__slotTicker) app.ticker.remove(internal.__slotTicker)
-      app.destroy(true, { children: true, texture: false, context: true })
+      internal.__slotObserver = undefined
+      if (appInitialized && internal.__slotTicker) {
+        try { app.ticker.remove(internal.__slotTicker) } catch { /* ticker already stopped */ }
+      }
+      internal.__slotTicker = undefined
+      if (appInitialized) {
+        try { app.destroy(true, { children: true, texture: false, context: true }) } catch { /* optional cleanup */ }
+      }
       appRef.current = null
       spinRef.current = null
+      try { canvasEl?.remove() } catch { /* already detached */ }
+      canvasEl = null
       if (host) host.replaceChildren()
     }
   }, [ariaLabel, template])

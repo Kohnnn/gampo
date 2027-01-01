@@ -280,13 +280,20 @@ export const PixiRouletteWheel = forwardRef<PixiRouletteWheelHandle, PixiRoulett
     const host = hostRef.current
     if (!host) return
     let disposed = false
+    let initialized = false
     let observer: ResizeObserver | null = null
+    let tickFn: ((ticker: Ticker) => void) | null = null
+    let canvasEl: HTMLCanvasElement | null = null
     const app = new Application()
     appRef.current = app
 
     const setup = async () => {
       try {
         const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1))
+        const initBounds = host.getBoundingClientRect()
+        const fallbackSize = typeof size === 'number' ? size : 340
+        const initWidth = Math.max(220, Math.round(initBounds.width || fallbackSize))
+        const initHeight = Math.max(220, Math.round(initBounds.height || fallbackSize))
         await app.init({
           preference: 'webgl',
           failIfMajorPerformanceCaveat: false,
@@ -294,9 +301,15 @@ export const PixiRouletteWheel = forwardRef<PixiRouletteWheelHandle, PixiRoulett
           autoDensity: true,
           resolution: dpr,
           backgroundAlpha: 0,
-          resizeTo: host,
+          width: initWidth,
+          height: initHeight,
         })
-        if (disposed) return
+        initialized = true
+        if (disposed) {
+          try { app.destroy(true) } catch { /* optional renderer cleanup */ }
+          return
+        }
+        canvasEl = app.canvas
         host.appendChild(app.canvas)
         app.canvas.style.display = 'block'
         app.canvas.style.width = '100%'
@@ -305,11 +318,15 @@ export const PixiRouletteWheel = forwardRef<PixiRouletteWheelHandle, PixiRoulett
         const root = new Container()
         app.stage.addChild(root)
 
-        const layout = () => {
-          if (disposed) return
+        const layout = (isResizeEvent = false) => {
+          if (disposed || !app.renderer) return
           const bounds = host.getBoundingClientRect()
-          const viewWidth = Math.max(220, bounds.width || (typeof size === 'number' ? size : 340))
-          const viewHeight = Math.max(220, bounds.height || (typeof size === 'number' ? size : 340))
+          if (isResizeEvent && visualRef.current && (bounds.width <= 0 || bounds.height <= 0)) {
+            return
+          }
+          const viewWidth = Math.max(220, Math.round(bounds.width || fallbackSize))
+          const viewHeight = Math.max(220, Math.round(bounds.height || fallbackSize))
+          app.renderer.resize(viewWidth, viewHeight)
           const diameter = Math.min(viewWidth, viewHeight)
           const radius = diameter * 0.42
           const center = radius + 16
@@ -336,9 +353,9 @@ export const PixiRouletteWheel = forwardRef<PixiRouletteWheelHandle, PixiRoulett
           }
         }
 
-        layout()
+        layout(false)
         if (typeof ResizeObserver !== 'undefined') {
-          observer = new ResizeObserver(layout)
+          observer = new ResizeObserver(() => layout(true))
           observer.observe(host)
         }
 
@@ -383,6 +400,7 @@ export const PixiRouletteWheel = forwardRef<PixiRouletteWheelHandle, PixiRoulett
             current.turret.rotation -= ticker.deltaMS * 0.00003
           }
         }
+        tickFn = tick
         app.ticker.add(tick)
         if (spinning) beginSpin(target)
       } catch {
@@ -396,7 +414,15 @@ export const PixiRouletteWheel = forwardRef<PixiRouletteWheelHandle, PixiRoulett
       observer = null
       spinRef.current = null
       visualRef.current = null
-      try { app.destroy(true) } catch { /* optional renderer cleanup */ }
+      if (initialized && tickFn) {
+        try { app.ticker.remove(tickFn) } catch { /* ticker already stopped */ }
+      }
+      tickFn = null
+      if (initialized) {
+        try { app.destroy(true) } catch { /* optional renderer cleanup */ }
+      }
+      try { canvasEl?.remove() } catch { /* already detached */ }
+      canvasEl = null
       appRef.current = null
     }
   }, [size])

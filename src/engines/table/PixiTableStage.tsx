@@ -32,15 +32,20 @@ export const PixiTableStage = forwardRef<PixiTableStageHandle, PixiTableStagePro
     const host = hostRef.current
     if (!host || typeof window === 'undefined') return
     let disposed = false
+    let initialized = false
     let app: Application | null = null
     let pulse: Graphics | null = null
     let seatRing: Graphics | null = null
+    let tickFn: (() => void) | null = null
+    let canvasEl: HTMLCanvasElement | null = null
     const particles: TossParticle[] = []
     const stage = new Container()
     let observer: ResizeObserver | null = null
-    const resize = () => {
-      if (!app || disposed) return
-      const rect = host.getBoundingClientRect(); const width = Math.max(1, rect.width); const height = Math.max(1, rect.height)
+    const resize = (isObserverCallback = false) => {
+      if (!app || !app.renderer || disposed) return
+      const rect = host.getBoundingClientRect()
+      if (isObserverCallback && (rect.width <= 0 || rect.height <= 0)) return
+      const width = Math.max(1, rect.width || 640); const height = Math.max(1, rect.height || 360)
       app.renderer.resize(width, height); stage.position.set(width / 2, height / 2)
       const scale = Math.min(width / 900, height / 620); stage.scale.set(Math.max(0.45, scale))
       if (seatRing) seatRing.position.set(0, 180)
@@ -67,19 +72,31 @@ export const PixiTableStage = forwardRef<PixiTableStageHandle, PixiTableStagePro
     handleRef.current = { triggerChipToss, triggerWinPulse }
     void (async () => {
       try {
-        app = new Application(); const rect = host.getBoundingClientRect(); const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
-        await app.init({ width: Math.max(1, rect.width), height: Math.max(1, rect.height), resolution: dpr, autoDensity: true, antialias: true, backgroundAlpha: 0, preference: 'webgl', failIfMajorPerformanceCaveat: false })
-        if (disposed || !app) { app?.destroy(true); return }
-        app.stage.addChild(stage); drawTable(); app.canvas.dataset.pixiCanvas = 'true'; app.canvas.style.position = 'absolute'; app.canvas.style.inset = '0'; app.canvas.style.width = '100%'; app.canvas.style.height = '100%'; app.canvas.style.pointerEvents = 'none'; host.prepend(app.canvas); resize()
-        observer = new ResizeObserver(resize); observer.observe(host)
-        app.ticker.add(() => {
+        const instance = new Application(); const rect = host.getBoundingClientRect(); const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1))
+        await instance.init({ width: Math.max(1, rect.width || 640), height: Math.max(1, rect.height || 360), resolution: dpr, autoDensity: true, antialias: true, backgroundAlpha: 0, preference: 'webgl', failIfMajorPerformanceCaveat: false })
+        initialized = true
+        if (disposed) { try { instance.destroy(true) } catch { /* optional cleanup */ } return }
+        app = instance
+        canvasEl = instance.canvas
+        instance.stage.addChild(stage); drawTable(); instance.canvas.dataset.pixiCanvas = 'true'; instance.canvas.style.position = 'absolute'; instance.canvas.style.inset = '0'; instance.canvas.style.width = '100%'; instance.canvas.style.height = '100%'; instance.canvas.style.pointerEvents = 'none'; host.prepend(instance.canvas); resize(false)
+        if (typeof ResizeObserver !== 'undefined') { observer = new ResizeObserver(() => resize(true)); observer.observe(host) }
+        tickFn = () => {
           for (let index = particles.length - 1; index >= 0; index -= 1) { const particle = particles[index]; particle.age += 1; particle.vy += 0.11; particle.x += particle.vx; particle.y += particle.vy; particle.node.position.set(particle.x, particle.y); particle.node.alpha = Math.max(0, 1 - particle.age / particle.life); if (particle.age >= particle.life) { particle.node.destroy(); particles.splice(index, 1) } }
           if (pulse && pulse.alpha > 0) { pulse.scale.x += 0.035; pulse.scale.y += 0.035; pulse.alpha *= 0.94 }
           if (seatRing) seatRing.rotation += 0.0015
-        }); onReady?.(handleRef.current)
+        }
+        instance.ticker.add(tickFn); onReady?.(handleRef.current)
       } catch { /* CSS fallback remains visible if renderer setup fails. */ }
     })()
-    return () => { disposed = true; observer?.disconnect(); particles.forEach((particle) => particle.node.destroy()); particles.length = 0; app?.destroy(true); app = null }
+    return () => {
+      disposed = true; observer?.disconnect(); observer = null
+      particles.forEach((particle) => { try { particle.node.destroy() } catch { /* optional */ } }); particles.length = 0
+      if (initialized && app && tickFn) { try { app.ticker.remove(tickFn) } catch { /* already stopped */ } }
+      tickFn = null
+      if (initialized) { try { app?.destroy(true) } catch { /* optional cleanup */ } }
+      try { canvasEl?.remove() } catch { /* already detached */ }
+      canvasEl = null; app = null
+    }
   }, [activeSeat, onReady, showFelt])
   return <div ref={hostRef} className={`relative isolate min-h-[320px] overflow-hidden rounded-[2rem] bg-[radial-gradient(circle_at_50%_44%,#11634d_0%,#083d31_48%,#090b13_100%)] ${className ?? ''}`} style={style}>
     <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_15%,rgba(255,239,176,0.13),transparent_48%)]" aria-hidden="true" />

@@ -29,6 +29,7 @@ export function PlinkoGame() {
   const multipliers = ladders[risk]
 
   const onPlay = useCallback((amount: number) => {
+    if (running) return
     const total = amount * balls
     if (!placeStake(total, 'plinko')) return
     setStake(amount)
@@ -37,7 +38,7 @@ export function PlinkoGame() {
     setRoundKey((value) => value + 1)
     setTargetBucket(nextInt(`plinko:bucket:${Date.now()}`, multipliers.length))
     playSound('chip')
-  }, [balls, multipliers.length, placeStake])
+  }, [balls, multipliers.length, placeStake, running])
 
   const onBucket = useCallback((bucket: number, multiplier: number) => {
     setLastMultiplier(multiplier)

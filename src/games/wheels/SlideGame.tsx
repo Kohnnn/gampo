@@ -49,9 +49,14 @@ export function SlideGame() {
   const [results, setResults] = useState<BetResult[]>([])
   const ribbonRef = useRef<PixiSlideRibbonHandle | null>(null)
   const pendingRef = useRef<ActiveRound | null>(null)
+  const startTimerRef = useRef<number | null>(null)
   const completionTimerRef = useRef<number | null>(null)
 
-  const clearCompletionTimer = () => {
+  const clearTimers = () => {
+    if (startTimerRef.current !== null) {
+      window.clearTimeout(startTimerRef.current)
+      startTimerRef.current = null
+    }
     if (completionTimerRef.current !== null) {
       window.clearTimeout(completionTimerRef.current)
       completionTimerRef.current = null
@@ -62,7 +67,7 @@ export function SlideGame() {
     const active = pendingRef.current
     if (!active) return
     pendingRef.current = null
-    clearCompletionTimer()
+    clearTimers()
     const won = active.sampledMultiplier >= active.target
     const payout = won ? active.stake * active.target : 0
     creditReturn(payout, 'slide', {
@@ -91,7 +96,7 @@ export function SlideGame() {
     playSound(won ? (active.target >= 10 ? 'bigwin' : 'win') : 'lose')
   }
 
-  useEffect(() => () => clearCompletionTimer(), [])
+  useEffect(() => () => clearTimers(), [])
 
   const handlePlay = (stake: number, _mode: 'manual' | 'auto') => {
     if (pendingRef.current) return
@@ -115,7 +120,11 @@ export function SlideGame() {
     playSound('spin')
     // The engine starts as soon as its Pixi surface is ready. This retry also
     // covers a slow first renderer initialization without blocking the round.
-    window.setTimeout(() => ribbonRef.current?.slide(active.outcomeIndex), 60)
+    clearTimers()
+    startTimerRef.current = window.setTimeout(() => {
+      startTimerRef.current = null
+      ribbonRef.current?.slide(active.outcomeIndex)
+    }, 60)
     completionTimerRef.current = window.setTimeout(() => settleRound(), 3200)
   }
 

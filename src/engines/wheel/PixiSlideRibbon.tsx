@@ -109,12 +109,18 @@ export const PixiSlideRibbon = forwardRef<PixiSlideRibbonHandle, PixiSlideRibbon
     const host = hostRef.current
     if (!host) return
     let disposed = false
+    let initialized = false
     let observer: ResizeObserver | null = null
+    let tickFn: ((ticker: Ticker) => void) | null = null
+    let canvasEl: HTMLCanvasElement | null = null
     const app = new Application()
 
     const setup = async () => {
       try {
         const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1))
+        const initBounds = host.getBoundingClientRect()
+        const initWidth = Math.max(280, Math.round(initBounds.width || Number(width) || 720))
+        const initHeight = Math.max(92, Math.round(initBounds.height || Number(height) || 140))
         await app.init({
           preference: 'webgl',
           failIfMajorPerformanceCaveat: false,
@@ -122,9 +128,15 @@ export const PixiSlideRibbon = forwardRef<PixiSlideRibbonHandle, PixiSlideRibbon
           autoDensity: true,
           resolution: dpr,
           backgroundAlpha: 0,
-          resizeTo: host,
+          width: initWidth,
+          height: initHeight,
         })
-        if (disposed) return
+        initialized = true
+        if (disposed) {
+          try { app.destroy(true) } catch { /* optional renderer cleanup */ }
+          return
+        }
+        canvasEl = app.canvas
         host.appendChild(app.canvas)
         app.canvas.style.display = 'block'
         app.canvas.style.width = '100%'
@@ -133,11 +145,15 @@ export const PixiSlideRibbon = forwardRef<PixiSlideRibbonHandle, PixiSlideRibbon
         const stageRoot = new Container()
         app.stage.addChild(stageRoot)
 
-        const layout = () => {
-          if (disposed || normalizedTiles.length === 0) return
+        const layout = (isResizeEvent = false) => {
+          if (disposed || !app.renderer || normalizedTiles.length === 0) return
           const bounds = host.getBoundingClientRect()
-          const viewWidth = Math.max(280, bounds.width || Number(width) || 720)
-          const viewHeight = Math.max(92, bounds.height || Number(height) || 140)
+          if (isResizeEvent && visualRef.current && (bounds.width <= 0 || bounds.height <= 0)) {
+            return
+          }
+          const viewWidth = Math.max(280, Math.round(bounds.width || Number(width) || 720))
+          const viewHeight = Math.max(92, Math.round(bounds.height || Number(height) || 140))
+          app.renderer.resize(viewWidth, viewHeight)
           const tileWidth = Math.max(76, Math.min(118, viewWidth / 6.5))
           const tileHeight = Math.min(viewHeight * 0.56, 78)
           const centerX = viewWidth / 2
@@ -224,9 +240,9 @@ export const PixiSlideRibbon = forwardRef<PixiSlideRibbonHandle, PixiSlideRibbon
           }
         }
 
-        layout()
+        layout(false)
         if (typeof ResizeObserver !== 'undefined') {
-          observer = new ResizeObserver(layout)
+          observer = new ResizeObserver(() => layout(true))
           observer.observe(host)
         }
 
@@ -257,6 +273,7 @@ export const PixiSlideRibbon = forwardRef<PixiSlideRibbonHandle, PixiSlideRibbon
             visual.currentOffset = nextOffset
           }
         }
+        tickFn = tick
         app.ticker.add(tick)
         if (sliding) beginSlide(selectedIndex)
       } catch {
@@ -270,7 +287,15 @@ export const PixiSlideRibbon = forwardRef<PixiSlideRibbonHandle, PixiSlideRibbon
       observer = null
       spinRef.current = null
       visualRef.current = null
-      try { app.destroy(true) } catch { /* optional renderer cleanup */ }
+      if (initialized && tickFn) {
+        try { app.ticker.remove(tickFn) } catch { /* ticker already stopped */ }
+      }
+      tickFn = null
+      if (initialized) {
+        try { app.destroy(true) } catch { /* optional renderer cleanup */ }
+      }
+      try { canvasEl?.remove() } catch { /* already detached */ }
+      canvasEl = null
     }
   }, [width, height, normalizedTiles])
 

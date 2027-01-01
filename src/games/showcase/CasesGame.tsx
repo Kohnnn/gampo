@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import confetti from 'canvas-confetti'
 import { GameWorkspace } from '../../ui'
 import { CaseArt, PixiCaseReel } from '../../engines/showcase'
@@ -40,6 +40,7 @@ export function CasesGame() {
   const [tradeSelected, setTradeSelected] = useState<string[]>([])
   const [tradeReveal, setTradeReveal] = useState<CaseDrop | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
+  const spinTimerRef = useRef<number | null>(null)
   const inventory = useWalletStore((state) => state.caseInventory)
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
@@ -49,7 +50,13 @@ export function CasesGame() {
   useEffect(() => {
     let cancelled = false
     fetch('/data/cs-cases.json').then((response) => response.ok ? response.json() as Promise<ManifestCase[]> : []).then((items) => { if (!cancelled && Array.isArray(items) && items.length) { setManifest(items); const preferred = items.find((c) => (c.items?.length ?? 0) >= 10) ?? items[0]; setSelectedCase(preferred.id) } }).catch(() => undefined)
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+      if (spinTimerRef.current !== null) {
+        window.clearTimeout(spinTimerRef.current)
+        spinTimerRef.current = null
+      }
+    }
   }, [])
   const activeCase = manifest.find((item) => item.id === selectedCase) ?? manifest[0]
   const caseItems = activeCase?.items?.length ? activeCase.items : fallbackCases[0].items ?? []
@@ -78,8 +85,8 @@ export function CasesGame() {
     const payout = Math.min(totalStake * 3, totalValue)
     if (payout > 0) creditReturn(payout, game, { quantity, caseId: activeCase.id })
     setReveal(drops); setSpinning(true); playSound('spin')
-    if (quick) window.setTimeout(() => setSpinning(false), 180)
-    else window.setTimeout(() => setSpinning(false), 2700)
+    if (spinTimerRef.current !== null) window.clearTimeout(spinTimerRef.current)
+    spinTimerRef.current = window.setTimeout(() => { spinTimerRef.current = null; setSpinning(false) }, quick ? 180 : 2700)
     if (drops.some((item) => rarityTier(item.rarity) >= 5)) confetti({ particleCount: 90, spread: 70, origin: { y: 0.55 } })
     const result: BetResult = { id: `cases-${Date.now()}`, game, stake: totalStake, payout, net: payout - totalStake, multiplier: totalStake ? payout / totalStake : 0, won: payout >= totalStake, createdAt: Date.now(), meta: { quantity, caseId: activeCase.id, drops: drops.map((item) => item.label) } }
     setResults((items) => [result, ...items].slice(0, 8))
@@ -96,7 +103,7 @@ export function CasesGame() {
   }
   const exportInventory = () => { const payload = JSON.stringify(visibleInventory, null, 2); const url = URL.createObjectURL(new Blob([payload], { type: 'application/json' })); const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'practice-case-inventory.json'; anchor.click(); URL.revokeObjectURL(url) }
   const toggleMeta = (drop: CaseDrop, key: 'favorite' | 'archived') => updateCaseInventory((items) => items.map((item) => item.id === drop.id ? { ...item, meta: { ...item.meta, [key]: !Boolean(item.meta?.[key]) } } : item))
-  return <GameWorkspace game={game} onPlay={openCases} results={results} betDockChildren={<div className="space-y-2"><label className="flex items-center justify-between text-xs text-slate-400">Case<select value={selectedCase} onChange={(event) => setSelectedCase(event.target.value)} className="max-w-[170px] rounded-lg border border-white/10 bg-obsidian-950 px-2 py-2 text-xs text-white">{manifest.slice(0, 24).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><div className="grid grid-cols-3 gap-1">{([1, 3, 5] as const).map((value) => <button type="button" key={value} onClick={() => setQuantity(value)} className={`rounded-lg border py-2 text-xs ${quantity === value ? 'border-emerald-300 bg-emerald-400/15 text-white' : 'border-white/10 text-slate-400'}`}>{value === 1 ? 'Single' : `×${value}`}</button>)}</div><label className="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={quick} onChange={(event) => setQuick(event.target.checked)} /> Quick mode</label></div>}>
+  return <GameWorkspace game={game} onPlay={openCases} activeRound={spinning} results={results} betDockChildren={<div className="space-y-2"><label className="flex items-center justify-between text-xs text-slate-400">Case<select value={selectedCase} onChange={(event) => setSelectedCase(event.target.value)} className="max-w-[170px] rounded-lg border border-white/10 bg-obsidian-950 px-2 py-2 text-xs text-white">{manifest.slice(0, 24).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><div className="grid grid-cols-3 gap-1">{([1, 3, 5] as const).map((value) => <button type="button" key={value} onClick={() => setQuantity(value)} className={`rounded-lg border py-2 text-xs ${quantity === value ? 'border-emerald-300 bg-emerald-400/15 text-white' : 'border-white/10 text-slate-400'}`}>{value === 1 ? 'Single' : `×${value}`}</button>)}</div><label className="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={quick} onChange={(event) => setQuick(event.target.checked)} /> Quick mode</label></div>}>
     <div className="space-y-4">
       <div className="flex gap-2 overflow-x-auto">{(['open', 'inventory', 'trade'] as const).map((item) => <button type="button" key={item} onClick={() => setTab(item)} className={`rounded-xl px-4 py-2 text-xs font-bold uppercase tracking-wider ${tab === item ? 'bg-emerald-400 text-obsidian-950' : 'border border-white/10 text-slate-400'}`}>{item === 'trade' ? 'Trade-Up Contract' : item}</button>)}</div>
       {tab === 'open' && <div className="space-y-4"><div className="grid gap-4 md:grid-cols-[160px_1fr]"><CaseArt src={activeCase?.image} rarity={rarityName(activeCase?.tier)} size={150} loading="eager"/><div><p className="text-xs uppercase tracking-[.25em] text-slate-500">Selected case</p><h2 className="mt-2 text-2xl font-black text-white">{activeCase?.name}</h2><p className="mt-2 text-sm text-slate-400">{activeCase?.description ?? 'Reveal a finish from the curated drop table.'}</p><p className="mt-3 text-sm text-gold-300">Open guide · {Number(activeCase?.openPriceGc ?? 10).toFixed(2)} GC</p></div></div><PixiCaseReel key={`${activeCase?.id}-${reveal[0]?.id ?? 'idle'}`} items={reelItems} spinning={spinning} selectedIndex={reveal.length ? Math.min(reelItems.length - 1, caseItems.findIndex((item) => item.name === reveal[0].label)) : undefined} onDrop={() => { if (!spinning) playSound('drop') }} /><div className="grid gap-3 sm:grid-cols-2">{reveal.map((drop) => <div key={drop.id} className="rounded-2xl border border-gold-300/30 bg-gradient-to-br from-gold-400/10 to-transparent p-3"><div className="flex items-center gap-3"><CaseArt src={String(drop.meta?.image ?? '')} rarity={rarityName(drop.rarity)} size={64} loading="eager"/><div><p className="text-sm font-bold text-white">{drop.label}</p><p className="text-xs uppercase text-gold-300">{drop.rarity}</p><p className="text-xs text-slate-400">Float wear · {Number(drop.meta?.wear ?? 0).toFixed(4)}</p></div></div></div>)}</div></div>}

@@ -93,6 +93,7 @@ export function CrashGame() {
   }
 
   function startRound(stake: number) {
+    if (active) return
     const second = dual ? Math.max(1, Math.min(secondStake, balance - stake)) : 0
     const total = stake + second
     if (total > balance || !placeStake(stake, 'crash') || (second > 0 && !placeStake(second, 'crash'))) return

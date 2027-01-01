@@ -31,6 +31,7 @@ export function CoinFlipGame() {
 
   const onPlay = useCallback(
     (amount: number) => {
+      if (active || spinning) return
       if (!placeStake(amount, 'coinflip')) return
       setStake(amount)
       setStreak(0)
@@ -38,7 +39,7 @@ export function CoinFlipGame() {
       setActive(true)
       flip()
     },
-    [flip, placeStake],
+    [active, flip, placeStake, spinning],
   )
 
   const onLand = useCallback(

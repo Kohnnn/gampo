@@ -62,6 +62,18 @@ export function SlotsGame() {
     if (timerRef.current) clearTimeout(timerRef.current)
   }, [])
 
+  useEffect(() => {
+    if (!paytableOpen || typeof window === 'undefined') return undefined
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setPaytableOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [paytableOpen])
+
   const addResult = useCallback((result: SlotEvaluation, stake: number, freeSpin: boolean) => {
     const entry = makeResult(result, stake, templateId, freeSpin)
     entry.id = `slots-${Date.now().toString(36)}-${sequenceRef.current++}`
@@ -203,7 +215,7 @@ export function SlotsGame() {
         </div>
       </GameWorkspace>
       <BigWinOverlay open={Boolean(bigWin)} amount={bigWin?.amount ?? 0} multiplier={bigWin?.multiplier} onClose={() => setBigWin(null)} />
-      {paytableOpen && <div className="fixed inset-0 z-[70] grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="How it pays"><div className="max-h-[80vh] w-full max-w-2xl overflow-auto rounded-3xl border border-gold-300/30 bg-obsidian-900 p-5 shadow-2xl"><div className="flex items-center justify-between"><div><p className="text-[10px] uppercase tracking-[.2em] text-gold-300">How It Pays</p><h3 className="mt-1 text-xl font-bold text-white">{template.title}</h3></div><button type="button" onClick={() => setPaytableOpen(false)} aria-label="Close paytable" className="rounded-lg p-2 text-slate-500 hover:bg-white/10 hover:text-white"><X className="h-4 w-4" /></button></div><div className="mt-4 grid gap-2 sm:grid-cols-2">{template.symbols.map((symbol) => <div key={symbol.id} className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-3"><span className="font-semibold" style={{ color: `#${symbol.color.toString(16).padStart(6, '0')}` }}>{symbol.label}</span><span className="text-xs text-slate-400">3× {symbol.payouts[3] ?? 0} · 4× {symbol.payouts[4] ?? 0} · 5× {symbol.payouts[5] ?? 0}</span></div>)}</div><div className="mt-4 rounded-xl border border-emerald-300/20 bg-emerald-400/5 p-3 text-xs leading-5 text-slate-400"><Zap className="mr-1 inline h-3.5 w-3.5 text-emerald-300" />Three scatter symbols award the template free-spin feature. All outcomes use the shared deterministic fairness stream and practice credits.</div></div></div>}
+      {paytableOpen && <div className="fixed inset-0 z-[70] grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="How it pays" onClick={(event) => { if (event.target === event.currentTarget) setPaytableOpen(false) }}><div className="max-h-[80vh] w-full max-w-2xl overflow-auto rounded-3xl border border-gold-300/30 bg-obsidian-900 p-5 shadow-2xl"><div className="flex items-center justify-between"><div><p className="text-[10px] uppercase tracking-[.2em] text-gold-300">How It Pays</p><h3 className="mt-1 text-xl font-bold text-white">{template.title}</h3></div><button type="button" onClick={() => setPaytableOpen(false)} aria-label="Close paytable" className="rounded-lg p-2 text-slate-500 hover:bg-white/10 hover:text-white"><X className="h-4 w-4" /></button></div><div className="mt-4 grid gap-2 sm:grid-cols-2">{template.symbols.map((symbol) => <div key={symbol.id} className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-3"><span className="font-semibold" style={{ color: `#${symbol.color.toString(16).padStart(6, '0')}` }}>{symbol.label}</span><span className="text-xs text-slate-400">3× {symbol.payouts[3] ?? 0} · 4× {symbol.payouts[4] ?? 0} · 5× {symbol.payouts[5] ?? 0}</span></div>)}</div><div className="mt-4 rounded-xl border border-emerald-300/20 bg-emerald-400/5 p-3 text-xs leading-5 text-slate-400"><Zap className="mr-1 inline h-3.5 w-3.5 text-emerald-300" />Three scatter symbols award the template free-spin feature. All outcomes use the shared deterministic fairness stream and practice credits.</div></div></div>}
     </>
   )
 }
