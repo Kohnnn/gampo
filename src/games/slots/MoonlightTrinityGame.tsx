@@ -1,0 +1,2472 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import confetti from 'canvas-confetti'
+import {
+  BookOpen,
+  Crown,
+  Flame,
+  Heart,
+  Infinity as InfinityIcon,
+  Moon,
+  Pause,
+  Play,
+  Sparkles,
+  Square,
+  Star,
+  Trophy,
+  Wand2,
+  X,
+  Zap,
+} from 'lucide-react'
+import { playSound } from '../../core/audio'
+import { formatCredits, round2 } from '../../core/format'
+import {
+  getOddsModeConfig,
+  oddsBoostedRtp,
+  oddsModeStore,
+  oddsPayoutMultiplier,
+  oddsSlotWeightModifiers,
+} from '../../core/oddsModeStore'
+import { formatCompactGc } from '../../core/progressionStore'
+import { nextFloat, nextRoll } from '../../core/rng'
+import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
+import { useWalletStore, walletStore } from '../../core/walletStore'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+
+// ---------------------------------------------------------------------------
+// Types & Calibrated Constants (~96.5% RTP Base & ~96.2% across all 3 80× Buys)
+// ---------------------------------------------------------------------------
+
+const GAME_SLUG: GameSlug = 'moonlight-trinity'
+const BASE_RTP_PCT = 96.5
+const GRID_SIZE = 5
+const MAX_CASCADE_MULT = 20
+const MAX_WIN_MULT = 5_000
+const GRID_CLEAR_BONUS_MULT = 50
+const FEATURE_BUY_MULT = 80
+const MAX_FS_SPINS_CAP = 20
+const BASE_GIRL_POWER_CHANCE = 0.48
+
+type HeroineId = 'ruby' | 'sapphire' | 'amethyst'
+type LowSymbolId = 'star-bell' | 'crimson-heart' | 'lunar-ribbon' | 'storm-crystal'
+type HeroineSymbolId = 'ruby-emblem' | 'sapphire-emblem' | 'amethyst-emblem'
+type SymbolId = HeroineSymbolId | LowSymbolId | 'wild'
+type PayKey = SymbolId | 'mixed-heroine'
+type AutoSpinPreset = 0 | 10 | 25 | 50 | 100
+
+interface GridTile {
+  uid: number
+  id: SymbolId
+}
+
+type BoardGrid = Array<Array<GridTile | null>>
+
+interface LineMatch {
+  payKey: PayKey
+  length: 3 | 4 | 5
+  cells: Array<{ r: number; c: number }>
+  baseMult: number
+}
+
+interface SpellEffectInfo {
+  heroine: HeroineId
+  headline: string
+  detail: string
+  affectedCoords: Set<string>
+  beamColor: string
+}
+
+interface PendingBonusTrigger {
+  baseStake: number
+  entryCostGc: number
+  preBonusWonGc: number
+  receipt: FairnessReceipt
+  fromBuy: boolean
+  clearBonusAwarded: boolean
+}
+
+interface AdaptiveStakeOption {
+  label: string
+  amount: number
+  isPct?: boolean
+}
+
+interface HeroineSpec {
+  id: HeroineId
+  name: string
+  spellName: string
+  spellDesc: string
+  artUrl: string
+  accent: string
+  secondary: string
+  glow: string
+  badgeBg: string
+  stageGrad: string
+  fsSpins: number
+  fsRetrigger: number
+  fsVolatility: string
+  idleLine: string
+  castLine: string
+}
+
+const HEROINE_ORDER: readonly HeroineId[] = ['ruby', 'sapphire', 'amethyst']
+
+const HEROINES: Record<HeroineId, HeroineSpec> = {
+  ruby: {
+    id: 'ruby',
+    name: 'Ruby',
+    spellName: 'Love Spell',
+    spellDesc: 'Transforms one symbol set across the grid into a higher-paying symbol!',
+    artUrl: '/assets/games/slots/mascots/trinity-ruby.webp',
+    accent: '#fb7185',
+    secondary: '#fbbf24',
+    glow: 'rgba(244, 63, 94, 0.52)',
+    badgeBg: 'from-rose-600/35 to-amber-500/25 border-rose-400/60 text-rose-100',
+    stageGrad: 'radial-gradient(circle_at_50%_40%,rgba(244,63,94,0.34),rgba(136,19,55,0.22)_54%,rgba(12,10,32,0.92)_100%)',
+    fsSpins: 4,
+    fsRetrigger: 3,
+    fsVolatility: 'High Volatility',
+    idleLine: 'Feel the crimson heartlight!',
+    castLine: 'Love Spell! Transform & shine!',
+  },
+  sapphire: {
+    id: 'sapphire',
+    name: 'Sapphire',
+    spellName: 'Star Spell',
+    spellDesc: 'Summons 1–2 luminous Crescent Moon Wilds directly onto the crystal grid!',
+    artUrl: '/assets/games/slots/mascots/trinity-sapphire.webp',
+    accent: '#38bdf8',
+    secondary: '#fde047',
+    glow: 'rgba(56, 189, 248, 0.52)',
+    badgeBg: 'from-sky-500/35 to-amber-400/25 border-sky-400/60 text-sky-100',
+    stageGrad: 'radial-gradient(circle_at_50%_40%,rgba(56,189,248,0.34),rgba(30,58,138,0.26)_54%,rgba(12,10,32,0.92)_100%)',
+    fsSpins: 5,
+    fsRetrigger: 3,
+    fsVolatility: 'Balanced Volatility',
+    idleLine: 'Starlight guides every drop!',
+    castLine: 'Star Spell! Crescent Wilds descend!',
+  },
+  amethyst: {
+    id: 'amethyst',
+    name: 'Amethyst',
+    spellName: 'Storm Spell',
+    spellDesc: 'Zaps & clears 2 low-paying symbol sets off the grid to ignite a massive cascade!',
+    artUrl: '/assets/games/slots/mascots/trinity-amethyst.webp',
+    accent: '#c084fc',
+    secondary: '#22d3ee',
+    glow: 'rgba(168, 85, 247, 0.54)',
+    badgeBg: 'from-purple-600/35 to-cyan-500/25 border-purple-400/60 text-purple-100',
+    stageGrad: 'radial-gradient(circle_at_50%_40%,rgba(168,85,247,0.35),rgba(34,211,238,0.18)_54%,rgba(12,10,32,0.92)_100%)',
+    fsSpins: 8,
+    fsRetrigger: 2,
+    fsVolatility: 'Steady Cascades',
+    idleLine: 'Lightning clears the night sky!',
+    castLine: 'Storm Spell! Clear the shadows!',
+  },
+}
+
+const LOW_SYMBOLS: readonly LowSymbolId[] = [
+  'star-bell',
+  'crimson-heart',
+  'lunar-ribbon',
+  'storm-crystal',
+]
+
+const HEROINE_SYMBOLS: readonly HeroineSymbolId[] = [
+  'ruby-emblem',
+  'sapphire-emblem',
+  'amethyst-emblem',
+]
+
+const SYMBOL_RANK: Record<Exclude<SymbolId, 'wild'>, number> = {
+  'storm-crystal': 1,
+  'lunar-ribbon': 2,
+  'crimson-heart': 3,
+  'star-bell': 4,
+  'amethyst-emblem': 5,
+  'sapphire-emblem': 6,
+  'ruby-emblem': 7,
+}
+
+// Calibrated Paytable (multipliers of base stake for [3, 4, 5] matches)
+const PAYTABLE: Record<PayKey, readonly [number, number, number]> = {
+  wild: [0.56, 1.65, 11.0],
+  'ruby-emblem': [0.19, 0.56, 2.9],
+  'sapphire-emblem': [0.19, 0.56, 2.9],
+  'amethyst-emblem': [0.19, 0.56, 2.9],
+  'mixed-heroine': [0.09, 0.25, 1.14],
+  'star-bell': [0.07, 0.18, 0.8],
+  'crimson-heart': [0.07, 0.18, 0.8],
+  'lunar-ribbon': [0.045, 0.125, 0.57],
+  'storm-crystal': [0.045, 0.125, 0.57],
+}
+
+const SYMBOL_LABELS: Record<SymbolId, { name: string; short: string; accent: string; bg: string }> = {
+  wild: {
+    name: 'Crescent Wild',
+    short: 'Wild',
+    accent: '#fef08a',
+    bg: 'from-amber-300/35 via-yellow-500/25 to-indigo-950/75',
+  },
+  'ruby-emblem': {
+    name: 'Ruby Emblem',
+    short: 'Ruby',
+    accent: '#fb7185',
+    bg: 'from-rose-500/28 via-red-600/18 to-slate-950/65',
+  },
+  'sapphire-emblem': {
+    name: 'Sapphire Emblem',
+    short: 'Sapphire',
+    accent: '#38bdf8',
+    bg: 'from-sky-500/28 via-blue-600/18 to-slate-950/65',
+  },
+  'amethyst-emblem': {
+    name: 'Amethyst Emblem',
+    short: 'Amethyst',
+    accent: '#c084fc',
+    bg: 'from-purple-500/28 via-violet-600/18 to-slate-950/65',
+  },
+  'star-bell': {
+    name: 'Golden Bell',
+    short: 'Bell',
+    accent: '#facc15',
+    bg: 'from-amber-500/20 via-yellow-600/10 to-slate-950/65',
+  },
+  'crimson-heart': {
+    name: 'Love Charm',
+    short: 'Heart',
+    accent: '#f43f5e',
+    bg: 'from-pink-500/20 via-rose-600/10 to-slate-950/65',
+  },
+  'lunar-ribbon': {
+    name: 'Star Ribbon',
+    short: 'Ribbon',
+    accent: '#60a5fa',
+    bg: 'from-blue-500/20 via-sky-600/10 to-slate-950/65',
+  },
+  'storm-crystal': {
+    name: 'Storm Prism',
+    short: 'Prism',
+    accent: '#22d3ee',
+    bg: 'from-cyan-500/20 via-purple-600/10 to-slate-950/65',
+  },
+}
+
+// Deterministic moonlit stardust coordinates
+const MOONLIT_STARS: ReadonlyArray<{ left: string; top: string; size: number; delay: number; dur: number }> = [
+  { left: '8%', top: '14%', size: 4, delay: 0.2, dur: 4.0 },
+  { left: '19%', top: '24%', size: 3, delay: 1.1, dur: 4.8 },
+  { left: '34%', top: '9%', size: 5, delay: 0.6, dur: 4.4 },
+  { left: '49%', top: '17%', size: 3.5, delay: 1.7, dur: 5.1 },
+  { left: '66%', top: '11%', size: 4.5, delay: 0.4, dur: 4.2 },
+  { left: '81%', top: '22%', size: 5, delay: 1.4, dur: 4.6 },
+  { left: '92%', top: '14%', size: 3.5, delay: 2.0, dur: 5.0 },
+  { left: '14%', top: '78%', size: 4, delay: 0.9, dur: 4.5 },
+  { left: '88%', top: '74%', size: 4.5, delay: 1.6, dur: 4.7 },
+]
+
+// ---------------------------------------------------------------------------
+// Provably-Fair RNG & 5×5 Gravity Grid Engine (100% nextFloat / nextRoll)
+// ---------------------------------------------------------------------------
+
+let tileUidCounter = 1
+function nextTileUid(): number {
+  tileUidCounter += 1
+  return tileUidCounter
+}
+
+function isHeroineSymbol(id: SymbolId): id is HeroineSymbolId {
+  return id === 'ruby-emblem' || id === 'sapphire-emblem' || id === 'amethyst-emblem'
+}
+
+function isLowSymbol(id: SymbolId): id is LowSymbolId {
+  return (
+    id === 'star-bell' ||
+    id === 'crimson-heart' ||
+    id === 'lunar-ribbon' ||
+    id === 'storm-crystal'
+  )
+}
+
+function drawRegularSymbol(scope: string, highBoost: number): Exclude<SymbolId, 'wild'> {
+  const hw = 8.2 * Math.min(1.12, highBoost)
+  const lw = 18.85
+  const weights: ReadonlyArray<readonly [Exclude<SymbolId, 'wild'>, number]> = [
+    ['ruby-emblem', hw],
+    ['sapphire-emblem', hw],
+    ['amethyst-emblem', hw],
+    ['star-bell', lw],
+    ['crimson-heart', lw],
+    ['lunar-ribbon', lw],
+    ['storm-crystal', lw],
+  ]
+  let total = 0
+  for (const [, w] of weights) total += w
+  let r = nextFloat(scope) * total
+  for (const [id, w] of weights) {
+    r -= w
+    if (r <= 0) return id
+  }
+  return 'storm-crystal'
+}
+
+function createFreshGrid(scope: string, highBoost: number): BoardGrid {
+  return Array.from({ length: GRID_SIZE }, (_, r) =>
+    Array.from({ length: GRID_SIZE }, (_, c) => ({
+      uid: nextTileUid(),
+      id: drawRegularSymbol(`${scope}:r${r}:c${c}`, highBoost),
+    })),
+  )
+}
+
+function createOpeningGrid(): BoardGrid {
+  const layout: SymbolId[][] = [
+    ['ruby-emblem', 'star-bell', 'sapphire-emblem', 'lunar-ribbon', 'amethyst-emblem'],
+    ['crimson-heart', 'wild', 'ruby-emblem', 'storm-crystal', 'star-bell'],
+    ['sapphire-emblem', 'lunar-ribbon', 'wild', 'amethyst-emblem', 'crimson-heart'],
+    ['storm-crystal', 'amethyst-emblem', 'star-bell', 'wild', 'sapphire-emblem'],
+    ['ruby-emblem', 'crimson-heart', 'storm-crystal', 'lunar-ribbon', 'ruby-emblem'],
+  ]
+  return layout.map((row) => row.map((id) => ({ uid: nextTileUid(), id })))
+}
+
+function cloneBoard(board: BoardGrid): BoardGrid {
+  return board.map((row) => row.map((cell) => (cell ? { ...cell } : null)))
+}
+
+function evaluateLine(cells: Array<{ r: number; c: number; tile: GridTile | null }>): LineMatch[] {
+  const matches: LineMatch[] = []
+  const covered = new Set<number>()
+
+  for (let len = 5 as 5 | 4 | 3; len >= 3; len = (len - 1) as 5 | 4 | 3) {
+    for (let start = 0; start <= GRID_SIZE - len; start += 1) {
+      const slice = cells.slice(start, start + len)
+      if (slice.some((entry) => !entry.tile)) continue
+
+      let anyCovered = false
+      for (let i = start; i < start + len; i += 1) {
+        if (covered.has(i)) anyCovered = true
+      }
+      if (anyCovered) continue
+
+      const nonWilds = slice.filter((entry) => entry.tile!.id !== 'wild')
+      let payKey: PayKey | null = null
+      if (nonWilds.length === 0) {
+        payKey = 'wild'
+      } else {
+        const firstId = nonWilds[0].tile!.id
+        if (nonWilds.every((entry) => entry.tile!.id === firstId)) {
+          payKey = firstId
+        } else if (nonWilds.every((entry) => isHeroineSymbol(entry.tile!.id))) {
+          payKey = 'mixed-heroine'
+        }
+      }
+
+      if (payKey) {
+        const tier = len === 5 ? 2 : len === 4 ? 1 : 0
+        matches.push({
+          payKey,
+          length: len,
+          cells: slice.map((entry) => ({ r: entry.r, c: entry.c })),
+          baseMult: PAYTABLE[payKey][tier],
+        })
+        for (let i = start; i < start + len; i += 1) covered.add(i)
+      }
+    }
+  }
+  return matches
+}
+
+function findBoardMatches(board: BoardGrid): LineMatch[] {
+  const matches: LineMatch[] = []
+  // Horizontal rows
+  for (let r = 0; r < GRID_SIZE; r += 1) {
+    const row = Array.from({ length: GRID_SIZE }, (_, c) => ({ r, c, tile: board[r][c] }))
+    matches.push(...evaluateLine(row))
+  }
+  // Vertical columns
+  for (let c = 0; c < GRID_SIZE; c += 1) {
+    const col = Array.from({ length: GRID_SIZE }, (_, r) => ({ r, c, tile: board[r][c] }))
+    matches.push(...evaluateLine(col))
+  }
+  return matches
+}
+
+function applyGravityNoRefill(board: BoardGrid): BoardGrid {
+  const next = cloneBoard(board)
+  for (let c = 0; c < GRID_SIZE; c += 1) {
+    const col: GridTile[] = []
+    for (let r = GRID_SIZE - 1; r >= 0; r -= 1) {
+      const tile = next[r][c]
+      if (tile) col.push(tile)
+    }
+    for (let r = GRID_SIZE - 1; r >= 0; r -= 1) {
+      next[r][c] = col[GRID_SIZE - 1 - r] ?? null
+    }
+  }
+  return next
+}
+
+function checkAndFinalizeClear(board: BoardGrid): { cleared: boolean; board: BoardGrid } {
+  let total = 0
+  let nonWild = 0
+  for (let r = 0; r < GRID_SIZE; r += 1) {
+    for (let c = 0; c < GRID_SIZE; c += 1) {
+      const tile = board[r][c]
+      if (tile) {
+        total += 1
+        if (tile.id !== 'wild') nonWild += 1
+      }
+    }
+  }
+  if (total === 0) return { cleared: true, board }
+  if (nonWild === 0) {
+    // Remaining tiles are pure Crescent Wilds -> full board clear!
+    const empty: BoardGrid = Array.from({ length: GRID_SIZE }, () =>
+      Array.from({ length: GRID_SIZE }, () => null),
+    )
+    return { cleared: true, board: empty }
+  }
+  return { cleared: false, board }
+}
+
+function applyHeroineSpell(params: {
+  board: BoardGrid
+  heroine: HeroineId
+  boosted: boolean
+  scope: string
+}): { board: BoardGrid; info: SpellEffectInfo | null } {
+  const { heroine, boosted, scope } = params
+  const next = cloneBoard(params.board)
+  const affectedCoords = new Set<string>()
+
+  if (heroine === 'ruby') {
+    const present = new Set<Exclude<SymbolId, 'wild'>>()
+    for (let r = 0; r < GRID_SIZE; r += 1) {
+      for (let c = 0; c < GRID_SIZE; c += 1) {
+        const t = next[r][c]
+        if (t && t.id !== 'wild') present.add(t.id)
+      }
+    }
+    const list = Array.from(present)
+    if (list.length < 2) return { board: next, info: null }
+    const sorted = [...list].sort((a, b) => SYMBOL_RANK[a] - SYMBOL_RANK[b])
+    const fromCandidates = sorted.slice(0, sorted.length - 1)
+    const fromSym =
+      fromCandidates[Math.floor(nextFloat(`${scope}:r-from`) * fromCandidates.length)]
+    const higherTargets = sorted.filter((s) => SYMBOL_RANK[s] > SYMBOL_RANK[fromSym])
+    const toSym =
+      higherTargets[Math.floor(nextFloat(`${scope}:r-to`) * higherTargets.length)]
+
+    for (let r = 0; r < GRID_SIZE; r += 1) {
+      for (let c = 0; c < GRID_SIZE; c += 1) {
+        const t = next[r][c]
+        if (t && t.id === fromSym) {
+          next[r][c] = { uid: nextTileUid(), id: toSym }
+          affectedCoords.add(`${r},${c}`)
+        }
+      }
+    }
+    return {
+      board: next,
+      info: {
+        heroine: 'ruby',
+        headline: 'RUBY · LOVE SPELL!',
+        detail: `Transformed ${SYMBOL_LABELS[fromSym].name} → ${SYMBOL_LABELS[toSym].name}!`,
+        affectedCoords,
+        beamColor: '#fb7185',
+      },
+    }
+  }
+
+  if (heroine === 'sapphire') {
+    const candidates: Array<[number, number]> = []
+    for (let r = 0; r < GRID_SIZE; r += 1) {
+      for (let c = 0; c < GRID_SIZE; c += 1) {
+        const t = next[r][c]
+        if (t && t.id !== 'wild') candidates.push([r, c])
+      }
+    }
+    if (candidates.length === 0) return { board: next, info: null }
+    const spawnCount = Math.min(
+      candidates.length,
+      boosted ? 2 : nextFloat(`${scope}:s-cnt`) < 0.65 ? 2 : 1,
+    )
+    for (let i = 0; i < spawnCount; i += 1) {
+      const idx = Math.floor(nextFloat(`${scope}:s-pos:${i}`) * candidates.length)
+      const [r, c] = candidates.splice(idx, 1)[0]
+      next[r][c] = { uid: nextTileUid(), id: 'wild' }
+      affectedCoords.add(`${r},${c}`)
+    }
+    return {
+      board: next,
+      info: {
+        heroine: 'sapphire',
+        headline: 'SAPPHIRE · STAR SPELL!',
+        detail: `Spawned ${spawnCount} luminous Crescent Moon Wild${spawnCount > 1 ? 's' : ''}!`,
+        affectedCoords,
+        beamColor: '#38bdf8',
+      },
+    }
+  }
+
+  // Amethyst Storm Spell — zaps & clears 2 low-paying symbol sets!
+  const lowPresent = new Set<LowSymbolId>()
+  for (let r = 0; r < GRID_SIZE; r += 1) {
+    for (let c = 0; c < GRID_SIZE; c += 1) {
+      const t = next[r][c]
+      if (t && isLowSymbol(t.id)) lowPresent.add(t.id)
+    }
+  }
+  const lows = Array.from(lowPresent)
+  if (lows.length === 0) return { board: next, info: null }
+  const removeCount = Math.min(2, lows.length)
+  const chosen: LowSymbolId[] = []
+  for (let i = 0; i < removeCount; i += 1) {
+    const idx = Math.floor(nextFloat(`${scope}:a-pick:${i}`) * lows.length)
+    chosen.push(lows.splice(idx, 1)[0])
+  }
+  const chosenSet = new Set<SymbolId>(chosen)
+  for (let r = 0; r < GRID_SIZE; r += 1) {
+    for (let c = 0; c < GRID_SIZE; c += 1) {
+      const t = next[r][c]
+      if (t && chosenSet.has(t.id)) {
+        affectedCoords.add(`${r},${c}`)
+        next[r][c] = null
+      }
+    }
+  }
+  const dropped = applyGravityNoRefill(next)
+  return {
+    board: dropped,
+    info: {
+      heroine: 'amethyst',
+      headline: 'AMETHYST · STORM SPELL!',
+      detail: `Zapped ${chosen.map((s) => SYMBOL_LABELS[s].short).join(' & ')} off the grid!`,
+      affectedCoords,
+      beamColor: '#c084fc',
+    },
+  }
+}
+
+function getAdaptiveQuickStakes(balance: number): AdaptiveStakeOption[] {
+  if (balance >= 1_000_000) {
+    return [
+      { label: '1K', amount: 1_000 },
+      { label: '10K', amount: 10_000 },
+      { label: '50K', amount: 50_000 },
+      { label: '100K', amount: 100_000 },
+      { label: '1%', amount: Math.max(1_000, Math.round(balance * 0.01)), isPct: true },
+      { label: '5%', amount: Math.max(1_000, Math.round(balance * 0.05)), isPct: true },
+    ]
+  }
+  return [
+    { label: '10', amount: 10 },
+    { label: '50', amount: 50 },
+    { label: '250', amount: 250 },
+    { label: '1K', amount: 1_000 },
+  ]
+}
+
+// ---------------------------------------------------------------------------
+// Bespoke Crisp SVG Anime-Celestial Symbols (Heroine Crests, Charms & Wild)
+// ---------------------------------------------------------------------------
+
+function TrinitySymbolSvg({ id }: { id: SymbolId }) {
+  switch (id) {
+    case 'wild':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_0_12px_rgba(254,240,138,0.85)]">
+          <defs>
+            <radialGradient id="mt-wild-orb" cx="40%" cy="35%" r="60%">
+              <stop offset="0%" stopColor="#ffffff" />
+              <stop offset="45%" stopColor="#fef08a" />
+              <stop offset="100%" stopColor="#d97706" />
+            </radialGradient>
+          </defs>
+          <circle cx="32" cy="30" r="23" fill="rgba(254,240,138,0.22)" stroke="#fef08a" strokeWidth="1.5" strokeDasharray="3 2" />
+          {/* Luminous Crescent Moon */}
+          <path
+            d="M39 10 A20 20 0 1 0 49 44 A14.5 14.5 0 1 1 39 10 Z"
+            fill="url(#mt-wild-orb)"
+            stroke="#ffffff"
+            strokeWidth="1.8"
+          />
+          <path d="M40 19 L42.5 25 L48.5 27.5 L42.5 30 L40 36 L37.5 30 L31.5 27.5 L37.5 25 Z" fill="#ffffff" />
+          <rect x="11" y="45" width="42" height="13" rx="6.5" fill="#1e1b4b" stroke="#fef08a" strokeWidth="1.5" />
+          <text x="32" y="54.2" textAnchor="middle" fill="#fef08a" fontSize="9.2" fontWeight="900" letterSpacing="1.2">
+            WILD
+          </text>
+        </svg>
+      )
+
+    case 'ruby-emblem':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_8px_rgba(244,63,94,0.55)]">
+          <defs>
+            <linearGradient id="mt-ruby-g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fecdd3" />
+              <stop offset="45%" stopColor="#f43f5e" />
+              <stop offset="100%" stopColor="#881337" />
+            </linearGradient>
+            <linearGradient id="mt-ruby-gold" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fef08a" />
+              <stop offset="100%" stopColor="#b45309" />
+            </linearGradient>
+          </defs>
+          {/* Twin-Ribbon Wings */}
+          <path d="M16 32 L5 21 L12 37 L6 46 L21 40 Z" fill="url(#mt-ruby-gold)" stroke="#fef9c3" strokeWidth="1" />
+          <path d="M48 32 L59 21 L52 37 L58 46 L43 40 Z" fill="url(#mt-ruby-gold)" stroke="#fef9c3" strokeWidth="1" />
+          {/* Crimson Heart Brooch */}
+          <circle cx="32" cy="32" r="20" fill="#4c0519" stroke="url(#mt-ruby-gold)" strokeWidth="3.2" />
+          <path
+            d="M32 45 C21 37 17 29 20 22 C23 17 29 17 32 22 C35 17 41 17 44 22 C47 29 43 37 32 45 Z"
+            fill="url(#mt-ruby-g)"
+            stroke="#ffe4e6"
+            strokeWidth="1.5"
+          />
+          <circle cx="32" cy="11" r="3" fill="#fef08a" />
+        </svg>
+      )
+
+    case 'sapphire-emblem':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_8px_rgba(56,189,248,0.55)]">
+          <defs>
+            <linearGradient id="mt-sapph-g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#e0f2fe" />
+              <stop offset="48%" stopColor="#0284c7" />
+              <stop offset="100%" stopColor="#1e1b4b" />
+            </linearGradient>
+            <linearGradient id="mt-sapph-gold" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fef9c3" />
+              <stop offset="100%" stopColor="#ca8a04" />
+            </linearGradient>
+          </defs>
+          {/* Star Crest Frame */}
+          <polygon
+            points="32,6 39,20 55,22 43,33 46,49 32,41 18,49 21,33 9,22 25,20"
+            fill="url(#mt-sapph-gold)"
+            stroke="#fef9c3"
+            strokeWidth="1.3"
+          />
+          <circle cx="32" cy="31" r="15" fill="url(#mt-sapph-g)" stroke="#bae6fd" strokeWidth="2" />
+          <path d="M35 20 A11 11 0 1 0 41 38 A8.5 8.5 0 1 1 35 20 Z" fill="#fef08a" />
+          <circle cx="37" cy="29" r="2.6" fill="#ffffff" />
+        </svg>
+      )
+
+    case 'amethyst-emblem':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_8px_rgba(168,85,247,0.58)]">
+          <defs>
+            <linearGradient id="mt-ameth-g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#f3e8ff" />
+              <stop offset="45%" stopColor="#9333ea" />
+              <stop offset="100%" stopColor="#3b0764" />
+            </linearGradient>
+          </defs>
+          {/* Arcane Lightning Ring */}
+          <circle cx="32" cy="32" r="23" fill="rgba(168,85,247,0.16)" stroke="#22d3ee" strokeWidth="2" />
+          {/* Faceted Crystal Crest */}
+          <polygon
+            points="32,8 48,26 42,52 22,52 16,26"
+            fill="url(#mt-ameth-g)"
+            stroke="#e9d5ff"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          {/* Cyan Storm Bolt Inside */}
+          <polygon points="35,16 25,33 32,33 28,48 40,29 33,29" fill="#67e8f9" stroke="#ffffff" strokeWidth="0.9" />
+        </svg>
+      )
+
+    case 'star-bell':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_2px_6px_rgba(250,204,21,0.45)]">
+          <defs>
+            <linearGradient id="mt-bell-g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fef9c3" />
+              <stop offset="50%" stopColor="#facc15" />
+              <stop offset="100%" stopColor="#a16207" />
+            </linearGradient>
+          </defs>
+          <circle cx="32" cy="12" r="4" fill="#fef08a" stroke="#b45309" strokeWidth="1.5" />
+          <path
+            d="M32 15 C21 15 17 24 17 34 L12 45 H52 L47 34 C47 24 43 15 32 15 Z"
+            fill="url(#mt-bell-g)"
+            stroke="#fef9c3"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <circle cx="32" cy="49" r="5" fill="#fbbf24" stroke="#78350f" strokeWidth="1.5" />
+          <path d="M32 23 L34 28 L39 30 L34 32 L32 37 L30 32 L25 30 L30 28 Z" fill="#ffffff" opacity="0.85" />
+        </svg>
+      )
+
+    case 'crimson-heart':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_2px_6px_rgba(244,63,94,0.45)]">
+          <defs>
+            <linearGradient id="mt-ch-g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fbcfe8" />
+              <stop offset="48%" stopColor="#ec4899" />
+              <stop offset="100%" stopColor="#9d174d" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M32 53 C15 41 10 30 14 20 C18 12 26 12 32 20 C38 12 46 12 50 20 C54 30 49 41 32 53 Z"
+            fill="url(#mt-ch-g)"
+            stroke="#fce7f3"
+            strokeWidth="2"
+          />
+          <ellipse cx="23" cy="24" rx="4.5" ry="2.6" transform="rotate(-28 23 24)" fill="#ffffff" opacity="0.6" />
+        </svg>
+      )
+
+    case 'lunar-ribbon':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_2px_6px_rgba(96,165,250,0.45)]">
+          <defs>
+            <linearGradient id="mt-rib-g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#dbeafe" />
+              <stop offset="50%" stopColor="#3b82f6" />
+              <stop offset="100%" stopColor="#1e3a8a" />
+            </linearGradient>
+          </defs>
+          <polygon
+            points="32,8 38,24 55,25 41,35 46,52 32,42 18,52 23,35 9,25 26,24"
+            fill="url(#mt-rib-g)"
+            stroke="#bfdbfe"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <circle cx="32" cy="31" r="6" fill="#fef08a" stroke="#1e40af" strokeWidth="1.5" />
+        </svg>
+      )
+
+    case 'storm-crystal':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_2px_6px_rgba(34,211,238,0.45)]">
+          <defs>
+            <linearGradient id="mt-sc-g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#cffafe" />
+              <stop offset="48%" stopColor="#06b6d4" />
+              <stop offset="100%" stopColor="#312e81" />
+            </linearGradient>
+          </defs>
+          <polygon
+            points="32,7 51,24 44,54 20,54 13,24"
+            fill="url(#mt-sc-g)"
+            stroke="#a5f3fc"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <polygon points="32,14 43,26 38,47 26,47 21,26" fill="rgba(255,255,255,0.2)" />
+          <polygon points="32,7 43,26 32,14" fill="#ffffff" opacity="0.45" />
+        </svg>
+      )
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Main Component: MoonlightTrinityGame
+// ---------------------------------------------------------------------------
+
+export function MoonlightTrinityGame() {
+  const balance = useWalletStore((s) => s.balance)
+  const turboMode = useWalletStore((s) => s.turboMode)
+  const toggleTurboMode = useWalletStore((s) => s.toggleTurboMode)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
+
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(BASE_RTP_PCT, oddsMode)
+
+  const quickStakes = useMemo(() => getAdaptiveQuickStakes(balance), [balance])
+  const [stake, setStake] = useState<number>(() => (balance >= 1_000_000 ? 10_000 : 10))
+  const [autoPreset, setAutoPreset] = useState<AutoSpinPreset>(0)
+  const [autoRemaining, setAutoRemaining] = useState<number>(0)
+  const [paytableOpen, setPaytableOpen] = useState(false)
+
+  // Live 5×5 Grid & Cascade State
+  const [board, setBoard] = useState<BoardGrid>(() => createOpeningGrid())
+  const [matchedCoords, setMatchedCoords] = useState<Set<string>>(() => new Set())
+  const [wildSpawnCoords, setWildSpawnCoords] = useState<Set<string>>(() => new Set())
+  const [spellCoords, setSpellCoords] = useState<Set<string>>(() => new Set())
+  const [spinning, setSpinning] = useState(false)
+
+  // Heroine, Trinity Meter & Multiplier State
+  const [activeHeroine, setActiveHeroine] = useState<HeroineId>('ruby')
+  const [heroineCallout, setHeroineCallout] = useState<string>(HEROINES.ruby.idleLine)
+  const [spellBanner, setSpellBanner] = useState<{
+    heroine: HeroineId
+    headline: string
+    detail: string
+    beamColor: string
+  } | null>(null)
+  const [cascadeMult, setCascadeMult] = useState<number>(1)
+  const [trinityMeter, setTrinityMeter] = useState<number>(0) // 0..3 segments
+  const [trinitySpinActive, setTrinitySpinActive] = useState<boolean>(false)
+  const [gridClearBanner, setGridClearBanner] = useState<string | null>(null)
+
+  // Current Spin / Last Return Readout
+  const [spinWonGc, setSpinWonGc] = useState<number>(0)
+  const [lastReturnGc, setLastReturnGc] = useState<number>(0)
+  const [lastReturnMult, setLastReturnMult] = useState<number>(0)
+
+  // Moonlight Free Spins Selector & Live Free Spins State
+  const [pendingBonus, setPendingBonus] = useState<PendingBonusTrigger | null>(null)
+  const [fsActive, setFsActive] = useState<boolean>(false)
+  const [fsHeroine, setFsHeroine] = useState<HeroineId>('ruby')
+  const [fsSpinsLeft, setFsSpinsLeft] = useState<number>(0)
+  const [fsTotalSpinsAwarded, setFsTotalSpinsAwarded] = useState<number>(0)
+  const [fsTotalWonGc, setFsTotalWonGc] = useState<number>(0)
+  const [fsOverlayBanner, setFsOverlayBanner] = useState<{
+    title: string
+    subtitle: string
+    accent: string
+  } | null>(null)
+
+  // Workspace Results & BigWinOverlay
+  const [results, setResults] = useState<BetResult[]>([])
+  const [bigWin, setBigWin] = useState<{
+    amount: number
+    multiplier: number
+    key: string
+    mascotUrl: string
+  } | null>(null)
+
+  const mountedRef = useRef(true)
+  const timerIdsRef = useRef<number[]>([])
+  const autoStopRef = useRef(false)
+  const fastForwardRef = useRef(false)
+  const heroineIdxRef = useRef(0)
+
+  const clearTimers = useCallback(() => {
+    for (const id of timerIdsRef.current) window.clearTimeout(id)
+    timerIdsRef.current = []
+  }, [])
+
+  const sleep = useCallback((ms: number) => {
+    return new Promise<void>((resolve) => {
+      const id = window.setTimeout(() => {
+        timerIdsRef.current = timerIdsRef.current.filter((t) => t !== id)
+        resolve()
+      }, Math.max(16, ms))
+      timerIdsRef.current.push(id)
+    })
+  }, [])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      autoStopRef.current = true
+      clearTimers()
+    }
+  }, [clearTimers])
+
+  useEffect(() => {
+    if (balance >= 1_000_000 && stake < 1_000) {
+      setStake(10_000)
+    } else if (balance < 1_000_000 && stake > balance && balance >= 10) {
+      setStake(Math.max(10, Math.floor(balance / 10)))
+    }
+  }, [balance, stake])
+
+  const featureBuyCost = useMemo(() => round2(stake * FEATURE_BUY_MULT), [stake])
+  const currentHeroineSpec = HEROINES[fsActive ? fsHeroine : activeHeroine]
+
+  // ---------------------------------------------------------------------------
+  // Animated Gravity Cascade Loop (Match 3+ -> Spawn Center Wild -> Gravity Drop!)
+  // ---------------------------------------------------------------------------
+  const runAnimatedCascades = useCallback(
+    async (params: {
+      startBoard: BoardGrid
+      startMult: number
+      startMeter: number
+      baseStake: number
+      chargeMeter: boolean
+    }): Promise<{
+      board: BoardGrid
+      mult: number
+      meter: number
+      wonMult: number
+      steps: number
+      cleared: boolean
+    }> => {
+      const fast = turboMode || fastForwardRef.current || reducedMotion
+      const matchPause = fast ? 175 : 440
+      const dropPause = fast ? 130 : 300
+
+      let curBoard = cloneBoard(params.startBoard)
+      let mult = params.startMult
+      let meter = params.startMeter
+      let wonMult = 0
+      let steps = 0
+
+      while (steps < 25 && mountedRef.current) {
+        const matches = findBoardMatches(curBoard)
+        if (matches.length === 0) break
+
+        steps += 1
+        const toClear = new Set<string>()
+        const toSpawnWild = new Set<string>()
+        let stepWinMult = 0
+        let meterAdded = 0
+
+        for (const m of matches) {
+          stepWinMult = round2(stepWinMult + m.baseMult * mult)
+          if (params.chargeMeter && (isHeroineSymbol(m.payKey as SymbolId) || m.payKey === 'mixed-heroine')) {
+            const segAdd = m.length === 5 ? 3 : m.length === 4 ? 2 : 1
+            meterAdded += segAdd
+          }
+          for (const cell of m.cells) {
+            toClear.add(`${cell.r},${cell.c}`)
+          }
+          // Authentic 3-match middle cell leaves a glowing Crescent Moon Wild!
+          if (m.length === 3 && m.payKey !== 'wild') {
+            const mid = m.cells[1]
+            if (curBoard[mid.r][mid.c]?.id !== 'wild') {
+              toSpawnWild.add(`${mid.r},${mid.c}`)
+            }
+          }
+        }
+
+        wonMult = round2(wonMult + stepWinMult)
+        setMatchedCoords(toClear)
+        setWildSpawnCoords(toSpawnWild)
+        playSound('slotWinLine', { step: steps - 1 })
+
+        if (meterAdded > 0) {
+          const prevMeter = meter
+          meter = Math.min(3, meter + meterAdded)
+          setTrinityMeter(meter)
+          if (meter > prevMeter) playSound('slotMeterCharge', { step: meter })
+        }
+
+        const stepGc = round2(stepWinMult * params.baseStake)
+        setSpinWonGc((prev) => round2(prev + stepGc))
+
+        await sleep(matchPause)
+        if (!mountedRef.current) break
+
+        // Clear matched cells (middle of 3-match becomes Crescent Wild!)
+        for (const coord of toClear) {
+          const [rStr, cStr] = coord.split(',')
+          const r = Number(rStr)
+          const c = Number(cStr)
+          curBoard[r][c] = toSpawnWild.has(coord)
+            ? { uid: nextTileUid(), id: 'wild' }
+            : null
+        }
+
+        // Gravity drop ONLY — NO new symbols fall in!
+        curBoard = applyGravityNoRefill(curBoard)
+        setMatchedCoords(new Set())
+        setWildSpawnCoords(new Set())
+        setBoard(cloneBoard(curBoard))
+        playSound('slotCascade', { step: steps - 1 })
+
+        mult = Math.min(MAX_CASCADE_MULT, mult + 1)
+        setCascadeMult(mult)
+
+        await sleep(dropPause)
+        if (!mountedRef.current) break
+
+        const clearCheck = checkAndFinalizeClear(curBoard)
+        if (clearCheck.cleared) {
+          curBoard = clearCheck.board
+          setBoard(cloneBoard(curBoard))
+          return { board: curBoard, mult, meter, wonMult, steps, cleared: true }
+        }
+      }
+
+      const finalCheck = checkAndFinalizeClear(curBoard)
+      if (finalCheck.cleared) {
+        curBoard = finalCheck.board
+        setBoard(cloneBoard(curBoard))
+      }
+      return { board: curBoard, mult, meter, wonMult, steps, cleared: finalCheck.cleared }
+    },
+    [reducedMotion, sleep, turboMode],
+  )
+
+  // ---------------------------------------------------------------------------
+  // Animated Heroine Spell Cast (Particle Beam + Banner + Board Update)
+  // ---------------------------------------------------------------------------
+  const animateSpellCast = useCallback(
+    async (params: {
+      board: BoardGrid
+      heroine: HeroineId
+      boosted: boolean
+      scope: string
+    }): Promise<{ board: BoardGrid; cast: boolean }> => {
+      const fast = turboMode || fastForwardRef.current || reducedMotion
+      const { board: nextBoard, info } = applyHeroineSpell(params)
+      if (!info) return { board: params.board, cast: false }
+
+      setActiveHeroine(params.heroine)
+      setHeroineCallout(HEROINES[params.heroine].castLine)
+      setSpellBanner({
+        heroine: params.heroine,
+        headline: info.headline,
+        detail: info.detail,
+        beamColor: info.beamColor,
+      })
+      setSpellCoords(info.affectedCoords)
+      playSound(
+        params.heroine === 'amethyst'
+          ? 'slotThunder'
+          : params.heroine === 'sapphire'
+            ? 'slotOrbFly'
+            : 'slotMystery',
+      )
+
+      await sleep(fast ? 260 : 620)
+      if (!mountedRef.current) return { board: nextBoard, cast: true }
+
+      setBoard(cloneBoard(nextBoard))
+      await sleep(fast ? 180 : 380)
+      if (!mountedRef.current) return { board: nextBoard, cast: true }
+
+      setSpellCoords(new Set())
+      setSpellBanner(null)
+      return { board: nextBoard, cast: true }
+    },
+    [reducedMotion, sleep, turboMode],
+  )
+
+  // ---------------------------------------------------------------------------
+  // Execute Selected Moonlight Free Spins Mode (Ruby 4 / Sapphire 5 / Amethyst 8)
+  // ---------------------------------------------------------------------------
+  const handleSelectFreeSpinsHeroine = useCallback(
+    async (chosen: HeroineId) => {
+      const trigger = pendingBonus
+      if (!trigger || fsActive) return
+
+      playSound('slotBonusIntro')
+      fastForwardRef.current = false
+      setPendingBonus(null)
+      setFsActive(true)
+      setFsHeroine(chosen)
+      setActiveHeroine(chosen)
+
+      const spec = HEROINES[chosen]
+      let spinsLeft = spec.fsSpins
+      let totalAwarded = spec.fsSpins
+      let persistentMult = 1
+      let meter = 0
+      let cumulativeGc = trigger.preBonusWonGc
+      const maxCapGc = round2(MAX_WIN_MULT * trigger.baseStake)
+      const mods = oddsSlotWeightModifiers(oddsModeStore.getState().mode)
+
+      setFsSpinsLeft(spinsLeft)
+      setFsTotalSpinsAwarded(totalAwarded)
+      setFsTotalWonGc(cumulativeGc)
+      setCascadeMult(1)
+      setTrinityMeter(0)
+      setHeroineCallout(`${spec.name} Moonlight Free Spins Begin!`)
+      setFsOverlayBanner({
+        title: `${spec.name.toUpperCase()} MOONLIGHT FREE SPINS`,
+        subtitle: `${spec.fsSpins} Spins · ${spec.spellName} Guaranteed Every Non-Win · Persistent Multiplier up to 20×`,
+        accent: spec.accent,
+      })
+
+      await sleep(turboMode ? 650 : 1400)
+      if (!mountedRef.current) return
+      setFsOverlayBanner(null)
+
+      let spinIndex = 0
+      while (spinsLeft > 0 && mountedRef.current) {
+        spinsLeft -= 1
+        spinIndex += 1
+        setFsSpinsLeft(spinsLeft)
+        setSpinWonGc(0)
+
+        const fresh = createFreshGrid(
+          `mt:${trigger.receipt.nonce}:fs:${chosen}:${spinIndex}`,
+          mods.highPayBoost,
+        )
+        setBoard(cloneBoard(fresh))
+        playSound('slotStop')
+        await sleep(fastForwardRef.current || turboMode ? 120 : 280)
+        if (!mountedRef.current) break
+
+        let res = await runAnimatedCascades({
+          startBoard: fresh,
+          startMult: persistentMult,
+          startMeter: meter,
+          baseStake: trigger.baseStake,
+          chargeMeter: true,
+        })
+        if (!mountedRef.current) break
+
+        let spinMultWon = res.wonMult
+        persistentMult = res.mult
+        meter = res.meter
+        let cleared = res.cleared
+
+        // Guaranteed Heroine Power whenever the board hasn't cleared!
+        if (!cleared) {
+          const spellOut = await animateSpellCast({
+            board: res.board,
+            heroine: chosen,
+            boosted: true,
+            scope: `mt:${trigger.receipt.nonce}:fs-spell:${spinIndex}`,
+          })
+          if (!mountedRef.current) break
+          const postClear = checkAndFinalizeClear(spellOut.board)
+          if (postClear.cleared) {
+            setBoard(cloneBoard(postClear.board))
+            cleared = true
+          } else {
+            const res2 = await runAnimatedCascades({
+              startBoard: spellOut.board,
+              startMult: persistentMult,
+              startMeter: meter,
+              baseStake: trigger.baseStake,
+              chargeMeter: true,
+            })
+            if (!mountedRef.current) break
+            spinMultWon = round2(spinMultWon + res2.wonMult)
+            persistentMult = res2.mult
+            meter = res2.meter
+            cleared = res2.cleared
+          }
+        }
+
+        // Full Grid Clear inside Free Spins -> Instant +50× Grid Clear Bonus!
+        if (cleared) {
+          spinMultWon = round2(spinMultWon + GRID_CLEAR_BONUS_MULT)
+          setGridClearBanner(`FULL GRID CLEAR! +${GRID_CLEAR_BONUS_MULT}× BONUS!`)
+          playSound('slotJackpot')
+          confetti({ particleCount: 70, spread: 70, origin: { y: 0.55 } })
+          await sleep(fastForwardRef.current || turboMode ? 450 : 1050)
+          if (!mountedRef.current) break
+          setGridClearBanner(null)
+        }
+
+        const boostedSpinMult =
+          spinMultWon > 0
+            ? oddsPayoutMultiplier(spinMultWon, BASE_RTP_PCT / 100, oddsModeStore.getState().mode)
+            : 0
+        const spinGc = round2(boostedSpinMult * trigger.baseStake)
+        cumulativeGc = Math.min(maxCapGc, round2(cumulativeGc + spinGc))
+        setFsTotalWonGc(cumulativeGc)
+
+        if (spinGc > 0) {
+          setLastReturnGc(spinGc)
+          setLastReturnMult(boostedSpinMult)
+          playSound(boostedSpinMult >= 20 ? 'slotCoinShower' : 'win')
+        }
+
+        // Retrigger on Full 3-Segment Trinity Meter (up to 20 total spins)
+        if (meter >= 3 && totalAwarded < MAX_FS_SPINS_CAP) {
+          const add = Math.min(spec.fsRetrigger, MAX_FS_SPINS_CAP - totalAwarded)
+          spinsLeft += add
+          totalAwarded += add
+          meter = 0
+          setTrinityMeter(0)
+          setFsSpinsLeft(spinsLeft)
+          setFsTotalSpinsAwarded(totalAwarded)
+          setFsOverlayBanner({
+            title: `TRINITY RETRIGGER +${add} SPINS!`,
+            subtitle: `${spec.name} recharged the Moonlight Trinity Meter!`,
+            accent: spec.accent,
+          })
+          playSound('slotBonusIntro')
+          await sleep(fastForwardRef.current || turboMode ? 420 : 950)
+          if (!mountedRef.current) break
+          setFsOverlayBanner(null)
+        } else if (meter >= 3) {
+          meter = 0
+          setTrinityMeter(0)
+        }
+
+        if (cumulativeGc >= maxCapGc) break
+        await sleep(fastForwardRef.current || turboMode ? 100 : 280)
+      }
+
+      if (!mountedRef.current) return
+
+      const finalTotalMult = trigger.baseStake > 0 ? round2(cumulativeGc / trigger.baseStake) : 0
+      const roiMult = trigger.entryCostGc > 0 ? round2(cumulativeGc / trigger.entryCostGc) : 0
+
+      walletStore.getState().creditReturn(cumulativeGc, GAME_SLUG, {
+        mode: trigger.fromBuy ? 'feature-buy' : 'moonlight-free-spins',
+        heroine: chosen,
+        finalCascadeMult: persistentMult,
+        multiplier: roiMult,
+        nonce: trigger.receipt.nonce,
+      })
+
+      setLastReturnGc(cumulativeGc)
+      setLastReturnMult(finalTotalMult)
+      setResults((prev) =>
+        [
+          {
+            id: `mt-fs-${Date.now().toString(36)}-${trigger.receipt.nonce}`,
+            game: GAME_SLUG,
+            stake: trigger.entryCostGc,
+            payout: cumulativeGc,
+            net: round2(cumulativeGc - trigger.entryCostGc),
+            multiplier: roiMult,
+            won: cumulativeGc >= trigger.entryCostGc,
+            nonce: trigger.receipt.nonce,
+            roll: trigger.receipt.roll,
+            fairness: trigger.receipt,
+            createdAt: Date.now(),
+            meta: { heroine: spec.name, finalCascadeMult: persistentMult },
+          },
+          ...prev,
+        ].slice(0, 20),
+      )
+
+      setFsOverlayBanner({
+        title: `MOONLIGHT RETURN · ${formatCompactGc(cumulativeGc)}`,
+        subtitle: `${spec.name} Bonus Complete · Peak Multiplier ${persistentMult}× (${finalTotalMult.toFixed(1)}× Base Stake)`,
+        accent: '#fde047',
+      })
+
+      if (finalTotalMult >= 20) {
+        playSound('slotJackpot')
+        setBigWin({
+          amount: cumulativeGc,
+          multiplier: finalTotalMult,
+          key: `mt-fs-${trigger.receipt.nonce}`,
+          mascotUrl: spec.artUrl,
+        })
+        confetti({ particleCount: 115, spread: 84, origin: { y: 0.55 } })
+      } else {
+        playSound('win')
+      }
+
+      await sleep(turboMode ? 850 : 1900)
+      if (!mountedRef.current) return
+      setFsOverlayBanner(null)
+      setFsActive(false)
+      setSpinning(false)
+    },
+    [animateSpellCast, fsActive, pendingBonus, runAnimatedCascades, sleep, turboMode],
+  )
+
+  // ---------------------------------------------------------------------------
+  // Primary Base Spin (Match-3+ Gravity -> Girl Power -> Free Trinity Spin -> Grid Clear!)
+  // ---------------------------------------------------------------------------
+  const executeBaseSpin = useCallback(async () => {
+    if (spinning || fsActive || pendingBonus) return false
+    const currentBalance = walletStore.getState().balance
+    if (stake <= 0 || stake > currentBalance) {
+      playSound('lose')
+      setHeroineCallout('Lower your Stake or replenish Practice GC!')
+      setAutoRemaining(0)
+      return false
+    }
+
+    if (!walletStore.getState().placeStake(stake, GAME_SLUG)) {
+      playSound('lose')
+      return false
+    }
+
+    setSpinning(true)
+    setBigWin(null)
+    setSpinWonGc(0)
+    setCascadeMult(1)
+    setTrinityMeter(0)
+    setTrinitySpinActive(false)
+    setGridClearBanner(null)
+
+    const receipt = nextRoll('moonlight-trinity:base')
+    const mods = oddsSlotWeightModifiers(oddsModeStore.getState().mode)
+    const curHeroine = HEROINE_ORDER[heroineIdxRef.current % HEROINE_ORDER.length]
+    setActiveHeroine(curHeroine)
+    setHeroineCallout(HEROINES[curHeroine].idleLine)
+    playSound('slotStart')
+
+    const startBoard = createFreshGrid(`mt:${receipt.nonce}:base`, mods.highPayBoost)
+    setBoard(cloneBoard(startBoard))
+    await sleep(turboMode ? 140 : 300)
+    if (!mountedRef.current) return false
+
+    let res = await runAnimatedCascades({
+      startBoard,
+      startMult: 1,
+      startMeter: 0,
+      baseStake: stake,
+      chargeMeter: true,
+    })
+    if (!mountedRef.current) return false
+
+    let totalWinMult = res.wonMult
+    let curBoard = res.board
+    let curMult = res.mult
+    let curMeter = res.meter
+    let cleared = res.cleared
+
+    // On non-winning base spin: active Heroine randomly casts her Girl Power spell, then cycles!
+    if (!cleared && res.steps === 0) {
+      const gpRoll = nextFloat(`mt:${receipt.nonce}:gp`)
+      const gpChance = Math.min(0.5, BASE_GIRL_POWER_CHANCE * mods.wildBoost)
+      if (gpRoll < gpChance) {
+        const spellOut = await animateSpellCast({
+          board: curBoard,
+          heroine: curHeroine,
+          boosted: false,
+          scope: `mt:${receipt.nonce}:gp-cast`,
+        })
+        if (!mountedRef.current) return false
+
+        // Cycle to next Heroine after Girl Power!
+        heroineIdxRef.current = (heroineIdxRef.current + 1) % HEROINE_ORDER.length
+        const nextH = HEROINE_ORDER[heroineIdxRef.current]
+
+        const clearAfterSpell = checkAndFinalizeClear(spellOut.board)
+        if (clearAfterSpell.cleared) {
+          curBoard = clearAfterSpell.board
+          setBoard(cloneBoard(curBoard))
+          cleared = true
+        } else {
+          const r2 = await runAnimatedCascades({
+            startBoard: spellOut.board,
+            startMult: curMult,
+            startMeter: curMeter,
+            baseStake: stake,
+            chargeMeter: true,
+          })
+          if (!mountedRef.current) return false
+          totalWinMult = round2(totalWinMult + r2.wonMult)
+          curBoard = r2.board
+          curMult = r2.mult
+          curMeter = r2.meter
+          cleared = r2.cleared
+        }
+
+        if (!cleared && curMeter < 3) {
+          setActiveHeroine(nextH)
+          setHeroineCallout(`${HEROINES[nextH].name} steps into the moonlight!`)
+        }
+      }
+    }
+
+    // 3-Segment Glowing Trinity Meter Full -> FREE TRINITY SPIN (All 3 Heroines Cast Back-to-Back!)
+    if (!cleared && curMeter >= 3) {
+      setTrinitySpinActive(true)
+      setFsOverlayBanner({
+        title: 'FREE TRINITY SPIN!',
+        subtitle: 'Ruby Love → Sapphire Star → Amethyst Storm cast back-to-back to clear the grid!',
+        accent: '#fde047',
+      })
+      playSound('slotBonusIntro')
+      await sleep(turboMode ? 550 : 1250)
+      if (!mountedRef.current) return false
+      setFsOverlayBanner(null)
+
+      let tBoard = createFreshGrid(`mt:${receipt.nonce}:trinity`, mods.highPayBoost)
+      let tMult = 2
+      setCascadeMult(tMult)
+      setBoard(cloneBoard(tBoard))
+      playSound('slotStop')
+      await sleep(turboMode ? 140 : 300)
+      if (!mountedRef.current) return false
+
+      const tInit = await runAnimatedCascades({
+        startBoard: tBoard,
+        startMult: tMult,
+        startMeter: 3,
+        baseStake: stake,
+        chargeMeter: false,
+      })
+      if (!mountedRef.current) return false
+
+      totalWinMult = round2(totalWinMult + tInit.wonMult)
+      tBoard = tInit.board
+      tMult = tInit.mult
+      cleared = tInit.cleared
+
+      for (const h of HEROINE_ORDER) {
+        if (cleared || !mountedRef.current) break
+        const castRes = await animateSpellCast({
+          board: tBoard,
+          heroine: h,
+          boosted: true,
+          scope: `mt:${receipt.nonce}:trinity-spell:${h}`,
+        })
+        if (!mountedRef.current) return false
+        const clearNow = checkAndFinalizeClear(castRes.board)
+        if (clearNow.cleared) {
+          tBoard = clearNow.board
+          setBoard(cloneBoard(tBoard))
+          cleared = true
+          break
+        }
+        const rStep = await runAnimatedCascades({
+          startBoard: castRes.board,
+          startMult: tMult,
+          startMeter: 3,
+          baseStake: stake,
+          chargeMeter: false,
+        })
+        if (!mountedRef.current) return false
+        totalWinMult = round2(totalWinMult + rStep.wonMult)
+        tBoard = rStep.board
+        tMult = rStep.mult
+        cleared = rStep.cleared
+      }
+
+      setTrinitySpinActive(false)
+    }
+
+    // FULL 5×5 GRID CLEAR -> +50× Grid Clear Bonus + Moonlight Free Spins Selector!
+    if (cleared) {
+      setAutoRemaining(0)
+      autoStopRef.current = true
+      const triggerTotalMult = round2(totalWinMult + GRID_CLEAR_BONUS_MULT)
+      const boostedTriggerMult = oddsPayoutMultiplier(
+        triggerTotalMult,
+        BASE_RTP_PCT / 100,
+        oddsModeStore.getState().mode,
+      )
+      const preBonusGc = round2(boostedTriggerMult * stake)
+      setGridClearBanner(`FULL GRID CLEAR! +${GRID_CLEAR_BONUS_MULT}× BONUS + FREE SPINS!`)
+      playSound('slotJackpot')
+      confetti({ particleCount: 95, spread: 80, origin: { y: 0.55 } })
+      await sleep(turboMode ? 650 : 1400)
+      if (!mountedRef.current) return false
+      setGridClearBanner(null)
+
+      setPendingBonus({
+        baseStake: stake,
+        entryCostGc: stake,
+        preBonusWonGc: preBonusGc,
+        receipt,
+        fromBuy: false,
+        clearBonusAwarded: true,
+      })
+      return true
+    }
+
+    // Settle Normal Base Spin
+    const boostedMult =
+      totalWinMult > 0
+        ? Math.min(
+            MAX_WIN_MULT,
+            oddsPayoutMultiplier(totalWinMult, BASE_RTP_PCT / 100, oddsModeStore.getState().mode),
+          )
+        : 0
+    const payoutGc = round2(boostedMult * stake)
+
+    walletStore.getState().creditReturn(payoutGc, GAME_SLUG, {
+      peakMult: curMult,
+      trinityTriggered: curMeter >= 3,
+      multiplier: boostedMult,
+      nonce: receipt.nonce,
+    })
+
+    setLastReturnGc(payoutGc)
+    setLastReturnMult(boostedMult)
+    setResults((prev) =>
+      [
+        {
+          id: `mt-${Date.now().toString(36)}-${receipt.nonce}`,
+          game: GAME_SLUG,
+          stake,
+          payout: payoutGc,
+          net: round2(payoutGc - stake),
+          multiplier: boostedMult,
+          won: payoutGc >= stake,
+          nonce: receipt.nonce,
+          roll: receipt.roll,
+          fairness: receipt,
+          createdAt: Date.now(),
+          meta: { peakMult: curMult, heroine: HEROINES[curHeroine].name },
+        },
+        ...prev,
+      ].slice(0, 20),
+    )
+
+    if (payoutGc > 0) {
+      if (boostedMult >= 15) {
+        playSound('bigwin')
+        setHeroineCallout(`Moonlight Jackpot! +${formatCompactGc(payoutGc)}!`)
+        setBigWin({
+          amount: payoutGc,
+          multiplier: boostedMult,
+          key: `mt-base-${receipt.nonce}`,
+          mascotUrl: HEROINES[curHeroine].artUrl,
+        })
+        confetti({ particleCount: 90, spread: 72, origin: { y: 0.58 } })
+      } else {
+        playSound('win')
+        setHeroineCallout(`Lunar Return +${formatCompactGc(payoutGc)}!`)
+      }
+    }
+
+    setSpinning(false)
+    return true
+  }, [animateSpellCast, fsActive, pendingBonus, runAnimatedCascades, sleep, spinning, stake, turboMode])
+
+  // ---------------------------------------------------------------------------
+  // Feature Buy (80× Moonlight Free Spins Selector!)
+  // ---------------------------------------------------------------------------
+  const handleFeatureBuy = useCallback(() => {
+    if (spinning || fsActive || pendingBonus) return
+    const cost = round2(stake * FEATURE_BUY_MULT)
+    if (cost <= 0 || cost > walletStore.getState().balance) {
+      playSound('lose')
+      setHeroineCallout(`Need ${formatCompactGc(cost)} for 80× Moonlight Free Spins!`)
+      return
+    }
+    if (!walletStore.getState().placeStake(cost, GAME_SLUG)) {
+      playSound('lose')
+      return
+    }
+
+    setAutoRemaining(0)
+    autoStopRef.current = true
+    setSpinning(true)
+    setBigWin(null)
+    const receipt = nextRoll('moonlight-trinity:buy')
+    playSound('slotBonusIntro')
+
+    setPendingBonus({
+      baseStake: stake,
+      entryCostGc: cost,
+      preBonusWonGc: 0,
+      receipt,
+      fromBuy: true,
+      clearBonusAwarded: false,
+    })
+  }, [fsActive, pendingBonus, spinning, stake])
+
+  // ---------------------------------------------------------------------------
+  // Auto-Spin Driver
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    if (autoRemaining <= 0 || spinning || fsActive || pendingBonus || autoStopRef.current) {
+      return undefined
+    }
+    const id = window.setTimeout(() => {
+      if (!mountedRef.current || autoStopRef.current) return
+      setAutoRemaining((n) => Math.max(0, n - 1))
+      void executeBaseSpin()
+    }, turboMode ? 220 : 520)
+    return () => window.clearTimeout(id)
+  }, [autoRemaining, executeBaseSpin, fsActive, pendingBonus, spinning, turboMode])
+
+  const handleToggleAuto = useCallback((count: AutoSpinPreset) => {
+    playSound('click')
+    setAutoPreset(count)
+    if (count === 0) {
+      autoStopRef.current = true
+      setAutoRemaining(0)
+    } else {
+      autoStopRef.current = false
+      setAutoRemaining(count)
+    }
+  }, [])
+
+  const handleStopAuto = useCallback(() => {
+    playSound('click')
+    autoStopRef.current = true
+    setAutoRemaining(0)
+  }, [])
+
+  // Remaining non-empty tiles count for visual grid-clear suspense!
+  const remainingTileCount = useMemo(() => {
+    let n = 0
+    for (let r = 0; r < GRID_SIZE; r += 1) {
+      for (let c = 0; c < GRID_SIZE; c += 1) {
+        if (board[r]?.[c]) n += 1
+      }
+    }
+    return n
+  }, [board])
+
+  return (
+    <GameWorkspace game={GAME_SLUG} hideBetDock results={results}>
+      <div
+        className="relative w-full max-w-full overflow-hidden rounded-2xl border border-purple-300/35 bg-[radial-gradient(ellipse_at_80%_10%,rgba(168,85,247,0.3),transparent_48%),radial-gradient(ellipse_at_20%_15%,rgba(56,189,248,0.22),transparent_46%),linear-gradient(180deg,#090d24_0%,#17113a_48%,#241242_80%,#0d0c24_100%)] p-2.5 shadow-[0_0_52px_rgba(168,85,247,0.22)] sm:p-4"
+      >
+        {/* Full Moon Halo & Enchanted Starfield Backdrop */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+          <div
+            className="absolute -right-12 -top-12 h-56 w-56 rounded-full opacity-35 blur-2xl transition-colors duration-500"
+            style={{ backgroundColor: currentHeroineSpec.accent }}
+          />
+          <div className="absolute left-1/2 top-4 h-36 w-36 -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(254,249,195,0.22)_0%,transparent_70%)] blur-xl" />
+          {MOONLIT_STARS.map((st, idx) => (
+            <motion.span
+              key={idx}
+              className="absolute rounded-full bg-amber-100"
+              style={{
+                left: st.left,
+                top: st.top,
+                width: st.size,
+                height: st.size,
+                boxShadow: '0 0 10px rgba(254, 240, 138, 0.85)',
+              }}
+              animate={reducedMotion ? { opacity: 0.45 } : { opacity: [0.2, 0.9, 0.2], scale: [0.8, 1.3, 0.8] }}
+              transition={{ duration: st.dur, delay: st.delay, repeat: Infinity, ease: 'easeInOut' }}
+            />
+          ))}
+        </div>
+
+        <div className="relative z-10 flex flex-col gap-3">
+          {/* Top Header Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-purple-300/30 bg-slate-950/65 px-3 py-2 backdrop-blur-md">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-purple-300/50 bg-gradient-to-r from-rose-500/25 via-sky-500/25 to-purple-500/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-100">
+                <Moon className="h-3 w-3 text-amber-300" />
+                Moonlight Trinity
+              </span>
+              <span className="rounded-full border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 text-[10px] font-extrabold text-sky-200">
+                5×5 Match-3+ Gravity · Clear Grid = 50× + FS
+              </span>
+              <span
+                className="rounded-full border px-2 py-0.5 text-[10px] font-extrabold tabular-nums"
+                style={{
+                  borderColor: `${oddsCfg.accentHex}55`,
+                  backgroundColor: `${oddsCfg.accentHex}18`,
+                  color: oddsCfg.accentHex,
+                }}
+              >
+                {effectiveRtpPct.toFixed(1)}% RTP · Max 5,000×
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  setPaytableOpen(true)
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-purple-300/35 bg-purple-500/15 px-2.5 py-1 text-[11px] font-extrabold text-purple-100 transition hover:bg-purple-500/25"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                Paytable
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  toggleTurboMode()
+                }}
+                aria-pressed={turboMode}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  turboMode
+                    ? 'border-amber-300 bg-amber-400/25 text-amber-200'
+                    : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                <Zap className={`h-3.5 w-3.5 ${turboMode ? 'fill-current' : ''}`} />
+                {turboMode ? 'Turbo ON' : 'Normal'}
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile Compact Active Heroine Strip (< lg) */}
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-purple-300/35 bg-slate-950/75 px-2.5 py-1.5 lg:hidden">
+            <div className="flex min-w-0 items-center gap-2">
+              <AnimatePresence mode="wait">
+                <motion.img
+                  key={currentHeroineSpec.id}
+                  src={currentHeroineSpec.artUrl}
+                  alt={`${currentHeroineSpec.name} anime heroine`}
+                  initial={{ opacity: 0, x: 10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -10 }}
+                  transition={{ duration: 0.25 }}
+                  className="h-14 w-14 shrink-0 object-contain drop-shadow-[0_4px_12px_rgba(192,132,252,0.5)]"
+                />
+              </AnimatePresence>
+              <div className="min-w-0">
+                <span
+                  className="block text-[9.5px] font-black uppercase tracking-wider"
+                  style={{ color: currentHeroineSpec.accent }}
+                >
+                  {currentHeroineSpec.name} · {currentHeroineSpec.spellName}
+                </span>
+                <p className="truncate text-[11px] font-bold text-white">{heroineCallout}</p>
+              </div>
+            </div>
+            <div className="shrink-0 rounded-lg border border-amber-300/50 bg-indigo-950/90 px-2.5 py-1 text-right">
+              <span className="block text-[8.5px] font-black uppercase text-amber-300">Cascade</span>
+              <span className="text-sm font-black text-white tabular-nums">{cascadeMult}×</span>
+            </div>
+          </div>
+
+          {/* Main Theater: Left 3-Segment Trinity Meter + Center 5×5 Gravity Grid + Right Swapping 3-Heroine Stage */}
+          <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_310px]">
+            {/* LEFT/CENTER: 5×5 Crystal Gravity Grid + Cascade Mult + Trinity Meter */}
+            <div className="min-w-0 flex flex-col gap-2.5">
+              {/* Top HUD Bar: Cascade Multiplier (1×→20×), 3-Segment Trinity Meter, Grid Remaining / Free Spins */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-purple-300/35 bg-slate-950/75 px-3 py-2">
+                {/* Escalating Cascade Multiplier Badge */}
+                <motion.div
+                  key={cascadeMult}
+                  initial={cascadeMult > 1 ? { scale: 1.24 } : false}
+                  animate={{ scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 18 }}
+                  className={`flex items-center gap-2 rounded-xl border px-3 py-1 ${
+                    cascadeMult >= 5
+                      ? 'border-amber-300 bg-gradient-to-r from-amber-500/30 to-rose-500/30 shadow-[0_0_18px_rgba(251,191,36,0.4)]'
+                      : cascadeMult > 1
+                        ? 'border-sky-400/60 bg-sky-500/20'
+                        : 'border-white/15 bg-white/5'
+                  }`}
+                >
+                  <Sparkles className="h-4 w-4 text-amber-300" />
+                  <div className="leading-tight">
+                    <span className="block text-[8.5px] font-black uppercase tracking-widest text-amber-200">
+                      {fsActive ? 'Persistent Mult' : 'Cascade Mult'}
+                    </span>
+                    <span className="text-sm font-black text-white tabular-nums">
+                      {cascadeMult}× <span className="text-[10px] font-bold text-slate-400">/ 20×</span>
+                    </span>
+                  </div>
+                </motion.div>
+
+                {/* 3-Segment Glowing Trinity Meter */}
+                <div className="flex items-center gap-2 rounded-xl border border-purple-300/40 bg-indigo-950/80 px-3 py-1.5">
+                  <div className="leading-tight">
+                    <span className="block text-[8.5px] font-black uppercase tracking-widest text-purple-200">
+                      {trinitySpinActive ? 'TRINITY ACTIVE!' : 'Trinity Meter'}
+                    </span>
+                    <div className="mt-1 flex items-center gap-1.5">
+                      {[1, 2, 3].map((seg) => {
+                        const filled = trinityMeter >= seg || trinitySpinActive
+                        const segColor =
+                          seg === 1 ? '#fb7185' : seg === 2 ? '#38bdf8' : '#c084fc'
+                        return (
+                          <motion.div
+                            key={seg}
+                            animate={filled ? { scale: [1, 1.15, 1] } : { scale: 1 }}
+                            transition={{ duration: 0.35 }}
+                            className="h-2.5 w-8 rounded-full border border-white/25 transition-all sm:w-10"
+                            style={{
+                              backgroundColor: filled ? segColor : 'rgba(15,23,42,0.75)',
+                              boxShadow: filled ? `0 0 12px ${segColor}` : 'none',
+                            }}
+                          />
+                        )
+                      })}
+                    </div>
+                  </div>
+                  <span className="text-xs font-black text-amber-200 tabular-nums">
+                    {trinitySpinActive ? '3/3' : `${trinityMeter}/3`}
+                  </span>
+                </div>
+
+                {/* Right HUD: Free Spins Counter OR Remaining Tiles + Return */}
+                {fsActive ? (
+                  <div className="flex items-center gap-1.5">
+                    <div className="rounded-xl border border-amber-300/60 bg-amber-500/20 px-2.5 py-1 text-right">
+                      <span className="block text-[8.5px] font-black uppercase tracking-wider text-amber-200">
+                        {HEROINES[fsHeroine].name} FS ({fsSpinsLeft}/{fsTotalSpinsAwarded})
+                      </span>
+                      <span className="text-xs font-black text-emerald-200 tabular-nums">
+                        {formatCompactGc(fsTotalWonGc)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        fastForwardRef.current = true
+                        playSound('click')
+                      }}
+                      className="rounded-lg border border-amber-300/50 bg-amber-400/20 px-2 py-1.5 text-[10px] font-black text-amber-100 hover:bg-amber-400/30"
+                    >
+                      Fast »
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <div className="rounded-xl border border-white/15 bg-white/5 px-2.5 py-1 text-right">
+                      <span className="block text-[8.5px] font-bold uppercase text-slate-300">
+                        Tiles Left
+                      </span>
+                      <span
+                        className={`text-xs font-black tabular-nums ${
+                          remainingTileCount <= 6 ? 'text-amber-300' : 'text-white'
+                        }`}
+                      >
+                        {remainingTileCount} / 25
+                      </span>
+                    </div>
+                    <div className="rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-right">
+                      <span className="block text-[8.5px] font-bold uppercase text-emerald-200">
+                        Return
+                      </span>
+                      <span className="text-xs font-black text-emerald-200 tabular-nums">
+                        {spinning && spinWonGc > 0
+                          ? formatCompactGc(spinWonGc)
+                          : formatCompactGc(lastReturnGc)}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 5×5 Moonlit Crystal Grid Container */}
+              <div
+                className="relative mx-auto w-full max-w-[540px] overflow-hidden rounded-2xl border-2 bg-[radial-gradient(circle_at_50%_45%,rgba(168,85,247,0.16),transparent_68%),linear-gradient(180deg,rgba(10,14,38,0.94)_0%,rgba(22,12,48,0.96)_100%)] p-2 shadow-[0_14px_40px_rgba(0,0,0,0.6)] transition-colors duration-500 sm:p-3"
+                style={{ borderColor: `${currentHeroineSpec.accent}88` }}
+              >
+                {/* Particle Beam Flash on Heroine Spell Cast */}
+                <AnimatePresence>
+                  {spellBanner && (
+                    <motion.div
+                      key={spellBanner.headline}
+                      initial={{ opacity: 0, scaleX: 0.2 }}
+                      animate={{ opacity: [0, 0.9, 0.2], scaleX: [0.3, 1.05, 1] }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: turboMode ? 0.24 : 0.55 }}
+                      className="pointer-events-none absolute inset-0 z-20"
+                      style={{
+                        background: `radial-gradient(circle at 88% 45%, ${spellBanner.beamColor}66 0%, transparent 65%)`,
+                      }}
+                    />
+                  )}
+                </AnimatePresence>
+
+                {/* Dramatic Animated Girl Power Banner */}
+                <AnimatePresence>
+                  {spellBanner && (
+                    <motion.div
+                      key={`banner-${spellBanner.headline}`}
+                      initial={{ opacity: 0, y: -14, scale: 0.9 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -10, scale: 0.95 }}
+                      className="pointer-events-none absolute inset-x-3 top-3 z-30 flex justify-center"
+                    >
+                      <div
+                        className="rounded-xl border-2 bg-slate-950/92 px-4 py-1.5 text-center shadow-2xl"
+                        style={{
+                          borderColor: spellBanner.beamColor,
+                          boxShadow: `0 0 28px ${spellBanner.beamColor}80`,
+                        }}
+                      >
+                        <span
+                          className="block text-xs font-black uppercase tracking-widest"
+                          style={{ color: spellBanner.beamColor }}
+                        >
+                          {spellBanner.headline}
+                        </span>
+                        <span className="block text-[11px] font-bold text-white">
+                          {spellBanner.detail}
+                        </span>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* 5×5 Gravity Grid */}
+                <div
+                  className="grid grid-cols-5 gap-1.5 sm:gap-2"
+                  role="grid"
+                  aria-label="Moonlight Trinity 5 by 5 match-3 gravity grid"
+                >
+                  {Array.from({ length: GRID_SIZE }, (_, r) =>
+                    Array.from({ length: GRID_SIZE }, (_, c) => {
+                      const tile = board[r]?.[c] ?? null
+                      const coordKey = `${r},${c}`
+                      const isMatched = matchedCoords.has(coordKey)
+                      const isWildSpawn = wildSpawnCoords.has(coordKey)
+                      const isSpelled = spellCoords.has(coordKey)
+
+                      return (
+                        <div
+                          key={`${r}-${c}`}
+                          className="relative aspect-square rounded-xl border border-indigo-400/15 bg-slate-950/55 p-1"
+                        >
+                          <AnimatePresence mode="popLayout">
+                            {tile ? (
+                              <motion.div
+                                key={tile.uid}
+                                layout={!reducedMotion}
+                                initial={
+                                  reducedMotion
+                                    ? { opacity: 1 }
+                                    : { y: -26, opacity: 0, scale: 0.76 }
+                                }
+                                animate={
+                                  isMatched
+                                    ? {
+                                        scale: isWildSpawn ? [1, 1.18, 1.08] : [1, 1.12, 0.85],
+                                        opacity: 1,
+                                      }
+                                    : isSpelled
+                                      ? { scale: [1, 1.15, 1], rotate: [0, -6, 6, 0], opacity: 1 }
+                                      : { y: 0, opacity: 1, scale: 1 }
+                                }
+                                exit={
+                                  reducedMotion
+                                    ? { opacity: 0 }
+                                    : { scale: 0.25, opacity: 0, rotate: 16 }
+                                }
+                                transition={{
+                                  layout: { type: 'spring', stiffness: 430, damping: 28 },
+                                  duration: turboMode ? 0.14 : 0.26,
+                                }}
+                                className={`relative flex h-full w-full items-center justify-center rounded-lg border bg-gradient-to-br p-1 ${SYMBOL_LABELS[tile.id].bg} ${
+                                  isWildSpawn
+                                    ? 'z-20 border-yellow-200 ring-2 ring-amber-300 shadow-[0_0_22px_rgba(254,240,138,0.95)]'
+                                    : isMatched
+                                      ? 'z-10 border-amber-300 ring-2 ring-amber-200/80 shadow-[0_0_18px_rgba(250,204,21,0.75)]'
+                                      : isSpelled
+                                        ? 'z-20 border-white ring-2 ring-cyan-300 shadow-[0_0_20px_rgba(56,189,248,0.9)]'
+                                        : tile.id === 'wild'
+                                          ? 'border-amber-300/80 shadow-[0_0_14px_rgba(254,240,138,0.45)]'
+                                          : 'border-white/10'
+                                }`}
+                              >
+                                <TrinitySymbolSvg id={tile.id} />
+                                {isWildSpawn && (
+                                  <span className="pointer-events-none absolute -top-1.5 right-0 rounded-full bg-amber-300 px-1 text-[8px] font-black text-slate-950 shadow">
+                                    +WILD
+                                  </span>
+                                )}
+                              </motion.div>
+                            ) : (
+                              /* Luminous Empty Cell showing progress toward Full Grid Clear! */
+                              <div className="flex h-full w-full items-center justify-center rounded-lg border border-dashed border-purple-400/15 bg-indigo-950/20">
+                                <span className="h-1.5 w-1.5 rounded-full bg-purple-400/25" />
+                              </div>
+                            )}
+                          </AnimatePresence>
+                        </div>
+                      )
+                    }),
+                  )}
+                </div>
+
+                {/* Full Grid Clear / Trinity / Free Spins Banner Overlay */}
+                <AnimatePresence>
+                  {(gridClearBanner || fsOverlayBanner) && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.9 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.94 }}
+                      className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/78 p-4 backdrop-blur-sm"
+                    >
+                      <div className="w-full max-w-md rounded-2xl border-2 border-amber-300/80 bg-gradient-to-b from-indigo-950/95 via-purple-950/95 to-slate-950/95 p-5 text-center shadow-[0_0_42px_rgba(250,204,21,0.45)]">
+                        <Crown className="mx-auto mb-2 h-8 w-8 text-amber-300" />
+                        <h3
+                          className="text-lg font-black uppercase tracking-wider"
+                          style={{ color: fsOverlayBanner?.accent ?? '#fde047' }}
+                        >
+                          {gridClearBanner ?? fsOverlayBanner?.title}
+                        </h3>
+                        {fsOverlayBanner && (
+                          <p className="mt-1 text-xs font-bold text-slate-200">
+                            {fsOverlayBanner.subtitle}
+                          </p>
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* Moonlight Free Spins Heroine Volatility Selector Modal (Inline on Stage!) */}
+                <AnimatePresence>
+                  {pendingBonus && (
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      className="absolute inset-0 z-40 flex flex-col justify-center overflow-y-auto bg-slate-950/92 p-3 backdrop-blur-md"
+                    >
+                      <div className="text-center">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/60 bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-200">
+                          <Moon className="h-3 w-3" />
+                          {pendingBonus.clearBonusAwarded
+                            ? 'Grid Clear +50×! Choose Your Heroine'
+                            : 'Moonlight Free Spins · Choose Your Heroine'}
+                        </span>
+                        <h3 className="mt-1 text-base font-black text-white sm:text-lg">
+                          Select Your Moonlight Trinity Bonus Mode
+                        </h3>
+                        <p className="text-[11px] font-semibold text-slate-300">
+                          Persistent Cascade Multiplier up to 20× · Guaranteed Heroine Spell Every Non-Win
+                        </p>
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        {HEROINE_ORDER.map((hid) => {
+                          const spec = HEROINES[hid]
+                          return (
+                            <button
+                              key={hid}
+                              type="button"
+                              onClick={() => void handleSelectFreeSpinsHeroine(hid)}
+                              className="group flex flex-col items-center rounded-xl border-2 bg-slate-900/90 p-2.5 text-center transition hover:-translate-y-0.5 hover:brightness-110"
+                              style={{
+                                borderColor: `${spec.accent}aa`,
+                                boxShadow: `0 0 18px ${spec.glow}`,
+                              }}
+                            >
+                              <img
+                                src={spec.artUrl}
+                                alt={`${spec.name} Free Spins`}
+                                className="h-24 w-auto object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)] transition group-hover:scale-105"
+                              />
+                              <span
+                                className="mt-1 text-sm font-black uppercase tracking-wider"
+                                style={{ color: spec.accent }}
+                              >
+                                {spec.name}
+                              </span>
+                              <span className="mt-0.5 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-black text-amber-200">
+                                {spec.fsSpins} Free Spins
+                              </span>
+                              <span className="mt-1 text-[10px] font-extrabold text-slate-200">
+                                {spec.spellName}
+                              </span>
+                              <span className="mt-0.5 text-[9.5px] font-bold text-slate-400">
+                                {spec.fsVolatility} · +{spec.fsRetrigger} Retrigger
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
+
+            {/* RIGHT (Desktop lg+): Live Swapping 3-Heroine Anime Stage */}
+            <aside className="hidden flex-col gap-2.5 lg:flex">
+              <div
+                className="relative flex min-h-[395px] flex-col items-center justify-between overflow-hidden rounded-2xl border p-3 shadow-xl transition-all duration-500"
+                style={{
+                  borderColor: `${currentHeroineSpec.accent}70`,
+                  background: currentHeroineSpec.stageGrad,
+                }}
+              >
+                {/* 3-Heroine Roster Switcher / Order Pills */}
+                <div className="relative z-20 grid w-full grid-cols-3 gap-1">
+                  {HEROINE_ORDER.map((hid) => {
+                    const spec = HEROINES[hid]
+                    const isActive = (fsActive ? fsHeroine : activeHeroine) === hid
+                    return (
+                      <button
+                        key={hid}
+                        type="button"
+                        disabled={spinning || fsActive || Boolean(pendingBonus)}
+                        onClick={() => {
+                          playSound('click')
+                          heroineIdxRef.current = HEROINE_ORDER.indexOf(hid)
+                          setActiveHeroine(hid)
+                          setHeroineCallout(spec.idleLine)
+                        }}
+                        className={`flex flex-col items-center rounded-lg border px-1.5 py-1 text-center transition disabled:cursor-default ${
+                          isActive
+                            ? 'bg-slate-950/85 shadow-md'
+                            : 'border-white/10 bg-slate-950/40 opacity-65 hover:opacity-100'
+                        }`}
+                        style={{
+                          borderColor: isActive ? spec.accent : undefined,
+                          boxShadow: isActive ? `0 0 14px ${spec.glow}` : undefined,
+                        }}
+                      >
+                        <span
+                          className="text-[10px] font-black uppercase tracking-wider"
+                          style={{ color: spec.accent }}
+                        >
+                          {spec.name}
+                        </span>
+                        <span className="text-[8.5px] font-bold text-slate-300">
+                          {spec.spellName.replace(' Spell', '')}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {/* Live Swapping Transparent RGBA Heroine Art */}
+                <div className="relative z-10 my-1 flex w-full flex-1 items-center justify-center">
+                  <motion.div
+                    aria-hidden="true"
+                    animate={reducedMotion ? undefined : { scale: [0.92, 1.1, 0.92], opacity: [0.35, 0.68, 0.35] }}
+                    transition={{ duration: 3.1, repeat: Infinity, ease: 'easeInOut' }}
+                    className="pointer-events-none absolute h-52 w-52 rounded-full blur-2xl"
+                    style={{ backgroundColor: currentHeroineSpec.glow }}
+                  />
+
+                  <AnimatePresence mode="wait">
+                    <motion.img
+                      key={currentHeroineSpec.id}
+                      src={currentHeroineSpec.artUrl}
+                      alt={`${currentHeroineSpec.name} — ${currentHeroineSpec.spellName} anime heroine`}
+                      initial={reducedMotion ? { opacity: 1 } : { opacity: 0, x: 26, scale: 0.92 }}
+                      animate={
+                        reducedMotion
+                          ? { opacity: 1 }
+                          : spellBanner?.heroine === currentHeroineSpec.id
+                            ? { opacity: 1, x: 0, y: [0, -14, 0], scale: [1, 1.08, 1] }
+                            : { opacity: 1, x: 0, y: [0, -8, 0], scale: 1 }
+                      }
+                      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: -24, scale: 0.92 }}
+                      transition={{
+                        opacity: { duration: 0.25 },
+                        x: { duration: 0.28 },
+                        y: { duration: spellBanner ? 0.55 : 3.8, repeat: spellBanner ? 0 : Infinity, ease: 'easeInOut' },
+                      }}
+                      className="relative max-h-[268px] w-auto select-none object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,0.6)]"
+                    />
+                  </AnimatePresence>
+                </div>
+
+                {/* Active Heroine Speech & Spell Description Card */}
+                <div className="relative z-20 w-full rounded-xl border border-white/15 bg-slate-950/85 p-2.5 text-center">
+                  <span
+                    className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest"
+                    style={{ color: currentHeroineSpec.accent }}
+                  >
+                    <Wand2 className="h-3 w-3" />
+                    {currentHeroineSpec.name} · {currentHeroineSpec.spellName}
+                  </span>
+                  <p className="mt-0.5 text-xs font-extrabold text-white">“{heroineCallout}”</p>
+                  <p className="mt-1 text-[10px] font-semibold leading-snug text-slate-300">
+                    {currentHeroineSpec.spellDesc}
+                  </p>
+                </div>
+              </div>
+
+              {/* Feature Buy 80× Card (Desktop) */}
+              <button
+                type="button"
+                disabled={spinning || fsActive || Boolean(pendingBonus) || featureBuyCost > balance}
+                onClick={handleFeatureBuy}
+                className="flex w-full items-center justify-between rounded-2xl border border-purple-300/60 bg-gradient-to-r from-rose-600/80 via-purple-600/80 to-sky-600/80 px-3.5 py-3 text-left text-white shadow-[0_0_24px_rgba(168,85,247,0.38)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <div className="min-w-0">
+                  <span className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                    <Flame className="h-3.5 w-3.5" />
+                    Feature Buy · 80×
+                  </span>
+                  <span className="block text-xs font-black">Moonlight Free Spins Selector</span>
+                </div>
+                <span className="shrink-0 rounded-lg bg-slate-950/65 px-2.5 py-1 text-xs font-black text-amber-200 tabular-nums">
+                  {formatCompactGc(featureBuyCost)}
+                </span>
+              </button>
+            </aside>
+          </div>
+
+          {/* Mobile Feature Buy + Heroine Switcher Strip (< lg) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 lg:hidden">
+            <div className="flex items-center gap-1">
+              {HEROINE_ORDER.map((hid) => {
+                const spec = HEROINES[hid]
+                const isActive = (fsActive ? fsHeroine : activeHeroine) === hid
+                return (
+                  <button
+                    key={hid}
+                    type="button"
+                    disabled={spinning || fsActive || Boolean(pendingBonus)}
+                    onClick={() => {
+                      playSound('click')
+                      heroineIdxRef.current = HEROINE_ORDER.indexOf(hid)
+                      setActiveHeroine(hid)
+                      setHeroineCallout(spec.idleLine)
+                    }}
+                    className={`rounded-lg border px-2.5 py-1.5 text-[10.5px] font-black transition ${
+                      isActive ? 'bg-slate-950/90 text-white' : 'border-white/15 bg-white/5 text-slate-400'
+                    }`}
+                    style={{ borderColor: isActive ? spec.accent : undefined }}
+                  >
+                    {spec.name}
+                  </button>
+                )
+              })}
+            </div>
+
+            <button
+              type="button"
+              disabled={spinning || fsActive || Boolean(pendingBonus) || featureBuyCost > balance}
+              onClick={handleFeatureBuy}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-purple-300/60 bg-gradient-to-r from-rose-600/80 to-purple-600/80 px-3 py-1.5 text-[11px] font-black text-white disabled:opacity-45"
+            >
+              <Flame className="h-3.5 w-3.5 text-amber-200" />
+              Buy FS 80× ({formatCompactGc(featureBuyCost)})
+            </button>
+          </div>
+
+          {/* Unified Bottom Betting Console (Adaptive High-Roller Stakes + Auto-Spin + Primary SPIN CTA) */}
+          <div className="flex flex-col gap-2.5 rounded-2xl border border-purple-300/30 bg-slate-950/75 p-3 backdrop-blur-md">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-1 rounded-xl border border-white/15 bg-slate-900/90 px-2 py-1">
+                  <button
+                    type="button"
+                    disabled={spinning || fsActive || Boolean(pendingBonus)}
+                    onClick={() => {
+                      playSound('chip')
+                      setStake((s) => Math.max(1, round2(s / 2)))
+                    }}
+                    className="rounded-md bg-white/10 px-2 py-1 text-[11px] font-black text-slate-200 hover:bg-white/20 disabled:opacity-40"
+                    aria-label="Halve stake"
+                  >
+                    ½
+                  </button>
+                  <div className="px-1.5 text-center">
+                    <span className="block text-[8.5px] font-bold uppercase tracking-wider text-slate-400">
+                      Stake
+                    </span>
+                    <span className="text-xs font-black text-amber-200 tabular-nums">
+                      {formatCompactGc(stake)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={spinning || fsActive || Boolean(pendingBonus)}
+                    onClick={() => {
+                      playSound('chip')
+                      setStake((s) => Math.min(Math.max(10, Math.floor(balance)), round2(s * 2)))
+                    }}
+                    className="rounded-md bg-white/10 px-2 py-1 text-[11px] font-black text-slate-200 hover:bg-white/20 disabled:opacity-40"
+                    aria-label="Double stake"
+                  >
+                    2×
+                  </button>
+                </div>
+
+                {/* Adaptive High-Roller Quick Stakes */}
+                <div
+                  className="flex flex-wrap items-center gap-1"
+                  role="group"
+                  aria-label="Adaptive Practice GC quick stakes"
+                >
+                  {quickStakes.map((opt) => {
+                    const active = stake === opt.amount
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        disabled={spinning || fsActive || Boolean(pendingBonus)}
+                        onClick={() => {
+                          playSound('chip')
+                          setStake(opt.amount)
+                        }}
+                        aria-pressed={active}
+                        title={`Set stake to ${formatCredits(opt.amount)}`}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-black tabular-nums transition disabled:opacity-40 ${
+                          active
+                            ? 'border-amber-300 bg-amber-400 text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.45)]'
+                            : 'border-white/15 bg-white/5 text-slate-200 hover:border-purple-300/45 hover:bg-white/10'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Auto-Spin Presets */}
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="mr-0.5 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <InfinityIcon className="h-3 w-3" />
+                  Auto:
+                </span>
+                {([0, 10, 25, 50, 100] as const).map((cnt) => {
+                  const isRunningThis = cnt > 0 && autoRemaining > 0 && autoPreset === cnt
+                  return (
+                    <button
+                      key={cnt}
+                      type="button"
+                      disabled={fsActive || Boolean(pendingBonus)}
+                      onClick={() => handleToggleAuto(cnt)}
+                      className={`rounded-lg border px-2 py-1 text-[10.5px] font-black tabular-nums transition disabled:opacity-40 ${
+                        isRunningThis
+                          ? 'border-rose-400 bg-rose-500/30 text-rose-100'
+                          : autoPreset === cnt && cnt === 0
+                            ? 'border-white/25 bg-white/15 text-white'
+                            : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {cnt === 0 ? 'Off' : cnt}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Bottom Action Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/10 pt-2.5">
+              <div className="min-w-0 text-xs font-semibold text-slate-300 tabular-nums">
+                Bankroll: <strong className="text-white">{formatCompactGc(balance)}</strong>
+                <span className="mx-1.5 text-slate-600">·</span>
+                <span>
+                  Last Hit:{' '}
+                  <strong className="text-amber-200">
+                    {lastReturnMult > 0 ? `${lastReturnMult.toFixed(2)}×` : '—'}
+                  </strong>
+                </span>
+                <span className="hidden text-slate-400 sm:inline"> · Virtual Practice Credits</span>
+              </div>
+
+              <div className="flex w-full items-center gap-2 sm:w-auto">
+                {autoRemaining > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleStopAuto}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/70 bg-rose-500/25 px-3.5 py-2.5 text-xs font-black text-rose-100 transition hover:bg-rose-500/35"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                    Stop Auto ({autoRemaining})
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={spinning || fsActive || Boolean(pendingBonus) || stake > balance}
+                  onClick={() => {
+                    autoStopRef.current = false
+                    void executeBaseSpin()
+                  }}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#fb7185] via-[#c084fc] to-[#38bdf8] px-6 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_26px_rgba(192,132,252,0.48)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none"
+                >
+                  {spinning || fsActive || pendingBonus ? (
+                    <>
+                      <Pause className="h-4 w-4" />
+                      {pendingBonus
+                        ? 'Choose Heroine Above'
+                        : fsActive
+                          ? `Free Spins (${fsSpinsLeft} Left)`
+                          : trinitySpinActive
+                            ? 'Trinity Spin Active...'
+                            : 'Dropping...'}
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-4 w-4 fill-current" />
+                      Drop Grid ({formatCompactGc(stake)})
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Moonlight Trinity Paytable & Rules Modal */}
+        <AnimatePresence>
+          {paytableOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm"
+              onClick={() => setPaytableOpen(false)}
+            >
+              <motion.div
+                initial={{ scale: 0.94, y: 12 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.95, y: 8 }}
+                onClick={(e) => e.stopPropagation()}
+                className="max-h-[86vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-purple-300/50 bg-gradient-to-b from-indigo-950 to-slate-950 p-4 text-slate-100 shadow-2xl sm:p-5"
+              >
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <div>
+                    <h2 className="flex items-center gap-2 text-base font-black text-amber-200">
+                      <Trophy className="h-4 w-4 text-amber-300" />
+                      Moonlight Trinity · Paytable &amp; Heroine Spells
+                    </h2>
+                    <p className="text-[11px] font-semibold text-slate-400">
+                      5×5 Match-3+ Gravity Grid · Middle of 3-Match Spawns Crescent Wild · ~96.5% Calibrated RTP
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPaytableOpen(false)}
+                    aria-label="Close paytable"
+                    className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-slate-200 hover:bg-white/20"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {(['wild', ...HEROINE_SYMBOLS, ...LOW_SYMBOLS] as const).map((id) => {
+                    const meta = SYMBOL_LABELS[id]
+                    const pays = PAYTABLE[id]
+                    return (
+                      <div
+                        key={id}
+                        className="flex items-center gap-2 rounded-xl border border-white/10 bg-slate-900/75 p-2"
+                      >
+                        <div className="h-10 w-10 shrink-0">
+                          <TrinitySymbolSvg id={id} />
+                        </div>
+                        <div className="min-w-0 text-[10px] leading-tight tabular-nums">
+                          <span className="block truncate font-black" style={{ color: meta.accent }}>
+                            {meta.short}
+                          </span>
+                          <span className="block text-slate-300">3: {pays[0]}×</span>
+                          <span className="block text-slate-200">4: {pays[1]}×</span>
+                          <span className="block font-bold text-amber-200">5: {pays[2]}×</span>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {HEROINE_ORDER.map((hid) => {
+                    const spec = HEROINES[hid]
+                    return (
+                      <div
+                        key={hid}
+                        className="rounded-xl border bg-slate-900/80 p-2.5 text-xs"
+                        style={{ borderColor: `${spec.accent}55` }}
+                      >
+                        <strong className="flex items-center gap-1" style={{ color: spec.accent }}>
+                          {hid === 'ruby' ? (
+                            <Heart className="h-3.5 w-3.5" />
+                          ) : hid === 'sapphire' ? (
+                            <Star className="h-3.5 w-3.5" />
+                          ) : (
+                            <Zap className="h-3.5 w-3.5" />
+                          )}
+                          {spec.name} · {spec.spellName}
+                        </strong>
+                        <p className="mt-1 text-[11px] text-slate-300">{spec.spellDesc}</p>
+                        <p className="mt-1 text-[10.5px] font-bold text-amber-200">
+                          FS Mode: {spec.fsSpins} Spins · +{spec.fsRetrigger} Retrigger
+                        </p>
+                      </div>
+                    )
+                  })}
+                </div>
+
+                <div className="mt-3 rounded-xl border border-amber-300/35 bg-amber-500/10 p-3 text-xs text-slate-200">
+                  <strong className="text-amber-200">Trinity Meter &amp; Full Grid Clear (+50× Bonus):</strong>{' '}
+                  Matching Heroine Emblems (or Mixed Heroines) charges the 3-segment Trinity Meter. Filling all 3 segments triggers a Free Trinity Spin where Ruby, Sapphire, and Amethyst cast back-to-back! Clearing every non-wild tile off the 5×5 grid awards an instant <strong>50× Grid Clear Bonus</strong> and opens the Moonlight Free Spins Selector!
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        roundKey={bigWin?.key}
+        gameSlug="moonlight-trinity"
+        gameTitle="Moonlight Trinity"
+        mascotUrl={bigWin?.mascotUrl ?? currentHeroineSpec.artUrl}
+        onClose={() => setBigWin(null)}
+      />
+    </GameWorkspace>
+  )
+}
+
+export default MoonlightTrinityGame

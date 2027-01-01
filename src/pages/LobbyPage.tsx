@@ -18,6 +18,7 @@ import {
   Sparkles,
   Trophy,
   Tv,
+  WandSparkles,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -33,6 +34,7 @@ import type { GameCatalogEntry, LedgerEntry } from '../core/types'
 type LobbyFilter =
   | 'all'
   | 'live-shows'
+  | 'anime-slots'
   | 'originals'
   | 'slots'
   | 'tables'
@@ -45,9 +47,11 @@ const FILTER_TABS: Array<{
   label: string
   icon: LucideIcon
   studioAccent?: boolean
+  animeAccent?: boolean
 }> = [
   { id: 'all', label: 'Lobby', icon: LayoutGrid },
   { id: 'live-shows', label: 'Live Game Shows', icon: Tv, studioAccent: true },
+  { id: 'anime-slots', label: 'Anime Slots', icon: WandSparkles, animeAccent: true },
   { id: 'originals', label: 'Originals', icon: Sparkles },
   { id: 'slots', label: 'Slots', icon: Layers3 },
   { id: 'tables', label: 'Live & Tables', icon: Dices },
@@ -105,6 +109,10 @@ const PROMO_CARDS: PromoCardDef[] = [
 ]
 
 const LIVE_GAME_SHOW_SLUGS = [
+  'crazy-pachinko',
+  'mega-ball',
+  'dragon-tiger',
+  'stock-market-live',
   'metropolis-tycoon',
   'bankers-vault',
   'funky-disco',
@@ -120,9 +128,20 @@ const LIVE_GAME_SHOW_RANK: ReadonlyMap<string, number> = new Map(
   LIVE_GAME_SHOW_SLUGS.map((slug, idx) => [slug, idx]),
 )
 
+const ANIME_SLOT_SLUGS = [
+  'celestial-princess',
+  'moonlight-trinity',
+] as const
+
+const ANIME_SLOT_SLUG_SET: ReadonlySet<string> = new Set(ANIME_SLOT_SLUGS)
+const ANIME_SLOT_RANK: ReadonlyMap<string, number> = new Map(
+  ANIME_SLOT_SLUGS.map((slug, idx) => [slug, idx]),
+)
+
 function matchesFilter(game: GameCatalogEntry, filter: LobbyFilter): boolean {
   if (filter === 'all') return true
   if (filter === 'live-shows') return LIVE_GAME_SHOW_SLUG_SET.has(game.slug)
+  if (filter === 'anime-slots') return ANIME_SLOT_SLUG_SET.has(game.slug)
   if (filter === 'cases') return game.slug === 'cases' || game.slug === 'packs' || game.slug === 'upgrader'
   if (filter === 'showcases') return game.engine === 'showcase'
   return game.category === filter
@@ -235,6 +254,12 @@ interface BigHitEntry {
 }
 
 const NEW_FLAGSHIP_SLUGS = [
+  'celestial-princess',
+  'moonlight-trinity',
+  'crazy-pachinko',
+  'mega-ball',
+  'dragon-tiger',
+  'stock-market-live',
   'metropolis-tycoon',
   'bankers-vault',
   'funky-disco',
@@ -246,6 +271,12 @@ const NEW_FLAGSHIP_SLUGS = [
 ] as const
 
 const SEEDED_BIG_HITS: readonly BigHitEntry[] = [
+  { id: 'seed-celestial', slug: 'celestial-princess', player: 'Hana', multiplier: 500.0, payoutGc: 25_000, isPlayer: false, tag: '500× HEART' },
+  { id: 'seed-moonlight', slug: 'moonlight-trinity', player: 'Sora', multiplier: 240.0, payoutGc: 12_000, isPlayer: false, tag: 'TRINITY FS' },
+  { id: 'seed-pachinko', slug: 'crazy-pachinko', player: 'Ren', multiplier: 400.0, payoutGc: 20_000, isPlayer: false, tag: 'DOUBLE DROP' },
+  { id: 'seed-megaball', slug: 'mega-ball', player: 'Chloe', multiplier: 100.0, payoutGc: 10_000, isPlayer: false, tag: '100× MEGA' },
+  { id: 'seed-dragontiger', slug: 'dragon-tiger', player: 'Kenji', multiplier: 51.0, payoutGc: 5_100, isPlayer: false, tag: 'SUITED TIE' },
+  { id: 'seed-stockmarket', slug: 'stock-market-live', player: 'Bull', multiplier: 185.0, payoutGc: 9_250, isPlayer: false, tag: 'BULL RUN' },
   { id: 'seed-metropolis', slug: 'metropolis-tycoon', player: 'Midas', multiplier: 640.0, payoutGc: 32_000, isPlayer: false, tag: '4-ROLLS' },
   { id: 'seed-bankers', slug: 'bankers-vault', player: 'Elena', multiplier: 320.0, payoutGc: 16_000, isPlayer: false, tag: 'NO DEAL' },
   { id: 'seed-funky', slug: 'funky-disco', player: 'Groove', multiplier: 480.0, payoutGc: 24_000, isPlayer: false, tag: 'VIP DISCO' },
@@ -471,6 +502,103 @@ function NewStudioFlagshipsRail({ games }: { games: CatalogEntry[] }) {
   )
 }
 
+function AnimeSlotsSpotlight({ games }: { games: CatalogEntry[] }) {
+  if (games.length === 0) return null
+
+  return (
+    <section
+      aria-label="Anime Slots Flagships"
+      className="mt-7 overflow-hidden rounded-2xl border border-fuchsia-400/35 bg-[radial-gradient(ellipse_at_12%_0%,rgba(244,114,182,0.18),transparent_52%),radial-gradient(ellipse_at_88%_100%,rgba(168,85,247,0.18),transparent_55%),var(--bg-panel)] p-4 shadow-[0_14px_38px_rgba(0,0,0,0.42)]"
+    >
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-1 rounded-full border border-fuchsia-400/50 bg-fuchsia-500/18 px-2.5 py-0.5 text-[10px] font-black tracking-[0.16em] text-fuchsia-200 uppercase shadow-[0_0_12px_rgba(232,121,249,0.28)]">
+            <WandSparkles className="h-3 w-3" />
+            ANIME SLOTS
+          </span>
+          <h2 className="text-base font-black tracking-tight text-[var(--text-primary)] sm:text-lg">
+            Anime Flagship Slots
+          </h2>
+          <span className="rounded-md bg-[var(--bg-canvas)]/90 px-2 py-0.5 text-[11px] font-bold text-fuchsia-300 tabular-nums">
+            {games.length} New Worlds
+          </span>
+        </div>
+        <Link
+          to="/slots-lobby"
+          className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-bold text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+        >
+          All Slots
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+        {games.map((game) => (
+          <Link
+            key={game.slug}
+            to={game.route}
+            className="gampo-card-lift group relative flex min-w-0 items-stretch gap-4 overflow-hidden rounded-xl border border-fuchsia-400/25 bg-[var(--bg-canvas)]/90 p-3 transition hover:border-fuchsia-400/65"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full opacity-25 blur-3xl transition-opacity duration-300 group-hover:opacity-45"
+              style={{ backgroundColor: game.accent }}
+            />
+
+            <div className="relative h-[126px] w-[94px] shrink-0 overflow-hidden rounded-lg border border-white/15 bg-[var(--bg-surface)]">
+              <img
+                src={game.cover}
+                alt={`${game.title} cover`}
+                loading="eager"
+                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+              <span className="absolute left-1.5 top-1.5 rounded bg-fuchsia-500/90 px-1.5 py-0.5 text-[8px] font-black tracking-wider text-white uppercase shadow">
+                NEW
+              </span>
+            </div>
+
+            <div className="relative z-10 flex min-w-0 flex-1 flex-col justify-between py-0.5">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: game.accent }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate text-[10px] font-extrabold tracking-wider text-fuchsia-300/90 uppercase">
+                    {game.mechanicLabel ?? 'Anime Slot'}
+                  </span>
+                </div>
+                <h3 className="mt-1 truncate text-base font-black leading-tight text-[var(--text-primary)] transition-colors group-hover:text-fuchsia-200">
+                  {game.title}
+                </h3>
+                <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  {game.subtitle}
+                </p>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-extrabold tabular-nums">
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded bg-amber-400/15 px-2 py-0.5 text-amber-300">
+                    Max {game.maxWin ?? `${game.maxMult?.toLocaleString('en-US')}×`}
+                  </span>
+                  <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--text-secondary)]">
+                    {game.rtpPct.toFixed(1)}% RTP
+                  </span>
+                </div>
+                <span className="inline-flex items-center gap-1 text-fuchsia-300 transition-transform group-hover:translate-x-0.5">
+                  Play Slot
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </span>
+              </div>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 export function LobbyPage() {
   const pinnedGames = walletStore((s) => s.pinnedGames)
   const inventoryCount = walletStore((s) => s.caseInventory.length)
@@ -497,6 +625,14 @@ export function LobbyPage() {
     [],
   )
 
+  const animeSlots = useMemo(
+    () =>
+      ANIME_SLOT_SLUGS
+        .map((slug) => catalogBySlug[slug])
+        .filter(Boolean),
+    [],
+  )
+
   const csArena = useMemo(
     () =>
       (['roll', 'upgrader', 'cases', 'clucknboom', 'diceduels'] as const)
@@ -510,7 +646,10 @@ export function LobbyPage() {
     [],
   )
   const slots = useMemo(
-    () => GAME_CATALOG.filter((g) => g.category === 'slots' || g.slug === 'tomeoflife'),
+    () =>
+      GAME_CATALOG.filter((g) => g.category === 'slots' || g.slug === 'tomeoflife').sort(
+        (a, b) => (ANIME_SLOT_RANK.get(a.slug) ?? 999) - (ANIME_SLOT_RANK.get(b.slug) ?? 999),
+      ),
     [],
   )
   const tables = useMemo(
@@ -535,6 +674,11 @@ export function LobbyPage() {
       return [...matches].sort(
         (a, b) =>
           (LIVE_GAME_SHOW_RANK.get(a.slug) ?? 999) - (LIVE_GAME_SHOW_RANK.get(b.slug) ?? 999),
+      )
+    }
+    if (filter === 'anime-slots' || filter === 'slots') {
+      return [...matches].sort(
+        (a, b) => (ANIME_SLOT_RANK.get(a.slug) ?? 999) - (ANIME_SLOT_RANK.get(b.slug) ?? 999),
       )
     }
     return matches
@@ -632,14 +776,16 @@ export function LobbyPage() {
           </label>
 
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {FILTER_TABS.map(({ id, label, icon: Icon, studioAccent }) => {
+            {FILTER_TABS.map(({ id, label, icon: Icon, studioAccent, animeAccent }) => {
               const active = filter === id
               const pillCount =
                 id === 'live-shows'
                   ? liveGameShows.length
-                  : id === 'all'
-                    ? GAME_CATALOG.length
-                    : null
+                  : id === 'anime-slots'
+                    ? animeSlots.length
+                    : id === 'all'
+                      ? GAME_CATALOG.length
+                      : null
               return (
                 <button
                   key={id}
@@ -652,9 +798,13 @@ export function LobbyPage() {
                       ? active
                         ? 'border-amber-400/75 bg-[linear-gradient(135deg,rgba(245,158,11,0.28),rgba(16,185,129,0.22))] text-amber-100 shadow-[0_0_18px_rgba(245,158,11,0.28)]'
                         : 'border-amber-400/40 bg-[linear-gradient(135deg,rgba(245,158,11,0.12),rgba(16,185,129,0.08))] text-amber-200 hover:border-amber-300/65 hover:text-white'
-                      : active
-                        ? 'border-[var(--accent-primary)]/50 bg-[var(--bg-surface-hover)] text-[var(--text-primary)] shadow-sm'
-                        : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]'
+                      : animeAccent
+                        ? active
+                          ? 'border-fuchsia-400/75 bg-[linear-gradient(135deg,rgba(244,114,182,0.28),rgba(168,85,247,0.24))] text-fuchsia-100 shadow-[0_0_18px_rgba(232,121,249,0.28)]'
+                          : 'border-fuchsia-400/40 bg-[linear-gradient(135deg,rgba(244,114,182,0.12),rgba(168,85,247,0.1))] text-fuchsia-200 hover:border-fuchsia-300/65 hover:text-white'
+                        : active
+                          ? 'border-[var(--accent-primary)]/50 bg-[var(--bg-surface-hover)] text-[var(--text-primary)] shadow-sm'
+                          : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <Icon
@@ -663,9 +813,13 @@ export function LobbyPage() {
                         ? active
                           ? 'text-amber-300'
                           : 'text-amber-400'
-                        : active
-                          ? 'text-[var(--accent-primary)]'
-                          : 'text-[var(--text-muted)]'
+                        : animeAccent
+                          ? active
+                            ? 'text-fuchsia-200'
+                            : 'text-fuchsia-300'
+                          : active
+                            ? 'text-[var(--accent-primary)]'
+                            : 'text-[var(--text-muted)]'
                     }`}
                   />
                   <span>{label}</span>
@@ -676,9 +830,13 @@ export function LobbyPage() {
                           ? active
                             ? 'bg-amber-300 text-slate-950'
                             : 'bg-amber-400/20 text-amber-200'
-                          : active
-                            ? 'bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]'
-                            : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                          : animeAccent
+                            ? active
+                              ? 'bg-fuchsia-300 text-slate-950'
+                              : 'bg-fuchsia-400/20 text-fuchsia-200'
+                            : active
+                              ? 'bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]'
+                              : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
                       }`}
                     >
                       {pillCount}
@@ -724,6 +882,8 @@ export function LobbyPage() {
               viewAllHref="/originals"
               eager
             />
+
+            <AnimeSlotsSpotlight games={animeSlots} />
 
             <PortraitCarousel
               title="CS2 Arena · GamPo Originals"

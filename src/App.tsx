@@ -29,7 +29,7 @@ const PromotionsPage = lazy(() => import('./pages/PromotionsPage'))
 const ActivityPage = lazy(() => import('./pages/ActivityPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 
-// 8 Table & Card Games (PixiTableEngine)
+// 9 Table & Card Games (PixiTableEngine + Dragon Tiger VIP)
 const loadTables = () => import('./games/tables')
 const BlackjackGame = lazyNamed(loadTables, 'BlackjackGame')
 const BaccaratGame = lazyNamed(loadTables, 'BaccaratGame')
@@ -39,6 +39,9 @@ const VideoPokerGame = lazyNamed(loadTables, 'VideoPokerGame')
 const HiloGame = lazyNamed(loadTables, 'HiloGame')
 const SicBoGame = lazyNamed(loadTables, 'SicBoGame')
 const TarotGame = lazyNamed(loadTables, 'TarotGame')
+const DragonTigerGame = lazy(() =>
+  import('./games/tables/DragonTigerGame').then((m) => ({ default: m.DragonTigerGame })),
+)
 
 // 9 Wheel & Ribbon Games (PixiWheelEngine + 15-Tile Roll + Crazy Showdown + Lightning Roulette + Wave 6 Live Wheels)
 const loadWheels = () => import('./games/wheels')
@@ -56,13 +59,19 @@ const FunkyDiscoGame = lazy(() =>
   import('./games/wheels/FunkyDiscoGame').then((m) => ({ default: m.FunkyDiscoGame })),
 )
 
-// 3 Slot Studios + 20 Standalone Slot Titles (PixiSlotEngine + Slot Bonus Battles)
+// 5 Slot Studios + 20 Standalone Slot Titles (PixiSlotEngine + Slot Bonus Battles + Wave 9 Anime Slots)
 const loadSlots = () => import('./games/slots')
 const SlotsGame = lazyNamed(loadSlots, 'SlotsGame')
 const TomeOfLifeGame = lazyNamed(loadSlots, 'TomeOfLifeGame')
 const BonusBattlesGame = lazy(() => import('./games/slots/BonusBattlesGame'))
+const CelestialPrincessGame = lazy(() =>
+  import('./games/slots/CelestialPrincessGame').then((m) => ({ default: m.CelestialPrincessGame })),
+)
+const MoonlightTrinityGame = lazy(() =>
+  import('./games/slots/MoonlightTrinityGame').then((m) => ({ default: m.MoonlightTrinityGame })),
+)
 
-// 9 Curve & Runner Games (PixiCurveEngine + PvP Dice Duels + 1000× Leverage Arena + Aviator JetX Pro)
+// 10 Curve & Runner Games (PixiCurveEngine + PvP Dice Duels + 1000× Leverage Arena + Aviator JetX Pro + Stock Market Live)
 const loadCurves = () => import('./games/curves')
 const CrashGame = lazyNamed(loadCurves, 'CrashGame')
 const LimboGame = lazyNamed(loadCurves, 'LimboGame')
@@ -74,6 +83,9 @@ const DinoGame = lazyNamed(loadCurves, 'DinoGame')
 const LeverageArenaGame = lazy(() => import('./games/curves/LeverageArenaGame'))
 const AviatorJetXGame = lazy(() =>
   import('./games/curves/AviatorJetXGame').then((m) => ({ default: m.AviatorJetXGame })),
+)
+const StockMarketLiveGame = lazy(() =>
+  import('./games/curves/StockMarketLiveGame').then((m) => ({ default: m.StockMarketLiveGame })),
 )
 
 // 9 Grid & Ascent Games (PixiGridEngine + Cluck 'N' Boom)
@@ -88,7 +100,7 @@ const CluckNBoomGame = lazyNamed(loadGrids, 'CluckNBoomGame')
 const MolesGame = lazyNamed(loadGrids, 'MolesGame')
 const LotteryGame = lazyNamed(loadGrids, 'LotteryGame')
 
-// 10 Showcase & Physics Games (PixiShowcasePhysicsEngine + Skin Upgrader + Banker's Vault)
+// 12 Showcase & Physics Games (PixiShowcasePhysicsEngine + Skin Upgrader + Banker's Vault + Wave 9 Live Shows)
 const loadShowcase = () => import('./games/showcase')
 const PlinkoGame = lazyNamed(loadShowcase, 'PlinkoGame')
 const CasesGame = lazyNamed(loadShowcase, 'CasesGame')
@@ -101,6 +113,12 @@ const DartsGame = lazyNamed(loadShowcase, 'DartsGame')
 const GuessGame = lazyNamed(loadShowcase, 'GuessGame')
 const BankersVaultGame = lazy(() =>
   import('./games/showcase/BankersVaultGame').then((m) => ({ default: m.BankersVaultGame })),
+)
+const CrazyPachinkoGame = lazy(() =>
+  import('./games/showcase/CrazyPachinkoGame').then((m) => ({ default: m.CrazyPachinkoGame })),
+)
+const MegaBallGame = lazy(() =>
+  import('./games/showcase/MegaBallGame').then((m) => ({ default: m.MegaBallGame })),
 )
 
 const STANDALONE_SLOT_ROUTES: ReadonlyArray<{ id: StandaloneSlotId; path: string }> = [
@@ -146,7 +164,7 @@ export default function App() {
           <Route path="/slots-lobby" element={<SlotsLobbyPage />} />
           <Route path="/live" element={<LiveTablesPage />} />
 
-          {/* 8 Table & Card Games */}
+          {/* 9 Table & Card Games */}
           <Route path="/blackjack" element={<BlackjackGame />} />
           <Route path="/baccarat" element={<BaccaratGame />} />
           <Route path="/poker" element={<PokerGame />} />
@@ -158,6 +176,9 @@ export default function App() {
           <Route path="/hilocards" element={<HiloGame />} />
           <Route path="/sicbo" element={<SicBoGame />} />
           <Route path="/tarot" element={<TarotGame />} />
+          <Route path="/dragon-tiger" element={<DragonTigerGame />} />
+          <Route path="/dragontiger" element={<Navigate replace to="/dragon-tiger" />} />
+          <Route path="/dragon-tiger-vip" element={<Navigate replace to="/dragon-tiger" />} />
 
           {/* 9 Wheel & Ribbon Games */}
           <Route path="/roulette" element={<RouletteGame />} />
@@ -179,12 +200,19 @@ export default function App() {
           <Route path="/funkydisco" element={<Navigate replace to="/funky-disco" />} />
           <Route path="/disco-64" element={<Navigate replace to="/funky-disco" />} />
 
-          {/* Slot Studio + Slot Bonus Battles + Tome of Life + 20 Standalone Slot Titles + 7 V1 Aliases */}
+          {/* Slot Studio + Slot Bonus Battles + Wave 9 Anime Slots + Tome of Life + 20 Standalone Slot Titles + 7 V1 Aliases */}
           <Route path="/slots" element={<SlotsGame />} />
           <Route path="/slot-factory" element={<Navigate replace to="/slots" />} />
           <Route path="/bonus-battles" element={<BonusBattlesGame />} />
           <Route path="/bonusbattles" element={<Navigate replace to="/bonus-battles" />} />
           <Route path="/slot-bonus-battles" element={<Navigate replace to="/bonus-battles" />} />
+          <Route path="/celestial-princess" element={<CelestialPrincessGame />} />
+          <Route path="/celestialprincess" element={<Navigate replace to="/celestial-princess" />} />
+          <Route path="/starlight-princess" element={<Navigate replace to="/celestial-princess" />} />
+          <Route path="/celestial-princess-1000" element={<Navigate replace to="/celestial-princess" />} />
+          <Route path="/moonlight-trinity" element={<MoonlightTrinityGame />} />
+          <Route path="/moonlighttrinity" element={<Navigate replace to="/moonlight-trinity" />} />
+          <Route path="/trinity-grid" element={<Navigate replace to="/moonlight-trinity" />} />
           <Route path="/tomeoflife" element={<TomeOfLifeGame />} />
           <Route path="/tome-of-life" element={<TomeOfLifeGame />} />
           {STANDALONE_SLOT_ROUTES.map(({ id, path }) => (
@@ -194,7 +222,7 @@ export default function App() {
             <Route key={path} path={path} element={<Navigate replace to={target} />} />
           ))}
 
-          {/* 9 Curve & Runner Games */}
+          {/* 10 Curve & Runner Games */}
           <Route path="/crash" element={<CrashGame />} />
           <Route path="/limbo" element={<LimboGame />} />
           <Route path="/dice" element={<DiceGame />} />
@@ -209,6 +237,9 @@ export default function App() {
           <Route path="/aviator-jetx" element={<AviatorJetXGame />} />
           <Route path="/aviatorjetx" element={<Navigate replace to="/aviator-jetx" />} />
           <Route path="/jetx" element={<Navigate replace to="/aviator-jetx" />} />
+          <Route path="/stock-market-live" element={<StockMarketLiveGame />} />
+          <Route path="/stockmarketlive" element={<Navigate replace to="/stock-market-live" />} />
+          <Route path="/stock-market" element={<Navigate replace to="/stock-market-live" />} />
 
           {/* 9 Grid & Ascent Games */}
           <Route path="/mines" element={<MinesGame />} />
@@ -222,7 +253,7 @@ export default function App() {
           <Route path="/moles" element={<MolesGame />} />
           <Route path="/lottery" element={<LotteryGame />} />
 
-          {/* 10 Showcase & Physics Games */}
+          {/* 12 Showcase & Physics Games */}
           <Route path="/plinko" element={<PlinkoGame />} />
           <Route path="/cases" element={<CasesGame />} />
           <Route path="/upgrader" element={<UpgraderGame />} />
@@ -238,6 +269,12 @@ export default function App() {
           <Route path="/bankers-vault" element={<BankersVaultGame />} />
           <Route path="/bankersvault" element={<Navigate replace to="/bankers-vault" />} />
           <Route path="/deal-vault" element={<Navigate replace to="/bankers-vault" />} />
+          <Route path="/crazy-pachinko" element={<CrazyPachinkoGame />} />
+          <Route path="/crazypachinko" element={<Navigate replace to="/crazy-pachinko" />} />
+          <Route path="/pachinko-live" element={<Navigate replace to="/crazy-pachinko" />} />
+          <Route path="/mega-ball" element={<MegaBallGame />} />
+          <Route path="/megaball" element={<Navigate replace to="/mega-ball" />} />
+          <Route path="/mega-ball-100x" element={<Navigate replace to="/mega-ball" />} />
 
           {/* 12 Meta / Analytics / Utility Pages */}
           <Route path="/missions" element={<MissionsPage />} />

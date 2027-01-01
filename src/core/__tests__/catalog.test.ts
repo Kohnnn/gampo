@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { GAME_CATALOG, catalogBySlug, findGameByRoute, getGame } from '../catalog'
+import { resolveAmbientProfile, resolveAmbientTheme, resolveGameBgmFolder } from '../audio'
 import { ENGINE_FAMILIES, GAME_SLUGS, type AppliedSticker, type CaseDrop, type GameCategory } from '../types'
 import { walletStore } from '../walletStore'
 import { STANDALONE_SLOT_IDS } from '../../engines/slot/slotTemplates'
@@ -38,13 +39,13 @@ function collectSourceFiles(targetPath: string, excludeBasenames = new Set<strin
 }
 
 describe('core/catalog', () => {
-  it('contains all 68 unique catalog titles covering all 48 core GAME_SLUGS and all 20 standalone slots', () => {
-    expect(GAME_CATALOG).toHaveLength(68)
-    expect(GAME_SLUGS).toHaveLength(48)
+  it('contains all 74 unique catalog titles covering all 54 core GAME_SLUGS and all 20 standalone slots', () => {
+    expect(GAME_CATALOG).toHaveLength(74)
+    expect(GAME_SLUGS).toHaveLength(54)
     expect(STANDALONE_SLOT_IDS).toHaveLength(20)
 
     const slugs = GAME_CATALOG.map((entry) => entry.slug)
-    expect(new Set(slugs).size).toBe(68)
+    expect(new Set(slugs).size).toBe(74)
 
     for (const coreSlug of GAME_SLUGS) {
       expect(catalogBySlug[coreSlug]).toBeDefined()
@@ -125,6 +126,106 @@ describe('core/catalog', () => {
       expect(findGameByRoute(`/${expected.slug}`)?.slug).toBe(expected.slug)
     }
 
+    const wave9Expectations = [
+      {
+        slug: 'celestial-princess',
+        title: 'Celestial Princess 1000',
+        category: 'slots',
+        engine: 'slot',
+        cover: '/assets/games/covers/celestial-princess.png',
+        rtpPct: 96.5,
+        houseEdgePct: 3.5,
+        maxWin: '15,000×',
+        maxMult: 15000,
+        ambientTheme: 'olympus',
+        bgmFolder: 'olympus',
+      },
+      {
+        slug: 'moonlight-trinity',
+        title: 'Moonlight Trinity',
+        category: 'slots',
+        engine: 'slot',
+        cover: '/assets/games/covers/moonlight-trinity.png',
+        rtpPct: 96.5,
+        houseEdgePct: 3.5,
+        maxWin: '5,000×',
+        maxMult: 5000,
+        ambientTheme: 'spirit',
+        bgmFolder: 'spirit',
+      },
+      {
+        slug: 'crazy-pachinko',
+        title: 'Crazy Pachinko Live',
+        category: 'originals',
+        engine: 'showcase',
+        cover: '/assets/games/covers/crazy-pachinko.png',
+        rtpPct: 96.1,
+        houseEdgePct: 3.9,
+        maxWin: '10,000×',
+        maxMult: 10000,
+        ambientTheme: 'disco',
+        bgmFolder: 'games/plinko',
+      },
+      {
+        slug: 'mega-ball',
+        title: 'Mega Ball 100× Live',
+        category: 'originals',
+        engine: 'showcase',
+        cover: '/assets/games/covers/mega-ball.png',
+        rtpPct: 96.2,
+        houseEdgePct: 3.8,
+        maxWin: '10,000×',
+        maxMult: 10000,
+        ambientTheme: 'lounge',
+        bgmFolder: 'games/keno',
+      },
+      {
+        slug: 'dragon-tiger',
+        title: 'Dragon Tiger VIP',
+        category: 'tables',
+        engine: 'table',
+        cover: '/assets/games/covers/dragon-tiger.png',
+        rtpPct: 96.3,
+        houseEdgePct: 3.7,
+        maxWin: '51×',
+        maxMult: 51,
+        ambientTheme: 'shrine',
+        bgmFolder: 'games/baccarat',
+      },
+      {
+        slug: 'stock-market-live',
+        title: 'Stock Market Live',
+        category: 'originals',
+        engine: 'curve',
+        cover: '/assets/games/covers/stock-market-live.png',
+        rtpPct: 96.5,
+        houseEdgePct: 3.5,
+        maxWin: '1,000×',
+        maxMult: 1000,
+        ambientTheme: 'space',
+        bgmFolder: 'games/crash',
+      },
+    ] as const
+    for (const expected of wave9Expectations) {
+      const entry = catalogBySlug[expected.slug]
+      expect(entry).toBeDefined()
+      expect(entry.title).toBe(expected.title)
+      expect(entry.category).toBe(expected.category)
+      expect(entry.engine).toBe(expected.engine)
+      expect(entry.route).toBe(`/${expected.slug}`)
+      expect(entry.cover).toBe(expected.cover)
+      expect(entry.rtpPct).toBe(expected.rtpPct)
+      expect(entry.houseEdgePct).toBe(expected.houseEdgePct)
+      expect(entry.maxWin).toBe(expected.maxWin)
+      expect(entry.maxMult).toBe(expected.maxMult)
+      expect(entry.badge).toBe('NEW')
+      expect(entry.isNew).toBe(true)
+      expect(findGameByRoute(`/${expected.slug}`)?.slug).toBe(expected.slug)
+      expect(resolveAmbientTheme(expected.slug)).toBe(expected.ambientTheme)
+      expect(resolveAmbientProfile(expected.slug).theme).toBe(expected.ambientTheme)
+      expect(resolveGameBgmFolder(expected.slug)).toBe(expected.bgmFolder)
+    }
+
     for (const slotId of STANDALONE_SLOT_IDS) {
       const entry = catalogBySlug[slotId]
       expect(entry).toBeDefined()
@@ -170,11 +271,11 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies all 68 dedicated PNG covers in catalog.ts and all 21 widescreen slot backdrops exist on disk under public/', () => {
+  it('verifies all 74 dedicated PNG covers in catalog.ts and all 21 widescreen slot backdrops exist on disk under public/', () => {
     const dedicatedEntries = GAME_CATALOG.filter((entry) =>
       entry.cover.startsWith('/assets/games/covers/'),
     )
-    expect(dedicatedEntries).toHaveLength(68)
+    expect(dedicatedEntries).toHaveLength(74)
 
     for (const entry of dedicatedEntries) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
@@ -190,7 +291,7 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies every cover across all 68 catalog titles exists on disk under public/', () => {
+  it('verifies every cover across all 74 catalog titles exists on disk under public/', () => {
     for (const entry of GAME_CATALOG) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing cover for ${entry.slug}: ${entry.cover}`).toBe(true)

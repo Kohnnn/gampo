@@ -84,6 +84,8 @@ export type AmbientThemeId =
     | 'noir'
     | 'disco'
     | 'space'
+    | 'spirit'
+    | 'shrine'
 
 export type AudioMixState = {
     muted: boolean
@@ -1490,6 +1492,28 @@ export const AMBIENT_THEME_PRESETS: Readonly<Record<AmbientThemeId, AmbientTheme
         lfoDepthHz: 68,
         padGain: 0.07,
     },
+    spirit: {
+        // Ethereal moonlight anime celesta-synth pad (Badd9: B2, F#3, B3, C#4)
+        frequencies: [123.47, 185.0, 246.94, 277.18],
+        waveforms: ['sine', 'sine', 'triangle', 'sine'],
+        detunes: [-4, 5, -3, 6],
+        filterHz: 560,
+        filterQ: 0.9,
+        lfoHz: 0.09,
+        lfoDepthHz: 55,
+        padGain: 0.072,
+    },
+    shrine: {
+        // Regal Asian VIP golden-jade pentatonic gong-drone pad (D9sus4: D2, A2, D3, E3)
+        frequencies: [73.42, 110.0, 146.83, 164.81],
+        waveforms: ['sine', 'triangle', 'sine', 'sine'],
+        detunes: [-5, 4, -2, 5],
+        filterHz: 480,
+        filterQ: 1.0,
+        lfoHz: 0.07,
+        lfoDepthHz: 42,
+        padGain: 0.072,
+    },
 }
 
 const AMBIENT_THEME_ALIASES: Readonly<Record<string, AmbientThemeId>> = {
@@ -1542,6 +1566,28 @@ const AMBIENT_THEME_ALIASES: Readonly<Record<string, AmbientThemeId>> = {
     aviatorjetx: 'space',
     jetx: 'space',
     'leverage-arena': 'space',
+    // Wave 9 Anime Flagship Slots & Live Game Shows
+    'celestial-princess': 'olympus',
+    celestialprincess: 'olympus',
+    'starlight-princess': 'olympus',
+    'celestial-princess-1000': 'olympus',
+    spirit: 'spirit',
+    'moonlight-trinity': 'spirit',
+    moonlighttrinity: 'spirit',
+    'trinity-grid': 'spirit',
+    'crazy-pachinko': 'disco',
+    crazypachinko: 'disco',
+    'pachinko-live': 'disco',
+    'mega-ball': 'lounge',
+    megaball: 'lounge',
+    'mega-ball-100x': 'lounge',
+    shrine: 'shrine',
+    'dragon-tiger': 'shrine',
+    dragontiger: 'shrine',
+    'dragon-tiger-vip': 'shrine',
+    'stock-market-live': 'space',
+    stockmarketlive: 'space',
+    'stock-market': 'space',
 }
 
 export function resolveAmbientTheme(themeId: string): AmbientThemeId {
@@ -2044,6 +2090,8 @@ export const SLOT_BGM_THEME_MAP: Readonly<Record<string, string>> = {
     'miko-spirit': 'spirit',
     'forge-anvil': 'forge',
     'gummy-drops': 'gummy',
+    'celestial-princess': 'olympus',
+    'moonlight-trinity': 'spirit',
     'tome-of-life': 'games/tomeoflife',
     tomeoflife: 'games/tomeoflife',
 }
@@ -2100,6 +2148,13 @@ export const GAME_BGM_FOLDER_MAP: Readonly<Record<string, string>> = {
     'lightning-roulette': 'games/roulette',
     'bonus-battles': 'classic',
     'leverage-arena': 'games/crash',
+    // Wave 9 Anime Flagship Slots & Live Game Shows
+    'celestial-princess': 'olympus',
+    'moonlight-trinity': 'spirit',
+    'crazy-pachinko': 'games/plinko',
+    'mega-ball': 'games/keno',
+    'dragon-tiger': 'games/baccarat',
+    'stock-market-live': 'games/crash',
 }
 
 function sanitizeBgmFolder(skinFolder: string): string {

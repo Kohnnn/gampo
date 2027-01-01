@@ -1,0 +1,2462 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import confetti from 'canvas-confetti'
+import {
+  BookOpen,
+  Crown,
+  Flame,
+  Infinity as InfinityIcon,
+  Pause,
+  Play,
+  Sparkles,
+  Square,
+  Star,
+  Trophy,
+  Wand2,
+  X,
+  Zap,
+} from 'lucide-react'
+import { playSound } from '../../core/audio'
+import { formatCredits, round2 } from '../../core/format'
+import {
+  getOddsModeConfig,
+  oddsBoostedRtp,
+  oddsModeStore,
+  oddsPayoutMultiplier,
+  oddsSlotWeightModifiers,
+} from '../../core/oddsModeStore'
+import { formatCompactGc } from '../../core/progressionStore'
+import { nextFloat, nextRoll } from '../../core/rng'
+import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
+import { useWalletStore, walletStore } from '../../core/walletStore'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+
+// ---------------------------------------------------------------------------
+// Types & Calibrated Constants (~96.5% RTP across Base, Ante 1.25× & Buy 100×)
+// ---------------------------------------------------------------------------
+
+const GAME_SLUG: GameSlug = 'celestial-princess'
+const BASE_RTP_PCT = 96.5
+const COLS = 6
+const ROWS = 5
+const MAX_WIN_MULT = 15_000
+const ANTE_COST_MULT = 1.25
+const FEATURE_BUY_MULT = 100
+const FREE_SPINS_START = 15
+const FREE_SPINS_RETRIGGER = 5
+const MAX_FS_SPINS_PLAYED = 80
+const PRINCESS_ART_URL = '/assets/games/slots/mascots/celestial-princess.webp'
+
+type RegularSymbolId =
+  | 'sun-crown'
+  | 'heart-scepter'
+  | 'crescent-brooch'
+  | 'star-chalice'
+  | 'ruby-heart'
+  | 'sapphire-star'
+  | 'emerald-diamond'
+  | 'amethyst-moon'
+  | 'topaz-tear'
+
+type SymbolId = RegularSymbolId | 'scatter' | 'mult'
+type PrincessMood = 'idle' | 'spin' | 'win' | 'wand' | 'bonus' | 'jackpot'
+type AutoSpinPreset = 0 | 10 | 25 | 50 | 100
+
+interface GridCell {
+  uid: number
+  id: SymbolId
+  mult: number
+  isNew?: boolean
+}
+
+interface TumbleWinLine {
+  id: RegularSymbolId
+  count: number
+  baseMult: number
+  gcBase: number
+}
+
+interface TumbleFeedItem {
+  key: string
+  tumbleIndex: number
+  symbolId: RegularSymbolId
+  count: number
+  amountGc: number
+  multApplied?: number
+}
+
+interface FlyingBeam {
+  id: string
+  col: number
+  row: number
+  mult: number
+}
+
+interface TumbleStepPlan {
+  gridBefore: GridCell[][]
+  winningIds: RegularSymbolId[]
+  winningCoords: Set<string>
+  lines: TumbleWinLine[]
+  stepBaseMult: number
+  gridAfter: GridCell[][]
+}
+
+interface SpinPlan {
+  initialGrid: GridCell[][]
+  steps: TumbleStepPlan[]
+  finalGrid: GridCell[][]
+  totalBaseMult: number
+  scatterCount: number
+  scatterPayMult: number
+  orbCells: Array<{ col: number; row: number; mult: number; uid: number }>
+  orbSum: number
+  appliedMult: number
+  nextGlobalMult: number
+  finalWinMult: number
+  receipt: FairnessReceipt
+}
+
+interface AdaptiveStakeOption {
+  label: string
+  amount: number
+  isPct?: boolean
+}
+
+interface SymbolMeta {
+  id: SymbolId
+  name: string
+  short: string
+  tier: 'high' | 'low' | 'special'
+  accent: string
+  glow: string
+  bg: string
+  pays?: readonly [number, number, number] // [8-9, 10-11, 12+] × base stake
+}
+
+// Calibrated 9 bespoke celestial jewels + Princess Scatter + Winged Heart Multiplier
+const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
+  'sun-crown': {
+    id: 'sun-crown',
+    name: 'Sun Crown',
+    short: 'Crown',
+    tier: 'high',
+    accent: '#fde047',
+    glow: 'rgba(250, 204, 21, 0.55)',
+    bg: 'from-amber-500/25 via-yellow-500/15 to-orange-950/55',
+    pays: [7.1, 17.5, 37.0],
+  },
+  'heart-scepter': {
+    id: 'heart-scepter',
+    name: 'Heart Scepter',
+    short: 'Scepter',
+    tier: 'high',
+    accent: '#fb7185',
+    glow: 'rgba(251, 113, 133, 0.55)',
+    bg: 'from-rose-500/25 via-pink-500/15 to-rose-950/55',
+    pays: [2.15, 7.1, 17.5],
+  },
+  'crescent-brooch': {
+    id: 'crescent-brooch',
+    name: 'Crescent Brooch',
+    short: 'Brooch',
+    tier: 'high',
+    accent: '#38bdf8',
+    glow: 'rgba(56, 189, 248, 0.55)',
+    bg: 'from-sky-500/25 via-blue-500/15 to-indigo-950/55',
+    pays: [1.6, 3.9, 10.8],
+  },
+  'star-chalice': {
+    id: 'star-chalice',
+    name: 'Star Chalice',
+    short: 'Chalice',
+    tier: 'high',
+    accent: '#c084fc',
+    glow: 'rgba(192, 132, 252, 0.55)',
+    bg: 'from-purple-500/25 via-fuchsia-500/15 to-purple-950/55',
+    pays: [1.18, 2.45, 8.2],
+  },
+  'ruby-heart': {
+    id: 'ruby-heart',
+    name: 'Ruby Heart',
+    short: 'Ruby',
+    tier: 'low',
+    accent: '#ef4444',
+    glow: 'rgba(239, 68, 68, 0.45)',
+    bg: 'from-red-500/20 via-rose-500/10 to-slate-950/60',
+    pays: [0.82, 1.56, 6.6],
+  },
+  'sapphire-star': {
+    id: 'sapphire-star',
+    name: 'Sapphire Star',
+    short: 'Sapphire',
+    tier: 'low',
+    accent: '#60a5fa',
+    glow: 'rgba(96, 165, 250, 0.45)',
+    bg: 'from-blue-500/20 via-sky-500/10 to-slate-950/60',
+    pays: [0.66, 1.22, 5.3],
+  },
+  'emerald-diamond': {
+    id: 'emerald-diamond',
+    name: 'Emerald Diamond',
+    short: 'Emerald',
+    tier: 'low',
+    accent: '#34d399',
+    glow: 'rgba(52, 211, 153, 0.45)',
+    bg: 'from-emerald-500/20 via-teal-500/10 to-slate-950/60',
+    pays: [0.49, 0.98, 3.9],
+  },
+  'amethyst-moon': {
+    id: 'amethyst-moon',
+    name: 'Amethyst Moon',
+    short: 'Amethyst',
+    tier: 'low',
+    accent: '#a855f7',
+    glow: 'rgba(168, 85, 247, 0.45)',
+    bg: 'from-violet-500/20 via-purple-500/10 to-slate-950/60',
+    pays: [0.39, 0.78, 3.1],
+  },
+  'topaz-tear': {
+    id: 'topaz-tear',
+    name: 'Topaz Tear',
+    short: 'Topaz',
+    tier: 'low',
+    accent: '#f59e0b',
+    glow: 'rgba(245, 158, 11, 0.45)',
+    bg: 'from-amber-500/20 via-yellow-500/10 to-slate-950/60',
+    pays: [0.24, 0.6, 2.15],
+  },
+  scatter: {
+    id: 'scatter',
+    name: 'Princess Scatter',
+    short: 'Scatter',
+    tier: 'special',
+    accent: '#fef08a',
+    glow: 'rgba(254, 240, 138, 0.72)',
+    bg: 'from-amber-400/35 via-rose-500/25 to-indigo-950/70',
+  },
+  mult: {
+    id: 'mult',
+    name: 'Winged Heart Bomb',
+    short: 'Mult',
+    tier: 'special',
+    accent: '#f472b6',
+    glow: 'rgba(244, 114, 182, 0.7)',
+    bg: 'from-pink-500/30 via-amber-400/20 to-indigo-950/70',
+  },
+}
+
+const REGULAR_IDS: readonly RegularSymbolId[] = [
+  'sun-crown',
+  'heart-scepter',
+  'crescent-brooch',
+  'star-chalice',
+  'ruby-heart',
+  'sapphire-star',
+  'emerald-diamond',
+  'amethyst-moon',
+  'topaz-tear',
+]
+
+// Winged Heart Multiplier Bomb Pools (2× to 1000×)
+const MULT_POOL_BASE: ReadonlyArray<readonly [number, number]> = [
+  [2, 360],
+  [3, 250],
+  [5, 170],
+  [8, 92],
+  [10, 60],
+  [15, 34],
+  [25, 20],
+  [50, 9],
+  [100, 3.2],
+  [250, 1.1],
+  [500, 0.5],
+  [1000, 0.2],
+]
+
+const MULT_POOL_FS: ReadonlyArray<readonly [number, number]> = [
+  [2, 305],
+  [3, 232],
+  [5, 176],
+  [8, 100],
+  [10, 66],
+  [15, 40],
+  [25, 26],
+  [50, 15],
+  [100, 9.0],
+  [250, 4.8],
+  [500, 2.5],
+  [1000, 1.4],
+]
+
+// Deterministic twilight starlight bokeh coordinates (ZERO non-deterministic RNG)
+const STARLIGHT_BOKEH: ReadonlyArray<{
+  left: string
+  top: string
+  size: number
+  delay: number
+  dur: number
+  color: string
+}> = [
+  { left: '6%', top: '12%', size: 6, delay: 0.0, dur: 4.4, color: '#fef08a' },
+  { left: '16%', top: '28%', size: 4, delay: 0.9, dur: 5.2, color: '#f9a8d4' },
+  { left: '25%', top: '9%', size: 5, delay: 1.7, dur: 4.8, color: '#93c5fd' },
+  { left: '38%', top: '20%', size: 3.5, delay: 0.4, dur: 3.9, color: '#fde68a' },
+  { left: '52%', top: '11%', size: 6.5, delay: 1.3, dur: 5.4, color: '#fbcfe8' },
+  { left: '67%', top: '18%', size: 4.5, delay: 2.1, dur: 4.6, color: '#bae6fd' },
+  { left: '78%', top: '9%', size: 5.5, delay: 0.6, dur: 4.2, color: '#fef08a' },
+  { left: '89%', top: '24%', size: 4, delay: 1.9, dur: 5.0, color: '#fda4af' },
+  { left: '12%', top: '76%', size: 5, delay: 1.1, dur: 4.9, color: '#fde68a' },
+  { left: '84%', top: '72%', size: 6, delay: 0.3, dur: 4.5, color: '#f9a8d4' },
+  { left: '94%', top: '48%', size: 4.5, delay: 1.5, dur: 4.7, color: '#93c5fd' },
+  { left: '4%', top: '46%', size: 4, delay: 2.4, dur: 5.3, color: '#fef08a' },
+]
+
+// ---------------------------------------------------------------------------
+// Provably-Fair RNG Helpers (100% nextFloat / nextRoll)
+// ---------------------------------------------------------------------------
+
+let globalCellUid = 1
+function nextUid(): number {
+  globalCellUid += 1
+  return globalCellUid
+}
+
+function pickWeighted<T>(scope: string, entries: ReadonlyArray<readonly [T, number]>): T {
+  let total = 0
+  for (const [, w] of entries) total += w
+  let r = nextFloat(scope) * total
+  for (const [key, w] of entries) {
+    r -= w
+    if (r <= 0) return key
+  }
+  return entries[entries.length - 1][0]
+}
+
+function buildWeights(
+  isFs: boolean,
+  ante: boolean,
+  scatterBoost: number,
+  highPayBoost: number,
+): ReadonlyArray<readonly [SymbolId, number]> {
+  const baseScat = isFs ? 1.55 : ante ? 2.34 : 1.90
+  const scatW = baseScat * Math.min(1.18, Math.pow(scatterBoost, 0.35))
+  const multW = isFs ? 2.55 : 1.18
+  const hp = Math.min(1.12, highPayBoost)
+  return [
+    ['sun-crown', 5.0 * hp],
+    ['heart-scepter', 6.2 * hp],
+    ['crescent-brooch', 7.4 * hp],
+    ['star-chalice', 8.6 * hp],
+    ['ruby-heart', 11.8],
+    ['sapphire-star', 12.6],
+    ['emerald-diamond', 13.6],
+    ['amethyst-moon', 14.8],
+    ['topaz-tear', 16.0],
+    ['scatter', scatW],
+    ['mult', multW],
+  ]
+}
+
+function drawCell(
+  scope: string,
+  weights: ReadonlyArray<readonly [SymbolId, number]>,
+  isFs: boolean,
+  isNew = false,
+): GridCell {
+  const id = pickWeighted(scope, weights)
+  if (id === 'mult') {
+    const mult = pickWeighted(`${scope}:mv`, isFs ? MULT_POOL_FS : MULT_POOL_BASE)
+    return { uid: nextUid(), id: 'mult', mult, isNew }
+  }
+  return { uid: nextUid(), id, mult: 0, isNew }
+}
+
+function cloneGrid(grid: GridCell[][]): GridCell[][] {
+  return grid.map((col) => col.map((cell) => ({ ...cell })))
+}
+
+function buildOpeningDisplayGrid(): GridCell[][] {
+  const pattern: SymbolId[][] = [
+    ['sun-crown', 'ruby-heart', 'crescent-brooch', 'emerald-diamond', 'star-chalice'],
+    ['sapphire-star', 'heart-scepter', 'topaz-tear', 'scatter', 'amethyst-moon'],
+    ['crescent-brooch', 'mult', 'sun-crown', 'ruby-heart', 'sapphire-star'],
+    ['emerald-diamond', 'star-chalice', 'heart-scepter', 'mult', 'topaz-tear'],
+    ['amethyst-moon', 'scatter', 'ruby-heart', 'crescent-brooch', 'emerald-diamond'],
+    ['star-chalice', 'topaz-tear', 'sapphire-star', 'sun-crown', 'heart-scepter'],
+  ]
+  return pattern.map((col, c) =>
+    col.map((id, r) => ({
+      uid: nextUid(),
+      id,
+      mult: id === 'mult' ? (c === 2 && r === 1 ? 50 : 100) : 0,
+    })),
+  )
+}
+
+function planCelestialSpin(params: {
+  isFs: boolean
+  ante: boolean
+  globalMult: number
+  baseStake: number
+  forceScatters?: number
+  oddsMode: ReturnType<typeof oddsModeStore.getState>['mode']
+}): SpinPlan {
+  const { isFs, ante, globalMult, baseStake, forceScatters, oddsMode } = params
+  const receipt = nextRoll(isFs ? 'celestial-princess:fs' : 'celestial-princess:base')
+  const mods = oddsSlotWeightModifiers(oddsMode)
+  const weights = buildWeights(isFs, ante, mods.scatterBoost, mods.highPayBoost)
+
+  const grid: GridCell[][] = Array.from({ length: COLS }, (_, c) =>
+    Array.from({ length: ROWS }, (_, r) =>
+      drawCell(`cp:${receipt.nonce}:init:${c}:${r}`, weights, isFs, true),
+    ),
+  )
+
+  // Feature Buy trigger spin guarantees 4 Princess Scatters cleanly on distinct columns
+  if (forceScatters && forceScatters >= 4) {
+    const chosenCols: number[] = []
+    const avail = [0, 1, 2, 3, 4, 5]
+    for (let i = 0; i < Math.min(forceScatters, COLS); i += 1) {
+      const idx = Math.floor(nextFloat(`cp:${receipt.nonce}:fsc:${i}`) * avail.length)
+      chosenCols.push(avail.splice(idx, 1)[0])
+    }
+    for (let i = 0; i < chosenCols.length; i += 1) {
+      const col = chosenCols[i]
+      const row = Math.floor(nextFloat(`cp:${receipt.nonce}:fsr:${i}`) * ROWS)
+      grid[col][row] = { uid: nextUid(), id: 'scatter', mult: 0, isNew: true }
+    }
+  }
+
+  const initialGrid = cloneGrid(grid)
+  const steps: TumbleStepPlan[] = []
+  let totalBaseMult = 0
+  let tumbles = 0
+
+  while (tumbles < 25) {
+    const counts = new Map<RegularSymbolId, number>()
+    for (let c = 0; c < COLS; c += 1) {
+      for (let r = 0; r < ROWS; r += 1) {
+        const sym = grid[c][r].id
+        if (sym !== 'scatter' && sym !== 'mult') {
+          counts.set(sym, (counts.get(sym) ?? 0) + 1)
+        }
+      }
+    }
+
+    const winners: Array<[RegularSymbolId, number]> = []
+    for (const [id, count] of counts.entries()) {
+      if (count >= 8) winners.push([id, count])
+    }
+    if (winners.length === 0) break
+
+    tumbles += 1
+    const gridBefore = cloneGrid(grid)
+    const winSet = new Set<RegularSymbolId>()
+    const winningCoords = new Set<string>()
+    const lines: TumbleWinLine[] = []
+    let stepBaseMult = 0
+
+    for (const [id, count] of winners) {
+      winSet.add(id)
+      const pays = SYMBOL_META[id].pays!
+      const tier = count >= 12 ? 2 : count >= 10 ? 1 : 0
+      const baseMult = pays[tier]
+      stepBaseMult = round2(stepBaseMult + baseMult)
+      lines.push({
+        id,
+        count,
+        baseMult,
+        gcBase: round2(baseMult * baseStake),
+      })
+    }
+
+    for (let c = 0; c < COLS; c += 1) {
+      for (let r = 0; r < ROWS; r += 1) {
+        const cellId = grid[c][r].id
+        if (cellId !== 'scatter' && cellId !== 'mult' && winSet.has(cellId)) {
+          winningCoords.add(`${c},${r}`)
+        }
+      }
+    }
+
+    // Shatter & drop columns cleanly
+    for (let c = 0; c < COLS; c += 1) {
+      const kept: GridCell[] = []
+      for (let r = 0; r < ROWS; r += 1) {
+        const cell = grid[c][r]
+        if (cell.id === 'scatter' || cell.id === 'mult' || !winSet.has(cell.id)) {
+          kept.push({ ...cell, isNew: false })
+        }
+      }
+      let fillIdx = 0
+      while (kept.length < ROWS) {
+        kept.unshift(
+          drawCell(`cp:${receipt.nonce}:t${tumbles}:c${c}:f${fillIdx}`, weights, isFs, true),
+        )
+        fillIdx += 1
+      }
+      grid[c] = kept
+    }
+
+    totalBaseMult = round2(totalBaseMult + stepBaseMult)
+    steps.push({
+      gridBefore,
+      winningIds: Array.from(winSet),
+      winningCoords,
+      lines,
+      stepBaseMult,
+      gridAfter: cloneGrid(grid),
+    })
+  }
+
+  let scatterCount = 0
+  const orbCells: Array<{ col: number; row: number; mult: number; uid: number }> = []
+  let orbSum = 0
+
+  for (let c = 0; c < COLS; c += 1) {
+    for (let r = 0; r < ROWS; r += 1) {
+      const cell = grid[c][r]
+      if (cell.id === 'scatter') scatterCount += 1
+      if (cell.id === 'mult') {
+        orbCells.push({ col: c, row: r, mult: cell.mult, uid: cell.uid })
+        orbSum += cell.mult
+      }
+    }
+  }
+
+  let scatterPayMult = 0
+  if (!isFs && scatterCount >= 4) {
+    scatterPayMult = scatterCount >= 6 ? 100 : scatterCount === 5 ? 5 : 3
+  }
+
+  let nextGlobalMult = globalMult
+  let appliedMult = 1
+  let rawTotalMult = scatterPayMult
+
+  if (totalBaseMult > 0) {
+    if (isFs) {
+      if (orbSum > 0) nextGlobalMult = globalMult + orbSum
+      appliedMult = Math.max(1, nextGlobalMult)
+      rawTotalMult = round2(rawTotalMult + totalBaseMult * appliedMult)
+    } else {
+      appliedMult = orbSum > 0 ? orbSum : 1
+      rawTotalMult = round2(rawTotalMult + totalBaseMult * appliedMult)
+    }
+  }
+
+  const boostedMult =
+    rawTotalMult > 0
+      ? Math.min(MAX_WIN_MULT, oddsPayoutMultiplier(rawTotalMult, BASE_RTP_PCT / 100, oddsMode))
+      : 0
+
+  return {
+    initialGrid,
+    steps,
+    finalGrid: cloneGrid(grid),
+    totalBaseMult,
+    scatterCount,
+    scatterPayMult,
+    orbCells,
+    orbSum,
+    appliedMult,
+    nextGlobalMult,
+    finalWinMult: boostedMult,
+    receipt,
+  }
+}
+
+function getAdaptiveQuickStakes(balance: number): AdaptiveStakeOption[] {
+  if (balance >= 1_000_000) {
+    return [
+      { label: '1K', amount: 1_000 },
+      { label: '10K', amount: 10_000 },
+      { label: '50K', amount: 50_000 },
+      { label: '100K', amount: 100_000 },
+      { label: '1%', amount: Math.max(1_000, Math.round(balance * 0.01)), isPct: true },
+      { label: '5%', amount: Math.max(1_000, Math.round(balance * 0.05)), isPct: true },
+    ]
+  }
+  return [
+    { label: '10', amount: 10 },
+    { label: '50', amount: 50 },
+    { label: '250', amount: 250 },
+    { label: '1K', amount: 1_000 },
+  ]
+}
+
+function getMultTierPalette(mult: number): {
+  wingFill: string
+  heartStart: string
+  heartEnd: string
+  rim: string
+  text: string
+  label: string
+} {
+  if (mult >= 500) {
+    return {
+      wingFill: '#fef08a',
+      heartStart: '#f472b6',
+      heartEnd: '#6366f1',
+      rim: '#ffffff',
+      text: '#ffffff',
+      label: 'SOVEREIGN',
+    }
+  }
+  if (mult >= 100) {
+    return {
+      wingFill: '#fde047',
+      heartStart: '#facc15',
+      heartEnd: '#ea580c',
+      rim: '#fef9c3',
+      text: '#fffbeb',
+      label: 'RADIANT',
+    }
+  }
+  if (mult >= 25) {
+    return {
+      wingFill: '#fda4af',
+      heartStart: '#fb7185',
+      heartEnd: '#be123c',
+      rim: '#ffe4e6',
+      text: '#fff1f2',
+      label: 'CRIMSON',
+    }
+  }
+  if (mult >= 10) {
+    return {
+      wingFill: '#6ee7b7',
+      heartStart: '#34d399',
+      heartEnd: '#047857',
+      rim: '#d1fae5',
+      text: '#ecfdf5',
+      label: 'EMERALD',
+    }
+  }
+  return {
+    wingFill: '#93c5fd',
+    heartStart: '#38bdf8',
+    heartEnd: '#1d4ed8',
+    rim: '#e0f2fe',
+    text: '#f0f9ff',
+    label: 'SAPPHIRE',
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bespoke Crisp SVG Celestial Jewels, Relics, Scatter & Winged Heart Bombs
+// ---------------------------------------------------------------------------
+
+function CelestialSymbolSvg({ id, mult }: { id: SymbolId; mult: number }) {
+  switch (id) {
+    case 'sun-crown':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_8px_rgba(250,204,21,0.5)]">
+          <defs>
+            <linearGradient id="cp-sun-gold" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fef9c3" />
+              <stop offset="48%" stopColor="#facc15" />
+              <stop offset="100%" stopColor="#b45309" />
+            </linearGradient>
+            <radialGradient id="cp-sun-gem" cx="35%" cy="30%" r="65%">
+              <stop offset="0%" stopColor="#fda4af" />
+              <stop offset="50%" stopColor="#e11d48" />
+              <stop offset="100%" stopColor="#881337" />
+            </radialGradient>
+          </defs>
+          {/* Solar Aura Rays */}
+          <path
+            d="M32 4 L35 14 L45 7 L43 17 L55 15 L48 24 L59 27 L49 32 L15 32 L5 27 L16 24 L9 15 L21 17 L19 7 L29 14 Z"
+            fill="#fde047"
+            opacity="0.34"
+          />
+          {/* Ornate Crown Body */}
+          <path
+            d="M10 47 L14 22 L24 33 L32 14 L40 33 L50 22 L54 47 Z"
+            fill="url(#cp-sun-gold)"
+            stroke="#fef9c3"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+          />
+          <rect
+            x="11"
+            y="45"
+            width="42"
+            height="9"
+            rx="4"
+            fill="url(#cp-sun-gold)"
+            stroke="#fef08a"
+            strokeWidth="1.5"
+          />
+          {/* Crown Tip Pearls */}
+          <circle cx="14" cy="20" r="3" fill="#fef9c3" />
+          <circle cx="32" cy="11" r="4" fill="#fef9c3" stroke="#f59e0b" strokeWidth="1" />
+          <circle cx="50" cy="20" r="3" fill="#fef9c3" />
+          {/* Center Ruby Medallion */}
+          <path
+            d="M32 28 L38 35 L32 42 L26 35 Z"
+            fill="url(#cp-sun-gem)"
+            stroke="#ffe4e6"
+            strokeWidth="1.2"
+          />
+          <circle cx="21" cy="49.5" r="2.2" fill="#38bdf8" />
+          <circle cx="32" cy="49.5" r="2.6" fill="#fb7185" />
+          <circle cx="43" cy="49.5" r="2.2" fill="#38bdf8" />
+        </svg>
+      )
+
+    case 'heart-scepter':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_8px_rgba(251,113,133,0.5)]">
+          <defs>
+            <linearGradient id="cp-scep-gold" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fef08a" />
+              <stop offset="55%" stopColor="#f59e0b" />
+              <stop offset="100%" stopColor="#92400e" />
+            </linearGradient>
+            <linearGradient id="cp-scep-heart" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fecdd3" />
+              <stop offset="45%" stopColor="#f43f5e" />
+              <stop offset="100%" stopColor="#9f1239" />
+            </linearGradient>
+          </defs>
+          {/* Angelic Mini Wings */}
+          <path
+            d="M23 26 C11 16 6 22 9 30 C12 34 19 34 24 31 Z"
+            fill="#fef3c7"
+            stroke="#f59e0b"
+            strokeWidth="1.3"
+          />
+          <path
+            d="M41 26 C53 16 58 22 55 30 C52 34 45 34 40 31 Z"
+            fill="#fef3c7"
+            stroke="#f59e0b"
+            strokeWidth="1.3"
+          />
+          {/* Scepter Shaft */}
+          <rect
+            x="29.5"
+            y="34"
+            width="5"
+            height="24"
+            rx="2.5"
+            fill="url(#cp-scep-gold)"
+            stroke="#fef9c3"
+            strokeWidth="1"
+          />
+          <circle cx="32" cy="57" r="4" fill="url(#cp-scep-gold)" stroke="#fef9c3" strokeWidth="1" />
+          {/* Golden Heart Crest Rim */}
+          <path
+            d="M32 39 C20 31 15 22 20 15 C24 10 30 13 32 18 C34 13 40 10 44 15 C49 22 44 31 32 39 Z"
+            fill="url(#cp-scep-gold)"
+            stroke="#fef9c3"
+            strokeWidth="1.4"
+          />
+          {/* Inner Glowing Heart Crystal */}
+          <path
+            d="M32 35 C23 29 19 22 23 17 C26 14 30 16 32 20 C34 16 38 14 41 17 C45 22 41 29 32 35 Z"
+            fill="url(#cp-scep-heart)"
+          />
+          <ellipse cx="26.5" cy="20" rx="2.6" ry="1.6" transform="rotate(-28 26.5 20)" fill="#ffffff" opacity="0.7" />
+        </svg>
+      )
+
+    case 'crescent-brooch':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_8px_rgba(56,189,248,0.5)]">
+          <defs>
+            <linearGradient id="cp-brooch-blue" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#bae6fd" />
+              <stop offset="50%" stopColor="#2563eb" />
+              <stop offset="100%" stopColor="#1e1b4b" />
+            </linearGradient>
+            <linearGradient id="cp-brooch-gold" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fef9c3" />
+              <stop offset="55%" stopColor="#eab308" />
+              <stop offset="100%" stopColor="#a16207" />
+            </linearGradient>
+          </defs>
+          <circle cx="32" cy="33" r="22" fill="url(#cp-brooch-blue)" stroke="url(#cp-brooch-gold)" strokeWidth="4" />
+          {/* Golden Crescent */}
+          <path
+            d="M35 15 A17 17 0 1 0 47 44 A13 13 0 1 1 35 15 Z"
+            fill="url(#cp-brooch-gold)"
+            stroke="#fef9c3"
+            strokeWidth="1"
+          />
+          {/* Embedded Star Jewel */}
+          <path
+            d="M38 22 L40.5 28.5 L47 31 L40.5 33.5 L38 40 L35.5 33.5 L29 31 L35.5 28.5 Z"
+            fill="#e0f2fe"
+            stroke="#ffffff"
+            strokeWidth="0.9"
+          />
+          <circle cx="32" cy="11" r="3.2" fill="#fef08a" stroke="#b45309" strokeWidth="1" />
+        </svg>
+      )
+
+    case 'star-chalice':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_8px_rgba(192,132,252,0.5)]">
+          <defs>
+            <linearGradient id="cp-chal-purp" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#f3e8ff" />
+              <stop offset="45%" stopColor="#a855f7" />
+              <stop offset="100%" stopColor="#581c87" />
+            </linearGradient>
+            <linearGradient id="cp-chal-gold" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fef08a" />
+              <stop offset="60%" stopColor="#d97706" />
+              <stop offset="100%" stopColor="#78350f" />
+            </linearGradient>
+          </defs>
+          {/* Floating Starlight Above Goblet */}
+          <path
+            d="M32 5 L34.2 11.2 L40.5 13.5 L34.2 15.8 L32 22 L29.8 15.8 L23.5 13.5 L29.8 11.2 Z"
+            fill="#fef08a"
+          />
+          {/* Chalice Cup */}
+          <path
+            d="M17 20 H47 L43 37 C41 42 36 44 32 44 C28 44 23 42 21 37 Z"
+            fill="url(#cp-chal-purp)"
+            stroke="url(#cp-chal-gold)"
+            strokeWidth="2.5"
+            strokeLinejoin="round"
+          />
+          {/* Stem & Pedestal */}
+          <rect x="29" y="43" width="6" height="10" fill="url(#cp-chal-gold)" />
+          <path d="M20 55 H44 L41 51 H23 Z" fill="url(#cp-chal-gold)" stroke="#fef9c3" strokeWidth="1.2" />
+          {/* Rim Highlight & Jewel */}
+          <ellipse cx="32" cy="20" rx="15" ry="3.2" fill="#e9d5ff" stroke="#fde047" strokeWidth="1.5" />
+          <circle cx="32" cy="32" r="4.2" fill="#fef08a" stroke="#7e22ce" strokeWidth="1.2" />
+        </svg>
+      )
+
+    case 'ruby-heart':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_6px_rgba(239,68,68,0.45)]">
+          <defs>
+            <linearGradient id="cp-ruby" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fecaca" />
+              <stop offset="42%" stopColor="#ef4444" />
+              <stop offset="100%" stopColor="#991b1b" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M32 54 C14 42 8 30 13 19 C17 11 26 11 32 19 C38 11 47 11 51 19 C56 30 50 42 32 54 Z"
+            fill="url(#cp-ruby)"
+            stroke="#fecdd3"
+            strokeWidth="2"
+          />
+          {/* Faceted Crystal Lines */}
+          <path d="M32 24 L21 24 L17 31 L32 47 L47 31 L43 24 Z" fill="rgba(255,255,255,0.22)" />
+          <path d="M22 20 L27 25 L20 29 Z" fill="#ffffff" opacity="0.58" />
+        </svg>
+      )
+
+    case 'sapphire-star':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_6px_rgba(59,130,246,0.48)]">
+          <defs>
+            <linearGradient id="cp-sapph" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#dbeafe" />
+              <stop offset="45%" stopColor="#3b82f6" />
+              <stop offset="100%" stopColor="#1e3a8a" />
+            </linearGradient>
+          </defs>
+          <polygon
+            points="32,7 39,23 56,24 43,35 47,52 32,43 17,52 21,35 8,24 25,23"
+            fill="url(#cp-sapph)"
+            stroke="#bfdbfe"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <polygon
+            points="32,16 36,26 46,27 38,34 40,44 32,38 24,44 26,34 18,27 28,26"
+            fill="rgba(255,255,255,0.25)"
+          />
+          <circle cx="32" cy="31" r="4" fill="#eff6ff" opacity="0.7" />
+        </svg>
+      )
+
+    case 'emerald-diamond':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_6px_rgba(16,185,129,0.48)]">
+          <defs>
+            <linearGradient id="cp-emrld" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#d1fae5" />
+              <stop offset="45%" stopColor="#10b981" />
+              <stop offset="100%" stopColor="#064e3b" />
+            </linearGradient>
+          </defs>
+          <polygon
+            points="32,7 53,32 32,57 11,32"
+            fill="url(#cp-emrld)"
+            stroke="#a7f3d0"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <polygon points="32,16 44,32 32,48 20,32" fill="rgba(255,255,255,0.22)" />
+          <polygon points="32,7 44,32 32,16" fill="#ffffff" opacity="0.45" />
+        </svg>
+      )
+
+    case 'amethyst-moon':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_6px_rgba(168,85,247,0.48)]">
+          <defs>
+            <linearGradient id="cp-ameth" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#f3e8ff" />
+              <stop offset="48%" stopColor="#a855f7" />
+              <stop offset="100%" stopColor="#4c1d95" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M42 10 A22 22 0 1 0 51 47 A16 16 0 1 1 42 10 Z"
+            fill="url(#cp-ameth)"
+            stroke="#e9d5ff"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <path d="M44 21 L46 26 L51 28 L46 30 L44 35 L42 30 L37 28 L42 26 Z" fill="#fef08a" />
+        </svg>
+      )
+
+    case 'topaz-tear':
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_6px_rgba(245,158,11,0.45)]">
+          <defs>
+            <linearGradient id="cp-topaz" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fef9c3" />
+              <stop offset="48%" stopColor="#f59e0b" />
+              <stop offset="100%" stopColor="#92400e" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M32 7 C32 7 50 28 50 40 C50 50 42 57 32 57 C22 57 14 50 14 40 C14 28 32 7 32 7 Z"
+            fill="url(#cp-topaz)"
+            stroke="#fef08a"
+            strokeWidth="2"
+          />
+          <path d="M32 16 L41 38 L32 49 L23 38 Z" fill="rgba(255,255,255,0.25)" />
+          <ellipse cx="26" cy="34" rx="3" ry="6" transform="rotate(14 26 34)" fill="#ffffff" opacity="0.52" />
+        </svg>
+      )
+
+    case 'scatter':
+      return (
+        <div className="relative flex h-full w-full items-center justify-center">
+          <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_0_12px_rgba(254,240,138,0.8)]">
+            <defs>
+              <radialGradient id="cp-scat-bg" cx="50%" cy="40%" r="55%">
+                <stop offset="0%" stopColor="#fef9c3" />
+                <stop offset="50%" stopColor="#f472b6" />
+                <stop offset="100%" stopColor="#312e81" />
+              </radialGradient>
+              <linearGradient id="cp-scat-ring" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#fef08a" />
+                <stop offset="50%" stopColor="#f59e0b" />
+                <stop offset="100%" stopColor="#fef08a" />
+              </linearGradient>
+            </defs>
+            {/* Fairy Crest Wings */}
+            <path d="M12 31 C2 19 4 11 16 17 L20 26 Z" fill="#fda4af" stroke="#fef08a" strokeWidth="1.2" />
+            <path d="M52 31 C62 19 60 11 48 17 L44 26 Z" fill="#fda4af" stroke="#fef08a" strokeWidth="1.2" />
+            <circle cx="32" cy="31" r="21" fill="url(#cp-scat-bg)" stroke="url(#cp-scat-ring)" strokeWidth="3.2" />
+            {/* Crowned Starlight Crest */}
+            <path d="M22 25 L26 17 L32 23 L38 17 L42 25 Z" fill="#fef08a" stroke="#b45309" strokeWidth="1" />
+            <path
+              d="M32 24 L35 31 L42 33 L35 36 L32 43 L29 36 L22 33 L29 31 Z"
+              fill="#ffffff"
+              stroke="#fde047"
+              strokeWidth="1"
+            />
+            <rect x="8" y="45" width="48" height="13" rx="6.5" fill="#1e1b4b" stroke="#fde047" strokeWidth="1.5" />
+            <text
+              x="32"
+              y="54.2"
+              textAnchor="middle"
+              fill="#fef08a"
+              fontSize="8.2"
+              fontWeight="900"
+              letterSpacing="0.8"
+            >
+              SCATTER
+            </text>
+          </svg>
+        </div>
+      )
+
+    case 'mult': {
+      const pal = getMultTierPalette(mult)
+      return (
+        <div className="relative flex h-full w-full items-center justify-center">
+          <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_0_12px_rgba(250,204,21,0.75)]">
+            <defs>
+              <linearGradient id={`cp-mh-${mult}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor={pal.heartStart} />
+                <stop offset="100%" stopColor={pal.heartEnd} />
+              </linearGradient>
+            </defs>
+            {/* Feathered Golden/Crystal Wings */}
+            <path
+              d="M17 31 C3 22 2 14 13 17 C16 18 19 22 21 26 Z"
+              fill={pal.wingFill}
+              stroke="#ffffff"
+              strokeWidth="1.1"
+            />
+            <path
+              d="M47 31 C61 22 62 14 51 17 C48 18 45 22 43 26 Z"
+              fill={pal.wingFill}
+              stroke="#ffffff"
+              strokeWidth="1.1"
+            />
+            {/* Winged Heart Orb */}
+            <path
+              d="M32 54 C16 43 11 32 15 22 C19 14 27 14 32 21 C37 14 45 14 49 22 C53 32 48 43 32 54 Z"
+              fill={`url(#cp-mh-${mult})`}
+              stroke={pal.rim}
+              strokeWidth="2.2"
+            />
+            <ellipse cx="24" cy="24" rx="4" ry="2.2" transform="rotate(-30 24 24)" fill="#ffffff" opacity="0.55" />
+            <text
+              x="32"
+              y="37"
+              textAnchor="middle"
+              fill={pal.text}
+              fontSize={mult >= 1000 ? '11.5' : mult >= 100 ? '13.5' : '15.5'}
+              fontWeight="900"
+              style={{ paintOrder: 'stroke', stroke: 'rgba(15,23,42,0.85)', strokeWidth: 3 }}
+            >
+              {mult}×
+            </text>
+          </svg>
+        </div>
+      )
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Main Component: CelestialPrincessGame
+// ---------------------------------------------------------------------------
+
+export function CelestialPrincessGame() {
+  const balance = useWalletStore((s) => s.balance)
+  const turboMode = useWalletStore((s) => s.turboMode)
+  const toggleTurboMode = useWalletStore((s) => s.toggleTurboMode)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
+
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(BASE_RTP_PCT, oddsMode)
+
+  const quickStakes = useMemo(() => getAdaptiveQuickStakes(balance), [balance])
+  const [stake, setStake] = useState<number>(() => (balance >= 1_000_000 ? 10_000 : 10))
+  const [anteBet, setAnteBet] = useState(false)
+  const [autoPreset, setAutoPreset] = useState<AutoSpinPreset>(0)
+  const [autoRemaining, setAutoRemaining] = useState<number>(0)
+  const [paytableOpen, setPaytableOpen] = useState(false)
+
+  // Live Grid & Cascade State
+  const [grid, setGrid] = useState<GridCell[][]>(() => buildOpeningDisplayGrid())
+  const [winningCoords, setWinningCoords] = useState<Set<string>>(() => new Set())
+  const [shatteringCoords, setShatteringCoords] = useState<Set<string>>(() => new Set())
+  const [spinning, setSpinning] = useState(false)
+  const [tumbleStep, setTumbleStep] = useState(0)
+  const [cascadeBaseGc, setCascadeBaseGc] = useState(0)
+  const [activeOrbMult, setActiveOrbMult] = useState(0)
+  const [totalMultOrbPulse, setTotalMultOrbPulse] = useState(0)
+  const [flyingBeams, setFlyingBeams] = useState<FlyingBeam[]>([])
+  const [tumbleFeed, setTumbleFeed] = useState<TumbleFeedItem[]>([])
+  const [lastReturnGc, setLastReturnGc] = useState<number>(0)
+  const [lastReturnMult, setLastReturnMult] = useState<number>(0)
+
+  // Free Spins State
+  const [fsActive, setFsActive] = useState(false)
+  const [fsSpinsLeft, setFsSpinsLeft] = useState(0)
+  const [fsSpinsPlayed, setFsSpinsPlayed] = useState(0)
+  const [fsGlobalMult, setFsGlobalMult] = useState(0)
+  const [fsTotalWonGc, setFsTotalWonGc] = useState(0)
+  const [fsBanner, setFsBanner] = useState<{
+    title: string
+    subtitle: string
+    accent: string
+  } | null>(null)
+
+  // Live Floating Anime Princess State
+  const [princessMood, setPrincessMood] = useState<PrincessMood>('idle')
+  const [princessCallout, setPrincessCallout] = useState('May Starlight Bless Your Spins!')
+  const [wandWaveKey, setWandWaveKey] = useState(0)
+
+  // Workspace Results & BigWinOverlay
+  const [results, setResults] = useState<BetResult[]>([])
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number; key: string } | null>(
+    null,
+  )
+
+  const mountedRef = useRef(true)
+  const timerIdsRef = useRef<number[]>([])
+  const autoStopRef = useRef(false)
+  const fastForwardRef = useRef(false)
+
+  const clearTimers = useCallback(() => {
+    for (const id of timerIdsRef.current) window.clearTimeout(id)
+    timerIdsRef.current = []
+  }, [])
+
+  const sleep = useCallback((ms: number) => {
+    return new Promise<void>((resolve) => {
+      const id = window.setTimeout(() => {
+        timerIdsRef.current = timerIdsRef.current.filter((t) => t !== id)
+        resolve()
+      }, Math.max(16, ms))
+      timerIdsRef.current.push(id)
+    })
+  }, [])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      autoStopRef.current = true
+      clearTimers()
+    }
+  }, [clearTimers])
+
+  // Keep stake reasonable when jumping into high-roller balance tier
+  useEffect(() => {
+    if (balance >= 1_000_000 && stake < 1_000) {
+      setStake(10_000)
+    } else if (balance < 1_000_000 && stake > balance && balance >= 10) {
+      setStake(Math.max(10, Math.floor(balance / 10)))
+    }
+  }, [balance, stake])
+
+  const effectiveSpinCost = useMemo(
+    () => round2(anteBet ? stake * ANTE_COST_MULT : stake),
+    [anteBet, stake],
+  )
+  const featureBuyCost = useMemo(() => round2(stake * FEATURE_BUY_MULT), [stake])
+
+  // ---------------------------------------------------------------------------
+  // Animate a single planned spin (base or Free Spins)
+  // ---------------------------------------------------------------------------
+  const animateSpinPlan = useCallback(
+    async (plan: SpinPlan, baseStake: number, isFs: boolean) => {
+      const fast = turboMode || fastForwardRef.current || reducedMotion
+      const dropDelay = fast ? 140 : 320
+      const highlightDelay = fast ? 180 : 480
+      const shatterDelay = fast ? 120 : 280
+      const beamDelay = fast ? 240 : 620
+
+      setWinningCoords(new Set())
+      setShatteringCoords(new Set())
+      setFlyingBeams([])
+      setTumbleStep(0)
+      setCascadeBaseGc(0)
+      setActiveOrbMult(isFs ? Math.max(0, plan.nextGlobalMult - plan.orbSum) : 0)
+
+      setGrid(plan.initialGrid)
+      playSound('slotStop')
+      await sleep(dropDelay)
+      if (!mountedRef.current) return
+
+      let runningBaseGc = 0
+      for (let sIdx = 0; sIdx < plan.steps.length; sIdx += 1) {
+        const step = plan.steps[sIdx]
+        const tumbleNum = sIdx + 1
+        setTumbleStep(tumbleNum)
+        setWinningCoords(step.winningCoords)
+        playSound('slotWinLine', { step: sIdx })
+
+        const stepGc = round2(step.stepBaseMult * baseStake)
+        runningBaseGc = round2(runningBaseGc + stepGc)
+        setCascadeBaseGc(runningBaseGc)
+
+        if (tumbleNum >= 2) {
+          setPrincessMood('win')
+          setPrincessCallout(
+            tumbleNum >= 4
+              ? `Tumble Chain ×${tumbleNum}! Starlight Surge!`
+              : `Tumble Chain ×${tumbleNum}!`,
+          )
+        }
+
+        const newFeedItems: TumbleFeedItem[] = step.lines.map((ln, lIdx) => ({
+          key: `${plan.receipt.nonce}-${tumbleNum}-${ln.id}-${lIdx}`,
+          tumbleIndex: tumbleNum,
+          symbolId: ln.id,
+          count: ln.count,
+          amountGc: ln.gcBase,
+        }))
+        setTumbleFeed((prev) => [...newFeedItems, ...prev].slice(0, 8))
+
+        await sleep(highlightDelay)
+        if (!mountedRef.current) return
+
+        // Shatter winning symbols
+        setShatteringCoords(step.winningCoords)
+        playSound('slotCascade', { step: sIdx })
+        await sleep(shatterDelay)
+        if (!mountedRef.current) return
+
+        // Drop new symbols in
+        setWinningCoords(new Set())
+        setShatteringCoords(new Set())
+        setGrid(step.gridAfter)
+        playSound('slotStop', { rate: 1 + Math.min(0.35, sIdx * 0.05), volumeScale: 0.7 })
+        await sleep(dropDelay)
+        if (!mountedRef.current) return
+      }
+
+      // Apply Winged Heart Multiplier Bombs beaming up to TOTAL MULTIPLIER orb!
+      if (plan.totalBaseMult > 0 && plan.orbCells.length > 0) {
+        setPrincessMood('wand')
+        setWandWaveKey((k) => k + 1)
+        const maxOrb = Math.max(...plan.orbCells.map((o) => o.mult))
+        setPrincessCallout(
+          maxOrb >= 500
+            ? `${maxOrb}× CELESTIAL MIRACLE!!`
+            : maxOrb >= 50
+              ? `Radiant Heart +${plan.orbSum}×!`
+              : 'Starlight Multiplier!',
+        )
+
+        setFlyingBeams(
+          plan.orbCells.map((o) => ({
+            id: `beam-${plan.receipt.nonce}-${o.uid}`,
+            col: o.col,
+            row: o.row,
+            mult: o.mult,
+          })),
+        )
+        playSound('slotOrbFly')
+        if (maxOrb >= 25) playSound('slotThunder')
+        setActiveOrbMult(isFs ? plan.nextGlobalMult : plan.orbSum)
+        setTotalMultOrbPulse((p) => p + 1)
+
+        await sleep(beamDelay)
+        if (!mountedRef.current) return
+        setFlyingBeams([])
+      } else if (isFs && plan.totalBaseMult > 0 && plan.nextGlobalMult > 0) {
+        setActiveOrbMult(plan.nextGlobalMult)
+        setTotalMultOrbPulse((p) => p + 1)
+      }
+
+      if (plan.scatterCount >= 4 && !isFs) {
+        playSound('slotScatter')
+      } else if (plan.scatterCount >= 3 && isFs) {
+        playSound('slotScatter')
+      }
+    },
+    [reducedMotion, sleep, turboMode],
+  )
+
+  // ---------------------------------------------------------------------------
+  // Full Celestial Free Spins Sequence (15 Spins, Sticky Global Mult, Retrigger +5)
+  // ---------------------------------------------------------------------------
+  const runCelestialFreeSpins = useCallback(
+    async (params: {
+      baseStake: number
+      totalEntryCost: number
+      triggerWinGc: number
+      entryReceipt: FairnessReceipt
+      fromBuy: boolean
+    }) => {
+      const { baseStake, totalEntryCost, triggerWinGc, entryReceipt, fromBuy } = params
+      fastForwardRef.current = false
+      setFsActive(true)
+      setFsSpinsLeft(FREE_SPINS_START)
+      setFsSpinsPlayed(0)
+      setFsGlobalMult(0)
+      setFsTotalWonGc(triggerWinGc)
+      setPrincessMood('bonus')
+      setPrincessCallout('Celestial Free Spins!')
+      setFsBanner({
+        title: 'CELESTIAL FREE SPINS',
+        subtitle: `15 Free Spins · Every Winning Heart Adds to Sticky Global Multiplier!`,
+        accent: '#fde047',
+      })
+      playSound('slotBonusIntro')
+      confetti({ particleCount: 75, spread: 70, origin: { y: 0.55 } })
+
+      await sleep(turboMode ? 750 : 1650)
+      if (!mountedRef.current) return
+      setFsBanner(null)
+
+      let spinsLeft = FREE_SPINS_START
+      let played = 0
+      let stickyGlobal = 0
+      let cumulativeGc = triggerWinGc
+
+      while (spinsLeft > 0 && played < MAX_FS_SPINS_PLAYED && mountedRef.current) {
+        spinsLeft -= 1
+        played += 1
+        setFsSpinsLeft(spinsLeft)
+        setFsSpinsPlayed(played)
+
+        const plan = planCelestialSpin({
+          isFs: true,
+          ante: false,
+          globalMult: stickyGlobal,
+          baseStake,
+          oddsMode: oddsModeStore.getState().mode,
+        })
+
+        await animateSpinPlan(plan, baseStake, true)
+        if (!mountedRef.current) return
+
+        stickyGlobal = plan.nextGlobalMult
+        setFsGlobalMult(stickyGlobal)
+
+        const spinWinGc = round2(plan.finalWinMult * baseStake)
+        const maxCapGc = round2(MAX_WIN_MULT * baseStake)
+        cumulativeGc = Math.min(maxCapGc, round2(cumulativeGc + spinWinGc))
+        setFsTotalWonGc(cumulativeGc)
+
+        if (spinWinGc > 0) {
+          setLastReturnGc(spinWinGc)
+          setLastReturnMult(plan.finalWinMult)
+          if (plan.finalWinMult >= 25) {
+            playSound('slotCoinShower')
+          } else {
+            playSound('win')
+          }
+        }
+
+        // Retrigger +5 Spins on 3+ Scatters!
+        if (plan.scatterCount >= 3 && played + spinsLeft < MAX_FS_SPINS_PLAYED) {
+          spinsLeft += FREE_SPINS_RETRIGGER
+          setFsSpinsLeft(spinsLeft)
+          setPrincessMood('bonus')
+          setPrincessCallout('Starlight Retrigger +5 Spins!')
+          setFsBanner({
+            title: '+5 EXTRA FREE SPINS!',
+            subtitle: `${plan.scatterCount} Princess Scatters Landed`,
+            accent: '#f472b6',
+          })
+          playSound('slotBonusIntro')
+          await sleep(fastForwardRef.current || turboMode ? 450 : 1100)
+          if (!mountedRef.current) return
+          setFsBanner(null)
+        }
+
+        if (cumulativeGc >= maxCapGc) break
+        await sleep(fastForwardRef.current || turboMode ? 120 : 340)
+      }
+
+      if (!mountedRef.current) return
+
+      const finalTotalMult = baseStake > 0 ? round2(cumulativeGc / baseStake) : 0
+      const roiMult = totalEntryCost > 0 ? round2(cumulativeGc / totalEntryCost) : 0
+
+      walletStore.getState().creditReturn(cumulativeGc, GAME_SLUG, {
+        mode: fromBuy ? 'feature-buy' : 'free-spins',
+        freeSpinsPlayed: played,
+        stickyGlobalMult: stickyGlobal,
+        multiplier: roiMult,
+        nonce: entryReceipt.nonce,
+      })
+
+      setLastReturnGc(cumulativeGc)
+      setLastReturnMult(finalTotalMult)
+      setResults((prev) =>
+        [
+          {
+            id: `cp-fs-${Date.now().toString(36)}-${entryReceipt.nonce}`,
+            game: GAME_SLUG,
+            stake: totalEntryCost,
+            payout: cumulativeGc,
+            net: round2(cumulativeGc - totalEntryCost),
+            multiplier: roiMult,
+            won: cumulativeGc >= totalEntryCost,
+            nonce: entryReceipt.nonce,
+            roll: entryReceipt.roll,
+            fairness: entryReceipt,
+            createdAt: Date.now(),
+            meta: { freeSpinsPlayed: played, stickyGlobalMult: stickyGlobal },
+          },
+          ...prev,
+        ].slice(0, 20),
+      )
+
+      setPrincessMood('jackpot')
+      setPrincessCallout(`Celestial Bonus Complete: ${formatCompactGc(cumulativeGc)}!`)
+      setFsBanner({
+        title: `BONUS RETURN · ${formatCompactGc(cumulativeGc)}`,
+        subtitle: `${played} Celestial Spins · Final Global Multiplier ${Math.max(1, stickyGlobal)}× (${finalTotalMult.toFixed(1)}× Stake)`,
+        accent: '#fde047',
+      })
+
+      if (finalTotalMult >= 25) {
+        playSound('slotJackpot')
+        setBigWin({
+          amount: cumulativeGc,
+          multiplier: finalTotalMult,
+          key: `cp-fs-${entryReceipt.nonce}`,
+        })
+        confetti({ particleCount: 120, spread: 85, origin: { y: 0.55 } })
+      } else {
+        playSound('win')
+      }
+
+      await sleep(turboMode ? 900 : 2100)
+      if (!mountedRef.current) return
+      setFsBanner(null)
+      setFsActive(false)
+      setSpinning(false)
+    },
+    [animateSpinPlan, sleep, turboMode],
+  )
+
+  // ---------------------------------------------------------------------------
+  // Primary Base Spin Handler
+  // ---------------------------------------------------------------------------
+  const executeSingleSpin = useCallback(async () => {
+    if (spinning || fsActive) return false
+    const currentBalance = walletStore.getState().balance
+    const cost = round2(anteBet ? stake * ANTE_COST_MULT : stake)
+    if (cost <= 0 || cost > currentBalance) {
+      playSound('lose')
+      setPrincessMood('idle')
+      setPrincessCallout('Lower your Stake or replenish Practice GC!')
+      setAutoRemaining(0)
+      return false
+    }
+
+    if (!walletStore.getState().placeStake(cost, GAME_SLUG)) {
+      playSound('lose')
+      return false
+    }
+
+    setSpinning(true)
+    setBigWin(null)
+    setTumbleFeed([])
+    setPrincessMood('spin')
+    setPrincessCallout('Twirling the Celestial Reels!')
+    playSound('slotStart')
+
+    const plan = planCelestialSpin({
+      isFs: false,
+      ante: anteBet,
+      globalMult: 0,
+      baseStake: stake,
+      oddsMode: oddsModeStore.getState().mode,
+    })
+
+    await animateSpinPlan(plan, stake, false)
+    if (!mountedRef.current) return false
+
+    const baseReturnGc = round2(plan.finalWinMult * stake)
+
+    // Natural 4+ Princess Scatters → Celestial Free Spins!
+    if (plan.scatterCount >= 4) {
+      setAutoRemaining(0)
+      autoStopRef.current = true
+      await runCelestialFreeSpins({
+        baseStake: stake,
+        totalEntryCost: cost,
+        triggerWinGc: baseReturnGc,
+        entryReceipt: plan.receipt,
+        fromBuy: false,
+      })
+      return true
+    }
+
+    // Settle Base Spin
+    const roiMult = cost > 0 ? round2(baseReturnGc / cost) : 0
+    walletStore.getState().creditReturn(baseReturnGc, GAME_SLUG, {
+      anteBet,
+      tumbles: plan.steps.length,
+      orbSum: plan.orbSum,
+      multiplier: roiMult,
+      nonce: plan.receipt.nonce,
+    })
+
+    setLastReturnGc(baseReturnGc)
+    setLastReturnMult(plan.finalWinMult)
+    setResults((prev) =>
+      [
+        {
+          id: `cp-${Date.now().toString(36)}-${plan.receipt.nonce}`,
+          game: GAME_SLUG,
+          stake: cost,
+          payout: baseReturnGc,
+          net: round2(baseReturnGc - cost),
+          multiplier: roiMult,
+          won: baseReturnGc >= cost,
+          nonce: plan.receipt.nonce,
+          roll: plan.receipt.roll,
+          fairness: plan.receipt,
+          createdAt: Date.now(),
+          meta: { tumbles: plan.steps.length, orbSum: plan.orbSum },
+        },
+        ...prev,
+      ].slice(0, 20),
+    )
+
+    if (baseReturnGc > 0) {
+      if (plan.finalWinMult >= 15) {
+        playSound('bigwin')
+        setPrincessMood('jackpot')
+        setPrincessCallout(`Radiant Return! ${formatCompactGc(baseReturnGc)}!`)
+        setBigWin({
+          amount: baseReturnGc,
+          multiplier: plan.finalWinMult,
+          key: `cp-base-${plan.receipt.nonce}`,
+        })
+        confetti({ particleCount: 95, spread: 74, origin: { y: 0.58 } })
+      } else {
+        playSound('win')
+        setPrincessMood('win')
+        setPrincessCallout(`Starlight Return +${formatCompactGc(baseReturnGc)}!`)
+      }
+    } else {
+      setPrincessMood('idle')
+      setPrincessCallout('Spin again — Starlight awaits!')
+    }
+
+    setSpinning(false)
+    return true
+  }, [animateSpinPlan, anteBet, fsActive, runCelestialFreeSpins, spinning, stake])
+
+  // ---------------------------------------------------------------------------
+  // Feature Buy (100× Celestial Free Spins)
+  // ---------------------------------------------------------------------------
+  const handleFeatureBuy = useCallback(async () => {
+    if (spinning || fsActive) return
+    const cost = round2(stake * FEATURE_BUY_MULT)
+    if (cost <= 0 || cost > walletStore.getState().balance) {
+      playSound('lose')
+      setPrincessCallout(`Need ${formatCompactGc(cost)} for 100× Celestial Free Spins!`)
+      return
+    }
+    if (!walletStore.getState().placeStake(cost, GAME_SLUG)) {
+      playSound('lose')
+      return
+    }
+
+    setAutoRemaining(0)
+    autoStopRef.current = true
+    setSpinning(true)
+    setBigWin(null)
+    setTumbleFeed([])
+    setPrincessMood('bonus')
+    setPrincessCallout('Summoning 4 Princess Scatters!')
+    playSound('slotStart')
+
+    const triggerPlan = planCelestialSpin({
+      isFs: false,
+      ante: false,
+      globalMult: 0,
+      baseStake: stake,
+      forceScatters: 4,
+      oddsMode: oddsModeStore.getState().mode,
+    })
+
+    await animateSpinPlan(triggerPlan, stake, false)
+    if (!mountedRef.current) return
+
+    const triggerWinGc = round2(triggerPlan.finalWinMult * stake)
+    await runCelestialFreeSpins({
+      baseStake: stake,
+      totalEntryCost: cost,
+      triggerWinGc,
+      entryReceipt: triggerPlan.receipt,
+      fromBuy: true,
+    })
+  }, [animateSpinPlan, fsActive, runCelestialFreeSpins, spinning, stake])
+
+  // ---------------------------------------------------------------------------
+  // Auto-Spin Driver
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    if (autoRemaining <= 0 || spinning || fsActive || autoStopRef.current) return undefined
+    const delay = turboMode ? 220 : 540
+    const id = window.setTimeout(() => {
+      if (!mountedRef.current || autoStopRef.current) return
+      setAutoRemaining((n) => Math.max(0, n - 1))
+      void executeSingleSpin()
+    }, delay)
+    return () => window.clearTimeout(id)
+  }, [autoRemaining, executeSingleSpin, fsActive, spinning, turboMode])
+
+  const handleToggleAuto = useCallback(
+    (count: AutoSpinPreset) => {
+      playSound('click')
+      setAutoPreset(count)
+      if (count === 0) {
+        autoStopRef.current = true
+        setAutoRemaining(0)
+      } else {
+        autoStopRef.current = false
+        setAutoRemaining(count)
+      }
+    },
+    [],
+  )
+
+  const handleStopAuto = useCallback(() => {
+    playSound('click')
+    autoStopRef.current = true
+    setAutoRemaining(0)
+  }, [])
+
+  const displayMultOrbValue = fsActive ? Math.max(1, fsGlobalMult) : Math.max(1, activeOrbMult)
+  const hasActiveMult = fsActive ? fsGlobalMult > 0 : activeOrbMult > 0
+
+  return (
+    <GameWorkspace game={GAME_SLUG} hideBetDock results={results}>
+      <div className="relative w-full max-w-full overflow-hidden rounded-2xl border border-amber-300/35 bg-[radial-gradient(ellipse_at_78%_14%,rgba(251,146,60,0.34),transparent_48%),radial-gradient(ellipse_at_22%_12%,rgba(244,114,182,0.28),transparent_48%),linear-gradient(180deg,#1a1142_0%,#2b1756_42%,#481f5a_72%,#171336_100%)] p-2.5 shadow-[0_0_50px_rgba(244,114,182,0.2)] sm:p-4">
+        {/* Dreamy Twilight Cloud Castle SVG Backdrop */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 1200 520"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-55"
+        >
+          <defs>
+            <linearGradient id="cp-cloud-glow" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#fde68a" stopOpacity="0.45" />
+              <stop offset="55%" stopColor="#f472b6" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#1e1b4b" stopOpacity="0.05" />
+            </linearGradient>
+            <linearGradient id="cp-spire" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#fef08a" stopOpacity="0.55" />
+              <stop offset="100%" stopColor="#4338ca" stopOpacity="0.08" />
+            </linearGradient>
+          </defs>
+          {/* Distant Celestial Castle Spires */}
+          <g fill="url(#cp-spire)">
+            <polygon points="110,360 125,215 140,360" />
+            <polygon points="150,360 172,155 194,360" />
+            <polygon points="200,360 218,225 236,360" />
+            <polygon points="960,360 982,190 1004,360" />
+            <polygon points="1015,360 1044,135 1073,360" />
+            <polygon points="1080,360 1102,210 1124,360" />
+          </g>
+          {/* Sunset Cloud Silhouettes */}
+          <path
+            d="M0 430 Q90 365 185 405 Q275 340 390 395 Q510 355 620 400 Q745 335 870 395 Q995 350 1105 390 Q1165 365 1200 395 L1200 520 L0 520 Z"
+            fill="url(#cp-cloud-glow)"
+          />
+          <path
+            d="M0 475 Q140 420 290 458 Q440 410 610 452 Q780 408 955 450 Q1090 422 1200 455 L1200 520 L0 520 Z"
+            fill="#1e1b4b"
+            opacity="0.45"
+          />
+        </svg>
+
+        {/* Drifting Starlight Bokeh */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+          {STARLIGHT_BOKEH.map((b, idx) => (
+            <motion.span
+              key={idx}
+              className="absolute rounded-full"
+              style={{
+                left: b.left,
+                top: b.top,
+                width: b.size,
+                height: b.size,
+                backgroundColor: b.color,
+                boxShadow: `0 0 ${b.size * 2.5}px ${b.color}`,
+              }}
+              animate={
+                reducedMotion
+                  ? { opacity: 0.45 }
+                  : { opacity: [0.22, 0.85, 0.22], y: [0, -14, 0], scale: [0.85, 1.25, 0.85] }
+              }
+              transition={{ duration: b.dur, delay: b.delay, repeat: Infinity, ease: 'easeInOut' }}
+            />
+          ))}
+        </div>
+
+        {/* Main Content Stack */}
+        <div className="relative z-10 flex flex-col gap-3">
+          {/* Top Celestial Header Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/30 bg-slate-950/60 px-3 py-2 backdrop-blur-md">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-gradient-to-r from-amber-500/25 to-rose-500/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-200">
+                <Crown className="h-3 w-3 text-amber-300" />
+                Celestial Princess 1000
+              </span>
+              <span className="rounded-full border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 text-[10px] font-extrabold text-sky-200">
+                6×5 Scatter-Pay · 8+ Anywhere
+              </span>
+              <span
+                className="rounded-full border px-2 py-0.5 text-[10px] font-extrabold tabular-nums"
+                style={{
+                  borderColor: `${oddsCfg.accentHex}55`,
+                  backgroundColor: `${oddsCfg.accentHex}18`,
+                  color: oddsCfg.accentHex,
+                }}
+              >
+                {effectiveRtpPct.toFixed(1)}% RTP · Max 15,000×
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  setPaytableOpen(true)
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-300/35 bg-amber-500/15 px-2.5 py-1 text-[11px] font-extrabold text-amber-100 transition hover:bg-amber-500/25"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                Paytable
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  toggleTurboMode()
+                }}
+                aria-pressed={turboMode}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  turboMode
+                    ? 'border-amber-300 bg-amber-400/25 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
+                    : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                <Zap className={`h-3.5 w-3.5 ${turboMode ? 'fill-current' : ''}`} />
+                {turboMode ? 'Turbo ON' : 'Normal'}
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile Compact Princess Header (Visible < lg so iPhone 390px gets full mascot magic with 0px overflow) */}
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-300/30 bg-gradient-to-r from-indigo-950/75 via-purple-950/75 to-rose-950/70 px-2.5 py-1.5 lg:hidden">
+            <div className="flex min-w-0 items-center gap-2">
+              <motion.div
+                animate={
+                  reducedMotion
+                    ? undefined
+                    : princessMood === 'wand'
+                      ? { y: [0, -6, 0], rotate: [0, -5, 4, 0], scale: [1, 1.08, 1] }
+                      : { y: [0, -4, 0] }
+                }
+                transition={{
+                  duration: princessMood === 'wand' ? 0.55 : 3.2,
+                  repeat: princessMood === 'wand' ? 0 : Infinity,
+                  ease: 'easeInOut',
+                }}
+                className="relative h-14 w-14 shrink-0"
+              >
+                <div className="absolute inset-1 rounded-full bg-gradient-to-tr from-rose-500/45 via-amber-300/45 to-sky-400/45 blur-md" />
+                <img
+                  src={PRINCESS_ART_URL}
+                  alt="Celestial Princess heroine"
+                  className="relative h-full w-full object-contain drop-shadow-[0_4px_12px_rgba(251,191,36,0.5)]"
+                />
+              </motion.div>
+              <div className="min-w-0">
+                <span className="block text-[9px] font-black uppercase tracking-widest text-amber-300">
+                  Starlight Princess
+                </span>
+                <p className="truncate text-[11px] font-extrabold text-white">{princessCallout}</p>
+              </div>
+            </div>
+            <div className="shrink-0 rounded-lg border border-amber-300/50 bg-slate-950/80 px-2.5 py-1 text-right">
+              <span className="block text-[8.5px] font-black uppercase tracking-wider text-amber-300">
+                {fsActive ? 'Sticky Mult' : 'Total Mult'}
+              </span>
+              <span className="text-sm font-black text-yellow-200 tabular-nums">
+                {hasActiveMult ? `${displayMultOrbValue}×` : '1×'}
+              </span>
+            </div>
+          </div>
+
+          {/* Core Theater: Left 6×5 Crystal Cascade Grid + Right Live Floating Anime Princess Stage */}
+          <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_275px] xl:grid-cols-[minmax(0,1fr)_305px]">
+            {/* LEFT: 6×5 Scatter-Pay Cascade Grid Cabinet */}
+            <div className="min-w-0 flex flex-col gap-2.5">
+              {/* Top Multiplier Orb & Free Spins Status Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/40 bg-gradient-to-r from-indigo-950/85 via-purple-950/85 to-indigo-950/85 px-3 py-2 shadow-inner">
+                {/* Cascade / Tumble Counter */}
+                <div className="flex items-center gap-2">
+                  <div className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1">
+                    <span className="block text-[9px] font-bold uppercase tracking-wider text-sky-200">
+                      Tumble Chain
+                    </span>
+                    <span className="text-xs font-black text-white tabular-nums">
+                      {tumbleStep > 0 ? `Tumble ×${tumbleStep}` : 'Ready'}
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1">
+                    <span className="block text-[9px] font-bold uppercase tracking-wider text-emerald-200">
+                      {fsActive ? 'Bonus Return' : 'Spin Return'}
+                    </span>
+                    <span className="text-xs font-black text-emerald-200 tabular-nums">
+                      {fsActive
+                        ? formatCompactGc(fsTotalWonGc)
+                        : cascadeBaseGc > 0 && spinning
+                          ? formatCompactGc(cascadeBaseGc)
+                          : formatCompactGc(lastReturnGc)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Centerpiece TOTAL MULTIPLIER ORB */}
+                <motion.div
+                  key={totalMultOrbPulse}
+                  initial={hasActiveMult ? { scale: 1.28 } : false}
+                  animate={{ scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 18 }}
+                  className={`relative flex items-center gap-2 rounded-full border-2 px-3.5 py-1 shadow-lg ${
+                    hasActiveMult
+                      ? 'border-amber-300 bg-gradient-to-r from-rose-600/85 via-amber-500/85 to-fuchsia-600/85 shadow-[0_0_24px_rgba(250,204,21,0.65)]'
+                      : 'border-amber-300/40 bg-slate-950/75'
+                  }`}
+                >
+                  <Sparkles className="h-4 w-4 shrink-0 text-yellow-200" />
+                  <div className="leading-tight">
+                    <span className="block text-[8.5px] font-black uppercase tracking-widest text-amber-100">
+                      {fsActive ? 'Sticky Global Mult' : 'Total Multiplier'}
+                    </span>
+                    <span className="text-sm font-black text-white tabular-nums sm:text-base">
+                      {hasActiveMult ? `${displayMultOrbValue}×` : '1×'}
+                    </span>
+                  </div>
+                </motion.div>
+
+                {/* Free Spins Badge OR Last Hit */}
+                {fsActive ? (
+                  <div className="flex items-center gap-1.5">
+                    <div className="rounded-lg border border-amber-300/60 bg-amber-500/20 px-2.5 py-1 text-right">
+                      <span className="block text-[9px] font-black uppercase tracking-wider text-amber-200">
+                        Free Spins Left
+                      </span>
+                      <span className="text-xs font-black text-yellow-100 tabular-nums">
+                        {fsSpinsLeft} <span className="text-[10px] text-amber-200/80">(Played {fsSpinsPlayed})</span>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        fastForwardRef.current = true
+                        playSound('click')
+                      }}
+                      className="rounded-lg border border-amber-300/50 bg-amber-400/20 px-2 py-1.5 text-[10px] font-black text-amber-100 hover:bg-amber-400/30"
+                      title="Fast-forward remaining Free Spins"
+                    >
+                      Fast »
+                    </button>
+                  </div>
+                ) : (
+                  <div className="hidden rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-right sm:block">
+                    <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-300">
+                      Last Multiplier
+                    </span>
+                    <span className="text-xs font-black text-amber-200 tabular-nums">
+                      {lastReturnMult > 0 ? `${lastReturnMult.toFixed(2)}×` : '—'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Ornate Burnished-Gold & Royal-Sapphire 6×5 Grid Frame */}
+              <div className="relative overflow-hidden rounded-2xl border-2 border-amber-300/60 bg-[radial-gradient(circle_at_50%_0%,rgba(56,189,248,0.18),transparent_62%),linear-gradient(180deg,rgba(15,23,58,0.92)_0%,rgba(24,16,58,0.96)_100%)] p-1.5 shadow-[inset_0_0_32px_rgba(250,204,21,0.14),0_12px_36px_rgba(0,0,0,0.55)] sm:p-2.5">
+                {/* Flying Multiplier Beams from Landed Hearts up to Top TOTAL MULTIPLIER Orb */}
+                <AnimatePresence>
+                  {flyingBeams.map((beam) => (
+                    <motion.div
+                      key={beam.id}
+                      initial={{
+                        left: `${((beam.col + 0.5) / COLS) * 100}%`,
+                        top: `${((beam.row + 0.5) / ROWS) * 100}%`,
+                        scale: 1.25,
+                        opacity: 1,
+                      }}
+                      animate={{
+                        left: '50%',
+                        top: '-6%',
+                        scale: 0.65,
+                        opacity: 0,
+                      }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: turboMode ? 0.24 : 0.56, ease: [0.22, 1, 0.36, 1] }}
+                      className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2"
+                    >
+                      <span className="inline-flex items-center gap-0.5 rounded-full border-2 border-yellow-200 bg-gradient-to-r from-rose-500 via-amber-400 to-fuchsia-500 px-2.5 py-1 text-xs font-black text-white shadow-[0_0_24px_rgba(250,204,21,0.95)]">
+                        <Sparkles className="h-3 w-3" />+{beam.mult}×
+                      </span>
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
+
+                {/* 6 Columns × 5 Rows Fluid Responsive Grid */}
+                <div
+                  className="grid grid-cols-6 gap-1 sm:gap-1.5"
+                  role="grid"
+                  aria-label="Celestial Princess 1000 6 by 5 scatter-pay cascade grid"
+                >
+                  {Array.from({ length: ROWS }, (_, r) =>
+                    Array.from({ length: COLS }, (_, c) => {
+                      const cell = grid[c]?.[r]
+                      if (!cell) return <div key={`${c}-${r}`} className="aspect-square" />
+                      const coordKey = `${c},${r}`
+                      const isWinner = winningCoords.has(coordKey)
+                      const isShatter = shatteringCoords.has(coordKey)
+                      const meta = SYMBOL_META[cell.id]
+                      const isBomb = cell.id === 'mult'
+                      const isScatter = cell.id === 'scatter'
+
+                      return (
+                        <motion.div
+                          key={cell.uid}
+                          layout={!reducedMotion}
+                          initial={
+                            reducedMotion
+                              ? { opacity: 1 }
+                              : cell.isNew
+                                ? { y: -38 - r * 7, opacity: 0, scale: 0.82 }
+                                : { opacity: 1, scale: 1 }
+                          }
+                          animate={
+                            isShatter
+                              ? { scale: [1.14, 0], opacity: [1, 0], rotate: [0, 14] }
+                              : isWinner
+                                ? {
+                                    scale: [1, 1.09, 1.03],
+                                    y: 0,
+                                    opacity: 1,
+                                  }
+                                : { y: 0, opacity: 1, scale: 1 }
+                          }
+                          transition={{
+                            layout: { type: 'spring', stiffness: 420, damping: 28 },
+                            duration: isShatter
+                              ? turboMode
+                                ? 0.11
+                                : 0.24
+                              : cell.isNew
+                                ? turboMode
+                                  ? 0.14
+                                  : 0.28 + c * 0.025
+                                : 0.2,
+                          }}
+                          className={`relative aspect-square overflow-hidden rounded-lg border bg-gradient-to-br p-1 transition-shadow sm:rounded-xl sm:p-1.5 ${meta.bg} ${
+                            isWinner
+                              ? 'z-20 border-yellow-200 ring-2 ring-amber-300 shadow-[0_0_20px_rgba(254,240,138,0.85)]'
+                              : isBomb
+                                ? 'border-pink-300/75 shadow-[0_0_14px_rgba(244,114,182,0.45)]'
+                                : isScatter
+                                  ? 'border-amber-300/80 shadow-[0_0_16px_rgba(250,204,21,0.5)]'
+                                  : 'border-indigo-300/20'
+                          }`}
+                        >
+                          {/* Golden Crystal Starburst Ring on Winning Cells */}
+                          {isWinner && (
+                            <motion.div
+                              initial={{ opacity: 0, scale: 0.5 }}
+                              animate={{ opacity: [0.35, 0.9, 0.35], scale: [0.85, 1.15, 0.95] }}
+                              transition={{ duration: 0.42, repeat: Infinity }}
+                              className="pointer-events-none absolute inset-0 rounded-lg bg-[radial-gradient(circle,rgba(254,240,138,0.55)_0%,transparent_70%)]"
+                            />
+                          )}
+
+                          <CelestialSymbolSvg id={cell.id} mult={cell.mult} />
+                        </motion.div>
+                      )
+                    }),
+                  )}
+                </div>
+
+                {/* Dramatic Free Spins Intro / Retrigger / Recap Overlay */}
+                <AnimatePresence>
+                  {fsBanner && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.88 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.92 }}
+                      className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+                    >
+                      <div className="w-full max-w-md rounded-2xl border-2 border-amber-300/80 bg-gradient-to-b from-indigo-950/95 via-purple-950/95 to-slate-950/95 p-5 text-center shadow-[0_0_44px_rgba(250,204,21,0.45)]">
+                        <div className="mx-auto mb-2 grid h-11 w-11 place-items-center rounded-full border border-amber-300/70 bg-amber-400/20">
+                          <Crown className="h-6 w-6 text-amber-200" />
+                        </div>
+                        <h3
+                          className="text-lg font-black uppercase tracking-wider sm:text-xl"
+                          style={{ color: fsBanner.accent }}
+                        >
+                          {fsBanner.title}
+                        </h3>
+                        <p className="mt-1 text-xs font-bold text-slate-200 sm:text-sm">
+                          {fsBanner.subtitle}
+                        </p>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* Tumble Win Feed Strip */}
+              <div className="flex min-h-[38px] flex-wrap items-center gap-1.5 rounded-xl border border-indigo-300/25 bg-slate-950/60 px-2.5 py-1.5">
+                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
+                  <Star className="h-3 w-3 fill-current" />
+                  Tumble Feed:
+                </span>
+                {tumbleFeed.length === 0 ? (
+                  <span className="text-[11px] font-semibold text-slate-400">
+                    Land 8+ matching jewels anywhere on the 6×5 grid to trigger Starlight Cascades!
+                  </span>
+                ) : (
+                  tumbleFeed.slice(0, 5).map((item) => {
+                    const meta = SYMBOL_META[item.symbolId]
+                    return (
+                      <span
+                        key={item.key}
+                        className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/8 px-2 py-0.5 text-[10.5px] font-extrabold text-white tabular-nums"
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: meta.accent }}
+                        />
+                        {item.count}× {meta.short}
+                        <span className="text-emerald-300">+{formatCompactGc(item.amountGc)}</span>
+                      </span>
+                    )
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* RIGHT (Desktop lg+): Live Floating Anime Princess Stage */}
+            <aside className="hidden flex-col gap-2.5 lg:flex">
+              <div className="relative flex min-h-[380px] flex-col items-center justify-between overflow-hidden rounded-2xl border border-amber-300/40 bg-[radial-gradient(circle_at_50%_42%,rgba(244,114,182,0.3),rgba(49,46,129,0.55)_58%,rgba(15,23,42,0.92)_100%)] p-3 shadow-[0_0_32px_rgba(244,114,182,0.2)]">
+                {/* Radiant Fairy-Wing Halo Glow Behind Princess */}
+                <motion.div
+                  aria-hidden="true"
+                  animate={
+                    reducedMotion
+                      ? undefined
+                      : {
+                          scale: princessMood === 'wand' || princessMood === 'jackpot' ? [1, 1.24, 1.05] : [0.95, 1.08, 0.95],
+                          opacity: princessMood === 'wand' || princessMood === 'jackpot' ? [0.55, 0.95, 0.65] : [0.35, 0.62, 0.35],
+                        }
+                  }
+                  transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
+                  className="pointer-events-none absolute left-1/2 top-1/2 h-56 w-56 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(254,240,138,0.65)_0%,rgba(244,114,182,0.38)_48%,transparent_72%)] blur-xl"
+                />
+
+                {/* Expressive Anime Speech Callout Bubble */}
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={princessCallout}
+                    initial={{ opacity: 0, y: 6, scale: 0.94 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                    transition={{ duration: 0.2 }}
+                    className="relative z-20 w-full rounded-xl border border-amber-200/60 bg-slate-950/85 px-3 py-2 text-center shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
+                  >
+                    <span className="block text-[9px] font-black uppercase tracking-[0.16em] text-amber-300">
+                      Starlight Princess
+                    </span>
+                    <p className="mt-0.5 text-xs font-extrabold leading-snug text-white">
+                      “{princessCallout}”
+                    </p>
+                  </motion.div>
+                </AnimatePresence>
+
+                {/* Live Levitating Transparent RGBA Anime Princess */}
+                <div className="relative z-10 my-1 flex w-full flex-1 items-center justify-center">
+                  {/* Wand-Wave Starburst Flash */}
+                  <AnimatePresence>
+                    {wandWaveKey > 0 && princessMood === 'wand' && (
+                      <motion.div
+                        key={wandWaveKey}
+                        initial={{ scale: 0.3, opacity: 1, rotate: 0 }}
+                        animate={{ scale: 1.8, opacity: 0, rotate: 45 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.65, ease: 'easeOut' }}
+                        className="pointer-events-none absolute right-5 top-6 z-20 h-20 w-20 rounded-full bg-[radial-gradient(circle,#fef9c3_0%,rgba(251,191,36,0.65)_45%,transparent_72%)]"
+                      />
+                    )}
+                  </AnimatePresence>
+
+                  <motion.img
+                    src={PRINCESS_ART_URL}
+                    alt="Celestial Princess 1000 anime fairy heroine with golden heart wand"
+                    animate={
+                      reducedMotion
+                        ? undefined
+                        : princessMood === 'wand'
+                          ? { y: [0, -14, -4, 0], rotate: [0, -4.5, 3.5, 0], scale: [1, 1.07, 1.02, 1] }
+                          : princessMood === 'jackpot' || princessMood === 'bonus'
+                            ? { y: [0, -12, 0], scale: [1, 1.05, 1] }
+                            : { y: [0, -9, 0], rotate: [0, 1.2, 0, -1.2, 0] }
+                    }
+                    transition={{
+                      duration: princessMood === 'wand' ? 0.65 : 4.2,
+                      repeat: princessMood === 'wand' ? 0 : Infinity,
+                      ease: 'easeInOut',
+                    }}
+                    className="max-h-[290px] w-auto select-none object-contain drop-shadow-[0_12px_24px_rgba(244,114,182,0.45)]"
+                  />
+                </div>
+
+                {/* Multiplier Bomb Legend Strip */}
+                <div className="relative z-20 w-full rounded-xl border border-amber-300/30 bg-slate-950/75 px-2.5 py-2 text-center">
+                  <span className="inline-flex items-center gap-1 text-[9.5px] font-black uppercase tracking-wider text-rose-200">
+                    <Wand2 className="h-3 w-3 text-amber-300" />
+                    Winged Heart Bombs
+                  </span>
+                  <div className="mt-1 flex flex-wrap items-center justify-center gap-1 text-[9.5px] font-black tabular-nums">
+                    {[2, 5, 10, 25, 50, 100, 500, 1000].map((v) => (
+                      <span
+                        key={v}
+                        className={`rounded px-1.5 py-0.5 ${
+                          v >= 500
+                            ? 'bg-gradient-to-r from-fuchsia-500/40 to-amber-400/40 text-yellow-100 ring-1 ring-amber-300/60'
+                            : v >= 50
+                              ? 'bg-rose-500/25 text-rose-200'
+                              : 'bg-sky-500/20 text-sky-200'
+                        }`}
+                      >
+                        {v}×
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Feature Buy & Ante Bet Spotlight Card (Desktop) */}
+              <div className="flex flex-col gap-2 rounded-2xl border border-amber-300/35 bg-slate-950/70 p-3">
+                <button
+                  type="button"
+                  disabled={spinning || fsActive}
+                  onClick={() => {
+                    playSound('click')
+                    setAnteBet((v) => !v)
+                  }}
+                  aria-pressed={anteBet}
+                  className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition disabled:opacity-45 ${
+                    anteBet
+                      ? 'border-amber-300 bg-gradient-to-r from-amber-500/30 to-rose-500/25 shadow-[0_0_16px_rgba(251,191,36,0.3)]'
+                      : 'border-white/15 bg-white/5 hover:border-amber-300/40'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <span className="flex items-center gap-1 text-[11px] font-black uppercase tracking-wider text-amber-200">
+                      <Flame className="h-3.5 w-3.5" />
+                      Ante Bet 1.25×
+                    </span>
+                    <span className="block text-[10px] font-semibold text-slate-300">
+                      Double Chance for Free Spins
+                    </span>
+                  </div>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                      anteBet ? 'bg-amber-300 text-slate-950' : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    {anteBet ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={spinning || fsActive || featureBuyCost > balance}
+                  onClick={() => void handleFeatureBuy()}
+                  className="flex w-full items-center justify-between rounded-xl border border-rose-300/60 bg-gradient-to-r from-rose-600/80 via-fuchsia-600/80 to-amber-500/80 px-3 py-2.5 text-left text-white shadow-[0_0_20px_rgba(244,63,94,0.35)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-black uppercase tracking-wider text-amber-100">
+                      Buy Feature · 100×
+                    </span>
+                    <span className="block text-xs font-black">15 Celestial Free Spins</span>
+                  </div>
+                  <span className="shrink-0 rounded-lg bg-slate-950/60 px-2 py-1 text-xs font-black text-amber-200 tabular-nums">
+                    {formatCompactGc(featureBuyCost)}
+                  </span>
+                </button>
+              </div>
+            </aside>
+          </div>
+
+          {/* Mobile Ante Bet & Feature Buy Row (Visible < lg) */}
+          <div className="grid grid-cols-2 gap-2 lg:hidden">
+            <button
+              type="button"
+              disabled={spinning || fsActive}
+              onClick={() => {
+                playSound('click')
+                setAnteBet((v) => !v)
+              }}
+              aria-pressed={anteBet}
+              className={`flex flex-col justify-center rounded-xl border px-2.5 py-2 text-left transition disabled:opacity-45 ${
+                anteBet
+                  ? 'border-amber-300 bg-amber-500/25 text-amber-100'
+                  : 'border-white/15 bg-slate-950/65 text-slate-200'
+              }`}
+            >
+              <span className="flex items-center justify-between text-[10.5px] font-black uppercase">
+                <span>Ante 1.25×</span>
+                <span className={anteBet ? 'text-amber-300' : 'text-slate-400'}>
+                  {anteBet ? 'ON' : 'OFF'}
+                </span>
+              </span>
+              <span className="text-[9.5px] font-semibold text-slate-300">2× Free Spins Chance</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={spinning || fsActive || featureBuyCost > balance}
+              onClick={() => void handleFeatureBuy()}
+              className="flex flex-col justify-center rounded-xl border border-rose-300/60 bg-gradient-to-r from-rose-600/80 to-amber-500/80 px-2.5 py-2 text-left text-white disabled:opacity-45"
+            >
+              <span className="text-[10px] font-black uppercase text-amber-100">Buy 15 FS (100×)</span>
+              <span className="text-xs font-black tabular-nums">{formatCompactGc(featureBuyCost)}</span>
+            </button>
+          </div>
+
+          {/* Unified Bottom Betting Console (Adaptive High-Roller Stakes + Auto-Spin + Primary SPIN CTA) */}
+          <div className="flex flex-col gap-2.5 rounded-2xl border border-amber-300/30 bg-slate-950/75 p-3 backdrop-blur-md">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Stake Controls + Adaptive High-Roller Quick Stakes */}
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-1 rounded-xl border border-white/15 bg-slate-900/90 px-2 py-1">
+                  <button
+                    type="button"
+                    disabled={spinning || fsActive}
+                    onClick={() => {
+                      playSound('chip')
+                      setStake((s) => Math.max(1, round2(s / 2)))
+                    }}
+                    className="rounded-md bg-white/10 px-2 py-1 text-[11px] font-black text-slate-200 hover:bg-white/20 disabled:opacity-40"
+                    aria-label="Halve stake"
+                  >
+                    ½
+                  </button>
+                  <div className="px-1.5 text-center">
+                    <span className="block text-[8.5px] font-bold uppercase tracking-wider text-slate-400">
+                      Base Stake
+                    </span>
+                    <span className="text-xs font-black text-amber-200 tabular-nums">
+                      {formatCompactGc(stake)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={spinning || fsActive}
+                    onClick={() => {
+                      playSound('chip')
+                      setStake((s) => Math.min(Math.max(10, Math.floor(balance)), round2(s * 2)))
+                    }}
+                    className="rounded-md bg-white/10 px-2 py-1 text-[11px] font-black text-slate-200 hover:bg-white/20 disabled:opacity-40"
+                    aria-label="Double stake"
+                  >
+                    2×
+                  </button>
+                </div>
+
+                {/* Adaptive Quick Stake Chips */}
+                <div
+                  className="flex flex-wrap items-center gap-1"
+                  role="group"
+                  aria-label="Adaptive Practice GC quick stakes"
+                >
+                  {quickStakes.map((opt) => {
+                    const active = stake === opt.amount
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        disabled={spinning || fsActive}
+                        onClick={() => {
+                          playSound('chip')
+                          setStake(opt.amount)
+                        }}
+                        aria-pressed={active}
+                        title={`Set stake to ${formatCredits(opt.amount)}`}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-black tabular-nums transition disabled:opacity-40 ${
+                          active
+                            ? 'border-amber-300 bg-amber-400 text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.45)]'
+                            : 'border-white/15 bg-white/5 text-slate-200 hover:border-amber-300/40 hover:bg-white/10'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Auto-Spin Presets */}
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="mr-0.5 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <InfinityIcon className="h-3 w-3" />
+                  Auto:
+                </span>
+                {([0, 10, 25, 50, 100] as const).map((cnt) => {
+                  const isRunningThis = cnt > 0 && autoRemaining > 0 && autoPreset === cnt
+                  return (
+                    <button
+                      key={cnt}
+                      type="button"
+                      disabled={fsActive}
+                      onClick={() => handleToggleAuto(cnt)}
+                      className={`rounded-lg border px-2 py-1 text-[10.5px] font-black tabular-nums transition disabled:opacity-40 ${
+                        isRunningThis
+                          ? 'border-rose-400 bg-rose-500/30 text-rose-100'
+                          : autoPreset === cnt && cnt === 0
+                            ? 'border-white/25 bg-white/15 text-white'
+                            : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {cnt === 0 ? 'Off' : cnt}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Bottom Action Bar: Bankroll Readout + SPIN CTA */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/10 pt-2.5">
+              <div className="min-w-0 text-xs font-semibold text-slate-300 tabular-nums">
+                Bankroll: <strong className="text-white">{formatCompactGc(balance)}</strong>
+                <span className="mx-1.5 text-slate-600">·</span>
+                <span>
+                  Spin Cost:{' '}
+                  <strong className="text-amber-200">{formatCompactGc(effectiveSpinCost)}</strong>
+                </span>
+                <span className="hidden text-slate-400 sm:inline"> · Virtual Practice Credits</span>
+              </div>
+
+              <div className="flex w-full items-center gap-2 sm:w-auto">
+                {autoRemaining > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleStopAuto}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/70 bg-rose-500/25 px-3.5 py-2.5 text-xs font-black text-rose-100 transition hover:bg-rose-500/35"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                    Stop Auto ({autoRemaining})
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={spinning || fsActive || effectiveSpinCost > balance}
+                  onClick={() => {
+                    autoStopRef.current = false
+                    void executeSingleSpin()
+                  }}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#fde047] via-[#fb7185] to-[#c084fc] px-6 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_26px_rgba(251,113,133,0.45)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none"
+                >
+                  {spinning || fsActive ? (
+                    <>
+                      <Pause className="h-4 w-4" />
+                      {fsActive ? `Free Spins (${fsSpinsLeft} Left)` : 'Cascading...'}
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-4 w-4 fill-current" />
+                      Spin ({formatCompactGc(effectiveSpinCost)})
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Celestial Paytable & Rules Modal */}
+        <AnimatePresence>
+          {paytableOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm"
+              onClick={() => setPaytableOpen(false)}
+            >
+              <motion.div
+                initial={{ scale: 0.94, y: 12 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.95, y: 8 }}
+                onClick={(e) => e.stopPropagation()}
+                className="max-h-[86vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-amber-300/50 bg-gradient-to-b from-indigo-950 to-slate-950 p-4 text-slate-100 shadow-2xl sm:p-5"
+              >
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <div>
+                    <h2 className="flex items-center gap-2 text-base font-black text-amber-200">
+                      <Trophy className="h-4 w-4 text-amber-300" />
+                      Celestial Princess 1000 · Paytable &amp; Mechanics
+                    </h2>
+                    <p className="text-[11px] font-semibold text-slate-400">
+                      6×5 Scatter-Pay Cascade Tumble · 8+ matching jewels anywhere pay · ~96.5% Calibrated RTP
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPaytableOpen(false)}
+                    aria-label="Close paytable"
+                    className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-slate-200 hover:bg-white/20"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {REGULAR_IDS.map((id) => {
+                    const meta = SYMBOL_META[id]
+                    const pays = meta.pays!
+                    return (
+                      <div
+                        key={id}
+                        className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-slate-900/75 p-2"
+                      >
+                        <div className="h-11 w-11 shrink-0">
+                          <CelestialSymbolSvg id={id} mult={0} />
+                        </div>
+                        <div className="min-w-0 text-[10.5px] leading-tight tabular-nums">
+                          <span className="block truncate font-black" style={{ color: meta.accent }}>
+                            {meta.name}
+                          </span>
+                          <span className="block text-slate-300">8–9: {pays[0]}×</span>
+                          <span className="block text-slate-200">10–11: {pays[1]}×</span>
+                          <span className="block font-bold text-amber-200">12+: {pays[2]}×</span>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="rounded-xl border border-amber-300/35 bg-amber-500/10 p-3 text-xs">
+                    <strong className="block text-amber-200">Princess Scatter (4+ Triggers 15 FS)</strong>
+                    <p className="mt-1 text-slate-300">
+                      Pays 3× (4), 5× (5), or 100× (6+) anywhere on the 6×5 grid and awards 15 Celestial Free Spins. Landing 3+ Scatters during Free Spins retriggers +5 extra spins.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-rose-300/35 bg-rose-500/10 p-3 text-xs">
+                    <strong className="block text-rose-200">Winged Heart Multiplier Bombs (2×–1000×)</strong>
+                    <p className="mt-1 text-slate-300">
+                      All landed multiplier hearts sum and beam into the Total Multiplier orb at cascade end. In Free Spins, every winning bomb permanently adds to the Sticky Global Multiplier!
+                    </p>
+                  </div>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        roundKey={bigWin?.key}
+        gameSlug="celestial-princess"
+        gameTitle="Celestial Princess 1000"
+        mascotUrl={PRINCESS_ART_URL}
+        onClose={() => setBigWin(null)}
+      />
+    </GameWorkspace>
+  )
+}
+
+export default CelestialPrincessGame
