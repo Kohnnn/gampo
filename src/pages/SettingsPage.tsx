@@ -1,39 +1,144 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AudioLines,
+  Bomb,
   Check,
+  Coins,
+  Crown,
+  Disc3,
   Gauge,
   KeyRound,
+  Music,
+  Play,
   RotateCcw,
+  Sliders,
+  Sparkles,
+  Swords,
   Volume2,
   VolumeX,
   Zap,
+  type LucideIcon,
 } from 'lucide-react'
-import { audioEngine, playSound } from '../core/audio'
+import { audioEngine, playSound, type AudioEvent } from '../core/audio'
 import { getFairnessState, rotateSeeds } from '../core/rng'
 import { formatCredits } from '../core/format'
 import { STARTING_BALANCE, walletStore } from '../core/walletStore'
 
 const panel = 'rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-[var(--shadow-sm)]'
 
+interface SfxPadDef {
+  id: string
+  label: string
+  detail: string
+  event: AudioEvent
+  icon: LucideIcon
+  accentClass: string
+}
+
+const SFX_TEST_PADS: readonly SfxPadDef[] = [
+  {
+    id: 'reel-spin',
+    label: 'Reel Spin',
+    detail: 'Cabinet motor',
+    event: 'slotStart',
+    icon: Disc3,
+    accentClass: 'hover:border-sky-400/60 hover:bg-sky-500/12 text-sky-300',
+  },
+  {
+    id: 'thunder-strike',
+    label: 'Thunder Strike',
+    detail: 'Olympus bolt',
+    event: 'slotThunder',
+    icon: Zap,
+    accentClass: 'hover:border-cyan-400/60 hover:bg-cyan-500/12 text-cyan-300',
+  },
+  {
+    id: 'katana-slash',
+    label: 'Katana Slash',
+    detail: 'xSplit steel',
+    event: 'slotKatanaSlash',
+    icon: Swords,
+    accentClass: 'hover:border-indigo-400/60 hover:bg-indigo-500/12 text-indigo-300',
+  },
+  {
+    id: 'coin-shower',
+    label: 'Coin Shower',
+    detail: 'GC payout cascade',
+    event: 'slotCoinShower',
+    icon: Coins,
+    accentClass: 'hover:border-emerald-400/60 hover:bg-emerald-500/12 text-emerald-300',
+  },
+  {
+    id: 'c4-detonate',
+    label: 'C4 Detonate',
+    detail: 'Tactical blast',
+    event: 'c4Boom',
+    icon: Bomb,
+    accentClass: 'hover:border-rose-400/60 hover:bg-rose-500/12 text-rose-300',
+  },
+  {
+    id: 'jackpot-fanfare',
+    label: 'Jackpot Fanfare',
+    detail: 'Grand brass hit',
+    event: 'slotJackpot',
+    icon: Crown,
+    accentClass: 'hover:border-amber-400/60 hover:bg-amber-500/12 text-amber-300',
+  },
+]
+
 export default function SettingsPage() {
   const soundMuted = walletStore((s) => s.soundMuted)
-  const bgmMuted = walletStore((s) => s.bgmMuted)
+  const bgmEnabled = walletStore((s) => s.bgmEnabled)
   const volume = walletStore((s) => s.volume)
+  const sfxVolume = walletStore((s) => s.sfxVolume)
+  const bgmVolume = walletStore((s) => s.bgmVolume)
   const reducedMotion = walletStore((s) => s.reducedMotion)
   const turboMode = walletStore((s) => s.turboMode)
   const balance = walletStore((s) => s.balance)
   const setAudioPrefs = walletStore((s) => s.setAudioPrefs)
+  const setSfxVolume = walletStore((s) => s.setSfxVolume)
+  const setBgmVolume = walletStore((s) => s.setBgmVolume)
+  const toggleBgm = walletStore((s) => s.toggleBgm)
   const setTurboMode = walletStore((s) => s.setTurboMode)
   const resetBalance = walletStore((s) => s.resetBalance)
 
   const [seed, setSeed] = useState(() => getFairnessState().clientSeed)
   const [clientSeed, setClientSeed] = useState('')
   const [resetOpen, setResetOpen] = useState(false)
+  const [activePadId, setActivePadId] = useState<string | null>(null)
+  const padTimerRef = useRef<number | null>(null)
 
-  const updateVolume = (value: number) => {
+  useEffect(() => {
+    return () => {
+      if (padTimerRef.current !== null) window.clearTimeout(padTimerRef.current)
+    }
+  }, [])
+
+  const updateMasterVolume = (value: number) => {
     setAudioPrefs({ volume: value })
     audioEngine.setVolume(value)
+  }
+
+  const updateSfxVolume = (value: number) => {
+    setSfxVolume(value)
+  }
+
+  const updateBgmVolume = (value: number) => {
+    setBgmVolume(value)
+  }
+
+  const triggerTestPad = (pad: SfxPadDef) => {
+    if (soundMuted) {
+      setAudioPrefs({ soundMuted: false })
+      audioEngine.setMuted(false)
+    }
+    playSound(pad.event)
+    setActivePadId(pad.id)
+    if (padTimerRef.current !== null) window.clearTimeout(padTimerRef.current)
+    padTimerRef.current = window.setTimeout(() => {
+      setActivePadId(null)
+      padTimerRef.current = null
+    }, 360)
   }
 
   const rotate = () => {
@@ -41,6 +146,9 @@ export default function SettingsPage() {
     setSeed(next.clientSeed)
     setClientSeed('')
   }
+
+  const effectiveSfxPct = soundMuted ? 0 : Math.round(volume * sfxVolume * 100)
+  const effectiveBgmPct = soundMuted || !bgmEnabled ? 0 : Math.round(volume * bgmVolume * 100)
 
   return (
     <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-8 text-[var(--text-primary)] sm:px-6">
@@ -50,15 +158,204 @@ export default function SettingsPage() {
         </p>
         <h1 className="mt-2 text-3xl font-black tracking-tight">Settings</h1>
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          Tune sound, BGM, turbo speed, and manage your deterministic client seed.
+          Mix studio audio buses, audition 44.1 kHz sound effects, tune turbo speed, and manage your deterministic client seed.
         </p>
       </header>
 
-      {/* Sound, Turbo & Motion */}
+      {/* Studio Audio Mixer + Interactive SFX Test Pad */}
+      <section className={`${panel} relative overflow-hidden`}>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-[var(--accent-primary)]/70 to-transparent"
+        />
+
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-9 w-9 place-items-center rounded-xl border border-[var(--accent-primary)]/35 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]">
+              <Sliders className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-lg font-extrabold leading-tight">Studio Audio Mixer</h2>
+              <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+                44.1 kHz Stereo · Independent Master, SFX &amp; Ambient BGM Buses
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !soundMuted
+              setAudioPrefs({ soundMuted: next })
+              audioEngine.setMuted(next)
+              if (!next) playSound('click')
+            }}
+            aria-pressed={soundMuted}
+            className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-extrabold transition ${
+              soundMuted
+                ? 'border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/15 text-[var(--accent-danger)]'
+                : 'border-[var(--accent-primary)]/45 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+            }`}
+          >
+            {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            {soundMuted ? 'All Audio Muted' : 'Audio Active'}
+          </button>
+        </div>
+
+        {/* 3 Independent Bus Sliders */}
+        <div className="space-y-4 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-4">
+          {/* Master Bus */}
+          <label className="block">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                <Volume2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                Master Output
+              </span>
+              <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-xs font-black text-[var(--accent-primary)] tabular-nums">
+                {Math.round(volume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              aria-label="Master volume"
+              min="0"
+              max="1"
+              step="0.01"
+              value={volume}
+              onChange={(event) => updateMasterVolume(Number(event.target.value))}
+              className="mt-2.5 w-full accent-[var(--accent-primary)]"
+            />
+          </label>
+
+          {/* SFX Bus */}
+          <label className="block border-t border-[var(--border)]/60 pt-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                <Sparkles className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
+                Studio SFX Bus
+                <span className="text-[10px] font-semibold normal-case tracking-normal text-[var(--text-muted)]">
+                  (effective {effectiveSfxPct}%)
+                </span>
+              </span>
+              <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-xs font-black text-[var(--accent-gold)] tabular-nums">
+                {Math.round(sfxVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              aria-label="SFX volume"
+              min="0"
+              max="1"
+              step="0.01"
+              value={sfxVolume}
+              onChange={(event) => updateSfxVolume(Number(event.target.value))}
+              className="mt-2.5 w-full accent-[var(--accent-gold)]"
+            />
+          </label>
+
+          {/* Ambient BGM Bus */}
+          <div className="border-t border-[var(--border)]/60 pt-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="bgm-volume-slider"
+                className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]"
+              >
+                <Music className="h-3.5 w-3.5 text-[var(--accent-secondary)]" />
+                Ambient BGM Bus
+                <span className="text-[10px] font-semibold normal-case tracking-normal text-[var(--text-muted)]">
+                  (effective {effectiveBgmPct}%)
+                </span>
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-pressed={bgmEnabled}
+                  onClick={() => {
+                    playSound('click')
+                    toggleBgm()
+                  }}
+                  className={`rounded-md border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                    bgmEnabled
+                      ? 'border-[var(--accent-secondary)]/55 bg-[var(--accent-secondary)]/15 text-[var(--accent-secondary-hover)]'
+                      : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {bgmEnabled ? 'BGM On' : 'BGM Off'}
+                </button>
+                <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-xs font-black text-[var(--accent-secondary-hover)] tabular-nums">
+                  {Math.round(bgmVolume * 100)}%
+                </span>
+              </div>
+            </div>
+            <input
+              id="bgm-volume-slider"
+              type="range"
+              aria-label="Ambient BGM volume"
+              min="0"
+              max="1"
+              step="0.01"
+              value={bgmVolume}
+              onChange={(event) => updateBgmVolume(Number(event.target.value))}
+              className="mt-2.5 w-full accent-[var(--accent-secondary)]"
+            />
+          </div>
+        </div>
+
+        {/* Interactive 6-Pad Studio SFX Test Pad */}
+        <div className="mt-5">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-black uppercase tracking-[0.16em] text-[var(--text-secondary)]">
+                SFX Test Pad
+              </h3>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Click any pad to audition remastered 44.1 kHz studio SFX at your current mixer levels.
+              </p>
+            </div>
+            <span className="hidden rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--text-muted)] sm:inline">
+              6 STUDIO STEMS
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            {SFX_TEST_PADS.map((pad) => {
+              const Icon = pad.icon
+              const isFiring = activePadId === pad.id
+              return (
+                <button
+                  key={pad.id}
+                  type="button"
+                  onClick={() => triggerTestPad(pad)}
+                  className={`group flex items-center gap-2.5 rounded-xl border bg-[var(--bg-canvas)] px-3 py-2.5 text-left transition active:scale-[0.98] ${
+                    isFiring
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 shadow-[0_0_18px_rgba(0,231,1,0.22)]'
+                      : `border-[var(--border)] ${pad.accentClass}`
+                  }`}
+                >
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/10 bg-[var(--bg-panel)] transition group-hover:scale-105">
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-extrabold text-[var(--text-primary)]">
+                      {pad.label}
+                    </span>
+                    <span className="block truncate text-[10px] font-medium text-[var(--text-muted)]">
+                      {pad.detail}
+                    </span>
+                  </span>
+                  <Play className="h-3 w-3 shrink-0 text-[var(--text-muted)] opacity-60 transition group-hover:opacity-100" />
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Playback Speed & Motion */}
       <section className={panel}>
         <div className="mb-5 flex items-center gap-2">
           <AudioLines className="h-5 w-5 text-[var(--accent-secondary)]" />
-          <h2 className="text-lg font-extrabold">Playback, Sound &amp; Motion</h2>
+          <h2 className="text-lg font-extrabold">Playback &amp; Motion</h2>
         </div>
         <div className="space-y-5">
           <div className="flex items-center justify-between gap-4">
@@ -88,69 +385,9 @@ export default function SettingsPage() {
 
           <div className="flex items-center justify-between gap-4">
             <div>
-              <div className="font-bold">Sound effects</div>
-              <div className="text-xs text-[var(--text-muted)]">
-                Play feedback for actions and outcomes.
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const next = !soundMuted
-                setAudioPrefs({ soundMuted: next })
-                audioEngine.setMuted(next)
-                if (!next) playSound('click')
-              }}
-              className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold transition ${
-                soundMuted
-                  ? 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
-                  : 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]'
-              }`}
-            >
-              {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-              {soundMuted ? 'Muted' : 'On'}
-            </button>
-          </div>
-
-          <label className="block">
-            <span className="text-sm font-bold">
-              Master volume{' '}
-              <span className="text-[var(--text-muted)] tabular-nums">
-                {Math.round(volume * 100)}%
-              </span>
-            </span>
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step=".05"
-              value={volume}
-              onChange={(event) => updateVolume(Number(event.target.value))}
-              className="mt-3 w-full accent-[var(--accent-primary)]"
-            />
-          </label>
-
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <div className="font-bold">Background music</div>
-              <div className="text-xs text-[var(--text-muted)]">
-                Keep ambient loops disabled while studying.
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setAudioPrefs({ bgmMuted: !bgmMuted })}
-              className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              {bgmMuted ? 'Off' : 'On'}
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between gap-4">
-            <div>
               <div className="font-bold">Reduced motion</div>
               <div className="text-xs text-[var(--text-muted)]">
-                Use calmer transitions throughout the labs.
+                Use calmer transitions and odometer stepping throughout the labs.
               </div>
             </div>
             <button

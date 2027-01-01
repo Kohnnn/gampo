@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
@@ -6,7 +6,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  Crown,
   Dices,
+  Flame,
   Gamepad2,
   Layers3,
   LayoutGrid,
@@ -19,11 +21,13 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { GAME_CATALOG, catalogBySlug } from '../core/catalog'
+import { formatCredits } from '../core/format'
 import { walletStore } from '../core/walletStore'
 import { GamePortraitCard } from '../ui/GamePortraitCard'
 import { LiveBetsTable } from '../ui/LiveBetsTable'
 import { LiveWinsTicker } from '../ui/LiveWinsTicker'
-import type { GameCatalogEntry } from '../core/types'
+import { PracticeJackpotBar } from '../ui/PracticeJackpotBar'
+import type { GameCatalogEntry, LedgerEntry } from '../core/types'
 
 type LobbyFilter = 'all' | 'originals' | 'slots' | 'tables' | 'cases' | 'arcade' | 'showcases'
 
@@ -188,9 +192,152 @@ function PortraitCarousel({
   )
 }
 
+interface BigHitEntry {
+  id: string
+  slug: string
+  player: string
+  multiplier: number
+  payoutGc: number
+  isPlayer: boolean
+  tag: string
+}
+
+const SEEDED_BIG_HITS: readonly BigHitEntry[] = [
+  { id: 'seed-gates', slug: 'gates-ascent', player: 'Orion', multiplier: 148.5, payoutGc: 7_425, isPlayer: false, tag: 'ORB 50×' },
+  { id: 'seed-wanted', slug: 'wanted-revelation', player: 'Vesper', multiplier: 215.0, payoutGc: 10_750, isPlayer: false, tag: 'DUEL VS' },
+  { id: 'seed-phoenix', slug: 'phoenix-megaways', player: 'Kairo', multiplier: 92.4, payoutGc: 4_620, isPlayer: false, tag: 'MEGAWAYS' },
+  { id: 'seed-samurai', slug: 'blue-samurai', player: 'Lyra', multiplier: 74.0, payoutGc: 3_700, isPlayer: false, tag: 'xSPLIT 4×' },
+  { id: 'seed-crash', slug: 'crash', player: 'Nova', multiplier: 42.8, payoutGc: 4_280, isPlayer: false, tag: 'CASHOUT' },
+  { id: 'seed-vault', slug: 'vault-rush', player: 'Atlas', multiplier: 120.0, payoutGc: 6_000, isPlayer: false, tag: 'HOLD & WIN' },
+  { id: 'seed-roll', slug: 'roll', player: 'Juno', multiplier: 14.0, payoutGc: 2_800, isPlayer: false, tag: 'GREEN 0' },
+  { id: 'seed-plinko', slug: 'plinko', player: 'Riven', multiplier: 130.0, payoutGc: 6_500, isPlayer: false, tag: 'EDGE BIN' },
+  { id: 'seed-gummy', slug: 'gummy-drops', player: 'Mira', multiplier: 164.0, payoutGc: 8_200, isPlayer: false, tag: '128× SPOT' },
+  { id: 'seed-mines', slug: 'mines', player: 'Sable', multiplier: 36.4, payoutGc: 3_640, isPlayer: false, tag: 'CLEAR RUN' },
+]
+
+function extractPlayerBigHits(history: LedgerEntry[]): BigHitEntry[] {
+  const hits: BigHitEntry[] = []
+  for (let i = history.length - 1; i >= 0 && hits.length < 4; i -= 1) {
+    const entry = history[i]
+    if (entry.kind !== 'return' || !entry.game || entry.amount <= 0) continue
+
+    let mult = Number(entry.meta?.multiplier ?? 0)
+    if (!Number.isFinite(mult) || mult <= 0) {
+      for (let j = i - 1; j >= Math.max(0, i - 6); j -= 1) {
+        const prev = history[j]
+        if (prev.kind === 'stake' && prev.game === entry.game && prev.amount < 0) {
+          mult = Math.round((entry.amount / Math.abs(prev.amount)) * 100) / 100
+          break
+        }
+      }
+    }
+
+    if (mult >= 3 || entry.amount >= 100) {
+      hits.push({
+        id: `you-${entry.id}`,
+        slug: entry.game,
+        player: 'You',
+        multiplier: mult > 0 ? mult : 1,
+        payoutGc: Math.round(entry.amount * 100) / 100,
+        isPlayer: true,
+        tag: 'YOUR HIT',
+      })
+    }
+  }
+  return hits
+}
+
+function PracticeBigHitShowcase({ history }: { history: LedgerEntry[] }) {
+  const reducedMotion = walletStore((s) => s.reducedMotion)
+  const [rotationSlot, setRotationSlot] = useState(() => Math.floor(Date.now() / 6000) % SEEDED_BIG_HITS.length)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setRotationSlot((prev) => (prev + 1) % SEEDED_BIG_HITS.length)
+    }, reducedMotion ? 12000 : 6000)
+    return () => window.clearInterval(timer)
+  }, [reducedMotion])
+
+  const entries = useMemo(() => {
+    const playerHits = extractPlayerBigHits(history)
+    const rotatedSeeds = [
+      ...SEEDED_BIG_HITS.slice(rotationSlot),
+      ...SEEDED_BIG_HITS.slice(0, rotationSlot),
+    ]
+    return [...playerHits, ...rotatedSeeds].slice(0, 8)
+  }, [history, rotationSlot])
+
+  return (
+    <section
+      aria-label="Live Practice Big-Hit Showcase"
+      className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/90 p-3.5 shadow-[var(--shadow-sm)]"
+    >
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1 rounded-md border border-emerald-400/40 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-black tracking-[0.15em] text-emerald-300 uppercase">
+            <Flame className="h-3 w-3 text-amber-400" />
+            Practice Big Hits
+          </span>
+          <span className="text-xs font-semibold text-[var(--text-secondary)]">
+            High-multiplier floor highlights &amp; your live session wins
+          </span>
+        </div>
+        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+          100% Virtual GC
+        </span>
+      </div>
+
+      <div className="no-scrollbar flex items-stretch gap-2.5 overflow-x-auto pb-0.5">
+        {entries.map((hit) => {
+          const game = catalogBySlug[hit.slug]
+          if (!game) return null
+          return (
+            <Link
+              key={hit.id}
+              to={game.route}
+              className={`group flex w-[212px] shrink-0 items-center gap-2.5 rounded-xl border p-2 transition ${
+                hit.isPlayer
+                  ? 'border-amber-400/60 bg-[linear-gradient(135deg,rgba(245,158,11,0.16),rgba(16,185,129,0.08))] shadow-[0_0_16px_rgba(245,158,11,0.16)]'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)]/90 hover:border-[var(--accent-primary)]/45 hover:bg-[var(--bg-surface)]'
+              }`}
+            >
+              <img
+                src={game.cover}
+                alt=""
+                loading="lazy"
+                className="h-12 w-9 shrink-0 rounded-md bg-[var(--bg-panel)] object-cover transition-transform duration-200 group-hover:scale-105"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1 truncate text-[11px] font-extrabold text-[var(--text-primary)]">
+                    {hit.isPlayer && <Crown className="h-3 w-3 shrink-0 text-amber-300" />}
+                    <span className="truncate">{game.title}</span>
+                  </span>
+                  <span className="shrink-0 rounded bg-amber-400/18 px-1.5 py-0.5 font-mono text-[10px] font-black text-amber-300 tabular-nums">
+                    {hit.multiplier.toFixed(hit.multiplier >= 100 ? 0 : 1)}×
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-1">
+                  <span className="truncate text-[10px] font-semibold text-[var(--text-muted)]">
+                    {hit.player} · {hit.tag}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[11px] font-black text-[var(--accent-primary)] tabular-nums">
+                  +{formatCredits(hit.payoutGc)}
+                </p>
+              </div>
+            </Link>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
 export function LobbyPage() {
   const pinnedGames = walletStore((s) => s.pinnedGames)
   const inventoryCount = walletStore((s) => s.caseInventory.length)
+  const history = walletStore((s) => s.history)
 
   const [filter, setFilter] = useState<LobbyFilter>('all')
   const [query, setQuery] = useState('')
@@ -244,6 +391,9 @@ export function LobbyPage() {
         {/* 1. Compact Live Wins Thumbnail Strip */}
         <LiveWinsTicker />
 
+        {/* 1b. Luxury 4-Tier Progressive Practice Jackpot Bar */}
+        <PracticeJackpotBar compact className="mt-4" />
+
         {/* 2. 3-Card Horizontal Visual Promo / Arena Carousel */}
         <section
           aria-label="Featured arenas"
@@ -293,6 +443,9 @@ export function LobbyPage() {
             </div>
           ))}
         </section>
+
+        {/* 2b. Live Practice Big-Hit Showcase (Player Session Hits + Seeded Highlights) */}
+        <PracticeBigHitShowcase history={history} />
 
         {/* 3. Crisp Search Input + Horizontal Category Icon Pills */}
         <section className="mt-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">

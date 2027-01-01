@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   Command,
   Crown,
@@ -76,13 +77,23 @@ export function Header({
   const vipRank = walletStore((s) => s.vipRank)
   const level = walletStore((s) => s.level)
   const soundMuted = walletStore((s) => s.soundMuted)
+  const reducedMotion = walletStore((s) => s.reducedMotion)
   const history = walletStore((s) => s.history)
   const claimPracticeCredits = walletStore((s) => s.claimPracticeCredits)
   const resetBalance = walletStore((s) => s.resetBalance)
   const setAudioPrefs = walletStore((s) => s.setAudioPrefs)
 
   const prevBalanceRef = useRef(balance)
+  const displayBalanceRef = useRef(balance)
+  const odometerRafRef = useRef<number | null>(null)
+  const deltaIdRef = useRef(0)
+  const [displayBalance, setDisplayBalance] = useState(balance)
   const [flash, setFlash] = useState<'up' | 'down' | null>(null)
+  const [deltaPopup, setDeltaPopup] = useState<{
+    id: number
+    amount: number
+    tone: 'up' | 'down'
+  } | null>(null)
 
   const [walletOpen, setWalletOpen] = useState(false)
   const [customGrant, setCustomGrant] = useState('1000')
@@ -95,14 +106,70 @@ export function Header({
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    if (balance !== prevBalanceRef.current) {
-      const direction = balance > prevBalanceRef.current ? 'up' : 'down'
-      setFlash(direction)
-      prevBalanceRef.current = balance
-      const timer = window.setTimeout(() => setFlash(null), 700)
-      return () => window.clearTimeout(timer)
+    const prev = prevBalanceRef.current
+    if (balance === prev) return
+
+    const delta = Math.round((balance - prev) * 100) / 100
+    const direction: 'up' | 'down' = delta > 0 ? 'up' : 'down'
+    setFlash(direction)
+    prevBalanceRef.current = balance
+
+    // Show floating delta pill on clean positive gains or notable drops
+    const showPopup =
+      delta >= 0.01 ||
+      delta <= -Math.max(25, Math.min(250, prev * 0.15))
+
+    let popupTimer: number | undefined
+    if (showPopup) {
+      deltaIdRef.current += 1
+      setDeltaPopup({
+        id: deltaIdRef.current,
+        amount: delta,
+        tone: direction,
+      })
+      popupTimer = window.setTimeout(() => setDeltaPopup(null), 1500)
     }
-  }, [balance])
+
+    if (odometerRafRef.current !== null) {
+      window.cancelAnimationFrame(odometerRafRef.current)
+      odometerRafRef.current = null
+    }
+
+    if (reducedMotion) {
+      displayBalanceRef.current = balance
+      setDisplayBalance(balance)
+    } else {
+      const startVal = displayBalanceRef.current
+      const diff = balance - startVal
+      const durationMs = Math.min(620, Math.max(240, Math.abs(diff) > 500 ? 560 : 380))
+      const startTs = performance.now()
+
+      const tick = (now: number) => {
+        const progress = Math.min(1, (now - startTs) / durationMs)
+        const eased = 1 - Math.pow(1 - progress, 3)
+        const nextVal = progress >= 1 ? balance : startVal + diff * eased
+        displayBalanceRef.current = nextVal
+        setDisplayBalance(nextVal)
+        if (progress < 1) {
+          odometerRafRef.current = window.requestAnimationFrame(tick)
+        } else {
+          odometerRafRef.current = null
+        }
+      }
+
+      odometerRafRef.current = window.requestAnimationFrame(tick)
+    }
+
+    const flashTimer = window.setTimeout(() => setFlash(null), 700)
+    return () => {
+      window.clearTimeout(flashTimer)
+      if (popupTimer !== undefined) window.clearTimeout(popupTimer)
+      if (odometerRafRef.current !== null) {
+        window.cancelAnimationFrame(odometerRafRef.current)
+        odometerRafRef.current = null
+      }
+    }
+  }, [balance, reducedMotion])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -242,8 +309,33 @@ export function Header({
           </Link>
         </div>
 
-        {/* Center: Practice Wallet Pill */}
-        <div className="flex shrink-0 items-center">
+        {/* Center: Practice Wallet Pill + Odometer + Floating +GC Delta */}
+        <div className="relative flex shrink-0 items-center">
+          <AnimatePresence>
+            {deltaPopup && (
+              <motion.span
+                key={deltaPopup.id}
+                aria-live="polite"
+                initial={reducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 6, scale: 0.9 }}
+                animate={reducedMotion ? { opacity: 1, y: 0 } : { opacity: 1, y: -2, scale: 1 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -14, scale: 0.94 }}
+                transition={{ duration: 0.28, ease: 'easeOut' }}
+                className={`pointer-events-none absolute -bottom-6 left-2 z-40 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-black tracking-tight tabular-nums shadow-lg backdrop-blur-sm ${
+                  deltaPopup.tone === 'up'
+                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-300 shadow-[0_0_12px_rgba(0,231,1,0.3)]'
+                    : 'border-slate-500/45 bg-slate-800/85 text-slate-300'
+                }`}
+              >
+                {deltaPopup.amount > 0 ? '+' : ''}
+                {deltaPopup.amount.toLocaleString('en-US', {
+                  minimumFractionDigits: Number.isInteger(deltaPopup.amount) ? 0 : 2,
+                  maximumFractionDigits: 2,
+                })}{' '}
+                GC
+              </motion.span>
+            )}
+          </AnimatePresence>
+
           <div
             className={`inline-flex items-stretch overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] shadow-inner transition ${
               flash === 'up'
@@ -272,7 +364,7 @@ export function Header({
                       : 'text-[var(--text-primary)]'
                 }`}
               >
-                {balance.toLocaleString('en-US', {
+                {displayBalance.toLocaleString('en-US', {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
                 })}

@@ -30,8 +30,9 @@ const FEATHER_OFFSETS = [
 let cluckPitchCtx: AudioContext | null = null
 
 function playSafeCluckChime(step: number) {
-  const { soundMuted, volume } = walletStore.getState()
-  if (soundMuted || volume <= 0 || typeof window === 'undefined') return
+  const { soundMuted, volume, sfxVolume } = walletStore.getState()
+  const effectiveVolume = volume * sfxVolume
+  if (soundMuted || effectiveVolume <= 0 || typeof window === 'undefined') return
   try {
     const AudioCtor =
       window.AudioContext ||
@@ -56,7 +57,7 @@ function playSafeCluckChime(step: number) {
     harmonic.type = 'sine'
     harmonic.frequency.setValueAtTime(freq * 1.5, now)
 
-    const peak = Math.min(0.18, volume * 0.2)
+    const peak = Math.min(0.18, effectiveVolume * 0.2)
     gain.gain.setValueAtTime(0.001, now)
     gain.gain.linearRampToValueAtTime(peak, now + 0.012)
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
@@ -269,7 +270,7 @@ export function CluckNBoomGame() {
     setBigWin(null)
     setInRound(true)
     setStatusMessage(`Sector live: ${c4Count} armed C4 hidden across ${totalTiles} tiles.`)
-    playSound('deal')
+    playSound('c4Beep', { step: 0, volumeScale: 0.9 })
   }
 
   const cashOut = (picksOverride = picks) => {
@@ -311,7 +312,7 @@ export function CluckNBoomGame() {
     const isC4 = c4Set.has(index)
 
     if (isC4) {
-      playSound('explode')
+      playSound('c4Boom')
       setTiles((curr) =>
         curr.map((tile, idx) => {
           if (idx === index) {
@@ -335,6 +336,7 @@ export function CluckNBoomGame() {
 
     const nextPicks = picks + 1
     playSafeCluckChime(nextPicks)
+    playSound('c4Beep', { step: Math.min(8, nextPicks), volumeScale: 0.55 })
     setTiles((curr) =>
       curr.map((tile, idx) =>
         idx === index ? { ...tile, revealed: true, kind: 'chicken' } : tile,

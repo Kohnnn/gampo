@@ -303,9 +303,13 @@ export function RollGame() {
       }
       setResults((prev) => [betResult, ...prev].slice(0, 16))
 
-      if (won && (effectiveMultiplier >= 5 || pocket === 0 || (bait && wageredLanes.bait > 0))) {
+      if (won && pocket === 0 && wageredLanes.green > 0) {
         setBigWin({ amount: totalReturn, multiplier: effectiveMultiplier })
-        playSound('bigwin')
+        playSound('slotJackpot')
+        playSound('slotCoinShower', { volumeScale: 0.85 })
+      } else if (won && (effectiveMultiplier >= 5 || pocket === 0 || (bait && wageredLanes.bait > 0))) {
+        setBigWin({ amount: totalReturn, multiplier: effectiveMultiplier })
+        playSound('slotCoinShower')
       } else if (won) {
         playSound('win')
       } else {
@@ -375,7 +379,7 @@ export function RollGame() {
         const centerIdx = Math.floor((offset + vpWidth / 2) / TILE_PITCH)
         if (centerIdx !== lastTickIndex) {
           lastTickIndex = centerIdx
-          playSound('caseTick')
+          playSound('caseTick', { step: Math.abs(centerIdx) % 6 })
         }
 
         if (progress < 1) {

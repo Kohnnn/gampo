@@ -95,15 +95,21 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies all 38 dedicated PNG covers in catalog.ts exist on disk under public/', () => {
+  it('verifies all 60 dedicated PNG covers in catalog.ts and all 21 widescreen slot backdrops exist on disk under public/', () => {
     const dedicatedEntries = GAME_CATALOG.filter((entry) =>
       entry.cover.startsWith('/assets/games/covers/'),
     )
-    expect(dedicatedEntries).toHaveLength(38)
+    expect(dedicatedEntries).toHaveLength(60)
 
     for (const entry of dedicatedEntries) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing dedicated cover for ${entry.slug}: ${entry.cover}`).toBe(true)
+    }
+
+    const backdropIds = [...STANDALONE_SLOT_IDS, 'tome-of-life']
+    for (const slotId of backdropIds) {
+      const backdropPath = resolve(PUBLIC_DIR, `assets/games/slots/backdrops/${slotId}.webp`)
+      expect(existsSync(backdropPath), `Missing widescreen backdrop for ${slotId}`).toBe(true)
     }
   })
 

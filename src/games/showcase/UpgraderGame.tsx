@@ -321,7 +321,7 @@ export function UpgraderGame() {
         const tickStep = Math.floor(angle / 18)
         if (tickStep !== lastTickStep) {
           lastTickStep = tickStep
-          playSound('caseTick')
+          playSound('upgraderTick', { step: tickStep % 8 })
         }
 
         if (progress < 1) {
@@ -392,14 +392,17 @@ export function UpgraderGame() {
           })
 
           setBigWin({ amount: targetSkin.valueGc, multiplier: computedMult })
-          playSound(targetSkin.isRare ? 'caseKnife' : computedMult >= 3 ? 'bigwin' : 'win')
+          playSound('upgraderHit')
+          if (targetSkin.isRare) {
+            playSound('caseKnife', { volumeScale: 0.8 })
+          }
         } else {
           setLastOutcome({
             won: false,
             roll: rolledVal,
             winChance: computedChance,
           })
-          playSound('lose')
+          playSound('upgraderMiss')
         }
 
         const betResult: BetResult = {

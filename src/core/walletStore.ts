@@ -34,7 +34,13 @@ export interface SessionPnlPoint {
     won: boolean
 }
 
-type AudioPrefs = Pick<WalletState, 'soundMuted' | 'bgmMuted' | 'bgmEnabled' | 'volume' | 'reducedMotion'>
+type AudioPrefs = Pick<
+    WalletState,
+    'soundMuted' | 'bgmMuted' | 'bgmEnabled' | 'volume' | 'sfxVolume' | 'bgmVolume' | 'reducedMotion'
+>
+
+export const DEFAULT_SFX_VOLUME = 0.85
+export const DEFAULT_BGM_VOLUME = 0.35
 
 export interface WalletState {
     balance: number
@@ -51,6 +57,8 @@ export interface WalletState {
     bgmMuted: boolean
     bgmEnabled: boolean
     volume: number
+    sfxVolume: number
+    bgmVolume: number
     reducedMotion: boolean
     skin: AppSkin
     turboMode: boolean
@@ -81,6 +89,8 @@ export interface WalletState {
     claimMilestone: (milestoneId: string, reward: number, title?: string) => boolean
     resetSessionStats: () => void
     setAudioPrefs: (prefs: Partial<AudioPrefs>) => void
+    setSfxVolume: (volume: number) => void
+    setBgmVolume: (volume: number) => void
     toggleBgm: () => void
     setSkin: (skin?: AppSkin) => void
     toggleSkin: () => void
@@ -110,6 +120,8 @@ type PersistedWallet = Omit<WalletState,
     | 'claimMilestone'
     | 'resetSessionStats'
     | 'setAudioPrefs'
+    | 'setSfxVolume'
+    | 'setBgmVolume'
     | 'toggleBgm'
     | 'setSkin'
     | 'toggleSkin'
@@ -140,6 +152,8 @@ const defaultWallet: PersistedWallet = {
     bgmMuted: true,
     bgmEnabled: false,
     volume: 0.65,
+    sfxVolume: DEFAULT_SFX_VOLUME,
+    bgmVolume: DEFAULT_BGM_VOLUME,
     reducedMotion: false,
     skin: 'gampo',
     turboMode: false,
@@ -286,6 +300,8 @@ function loadWallet(): PersistedWallet {
         }
     }
     const storedVolume = Number(stored.volume)
+    const storedSfxVolume = Number(stored.sfxVolume)
+    const storedBgmVolume = Number(stored.bgmVolume)
     const xp = finiteNonNegative(Number(stored.xp)) ? Number(stored.xp) : 0
     const bgmEnabled = typeof stored.bgmEnabled === 'boolean' ? stored.bgmEnabled : defaultWallet.bgmEnabled
     const bgmMuted = typeof stored.bgmMuted === 'boolean' ? stored.bgmMuted : !bgmEnabled
@@ -301,6 +317,12 @@ function loadWallet(): PersistedWallet {
         volume: Number.isFinite(storedVolume)
             ? Math.min(1, Math.max(0, storedVolume))
             : defaultWallet.volume,
+        sfxVolume: Number.isFinite(storedSfxVolume)
+            ? Math.min(1, Math.max(0, storedSfxVolume))
+            : defaultWallet.sfxVolume,
+        bgmVolume: Number.isFinite(storedBgmVolume)
+            ? Math.min(1, Math.max(0, storedBgmVolume))
+            : defaultWallet.bgmVolume,
         soundMuted: typeof stored.soundMuted === 'boolean' ? stored.soundMuted : defaultWallet.soundMuted,
         bgmMuted,
         bgmEnabled,
@@ -542,9 +564,25 @@ export const walletStore = create<WalletState>((set, get) => ({
                 volume: typeof prefs.volume === 'number' && Number.isFinite(prefs.volume)
                     ? Math.min(1, Math.max(0, prefs.volume))
                     : state.volume,
+                sfxVolume: typeof prefs.sfxVolume === 'number' && Number.isFinite(prefs.sfxVolume)
+                    ? Math.min(1, Math.max(0, prefs.sfxVolume))
+                    : state.sfxVolume,
+                bgmVolume: typeof prefs.bgmVolume === 'number' && Number.isFinite(prefs.bgmVolume)
+                    ? Math.min(1, Math.max(0, prefs.bgmVolume))
+                    : state.bgmVolume,
                 reducedMotion: typeof prefs.reducedMotion === 'boolean' ? prefs.reducedMotion : state.reducedMotion,
             }
         })
+    },
+
+    setSfxVolume(volume) {
+        if (typeof volume !== 'number' || !Number.isFinite(volume)) return
+        set({ sfxVolume: Math.min(1, Math.max(0, volume)) })
+    },
+
+    setBgmVolume(volume) {
+        if (typeof volume !== 'number' || !Number.isFinite(volume)) return
+        set({ bgmVolume: Math.min(1, Math.max(0, volume)) })
     },
 
     toggleBgm() {
@@ -779,6 +817,8 @@ walletStore.subscribe((state) => {
         claimMilestone: _claimMilestone,
         resetSessionStats: _resetSessionStats,
         setAudioPrefs: _setAudioPrefs,
+        setSfxVolume: _setSfxVolume,
+        setBgmVolume: _setBgmVolume,
         toggleBgm: _toggleBgm,
         setSkin: _setSkin,
         toggleSkin: _toggleSkin,
@@ -805,6 +845,8 @@ walletStore.subscribe((state) => {
     void _claimMilestone
     void _resetSessionStats
     void _setAudioPrefs
+    void _setSfxVolume
+    void _setBgmVolume
     void _toggleBgm
     void _setSkin
     void _toggleSkin

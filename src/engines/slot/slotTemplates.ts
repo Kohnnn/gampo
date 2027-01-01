@@ -33,6 +33,64 @@ export type SlotMechanicFamily =
   | 'collector'
   | 'classic'
 
+export type SlotSignatureMechanic =
+  | 'hold-and-win'
+  | 'collector-trail'
+  | 'duel-vs'
+  | 'orb-accumulator'
+  | 'multiplier-spots'
+  | 'katana-xsplit'
+  | 'xnudge-express'
+  | 'roaming-lanterns'
+  | 'thunder-sync'
+  | 'charge-meter'
+  | 'book-expand'
+  | 'megaways-tracker'
+  | 'vegas-wheel'
+  | 'sandstorm-chain'
+
+export type SlotCabinetTheme =
+  | 'vault-steel'
+  | 'bayou-dock'
+  | 'western-saloon'
+  | 'olympus-marble'
+  | 'rock-equalizer'
+  | 'egypt-sandstone'
+  | 'vegas-chrome'
+  | 'cyber-katana'
+  | 'phoenix-flame'
+  | 'gothic-manor'
+  | 'iron-arena'
+  | 'arcade-coop'
+  | 'dojo-torii'
+  | 'forge-ember'
+  | 'candy-cloud'
+  | 'arcane-tome'
+
+export type SlotAmbientParticle =
+  | 'gold-dust'
+  | 'bubbles'
+  | 'embers'
+  | 'lightning-rain'
+  | 'equalizer-bars'
+  | 'sandstorm'
+  | 'neon-grid'
+  | 'petals'
+  | 'candy-sparkles'
+  | 'feathers'
+  | 'arcane-runes'
+  | 'snow-sparks'
+
+export interface FeatureBuyTier {
+  id: 'boost' | 'standard' | 'super'
+  label: string
+  subtitle: string
+  costMultiplier: number
+  guaranteedScatters?: number
+  startMultiplier?: number
+  badge: string
+}
+
 export type SlotVolatility = 'Low' | 'Medium' | 'Med-High' | 'High' | 'Very High'
 
 export type SlotSymbolKind = 'regular' | 'wild' | 'scatter' | 'bonus' | 'multiplier'
@@ -64,6 +122,12 @@ export interface SlotTemplate {
   subtitle: string
   mechanicFamily: SlotMechanicFamily
   mechanicLabel: string
+  signatureMechanic: SlotSignatureMechanic
+  cabinetTheme: SlotCabinetTheme
+  ambientParticle: SlotAmbientParticle
+  mechanicBadge: string
+  mechanicDescription: string
+  featureBuyTiers: readonly FeatureBuyTier[]
   volatility: SlotVolatility
   maxWin: string
   cover: string
@@ -83,7 +147,7 @@ export interface SlotTemplate {
 }
 
 const asset = (path: string) => `/assets/games/slots/${path}`
-const cover = (slug: string) => `/images/covers/generated/${slug}.webp`
+const cover = (slug: string) => `/assets/games/covers/${slug}.png`
 
 interface TemplateConfig {
   id: SlotTemplateId
@@ -91,6 +155,12 @@ interface TemplateConfig {
   subtitle: string
   mechanicFamily: SlotMechanicFamily
   mechanicLabel: string
+  signatureMechanic: SlotSignatureMechanic
+  cabinetTheme: SlotCabinetTheme
+  ambientParticle: SlotAmbientParticle
+  mechanicBadge: string
+  mechanicDescription: string
+  featureBuyTiers: readonly FeatureBuyTier[]
   volatility: SlotVolatility
   maxWin: string
   coverPath?: string
@@ -152,6 +222,12 @@ function createTemplate(cfg: TemplateConfig): SlotTemplate {
     subtitle: cfg.subtitle,
     mechanicFamily: cfg.mechanicFamily,
     mechanicLabel: cfg.mechanicLabel,
+    signatureMechanic: cfg.signatureMechanic,
+    cabinetTheme: cfg.cabinetTheme,
+    ambientParticle: cfg.ambientParticle,
+    mechanicBadge: cfg.mechanicBadge,
+    mechanicDescription: cfg.mechanicDescription,
+    featureBuyTiers: cfg.featureBuyTiers,
     volatility: cfg.volatility,
     maxWin: cfg.maxWin,
     cover: cfg.coverPath ?? cover(cfg.id),
@@ -177,6 +253,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Hold & Win Vault Multipliers',
     mechanicFamily: 'collector',
     mechanicLabel: 'Hold & Win Collector',
+    signatureMechanic: 'hold-and-win',
+    cabinetTheme: 'vault-steel',
+    ambientParticle: 'gold-dust',
+    mechanicBadge: 'HOLD & WIN 3-RESPIN',
+    mechanicDescription: 'Lock 3+ vault coins to enter a 3-respin Hold & Win grid with Collector, Doubler, Payer, and Mini-to-Grand jackpot coins.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Vault Ante', subtitle: 'Elevated coin & scatter drop frequency', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Vault Hold & Win', subtitle: 'Guaranteed 3 scatters & vault bonus entry', costMultiplier: 75, guaranteedScatters: 3, badge: '75× BONUS' },
+      { id: 'super', label: 'Super Bullion Heist', subtitle: '4 scatters + guaranteed Collector/Doubler coin', costMultiplier: 200, guaranteedScatters: 4, startMultiplier: 2, badge: '200× SUPER' },
+    ],
     volatility: 'High',
     maxWin: '5,000×',
     nominalRtpPct: 96.0,
@@ -195,6 +281,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Fisherman Collector Wilds',
     mechanicFamily: 'collector',
     mechanicLabel: 'Fisherman Collector',
+    signatureMechanic: 'collector-trail',
+    cabinetTheme: 'bayou-dock',
+    ambientParticle: 'bubbles',
+    mechanicBadge: '12-STEP COLLECTOR TRAIL',
+    mechanicDescription: 'Every Fisherman wild reels in all visible catch values and advances a 12-step trail unlocking 2×, 3×, and 10× retriggers plus Dynamite & Hook rescues.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Golden Lure', subtitle: 'Boosted scatter and catch frequency', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'River Free Spins', subtitle: 'Guaranteed 3 scatters with active 12-step trail', costMultiplier: 80, guaranteedScatters: 3, badge: '80× BONUS' },
+      { id: 'super', label: 'Trophy Expedition', subtitle: '4 scatters starting at 2× Stage 1 multiplier', costMultiplier: 180, guaranteedScatters: 4, startMultiplier: 2, badge: '180× SUPER' },
+    ],
     volatility: 'High',
     maxWin: '4,000×',
     nominalRtpPct: 96.2,
@@ -213,6 +309,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Sticky Wild Express Re-Spins',
     mechanicFamily: 'expanding-wilds',
     mechanicLabel: 'Sticky Wild Re-Spins',
+    signatureMechanic: 'xnudge-express',
+    cabinetTheme: 'western-saloon',
+    ambientParticle: 'embers',
+    mechanicBadge: 'xNUDGE EXPRESS WILD',
+    mechanicDescription: 'Wild locomotives nudge step-by-step to fill the entire reel, incrementing the reel multiplier +1× on every nudge step.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Coal Stoker', subtitle: 'Higher express wild & scatter rate', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Express Free Spins', subtitle: '3 scatters + persistent xNudge wild reels', costMultiplier: 75, guaranteedScatters: 3, badge: '75× BONUS' },
+      { id: 'super', label: 'Runaway Locomotive', subtitle: '4 scatters + +2× bonus on every xNudge reel', costMultiplier: 200, guaranteedScatters: 4, startMultiplier: 2, badge: '200× SUPER' },
+    ],
     volatility: 'Med-High',
     maxWin: '5,000×',
     nominalRtpPct: 96.0,
@@ -231,6 +337,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Expanding Lightning Wild Reels',
     mechanicFamily: 'expanding-wilds',
     mechanicLabel: 'Lightning Wild Reels',
+    signatureMechanic: 'thunder-sync',
+    cabinetTheme: 'olympus-marble',
+    ambientParticle: 'lightning-rain',
+    mechanicBadge: 'THUNDER REEL SYNC',
+    mechanicDescription: 'Twin or triple adjacent reels lock in unison under lightning strikes, cloning identical symbols alongside expanding wild multipliers.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Storm Charge', subtitle: 'More frequent synced lightning reels', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Tempest Free Spins', subtitle: 'Guaranteed 3 scatters + synced reels every spin', costMultiplier: 80, guaranteedScatters: 3, badge: '80× BONUS' },
+      { id: 'super', label: 'Valkyrie Super Storm', subtitle: '4 scatters + triple-reel thunder synchronization', costMultiplier: 220, guaranteedScatters: 4, startMultiplier: 3, badge: '220× SUPER' },
+    ],
     volatility: 'High',
     maxWin: '6,000×',
     nominalRtpPct: 96.4,
@@ -249,6 +365,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Cascading Equalizer Multiplier Trail',
     mechanicFamily: 'tumble',
     mechanicLabel: 'Equalizer Cascade',
+    signatureMechanic: 'charge-meter',
+    cabinetTheme: 'rock-equalizer',
+    ambientParticle: 'equalizer-bars',
+    mechanicBadge: '4-STAGE AMP METER',
+    mechanicDescription: 'Winning tumble symbols fill the 4-stage amp equalizer, firing Random Wilds, Symbol Upgrades, Mega 3×3 blocks, and Overdrive 5×.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Soundcheck Boost', subtitle: 'Elevated scatter & tumble chain chance', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Encore Free Spins', subtitle: 'Guaranteed 3 scatters + equalizer meter surges', costMultiplier: 75, guaranteedScatters: 3, badge: '75× BONUS' },
+      { id: 'super', label: 'Headliner Overdrive', subtitle: '4 scatters + pre-charged Stage 1 amp meter', costMultiplier: 200, guaranteedScatters: 4, startMultiplier: 2, badge: '200× SUPER' },
+    ],
     volatility: 'High',
     maxWin: '5,000×',
     nominalRtpPct: 96.0,
@@ -266,6 +392,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Expanding Book Scatter Symbol',
     mechanicFamily: 'classic',
     mechanicLabel: 'Book Scatter Expand',
+    signatureMechanic: 'book-expand',
+    cabinetTheme: 'egypt-sandstone',
+    ambientParticle: 'sandstorm',
+    mechanicBadge: 'BOOK SPECIAL EXPAND',
+    mechanicDescription: 'A chosen sacred symbol expands across full reels during Free Spins and pays non-adjacent scatter wins across all 5 lines.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Scarab Charm', subtitle: 'Boosted Book scatter frequency', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Chamber Free Spins', subtitle: '3 scatters + 1 chosen expanding special symbol', costMultiplier: 80, guaranteedScatters: 3, badge: '80× BONUS' },
+      { id: 'super', label: 'Pharaoh Sacred Book', subtitle: '4 scatters + 2× persistent expanding multiplier', costMultiplier: 200, guaranteedScatters: 4, startMultiplier: 2, badge: '200× SUPER' },
+    ],
     volatility: 'High',
     maxWin: '5,000×',
     nominalRtpPct: 96.2,
@@ -283,6 +419,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Classic Neon Bar Respins',
     mechanicFamily: 'classic',
     mechanicLabel: 'Classic Bar Respins',
+    signatureMechanic: 'vegas-wheel',
+    cabinetTheme: 'vegas-chrome',
+    ambientParticle: 'neon-grid',
+    mechanicBadge: 'NEON WHEEL 25×',
+    mechanicDescription: 'Classic Vegas paylines paired with an overhead neon multiplier wheel spinning 2× to 25× boosts onto winning lines.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Neon Hot Spin', subtitle: 'Higher wheel activation & scatter chance', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Vegas Respin Bonus', subtitle: '3 scatters + active neon wheel on every win', costMultiplier: 65, guaranteedScatters: 3, badge: '65× BONUS' },
+      { id: 'super', label: 'High-Chrome VIP Wheel', subtitle: '4 scatters + wheel floor upgraded to 5×–25×', costMultiplier: 160, guaranteedScatters: 4, startMultiplier: 2, badge: '160× SUPER' },
+    ],
     volatility: 'Low',
     maxWin: '1,000×',
     nominalRtpPct: 96.5,
@@ -300,6 +446,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Samurai Slash Expanding Wilds & Free Spins',
     mechanicFamily: 'expanding-wilds',
     mechanicLabel: 'Samurai Slash Wilds',
+    signatureMechanic: 'katana-xsplit',
+    cabinetTheme: 'cyber-katana',
+    ambientParticle: 'snow-sparks',
+    mechanicBadge: 'KATANA xSPLIT 4×',
+    mechanicDescription: 'Katana wilds slash horizontally and diagonally across adjacent symbols, splitting cells into 2× and 4× multipliers.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Steel Focus', subtitle: 'Increased katana wild & scatter chance', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Shogun Free Spins', subtitle: '3 scatters + diagonal katana xSplit strikes', costMultiplier: 85, guaranteedScatters: 3, badge: '85× BONUS' },
+      { id: 'super', label: 'Cyber Bushido Super', subtitle: '4 scatters + upgraded 4× double-slash cells', costMultiplier: 225, guaranteedScatters: 4, startMultiplier: 2, badge: '225× SUPER' },
+    ],
     volatility: 'High',
     maxWin: '8,000×',
     nominalRtpPct: 96.3,
@@ -318,6 +474,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Duel Multiplier Wilds up to 100×',
     mechanicFamily: 'expanding-wilds',
     mechanicLabel: 'Duel Multipliers 100×',
+    signatureMechanic: 'duel-vs',
+    cabinetTheme: 'western-saloon',
+    ambientParticle: 'gold-dust',
+    mechanicBadge: 'VS DUEL REELS 100×',
+    mechanicDescription: 'Wild reels trigger full-column VS shootouts between Outlaw and Marshal, locking the winning multiplier up to 100× across all lines.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Bounty Hunter', subtitle: 'Boosted VS reel & scatter frequency', costMultiplier: 2, badge: '2× BOOST' },
+      { id: 'standard', label: 'Duel at Dawn', subtitle: '3 scatters + high-frequency VS wild duels', costMultiplier: 100, guaranteedScatters: 3, badge: '100× BONUS' },
+      { id: 'super', label: 'Dead Man’s Hand', subtitle: '4 scatters + elevated 5×–100× VS duel pool', costMultiplier: 250, guaranteedScatters: 4, startMultiplier: 2, badge: '250× SUPER' },
+    ],
     volatility: 'Very High',
     maxWin: '12,500×',
     nominalRtpPct: 96.3,
@@ -336,6 +502,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Pay-Anywhere Tumble + Global Multiplier Orbs',
     mechanicFamily: 'tumble',
     mechanicLabel: 'Pay-Anywhere Tumble',
+    signatureMechanic: 'orb-accumulator',
+    cabinetTheme: 'olympus-marble',
+    ambientParticle: 'lightning-rain',
+    mechanicBadge: 'ZEUS ORB ACCUMULATOR',
+    mechanicDescription: 'Land 8+ matching symbols anywhere to tumble while Zeus hurls 2×–500× multiplier orbs into a persistent global Free Spins meter.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Olympus Ante', subtitle: 'Doubled scatter chance for bonus ascent', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Gates Free Spins', subtitle: '4 scatters + persistent global orb multiplier', costMultiplier: 100, guaranteedScatters: 4, badge: '100× BONUS' },
+      { id: 'super', label: 'Zeus Super Ascent', subtitle: '4 scatters + high-tier 5×–500× guaranteed orb pool', costMultiplier: 250, guaranteedScatters: 4, startMultiplier: 5, badge: '250× SUPER' },
+    ],
     volatility: 'Very High',
     maxWin: '10,000×',
     nominalRtpPct: 96.5,
@@ -353,6 +529,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Bayou Money Symbol Collector',
     mechanicFamily: 'collector',
     mechanicLabel: 'Money Collector',
+    signatureMechanic: 'collector-trail',
+    cabinetTheme: 'bayou-dock',
+    ambientParticle: 'bubbles',
+    mechanicBadge: 'BAYOU TRAIL 10×',
+    mechanicDescription: 'Reel in bayou trophy values with Fisherman wilds along a 12-step progressive multiplier trail with surprise Dynamite & Hook rescues.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Bayou Bait', subtitle: 'Boosted scatter and money fish spawns', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Bayou Free Spins', subtitle: '3 scatters + persistent 12-step collector trail', costMultiplier: 75, guaranteedScatters: 3, badge: '75× BONUS' },
+      { id: 'super', label: 'Gator King Super', subtitle: '4 scatters starting with 2× stage boost', costMultiplier: 190, guaranteedScatters: 4, startMultiplier: 2, badge: '190× SUPER' },
+    ],
     volatility: 'Med-High',
     maxWin: '4,500×',
     nominalRtpPct: 96.2,
@@ -371,6 +557,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Cascading Tumble Grid + Progressive Multiplier',
     mechanicFamily: 'tumble',
     mechanicLabel: 'Tumble Cascade',
+    signatureMechanic: 'sandstorm-chain',
+    cabinetTheme: 'egypt-sandstone',
+    ambientParticle: 'sandstorm',
+    mechanicBadge: 'SANDSTORM CHAIN',
+    mechanicDescription: 'Dead spins can unleash a desert Sandstorm sweeping 6+ matching relics into place to ignite escalating cascade multipliers.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Desert Wind', subtitle: 'Higher sandstorm rescue & scatter frequency', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Tomb Free Spins', subtitle: '3 scatters + frequent sandstorm cascades', costMultiplier: 80, guaranteedScatters: 3, badge: '80× BONUS' },
+      { id: 'super', label: 'Pharaoh Sandstorm', subtitle: '4 scatters + guaranteed premium sandstorm chains', costMultiplier: 200, guaranteedScatters: 4, startMultiplier: 3, badge: '200× SUPER' },
+    ],
     volatility: 'High',
     maxWin: '7,500×',
     nominalRtpPct: 96.2,
@@ -388,6 +584,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Variable 2–7 Row Megaways + Rising Multiplier',
     mechanicFamily: 'megaways',
     mechanicLabel: 'Megaways Cascade',
+    signatureMechanic: 'megaways-tracker',
+    cabinetTheme: 'phoenix-flame',
+    ambientParticle: 'embers',
+    mechanicBadge: 'TOP TRACKER MEGAWAYS',
+    mechanicDescription: 'Dynamic 6-reel heights paired with a 4-cell horizontal top tracker reel and escalating tumble multipliers.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Ember Ante', subtitle: 'Elevated scatter & top-tracker wild drops', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Phoenix Free Spins', subtitle: '3 scatters + uncapped cascade multiplier ladder', costMultiplier: 90, guaranteedScatters: 3, badge: '90× BONUS' },
+      { id: 'super', label: 'Solar Rebirth Super', subtitle: '4 scatters starting at 3× global Megaways multiplier', costMultiplier: 240, guaranteedScatters: 4, startMultiplier: 3, badge: '240× SUPER' },
+    ],
     volatility: 'Very High',
     maxWin: '15,000×',
     nominalRtpPct: 96.4,
@@ -407,6 +613,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Variable Row Megaways + Mystery Symbols',
     mechanicFamily: 'megaways',
     mechanicLabel: 'Megaways Mystery',
+    signatureMechanic: 'megaways-tracker',
+    cabinetTheme: 'gothic-manor',
+    ambientParticle: 'arcane-runes',
+    mechanicBadge: 'MYSTERY TRACKER MEGAWAYS',
+    mechanicDescription: '6 variable-height reels plus a 4-cell top tracker reel where Gothic Mystery symbols morph simultaneously into matching Manor premiums.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Manor Key', subtitle: 'Increased mystery & scatter appearances', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Midnight Free Spins', subtitle: '3 scatters + synchronized mystery reveals', costMultiplier: 85, guaranteedScatters: 3, badge: '85× BONUS' },
+      { id: 'super', label: 'Grand Estate Super', subtitle: '4 scatters + 3× starting mystery Megaways multiplier', costMultiplier: 220, guaranteedScatters: 4, startMultiplier: 3, badge: '220× SUPER' },
+    ],
     volatility: 'High',
     maxWin: '12,000×',
     nominalRtpPct: 96.3,
@@ -426,6 +642,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Slash Split Wilds + Bonus Spins',
     mechanicFamily: 'expanding-wilds',
     mechanicLabel: 'Slash Split Wilds',
+    signatureMechanic: 'katana-xsplit',
+    cabinetTheme: 'cyber-katana',
+    ambientParticle: 'snow-sparks',
+    mechanicBadge: 'GHOSTBLADE xSPLIT',
+    mechanicDescription: 'Spectral blade wilds expand and slice neighboring grid cells into 2× and 4× split multipliers for razor-sharp payline combos.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Ronin Edge', subtitle: 'Boosted spectral blade & scatter frequency', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Phantom Free Spins', subtitle: '3 scatters + active katana xSplit slashes', costMultiplier: 85, guaranteedScatters: 3, badge: '85× BONUS' },
+      { id: 'super', label: 'Shadow Master Super', subtitle: '4 scatters + 4× double-split blade strikes', costMultiplier: 225, guaranteedScatters: 4, startMultiplier: 2, badge: '225× SUPER' },
+    ],
     volatility: 'High',
     maxWin: '8,500×',
     nominalRtpPct: 96.2,
@@ -444,6 +670,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Knockout Expanding Multiplier Reels',
     mechanicFamily: 'expanding-wilds',
     mechanicLabel: 'Knockout Wild Reels',
+    signatureMechanic: 'duel-vs',
+    cabinetTheme: 'iron-arena',
+    ambientParticle: 'embers',
+    mechanicBadge: 'KNOCKOUT VS 50×',
+    mechanicDescription: 'Expanding arena wilds launch heavyweight VS showdowns up to 50×, crowning the knockout fighter multiplier across all active lines.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Arena Hype', subtitle: 'Elevated knockout wild & scatter chance', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Title Bout Spins', subtitle: '3 scatters + arena VS expanding reels', costMultiplier: 90, guaranteedScatters: 3, badge: '90× BONUS' },
+      { id: 'super', label: 'Championship KO', subtitle: '4 scatters + boosted 5×–50× heavyweight duels', costMultiplier: 220, guaranteedScatters: 4, startMultiplier: 2, badge: '220× SUPER' },
+    ],
     volatility: 'Very High',
     maxWin: '10,000×',
     nominalRtpPct: 96.1,
@@ -462,6 +698,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Golden Egg Tumble Cascades',
     mechanicFamily: 'tumble',
     mechanicLabel: 'Golden Egg Cascade',
+    signatureMechanic: 'multiplier-spots',
+    cabinetTheme: 'arcade-coop',
+    ambientParticle: 'feathers',
+    mechanicBadge: 'EGG SPOTS 128×',
+    mechanicDescription: 'Winning egg clusters mark grid cells at 2× and double them through 4× → 8× → 16× → 32× → 64× → 128× across sticky Free Spins.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Lucky Feed', subtitle: 'Higher scatter & golden egg cluster odds', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Coop Free Spins', subtitle: '3 scatters + sticky doubling egg spots', costMultiplier: 75, guaranteedScatters: 3, badge: '75× BONUS' },
+      { id: 'super', label: 'Golden Nest Super', subtitle: '4 scatters + four pre-marked 4× center spots', costMultiplier: 200, guaranteedScatters: 4, startMultiplier: 2, badge: '200× SUPER' },
+    ],
     volatility: 'Med-High',
     maxWin: '5,000×',
     nominalRtpPct: 96.2,
@@ -479,6 +725,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Lantern Sticky Wilds + Free Spins',
     mechanicFamily: 'expanding-wilds',
     mechanicLabel: 'Lantern Sticky Wilds',
+    signatureMechanic: 'roaming-lanterns',
+    cabinetTheme: 'dojo-torii',
+    ambientParticle: 'petals',
+    mechanicBadge: 'ROAMING LANTERNS',
+    mechanicDescription: 'Spirit Lantern wilds drift across the shrine grid between spins, stepping up their multiplier each time they glide or cross paths.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Shrine Offering', subtitle: 'Boosted lantern wild & scatter rate', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Lantern Free Spins', subtitle: '3 scatters + drifting persistent lantern wilds', costMultiplier: 80, guaranteedScatters: 3, badge: '80× BONUS' },
+      { id: 'super', label: 'Festival of Spirits', subtitle: '4 scatters + 2 starting 2× roaming lanterns', costMultiplier: 210, guaranteedScatters: 4, startMultiplier: 2, badge: '210× SUPER' },
+    ],
     volatility: 'High',
     maxWin: '7,500×',
     nominalRtpPct: 96.2,
@@ -497,6 +753,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Hammer Multiplier Forge Cascades',
     mechanicFamily: 'tumble',
     mechanicLabel: 'Forge Multiplier Tumble',
+    signatureMechanic: 'charge-meter',
+    cabinetTheme: 'forge-ember',
+    ambientParticle: 'embers',
+    mechanicBadge: '4-STAGE FORGE METER',
+    mechanicDescription: 'Tumble wins stoke the 4-stage furnace meter, unleashing Random Wilds, Symbol Upgrades, Mega 3×3 strikes, and 5× Forge Overdrive.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Bellows Boost', subtitle: 'Higher scatter & tumble chain chance', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Molten Free Spins', subtitle: '3 scatters + superheated forge charge stages', costMultiplier: 80, guaranteedScatters: 3, badge: '80× BONUS' },
+      { id: 'super', label: 'Masterwork Overdrive', subtitle: '4 scatters + pre-charged Stage 1 furnace meter', costMultiplier: 210, guaranteedScatters: 4, startMultiplier: 2, badge: '210× SUPER' },
+    ],
     volatility: 'High',
     maxWin: '8,000×',
     nominalRtpPct: 96.0,
@@ -514,6 +780,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Cluster/Tumble Candy Bombs',
     mechanicFamily: 'tumble',
     mechanicLabel: 'Cluster Candy Bombs',
+    signatureMechanic: 'multiplier-spots',
+    cabinetTheme: 'candy-cloud',
+    ambientParticle: 'candy-sparkles',
+    mechanicBadge: 'MULTIPLIER SPOTS 128×',
+    mechanicDescription: 'Candy clusters pop and mark wrappers at 2×, doubling 4× → 8× → 16× → 32× → 64× → 128× whenever cascades hit the same cell.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Sugar Rush Ante', subtitle: 'Increased gummy scatter frequency', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Candy Free Spins', subtitle: '3 scatters + sticky multiplier spots all bonus', costMultiplier: 100, guaranteedScatters: 3, badge: '100× BONUS' },
+      { id: 'super', label: 'Super Sugar Bomb', subtitle: '4 scatters + four pre-marked 4× center spots', costMultiplier: 250, guaranteedScatters: 4, startMultiplier: 2, badge: '250× SUPER' },
+    ],
     volatility: 'Very High',
     maxWin: '10,000×',
     nominalRtpPct: 96.4,
@@ -531,6 +807,16 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     subtitle: 'Chapter and relic reveal',
     mechanicFamily: 'classic',
     mechanicLabel: 'Chapter Wild Expand',
+    signatureMechanic: 'book-expand',
+    cabinetTheme: 'arcane-tome',
+    ambientParticle: 'arcane-runes',
+    mechanicBadge: 'ARCANE BOOK EXPAND',
+    mechanicDescription: 'Selects a consecrated Special Symbol for Free Spins that expands full-height across reels to pay scatter-style across every line.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Arcane Ink', subtitle: 'Boosted Tome scatter frequency', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Chapter Free Spins', subtitle: '3 scatters + expanding chapter special symbol', costMultiplier: 80, guaranteedScatters: 3, badge: '80× BONUS' },
+      { id: 'super', label: 'Grand Grimoire', subtitle: '4 scatters + 2× persistent arcane multiplier', costMultiplier: 200, guaranteedScatters: 4, startMultiplier: 2, badge: '200× SUPER' },
+    ],
     volatility: 'High',
     maxWin: '5,000×',
     coverPath: '/assets/games/covers/tomeoflife.png',
@@ -560,4 +846,7 @@ export interface SlotRollReceipt {
   templateId: SlotTemplateId
   symbols: string[][]
   reelHeights: number[]
+  topTrackerRow?: string[]
+  syncedReels?: number[]
+  roamingWilds?: Array<{ col: number; row: number; multiplier: number }>
 }

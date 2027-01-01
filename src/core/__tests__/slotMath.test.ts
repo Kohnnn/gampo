@@ -2,8 +2,23 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { createSlotGrid, evaluateSlot, spinSlot, type SlotGrid } from '../../engines/slot/slotMath'
-import { SLOT_TEMPLATES, STANDALONE_SLOT_IDS, type SlotTemplateId } from '../../engines/slot/slotTemplates'
+import {
+  chooseBookSpecialSymbol,
+  createSlotGrid,
+  evaluateSlot,
+  rollHoldAndWinRespin,
+  spinSlot,
+  type HoldAndWinCoin,
+  type SlotGrid,
+} from '../../engines/slot/slotMath'
+import {
+  SLOT_TEMPLATES,
+  STANDALONE_SLOT_IDS,
+  type SlotAmbientParticle,
+  type SlotCabinetTheme,
+  type SlotSignatureMechanic,
+  type SlotTemplateId,
+} from '../../engines/slot/slotTemplates'
 
 const PUBLIC_DIR = resolve(process.cwd(), 'public')
 
@@ -324,5 +339,524 @@ describe('engines/slot/slotMath', () => {
     expect(evaluation.freeSpinsAwarded).toBe(0)
     expect(evaluation.bonusTriggered).toBe(false)
     expect(evaluation.totalPayout).toBe(0)
+  })
+
+  it('maps all 21 templates to bespoke signatureMechanic, cabinetTheme, ambientParticle, and 3 featureBuyTiers', () => {
+    const validMechanics = new Set<SlotSignatureMechanic>([
+      'hold-and-win',
+      'collector-trail',
+      'duel-vs',
+      'orb-accumulator',
+      'multiplier-spots',
+      'katana-xsplit',
+      'xnudge-express',
+      'roaming-lanterns',
+      'thunder-sync',
+      'charge-meter',
+      'book-expand',
+      'megaways-tracker',
+      'vegas-wheel',
+      'sandstorm-chain',
+    ])
+    const validThemes = new Set<SlotCabinetTheme>([
+      'vault-steel',
+      'bayou-dock',
+      'western-saloon',
+      'olympus-marble',
+      'rock-equalizer',
+      'egypt-sandstone',
+      'vegas-chrome',
+      'cyber-katana',
+      'phoenix-flame',
+      'gothic-manor',
+      'iron-arena',
+      'arcade-coop',
+      'dojo-torii',
+      'forge-ember',
+      'candy-cloud',
+      'arcane-tome',
+    ])
+    const validParticles = new Set<SlotAmbientParticle>([
+      'gold-dust',
+      'bubbles',
+      'embers',
+      'lightning-rain',
+      'equalizer-bars',
+      'sandstorm',
+      'neon-grid',
+      'petals',
+      'candy-sparkles',
+      'feathers',
+      'arcane-runes',
+      'snow-sparks',
+    ])
+
+    const expectedMap: Record<SlotTemplateId, [SlotSignatureMechanic, SlotCabinetTheme, SlotAmbientParticle]> = {
+      'vault-rush': ['hold-and-win', 'vault-steel', 'gold-dust'],
+      'river-catcher': ['collector-trail', 'bayou-dock', 'bubbles'],
+      'bass-bayou': ['collector-trail', 'bayou-dock', 'bubbles'],
+      'wanted-revelation': ['duel-vs', 'western-saloon', 'gold-dust'],
+      'iron-fist': ['duel-vs', 'iron-arena', 'embers'],
+      'gates-ascent': ['orb-accumulator', 'olympus-marble', 'lightning-rain'],
+      'gummy-drops': ['multiplier-spots', 'candy-cloud', 'candy-sparkles'],
+      'coop-cluck': ['multiplier-spots', 'arcade-coop', 'feathers'],
+      'blue-samurai': ['katana-xsplit', 'cyber-katana', 'snow-sparks'],
+      'ghostblade-strike': ['katana-xsplit', 'cyber-katana', 'snow-sparks'],
+      'dust-rail': ['xnudge-express', 'western-saloon', 'embers'],
+      'miko-spirit': ['roaming-lanterns', 'dojo-torii', 'petals'],
+      'storm-banner': ['thunder-sync', 'olympus-marble', 'lightning-rain'],
+      'forge-anvil': ['charge-meter', 'forge-ember', 'embers'],
+      'bassline-bonus': ['charge-meter', 'rock-equalizer', 'equalizer-bars'],
+      'scarab-spin': ['book-expand', 'egypt-sandstone', 'sandstorm'],
+      'tome-of-life': ['book-expand', 'arcane-tome', 'arcane-runes'],
+      'phoenix-megaways': ['megaways-tracker', 'phoenix-flame', 'embers'],
+      'mansion-megaways': ['megaways-tracker', 'gothic-manor', 'arcane-runes'],
+      bars: ['vegas-wheel', 'vegas-chrome', 'neon-grid'],
+      'mummy-cascade': ['sandstorm-chain', 'egypt-sandstone', 'sandstorm'],
+    }
+
+    for (const id of templateIds) {
+      const tpl = SLOT_TEMPLATES[id]
+      const [expMech, expTheme, expParticle] = expectedMap[id]
+      expect(validMechanics.has(tpl.signatureMechanic)).toBe(true)
+      expect(validThemes.has(tpl.cabinetTheme)).toBe(true)
+      expect(validParticles.has(tpl.ambientParticle)).toBe(true)
+      expect(tpl.signatureMechanic).toBe(expMech)
+      expect(tpl.cabinetTheme).toBe(expTheme)
+      expect(tpl.ambientParticle).toBe(expParticle)
+      expect(tpl.mechanicBadge.length).toBeGreaterThan(3)
+      expect(tpl.mechanicDescription.length).toBeGreaterThan(15)
+      expect(tpl.featureBuyTiers).toHaveLength(3)
+      expect(tpl.featureBuyTiers.map((t) => t.id)).toEqual(['boost', 'standard', 'super'])
+      for (const tier of tpl.featureBuyTiers) {
+        expect(tier.costMultiplier).toBeGreaterThan(1)
+        expect(tier.badge.length).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  it('triggers Hold & Win on vault-rush and runs rollHoldAndWinRespin with 3-respin reset and special modifiers', () => {
+    const template = SLOT_TEMPLATES['vault-rush']
+    const bonus = template.symbols.find((s) => s.kind === 'bonus')!
+    const ten = template.symbols.find((s) => s.label === '10')!
+    const grid: SlotGrid = [
+      [bonus.id, ten.id, ten.id],
+      [ten.id, bonus.id, ten.id],
+      [ten.id, ten.id, bonus.id],
+      [ten.id, ten.id, ten.id],
+      [ten.id, ten.id, ten.id],
+    ]
+
+    const evalRes = evaluateSlot('vault-rush', grid, 10, undefined, { featureTier: 'super' })
+    expect(evalRes.signatureMechanic).toBe('hold-and-win')
+    expect(evalRes.holdAndWin?.triggered).toBe(true)
+    expect(evalRes.holdAndWin?.respinsLeft).toBe(3)
+    expect(evalRes.holdAndWin?.lockedCoins).toHaveLength(3)
+    expect(evalRes.holdAndWin?.lockedCoins[0].modifier).toBe('collector')
+    expect(evalRes.holdAndWin?.totalValue).toBeGreaterThan(0)
+
+    // Simulate multiple Hold & Win respin rounds to exercise reset, decrement, completion, and modifiers
+    const seenModifiers = new Set<string>()
+    let sawReset = false
+    let sawDecrement = false
+    let sawFinished = false
+
+    for (let run = 0; run < 40; run += 1) {
+      let coins: HoldAndWinCoin[] = [
+        { col: 0, row: 0, value: 5, modifier: 'coin' },
+        { col: 1, row: 1, value: 10, modifier: 'coin' },
+        { col: 2, row: 2, value: 5, modifier: 'coin' },
+      ]
+      let respinsLeft = 3
+      let safety = 0
+      while (respinsLeft > 0 && safety < 25) {
+        safety += 1
+        const prevLeft = respinsLeft
+        const step = rollHoldAndWinRespin('vault-rush', 10, coins, respinsLeft, `hw-test-${run}-${safety}`)
+        for (const nc of step.newCoins) seenModifiers.add(nc.modifier)
+        if (step.newCoins.length > 0 && !step.finished) {
+          expect(step.respinsLeft).toBe(3)
+          sawReset = true
+        } else if (step.newCoins.length === 0) {
+          expect(step.respinsLeft).toBe(prevLeft - 1)
+          sawDecrement = true
+        }
+        expect(step.totalValue).toBe(step.lockedCoins.reduce((sum, c) => sum + c.value * 10, 0))
+        coins = step.lockedCoins
+        respinsLeft = step.respinsLeft
+        if (step.finished) {
+          sawFinished = true
+          break
+        }
+      }
+    }
+
+    expect(sawReset).toBe(true)
+    expect(sawDecrement).toBe(true)
+    expect(sawFinished).toBe(true)
+    expect(seenModifiers.has('coin')).toBe(true)
+    expect(seenModifiers.has('collector')).toBe(true)
+    expect(seenModifiers.has('doubler')).toBe(true)
+    expect(seenModifiers.has('payer')).toBe(true)
+  })
+
+  it('selects regular Book special symbols and awards non-adjacent expanded reel scatter payouts', () => {
+    for (const id of ['scarab-spin', 'tome-of-life'] as const) {
+      const template = SLOT_TEMPLATES[id]
+      const chosenId = chooseBookSpecialSymbol(id, `book-pick-${id}`)
+      const chosenSym = template.symbols.find((s) => s.id === chosenId)
+      expect(chosenSym).toBeDefined()
+      expect(chosenSym?.kind).toBe('regular')
+
+      const hero = template.symbols.find((s) => s.id.endsWith('-hero'))!
+      const ten = template.symbols.find((s) => s.label === '10')!
+      // Non-adjacent reels 0, 2, 4 carry hero symbol
+      const grid: SlotGrid = [
+        [hero.id, ten.id, ten.id],
+        [ten.id, ten.id, ten.id],
+        [ten.id, hero.id, ten.id],
+        [ten.id, ten.id, ten.id],
+        [ten.id, ten.id, hero.id],
+      ]
+      const evalRes = evaluateSlot(id, grid, 10, undefined, {
+        freeSpin: true,
+        bookSpecialSymbolId: hero.id,
+      })
+      expect(evalRes.signatureMechanic).toBe('book-expand')
+      expect(evalRes.bookSpecialSymbolId).toBe(hero.id)
+      expect(evalRes.bookExpandedReels).toEqual([0, 2, 4])
+      expect(evalRes.bookScatterPayout).toBe(10 * hero.payouts[3] * 5)
+      expect(evalRes.totalPayout).toBeGreaterThanOrEqual(evalRes.bookScatterPayout!)
+    }
+  })
+
+  it('runs VS duelShowdowns on wanted-revelation and iron-fist with consistent winning multipliers', () => {
+    for (const id of ['wanted-revelation', 'iron-fist'] as const) {
+      const template = SLOT_TEMPLATES[id]
+      const ace = template.symbols.find((s) => s.label === 'A')!
+      const wild = template.symbols.find((s) => s.kind === 'wild')!
+      const jack = template.symbols.find((s) => s.label === 'J')!
+
+      const grid: SlotGrid = Array.from({ length: template.reels }, (_, col) =>
+        Array.from({ length: template.rows }, (_, row) => {
+          if (col === 1 && row === 1) return wild.id
+          if (col === 3 && row === 2) return wild.id
+          return row === 1 ? ace.id : jack.id
+        }),
+      )
+
+      const evalRes = evaluateSlot(id, grid, 10, undefined, { featureTier: 'super' })
+      expect(evalRes.signatureMechanic).toBe('duel-vs')
+      expect(evalRes.duelShowdowns).toHaveLength(2)
+      for (let i = 0; i < evalRes.duelShowdowns!.length; i += 1) {
+        const duel = evalRes.duelShowdowns![i]
+        expect(duel.fighterLeft.length).toBeGreaterThan(0)
+        expect(duel.fighterRight.length).toBeGreaterThan(0)
+        expect(duel.winningMult).toBe(duel.winnerSide === 'left' ? duel.leftMult : duel.rightMult)
+        expect(duel.winningMult).toBeGreaterThanOrEqual(5)
+        expect(evalRes.duelMultipliers[i]).toEqual({ column: duel.column, value: duel.winningMult })
+      }
+    }
+  })
+
+  it('marks and doubles multiplierSpots 2x -> 4x -> 8x -> 128x across tumbles and sticky free spins', () => {
+    const template = SLOT_TEMPLATES['gummy-drops']
+    const ace = template.symbols.find((s) => s.label === 'A')!
+    const ten = template.symbols.find((s) => s.label === '10')!
+    const grid: SlotGrid = Array.from({ length: template.reels }, (_, col) =>
+      Array.from({ length: template.rows }, (_, row) => (col < 3 && row < 3 ? ace.id : ten.id)),
+    )
+
+    // First spin marks 9 ace cells at 2x
+    const spin1 = evaluateSlot('gummy-drops', grid, 10, undefined, { allowCascades: false })
+    expect(spin1.signatureMechanic).toBe('multiplier-spots')
+    expect(spin1.multiplierSpots?.['0:0']).toBe(2)
+    expect(spin1.multiplierSpots?.['2:2']).toBe(2)
+
+    // Second spin passing previousSpots doubles them to 4x and boosts payout
+    const spin2 = evaluateSlot('gummy-drops', grid, 10, undefined, {
+      allowCascades: false,
+      previousSpots: spin1.multiplierSpots,
+    })
+    expect(spin2.multiplierSpots?.['0:0']).toBe(4)
+    expect(spin2.totalPayout).toBeGreaterThan(spin1.totalPayout)
+
+    // Verify 128x cap when already at 64x and 128x
+    const capped = evaluateSlot('gummy-drops', grid, 10, undefined, {
+      allowCascades: false,
+      previousSpots: { '0:0': 64, '0:1': 128 },
+    })
+    expect(capped.multiplierSpots?.['0:0']).toBe(128)
+    expect(capped.multiplierSpots?.['0:1']).toBe(128)
+
+    // Verify super tier seeds 4x center spots on coop-cluck (only A cluster wins, so 3:2 stays 4x and 1:1 doubles to 8x)
+    const coopSyms = SLOT_TEMPLATES['coop-cluck'].symbols
+    const coopNonAce = [coopSyms[1].id, coopSyms[2].id, coopSyms[3].id, coopSyms[4].id]
+    const coopSuper = evaluateSlot(
+      'coop-cluck',
+      Array.from({ length: 5 }, (_, c) =>
+        Array.from({ length: 4 }, (_, r) =>
+          c < 3 && r < 2 ? coopSyms[0].id : coopNonAce[(c * 4 + r) % coopNonAce.length],
+        ),
+      ),
+      10,
+      undefined,
+      { allowCascades: false, featureTier: 'super' },
+    )
+    expect(coopSuper.multiplierSpots?.['3:2']).toBe(4)
+    expect(coopSuper.multiplierSpots?.['1:1']).toBe(8) // seeded 4x then hit & doubled to 8x
+  })
+
+  it('collects Zeus multiplierOrbs and accumulates globalOrbMultiplier on gates-ascent', () => {
+    const template = SLOT_TEMPLATES['gates-ascent']
+    const ace = template.symbols.find((s) => s.label === 'A')!
+    const mult = template.symbols.find((s) => s.kind === 'multiplier')!
+    const ten = template.symbols.find((s) => s.label === '10')!
+
+    const grid: SlotGrid = Array.from({ length: template.reels }, (_, col) =>
+      Array.from({ length: template.rows }, (_, row) => {
+        if (col === 5 && (row === 0 || row === 1)) return mult.id
+        return col < 3 && row < 3 ? ace.id : ten.id
+      }),
+    )
+
+    const evalRes = evaluateSlot('gates-ascent', grid, 10, undefined, {
+      allowCascades: false,
+      freeSpin: true,
+      previousGlobalOrbMult: 10,
+    })
+    expect(evalRes.signatureMechanic).toBe('orb-accumulator')
+    expect(evalRes.multiplierOrbs).toHaveLength(2)
+    const orbSum = evalRes.multiplierOrbs!.reduce((s, o) => s + o.value, 0)
+    expect(orbSum).toBeGreaterThanOrEqual(4)
+    for (const orb of evalRes.multiplierOrbs!) {
+      expect(orb.color).toMatch(/^#[0-9a-f]{6}$/i)
+    }
+    expect(evalRes.globalOrbMultiplier).toBe(10 + orbSum)
+    expect(evalRes.effectiveMultiplier).toBeGreaterThanOrEqual(10 + orbSum)
+  })
+
+  it('advances collectorTrail stages (2x / 3x / 10x) and retriggers +10 free spins on river-catcher and bass-bayou', () => {
+    const template = SLOT_TEMPLATES['river-catcher']
+    const bonus = template.symbols.find((s) => s.kind === 'bonus')!
+    const wild = template.symbols.find((s) => s.kind === 'wild')!
+    const ten = template.symbols.find((s) => s.label === '10')!
+    const jack = template.symbols.find((s) => s.label === 'J')!
+
+    const grid: SlotGrid = [
+      [bonus.id, ten.id, jack.id],
+      [jack.id, wild.id, ten.id],
+      [ten.id, bonus.id, jack.id],
+      [jack.id, ten.id, ten.id],
+      [ten.id, jack.id, ten.id],
+    ]
+
+    // Crossing step 3 -> 4 unlocks Stage 1 (2x) and +10 retriggered spins
+    const stage1 = evaluateSlot('river-catcher', grid, 10, undefined, {
+      freeSpin: true,
+      previousTrailStep: 3,
+    })
+    expect(stage1.signatureMechanic).toBe('collector-trail')
+    expect(stage1.collectorTrail).toMatchObject({
+      fishermanHits: 1,
+      trailStep: 4,
+      stageLevel: 1,
+      stageMultiplier: 2,
+      retriggeredSpins: 10,
+    })
+    expect(stage1.freeSpinsAwarded).toBe(10)
+
+    // Crossing step 11 -> 12 unlocks Stage 3 (10x) and +10 retriggered spins
+    const stage3 = evaluateSlot('bass-bayou', [
+      [SLOT_TEMPLATES['bass-bayou'].symbols.find((s) => s.kind === 'bonus')!.id, SLOT_TEMPLATES['bass-bayou'].symbols[4].id, SLOT_TEMPLATES['bass-bayou'].symbols[3].id],
+      [SLOT_TEMPLATES['bass-bayou'].symbols[3].id, SLOT_TEMPLATES['bass-bayou'].symbols.find((s) => s.kind === 'wild')!.id, SLOT_TEMPLATES['bass-bayou'].symbols[4].id],
+      [SLOT_TEMPLATES['bass-bayou'].symbols[4].id, SLOT_TEMPLATES['bass-bayou'].symbols[3].id, SLOT_TEMPLATES['bass-bayou'].symbols[4].id],
+      [SLOT_TEMPLATES['bass-bayou'].symbols[3].id, SLOT_TEMPLATES['bass-bayou'].symbols[4].id, SLOT_TEMPLATES['bass-bayou'].symbols[4].id],
+      [SLOT_TEMPLATES['bass-bayou'].symbols[4].id, SLOT_TEMPLATES['bass-bayou'].symbols[3].id, SLOT_TEMPLATES['bass-bayou'].symbols[4].id],
+    ], 10, undefined, {
+      freeSpin: true,
+      previousTrailStep: 11,
+    })
+    expect(stage3.collectorTrail?.stageLevel).toBe(3)
+    expect(stage3.collectorTrail?.stageMultiplier).toBe(10)
+    expect(stage3.collectorTrail?.retriggeredSpins).toBe(10)
+  })
+
+  it('produces Katana splitCells (2x / 4x) on blue-samurai and ghostblade-strike', () => {
+    for (const id of ['blue-samurai', 'ghostblade-strike'] as const) {
+      const template = SLOT_TEMPLATES[id]
+      const ace = template.symbols.find((s) => s.label === 'A')!
+      const wild = template.symbols.find((s) => s.kind === 'wild')!
+      const ten = template.symbols.find((s) => s.label === '10')!
+
+      const grid: SlotGrid = Array.from({ length: template.reels }, (_, col) =>
+        Array.from({ length: template.rows }, (_, row) => {
+          if (col === 1 && row === 1) return wild.id
+          if (col === 2 && row === 1) return wild.id
+          return row === 1 ? ace.id : ten.id
+        }),
+      )
+
+      const evalRes = evaluateSlot(id, grid, 10)
+      expect(evalRes.signatureMechanic).toBe('katana-xsplit')
+      expect(evalRes.splitCells!.length).toBeGreaterThanOrEqual(3)
+      // Overlap at (1,1) and (2,1) upgrades splitFactor to 4
+      expect(evalRes.splitCells!.some((sc) => sc.splitFactor === 4)).toBe(true)
+      expect(evalRes.splitCells!.some((sc) => sc.direction === 'diagonal')).toBe(true)
+      expect(evalRes.splitCells!.some((sc) => sc.direction === 'horizontal')).toBe(true)
+    }
+  })
+
+  it('computes xNudge Express nudgeReels steps and multipliers on dust-rail', () => {
+    const template = SLOT_TEMPLATES['dust-rail']
+    const ace = template.symbols.find((s) => s.label === 'A')!
+    const wild = template.symbols.find((s) => s.kind === 'wild')!
+    const ten = template.symbols.find((s) => s.label === '10')!
+
+    const grid: SlotGrid = Array.from({ length: template.reels }, (_, col) =>
+      Array.from({ length: template.rows }, (_, row) => {
+        if (col === 1 && row === 2) return wild.id
+        return row === 1 ? ace.id : ten.id
+      }),
+    )
+
+    const standard = evaluateSlot('dust-rail', grid, 10)
+    expect(standard.signatureMechanic).toBe('xnudge-express')
+    expect(standard.nudgeReels).toEqual([{ column: 1, steps: 2, multiplier: 3 }])
+    expect(standard.duelMultipliers).toEqual([{ column: 1, value: 3 }])
+
+    const superEval = evaluateSlot('dust-rail', grid, 10, undefined, { featureTier: 'super' })
+    expect(superEval.nudgeReels).toEqual([{ column: 1, steps: 2, multiplier: 5 }])
+  })
+
+  it('drifts roamingWilds across spins on miko-spirit and seeds 2 lanterns on super tier', () => {
+    const spinSuper = spinSlot('miko-spirit', 10, { featureTier: 'super', freeSpin: true })
+    expect(spinSuper.signatureMechanic).toBe('roaming-lanterns')
+    expect(spinSuper.roamingWilds!.length).toBeGreaterThanOrEqual(2)
+
+    const prevLanterns = [{ col: 2, row: 1, multiplier: 2 }]
+    const nextSpin = spinSlot('miko-spirit', 10, {
+      freeSpin: true,
+      previousRoamingWilds: prevLanterns,
+    })
+    expect(nextSpin.roamingWilds!.length).toBeGreaterThanOrEqual(1)
+    expect(nextSpin.roamingWilds!.some((w) => w.multiplier >= 3)).toBe(true)
+    const drifted = nextSpin.roamingWilds![0]
+    expect(Math.abs(drifted.col - 2)).toBeLessThanOrEqual(1)
+    expect(Math.abs(drifted.row - 1)).toBeLessThanOrEqual(1)
+  })
+
+  it('synchronizes identical adjacent reels on storm-banner (thunder-sync)', () => {
+    const freeRoll = createSlotGrid('storm-banner', { freeSpin: true })
+    expect(freeRoll.syncedReels).toBeDefined()
+    expect(freeRoll.syncedReels!.length).toBeGreaterThanOrEqual(2)
+    const [firstCol, secondCol] = freeRoll.syncedReels!
+    expect(freeRoll.symbols[secondCol]).toEqual(freeRoll.symbols[firstCol])
+
+    const evalRes = evaluateSlot('storm-banner', freeRoll.symbols, 10, freeRoll.fairness, {
+      syncedReels: freeRoll.syncedReels,
+    })
+    expect(evalRes.signatureMechanic).toBe('thunder-sync')
+    expect(evalRes.syncedReels).toEqual(freeRoll.syncedReels)
+  })
+
+  it('fills 4-stage chargeMeter and fires modifiers on forge-anvil and bassline-bonus', () => {
+    for (const id of ['forge-anvil', 'bassline-bonus'] as const) {
+      const template = SLOT_TEMPLATES[id]
+      const ace = template.symbols.find((s) => s.label === 'A')!
+      const ten = template.symbols.find((s) => s.label === '10')!
+
+      // 15 matching aces -> hits Stage 3 (mega-3x3) without cascades; +5 super charge hits Stage 4 (overdrive-5x)
+      const grid: SlotGrid = Array.from({ length: template.reels }, (_, col) =>
+        Array.from({ length: template.rows }, (_, row) => (row < 3 ? ace.id : ten.id)),
+      )
+
+      const stage3 = evaluateSlot(id, grid, 10, undefined, { allowCascades: false })
+      expect(stage3.signatureMechanic).toBe('charge-meter')
+      expect(stage3.chargeMeter).toEqual({
+        charge: 15,
+        maxCharge: 20,
+        stage: 3,
+        triggeredModifier: 'mega-3x3',
+      })
+
+      const stage4 = evaluateSlot(id, grid, 10, undefined, {
+        allowCascades: false,
+        featureTier: 'super',
+      })
+      expect(stage4.chargeMeter).toEqual({
+        charge: 20,
+        maxCharge: 20,
+        stage: 4,
+        triggeredModifier: 'overdrive-5x',
+      })
+      expect(stage4.totalPayout).toBeGreaterThan(stage3.totalPayout)
+    }
+  })
+
+  it('populates 4-cell topTrackerRow and mysteryRevealedSymbolId on megaways-tracker templates', () => {
+    const template = SLOT_TEMPLATES['mansion-megaways']
+    const bonus = template.symbols.find((s) => s.kind === 'bonus')!
+    const hero = template.symbols.find((s) => s.id.endsWith('-hero'))!
+    const ten = template.symbols.find((s) => s.label === '10')!
+    const reelHeights = [3, 3, 3, 3, 3, 3]
+    // Column 2 has only tens in main reel, so topTrackerRow bridges the 4-reel hero win!
+    const grid: SlotGrid = Array.from({ length: template.reels }, (_, col) =>
+      Array.from({ length: template.rows }, (_, row) => ((col === 0 || col === 1 || col === 3) && row === 0 ? bonus.id : ten.id)),
+    )
+
+    const evalRes = evaluateSlot('mansion-megaways', grid, 10, undefined, {
+      reelHeights,
+      topTrackerRow: [ten.id, bonus.id, ten.id, ten.id],
+    })
+    expect(evalRes.signatureMechanic).toBe('megaways-tracker')
+    expect(evalRes.topTrackerRow).toHaveLength(4)
+    expect(evalRes.mysteryRevealedSymbolId).toBe(hero.id)
+    expect(evalRes.topTrackerRow![1]).toBe(hero.id)
+    expect(evalRes.wins.some((w) => w.symbolId === hero.id && w.count >= 4)).toBe(true)
+
+    const phoenixSpin = spinSlot('phoenix-megaways', 10)
+    expect(phoenixSpin.topTrackerRow).toHaveLength(4)
+  })
+
+  it('activates overhead neon bonusWheelMultiplier on bars (vegas-wheel)', () => {
+    const template = SLOT_TEMPLATES.bars
+    const ace = template.symbols.find((s) => s.label === 'A')!
+    const wild = template.symbols.find((s) => s.kind === 'wild')!
+    const ten = template.symbols.find((s) => s.label === '10')!
+
+    const grid: SlotGrid = [
+      [ten.id, ace.id, ten.id],
+      [ten.id, wild.id, ten.id],
+      [ten.id, ace.id, ten.id],
+      [ten.id, ace.id, ten.id],
+      [ten.id, ten.id, ten.id],
+    ]
+
+    const evalRes = evaluateSlot('bars', grid, 10, undefined, { featureTier: 'super' })
+    expect(evalRes.signatureMechanic).toBe('vegas-wheel')
+    expect([5, 8, 10, 15, 25]).toContain(evalRes.bonusWheelMultiplier)
+    expect(evalRes.effectiveMultiplier).toBeGreaterThanOrEqual(evalRes.bonusWheelMultiplier!)
+  })
+
+  it('rescues a dead spin into a winning tumble cascade when sandstormTriggered fires on mummy-cascade', () => {
+    const template = SLOT_TEMPLATES['mummy-cascade']
+    const [a, k, q, j, ten] = template.symbols
+    const deadGrid: SlotGrid = [
+      [a.id, k.id, q.id, j.id],
+      [j.id, ten.id, a.id, k.id],
+      [k.id, q.id, j.id, ten.id],
+      [ten.id, a.id, k.id, q.id],
+      [q.id, j.id, ten.id, a.id],
+    ]
+
+    const evalRes = evaluateSlot('mummy-cascade', deadGrid, 10, undefined, {
+      sandstormTriggered: true,
+    })
+    expect(evalRes.signatureMechanic).toBe('sandstorm-chain')
+    expect(evalRes.sandstormTriggered).toBe(true)
+    expect(evalRes.wins.length).toBeGreaterThan(0)
+    expect(evalRes.cascades.length).toBeGreaterThanOrEqual(1)
+    expect(evalRes.totalPayout).toBeGreaterThan(0)
   })
 })

@@ -1,9 +1,10 @@
-import { nextRoll } from '../../core/rng'
+import { nextFloat, nextInt, nextRoll, shuffle } from '../../core/rng'
 import type { FairnessReceipt } from '../../core/types'
 import {
   getSlotTemplate,
   type SlotMechanicFamily,
   type SlotRollReceipt,
+  type SlotSignatureMechanic,
   type SlotSymbolDefinition,
   type SlotTemplate,
   type SlotTemplateId,
@@ -39,11 +40,134 @@ export interface SlotCollectedValue {
   value: number
 }
 
+export type HoldAndWinCoinModifier =
+  | 'coin'
+  | 'collector'
+  | 'doubler'
+  | 'payer'
+  | 'mini'
+  | 'minor'
+  | 'major'
+  | 'grand'
+
+export interface HoldAndWinCoin {
+  col: number
+  row: number
+  value: number
+  modifier: HoldAndWinCoinModifier
+}
+
+export interface HoldAndWinState {
+  triggered: boolean
+  respinsLeft: number
+  lockedCoins: HoldAndWinCoin[]
+  totalValue: number
+}
+
+export interface HoldAndWinRespinResult {
+  lockedCoins: HoldAndWinCoin[]
+  newCoins: HoldAndWinCoin[]
+  respinsLeft: number
+  finished: boolean
+  totalValue: number
+  jackpotDrop?: SlotJackpotDrop | null
+}
+
+export interface CollectorTrailState {
+  fishermanHits: number
+  trailStep: number
+  stageLevel: 0 | 1 | 2 | 3
+  stageMultiplier: number
+  retriggeredSpins: number
+  rescueTriggered: boolean
+  rescueType?: 'dynamite' | 'hook'
+}
+
+export interface DuelShowdown {
+  column: number
+  leftMult: number
+  rightMult: number
+  winnerSide: 'left' | 'right'
+  winningMult: number
+  fighterLeft: string
+  fighterRight: string
+}
+
+export interface MultiplierOrb {
+  col: number
+  row: number
+  value: number
+  color: string
+}
+
+export interface SplitCell {
+  col: number
+  row: number
+  splitFactor: 2 | 4
+  direction: 'diagonal' | 'horizontal'
+}
+
+export interface NudgeReel {
+  column: number
+  steps: number
+  multiplier: number
+}
+
+export interface RoamingWild {
+  col: number
+  row: number
+  multiplier: number
+}
+
+export type ChargeMeterModifier =
+  | 'random-wilds'
+  | 'symbol-upgrade'
+  | 'mega-3x3'
+  | 'overdrive-5x'
+
+export interface ChargeMeterState {
+  charge: number
+  maxCharge: number
+  stage: 0 | 1 | 2 | 3 | 4
+  triggeredModifier?: ChargeMeterModifier
+}
+
+export type JackpotTier = 'mini' | 'minor' | 'major' | 'grand'
+
+export interface SlotJackpotDrop {
+  tier: JackpotTier
+  multiplier: number
+  payout: number
+}
+
 export interface SpinSlotOptions {
   persistentMultiplier?: number
   freeSpin?: boolean
   guaranteedScatters?: number
   stickyWildReels?: number[]
+  featureTier?: 'boost' | 'standard' | 'super'
+  previousSpots?: Record<string, number>
+  previousGlobalOrbMult?: number
+  previousTrailStep?: number
+  previousRoamingWilds?: RoamingWild[]
+  bookSpecialSymbolId?: string
+}
+
+export interface EvaluateSlotOptions {
+  reelHeights?: number[]
+  persistentMultiplier?: number
+  allowCascades?: boolean
+  freeSpin?: boolean
+  featureTier?: 'boost' | 'standard' | 'super'
+  previousSpots?: Record<string, number>
+  previousGlobalOrbMult?: number
+  previousTrailStep?: number
+  previousRoamingWilds?: RoamingWild[]
+  roamingWilds?: RoamingWild[]
+  bookSpecialSymbolId?: string
+  topTrackerRow?: string[]
+  syncedReels?: number[]
+  sandstormTriggered?: boolean
 }
 
 export interface SlotEvaluation {
@@ -59,6 +183,7 @@ export interface SlotEvaluation {
   fairness: FairnessReceipt
   grid: SlotGrid
   mechanicFamily: SlotMechanicFamily
+  signatureMechanic: SlotSignatureMechanic
   reelHeights: number[]
   waysToWin: number
   cascades: SlotCascadeStep[]
@@ -68,6 +193,25 @@ export interface SlotEvaluation {
   collectedValues: SlotCollectedValue[]
   collectorTotal: number
   anticipationReels: number[]
+  holdAndWin?: HoldAndWinState
+  collectorTrail?: CollectorTrailState
+  duelShowdowns?: DuelShowdown[]
+  multiplierOrbs?: MultiplierOrb[]
+  globalOrbMultiplier?: number
+  multiplierSpots?: Record<string, number>
+  splitCells?: SplitCell[]
+  nudgeReels?: NudgeReel[]
+  roamingWilds?: RoamingWild[]
+  syncedReels?: number[]
+  chargeMeter?: ChargeMeterState
+  bookSpecialSymbolId?: string
+  bookExpandedReels?: number[]
+  bookScatterPayout?: number
+  topTrackerRow?: string[]
+  mysteryRevealedSymbolId?: string
+  bonusWheelMultiplier?: number
+  sandstormTriggered?: boolean
+  jackpotDrop?: SlotJackpotDrop | null
 }
 
 const linePatterns: Record<number, number[][]> = {
@@ -109,7 +253,65 @@ const linePatterns: Record<number, number[][]> = {
 
 const CASCADE_LADDER = [1, 2, 3, 5, 8, 12] as const
 const DUEL_POOL_STANDARD = [2, 3, 5, 10, 25] as const
+const DUEL_POOL_ARENA = [2, 3, 5, 10, 25, 50] as const
+const DUEL_POOL_ARENA_SUPER = [5, 10, 20, 25, 50] as const
 const DUEL_POOL_HIGH = [2, 5, 10, 25, 50, 100] as const
+const DUEL_POOL_HIGH_SUPER = [5, 10, 25, 50, 100] as const
+const ORB_POOL_STANDARD = [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 50, 100, 250, 500] as const
+const ORB_POOL_SUPER = [5, 8, 10, 15, 20, 25, 50, 100, 250, 500] as const
+const VEGAS_WHEEL_STANDARD = [2, 3, 5, 8, 10, 15, 25] as const
+const VEGAS_WHEEL_SUPER = [5, 8, 10, 15, 25] as const
+const TRAIL_STAGE_MULTS = [1, 2, 3, 10] as const
+const PAYER_VALUES = [2, 5, 10, 15, 25] as const
+const JACKPOT_MULT: Record<JackpotTier, number> = {
+  mini: 25,
+  minor: 100,
+  major: 500,
+  grand: 5000,
+}
+const JACKPOT_RANK: Record<JackpotTier, number> = {
+  mini: 1,
+  minor: 2,
+  major: 3,
+  grand: 4,
+}
+
+const DUEL_FIGHTERS_WESTERN: ReadonlyArray<[string, string]> = [
+  ['OUTLAW', 'MARSHAL'],
+  ['BANDIT', 'SHERIFF'],
+  ['DEADEYE', 'BOUNTY'],
+]
+
+const DUEL_FIGHTERS_ARENA: ReadonlyArray<[string, string]> = [
+  ['TITAN', 'STRIKER'],
+  ['BRAWLER', 'CHAMPION'],
+  ['IRONCLAD', 'KNOCKOUT'],
+]
+
+function orbColorForValue(value: number): string {
+  if (value >= 100) return '#fbbf24'
+  if (value >= 15) return '#c084fc'
+  if (value >= 6) return '#34d399'
+  return '#38bdf8'
+}
+
+function isJackpotModifier(mod: HoldAndWinCoinModifier): mod is JackpotTier {
+  return mod === 'mini' || mod === 'minor' || mod === 'major' || mod === 'grand'
+}
+
+function highestJackpotFromCoins(coins: readonly HoldAndWinCoin[], stake: number): SlotJackpotDrop | null {
+  let best: JackpotTier | null = null
+  for (const coin of coins) {
+    if (isJackpotModifier(coin.modifier)) {
+      if (!best || JACKPOT_RANK[coin.modifier] > JACKPOT_RANK[best]) {
+        best = coin.modifier
+      }
+    }
+  }
+  if (!best) return null
+  const multiplier = JACKPOT_MULT[best]
+  return { tier: best, multiplier, payout: multiplier * stake }
+}
 
 function weightedSymbol(template: SlotTemplate, roll: number): SlotSymbolDefinition {
   const total = template.symbols.reduce((sum, symbol) => sum + symbol.weight, 0)
@@ -132,6 +334,186 @@ function rollReelHeights(template: SlotTemplate): number[] {
   return Array.from({ length: template.reels }, () => template.rows)
 }
 
+function rollTopTrackerRow(template: SlotTemplate, scopePrefix: string): string[] {
+  return Array.from({ length: 4 }, (_, idx) => {
+    const r = nextRoll(`${scopePrefix}:${idx}`).roll
+    return weightedSymbol(template, r).id
+  })
+}
+
+function driftRoamingWilds(
+  template: SlotTemplate,
+  previous: readonly RoamingWild[],
+  freeSpin: boolean,
+  scopePrefix: string,
+): RoamingWild[] {
+  const drifted: RoamingWild[] = []
+  const occupied = new Map<string, number>()
+
+  for (let i = 0; i < previous.length; i++) {
+    const prev = previous[i]
+    const dc = nextInt(`${scopePrefix}:dc:${i}`, 3) - 1
+    const dr = nextInt(`${scopePrefix}:dr:${i}`, 3) - 1
+    let col = Math.max(0, Math.min(template.reels - 1, prev.col + dc))
+    let row = Math.max(0, Math.min(template.rows - 1, prev.row + dr))
+    // Ensure lantern glides to a neighboring cell whenever possible
+    if (col === prev.col && row === prev.row) {
+      col = (prev.col + 1) % template.reels
+    }
+    const key = `${col}:${row}`
+    const existingIdx = occupied.get(key)
+    const steppedMult = Math.min(10, prev.multiplier + (freeSpin ? 1 : 0))
+    if (existingIdx !== undefined) {
+      // Crossing lanterns fuse and surge their multiplier
+      drifted[existingIdx] = {
+        ...drifted[existingIdx],
+        multiplier: Math.min(10, drifted[existingIdx].multiplier + steppedMult),
+      }
+    } else {
+      occupied.set(key, drifted.length)
+      drifted.push({ col, row, multiplier: Math.max(1, steppedMult) })
+    }
+  }
+  return drifted
+}
+
+export function chooseBookSpecialSymbol(
+  templateId: SlotTemplateId | string,
+  scope = 'book-special',
+): string {
+  const template = getSlotTemplate(templateId)
+  const regulars = template.symbols.filter((s) => s.kind === 'regular')
+  const pool = regulars.length > 0 ? regulars : template.symbols
+  const idx = nextInt(`slot:${template.id}:${scope}`, pool.length)
+  return pool[idx].id
+}
+
+export function rollHoldAndWinRespin(
+  templateId: SlotTemplateId | string,
+  stake: number,
+  existingCoins: HoldAndWinCoin[],
+  respinsLeft: number,
+  scope = 'hold-win',
+): HoldAndWinRespinResult {
+  const template = getSlotTemplate(templateId)
+  const safeStake = Number.isFinite(stake) && stake > 0 ? stake : 1
+  const totalCells = template.reels * template.rows
+  const lockedCoins: HoldAndWinCoin[] = existingCoins.map((c) => ({ ...c }))
+  const occupied = new Set(lockedCoins.map((c) => `${c.col}:${c.row}`))
+
+  const openCells: Array<{ col: number; row: number }> = []
+  for (let col = 0; col < template.reels; col++) {
+    for (let row = 0; row < template.rows; row++) {
+      if (!occupied.has(`${col}:${row}`)) {
+        openCells.push({ col, row })
+      }
+    }
+  }
+
+  if (respinsLeft <= 0 || openCells.length === 0) {
+    const totalValue = lockedCoins.reduce((sum, coin) => sum + coin.value * safeStake, 0)
+    return {
+      lockedCoins,
+      newCoins: [],
+      respinsLeft: 0,
+      finished: true,
+      totalValue,
+      jackpotDrop: null,
+    }
+  }
+
+  const valuePool = template.collectorValues?.length ? template.collectorValues : [1, 2, 5, 10, 20, 50]
+  const landChance = lockedCoins.length < 8 ? 0.18 : 0.13
+  const newCoins: HoldAndWinCoin[] = []
+
+  for (const cell of openCells) {
+    const landRoll = nextFloat(`slot:${template.id}:${scope}:land:${cell.col}:${cell.row}`)
+    if (landRoll >= landChance) continue
+
+    const modRoll = nextFloat(`slot:${template.id}:${scope}:mod:${cell.col}:${cell.row}`)
+    let modifier: HoldAndWinCoinModifier = 'coin'
+    let value = 1
+
+    if (modRoll < 0.015) {
+      modifier = 'grand'
+      value = JACKPOT_MULT.grand
+    } else if (modRoll < 0.045) {
+      modifier = 'major'
+      value = JACKPOT_MULT.major
+    } else if (modRoll < 0.105) {
+      modifier = 'minor'
+      value = JACKPOT_MULT.minor
+    } else if (modRoll < 0.205) {
+      modifier = 'mini'
+      value = JACKPOT_MULT.mini
+    } else if (modRoll < 0.305) {
+      modifier = 'collector'
+      const absorbed = lockedCoins.reduce((sum, c) => sum + c.value, 0)
+      value = Math.max(2, absorbed)
+    } else if (modRoll < 0.405) {
+      modifier = 'doubler'
+      value = 2
+      if (lockedCoins.length > 0) {
+        const targetCount = Math.min(
+          lockedCoins.length,
+          2 + nextInt(`slot:${template.id}:${scope}:dbl-count:${cell.col}:${cell.row}`, 2),
+        )
+        const indices = shuffle(
+          `slot:${template.id}:${scope}:dbl-pick:${cell.col}:${cell.row}`,
+          lockedCoins.map((_, idx) => idx),
+        ).slice(0, targetCount)
+        for (const idx of indices) {
+          lockedCoins[idx] = {
+            ...lockedCoins[idx],
+            value: Math.min(5000, lockedCoins[idx].value * 2),
+          }
+        }
+      }
+    } else if (modRoll < 0.505) {
+      modifier = 'payer'
+      const pIdx = nextInt(`slot:${template.id}:${scope}:payer-val:${cell.col}:${cell.row}`, PAYER_VALUES.length)
+      value = PAYER_VALUES[pIdx]
+      for (let i = 0; i < lockedCoins.length; i++) {
+        lockedCoins[i] = {
+          ...lockedCoins[i],
+          value: Math.min(5000, lockedCoins[i].value + value),
+        }
+      }
+    } else {
+      modifier = 'coin'
+      const vRoll = nextFloat(`slot:${template.id}:${scope}:val:${cell.col}:${cell.row}`)
+      const vIdx = Math.min(valuePool.length - 1, Math.floor(Math.pow(vRoll, 1.45) * valuePool.length))
+      value = valuePool[vIdx]
+    }
+
+    const coin: HoldAndWinCoin = { col: cell.col, row: cell.row, value, modifier }
+    newCoins.push(coin)
+    lockedCoins.push(coin)
+  }
+
+  const allFilled = lockedCoins.length >= totalCells
+  const nextRespinsLeft = allFilled ? 0 : newCoins.length > 0 ? 3 : Math.max(0, respinsLeft - 1)
+  const finished = allFilled || nextRespinsLeft <= 0
+  let jackpotDrop = highestJackpotFromCoins(newCoins, safeStake)
+  if (allFilled && (!jackpotDrop || jackpotDrop.tier !== 'grand')) {
+    jackpotDrop = {
+      tier: 'grand',
+      multiplier: JACKPOT_MULT.grand,
+      payout: JACKPOT_MULT.grand * safeStake,
+    }
+  }
+  const totalValue = lockedCoins.reduce((sum, coin) => sum + coin.value * safeStake, 0)
+
+  return {
+    lockedCoins,
+    newCoins,
+    respinsLeft: nextRespinsLeft,
+    finished,
+    totalValue,
+    jackpotDrop,
+  }
+}
+
 export function createSlotGrid(templateId: SlotTemplateId | string, options?: SpinSlotOptions): SlotRollReceipt {
   const template = getSlotTemplate(templateId)
   const reelHeights = rollReelHeights(template)
@@ -144,8 +526,80 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
     })
   ))
 
-  // Apply sticky wild reels during Free Spins for expanding-wilds titles
   const wildSym = template.symbols.find((s) => s.kind === 'wild')
+  const scatterSym = template.symbols.find((s) => s.kind === 'scatter')
+  const bonusSym = template.symbols.find((s) => s.kind === 'bonus')
+
+  // Top tracker row for Megaways Tracker titles
+  const topTrackerRow =
+    template.signatureMechanic === 'megaways-tracker'
+      ? rollTopTrackerRow(template, `slot:${template.id}:top-tracker`)
+      : undefined
+
+  // Thunder Sync: link 2 (or 3) adjacent reels with identical columns
+  let syncedReels: number[] | undefined
+  if (template.signatureMechanic === 'thunder-sync') {
+    const triggerChance =
+      options?.freeSpin || options?.featureTier === 'super'
+        ? 1
+        : options?.featureTier === 'boost'
+          ? 0.55
+          : 0.4
+    if (nextFloat(`slot:${template.id}:sync-trigger`) < triggerChance) {
+      const tripleChance = options?.featureTier === 'super' ? 0.65 : 0.22
+      const syncCount =
+        template.reels >= 3 && nextFloat(`slot:${template.id}:sync-size`) < tripleChance ? 3 : 2
+      const startCol = nextInt(`slot:${template.id}:sync-start`, Math.max(1, template.reels - syncCount + 1))
+      syncedReels = Array.from({ length: syncCount }, (_, offset) => startCol + offset)
+      for (let i = 1; i < syncedReels.length; i++) {
+        const targetCol = syncedReels[i]
+        symbols[targetCol] = [...symbols[startCol]]
+      }
+    }
+  }
+
+  // Roaming Lanterns: drift existing lanterns or seed super starting lanterns
+  let roamingWilds: RoamingWild[] | undefined
+  if (template.signatureMechanic === 'roaming-lanterns' && wildSym) {
+    if (options?.previousRoamingWilds?.length) {
+      roamingWilds = driftRoamingWilds(
+        template,
+        options.previousRoamingWilds,
+        Boolean(options.freeSpin),
+        `slot:${template.id}:roam`,
+      )
+    } else if (options?.featureTier === 'super') {
+      roamingWilds = [
+        { col: 1, row: Math.min(1, template.rows - 1), multiplier: 2 },
+        { col: Math.min(3, template.reels - 1), row: Math.min(2, template.rows - 1), multiplier: 2 },
+      ]
+    }
+    if (roamingWilds?.length) {
+      for (const lantern of roamingWilds) {
+        symbols[lantern.col][lantern.row] = wildSym.id
+      }
+    }
+  }
+
+  // Boost / Super tier enhancements on grid generation
+  if (options?.featureTier === 'boost' && scatterSym) {
+    if (nextFloat(`slot:${template.id}:boost-scatter`) < 0.25) {
+      const c = nextInt(`slot:${template.id}:boost-scatter-col`, template.reels)
+      const h = Math.max(1, reelHeights[c] ?? template.rows)
+      const r = nextInt(`slot:${template.id}:boost-scatter-row`, h)
+      symbols[c][r] = scatterSym.id
+    }
+  }
+  if (options?.featureTier === 'super' && template.signatureMechanic === 'hold-and-win' && bonusSym) {
+    // Guarantee at least 3 vault coins on Super Hold & Win entry
+    for (let i = 0; i < 3; i++) {
+      const col = Math.min(template.reels - 1, i + 1)
+      const row = nextInt(`slot:${template.id}:super-hw-row:${i}`, template.rows)
+      symbols[col][row] = bonusSym.id
+    }
+  }
+
+  // Apply sticky wild reels during Free Spins for expanding-wilds titles
   if (wildSym && options?.stickyWildReels?.length) {
     for (const col of options.stickyWildReels) {
       if (col >= 0 && col < template.reels) {
@@ -158,7 +612,6 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
   }
 
   // Practice Feature Trigger: deterministically place guaranteed scatters on distinct reels
-  const scatterSym = template.symbols.find((s) => s.kind === 'scatter')
   const neededScatters = Math.min(template.reels, Math.max(0, options?.guaranteedScatters ?? 0))
   if (scatterSym && neededScatters > 0) {
     for (let i = 0; i < neededScatters; i++) {
@@ -174,6 +627,9 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
     templateId: template.id,
     symbols,
     reelHeights,
+    ...(topTrackerRow ? { topTrackerRow } : {}),
+    ...(syncedReels ? { syncedReels } : {}),
+    ...(roamingWilds ? { roamingWilds } : {}),
   }
 }
 
@@ -204,6 +660,7 @@ function evaluateMegawaysGrid(
   grid: SlotGrid,
   reelHeights: number[],
   stake: number,
+  topTrackerRow?: string[],
 ): SlotWin[] {
   const wins: SlotWin[] = []
   const regularSymbols = template.symbols.filter((s) => s.kind === 'regular')
@@ -221,9 +678,20 @@ function evaluateMegawaysGrid(
           colMatches.push([col, row])
         }
       }
-      if (colMatches.length > 0) {
+      let trackerMatch = 0
+      if (topTrackerRow && col >= 1 && col <= 4) {
+        const trackerSymId = topTrackerRow[col - 1]
+        if (trackerSymId) {
+          const trackerSym = symbolAt(template, trackerSymId)
+          if (trackerSym.id === sym.id || trackerSym.kind === 'wild') {
+            trackerMatch = 1
+          }
+        }
+      }
+      const totalColMatches = colMatches.length + trackerMatch
+      if (totalColMatches > 0) {
         consecutiveReels += 1
-        waysCount *= colMatches.length
+        waysCount *= totalColMatches
         cells.push(...colMatches)
       } else {
         break
@@ -316,9 +784,10 @@ function dropCascadeGrid(
   winningCells: Array<[number, number]>,
   reelHeights: number[],
   stepIndex: number,
-): SlotGrid {
+): { nextGrid: SlotGrid; incomingCoords: Array<[number, number]> } {
   const removeSet = new Set(winningCells.map(([c, r]) => `${c}:${r}`))
-  return grid.map((col, colIndex) => {
+  const incomingCoords: Array<[number, number]> = []
+  const nextGrid = grid.map((col, colIndex) => {
     const activeH = Math.min(reelHeights[colIndex] ?? template.rows, col.length)
     const survivors: string[] = []
     for (let row = 0; row < activeH; row++) {
@@ -326,12 +795,43 @@ function dropCascadeGrid(
     }
     const missing = activeH - survivors.length
     const incoming: string[] = Array.from({ length: missing }, (_, idx) => {
+      incomingCoords.push([colIndex, idx])
       const r = nextRoll(`slot:${template.id}:cascade:${stepIndex}:${colIndex}:${idx}`).roll
       return weightedSymbol(template, r).id
     })
     const tail = col.slice(activeH)
     return [...incoming, ...survivors, ...tail]
   })
+  return { nextGrid, incomingCoords }
+}
+
+function detectSyncedReels(grid: SlotGrid, reelHeights: number[]): number[] {
+  const syncedSet = new Set<number>()
+  for (let col = 0; col < grid.length - 1; col++) {
+    const hA = Math.min(reelHeights[col] ?? grid[col].length, grid[col].length)
+    const hB = Math.min(reelHeights[col + 1] ?? grid[col + 1].length, grid[col + 1].length)
+    if (hA !== hB || hA === 0) continue
+    let identical = true
+    for (let row = 0; row < hA; row++) {
+      if (grid[col][row] !== grid[col + 1][row]) {
+        identical = false
+        break
+      }
+    }
+    if (identical) {
+      syncedSet.add(col)
+      syncedSet.add(col + 1)
+    }
+  }
+  return Array.from(syncedSet).sort((a, b) => a - b)
+}
+
+function rollOrbValue(templateId: SlotTemplateId, scope: string, isSuper: boolean): number {
+  const pool = isSuper ? ORB_POOL_SUPER : ORB_POOL_STANDARD
+  const roll = nextFloat(`slot:${templateId}:orb:${scope}`)
+  const skew = isSuper ? 1.5 : 2.2
+  const idx = Math.min(pool.length - 1, Math.floor(Math.pow(roll, skew) * pool.length))
+  return pool[idx]
 }
 
 export function evaluateSlot(
@@ -339,63 +839,201 @@ export function evaluateSlot(
   grid: SlotGrid,
   stake = 1,
   fairness?: FairnessReceipt,
-  options?: {
-    reelHeights?: number[]
-    persistentMultiplier?: number
-    allowCascades?: boolean
-  },
+  options?: EvaluateSlotOptions,
 ): SlotEvaluation {
   const template = getSlotTemplate(templateId)
   const safeStake = Number.isFinite(stake) && stake > 0 ? stake : 1
   const reelHeights = options?.reelHeights ?? Array.from({ length: template.reels }, () => template.rows)
+  const isSuper = options?.featureTier === 'super'
+  const isFreeSpin = Boolean(options?.freeSpin)
   const waysToWin =
     template.mechanicFamily === 'megaways'
       ? reelHeights.reduce((prod, h) => prod * h, 1)
       : (linePatterns[template.rows] ?? linePatterns[3]).length
 
-  // Expanding / Duel Wilds: expand wild columns & assign duel multipliers
+  const workingGrid: SlotGrid = grid.map((col) => [...col])
+  const scatter = template.symbols.find((symbol) => symbol.kind === 'scatter')
+  const bonus = template.symbols.find((symbol) => symbol.kind === 'bonus')
+  const multiplierSymbol = template.symbols.find((symbol) => symbol.kind === 'multiplier')
+  const wildSymbol = template.symbols.find((symbol) => symbol.kind === 'wild')
+
+  // Roaming Lanterns: handle direct evaluateSlot calls with previousRoamingWilds
+  let roamingWilds: RoamingWild[] | undefined
+  if (template.signatureMechanic === 'roaming-lanterns' && wildSymbol) {
+    if (options?.roamingWilds) {
+      roamingWilds = options.roamingWilds.map((w) => ({ ...w }))
+    } else if (options?.previousRoamingWilds?.length) {
+      roamingWilds = driftRoamingWilds(
+        template,
+        options.previousRoamingWilds,
+        isFreeSpin,
+        `slot:${template.id}:eval-roam`,
+      )
+      for (const lantern of roamingWilds) {
+        workingGrid[lantern.col][lantern.row] = wildSymbol.id
+      }
+    } else {
+      roamingWilds = []
+    }
+    const existingKeys = new Set(roamingWilds.map((w) => `${w.col}:${w.row}`))
+    for (let col = 0; col < template.reels; col++) {
+      for (let row = 0; row < template.rows; row++) {
+        if (workingGrid[col][row] === wildSymbol.id && !existingKeys.has(`${col}:${row}`)) {
+          roamingWilds.push({ col, row, multiplier: isSuper ? 2 : 1 })
+          existingKeys.add(`${col}:${row}`)
+        }
+      }
+    }
+  }
+
+  // Thunder Sync detection / passthrough
+  let syncedReels: number[] | undefined
+  if (template.signatureMechanic === 'thunder-sync') {
+    syncedReels = options?.syncedReels ?? detectSyncedReels(workingGrid, reelHeights)
+  }
+
+  // Expanding / Duel / xSplit / xNudge / Roaming Wilds
   const expandedWildReels: number[] = []
   const duelMultipliers: SlotDuelMultiplier[] = []
-  const workingGrid: SlotGrid = grid.map((col) => [...col])
+  let duelShowdowns: DuelShowdown[] | undefined
+  let splitCells: SplitCell[] | undefined
+  let nudgeReels: NudgeReel[] | undefined
 
-  if (template.mechanicFamily === 'expanding-wilds') {
-    const wildSym = template.symbols.find((s) => s.kind === 'wild')
-    const pool = (template.duelMaxMultiplier ?? 25) >= 100 ? DUEL_POOL_HIGH : DUEL_POOL_STANDARD
-    if (wildSym) {
-      for (let col = 0; col < template.reels; col++) {
-        const hasWild = workingGrid[col]?.some((id) => id === wildSym.id)
-        if (hasWild) {
-          expandedWildReels.push(col)
-          for (let row = 0; row < template.rows; row++) {
-            workingGrid[col][row] = wildSym.id
+  if (template.mechanicFamily === 'expanding-wilds' && wildSymbol) {
+    if (template.signatureMechanic === 'duel-vs') duelShowdowns = []
+    if (template.signatureMechanic === 'katana-xsplit') splitCells = []
+    if (template.signatureMechanic === 'xnudge-express') nudgeReels = []
+
+    const splitMap = new Map<string, SplitCell>()
+
+    for (let col = 0; col < template.reels; col++) {
+      const firstWildRow = workingGrid[col]?.findIndex((id) => id === wildSymbol.id) ?? -1
+      if (firstWildRow >= 0) {
+        expandedWildReels.push(col)
+        for (let row = 0; row < template.rows; row++) {
+          workingGrid[col][row] = wildSymbol.id
+        }
+
+        if (template.signatureMechanic === 'duel-vs') {
+          const isHigh = (template.duelMaxMultiplier ?? 25) >= 100
+          const pool = isHigh
+            ? (isSuper ? DUEL_POOL_HIGH_SUPER : DUEL_POOL_HIGH)
+            : (isSuper ? DUEL_POOL_ARENA_SUPER : DUEL_POOL_ARENA)
+          const skew = isSuper ? 1.15 : 1.55
+          const leftRoll = nextFloat(`slot:${template.id}:duel-left:${col}`)
+          const rightRoll = nextFloat(`slot:${template.id}:duel-right:${col}`)
+          const leftMult = pool[Math.min(pool.length - 1, Math.floor(Math.pow(leftRoll, skew) * pool.length))]
+          const rightMult = pool[Math.min(pool.length - 1, Math.floor(Math.pow(rightRoll, skew) * pool.length))]
+          const winnerSide: 'left' | 'right' =
+            nextFloat(`slot:${template.id}:duel-winner:${col}`) < 0.5 ? 'left' : 'right'
+          const winningMult = winnerSide === 'left' ? leftMult : rightMult
+          const fighters = isHigh ? DUEL_FIGHTERS_WESTERN : DUEL_FIGHTERS_ARENA
+          const pair = fighters[col % fighters.length]
+          duelShowdowns!.push({
+            column: col,
+            leftMult,
+            rightMult,
+            winnerSide,
+            winningMult,
+            fighterLeft: pair[0],
+            fighterRight: pair[1],
+          })
+          duelMultipliers.push({ column: col, value: winningMult })
+        } else if (template.signatureMechanic === 'xnudge-express') {
+          const steps = Math.max(1, firstWildRow === 0 ? template.rows - 1 : firstWildRow)
+          const nudgeMult = 1 + steps + (isSuper ? 2 : 0)
+          nudgeReels!.push({ column: col, steps, multiplier: nudgeMult })
+          duelMultipliers.push({ column: col, value: nudgeMult })
+        } else if (template.signatureMechanic === 'katana-xsplit') {
+          const direction: 'diagonal' | 'horizontal' = col % 2 === 1 ? 'diagonal' : 'horizontal'
+          const targets: Array<[number, number]> = []
+          if (direction === 'diagonal') {
+            for (let offset = -1; offset <= 1; offset++) {
+              const tc = col + offset
+              const tr = firstWildRow + offset
+              if (tc >= 0 && tc < template.reels && tr >= 0 && tr < template.rows) {
+                targets.push([tc, tr])
+              }
+            }
+          } else {
+            for (let offset = -1; offset <= 1; offset++) {
+              const tc = col + offset
+              if (tc >= 0 && tc < template.reels) {
+                targets.push([tc, firstWildRow])
+              }
+            }
           }
+          for (const [tc, tr] of targets) {
+            const key = `${tc}:${tr}`
+            const existing = splitMap.get(key)
+            if (existing) {
+              splitMap.set(key, { ...existing, splitFactor: 4 })
+            } else {
+              splitMap.set(key, {
+                col: tc,
+                row: tr,
+                splitFactor: isSuper ? 4 : 2,
+                direction,
+              })
+            }
+          }
+          const roll = nextRoll(`slot:${template.id}:duel-mult:${col}`).roll
+          const idx = Math.min(DUEL_POOL_STANDARD.length - 1, Math.floor(Math.pow(roll, 1.6) * DUEL_POOL_STANDARD.length))
+          duelMultipliers.push({ column: col, value: DUEL_POOL_STANDARD[idx] })
+        } else if (template.signatureMechanic === 'roaming-lanterns') {
+          const colLanterns = (roamingWilds ?? []).filter((w) => w.col === col)
+          const lanternSum = colLanterns.reduce((sum, w) => sum + w.multiplier, 0)
+          const roll = nextRoll(`slot:${template.id}:duel-mult:${col}`).roll
+          const baseIdx = Math.min(DUEL_POOL_STANDARD.length - 1, Math.floor(Math.pow(roll, 1.6) * DUEL_POOL_STANDARD.length))
+          const value = Math.max(DUEL_POOL_STANDARD[baseIdx], lanternSum)
+          duelMultipliers.push({ column: col, value })
+        } else {
+          const pool = (template.duelMaxMultiplier ?? 25) >= 100 ? DUEL_POOL_HIGH : DUEL_POOL_STANDARD
           const roll = nextRoll(`slot:${template.id}:duel-mult:${col}`).roll
           const idx = Math.min(pool.length - 1, Math.floor(Math.pow(roll, 1.6) * pool.length))
           duelMultipliers.push({ column: col, value: pool[idx] })
         }
       }
     }
+
+    if (splitCells) {
+      splitCells = Array.from(splitMap.values())
+    }
   }
 
-  // Mansion Megaways mystery reveal: transform bonus cells into a single matching premium symbol
+  // Top tracker row + Mansion Megaways mystery reveal
+  let topTrackerRow: string[] | undefined
+  let mysteryRevealedSymbolId: string | undefined
+  if (template.signatureMechanic === 'megaways-tracker') {
+    topTrackerRow = options?.topTrackerRow
+      ? [...options.topTrackerRow]
+      : rollTopTrackerRow(template, `slot:${template.id}:eval-tracker`)
+  }
+
   if (template.id === 'mansion-megaways') {
-    const bonusSym = template.symbols.find((s) => s.kind === 'bonus')
     const heroSym = template.symbols.find((s) => s.id.endsWith('-hero')) ?? template.symbols[0]
-    if (bonusSym && workingGrid.some((col, c) => col.slice(0, reelHeights[c]).includes(bonusSym.id))) {
+    const hasBonusInGrid =
+      bonus && workingGrid.some((col, c) => col.slice(0, reelHeights[c]).includes(bonus.id))
+    const hasBonusInTracker = bonus && topTrackerRow?.includes(bonus.id)
+    if (bonus && (hasBonusInGrid || hasBonusInTracker)) {
+      mysteryRevealedSymbolId = heroSym.id
       for (let col = 0; col < template.reels; col++) {
         for (let row = 0; row < (reelHeights[col] ?? template.rows); row++) {
-          if (workingGrid[col][row] === bonusSym.id) {
+          if (workingGrid[col][row] === bonus.id) {
             workingGrid[col][row] = heroSym.id
           }
         }
+      }
+      if (topTrackerRow) {
+        topTrackerRow = topTrackerRow.map((id) => (id === bonus.id ? heroSym.id : id))
       }
     }
   }
 
   // Evaluate wins according to template mechanic family
-  const evaluateOnce = (g: SlotGrid): SlotWin[] => {
+  const evaluateOnce = (g: SlotGrid, tracker?: string[]): SlotWin[] => {
     if (template.mechanicFamily === 'megaways') {
-      return evaluateMegawaysGrid(template, g, reelHeights, safeStake)
+      return evaluateMegawaysGrid(template, g, reelHeights, safeStake, tracker)
     }
     if (template.mechanicFamily === 'tumble') {
       return evaluateClusterGrid(template, g, safeStake)
@@ -406,7 +1044,46 @@ export function evaluateSlot(
       .filter((win): win is SlotWin => Boolean(win))
   }
 
-  const wins = evaluateOnce(workingGrid)
+  let wins = evaluateOnce(workingGrid, topTrackerRow)
+
+  // Sandstorm Chain (Mummy Cascade): rescue dead spins into a guaranteed winning tumble cluster
+  let sandstormTriggered: boolean | undefined
+  if (template.signatureMechanic === 'sandstorm-chain') {
+    sandstormTriggered = false
+    if (wins.length === 0) {
+      const triggerChance = isFreeSpin || isSuper ? 0.55 : 0.25
+      const shouldSweep =
+        options?.sandstormTriggered === true ||
+        (options?.sandstormTriggered !== false &&
+          nextFloat(`slot:${template.id}:sandstorm-trigger`) < triggerChance)
+      if (shouldSweep) {
+        sandstormTriggered = true
+        const regulars = template.symbols.filter((s) => s.kind === 'regular')
+        const targetSym = isSuper
+          ? (template.symbols.find((s) => s.id.endsWith('-hero')) ?? regulars[0])
+          : regulars[nextInt(`slot:${template.id}:sandstorm-sym`, regulars.length)]
+        for (let col = 0; col < Math.min(3, template.reels); col++) {
+          for (let row = 1; row < Math.min(3, template.rows); row++) {
+            workingGrid[col][row] = targetSym.id
+          }
+        }
+        wins = evaluateOnce(workingGrid, topTrackerRow)
+      }
+    }
+  }
+
+  // Apply Katana xSplit bonuses to payline wins touching split cells
+  if (template.signatureMechanic === 'katana-xsplit' && splitCells?.length && wins.length > 0) {
+    const splitLookup = new Map(splitCells.map((sc) => [`${sc.col}:${sc.row}`, sc.splitFactor]))
+    wins = wins.map((w) => {
+      let extraFactor = 1
+      for (const [c, r] of w.cells) {
+        const sf = splitLookup.get(`${c}:${r}`)
+        if (sf) extraFactor += sf - 1
+      }
+      return extraFactor > 1 ? { ...w, amount: w.amount * extraFactor } : w
+    })
+  }
 
   // Scatters, bonus, and multiplier symbols across active cells
   const activeFlat: string[] = []
@@ -417,17 +1094,12 @@ export function evaluateSlot(
     }
   }
 
-  const scatter = template.symbols.find((symbol) => symbol.kind === 'scatter')
-  const bonus = template.symbols.find((symbol) => symbol.kind === 'bonus')
-  const multiplierSymbol = template.symbols.find((symbol) => symbol.kind === 'multiplier')
-  const wildSymbol = template.symbols.find((symbol) => symbol.kind === 'wild')
-
   const scatterCount = scatter ? activeFlat.filter((id) => id === scatter.id).length : 0
   const bonusCount = bonus ? activeFlat.filter((id) => id === bonus.id).length : 0
   const multiplierCount = multiplierSymbol ? activeFlat.filter((id) => id === multiplierSymbol.id).length : 0
   const wildCount = wildSymbol ? activeFlat.filter((id) => id === wildSymbol.id).length : 0
 
-  const freeSpinsAwarded = scatterCount >= 3 ? template.freeSpinCount + Math.max(0, scatterCount - 3) * 2 : 0
+  let freeSpinsAwarded = scatterCount >= 3 ? template.freeSpinCount + Math.max(0, scatterCount - 3) * 2 : 0
   // Keep base multiplier formula invariant for deterministic unit tests (1..5.5)
   const multiplier = template.multiplier * (1 + (bonusCount >= 3 ? 1 : 0) + (scatterCount >= 4 ? 0.5 : 0) + Math.min(3, multiplierCount))
   const scatterPayout = scatter?.payouts[scatterCount] ? safeStake * scatter.payouts[scatterCount] : 0
@@ -435,6 +1107,11 @@ export function evaluateSlot(
   // Collector & Hold-and-Win money values
   const collectedValues: SlotCollectedValue[] = []
   let collectorTotal = 0
+  let holdAndWin: HoldAndWinState | undefined
+  let collectorTrail: CollectorTrailState | undefined
+  let jackpotDrop: SlotJackpotDrop | null = null
+  let holdAndWinBonusDelta = 0
+
   if (template.mechanicFamily === 'collector' && template.collectorValues?.length) {
     const valuePool = template.collectorValues
     for (let col = 0; col < template.reels; col++) {
@@ -450,9 +1127,189 @@ export function evaluateSlot(
     if (collectedValues.length > 0 && (wildCount > 0 || collectedValues.length >= 3)) {
       collectorTotal = collectedValues.reduce((sum, item) => sum + item.value * safeStake, 0)
     }
+
+    if (template.signatureMechanic === 'hold-and-win') {
+      const triggered = collectedValues.length >= 3
+      const lockedCoins: HoldAndWinCoin[] = collectedValues.map((item, idx) => {
+        if (!triggered) {
+          return { col: item.column, row: item.row, value: item.value, modifier: 'coin' }
+        }
+        if (isSuper && idx === 0) {
+          return { col: item.column, row: item.row, value: item.value, modifier: 'collector' }
+        }
+        const modRoll = nextFloat(`slot:${template.id}:hw-init-mod:${item.column}:${item.row}`)
+        if (modRoll < 0.02) return { col: item.column, row: item.row, value: JACKPOT_MULT.major, modifier: 'major' }
+        if (modRoll < 0.07) return { col: item.column, row: item.row, value: JACKPOT_MULT.minor, modifier: 'minor' }
+        if (modRoll < 0.16) return { col: item.column, row: item.row, value: JACKPOT_MULT.mini, modifier: 'mini' }
+        if (modRoll < 0.24) return { col: item.column, row: item.row, value: item.value, modifier: 'collector' }
+        if (modRoll < 0.32) return { col: item.column, row: item.row, value: item.value, modifier: 'doubler' }
+        if (modRoll < 0.38) return { col: item.column, row: item.row, value: item.value, modifier: 'payer' }
+        return { col: item.column, row: item.row, value: item.value, modifier: 'coin' }
+      })
+
+      if (triggered) {
+        const baseSum = lockedCoins.reduce((sum, c) => sum + c.value, 0)
+        for (let i = 0; i < lockedCoins.length; i++) {
+          const c = lockedCoins[i]
+          if (c.modifier === 'collector') {
+            lockedCoins[i] = { ...c, value: Math.max(c.value, baseSum) }
+          } else if (c.modifier === 'doubler') {
+            for (let j = 0; j < lockedCoins.length; j++) {
+              if (j !== i && j < 3) {
+                lockedCoins[j] = { ...lockedCoins[j], value: Math.min(5000, lockedCoins[j].value * 2) }
+              }
+            }
+          } else if (c.modifier === 'payer') {
+            for (let j = 0; j < lockedCoins.length; j++) {
+              if (j !== i) {
+                lockedCoins[j] = { ...lockedCoins[j], value: Math.min(5000, lockedCoins[j].value + c.value) }
+              }
+            }
+          }
+        }
+        jackpotDrop = highestJackpotFromCoins(lockedCoins, safeStake)
+      }
+
+      const hwTotalValue = lockedCoins.reduce((sum, c) => sum + c.value * safeStake, 0)
+      holdAndWin = {
+        triggered,
+        respinsLeft: triggered ? 3 : 0,
+        lockedCoins,
+        totalValue: hwTotalValue,
+      }
+      if (triggered && hwTotalValue > collectorTotal) {
+        holdAndWinBonusDelta = hwTotalValue - collectorTotal
+      }
+    }
+
+    if (template.signatureMechanic === 'collector-trail') {
+      let fishermanHits = wildCount
+      let rescueTriggered = false
+      let rescueType: 'dynamite' | 'hook' | undefined
+
+      // Dynamite rescue: fisherman landed with 0 fish -> blast 2-3 fish onto the grid
+      if (fishermanHits > 0 && collectedValues.length === 0) {
+        const dynChance = isFreeSpin || isSuper ? 0.55 : 0.25
+        if (nextFloat(`slot:${template.id}:rescue-dynamite`) < dynChance) {
+          rescueTriggered = true
+          rescueType = 'dynamite'
+          const spawned = 2 + nextInt(`slot:${template.id}:rescue-dyn-count`, 2)
+          for (let i = 0; i < spawned; i++) {
+            const c = nextInt(`slot:${template.id}:rescue-dyn-col:${i}`, template.reels)
+            const r = nextInt(`slot:${template.id}:rescue-dyn-row:${i}`, template.rows)
+            const vIdx = Math.min(
+              valuePool.length - 1,
+              Math.floor(Math.pow(nextFloat(`slot:${template.id}:rescue-dyn-val:${i}`), 1.4) * valuePool.length),
+            )
+            collectedValues.push({ column: c, row: r, value: valuePool[vIdx] })
+          }
+          collectorTotal = collectedValues.reduce((sum, item) => sum + item.value * safeStake, 0)
+        }
+      } else if (isFreeSpin && collectedValues.length >= 2 && fishermanHits === 0) {
+        // Hook rescue during Free Spins: reel up a Fisherman when fish landed alone
+        if (nextFloat(`slot:${template.id}:rescue-hook`) < 0.35) {
+          rescueTriggered = true
+          rescueType = 'hook'
+          fishermanHits = 1
+          collectorTotal = collectedValues.reduce((sum, item) => sum + item.value * safeStake, 0)
+        }
+      }
+
+      const prevStep = Math.max(0, Math.min(12, Math.floor(options?.previousTrailStep ?? 0)))
+      const trailStep = Math.min(12, prevStep + fishermanHits)
+      const prevStage = Math.min(3, Math.floor(prevStep / 4)) as 0 | 1 | 2 | 3
+      const stageLevel = Math.min(3, Math.floor(trailStep / 4)) as 0 | 1 | 2 | 3
+      const baseStageMult = TRAIL_STAGE_MULTS[stageLevel]
+      const stageMultiplier = isSuper ? Math.max(2, baseStageMult) : baseStageMult
+      const stagesCrossed = Math.max(0, stageLevel - prevStage)
+      const retriggeredSpins = isFreeSpin && stagesCrossed > 0 ? stagesCrossed * 10 : 0
+
+      if (collectorTotal > 0 && stageMultiplier > 1) {
+        collectorTotal *= stageMultiplier
+      }
+      freeSpinsAwarded += retriggeredSpins
+
+      collectorTrail = {
+        fishermanHits,
+        trailStep,
+        stageLevel,
+        stageMultiplier,
+        retriggeredSpins,
+        rescueTriggered,
+        ...(rescueType ? { rescueType } : {}),
+      }
+    }
   }
 
-  // Duel wild multiplier boost
+  // Multiplier Spots (Gummy Drops, Coop Cluck)
+  let multiplierSpots: Record<string, number> | undefined
+  if (template.signatureMechanic === 'multiplier-spots') {
+    multiplierSpots = { ...(options?.previousSpots ?? {}) }
+    if (isSuper && Object.keys(multiplierSpots).length === 0) {
+      multiplierSpots['1:1'] = 4
+      multiplierSpots['2:1'] = 4
+      multiplierSpots['2:2'] = 4
+      multiplierSpots['3:2'] = 4
+    }
+  }
+
+  const applyAndAdvanceSpots = (stepWins: SlotWin[]): SlotWin[] => {
+    if (!multiplierSpots) return stepWins
+    const boostedWins = stepWins.map((w) => {
+      const seenKeys = new Set<string>()
+      let spotSum = 0
+      for (const [c, r] of w.cells) {
+        const key = `${c}:${r}`
+        if (seenKeys.has(key)) continue
+        seenKeys.add(key)
+        const existing = multiplierSpots![key]
+        if (existing) spotSum += existing
+      }
+      return spotSum > 1 ? { ...w, amount: w.amount * spotSum } : w
+    })
+
+    const touchedCells = new Set<string>()
+    for (const w of stepWins) {
+      for (const [c, r] of w.cells) {
+        touchedCells.add(`${c}:${r}`)
+      }
+    }
+    for (const key of touchedCells) {
+      const current = multiplierSpots[key]
+      multiplierSpots[key] = current ? Math.min(128, current * 2) : 2
+    }
+    return boostedWins
+  }
+
+  // Orb Accumulator (Gates Ascent): gather initial multiplier orbs
+  let multiplierOrbs: MultiplierOrb[] | undefined
+  let globalOrbMultiplier: number | undefined
+  if (template.signatureMechanic === 'orb-accumulator') {
+    multiplierOrbs = []
+    if (multiplierSymbol) {
+      for (let col = 0; col < template.reels; col++) {
+        for (let row = 0; row < template.rows; row++) {
+          if (workingGrid[col]?.[row] === multiplierSymbol.id) {
+            const value = rollOrbValue(template.id, `init:${col}:${row}`, isSuper)
+            multiplierOrbs.push({ col, row, value, color: orbColorForValue(value) })
+          }
+        }
+      }
+    }
+    if (isSuper && wins.length > 0 && multiplierOrbs.length === 0) {
+      const col = nextInt(`slot:${template.id}:super-orb-col`, template.reels)
+      const row = nextInt(`slot:${template.id}:super-orb-row`, template.rows)
+      const value = rollOrbValue(template.id, 'super-guaranteed', true)
+      multiplierOrbs.push({ col, row, value, color: orbColorForValue(value) })
+    }
+  }
+
+  // Duel wild multiplier boost (+ Thunder Sync boost when linked reels hit)
+  const syncBoost =
+    template.signatureMechanic === 'thunder-sync' && syncedReels && syncedReels.length >= 2 && wins.length > 0
+      ? (syncedReels.length >= 3 ? 3 : 2)
+      : 1
+
   const duelBoost =
     duelMultipliers.length > 0 && wins.length > 0
       ? duelMultipliers.reduce((sum, d) => sum + d.value, 0)
@@ -464,24 +1321,32 @@ export function evaluateSlot(
   const cascades: SlotCascadeStep[] = []
   let cascadeTotalPayout = 0
   let maxCascadeMultiplier = 1
+  let chargeClearedCount = 0
   const canCascade =
     (options?.allowCascades ?? true) &&
     (template.mechanicFamily === 'tumble' || template.mechanicFamily === 'megaways')
 
   if (canCascade && wins.length > 0) {
     let stepGrid = workingGrid.map((c) => [...c])
+    let stepTracker = topTrackerRow ? [...topTrackerRow] : undefined
     let stepWins = wins
     let stepIdx = 0
     while (stepWins.length > 0 && stepIdx < CASCADE_LADDER.length) {
+      const boostedStepWins = applyAndAdvanceSpots(stepWins)
+      if (stepIdx === 0) {
+        wins = boostedStepWins
+      }
       const stepMult = CASCADE_LADDER[stepIdx]
       maxCascadeMultiplier = stepMult
-      const stepWinCells = stepWins.flatMap((w) => w.cells)
-      const stepBase = stepWins.reduce((sum, w) => sum + w.amount, 0)
+      const stepWinCells = boostedStepWins.flatMap((w) => w.cells)
+      const uniqueStepKeys = new Set(stepWinCells.map(([c, r]) => `${c}:${r}`))
+      chargeClearedCount += uniqueStepKeys.size
+      const stepBase = boostedStepWins.reduce((sum, w) => sum + w.amount, 0)
       const stepPayout = stepBase * stepMult
       cascades.push({
         step: stepIdx + 1,
         grid: stepGrid.map((c) => [...c]),
-        wins: stepWins,
+        wins: boostedStepWins,
         winningCells: stepWinCells,
         cascadeMultiplier: stepMult,
         stepPayout,
@@ -489,25 +1354,164 @@ export function evaluateSlot(
       if (stepIdx > 0) {
         cascadeTotalPayout += stepPayout
       }
-      stepGrid = dropCascadeGrid(template, stepGrid, stepWinCells, reelHeights, stepIdx + 1)
-      stepWins = evaluateOnce(stepGrid)
+      const { nextGrid, incomingCoords } = dropCascadeGrid(template, stepGrid, stepWinCells, reelHeights, stepIdx + 1)
+      stepGrid = nextGrid
+      if (stepTracker) {
+        // Shift top tracker row left and bring in a fresh symbol on cascade
+        const fresh = weightedSymbol(template, nextRoll(`slot:${template.id}:tracker-cascade:${stepIdx + 1}`).roll).id
+        stepTracker = [...stepTracker.slice(1), fresh]
+      }
+      // Scan newly tumbled symbols for additional Zeus multiplier orbs
+      if (template.signatureMechanic === 'orb-accumulator' && multiplierSymbol && multiplierOrbs) {
+        for (const [col, row] of incomingCoords) {
+          if (stepGrid[col]?.[row] === multiplierSymbol.id) {
+            const value = rollOrbValue(template.id, `cascade:${stepIdx + 1}:${col}:${row}`, isSuper)
+            multiplierOrbs.push({ col, row, value, color: orbColorForValue(value) })
+          }
+        }
+      }
+      stepWins = evaluateOnce(stepGrid, stepTracker)
       stepIdx += 1
+    }
+  } else if (wins.length > 0 && multiplierSpots) {
+    wins = applyAndAdvanceSpots(wins)
+  }
+
+  // Finalize Orb Accumulator global multiplier
+  let orbBoost = 1
+  if (template.signatureMechanic === 'orb-accumulator') {
+    const spinOrbSum = (multiplierOrbs ?? []).reduce((sum, o) => sum + o.value, 0)
+    const prevGlobal = Math.max(0, options?.previousGlobalOrbMult ?? 0)
+    if (wins.length > 0 && spinOrbSum > 0) {
+      globalOrbMultiplier = prevGlobal + spinOrbSum
+      orbBoost = Math.max(1, globalOrbMultiplier)
+    } else if (wins.length > 0 && prevGlobal > 0 && isFreeSpin) {
+      globalOrbMultiplier = prevGlobal
+      orbBoost = Math.max(1, prevGlobal)
+    } else {
+      globalOrbMultiplier = prevGlobal
+    }
+  }
+
+  // Charge Meter (Forge Anvil, Bassline Bonus)
+  let chargeMeter: ChargeMeterState | undefined
+  let chargeBoost = 1
+  if (template.signatureMechanic === 'charge-meter') {
+    const maxCharge = 20
+    if (chargeClearedCount === 0 && wins.length > 0) {
+      chargeClearedCount = new Set(wins.flatMap((w) => w.cells.map(([c, r]) => `${c}:${r}`))).size
+    }
+    const rawCharge = chargeClearedCount + (isSuper ? 5 : 0)
+    const charge = Math.min(maxCharge, rawCharge)
+    let stage: 0 | 1 | 2 | 3 | 4 = 0
+    let triggeredModifier: ChargeMeterModifier | undefined
+    if (charge >= 20) {
+      stage = 4
+      triggeredModifier = 'overdrive-5x'
+      chargeBoost = 5
+    } else if (charge >= 15) {
+      stage = 3
+      triggeredModifier = 'mega-3x3'
+      chargeBoost = 3
+    } else if (charge >= 10) {
+      stage = 2
+      triggeredModifier = 'symbol-upgrade'
+      chargeBoost = 2
+    } else if (charge >= 5) {
+      stage = 1
+      triggeredModifier = 'random-wilds'
+      chargeBoost = 1.5
+    }
+    chargeMeter = {
+      charge,
+      maxCharge,
+      stage,
+      ...(triggeredModifier ? { triggeredModifier } : {}),
+    }
+  }
+
+  // Book Special Expanding Symbol (Scarab Spin, Tome of Life)
+  let bookSpecialSymbolId: string | undefined
+  let bookExpandedReels: number[] | undefined
+  let bookScatterPayout: number | undefined
+  if (template.signatureMechanic === 'book-expand' && (options?.bookSpecialSymbolId || isFreeSpin)) {
+    bookSpecialSymbolId =
+      options?.bookSpecialSymbolId ?? chooseBookSpecialSymbol(template.id, 'book-expand-eval')
+    const specialSym = symbolAt(template, bookSpecialSymbolId)
+    const isPremium =
+      specialSym.id.endsWith('-hero') ||
+      specialSym.id.endsWith('-mid1') ||
+      specialSym.id.endsWith('-mid2')
+    const threshold = isPremium ? 2 : 3
+    const matchingCols: number[] = []
+    for (let col = 0; col < template.reels; col++) {
+      const h = Math.min(reelHeights[col] ?? template.rows, grid[col]?.length ?? template.rows)
+      for (let row = 0; row < h; row++) {
+        if (grid[col][row] === bookSpecialSymbolId) {
+          matchingCols.push(col)
+          break
+        }
+      }
+    }
+    if (matchingCols.length >= threshold) {
+      bookExpandedReels = matchingCols
+      const payMult =
+        specialSym.payouts[matchingCols.length] ??
+        (matchingCols.length === 2 ? (specialSym.payouts[3] ?? 1.5) * 0.4 : 1)
+      bookScatterPayout = safeStake * payMult * 5
+    } else {
+      bookExpandedReels = []
+      bookScatterPayout = 0
+    }
+  }
+
+  // Vegas Neon Respin Wheel (Bars)
+  let bonusWheelMultiplier: number | undefined
+  if (template.signatureMechanic === 'vegas-wheel') {
+    const shouldSpinWheel =
+      (wins.length > 0 &&
+        (wildCount > 0 ||
+          bonusCount >= 2 ||
+          scatterCount >= 2 ||
+          isFreeSpin ||
+          isSuper ||
+          nextFloat(`slot:${template.id}:vegas-wheel-trigger`) < 0.35)) ||
+      bonusCount >= 3 ||
+      scatterCount >= 3
+    if (shouldSpinWheel) {
+      const wheelPool = isSuper ? VEGAS_WHEEL_SUPER : VEGAS_WHEEL_STANDARD
+      const wRoll = nextFloat(`slot:${template.id}:vegas-wheel-spin`)
+      const wIdx = Math.min(wheelPool.length - 1, Math.floor(Math.pow(wRoll, 1.7) * wheelPool.length))
+      bonusWheelMultiplier = wheelPool[wIdx]
+      if (bonusWheelMultiplier === 25 && bonusCount >= 3) {
+        jackpotDrop = { tier: 'mini', multiplier: JACKPOT_MULT.mini, payout: JACKPOT_MULT.mini * safeStake }
+      }
     }
   }
 
   const baseLineWin = wins.reduce((sum, win) => sum + win.amount, 0)
+  const wheelBoost = bonusWheelMultiplier && wins.length > 0 ? bonusWheelMultiplier : 1
+  const lineMechanicBoost =
+    (duelMultipliers.length > 0 && wins.length > 0 ? duelBoost : 1) *
+    syncBoost *
+    wheelBoost
+
+  const tumbleMechanicBoost = orbBoost * (wins.length > 0 ? chargeBoost : 1)
+
   const effectiveMultiplier =
     multiplier *
-    (duelMultipliers.length > 0 && wins.length > 0 ? duelBoost : 1) *
+    lineMechanicBoost *
     maxCascadeMultiplier *
+    tumbleMechanicBoost *
     persistentMult
 
   const totalPayout =
-    (baseLineWin * (duelMultipliers.length > 0 && wins.length > 0 ? duelBoost : 1) + scatterPayout) *
+    (baseLineWin * lineMechanicBoost * tumbleMechanicBoost + scatterPayout) *
       multiplier *
       persistentMult +
-    cascadeTotalPayout * persistentMult +
-    collectorTotal * persistentMult
+    cascadeTotalPayout * tumbleMechanicBoost * persistentMult +
+    (collectorTotal + holdAndWinBonusDelta) * persistentMult +
+    (bookScatterPayout ?? 0) * persistentMult
 
   const winningCells = wins.flatMap((win) => win.cells)
   if (scatterCount >= 3) {
@@ -520,8 +1524,16 @@ export function evaluateSlot(
   if (collectorTotal > 0) {
     collectedValues.forEach((c) => winningCells.push([c.column, c.row]))
   }
+  if (bookExpandedReels?.length) {
+    for (const col of bookExpandedReels) {
+      for (let row = 0; row < (reelHeights[col] ?? template.rows); row++) {
+        winningCells.push([col, row])
+      }
+    }
+  }
 
   const anticipationReels = computeAnticipationReels(template, grid, reelHeights)
+  const outputGrid = sandstormTriggered ? workingGrid : grid
 
   return {
     stake: safeStake,
@@ -534,8 +1546,9 @@ export function evaluateSlot(
     bonusTriggered: bonusCount >= 3 || (template.mechanicFamily === 'collector' && collectedValues.length >= 3),
     winningCells,
     fairness: fairness ?? nextRoll(`slot:${template.id}:evaluation`),
-    grid,
+    grid: outputGrid,
     mechanicFamily: template.mechanicFamily,
+    signatureMechanic: template.signatureMechanic,
     reelHeights,
     waysToWin,
     cascades,
@@ -545,6 +1558,25 @@ export function evaluateSlot(
     collectedValues,
     collectorTotal,
     anticipationReels,
+    ...(holdAndWin !== undefined ? { holdAndWin } : {}),
+    ...(collectorTrail !== undefined ? { collectorTrail } : {}),
+    ...(duelShowdowns !== undefined ? { duelShowdowns } : {}),
+    ...(multiplierOrbs !== undefined ? { multiplierOrbs } : {}),
+    ...(globalOrbMultiplier !== undefined ? { globalOrbMultiplier } : {}),
+    ...(multiplierSpots !== undefined ? { multiplierSpots } : {}),
+    ...(splitCells !== undefined ? { splitCells } : {}),
+    ...(nudgeReels !== undefined ? { nudgeReels } : {}),
+    ...(roamingWilds !== undefined ? { roamingWilds } : {}),
+    ...(syncedReels !== undefined ? { syncedReels } : {}),
+    ...(chargeMeter !== undefined ? { chargeMeter } : {}),
+    ...(bookSpecialSymbolId !== undefined ? { bookSpecialSymbolId } : {}),
+    ...(bookExpandedReels !== undefined ? { bookExpandedReels } : {}),
+    ...(bookScatterPayout !== undefined ? { bookScatterPayout } : {}),
+    ...(topTrackerRow !== undefined ? { topTrackerRow } : {}),
+    ...(mysteryRevealedSymbolId !== undefined ? { mysteryRevealedSymbolId } : {}),
+    ...(bonusWheelMultiplier !== undefined ? { bonusWheelMultiplier } : {}),
+    ...(sandstormTriggered !== undefined ? { sandstormTriggered } : {}),
+    jackpotDrop,
   }
 }
 
@@ -558,6 +1590,16 @@ export function spinSlot(
     reelHeights: roll.reelHeights,
     persistentMultiplier: options?.persistentMultiplier,
     allowCascades: true,
+    freeSpin: options?.freeSpin,
+    featureTier: options?.featureTier,
+    previousSpots: options?.previousSpots,
+    previousGlobalOrbMult: options?.previousGlobalOrbMult,
+    previousTrailStep: options?.previousTrailStep,
+    previousRoamingWilds: options?.previousRoamingWilds,
+    roamingWilds: roll.roamingWilds,
+    bookSpecialSymbolId: options?.bookSpecialSymbolId,
+    topTrackerRow: roll.topTrackerRow,
+    syncedReels: roll.syncedReels,
   })
 }
 
