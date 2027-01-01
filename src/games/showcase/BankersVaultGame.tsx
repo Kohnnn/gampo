@@ -1,0 +1,2116 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import confetti from 'canvas-confetti'
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  BarChart3,
+  Briefcase,
+  CheckCircle2,
+  Crown,
+  Flame,
+  KeyRound,
+  Lock,
+  PhoneCall,
+  PhoneIncoming,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  Trophy,
+  Unlock,
+  Zap,
+} from 'lucide-react'
+import { playSound } from '../../core/audio'
+import { formatCredits, round2 } from '../../core/format'
+import {
+  getOddsModeConfig,
+  oddsBoostedRtp,
+  oddsModeStore,
+  oddsPayoutMultiplier,
+} from '../../core/oddsModeStore'
+import { formatCompactGc } from '../../core/progressionStore'
+import { nextFloat, nextRoll } from '../../core/rng'
+import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
+import { useWalletStore, walletStore } from '../../core/walletStore'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
+
+// ---------------------------------------------------------------------------
+// Constants & Types
+// ---------------------------------------------------------------------------
+
+const GAME_SLUG: GameSlug = 'bankers-vault'
+const BASE_RTP_PCT = 96.35
+const VAULT_EV_DIVISOR = 46.5 // Sum of 16 base multipliers = 716.85 -> mean = 44.803125 -> 44.803125 / 46.5 = 96.35% RTP
+
+const LOW_MULTIPLIERS = [0.1, 0.2, 0.3, 0.5, 0.75, 1, 1.5, 2.5] as const
+const HIGH_MULTIPLIERS = [4, 6, 10, 15, 25, 50, 100, 500] as const
+const ALL_BASE_MULTIPLIERS: readonly number[] = [...LOW_MULTIPLIERS, ...HIGH_MULTIPLIERS]
+
+// 4 Rounds of opening: 4 + 4 + 4 + 2 = 14 opened -> Final 2 remain!
+const ROUND_OPEN_QUOTAS = [4, 4, 4, 2] as const
+const BANKER_ROUND_FACTORS = [0.78, 0.85, 0.91, 0.96] as const
+
+const TOP_UP_SEGMENTS = [
+  { addMult: 5, label: '+5×', color: '#0284c7' },
+  { addMult: 10, label: '+10×', color: '#059669' },
+  { addMult: 15, label: '+15×', color: '#7c3aed' },
+  { addMult: 25, label: '+25×', color: '#d97706' },
+  { addMult: 35, label: '+35×', color: '#e11d48' },
+  { addMult: 50, label: '+50×', color: '#eab308' },
+] as const
+
+type ShowPhase = 'vault-lock' | 'top-up' | 'arena'
+type ArenaSubStage = 'opening' | 'banker-offer' | 'final-two' | 'settled'
+
+interface BriefcaseItem {
+  caseNumber: number // 1..16
+  slotIndex: number // 0..15 index in ALL_BASE_MULTIPLIERS
+  baseMult: number
+  topUpMult: number
+  opened: boolean
+  isPlayerCase: boolean
+  openedInRound: number | null
+}
+
+interface BankerOfferState {
+  roundIndex: number // 0..3
+  remainingCount: number
+  expectedMeanMult: number
+  roundFactor: number
+  offerMult: number
+  offerGc: number
+  commentary: string
+}
+
+interface SettledShowSummary {
+  decision: 'DEAL' | 'KEEP' | 'SWAP'
+  payoutGc: number
+  effectiveMult: number
+  wonCaseMult: number
+  playerOriginalCaseNumber: number
+  playerOriginalCaseMult: number
+  playerOriginalCaseGc: number
+  otherFinalCaseNumber: number | null
+  otherFinalCaseMult: number | null
+  lastBankerOfferGc: number | null
+  beatBanker: boolean
+  headline: string
+}
+
+interface RoundHistoryItem {
+  id: string
+  decision: 'DEAL' | 'CASE'
+  payoutGc: number
+  stakeGc: number
+  wonMult: number
+  playerCaseMult: number
+  bankerOfferGc: number | null
+  beatBanker: boolean
+}
+
+interface AdaptiveStakePreset {
+  label: string
+  amount: number
+  isPct?: boolean
+}
+
+// ---------------------------------------------------------------------------
+// Provably-Fair Helpers (100% nextFloat — ZERO non-deterministic RNG)
+// ---------------------------------------------------------------------------
+
+function fairFisherYates<T>(scope: string, items: readonly T[]): T[] {
+  const out = [...items]
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.min(i, Math.floor(nextFloat(`${scope}:${i}`) * (i + 1)))
+    const tmp = out[i]
+    out[i] = out[j]
+    out[j] = tmp
+  }
+  return out
+}
+
+function getAdaptiveStakePresets(balance: number): AdaptiveStakePreset[] {
+  if (balance >= 1_000_000) {
+    return [
+      { label: '1K', amount: 1_000 },
+      { label: '10K', amount: 10_000 },
+      { label: '50K', amount: 50_000 },
+      { label: '100K', amount: 100_000 },
+      { label: '1%', amount: Math.max(1_000, Math.round(balance * 0.01)), isPct: true },
+      { label: '5%', amount: Math.max(1_000, Math.round(balance * 0.05)), isPct: true },
+    ]
+  }
+  return [
+    { label: '10', amount: 10 },
+    { label: '50', amount: 50 },
+    { label: '250', amount: 250 },
+    { label: '1K', amount: 1_000 },
+  ]
+}
+
+function formatMultBadge(mult: number): string {
+  const clean = round2(mult)
+  if (Number.isInteger(clean)) return `${clean}×`
+  return `${clean}×`
+}
+
+function buildBankerCommentary(remainingCases: readonly BriefcaseItem[], roundIndex: number): string {
+  const highLeft = remainingCases.filter((c) => c.baseMult >= 25).length
+  const hasTop500 = remainingCases.some((c) => c.baseMult >= 500)
+  const has100 = remainingCases.some((c) => c.baseMult >= 100 && c.baseMult < 500)
+
+  if (hasTop500 && has100) {
+    return roundIndex >= 2
+      ? 'BANKER SWEATING! 500× & 100× STILL LIVE — MASSIVE OFFER!'
+      : 'BOTH TITAN CASES LIVE! BANKER CALLS WITH SERIOUS RESPECT!'
+  }
+  if (hasTop500) {
+    return roundIndex === 3
+      ? 'FINAL TWO WITH 500× STILL ALIVE! TAKE THE DEAL OR RISK IT ALL?'
+      : '500× VAULT CROWN STILL HIDDEN — BANKER RAISES THE OFFER!'
+  }
+  if (highLeft === 0) {
+    return 'ALL HIGH GOLD CASES GONE — BANKER SENDS A COLD STEEL OFFER!'
+  }
+  return roundIndex >= 2
+    ? 'LATE-ROUND PRESSURE! CALIBRATED EV OFFER ON THE LINE!'
+    : 'THE CRIMSON PHONE IS RINGING — CHECK THE LIVE EV OFFER!'
+}
+
+// ---------------------------------------------------------------------------
+// Phase 1 Visual: Concentric 3-Ring Titanium Vault Lock SVG
+// ---------------------------------------------------------------------------
+
+function TitaniumVaultLockSvg({
+  ringAngles,
+  ringLocked,
+  spinning,
+  guaranteedMode,
+}: {
+  ringAngles: [number, number, number]
+  ringLocked: [boolean, boolean, boolean]
+  spinning: boolean
+  guaranteedMode: boolean
+}) {
+  const rings = [
+    { idx: 0, r: 142, strokeW: 24, teeth: 24, label: 'OUTER TITANIUM' },
+    { idx: 1, r: 108, strokeW: 22, teeth: 18, label: 'MID TUNGSTEN' },
+    { idx: 2, r: 74, strokeW: 20, teeth: 12, label: 'GOLD CORE' },
+  ] as const
+
+  return (
+    <div className="relative mx-auto flex w-full max-w-[310px] items-center justify-center">
+      <svg
+        viewBox="0 0 360 360"
+        className="h-auto w-full select-none drop-shadow-[0_14px_34px_rgba(0,0,0,0.65)]"
+        aria-label="3-ring concentric Titanium Vault Lock qualifier wheel"
+      >
+        <defs>
+          <radialGradient id="vault-bg-core" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#1e293b" />
+            <stop offset="70%" stopColor="#0b1120" />
+            <stop offset="100%" stopColor="#020617" />
+          </radialGradient>
+          <linearGradient id="gold-notch" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#fef9c3" />
+            <stop offset="50%" stopColor="#facc15" />
+            <stop offset="100%" stopColor="#b45309" />
+          </linearGradient>
+        </defs>
+
+        {/* Outer Steel Chassis */}
+        <circle cx="180" cy="180" r="168" fill="url(#vault-bg-core)" stroke="#334155" strokeWidth="4" />
+        <circle cx="180" cy="180" r="162" fill="none" stroke="rgba(250,204,21,0.28)" strokeWidth="1.5" strokeDasharray="6 6" />
+
+        {/* 12-o'clock Golden Alignment Reticle Beam */}
+        <line
+          x1="180"
+          y1="10"
+          x2="180"
+          y2="132"
+          stroke={guaranteedMode ? '#fde047' : 'rgba(251, 191, 36, 0.55)'}
+          strokeWidth="3"
+          strokeDasharray="4 4"
+        />
+        <polygon points="170,6 190,6 180,26" fill="url(#gold-notch)" stroke="#ffffff" strokeWidth="1.4" />
+
+        {/* 3 Concentric Rotating Titanium Rings */}
+        {rings.map((ring) => {
+          const locked = ringLocked[ring.idx]
+          const angle = ringAngles[ring.idx]
+          return (
+            <motion.g
+              key={ring.idx}
+              style={{ originX: '180px', originY: '180px' }}
+              animate={{ rotate: angle }}
+              transition={{
+                duration: spinning ? 1.05 + ring.idx * 0.25 : 0.45,
+                ease: [0.16, 1, 0.3, 1],
+              }}
+            >
+              {/* Main Machined Ring Track */}
+              <circle
+                cx="180"
+                cy="180"
+                r={ring.r}
+                fill="none"
+                stroke={locked ? '#854d0e' : '#1e293b'}
+                strokeWidth={ring.strokeW}
+              />
+              <circle
+                cx="180"
+                cy="180"
+                r={ring.r}
+                fill="none"
+                stroke={locked ? '#facc15' : '#475569'}
+                strokeWidth="2"
+              />
+
+              {/* Radial Lock Tumbler Ticks */}
+              {Array.from({ length: ring.teeth }).map((_, ti) => {
+                const rad = (ti / ring.teeth) * Math.PI * 2
+                const x1 = 180 + Math.cos(rad) * (ring.r - ring.strokeW * 0.4)
+                const y1 = 180 + Math.sin(rad) * (ring.r - ring.strokeW * 0.4)
+                const x2 = 180 + Math.cos(rad) * (ring.r + ring.strokeW * 0.4)
+                const y2 = 180 + Math.sin(rad) * (ring.r + ring.strokeW * 0.4)
+                return (
+                  <line
+                    key={ti}
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke="rgba(148,163,184,0.38)"
+                    strokeWidth="1.4"
+                  />
+                )
+              })}
+
+              {/* Golden Alignment Notch Segment at Ring's Local 12-o'clock */}
+              <path
+                d={`M ${180 - ring.r * 0.26} ${180 - ring.r * 0.965} A ${ring.r} ${ring.r} 0 0 1 ${180 + ring.r * 0.26} ${180 - ring.r * 0.965}`}
+                fill="none"
+                stroke={guaranteedMode || locked ? 'url(#gold-notch)' : '#f59e0b'}
+                strokeWidth={ring.strokeW - 4}
+                strokeLinecap="round"
+              />
+              <circle
+                cx="180"
+                cy={180 - ring.r}
+                r="4.5"
+                fill="#fef9c3"
+                stroke="#78350f"
+                strokeWidth="1.5"
+              />
+            </motion.g>
+          )
+        })}
+
+        {/* Central Vault Hub */}
+        <circle
+          cx="180"
+          cy="180"
+          r="46"
+          fill="#090f1d"
+          stroke={ringLocked.every(Boolean) ? '#fde047' : '#f59e0b'}
+          strokeWidth="3.5"
+        />
+        <text
+          x="180"
+          y="174"
+          textAnchor="middle"
+          fill="#fef08a"
+          fontSize="13"
+          fontWeight="900"
+        >
+          {ringLocked.every(Boolean) ? 'OPEN' : guaranteedMode ? 'GOLD 2×' : 'VAULT'}
+        </text>
+        <text
+          x="180"
+          y="192"
+          textAnchor="middle"
+          fill="#94a3b8"
+          fontSize="9"
+          fontWeight="800"
+        >
+          {spinning ? 'ALIGNING' : guaranteedMode ? 'GUARANTEED' : '3-RING LOCK'}
+        </text>
+      </svg>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2 Visual: Briefcase Top-Up Multiplier Wheel SVG
+// ---------------------------------------------------------------------------
+
+function TopUpWheelSvg({ rotation }: { rotation: number }) {
+  const cx = 150
+  const cy = 150
+  const r = 128
+  const sliceDeg = 360 / TOP_UP_SEGMENTS.length
+
+  return (
+    <div className="relative mx-auto flex w-full max-w-[270px] items-center justify-center">
+      <svg viewBox="0 0 300 300" className="h-auto w-full select-none" aria-label="Briefcase Top-Up Multiplier Wheel">
+        <circle cx={cx} cy={cy} r={r + 12} fill="#0b1120" stroke="#f59e0b" strokeWidth="4" />
+
+        <motion.g
+          style={{ originX: '150px', originY: '150px' }}
+          animate={{ rotate: rotation }}
+          transition={{ duration: 1.4, ease: [0.16, 1, 0.3, 1] }}
+        >
+          {TOP_UP_SEGMENTS.map((seg, i) => {
+            const startRad = (((i * sliceDeg - 90 - sliceDeg / 2) * Math.PI) / 180)
+            const endRad = ((((i + 1) * sliceDeg - 90 - sliceDeg / 2) * Math.PI) / 180)
+            const x1 = cx + Math.cos(startRad) * r
+            const y1 = cy + Math.sin(startRad) * r
+            const x2 = cx + Math.cos(endRad) * r
+            const y2 = cy + Math.sin(endRad) * r
+            const midDeg = i * sliceDeg - 90
+            const midRad = (midDeg * Math.PI) / 180
+            const tx = cx + Math.cos(midRad) * (r * 0.66)
+            const ty = cy + Math.sin(midRad) * (r * 0.66)
+
+            return (
+              <g key={seg.addMult}>
+                <path
+                  d={`M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2} Z`}
+                  fill={seg.color}
+                  stroke="#090f1d"
+                  strokeWidth="2.5"
+                />
+                <text
+                  x={tx}
+                  y={ty}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fill="#ffffff"
+                  fontSize="16"
+                  fontWeight="900"
+                >
+                  {seg.label}
+                </text>
+              </g>
+            )
+          })}
+        </motion.g>
+
+        {/* Center Hub */}
+        <circle cx={cx} cy={cy} r="36" fill="#090f1d" stroke="#fde047" strokeWidth="3" />
+        <text x={cx} y={cy - 4} textAnchor="middle" fill="#fde047" fontSize="11" fontWeight="900">
+          TOP-UP
+        </text>
+        <text x={cx} y={cy + 11} textAnchor="middle" fill="#94a3b8" fontSize="8.5" fontWeight="800">
+          +5×..+50×
+        </text>
+
+        {/* 12-o'clock Pointer */}
+        <polygon points="140,6 160,6 150,28" fill="#fde047" stroke="#090f1d" strokeWidth="2" />
+      </svg>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Main Component: BankersVaultGame
+// ---------------------------------------------------------------------------
+
+export function BankersVaultGame() {
+  const balance = useWalletStore((s) => s.balance)
+  const storeTurbo = useWalletStore((s) => s.turboMode)
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(BASE_RTP_PCT, oddsMode)
+
+  const stakePresets = useMemo(() => getAdaptiveStakePresets(balance), [balance])
+  const [stake, setStake] = useState<number>(() => stakePresets[0]?.amount ?? 10)
+  const [turboVault, setTurboVault] = useState<boolean>(false)
+  const [guaranteedBoost, setGuaranteedBoost] = useState<boolean>(true)
+  const effectiveTurbo = turboVault || storeTurbo
+
+  // Phase & Show State
+  const [phase, setPhase] = useState<ShowPhase>('vault-lock')
+  const [ringAngles, setRingAngles] = useState<[number, number, number]>([42, -78, 125])
+  const [ringLocked, setRingLocked] = useState<[boolean, boolean, boolean]>([false, false, false])
+  const [vaultSpinning, setVaultSpinning] = useState(false)
+
+  // Active Vault Session Data
+  const [vaultUnit, setVaultUnit] = useState<number>(0)
+  const [totalRoundStake, setTotalRoundStake] = useState<number>(0)
+  const [roundReceipt, setRoundReceipt] = useState<FairnessReceipt | null>(null)
+  const [briefcases, setBriefcases] = useState<BriefcaseItem[]>([])
+
+  // Phase 2 Top-Up State
+  const [selectedTopUpCase, setSelectedTopUpCase] = useState<number>(1)
+  const [topUpWheelRot, setTopUpWheelRot] = useState<number>(0)
+  const [topUpSpinning, setTopUpSpinning] = useState<boolean>(false)
+  const [topUpSpinsCount, setTopUpSpinsCount] = useState<number>(0)
+  const [lastTopUpNote, setLastTopUpNote] = useState<string>(
+    'Select any briefcase #01–#16 to boost (+5× to +50×) or jump straight into the Arena!',
+  )
+
+  // Phase 3 Studio Arena State
+  const [arenaStage, setArenaStage] = useState<ArenaSubStage>('opening')
+  const [currentRoundIdx, setCurrentRoundIdx] = useState<number>(0) // 0..3
+  const [openedThisRound, setOpenedThisRound] = useState<number>(0)
+  const [lastRevealedCase, setLastRevealedCase] = useState<BriefcaseItem | null>(null)
+  const [bankerOffer, setBankerOffer] = useState<BankerOfferState | null>(null)
+  const [lastBankerOfferGc, setLastBankerOfferGc] = useState<number | null>(null)
+  const [settledSummary, setSettledSummary] = useState<SettledShowSummary | null>(null)
+
+  // Host, History & Stats
+  const [hostMood, setHostMood] = useState<TableHostMood>('idle')
+  const [hostCallout, setHostCallout] = useState<string>('ALIGN THE 3 TITANIUM RINGS TO ENTER!')
+  const [lastPayout, setLastPayout] = useState<number | null>(null)
+  const [roundHistory, setRoundHistory] = useState<RoundHistoryItem[]>([])
+  const [results, setResults] = useState<BetResult[]>([])
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+
+  const timerIdsRef = useRef<number[]>([])
+  const mountedRef = useRef(true)
+
+  const clearTimers = useCallback(() => {
+    for (const id of timerIdsRef.current) {
+      window.clearTimeout(id)
+    }
+    timerIdsRef.current = []
+  }, [])
+
+  const scheduleTimeout = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      timerIdsRef.current = timerIdsRef.current.filter((t) => t !== id)
+      if (mountedRef.current) fn()
+    }, ms)
+    timerIdsRef.current.push(id)
+    return id
+  }, [])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      clearTimers()
+    }
+  }, [clearTimers])
+
+  // Clamp stake cleanly when balance changes
+  const safeStake = useMemo(() => {
+    const base = Number.isFinite(stake) && stake > 0 ? stake : 10
+    if (balance <= 0) return base
+    return round2(Math.min(Math.max(1, base), balance))
+  }, [balance, stake])
+
+  const entryCost = useMemo(
+    () => round2(guaranteedBoost ? safeStake * 2 : safeStake),
+    [guaranteedBoost, safeStake],
+  )
+
+  const topUpSpinCost = useMemo(() => round2(Math.max(0.1, vaultUnit * 1.52)), [vaultUnit])
+
+  // ---------------------------------------------------------------------------
+  // Initialize 16 Briefcases with Provably-Fair Fisher-Yates Shuffle (nextFloat)
+  // ---------------------------------------------------------------------------
+
+  const initializeBriefcaseRound = useCallback((nonceTag: number) => {
+    const slotIndices = ALL_BASE_MULTIPLIERS.map((_, i) => i)
+    const shuffledSlots = fairFisherYates(`bankers-vault:shuffle:${nonceTag}`, slotIndices)
+    const playerCaseIdx = Math.min(
+      15,
+      Math.floor(nextFloat(`bankers-vault:player-case:${nonceTag}`) * 16),
+    )
+
+    const cases: BriefcaseItem[] = shuffledSlots.map((slotIndex, i) => ({
+      caseNumber: i + 1,
+      slotIndex,
+      baseMult: ALL_BASE_MULTIPLIERS[slotIndex],
+      topUpMult: 0,
+      opened: false,
+      isPlayerCase: i === playerCaseIdx,
+      openedInRound: null,
+    }))
+
+    setBriefcases(cases)
+    setSelectedTopUpCase(playerCaseIdx + 1)
+    setCurrentRoundIdx(0)
+    setOpenedThisRound(0)
+    setLastRevealedCase(null)
+    setBankerOffer(null)
+    setLastBankerOfferGc(null)
+    setSettledSummary(null)
+    setTopUpSpinsCount(0)
+    setLastTopUpNote(
+      `Vault Case #${String(playerCaseIdx + 1).padStart(2, '0')} assigned! Boost any briefcase or enter the Arena!`,
+    )
+  }, [])
+
+  // ---------------------------------------------------------------------------
+  // Phase 1: Spin 3-Ring Titanium Vault Lock Qualifier
+  // ---------------------------------------------------------------------------
+
+  const handleSpinVaultLock = useCallback(() => {
+    if (vaultSpinning || phase !== 'vault-lock') return
+    if (entryCost <= 0 || entryCost > balance) {
+      playSound('lose')
+      setHostCallout('INSUFFICIENT PRACTICE GC FOR ENTRY!')
+      return
+    }
+    if (!walletStore.getState().placeStake(entryCost, GAME_SLUG)) {
+      playSound('lose')
+      return
+    }
+
+    clearTimers()
+    setBigWin(null)
+    setVaultSpinning(true)
+    setRingLocked([false, false, false])
+    setHostMood('tension')
+    setHostCallout(
+      guaranteedBoost
+        ? 'GOLDEN RING BOOST ENGAGED — UNLOCKING TITANIUM VAULT!'
+        : 'SPINNING 3-RING TITANIUM VAULT LOCK...',
+    )
+    playSound('spin')
+
+    const receipt = nextRoll('bankers-vault:qualifier')
+    // Standard 1× spin = 50% unlock chance into 2×-powered Vault (96.35% EV);
+    // Guaranteed Golden Ring Boost (2× stake) = 100% unlock into exact same 2×-powered Vault (96.35% EV)!
+    const unlocked = guaranteedBoost || receipt.roll < 0.5
+
+    // Compute exact final angles: multiples of 360° align the 12-o'clock golden notch!
+    const baseTurns = effectiveTurbo ? 2 : 4
+    const nextAngles: [number, number, number] = unlocked
+      ? [
+          Math.ceil(ringAngles[0] / 360) * 360 + baseTurns * 360,
+          Math.floor(ringAngles[1] / 360) * 360 - (baseTurns + 1) * 360,
+          Math.ceil(ringAngles[2] / 360) * 360 + (baseTurns + 2) * 360,
+        ]
+      : [
+          Math.ceil(ringAngles[0] / 360) * 360 + baseTurns * 360,
+          Math.floor(ringAngles[1] / 360) * 360 - (baseTurns + 1) * 360,
+          // Third ring misses alignment cleanly by 38°..165°
+          Math.ceil(ringAngles[2] / 360) * 360 +
+            (baseTurns + 1) * 360 +
+            (40 + Math.floor(nextFloat('bankers-vault:miss-angle') * 125)),
+        ]
+
+    setRingAngles(nextAngles)
+
+    const tickStep = effectiveTurbo ? 85 : 150
+    for (let t = 0; t < 5; t += 1) {
+      scheduleTimeout(() => {
+        playSound('upgraderTick', { rate: 0.9 + t * 0.08, volumeScale: 0.5 })
+      }, t * tickStep)
+    }
+
+    const resolveAt = effectiveTurbo ? 650 : 1450
+    scheduleTimeout(() => {
+      setVaultSpinning(false)
+      if (unlocked) {
+        setRingLocked([true, true, true])
+        playSound('upgraderHit')
+        playSound('slotBonusIntro')
+
+        const vaultPoolValue = round2(safeStake * 2)
+        const unit = vaultPoolValue / VAULT_EV_DIVISOR
+        setVaultUnit(unit)
+        setTotalRoundStake(entryCost)
+        setRoundReceipt(receipt)
+        initializeBriefcaseRound(receipt.nonce)
+
+        setHostMood('win')
+        setHostCallout('TITANIUM VAULT UNLOCKED! OPTIONAL TOP-UP WHEEL READY!')
+
+        scheduleTimeout(() => {
+          setPhase('top-up')
+        }, effectiveTurbo ? 280 : 620)
+      } else {
+        setRingLocked([true, true, false])
+        playSound('upgraderMiss')
+        setHostMood('bust')
+        setHostCallout('CORE RING MISSED NOTCH — SPIN AGAIN OR USE 2× GOLDEN RING!')
+        // Record missed qualifier spin in wallet & results
+        walletStore.getState().creditReturn(0, GAME_SLUG, {
+          stage: 'qualifier-miss',
+          multiplier: 0,
+          nonce: receipt.nonce,
+        })
+        setResults((prev) =>
+          [
+            {
+              id: `bv-q-${Date.now().toString(36)}-${receipt.nonce}`,
+              game: GAME_SLUG,
+              stake: entryCost,
+              payout: 0,
+              net: -entryCost,
+              multiplier: 0,
+              won: false,
+              nonce: receipt.nonce,
+              roll: receipt.roll,
+              fairness: receipt,
+              createdAt: Date.now(),
+              meta: { stage: 'Vault Lock Miss' },
+            },
+            ...prev,
+          ].slice(0, 18),
+        )
+      }
+    }, resolveAt)
+  }, [
+    balance,
+    clearTimers,
+    effectiveTurbo,
+    entryCost,
+    guaranteedBoost,
+    initializeBriefcaseRound,
+    phase,
+    ringAngles,
+    safeStake,
+    scheduleTimeout,
+    vaultSpinning,
+  ])
+
+  // ---------------------------------------------------------------------------
+  // Phase 2: Optional Briefcase Top-Up Multiplier Wheel
+  // ---------------------------------------------------------------------------
+
+  const handleSpinTopUpWheel = useCallback(() => {
+    if (phase !== 'top-up' || topUpSpinning) return
+    if (topUpSpinCost > balance) {
+      playSound('lose')
+      setHostCallout('NOT ENOUGH PRACTICE GC FOR TOP-UP SPIN!')
+      return
+    }
+    if (!walletStore.getState().placeStake(topUpSpinCost, GAME_SLUG)) {
+      playSound('lose')
+      return
+    }
+
+    setTopUpSpinning(true)
+    setTotalRoundStake((prev) => round2(prev + topUpSpinCost))
+    playSound('spin')
+    setHostMood('deal')
+    setHostCallout(
+      `BOOSTING BRIEFCASE #${String(selectedTopUpCase).padStart(2, '0')} ON THE TOP-UP WHEEL...`,
+    )
+
+    const segIdx = Math.min(
+      TOP_UP_SEGMENTS.length - 1,
+      Math.floor(nextFloat(`bankers-vault:topup:${topUpSpinsCount}`) * TOP_UP_SEGMENTS.length),
+    )
+    const seg = TOP_UP_SEGMENTS[segIdx]
+    const sliceDeg = 360 / TOP_UP_SEGMENTS.length
+    const targetMod = ((-segIdx * sliceDeg) % 360 + 360) % 360
+    const curMod = ((topUpWheelRot % 360) + 360) % 360
+    let delta = targetMod - curMod
+    if (delta <= 0) delta += 360
+    const spins = effectiveTurbo ? 2 : 4
+    setTopUpWheelRot((prev) => prev + spins * 360 + delta)
+
+    scheduleTimeout(() => {
+      setTopUpSpinning(false)
+      setTopUpSpinsCount((prev) => prev + 1)
+      playSound('slotCoinShower')
+      setBriefcases((prev) =>
+        prev.map((c) =>
+          c.caseNumber === selectedTopUpCase
+            ? { ...c, topUpMult: round2(c.topUpMult + seg.addMult) }
+            : c,
+        ),
+      )
+      setLastTopUpNote(
+        `Briefcase #${String(selectedTopUpCase).padStart(2, '0')} charged with ${seg.label}! Spin again or enter the Arena!`,
+      )
+      setHostMood('win')
+      setHostCallout(
+        `${seg.label} ADDED TO CASE #${String(selectedTopUpCase).padStart(2, '0')}!`,
+      )
+    }, effectiveTurbo ? 520 : 1420)
+  }, [
+    balance,
+    effectiveTurbo,
+    phase,
+    scheduleTimeout,
+    selectedTopUpCase,
+    topUpSpinCost,
+    topUpSpinning,
+    topUpSpinsCount,
+    topUpWheelRot,
+  ])
+
+  const handleEnterBriefcaseArena = useCallback(() => {
+    if (phase !== 'top-up' || topUpSpinning) return
+    playSound('caseOpen')
+    setPhase('arena')
+    setArenaStage('opening')
+    setCurrentRoundIdx(0)
+    setOpenedThisRound(0)
+    setHostMood('deal')
+    setHostCallout('ROUND 1 LIVE — OPEN 4 BRIEFCASES TO SUMMON THE BANKER!')
+  }, [phase, topUpSpinning])
+
+  // ---------------------------------------------------------------------------
+  // Phase 3: Open Briefcases, Mathematical EV AI Banker & Final 2 Showdown
+  // ---------------------------------------------------------------------------
+
+  const triggerBankerCall = useCallback(
+    (updatedCases: BriefcaseItem[], roundIdx: number) => {
+      const remaining = updatedCases.filter((c) => !c.opened)
+      const sumMult = remaining.reduce((acc, c) => acc + c.baseMult + c.topUpMult, 0)
+      const expectedMeanMult = remaining.length > 0 ? sumMult / remaining.length : 0
+      const roundFactor = BANKER_ROUND_FACTORS[roundIdx] ?? 0.96
+      const offerMult = round2(expectedMeanMult * roundFactor)
+      const boostedOfferGc = round2(
+        oddsPayoutMultiplier(offerMult, 0.9635, oddsMode) * vaultUnit,
+      )
+      const commentary = buildBankerCommentary(remaining, roundIdx)
+
+      playSound('c4Beep')
+      scheduleTimeout(() => playSound('c4Beep', { rate: 1.08 }), 160)
+      setBankerOffer({
+        roundIndex: roundIdx,
+        remainingCount: remaining.length,
+        expectedMeanMult: round2(expectedMeanMult),
+        roundFactor,
+        offerMult,
+        offerGc: boostedOfferGc,
+        commentary,
+      })
+      setLastBankerOfferGc(boostedOfferGc)
+      setArenaStage('banker-offer')
+      setHostMood('tension')
+      setHostCallout(commentary)
+    },
+    [oddsMode, scheduleTimeout, vaultUnit],
+  )
+
+  const handleOpenBriefcase = useCallback(
+    (caseNumber: number) => {
+      if (phase !== 'arena' || arenaStage !== 'opening') return
+      const target = briefcases.find((c) => c.caseNumber === caseNumber)
+      if (!target || target.opened || target.isPlayerCase) return
+
+      const quota = ROUND_OPEN_QUOTAS[currentRoundIdx] ?? 2
+      const updated = briefcases.map((c) =>
+        c.caseNumber === caseNumber
+          ? { ...c, opened: true, openedInRound: currentRoundIdx + 1 }
+          : c,
+      )
+      const openedItem = updated.find((c) => c.caseNumber === caseNumber)!
+      const totalVal = round2(openedItem.baseMult + openedItem.topUpMult)
+
+      // Sound cue: knocking out a LOW steel-blue case is GREAT! Knocking out a HIGH gold/crimson case hurts!
+      if (openedItem.baseMult <= 2.5) {
+        playSound('caseOpen')
+        setHostMood('win')
+        setHostCallout(`BLUE KNOCKOUT! CASE #${String(caseNumber).padStart(2, '0')} HAD ${formatMultBadge(totalVal)}!`)
+      } else if (openedItem.baseMult >= 100) {
+        playSound('lose')
+        setHostMood('bust')
+        setHostCallout(`OUCH! ${formatMultBadge(totalVal)} ELIMINATED FROM THE VAULT!`)
+      } else {
+        playSound('caseRare')
+        setHostMood('tension')
+        setHostCallout(`CASE #${String(caseNumber).padStart(2, '0')} REVEALED ${formatMultBadge(totalVal)}!`)
+      }
+
+      setBriefcases(updated)
+      setLastRevealedCase(openedItem)
+
+      const nextOpenedCount = openedThisRound + 1
+      setOpenedThisRound(nextOpenedCount)
+
+      if (nextOpenedCount >= quota) {
+        scheduleTimeout(
+          () => triggerBankerCall(updated, currentRoundIdx),
+          effectiveTurbo ? 260 : 620,
+        )
+      }
+    },
+    [
+      arenaStage,
+      briefcases,
+      currentRoundIdx,
+      effectiveTurbo,
+      openedThisRound,
+      phase,
+      scheduleTimeout,
+      triggerBankerCall,
+    ],
+  )
+
+  const handleAutoPickRemainingInRound = useCallback(() => {
+    if (phase !== 'arena' || arenaStage !== 'opening') return
+    const quota = ROUND_OPEN_QUOTAS[currentRoundIdx] ?? 2
+    const need = Math.max(0, quota - openedThisRound)
+    if (need <= 0) return
+
+    const eligible = briefcases.filter((c) => !c.opened && !c.isPlayerCase)
+    const shuffled = fairFisherYates(
+      `bankers-vault:autopick:r${currentRoundIdx}:${openedThisRound}`,
+      eligible,
+    )
+    const toOpen = new Set(shuffled.slice(0, need).map((c) => c.caseNumber))
+    const updated = briefcases.map((c) =>
+      toOpen.has(c.caseNumber) ? { ...c, opened: true, openedInRound: currentRoundIdx + 1 } : c,
+    )
+    const lastPicked = shuffled[need - 1] ?? null
+
+    playSound('caseOpen')
+    setBriefcases(updated)
+    setLastRevealedCase(lastPicked ? { ...lastPicked, opened: true } : null)
+    setOpenedThisRound(quota)
+    scheduleTimeout(
+      () => triggerBankerCall(updated, currentRoundIdx),
+      effectiveTurbo ? 220 : 520,
+    )
+  }, [
+    arenaStage,
+    briefcases,
+    currentRoundIdx,
+    effectiveTurbo,
+    openedThisRound,
+    phase,
+    scheduleTimeout,
+    triggerBankerCall,
+  ])
+
+  // Settle Show (either ACCEPT DEAL or KEEP/SWAP Final 2)
+  const settleVaultShow = useCallback(
+    (params: {
+      decision: 'DEAL' | 'KEEP' | 'SWAP'
+      payoutGc: number
+      wonCaseMult: number
+      allCases: BriefcaseItem[]
+      otherCase: BriefcaseItem | null
+      offerReferenceGc: number | null
+    }) => {
+      const { decision, payoutGc, wonCaseMult, allCases, otherCase, offerReferenceGc } = params
+      const playerCase = allCases.find((c) => c.isPlayerCase)!
+      const playerCaseMult = round2(playerCase.baseMult + playerCase.topUpMult)
+      const playerCaseGc = round2(
+        oddsPayoutMultiplier(playerCaseMult, 0.9635, oddsMode) * vaultUnit,
+      )
+
+      const effectiveMult = totalRoundStake > 0 ? round2(payoutGc / totalRoundStake) : 0
+      const net = round2(payoutGc - totalRoundStake)
+
+      // Did the player beat the Banker?
+      // - If DEAL: beat Banker if deal payout >= what was inside your Vault Case!
+      // - If KEEP / SWAP: beat Banker if final case payout >= last Banker offer!
+      const beatBanker =
+        decision === 'DEAL'
+          ? payoutGc >= playerCaseGc
+          : offerReferenceGc !== null
+            ? payoutGc >= offerReferenceGc
+            : payoutGc >= totalRoundStake
+
+      walletStore.getState().creditReturn(payoutGc, GAME_SLUG, {
+        decision,
+        wonCaseMult,
+        playerCaseMult,
+        beatBanker,
+        multiplier: effectiveMult,
+        nonce: roundReceipt?.nonce,
+      })
+
+      // Reveal player's case & remaining case for dramatic transparency
+      setBriefcases((prev) =>
+        prev.map((c) => (c.isPlayerCase || (otherCase && c.caseNumber === otherCase.caseNumber) ? { ...c, opened: true } : c)),
+      )
+
+      const headline =
+        decision === 'DEAL'
+          ? beatBanker
+            ? `MASTERFUL DEAL! You beat the Banker (Your Case held ${formatCompactGc(playerCaseGc)})!`
+            : `DEAL LOCKED! Collected ${formatCompactGc(payoutGc)} (Your Case held ${formatCompactGc(playerCaseGc)}).`
+          : decision === 'SWAP'
+            ? `BRIEFCASE SWAPPED! Opened #${String(otherCase?.caseNumber ?? 0).padStart(2, '0')} for ${formatCompactGc(payoutGc)}!`
+            : `KEPT VAULT CASE #${String(playerCase.caseNumber).padStart(2, '0')}! Revealed ${formatCompactGc(payoutGc)}!`
+
+      setSettledSummary({
+        decision,
+        payoutGc,
+        effectiveMult,
+        wonCaseMult,
+        playerOriginalCaseNumber: playerCase.caseNumber,
+        playerOriginalCaseMult: playerCaseMult,
+        playerOriginalCaseGc: playerCaseGc,
+        otherFinalCaseNumber: otherCase?.caseNumber ?? null,
+        otherFinalCaseMult: otherCase ? round2(otherCase.baseMult + otherCase.topUpMult) : null,
+        lastBankerOfferGc: offerReferenceGc,
+        beatBanker,
+        headline,
+      })
+      setArenaStage('settled')
+      setBankerOffer(null)
+      setLastPayout(payoutGc)
+
+      if (effectiveMult >= 4 || wonCaseMult >= 100) {
+        playSound('bigwin')
+        setBigWin({ amount: payoutGc, multiplier: effectiveMult })
+        setHostMood('bigwin')
+        setHostCallout(`VAULT LEGEND! COLLECTED ${formatCompactGc(payoutGc)}!`)
+        confetti({ particleCount: 120, spread: 80, origin: { y: 0.54 } })
+      } else if (payoutGc >= totalRoundStake) {
+        playSound('cashout')
+        setHostMood('win')
+        setHostCallout(beatBanker ? 'YOU BEAT THE BANKER!' : `COLLECTED ${formatCompactGc(payoutGc)}!`)
+        confetti({ particleCount: 50, spread: 60, origin: { y: 0.58 } })
+      } else {
+        playSound('win')
+        setHostMood('idle')
+        setHostCallout(`VAULT SETTLED · ${formatCompactGc(payoutGc)} CREDITED!`)
+      }
+
+      const histEntry: RoundHistoryItem = {
+        id: `bv-${Date.now().toString(36)}-${roundReceipt?.nonce ?? 0}`,
+        decision: decision === 'DEAL' ? 'DEAL' : 'CASE',
+        payoutGc,
+        stakeGc: totalRoundStake,
+        wonMult: wonCaseMult,
+        playerCaseMult,
+        bankerOfferGc: offerReferenceGc,
+        beatBanker,
+      }
+      setRoundHistory((prev) => [histEntry, ...prev].slice(0, 16))
+
+      const betRes: BetResult = {
+        id: histEntry.id,
+        game: GAME_SLUG,
+        stake: totalRoundStake,
+        payout: payoutGc,
+        net,
+        multiplier: effectiveMult,
+        won: payoutGc >= totalRoundStake,
+        nonce: roundReceipt?.nonce,
+        roll: roundReceipt?.roll,
+        fairness: roundReceipt ?? undefined,
+        createdAt: Date.now(),
+        meta: { decision, wonCaseMult, playerCaseMult, beatBanker },
+      }
+      setResults((prev) => [betRes, ...prev].slice(0, 18))
+    },
+    [oddsMode, roundReceipt, totalRoundStake, vaultUnit],
+  )
+
+  const handleAcceptDeal = useCallback(() => {
+    if (!bankerOffer || arenaStage !== 'banker-offer') return
+    playSound('cashout')
+    settleVaultShow({
+      decision: 'DEAL',
+      payoutGc: bankerOffer.offerGc,
+      wonCaseMult: bankerOffer.offerMult,
+      allCases: briefcases,
+      otherCase: null,
+      offerReferenceGc: bankerOffer.offerGc,
+    })
+  }, [arenaStage, bankerOffer, briefcases, settleVaultShow])
+
+  const handleNoDeal = useCallback(() => {
+    if (!bankerOffer || arenaStage !== 'banker-offer') return
+    playSound('slotSlam')
+    setBankerOffer(null)
+
+    if (currentRoundIdx >= ROUND_OPEN_QUOTAS.length - 1) {
+      // Entering Final 2 Showdown!
+      setArenaStage('final-two')
+      setHostMood('bigwin')
+      setHostCallout('NO DEAL! FINAL 2 BRIEFCASES — KEEP YOUR CASE OR SWAP?')
+      return
+    }
+
+    const nextRound = currentRoundIdx + 1
+    setCurrentRoundIdx(nextRound)
+    setOpenedThisRound(0)
+    setArenaStage('opening')
+    setHostMood('deal')
+    setHostCallout(
+      `NO DEAL! ROUND ${nextRound + 1} — OPEN ${ROUND_OPEN_QUOTAS[nextRound]} BRIEFCASES!`,
+    )
+  }, [arenaStage, bankerOffer, currentRoundIdx])
+
+  const handleFinalTwoDecision = useCallback(
+    (choice: 'KEEP' | 'SWAP') => {
+      if (arenaStage !== 'final-two') return
+      const playerCase = briefcases.find((c) => c.isPlayerCase)
+      const otherCase = briefcases.find((c) => !c.isPlayerCase && !c.opened) ?? null
+      if (!playerCase) return
+
+      const chosen = choice === 'SWAP' && otherCase ? otherCase : playerCase
+      const wonMult = round2(chosen.baseMult + chosen.topUpMult)
+      const payoutGc = round2(
+        oddsPayoutMultiplier(wonMult, 0.9635, oddsMode) * vaultUnit,
+      )
+      playSound('caseKnife')
+      settleVaultShow({
+        decision: choice,
+        payoutGc,
+        wonCaseMult: wonMult,
+        allCases: briefcases,
+        otherCase,
+        offerReferenceGc: lastBankerOfferGc,
+      })
+    },
+    [arenaStage, briefcases, lastBankerOfferGc, oddsMode, settleVaultShow, vaultUnit],
+  )
+
+  const handleResetToVaultLock = useCallback(() => {
+    playSound('click')
+    setPhase('vault-lock')
+    setRingLocked([false, false, false])
+    setSettledSummary(null)
+    setBankerOffer(null)
+    setHostMood('idle')
+    setHostCallout('NEW SHOW READY — SET STAKE & UNLOCK THE VAULT!')
+  }, [])
+
+  // Derived Arena Values
+  const playerCase = useMemo(() => briefcases.find((c) => c.isPlayerCase) ?? null, [briefcases])
+  const finalOtherCase = useMemo(
+    () => briefcases.find((c) => !c.isPlayerCase && !c.opened) ?? null,
+    [briefcases],
+  )
+  const quotaForRound = ROUND_OPEN_QUOTAS[currentRoundIdx] ?? 2
+  const remainingToOpenInRound = Math.max(0, quotaForRound - openedThisRound)
+
+  // Map each of the 16 ladder slots (0..15) to its briefcase's opened state & top-up boost
+  const ladderStatus = useMemo(() => {
+    return ALL_BASE_MULTIPLIERS.map((baseMult, slotIndex) => {
+      const linked = briefcases.find((c) => c.slotIndex === slotIndex)
+      const totalMult = linked ? round2(linked.baseMult + linked.topUpMult) : baseMult
+      const opened = linked ? linked.openedInRound !== null : false
+      const topUpAdded = linked?.topUpMult ?? 0
+      const gcVal =
+        vaultUnit > 0
+          ? round2(oddsPayoutMultiplier(totalMult, 0.9635, oddsMode) * vaultUnit)
+          : round2(totalMult * ((safeStake * 2) / VAULT_EV_DIVISOR))
+      return { slotIndex, baseMult, totalMult, topUpAdded, opened, gcVal }
+    })
+  }, [briefcases, oddsMode, safeStake, vaultUnit])
+
+  const lowLadder = ladderStatus.slice(0, 8)
+  const highLadder = ladderStatus.slice(8, 16)
+
+  // Banker Beat-Rate Stats
+  const beatRateStats = useMemo(() => {
+    const total = roundHistory.length
+    const beaten = roundHistory.filter((r) => r.beatBanker).length
+    const deals = roundHistory.filter((r) => r.decision === 'DEAL').length
+    const cases = total - deals
+    const pct = total > 0 ? Math.round((beaten / total) * 100) : null
+    return { total, beaten, deals, cases, pct }
+  }, [roundHistory])
+
+  return (
+    <GameWorkspace
+      game={GAME_SLUG}
+      hideBetDock
+      activeRound={vaultSpinning || topUpSpinning || phase === 'top-up' || (phase === 'arena' && arenaStage !== 'settled')}
+      results={results}
+    >
+      <div className="mx-auto flex w-full min-w-0 max-w-[1380px] flex-col gap-3.5 overflow-x-hidden">
+        {/* Top Broadcast Studio Header: Live2D Host + 3-Phase Stepper + Beat-Rate History */}
+        <div className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_top_left,rgba(244,63,94,0.18),transparent_48%),linear-gradient(180deg,#1a0c16_0%,#090d16_100%)] p-3 shadow-xl sm:p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="min-w-0 flex-1">
+              <Live2DTableHost hostId="baccarat" mood={hostMood} callout={hostCallout} compact />
+            </div>
+
+            {/* 3-Phase TV Show Stepper */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'vault-lock', num: '1', label: 'Vault Lock' },
+                  { id: 'top-up', num: '2', label: 'Top-Up' },
+                  { id: 'arena', num: '3', label: '16 Cases' },
+                ] as const
+              ).map((step) => {
+                const active = phase === step.id
+                const done =
+                  (phase === 'top-up' && step.id === 'vault-lock') ||
+                  (phase === 'arena' && step.id !== 'arena')
+                return (
+                  <span
+                    key={step.id}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${
+                      active
+                        ? 'border-amber-300 bg-amber-400/20 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.28)]'
+                        : done
+                          ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                          : 'border-white/10 bg-black/40 text-slate-400'
+                    }`}
+                  >
+                    <span className="grid h-4 w-4 place-items-center rounded-full bg-black/50 text-[9px]">
+                      {done ? '✓' : step.num}
+                    </span>
+                    {step.label}
+                  </span>
+                )
+              })}
+
+              <span
+                className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-black tabular-nums"
+                style={{
+                  borderColor: `${oddsCfg.accentHex}55`,
+                  backgroundColor: `${oddsCfg.accentHex}18`,
+                  color: oddsCfg.accentHex,
+                }}
+              >
+                <Sparkles className="h-3 w-3" />
+                {effectiveRtpPct.toFixed(1)}% RTP
+              </span>
+
+              <div className="rounded-xl border border-white/10 bg-black/45 px-2.5 py-1 text-right">
+                <span className="block text-[8.5px] font-bold uppercase tracking-wider text-slate-400">
+                  Last Return
+                </span>
+                <strong className="text-xs font-black text-amber-300 tabular-nums">
+                  {lastPayout === null ? '—' : formatCompactGc(lastPayout)}
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          {/* Round History Strip (DEAL vs CASE) & Banker Beat-Rate Stats */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-wider text-rose-300/85">
+                Vault Log
+              </span>
+              <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+                {roundHistory.length === 0 ? (
+                  <span className="text-[11px] font-semibold text-slate-400">
+                    Unlock the Titanium Vault to play the 16-Briefcase Live Studio Show
+                  </span>
+                ) : (
+                  roundHistory.map((item) => (
+                    <span
+                      key={item.id}
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-black tabular-nums ${
+                        item.decision === 'DEAL'
+                          ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                          : 'border-sky-400/60 bg-sky-500/20 text-sky-200'
+                      }`}
+                    >
+                      <span>{item.decision}</span>
+                      <span className="text-white">{formatCompactGc(item.payoutGc)}</span>
+                      <span className={item.beatBanker ? 'text-emerald-300' : 'text-rose-300'}>
+                        {item.beatBanker ? '★' : '·'}
+                      </span>
+                    </span>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5 text-[10px] font-bold text-slate-300 tabular-nums">
+              <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-black/40 px-2 py-0.5">
+                <BarChart3 className="h-3 w-3 text-amber-300" />
+                Beat Banker:{' '}
+                <strong className="text-emerald-300">
+                  {beatRateStats.pct === null
+                    ? '—'
+                    : `${beatRateStats.beaten}/${beatRateStats.total} (${beatRateStats.pct}%)`}
+                </strong>
+              </span>
+              <span className="hidden rounded-md border border-white/10 bg-black/40 px-2 py-0.5 sm:inline">
+                DEAL {beatRateStats.deals} · CASE {beatRateStats.cases}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* ================================================================= */}
+        {/* PHASE 1: VAULT LOCK QUALIFIER WHEEL                               */}
+        {/* ================================================================= */}
+        <AnimatePresence mode="wait">
+          {phase === 'vault-lock' && (
+            <motion.div
+              key="phase-vault-lock"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="grid min-w-0 grid-cols-1 gap-3.5 lg:grid-cols-12"
+            >
+              {/* Left 5 Cols: Concentric 3-Ring Titanium Vault Lock */}
+              <div className="flex min-w-0 flex-col items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_50%_30%,rgba(250,204,21,0.12),transparent_60%),linear-gradient(180deg,#111827_0%,#060a13_100%)] p-4 shadow-2xl lg:col-span-5">
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                    <Lock className="h-3 w-3" />
+                    Phase 1 · Vault Qualifier
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSound('click')
+                      setTurboVault((prev) => !prev)
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase transition ${
+                      turboVault
+                        ? 'border-amber-300 bg-amber-400/20 text-amber-200'
+                        : 'border-white/15 bg-black/40 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Zap className="h-3 w-3" />
+                    {turboVault ? 'Turbo Vault ON' : 'Normal Vault'}
+                  </button>
+                </div>
+
+                <TitaniumVaultLockSvg
+                  ringAngles={ringAngles}
+                  ringLocked={ringLocked}
+                  spinning={vaultSpinning}
+                  guaranteedMode={guaranteedBoost}
+                />
+
+                <p className="w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-center text-xs font-semibold text-slate-300">
+                  {guaranteedBoost
+                    ? 'Golden Ring Boost active: aligns all 3 rings immediately for guaranteed entry to the 16-Briefcase Studio Show!'
+                    : 'Standard 1× Vault Lock: align all 3 titanium rings (50% hit rate) to enter the full 2×-powered Vault Pool!'}
+                </p>
+              </div>
+
+              {/* Right 7 Cols: Stake Config, Mode Selector & Preview of 16 Vault Multipliers */}
+              <div className="flex min-w-0 flex-col justify-between gap-3.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4 shadow-xl lg:col-span-7">
+                <div className="space-y-3.5">
+                  <div>
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                        Practice GC Base Stake
+                      </span>
+                      <span className="text-xs font-bold text-slate-300 tabular-nums">
+                        Bankroll:{' '}
+                        <strong className="text-amber-300">{formatCompactGc(balance)}</strong>
+                      </span>
+                    </div>
+
+                    {/* Stake Input + ½ / 2× */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex min-w-[150px] flex-1 items-center rounded-xl border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2">
+                        <input
+                          type="number"
+                          min={1}
+                          step="any"
+                          disabled={vaultSpinning}
+                          value={stake}
+                          onChange={(e) => {
+                            const val = Number(e.target.value)
+                            if (Number.isFinite(val) && val >= 0) setStake(val)
+                          }}
+                          aria-label="Practice GC base stake"
+                          className="w-full min-w-0 bg-transparent text-sm font-black text-white outline-none tabular-nums"
+                        />
+                        <span className="ml-2 shrink-0 text-[10px] font-black text-amber-300">
+                          GC
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={vaultSpinning}
+                        onClick={() => {
+                          playSound('click')
+                          setStake(round2(Math.max(1, safeStake / 2)))
+                        }}
+                        className="rounded-xl border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-xs font-black text-slate-200 hover:border-amber-400/50"
+                      >
+                        ½
+                      </button>
+                      <button
+                        type="button"
+                        disabled={vaultSpinning}
+                        onClick={() => {
+                          playSound('click')
+                          setStake(round2(Math.min(balance, safeStake * 2)))
+                        }}
+                        className="rounded-xl border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-xs font-black text-slate-200 hover:border-amber-400/50"
+                      >
+                        2×
+                      </button>
+                    </div>
+
+                    {/* Adaptive High-Roller Quick Stake Pills */}
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {stakePresets.map((preset) => {
+                        const active = Math.abs(safeStake - preset.amount) < 0.01
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            disabled={vaultSpinning}
+                            onClick={() => {
+                              playSound('chip')
+                              setStake(preset.amount)
+                            }}
+                            className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-black transition tabular-nums ${
+                              active
+                                ? 'border-amber-300 bg-amber-400/20 text-amber-200 shadow'
+                                : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-300 hover:border-amber-400/45 hover:text-white'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Ring Unlock Mode Selector (Standard 1× vs Guaranteed Golden Ring 2×) */}
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      disabled={vaultSpinning}
+                      onClick={() => {
+                        playSound('click')
+                        setGuaranteedBoost(false)
+                      }}
+                      className={`flex flex-col items-start rounded-xl border-2 p-3 text-left transition ${
+                        !guaranteedBoost
+                          ? 'border-sky-400 bg-sky-500/15 shadow-[0_0_16px_rgba(56,189,248,0.22)]'
+                          : 'border-[var(--border)] bg-[var(--bg-canvas)]/70 opacity-80 hover:opacity-100'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="text-xs font-black text-white">Standard Qualifier</span>
+                        <span className="rounded-full bg-sky-500/25 px-2 py-0.5 text-[10px] font-black text-sky-200 tabular-nums">
+                          1× · {formatCompactGc(safeStake)}
+                        </span>
+                      </div>
+                      <span className="mt-1 text-[10.5px] font-semibold text-slate-300">
+                        50% chance to align all 3 rings &amp; enter the full 2× Vault Pool (higher variance).
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={vaultSpinning}
+                      onClick={() => {
+                        playSound('click')
+                        setGuaranteedBoost(true)
+                      }}
+                      className={`flex flex-col items-start rounded-xl border-2 p-3 text-left transition ${
+                        guaranteedBoost
+                          ? 'border-amber-300 bg-amber-500/15 shadow-[0_0_18px_rgba(251,191,36,0.26)]'
+                          : 'border-[var(--border)] bg-[var(--bg-canvas)]/70 opacity-80 hover:opacity-100'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-xs font-black text-amber-200">
+                          <Crown className="h-3.5 w-3.5" />
+                          Golden Ring Boost
+                        </span>
+                        <span className="rounded-full bg-amber-400/25 px-2 py-0.5 text-[10px] font-black text-amber-200 tabular-nums">
+                          2× · {formatCompactGc(round2(safeStake * 2))}
+                        </span>
+                      </div>
+                      <span className="mt-1 text-[10.5px] font-semibold text-slate-300">
+                        100% guaranteed instant vault unlock straight into Top-Up &amp; 16-Briefcase Show!
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Preview of the 16 Briefcase Multipliers Inside the Vault */}
+                  <div className="rounded-xl border border-white/10 bg-black/35 p-3">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-[10px] font-black uppercase tracking-wider">
+                      <span className="text-sky-300">8 Low Cases (0.1× – 2.5×)</span>
+                      <span className="text-amber-300">8 High Cases (4× – 500×)</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[10.5px] font-black tabular-nums">
+                      <div className="grid grid-cols-4 gap-1">
+                        {lowLadder.map((item) => (
+                          <div
+                            key={item.slotIndex}
+                            className="rounded-md border border-sky-500/35 bg-sky-950/60 px-1 py-1 text-center text-sky-200"
+                          >
+                            {formatMultBadge(item.baseMult)}
+                          </div>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {highLadder.map((item) => (
+                          <div
+                            key={item.slotIndex}
+                            className={`rounded-md border px-1 py-1 text-center ${
+                              item.baseMult >= 100
+                                ? 'border-amber-300/75 bg-gradient-to-b from-amber-500/30 to-rose-950/80 text-amber-200'
+                                : 'border-rose-500/40 bg-rose-950/55 text-rose-200'
+                            }`}
+                          >
+                            {formatMultBadge(item.baseMult)}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[10.5px] font-semibold text-slate-400 tabular-nums">
+                      <span>Top 500× Vault Briefcase Value:</span>
+                      <strong className="text-amber-300">
+                        {formatCompactGc(highLadder[7]?.gcVal ?? 0)}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Primary Unlock CTA */}
+                <button
+                  type="button"
+                  disabled={vaultSpinning || entryCost <= 0 || entryCost > balance}
+                  onClick={handleSpinVaultLock}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-rose-500 px-6 py-3.5 text-sm font-black text-slate-950 shadow-[0_0_28px_rgba(251,191,36,0.4)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {vaultSpinning ? (
+                    <>
+                      <KeyRound className="h-4 w-4 animate-spin" />
+                      Aligning 3-Ring Titanium Lock...
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="h-4 w-4" />
+                      Unlock &amp; Enter Vault ({formatCompactGc(entryCost)})
+                    </>
+                  )}
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          {/* ================================================================= */}
+          {/* PHASE 2: OPTIONAL BRIEFCASE TOP-UP WHEEL                          */}
+          {/* ================================================================= */}
+          {phase === 'top-up' && (
+            <motion.div
+              key="phase-top-up"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="grid min-w-0 grid-cols-1 gap-3.5 lg:grid-cols-12"
+            >
+              {/* Left 5 Cols: Top-Up Multiplier Wheel */}
+              <div className="flex min-w-0 flex-col items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-[radial-gradient(circle_at_50%_30%,rgba(245,158,11,0.16),transparent_60%),#090e1a] p-4 shadow-2xl lg:col-span-5">
+                <div className="flex w-full items-center justify-between">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/60 bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                    <Sparkles className="h-3 w-3" />
+                    Phase 2 · Optional Top-Up
+                  </span>
+                  <span className="text-[10.5px] font-bold text-slate-300 tabular-nums">
+                    Spins: {topUpSpinsCount}
+                  </span>
+                </div>
+
+                <TopUpWheelSvg rotation={topUpWheelRot} />
+
+                <p className="w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-center text-xs font-bold text-amber-100">
+                  {lastTopUpNote}
+                </p>
+              </div>
+
+              {/* Right 7 Cols: Choose Briefcase #01..#16 to Boost or Enter Arena Immediately */}
+              <div className="flex min-w-0 flex-col justify-between gap-3.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4 shadow-xl lg:col-span-7">
+                <div>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-black text-white">
+                        Charge Any Briefcase (#01–#16) with +5× to +50×
+                      </h2>
+                      <p className="text-[11px] font-semibold text-slate-400">
+                        Your Vault Case is marked in gold — boost it or any floor briefcase before the show starts!
+                      </p>
+                    </div>
+                    <span className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-black text-amber-200 tabular-nums">
+                      Spin Cost: {formatCompactGc(topUpSpinCost)}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-2">
+                    {briefcases.map((bc) => {
+                      const isSelected = selectedTopUpCase === bc.caseNumber
+                      return (
+                        <button
+                          key={bc.caseNumber}
+                          type="button"
+                          disabled={topUpSpinning}
+                          onClick={() => {
+                            playSound('click')
+                            setSelectedTopUpCase(bc.caseNumber)
+                          }}
+                          className={`relative flex flex-col items-center justify-center rounded-xl border-2 px-1.5 py-2.5 text-center transition ${
+                            isSelected
+                              ? 'border-amber-300 bg-amber-400/20 shadow-[0_0_16px_rgba(251,191,36,0.38)]'
+                              : bc.isPlayerCase
+                                ? 'border-amber-400/55 bg-amber-950/35 hover:border-amber-300'
+                                : 'border-slate-700/80 bg-slate-900/80 hover:border-slate-400'
+                          }`}
+                        >
+                          {bc.isPlayerCase && (
+                            <span className="absolute -top-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-amber-300 px-1.5 py-0.5 text-[7.5px] font-black uppercase text-slate-950">
+                              YOUR CASE
+                            </span>
+                          )}
+                          <Briefcase
+                            className={`h-4 w-4 ${
+                              isSelected || bc.isPlayerCase ? 'text-amber-300' : 'text-slate-400'
+                            }`}
+                          />
+                          <span className="mt-1 text-xs font-black text-white tabular-nums">
+                            #{String(bc.caseNumber).padStart(2, '0')}
+                          </span>
+                          {bc.topUpMult > 0 ? (
+                            <span className="mt-0.5 rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9px] font-black text-emerald-300 tabular-nums">
+                              +{bc.topUpMult}×
+                            </span>
+                          ) : (
+                            <span className="mt-0.5 text-[9px] font-semibold text-slate-500">
+                              Ready
+                            </span>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Top-Up Spin + Immediate Enter Arena CTAs */}
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    disabled={topUpSpinning || topUpSpinCost > balance}
+                    onClick={handleSpinTopUpWheel}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-amber-300/80 bg-amber-500/20 px-4 py-3 text-xs font-black text-amber-200 shadow-lg transition hover:bg-amber-500/30 disabled:opacity-45"
+                  >
+                    <Flame className="h-4 w-4" />
+                    {topUpSpinning
+                      ? 'Spinning Top-Up...'
+                      : `Boost #${String(selectedTopUpCase).padStart(2, '0')} (${formatCompactGc(topUpSpinCost)})`}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={topUpSpinning}
+                    onClick={handleEnterBriefcaseArena}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] to-[#10b981] px-5 py-3 text-sm font-black text-slate-950 shadow-[0_0_24px_rgba(0,231,1,0.34)] transition hover:brightness-110 disabled:opacity-45"
+                  >
+                    Enter Briefcase Arena
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+
+          {/* ================================================================= */}
+          {/* PHASE 3: 16-BRIEFCASE LIVE STUDIO ARENA + EV AI BANKER            */}
+          {/* ================================================================= */}
+          {phase === 'arena' && (
+            <motion.div
+              key="phase-arena"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-12"
+            >
+              {/* Mobile Compact Side-by-Side Ladder (visible < lg) */}
+              <div className="grid grid-cols-2 gap-2 lg:hidden">
+                {/* Low 8 (Steel-Blue) */}
+                <div className="space-y-1 rounded-xl border border-sky-500/35 bg-sky-950/35 p-2">
+                  <span className="block text-center text-[9px] font-black uppercase tracking-wider text-sky-300">
+                    Low Vault
+                  </span>
+                  {lowLadder.map((row) => (
+                    <div
+                      key={row.slotIndex}
+                      className={`flex items-center justify-between rounded-md border px-2 py-1 text-[10.5px] font-black tabular-nums transition ${
+                        row.opened
+                          ? 'border-slate-800 bg-slate-950/60 text-slate-600 line-through opacity-45'
+                          : 'border-sky-400/50 bg-gradient-to-r from-sky-900/80 to-slate-900/90 text-sky-100'
+                      }`}
+                    >
+                      <span>{formatMultBadge(row.totalMult)}</span>
+                      <span className="text-[9.5px] text-sky-300/90">
+                        {formatCompactGc(row.gcVal, false)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* High 8 (Molten Gold/Crimson) */}
+                <div className="space-y-1 rounded-xl border border-amber-400/40 bg-rose-950/30 p-2">
+                  <span className="block text-center text-[9px] font-black uppercase tracking-wider text-amber-300">
+                    High Vault
+                  </span>
+                  {highLadder.map((row) => (
+                    <div
+                      key={row.slotIndex}
+                      className={`flex items-center justify-between rounded-md border px-2 py-1 text-[10.5px] font-black tabular-nums transition ${
+                        row.opened
+                          ? 'border-slate-800 bg-slate-950/60 text-slate-600 line-through opacity-45'
+                          : row.baseMult >= 100
+                            ? 'border-amber-300/80 bg-gradient-to-r from-amber-500/30 to-rose-800/80 text-amber-100'
+                            : 'border-rose-400/50 bg-gradient-to-r from-rose-900/80 to-amber-950/80 text-rose-100'
+                      }`}
+                    >
+                      <span>{formatMultBadge(row.totalMult)}</span>
+                      <span className="text-[9.5px] text-amber-200">
+                        {formatCompactGc(row.gcVal, false)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Desktop Left Column (3 Cols): 8 Low Multipliers (Cool Steel-Blue) */}
+              <div className="hidden min-w-0 flex-col justify-between gap-1.5 rounded-2xl border border-sky-400/35 bg-[linear-gradient(180deg,#08192b_0%,#050b14_100%)] p-3 shadow-xl lg:col-span-3 lg:flex">
+                <div className="flex items-center justify-between border-b border-sky-400/20 pb-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-[0.16em] text-sky-300">
+                    Low Steel Board
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-400">0.1× – 2.5×</span>
+                </div>
+                <div className="flex flex-1 flex-col justify-between gap-1.5">
+                  {lowLadder.map((row) => (
+                    <div
+                      key={row.slotIndex}
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-black tabular-nums transition-all ${
+                        row.opened
+                          ? 'scale-[0.98] border-slate-800 bg-slate-950/70 text-slate-600 line-through opacity-40'
+                          : 'border-sky-400/55 bg-gradient-to-r from-sky-600/30 via-sky-900/60 to-slate-950/90 text-white shadow-[inset_0_1px_0_rgba(125,211,252,0.3)]'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        {formatMultBadge(row.totalMult)}
+                        {row.topUpAdded > 0 && !row.opened && (
+                          <span className="rounded bg-emerald-400/25 px-1 text-[8.5px] text-emerald-300">
+                            +{row.topUpAdded}×
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-[11px] font-bold text-sky-200">
+                        {formatCompactGc(row.gcVal)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Center Stage (6 Cols): 16 Briefcases + Your Golden Pedestal + Crimson Banker Phone */}
+              <div className="flex min-w-0 flex-col justify-between gap-3 rounded-2xl border border-amber-400/30 bg-[radial-gradient(circle_at_top,rgba(251,191,36,0.12),transparent_55%),#080c16] p-3.5 shadow-2xl lg:col-span-6">
+                {/* Round Status Banner */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/50 px-3 py-2">
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-[0.16em] text-amber-300">
+                      {arenaStage === 'opening'
+                        ? `Round ${currentRoundIdx + 1} of 4`
+                        : arenaStage === 'banker-offer'
+                          ? `Banker Call · After Round ${(bankerOffer?.roundIndex ?? 0) + 1}`
+                          : arenaStage === 'final-two'
+                            ? 'Final 2 Showdown'
+                            : 'Show Settled'}
+                    </span>
+                    <p className="text-xs font-extrabold text-white">
+                      {arenaStage === 'opening'
+                        ? `Open ${remainingToOpenInRound} more briefcase${remainingToOpenInRound === 1 ? '' : 's'} to trigger the Banker Phone`
+                        : arenaStage === 'banker-offer'
+                          ? 'Crimson Banker Phone ringing — DEAL or NO DEAL?'
+                          : arenaStage === 'final-two'
+                            ? 'Keep your golden Vault Case or Swap for the final briefcase!'
+                            : settledSummary?.headline ?? 'Round complete!'}
+                    </p>
+                  </div>
+
+                  {arenaStage === 'opening' && (
+                    <button
+                      type="button"
+                      onClick={handleAutoPickRemainingInRound}
+                      className="shrink-0 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2.5 py-1.5 text-[10.5px] font-black text-amber-200 transition hover:bg-amber-500/25"
+                    >
+                      Quick Open ({remainingToOpenInRound})
+                    </button>
+                  )}
+                </div>
+
+                {/* Crimson Banker Phone / Final 2 / Settled Takeover OR 16 Metallic Briefcase Grid */}
+                <AnimatePresence mode="wait">
+                  {arenaStage === 'banker-offer' && bankerOffer ? (
+                    <motion.div
+                      key={`banker-round-${bankerOffer.roundIndex}`}
+                      initial={{ opacity: 0, scale: 0.94 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.95 }}
+                      className="flex flex-1 flex-col items-center justify-between gap-4 rounded-2xl border-2 border-rose-500/80 bg-[radial-gradient(circle_at_top,rgba(244,63,94,0.28),rgba(12,7,14,0.97))] p-4 text-center shadow-[0_0_40px_rgba(244,63,94,0.34)]"
+                    >
+                      <div className="flex flex-col items-center">
+                        <motion.div
+                          animate={{ rotate: [-10, 10, -10, 10, 0], scale: [1, 1.08, 1] }}
+                          transition={{ duration: 0.75, repeat: Infinity, repeatDelay: 0.6 }}
+                          className="grid h-16 w-16 place-items-center rounded-full border-2 border-rose-300 bg-gradient-to-br from-rose-500 to-red-900 shadow-[0_0_28px_rgba(244,63,94,0.7)]"
+                        >
+                          <PhoneIncoming className="h-8 w-8 text-white" />
+                        </motion.div>
+
+                        <span className="mt-2.5 inline-flex items-center gap-1 rounded-full border border-rose-400/60 bg-rose-500/20 px-3 py-0.5 text-[10px] font-black uppercase tracking-[0.18em] text-rose-200">
+                          <PhoneCall className="h-3 w-3" />
+                          Crimson Banker Phone · Live EV Offer
+                        </span>
+
+                        <div className="mt-2 text-3xl font-black tracking-tight text-amber-300 tabular-nums sm:text-4xl">
+                          {formatCompactGc(bankerOffer.offerGc)}
+                        </div>
+                        <p className="mt-1 text-xs font-bold text-slate-300 tabular-nums">
+                          {formatMultBadge(bankerOffer.offerMult)} Vault Offer ·{' '}
+                          {Math.round(bankerOffer.roundFactor * 100)}% of{' '}
+                          {formatMultBadge(bankerOffer.expectedMeanMult)} mean ({bankerOffer.remainingCount}{' '}
+                          cases left)
+                        </p>
+                      </div>
+
+                      <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          onClick={handleAcceptDeal}
+                          className="inline-flex flex-col items-center justify-center rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-emerald-400 px-4 py-3.5 text-slate-950 shadow-[0_0_26px_rgba(251,191,36,0.45)] transition hover:brightness-110 active:scale-[0.98]"
+                        >
+                          <span className="text-sm font-black uppercase tracking-wider">
+                            ACCEPT DEAL
+                          </span>
+                          <span className="text-[11px] font-extrabold tabular-nums">
+                            Collect {formatCompactGc(bankerOffer.offerGc)}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleNoDeal}
+                          className="inline-flex flex-col items-center justify-center rounded-xl border-2 border-rose-400/80 bg-rose-600/25 px-4 py-3.5 text-white shadow-lg transition hover:bg-rose-600/40 active:scale-[0.98]"
+                        >
+                          <span className="text-sm font-black uppercase tracking-wider text-rose-100">
+                            NO DEAL
+                          </span>
+                          <span className="text-[11px] font-bold text-rose-200/90">
+                            {currentRoundIdx >= ROUND_OPEN_QUOTAS.length - 1
+                              ? 'Enter Final 2 Showdown'
+                              : `Continue to Round ${currentRoundIdx + 2}`}
+                          </span>
+                        </button>
+                      </div>
+                    </motion.div>
+                  ) : arenaStage === 'final-two' && playerCase && finalOtherCase ? (
+                    <motion.div
+                      key="final-two-showdown"
+                      initial={{ opacity: 0, scale: 0.94 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.95 }}
+                      className="flex flex-1 flex-col items-center justify-between gap-4 rounded-2xl border-2 border-amber-300/80 bg-[radial-gradient(circle_at_top,rgba(251,191,36,0.24),rgba(10,12,22,0.96))] p-4 text-center shadow-[0_0_38px_rgba(251,191,36,0.3)]"
+                    >
+                      <div>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-300 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-slate-950">
+                          <Crown className="h-3.5 w-3.5" />
+                          Final 2 Vault Showdown
+                        </span>
+                        <h3 className="mt-2 text-lg font-black text-white">
+                          Will You Keep Your Vault Case or Swap?
+                        </h3>
+                        <p className="mt-0.5 text-xs font-semibold text-slate-300">
+                          Only 2 unopened multipliers remain on the board!
+                        </p>
+                      </div>
+
+                      <div className="grid w-full grid-cols-2 gap-3">
+                        <div className="flex flex-col items-center rounded-2xl border-2 border-amber-300 bg-amber-500/15 p-3">
+                          <Briefcase className="h-9 w-9 text-amber-300" />
+                          <span className="mt-1 text-[10px] font-black uppercase text-amber-200">
+                            Your Vault Case
+                          </span>
+                          <strong className="text-2xl font-black text-white tabular-nums">
+                            #{String(playerCase.caseNumber).padStart(2, '0')}
+                          </strong>
+                          {playerCase.topUpMult > 0 && (
+                            <span className="mt-1 rounded bg-emerald-400/25 px-1.5 py-0.5 text-[9.5px] font-black text-emerald-300">
+                              +{playerCase.topUpMult}× Boosted
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-col items-center rounded-2xl border-2 border-sky-400/75 bg-sky-500/15 p-3">
+                          <Briefcase className="h-9 w-9 text-sky-300" />
+                          <span className="mt-1 text-[10px] font-black uppercase text-sky-200">
+                            Final Floor Case
+                          </span>
+                          <strong className="text-2xl font-black text-white tabular-nums">
+                            #{String(finalOtherCase.caseNumber).padStart(2, '0')}
+                          </strong>
+                          {finalOtherCase.topUpMult > 0 && (
+                            <span className="mt-1 rounded bg-emerald-400/25 px-1.5 py-0.5 text-[9.5px] font-black text-emerald-300">
+                              +{finalOtherCase.topUpMult}× Boosted
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          onClick={() => handleFinalTwoDecision('KEEP')}
+                          className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 to-amber-500 px-4 py-3 text-sm font-black text-slate-950 shadow-lg hover:brightness-110"
+                        >
+                          <ShieldCheck className="h-4 w-4" />
+                          KEEP MY CASE (#{String(playerCase.caseNumber).padStart(2, '0')})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleFinalTwoDecision('SWAP')}
+                          className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-400 to-indigo-500 px-4 py-3 text-sm font-black text-slate-950 shadow-lg hover:brightness-110"
+                        >
+                          <ArrowLeftRight className="h-4 w-4" />
+                          SWAP BRIEFCASE (#{String(finalOtherCase.caseNumber).padStart(2, '0')})
+                        </button>
+                      </div>
+                    </motion.div>
+                  ) : arenaStage === 'settled' && settledSummary ? (
+                    <motion.div
+                      key="settled-vault-banner"
+                      initial={{ opacity: 0, scale: 0.94 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      className="flex flex-1 flex-col items-center justify-between gap-4 rounded-2xl border-2 border-amber-300/80 bg-[radial-gradient(circle_at_top,rgba(251,191,36,0.22),rgba(8,14,26,0.96))] p-4 text-center shadow-[0_0_36px_rgba(251,191,36,0.28)]"
+                    >
+                      <div>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-[10px] font-black uppercase tracking-widest ${
+                            settledSummary.beatBanker
+                              ? 'bg-emerald-400 text-slate-950'
+                              : 'bg-amber-300 text-slate-950'
+                          }`}
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          {settledSummary.beatBanker ? 'Beat The Banker!' : `${settledSummary.decision} Settled`}
+                        </span>
+                        <div className="mt-2 text-3xl font-black text-amber-300 tabular-nums">
+                          {formatCompactGc(settledSummary.payoutGc)}
+                        </div>
+                        <p className="mt-1 text-xs font-bold text-slate-200">
+                          {settledSummary.headline}
+                        </p>
+                      </div>
+
+                      <div className="grid w-full grid-cols-2 gap-2 text-left text-xs">
+                        <div className="rounded-xl border border-amber-400/40 bg-black/50 p-2.5">
+                          <span className="block text-[9.5px] font-bold uppercase text-amber-200/80">
+                            Your Vault Case #{String(settledSummary.playerOriginalCaseNumber).padStart(2, '0')}
+                          </span>
+                          <strong className="mt-0.5 block text-sm font-black text-white tabular-nums">
+                            {formatMultBadge(settledSummary.playerOriginalCaseMult)} (
+                            {formatCompactGc(settledSummary.playerOriginalCaseGc)})
+                          </strong>
+                        </div>
+                        <div className="rounded-xl border border-white/15 bg-black/50 p-2.5">
+                          <span className="block text-[9.5px] font-bold uppercase text-slate-400">
+                            {settledSummary.otherFinalCaseNumber
+                              ? `Final Case #${String(settledSummary.otherFinalCaseNumber).padStart(2, '0')}`
+                              : 'Final Banker Offer'}
+                          </span>
+                          <strong className="mt-0.5 block text-sm font-black text-amber-300 tabular-nums">
+                            {settledSummary.otherFinalCaseNumber && settledSummary.otherFinalCaseMult !== null
+                              ? formatMultBadge(settledSummary.otherFinalCaseMult)
+                              : settledSummary.lastBankerOfferGc !== null
+                                ? formatCompactGc(settledSummary.lastBankerOfferGc)
+                                : '—'}
+                          </strong>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleResetToVaultLock}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] to-[#10b981] px-5 py-3 text-sm font-black text-slate-950 shadow-lg hover:brightness-110"
+                      >
+                        <RotateCcw className="h-4 w-4" />
+                        Play Next Banker&apos;s Vault Show
+                      </button>
+                    </motion.div>
+                  ) : (
+                    /* 16 Numbered Metallic Briefcases Grid */
+                    <motion.div
+                      key="briefcase-grid"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      className="grid grid-cols-4 gap-2"
+                    >
+                      {briefcases.map((bc) => {
+                        const totalVal = round2(bc.baseMult + bc.topUpMult)
+                        const isHigh = bc.baseMult >= 4
+                        const clickable = arenaStage === 'opening' && !bc.opened && !bc.isPlayerCase
+                        return (
+                          <motion.button
+                            key={bc.caseNumber}
+                            type="button"
+                            disabled={!clickable}
+                            whileHover={clickable ? { scale: 1.04, y: -2 } : undefined}
+                            whileTap={clickable ? { scale: 0.96 } : undefined}
+                            onClick={() => handleOpenBriefcase(bc.caseNumber)}
+                            className={`relative flex aspect-[5/4] flex-col items-center justify-center rounded-xl border-2 px-1 py-1.5 text-center transition ${
+                              bc.isPlayerCase
+                                ? 'border-amber-300 bg-gradient-to-b from-amber-500/35 to-amber-950/90 shadow-[0_0_20px_rgba(251,191,36,0.4)]'
+                                : bc.opened
+                                  ? isHigh
+                                    ? 'border-rose-500/35 bg-rose-950/45 opacity-70'
+                                    : 'border-sky-500/35 bg-sky-950/45 opacity-70'
+                                  : 'cursor-pointer border-slate-500/75 bg-gradient-to-b from-slate-700/80 via-slate-800 to-slate-950 shadow-md hover:border-amber-300'
+                            }`}
+                          >
+                            {/* Metallic Handle Accent */}
+                            {!bc.opened && (
+                              <span
+                                aria-hidden="true"
+                                className={`mb-1 h-1.5 w-6 rounded-t-md border-x-2 border-t-2 ${
+                                  bc.isPlayerCase ? 'border-amber-200' : 'border-slate-400/75'
+                                }`}
+                              />
+                            )}
+
+                            {bc.isPlayerCase ? (
+                              <>
+                                <span className="text-[8px] font-black uppercase tracking-wider text-amber-200">
+                                  YOUR CASE
+                                </span>
+                                <strong className="text-base font-black text-white tabular-nums">
+                                  #{String(bc.caseNumber).padStart(2, '0')}
+                                </strong>
+                              </>
+                            ) : bc.opened ? (
+                              <>
+                                <span className="text-[8.5px] font-bold text-slate-400">
+                                  #{String(bc.caseNumber).padStart(2, '0')}
+                                </span>
+                                <strong
+                                  className={`text-xs font-black tabular-nums sm:text-sm ${
+                                    isHigh ? 'text-amber-300' : 'text-sky-300'
+                                  }`}
+                                >
+                                  {formatMultBadge(totalVal)}
+                                </strong>
+                              </>
+                            ) : (
+                              <>
+                                <strong className="text-base font-black text-slate-100 tabular-nums sm:text-lg">
+                                  {String(bc.caseNumber).padStart(2, '0')}
+                                </strong>
+                                {bc.topUpMult > 0 && (
+                                  <span className="rounded bg-emerald-400/25 px-1 text-[8px] font-black text-emerald-300">
+                                    +{bc.topUpMult}×
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </motion.button>
+                        )
+                      })}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* Golden Pedestal: YOUR VAULT CASE + Last Opened Readout */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/45 bg-gradient-to-r from-amber-950/55 via-slate-950/90 to-slate-950/90 px-3 py-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-amber-300 bg-amber-400/20 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.35)]">
+                      <Trophy className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <span className="block text-[9px] font-black uppercase tracking-[0.16em] text-amber-300">
+                        Your Vault Case · Golden Pedestal
+                      </span>
+                      <strong className="text-sm font-black text-white tabular-nums">
+                        Briefcase #{playerCase ? String(playerCase.caseNumber).padStart(2, '0') : '01'}
+                        {playerCase && playerCase.topUpMult > 0
+                          ? ` (+${playerCase.topUpMult}× Top-Up)`
+                          : ''}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="text-right text-[11px] font-bold text-slate-300 tabular-nums">
+                    {lastRevealedCase ? (
+                      <>
+                        <span className="block text-[9px] uppercase text-slate-400">
+                          Last Opened (#{String(lastRevealedCase.caseNumber).padStart(2, '0')})
+                        </span>
+                        <strong
+                          className={
+                            lastRevealedCase.baseMult >= 4 ? 'text-rose-300' : 'text-sky-300'
+                          }
+                        >
+                          {formatMultBadge(lastRevealedCase.baseMult + lastRevealedCase.topUpMult)}
+                        </strong>
+                      </>
+                    ) : (
+                      <>
+                        <span className="block text-[9px] uppercase text-slate-400">
+                          Total Show Stake
+                        </span>
+                        <strong className="text-white">{formatCompactGc(totalRoundStake)}</strong>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Desktop Right Column (3 Cols): 8 High Multipliers (Molten Gold/Crimson) */}
+              <div className="hidden min-w-0 flex-col justify-between gap-1.5 rounded-2xl border border-amber-400/40 bg-[linear-gradient(180deg,#260d14_0%,#0b0810_100%)] p-3 shadow-xl lg:col-span-3 lg:flex">
+                <div className="flex items-center justify-between border-b border-amber-400/20 pb-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-[0.16em] text-amber-300">
+                    High Gold Board
+                  </span>
+                  <span className="text-[10px] font-bold text-rose-300">4× – 500×</span>
+                </div>
+                <div className="flex flex-1 flex-col justify-between gap-1.5">
+                  {highLadder.map((row) => (
+                    <div
+                      key={row.slotIndex}
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-black tabular-nums transition-all ${
+                        row.opened
+                          ? 'scale-[0.98] border-slate-800 bg-slate-950/70 text-slate-600 line-through opacity-40'
+                          : row.baseMult >= 100
+                            ? 'border-amber-300/85 bg-gradient-to-r from-amber-500/35 via-rose-700/65 to-slate-950/90 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.22)]'
+                            : 'border-rose-400/55 bg-gradient-to-r from-rose-600/30 via-amber-900/50 to-slate-950/90 text-white'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        {formatMultBadge(row.totalMult)}
+                        {row.topUpAdded > 0 && !row.opened && (
+                          <span className="rounded bg-emerald-400/25 px-1 text-[8.5px] text-emerald-300">
+                            +{row.topUpAdded}×
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-[11px] font-bold text-amber-200">
+                        {formatCompactGc(row.gcVal)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Bottom Practice Credit Footer Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-[11px] font-semibold text-slate-400">
+          <span>
+            Banker&apos;s Vault Live · Provably-Fair Fisher-Yates 16-Case Shuffle · Virtual Practice Credits Only
+          </span>
+          <span className="tabular-nums text-slate-300">
+            Active Bankroll: <strong className="text-white">{formatCredits(balance)}</strong>
+          </span>
+        </div>
+      </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        gameSlug="bankers-vault"
+        gameTitle="Banker's Vault Live"
+        onClose={() => setBigWin(null)}
+      />
+    </GameWorkspace>
+  )
+}
+
+export default BankersVaultGame

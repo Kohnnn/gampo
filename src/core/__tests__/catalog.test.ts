@@ -38,13 +38,13 @@ function collectSourceFiles(targetPath: string, excludeBasenames = new Set<strin
 }
 
 describe('core/catalog', () => {
-  it('contains all 64 unique catalog titles covering all 44 core GAME_SLUGS and all 20 standalone slots', () => {
-    expect(GAME_CATALOG).toHaveLength(64)
-    expect(GAME_SLUGS).toHaveLength(44)
+  it('contains all 68 unique catalog titles covering all 48 core GAME_SLUGS and all 20 standalone slots', () => {
+    expect(GAME_CATALOG).toHaveLength(68)
+    expect(GAME_SLUGS).toHaveLength(48)
     expect(STANDALONE_SLOT_IDS).toHaveLength(20)
 
     const slugs = GAME_CATALOG.map((entry) => entry.slug)
-    expect(new Set(slugs).size).toBe(64)
+    expect(new Set(slugs).size).toBe(68)
 
     for (const coreSlug of GAME_SLUGS) {
       expect(catalogBySlug[coreSlug]).toBeDefined()
@@ -64,6 +64,64 @@ describe('core/catalog', () => {
       expect(entry.route).toBe(`/${expected.slug}`)
       expect(entry.rtpPct).toBe(expected.rtpPct)
       expect(entry.maxWin).toBe(expected.maxWin)
+      expect(findGameByRoute(`/${expected.slug}`)?.slug).toBe(expected.slug)
+    }
+
+    const wave6LiveGameShowExpectations = [
+      {
+        slug: 'metropolis-tycoon',
+        title: 'Metropolis Tycoon Live',
+        category: 'originals',
+        engine: 'wheel',
+        cover: '/assets/games/covers/metropolis-tycoon.png',
+        rtpPct: 96.2,
+        maxWin: '10,000×',
+        maxMult: 10000,
+      },
+      {
+        slug: 'bankers-vault',
+        title: "Banker's Vault",
+        category: 'originals',
+        engine: 'showcase',
+        cover: '/assets/games/covers/bankers-vault.png',
+        rtpPct: 96.3,
+        maxWin: '500×',
+        maxMult: 500,
+      },
+      {
+        slug: 'funky-disco',
+        title: 'Funky Disco 64',
+        category: 'originals',
+        engine: 'wheel',
+        cover: '/assets/games/covers/funky-disco.png',
+        rtpPct: 96.1,
+        maxWin: '5,000×',
+        maxMult: 5000,
+      },
+      {
+        slug: 'aviator-jetx',
+        title: 'Aviator JetX Pro',
+        category: 'originals',
+        engine: 'curve',
+        cover: '/assets/games/covers/aviator-jetx.png',
+        rtpPct: 96.5,
+        maxWin: '10,000×',
+        maxMult: 10000,
+      },
+    ] as const
+    for (const expected of wave6LiveGameShowExpectations) {
+      const entry = catalogBySlug[expected.slug]
+      expect(entry).toBeDefined()
+      expect(entry.title).toBe(expected.title)
+      expect(entry.category).toBe(expected.category)
+      expect(entry.engine).toBe(expected.engine)
+      expect(entry.route).toBe(`/${expected.slug}`)
+      expect(entry.cover).toBe(expected.cover)
+      expect(entry.rtpPct).toBe(expected.rtpPct)
+      expect(entry.maxWin).toBe(expected.maxWin)
+      expect(entry.maxMult).toBe(expected.maxMult)
+      expect(entry.badge).toBe('NEW')
+      expect(entry.isNew).toBe(true)
       expect(findGameByRoute(`/${expected.slug}`)?.slug).toBe(expected.slug)
     }
 
@@ -112,11 +170,11 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies all 64 dedicated PNG covers in catalog.ts and all 21 widescreen slot backdrops exist on disk under public/', () => {
+  it('verifies all 68 dedicated PNG covers in catalog.ts and all 21 widescreen slot backdrops exist on disk under public/', () => {
     const dedicatedEntries = GAME_CATALOG.filter((entry) =>
       entry.cover.startsWith('/assets/games/covers/'),
     )
-    expect(dedicatedEntries).toHaveLength(64)
+    expect(dedicatedEntries).toHaveLength(68)
 
     for (const entry of dedicatedEntries) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
@@ -132,7 +190,7 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies every cover across all 64 catalog titles exists on disk under public/', () => {
+  it('verifies every cover across all 68 catalog titles exists on disk under public/', () => {
     for (const entry of GAME_CATALOG) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing cover for ${entry.slug}: ${entry.cover}`).toBe(true)

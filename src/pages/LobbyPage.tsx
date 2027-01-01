@@ -202,7 +202,15 @@ interface BigHitEntry {
   tag: string
 }
 
+const LIVE_GAME_SHOW_SLUGS = [
+  'metropolis-tycoon',
+  'bankers-vault',
+  'funky-disco',
+  'aviator-jetx',
+] as const
+
 const NEW_FLAGSHIP_SLUGS = [
+  ...LIVE_GAME_SHOW_SLUGS,
   'bonus-battles',
   'crazy-wheel',
   'leverage-arena',
@@ -210,6 +218,10 @@ const NEW_FLAGSHIP_SLUGS = [
 ] as const
 
 const SEEDED_BIG_HITS: readonly BigHitEntry[] = [
+  { id: 'seed-metropolis', slug: 'metropolis-tycoon', player: 'Midas', multiplier: 640.0, payoutGc: 32_000, isPlayer: false, tag: '4-ROLLS' },
+  { id: 'seed-bankers', slug: 'bankers-vault', player: 'Elena', multiplier: 320.0, payoutGc: 16_000, isPlayer: false, tag: 'NO DEAL' },
+  { id: 'seed-funky', slug: 'funky-disco', player: 'Groove', multiplier: 480.0, payoutGc: 24_000, isPlayer: false, tag: 'VIP DISCO' },
+  { id: 'seed-aviator', slug: 'aviator-jetx', player: 'Maverick', multiplier: 195.4, payoutGc: 9_770, isPlayer: false, tag: 'MACH 10' },
   { id: 'seed-bonus-battles', slug: 'bonus-battles', player: 'Kael', multiplier: 245.0, payoutGc: 12_250, isPlayer: false, tag: 'PVP SWEEP' },
   { id: 'seed-lightning', slug: 'lightning-roulette', player: 'Zara', multiplier: 500.0, payoutGc: 15_000, isPlayer: false, tag: '500× STRIKE' },
   { id: 'seed-gates', slug: 'gates-ascent', player: 'Orion', multiplier: 148.5, payoutGc: 7_425, isPlayer: false, tag: 'ORB 50×' },
@@ -358,7 +370,7 @@ function NewStudioFlagshipsRail({ games }: { games: CatalogEntry[] }) {
             NEW
           </span>
           <h2 className="text-base font-black tracking-tight text-[var(--text-primary)] sm:text-lg">
-            New Studio Flagships
+            New Flagships &amp; Live Game Shows
           </h2>
           <span className="rounded-md bg-[var(--bg-canvas)]/90 px-2 py-0.5 text-[11px] font-bold text-emerald-300 tabular-nums">
             {games.length} Launches
@@ -446,6 +458,18 @@ export function LobbyPage() {
 
   const newStudioFlagships = useMemo(
     () => NEW_FLAGSHIP_SLUGS.map((slug) => catalogBySlug[slug]).filter(Boolean),
+    [],
+  )
+
+  const liveGameShows = useMemo(
+    () =>
+      ([
+        ...LIVE_GAME_SHOW_SLUGS,
+        'crazy-wheel',
+        'lightning-roulette',
+      ] as const)
+        .map((slug) => catalogBySlug[slug])
+        .filter(Boolean),
     [],
   )
 
@@ -628,6 +652,14 @@ export function LobbyPage() {
                 </div>
               </section>
             )}
+
+            <PortraitCarousel
+              title="Live Game Shows"
+              badge={`${liveGameShows.length}`}
+              games={liveGameShows}
+              viewAllHref="/originals"
+              eager
+            />
 
             <PortraitCarousel
               title="CS2 Arena · GamPo Originals"

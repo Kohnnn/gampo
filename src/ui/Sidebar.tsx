@@ -3,6 +3,8 @@ import { Link, useLocation } from 'react-router-dom'
 import {
   Backpack,
   Bomb,
+  Briefcase,
+  Building2,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -15,8 +17,10 @@ import {
   Gem,
   Home,
   Layers3,
+  Music,
   Package,
   Pin,
+  Plane,
   Radio,
   Settings,
   ShieldCheck,
@@ -64,6 +68,15 @@ const CASINO_SECTIONS: NavSection[] = [
       { label: 'GamPo Originals', to: '/originals', icon: Sparkles },
       { label: 'Slots', to: '/slots-lobby', icon: Layers3 },
       { label: 'Live & Tables', to: '/live', icon: Radio },
+    ],
+  },
+  {
+    title: 'Live Game Shows',
+    items: [
+      { label: 'Metropolis Tycoon Live', to: '/metropolis-tycoon', icon: Building2, badge: 'NEW', badgeTone: 'new' },
+      { label: "Banker's Vault", to: '/bankers-vault', icon: Briefcase, badge: 'NEW', badgeTone: 'new' },
+      { label: 'Funky Disco 64', to: '/funky-disco', icon: Music, badge: 'NEW', badgeTone: 'new' },
+      { label: 'Aviator JetX Pro', to: '/aviator-jetx', icon: Plane, badge: 'NEW', badgeTone: 'new' },
     ],
   },
   {

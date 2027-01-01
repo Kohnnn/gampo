@@ -5,9 +5,11 @@ export const GAME_SLUGS = [
   'chickencross', 'clucknboom', 'moles', 'lottery', 'plinko', 'cases', 'upgrader', 'packs', 'coinflip', 'flip',
   'rps', 'darts', 'guess',
   'bonus-battles', 'crazy-wheel', 'leverage-arena', 'lightning-roulette',
+  'metropolis-tycoon', 'bankers-vault', 'funky-disco', 'aviator-jetx',
 ] as const
 
 export type GameSlug = (typeof GAME_SLUGS)[number]
+export type GameId = GameSlug
 export type GameSlugs = GameSlug
 export const GameSlugs = GAME_SLUGS
 
@@ -119,4 +121,7 @@ export interface GameCatalogEntry {
   houseEdgePct: number
   cover: string
   probabilitySummary: string
+  badge?: string
+  isNew?: boolean
+  maxMult?: number
 }
