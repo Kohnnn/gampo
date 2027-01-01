@@ -634,7 +634,7 @@ export function RouletteGame() {
               )}
             </AnimatePresence>
 
-            {/* Primary Stake-Style Dark-Slate Number Grid (0 + 3x12 + 2:1 Columns) */}
+            {/* Primary Dark-Slate Number Grid (0 + 3x12 + 2:1 Columns) */}
             <div className="overflow-x-auto pb-1">
               <div className="min-w-[440px] space-y-1.5">
                 <div className="grid grid-cols-[38px_repeat(12,minmax(0,1fr))_40px] grid-rows-3 gap-1">

@@ -242,7 +242,7 @@ export function Header({
           </Link>
         </div>
 
-        {/* Center: Stake / Rainbet Practice Wallet Pill */}
+        {/* Center: Practice Wallet Pill */}
         <div className="flex shrink-0 items-center">
           <div
             className={`inline-flex items-stretch overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] shadow-inner transition ${
@@ -288,7 +288,7 @@ export function Header({
               }}
               aria-label="Grant practice credits"
               title="Practice Credits & Refill"
-              className="rainbet-gradient-btn flex items-center gap-1 bg-[var(--accent-secondary)] px-3 py-2 text-xs font-bold text-white transition hover:bg-[var(--accent-secondary-hover)] active:scale-[0.98]"
+              className="gampo-gradient-btn flex items-center gap-1 bg-[var(--accent-secondary)] px-3 py-2 text-xs font-extrabold text-[var(--accent-primary-ink)] transition hover:bg-[var(--accent-secondary-hover)] active:scale-[0.98]"
             >
               <Plus className="h-4 w-4 stroke-[2.6]" />
               <span className="hidden sm:inline">Credits</span>
@@ -519,7 +519,7 @@ export function Header({
             if (event.target === event.currentTarget) setWalletOpen(false)
           }}
         >
-          <div className="rainbet-glass w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-[0_24px_60px_rgba(0,0,0,0.6)]">
+          <div className="gampo-glass w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-[0_24px_60px_rgba(0,0,0,0.6)]">
             <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)] px-5 py-4">
               <div className="flex items-center gap-2.5">
                 <GcCoinBadge size="lg" />

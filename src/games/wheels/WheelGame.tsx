@@ -88,7 +88,7 @@ export function WheelGame() {
 
   const segments = useMemo(() => makeSegments(segmentCount, risk), [segmentCount, risk])
 
-  // Unique color-coded bottom multiplier legend entries (Stake style)
+  // Unique color-coded bottom multiplier legend entries
   const legendEntries = useMemo(() => {
     const counts = new Map<number, number>()
     for (const seg of segments) {

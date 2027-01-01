@@ -334,7 +334,7 @@ export function PlinkoGame() {
           />
         </div>
 
-        {/* Sleek Right-Side Vertical Recent Multiplier Pill Strip (Stake Style) */}
+        {/* Sleek Right-Side Vertical Recent Multiplier Pill Strip */}
         {recentPills.length > 0 && (
           <div
             aria-label="Recent Plinko multipliers"

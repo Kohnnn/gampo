@@ -94,7 +94,7 @@ export function GamePortraitCard({ game, eager = false }: GamePortraitCardProps)
         className="block focus:outline-none focus-visible:rounded-xl focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
       >
         {/* Pure edge-to-edge full-bleed 3:4 artwork frame */}
-        <div className="stake-card-lift relative aspect-[3/4] w-full overflow-hidden border border-[var(--border)] bg-[var(--bg-surface)]">
+        <div className="gampo-card-lift relative aspect-[3/4] w-full overflow-hidden border border-[var(--border)] bg-[var(--bg-surface)]">
           {!imgFailed ? (
             <img
               src={game.cover}
@@ -116,7 +116,7 @@ export function GamePortraitCard({ game, eager = false }: GamePortraitCardProps)
             </div>
           )}
 
-          {/* Cohesive Stake/Rainbet bottom title lockup for Originals & Showcases */}
+          {/* Cohesive GamPo bottom title lockup for Originals & Showcases */}
           {isOriginal && (
             <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/92 via-black/55 to-transparent px-3 pb-3 pt-10">
               <span className="block text-[9px] font-extrabold tracking-[0.18em] text-white/75 uppercase">

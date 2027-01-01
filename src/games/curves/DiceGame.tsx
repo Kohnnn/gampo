@@ -8,7 +8,7 @@ import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
-const HOUSE_EDGE_FACTOR = 99 // 99% RTP (1% edge) Stake-style Dice math
+const HOUSE_EDGE_FACTOR = 99 // 99% RTP (1% edge) Dice math
 
 function readDockStake(game: string, fallback: number): number {
   if (typeof document === 'undefined') return fallback
@@ -321,7 +321,7 @@ export function DiceGame() {
                 className="absolute -inset-y-4 inset-x-0 z-20 h-11 w-full cursor-pointer opacity-0"
               />
 
-              {/* Stake-Style Ribbed Blue/White Slider Thumb */}
+              {/* Ribbed Blue/White Slider Thumb */}
               <div
                 className="pointer-events-none absolute top-1/2 z-10 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-[3px] rounded-lg border-2 border-[#a5d8ff] bg-gradient-to-b from-[#4da6ff] via-[#2185f5] to-[#1468cc] shadow-[0_6px_18px_rgba(20,117,225,0.6),inset_0_1px_0_rgba(255,255,255,0.65)] transition-[left] duration-75"
                 style={{ left: `${threshold}%` }}

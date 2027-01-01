@@ -21,6 +21,7 @@ const LearnPage = lazy(() => import('./pages/LearnPage'))
 const SandboxPage = lazy(() => import('./pages/SandboxPage'))
 const InsightsPage = lazy(() => import('./pages/InsightsPage'))
 const CollectionsPage = lazy(() => import('./pages/CollectionsPage'))
+const InventoryPage = lazy(() => import('./pages/InventoryPage'))
 const SportsbookPage = lazy(() => import('./pages/SportsbookPage'))
 const VerifyPage = lazy(() => import('./pages/VerifyPage'))
 const RacePage = lazy(() => import('./pages/RacePage'))
@@ -39,7 +40,7 @@ const HiloGame = lazyNamed(loadTables, 'HiloGame')
 const SicBoGame = lazyNamed(loadTables, 'SicBoGame')
 const TarotGame = lazyNamed(loadTables, 'TarotGame')
 
-// 5 Wheel & Ribbon Games (PixiWheelEngine + CSGORoll 15-Tile)
+// 5 Wheel & Ribbon Games (PixiWheelEngine + 15-Tile Roll)
 const loadWheels = () => import('./games/wheels')
 const RouletteGame = lazyNamed(loadWheels, 'RouletteGame')
 const WheelGame = lazyNamed(loadWheels, 'WheelGame')
@@ -52,7 +53,7 @@ const loadSlots = () => import('./games/slots')
 const SlotsGame = lazyNamed(loadSlots, 'SlotsGame')
 const TomeOfLifeGame = lazyNamed(loadSlots, 'TomeOfLifeGame')
 
-// 7 Curve & Runner Games (PixiCurveEngine + CSGORoll PvP Dice Duels)
+// 7 Curve & Runner Games (PixiCurveEngine + PvP Dice Duels)
 const loadCurves = () => import('./games/curves')
 const CrashGame = lazyNamed(loadCurves, 'CrashGame')
 const LimboGame = lazyNamed(loadCurves, 'LimboGame')
@@ -62,7 +63,7 @@ const PumpGame = lazyNamed(loadCurves, 'PumpGame')
 const DrillGame = lazyNamed(loadCurves, 'DrillGame')
 const DinoGame = lazyNamed(loadCurves, 'DinoGame')
 
-// 9 Grid & Ascent Games (PixiGridEngine + CSGORoll Cluck 'N' Boom)
+// 9 Grid & Ascent Games (PixiGridEngine + Cluck 'N' Boom)
 const loadGrids = () => import('./games/grids')
 const MinesGame = lazyNamed(loadGrids, 'MinesGame')
 const TowerGame = lazyNamed(loadGrids, 'TowerGame')
@@ -74,7 +75,7 @@ const CluckNBoomGame = lazyNamed(loadGrids, 'CluckNBoomGame')
 const MolesGame = lazyNamed(loadGrids, 'MolesGame')
 const LotteryGame = lazyNamed(loadGrids, 'LotteryGame')
 
-// 9 Showcase & Physics Games (PixiShowcasePhysicsEngine + CSGORoll Upgrader)
+// 9 Showcase & Physics Games (PixiShowcasePhysicsEngine + Skin Upgrader)
 const loadShowcase = () => import('./games/showcase')
 const PlinkoGame = lazyNamed(loadShowcase, 'PlinkoGame')
 const CasesGame = lazyNamed(loadShowcase, 'CasesGame')
@@ -149,7 +150,6 @@ export default function App() {
           <Route path="/colorpick" element={<ColorPickGame />} />
           <Route path="/slide" element={<SlideGame />} />
           <Route path="/roll" element={<RollGame />} />
-          <Route path="/csgoroll" element={<Navigate replace to="/roll" />} />
           <Route path="/roulette-15" element={<Navigate replace to="/roll" />} />
 
           {/* Slot Studio + Tome of Life + 20 Standalone Slot Titles + 7 V1 Aliases */}
@@ -212,6 +212,7 @@ export default function App() {
           <Route path="/observatory" element={<InsightsPage />} />
           <Route path="/pnl-stats" element={<InsightsPage />} />
           <Route path="/collections" element={<CollectionsPage />} />
+          <Route path="/inventory" element={<InventoryPage />} />
           <Route path="/sports" element={<SportsbookPage />} />
           <Route path="/sports/*" element={<SportsbookPage />} />
           <Route path="/sportsbook" element={<SportsbookPage />} />

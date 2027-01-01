@@ -476,7 +476,7 @@ export function MinesGame() {
           })}
         </div>
 
-        {/* Stake-Style Centered Floating Win Modal over Grid upon Collecting */}
+        {/* Centered Floating Win Modal over Grid upon Collecting */}
         <AnimatePresence>
           {winBanner && !inRound && (
             <motion.button

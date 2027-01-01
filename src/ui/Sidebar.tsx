@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
+  Backpack,
   Bomb,
   ChevronLeft,
   ChevronRight,
@@ -15,7 +16,6 @@ import {
   Home,
   Layers3,
   Package,
-  Palette,
   Pin,
   Radio,
   Settings,
@@ -30,7 +30,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { catalogBySlug } from '../core/catalog'
-import { walletStore, type AppSkin } from '../core/walletStore'
+import { walletStore } from '../core/walletStore'
 import { playSound } from '../core/audio'
 import type { GameSlug } from '../core/types'
 
@@ -66,11 +66,12 @@ const CASINO_SECTIONS: NavSection[] = [
   {
     title: 'CS2 Arena',
     items: [
+      { label: 'Cases & Battles', to: '/cases', icon: Package },
+      { label: 'CS2 Inventory', to: '/inventory', icon: Backpack },
+      { label: 'Upgrader', to: '/upgrader', icon: Crosshair, badge: 'CS2' },
       { label: 'Roll', to: '/roll', icon: Disc3, badge: '14×' },
       { label: "Cluck 'N' Boom", to: '/clucknboom', icon: Bomb },
       { label: 'Dice Duels', to: '/diceduels', icon: Swords, badge: 'PvP' },
-      { label: 'Upgrader', to: '/upgrader', icon: Crosshair, badge: 'CS2' },
-      { label: 'Cases & Battles', to: '/cases', icon: Package },
     ],
   },
   {
@@ -140,8 +141,7 @@ function SidebarContent({
   const location = useLocation()
   const pinnedGames = walletStore((s) => s.pinnedGames)
   const togglePinnedGame = walletStore((s) => s.togglePinnedGame)
-  const skin = walletStore((s) => s.skin)
-  const setSkin = walletStore((s) => s.setSkin)
+  const inventoryCount = walletStore((s) => s.caseInventory.length)
 
   const [activeVertical, setActiveVertical] = useState<'casino' | 'sports'>(() =>
     location.pathname.startsWith('/sportsbook') ? 'sports' : 'casino',
@@ -159,12 +159,6 @@ function SidebarContent({
     .map((slug) => catalogBySlug[slug])
     .filter(Boolean)
 
-  const handleSelectSkin = (next: AppSkin) => {
-    if (next === skin) return
-    playSound('click')
-    setSkin(next)
-  }
-
   const handleSelectVertical = (next: 'casino' | 'sports') => {
     if (next === activeVertical) return
     playSound('click')
@@ -175,7 +169,7 @@ function SidebarContent({
 
   return (
     <div className="flex h-full flex-col bg-[var(--bg-panel)]">
-      {/* Top Stake.com Iconic Casino | Sports Split Toggle + Collapse Control */}
+      {/* Top Casino | Sports Split Toggle + Collapse Control */}
       <div className="flex h-16 items-center justify-between gap-2 border-b border-[var(--border)]/70 px-2.5">
         {!collapsed ? (
           <div
@@ -350,13 +344,20 @@ function SidebarContent({
             <div className="space-y-1">
               {section.items.map(({ label, to, icon: Icon, badge }) => {
                 const active = isNavItemActive(to, location.pathname, location.search, location.hash)
+                const isInventory = to === '/inventory'
                 return (
                   <Link
                     key={to}
                     to={to}
                     onClick={onNavigate}
-                    title={collapsed ? label : undefined}
-                    className={`group flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-sm font-semibold transition ${
+                    title={
+                      collapsed
+                        ? isInventory
+                          ? `${label} (${inventoryCount})`
+                          : label
+                        : undefined
+                    }
+                    className={`group relative flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-sm font-semibold transition ${
                       collapsed ? 'justify-center' : ''
                     } ${
                       active
@@ -372,10 +373,24 @@ function SidebarContent({
                       }`}
                     />
                     {!collapsed && <span className="truncate">{label}</span>}
-                    {!collapsed && badge && (
+                    {!collapsed && isInventory && (
+                      <span
+                        className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                          inventoryCount > 0
+                            ? 'bg-[var(--accent-primary)]/20 text-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/35'
+                            : 'bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {inventoryCount}
+                      </span>
+                    )}
+                    {!collapsed && !isInventory && badge && (
                       <span className="ml-auto rounded bg-[#14805e] px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-[#ffdf1a]">
                         {badge}
                       </span>
+                    )}
+                    {collapsed && isInventory && inventoryCount > 0 && (
+                      <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--accent-primary)]" />
                     )}
                   </Link>
                 )
@@ -385,88 +400,14 @@ function SidebarContent({
         ))}
       </nav>
 
-      {/* Bottom Footer: Theme: Stake | Rainbet | CSGORoll Segmented Switch + Educational Notice */}
-      <div className="border-t border-[var(--border)]/70 p-3">
-        {!collapsed ? (
-          <>
-            <div className="space-y-1.5">
-              <span className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--text-muted)]">
-                <Palette className="h-3.5 w-3.5" />
-                Theme Skin
-              </span>
-              <div
-                role="group"
-                aria-label="Theme skin switcher"
-                className="grid grid-cols-3 gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleSelectSkin('stake')}
-                  aria-pressed={skin === 'stake'}
-                  className={`inline-flex items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[10px] font-bold transition ${
-                    skin === 'stake'
-                      ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)] shadow-xs'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#1475e1]" aria-hidden="true" />
-                  <span>Stake</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectSkin('rainbet')}
-                  aria-pressed={skin === 'rainbet'}
-                  className={`inline-flex items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[10px] font-bold transition ${
-                    skin === 'rainbet'
-                      ? 'bg-[#7c3aed]/30 text-[var(--text-primary)] ring-1 ring-[#7c3aed]/70'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#7c3aed]" aria-hidden="true" />
-                  <span>Rainbet</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectSkin('csgoroll')}
-                  aria-pressed={skin === 'csgoroll'}
-                  className={`inline-flex items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[10px] font-bold transition ${
-                    skin === 'csgoroll'
-                      ? 'bg-[#00c74d]/25 text-[#00e701] ring-1 ring-[#00e701]/65'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#00e701]" aria-hidden="true" />
-                  <span>CSGORoll</span>
-                </button>
-              </div>
-            </div>
-            <p className="mt-2.5 text-[10px] leading-4 text-[var(--text-muted)]">
-              Virtual-credit educational simulator. No real money, accounts, or payouts.
-            </p>
-          </>
-        ) : (
-          <button
-            type="button"
-            onClick={() =>
-              handleSelectSkin(
-                skin === 'stake' ? 'rainbet' : skin === 'rainbet' ? 'csgoroll' : 'stake',
-              )
-            }
-            aria-label={`Switch theme skin (current: ${skin === 'stake' ? 'Stake' : skin === 'rainbet' ? 'Rainbet' : 'CSGORoll'})`}
-            title={`Theme: ${skin === 'stake' ? 'Stake' : skin === 'rainbet' ? 'Rainbet' : 'CSGORoll'} (click to cycle)`}
-            className="mx-auto grid h-9 w-9 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
-          >
-            <span
-              className="h-3 w-3 rounded-full"
-              style={{
-                backgroundColor:
-                  skin === 'stake' ? '#1475e1' : skin === 'rainbet' ? '#7c3aed' : '#00e701',
-              }}
-              aria-hidden="true"
-            />
-          </button>
-        )}
-      </div>
+      {/* Bottom Footer: Virtual-Credit Educational Notice */}
+      {!collapsed && (
+        <div className="border-t border-[var(--border)]/70 p-3">
+          <p className="text-[10px] leading-4 text-[var(--text-muted)]">
+            Virtual-credit educational simulator. No real money, accounts, or payouts.
+          </p>
+        </div>
+      )}
     </div>
   )
 }

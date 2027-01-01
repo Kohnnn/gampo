@@ -335,7 +335,7 @@ export function CrashGame() {
       }
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-3.5">
-        {/* Sleek Stake-style Top Horizontal Pill Strip of Recent Crash Multipliers */}
+        {/* Sleek Top Horizontal Pill Strip of Recent Crash Multipliers */}
         <div
           aria-label="Recent crash multipliers"
           className="no-scrollbar flex min-h-[34px] items-center justify-end gap-1.5 overflow-x-auto"

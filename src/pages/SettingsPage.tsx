@@ -4,7 +4,6 @@ import {
   Check,
   Gauge,
   KeyRound,
-  Palette,
   RotateCcw,
   Volume2,
   VolumeX,
@@ -13,46 +12,18 @@ import {
 import { audioEngine, playSound } from '../core/audio'
 import { getFairnessState, rotateSeeds } from '../core/rng'
 import { formatCredits } from '../core/format'
-import { STARTING_BALANCE, walletStore, type AppSkin } from '../core/walletStore'
+import { STARTING_BALANCE, walletStore } from '../core/walletStore'
 
 const panel = 'rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-[var(--shadow-sm)]'
-
-const SKIN_CARDS: ReadonlyArray<{
-  id: AppSkin
-  name: string
-  badge: string
-  tagline: string
-  swatches: [string, string, string, string]
-  preview: { canvas: string; panel: string; cta: string; accent: string; ink: string }
-}> = [
-  {
-    id: 'stake',
-    name: 'Stake Slate',
-    badge: 'Matte Slate-Navy',
-    tagline: 'Crisp matte slate-navy floor with neon-green CTA & electric-blue highlights.',
-    swatches: ['#0f212e', '#1a2c38', '#00e701', '#1475e1'],
-    preview: { canvas: '#0f212e', panel: '#1a2c38', cta: '#00e701', accent: '#1475e1', ink: '#013e01' },
-  },
-  {
-    id: 'rainbet',
-    name: 'Rainbet Midnight',
-    badge: 'Indigo Glass',
-    tagline: 'Deep obsidian-indigo glass canvas with violet neon glow, emerald CTA & gold accents.',
-    swatches: ['#070a12', '#0e1424', '#7c3aed', '#22c55e'],
-    preview: { canvas: '#070a12', panel: '#0e1424', cta: '#22c55e', accent: '#7c3aed', ink: '#022c14' },
-  },
-]
 
 export default function SettingsPage() {
   const soundMuted = walletStore((s) => s.soundMuted)
   const bgmMuted = walletStore((s) => s.bgmMuted)
   const volume = walletStore((s) => s.volume)
   const reducedMotion = walletStore((s) => s.reducedMotion)
-  const skin = walletStore((s) => s.skin)
   const turboMode = walletStore((s) => s.turboMode)
   const balance = walletStore((s) => s.balance)
   const setAudioPrefs = walletStore((s) => s.setAudioPrefs)
-  const setSkin = walletStore((s) => s.setSkin)
   const setTurboMode = walletStore((s) => s.setTurboMode)
   const resetBalance = walletStore((s) => s.resetBalance)
 
@@ -79,145 +50,9 @@ export default function SettingsPage() {
         </p>
         <h1 className="mt-2 text-3xl font-black tracking-tight">Settings</h1>
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          Choose your preferred casino skin, tune sound &amp; turbo speed, and manage your deterministic client seed.
+          Tune sound, BGM, turbo speed, and manage your deterministic client seed.
         </p>
       </header>
-
-      {/* Dual Skin Engine Selector */}
-      <section className={`${panel} border-[var(--accent-primary)]/25`}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Palette className="h-5 w-5 text-[var(--accent-highlight)]" />
-            <div>
-              <h2 className="text-lg font-extrabold">Appearance &amp; Dual-Skin Theme</h2>
-              <p className="text-xs text-[var(--text-muted)]">
-                Instantly switches the full casino workspace and stays synced with the sidebar toggle.
-              </p>
-            </div>
-          </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-primary)]/35 bg-[var(--accent-primary)]/10 px-3 py-1 text-xs font-extrabold text-[var(--accent-primary)]">
-            <span
-              className="h-2 w-2 rounded-full"
-              style={{ backgroundColor: skin === 'stake' ? '#00e701' : '#7c3aed' }}
-              aria-hidden="true"
-            />
-            {skin === 'stake' ? 'Stake Slate' : 'Rainbet Midnight'}
-          </span>
-        </div>
-
-        {/* Segmented Quick Switcher */}
-        <div
-          role="group"
-          aria-label="Dual skin switcher"
-          className="mb-4 grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-1"
-        >
-          {SKIN_CARDS.map((card) => {
-            const active = skin === card.id
-            return (
-              <button
-                key={`seg-${card.id}`}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  if (skin !== card.id) {
-                    playSound('click')
-                    setSkin(card.id)
-                  }
-                }}
-                className={`flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-extrabold transition ${
-                  active
-                    ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)] shadow-sm ring-1 ring-[var(--accent-primary)]/40'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <span
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: card.id === 'stake' ? '#00e701' : '#7c3aed' }}
-                  aria-hidden="true"
-                />
-                <span>{card.name}</span>
-              </button>
-            )
-          })}
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          {SKIN_CARDS.map((card) => {
-            const active = skin === card.id
-            return (
-              <button
-                key={card.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  playSound('click')
-                  setSkin(card.id)
-                }}
-                className={`flex flex-col rounded-xl border p-4 text-left transition ${
-                  active
-                    ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] ring-1 ring-[var(--accent-primary)]/45 shadow-lg'
-                    : 'border-[var(--border)] bg-[var(--bg-canvas)] hover:border-[var(--text-muted)]/60 hover:bg-[var(--bg-surface)]/60'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <span className="text-sm font-extrabold text-[var(--text-primary)]">
-                      {card.name}
-                    </span>
-                    <span className="ml-2 rounded bg-white/5 px-1.5 py-0.5 text-[10px] font-bold text-[var(--text-muted)]">
-                      {card.badge}
-                    </span>
-                  </div>
-                  {active && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-primary)]/15 px-2 py-0.5 text-[10px] font-extrabold text-[var(--accent-primary)]">
-                      <Check className="h-3 w-3" /> Active
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1.5 text-xs leading-5 text-[var(--text-secondary)]">
-                  {card.tagline}
-                </p>
-
-                {/* Mini Workspace Preview Strip */}
-                <div
-                  className="mt-3 flex items-center gap-2 rounded-lg border border-white/10 p-2"
-                  style={{ backgroundColor: card.preview.canvas }}
-                  aria-hidden="true"
-                >
-                  <div
-                    className="flex h-8 w-14 flex-col justify-between rounded-md p-1.5"
-                    style={{ backgroundColor: card.preview.panel }}
-                  >
-                    <span className="h-1.5 w-8 rounded-full bg-white/25" />
-                    <span
-                      className="h-2.5 w-full rounded-sm"
-                      style={{ backgroundColor: card.preview.cta }}
-                    />
-                  </div>
-                  <div className="flex flex-1 flex-col gap-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="h-1.5 w-12 rounded-full bg-white/20" />
-                      <span
-                        className="h-2 w-6 rounded-full"
-                        style={{ backgroundColor: card.preview.accent }}
-                      />
-                    </div>
-                    <div className="grid grid-cols-4 gap-1">
-                      {card.swatches.map((hex) => (
-                        <span
-                          key={hex}
-                          className="h-3 rounded border border-white/15"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </button>
-            )
-          })}
-        </div>
-      </section>
 
       {/* Sound, Turbo & Motion */}
       <section className={panel}>

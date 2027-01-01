@@ -2,9 +2,12 @@
 /**
  * Sync real live CS2 market prices (Buff163 primary, Steam fallback) and
  * ByMykel CSGO-API metadata into compact static JSON files for GamPo:
- *   - public/data/cs-cases.json        (Official CS2 Weapon Cases & Souvenir Packages)
- *   - public/data/cs-custom-cases.json (18 EV-calibrated 95% RTP custom cases)
- *   - public/data/cs-prices.json       (Compact price & metadata index)
+ *   - public/data/cs-cases.json        (42 Official CS2 Weapon Cases)
+ *   - public/data/cs-souvenirs.json    (16 Iconic Major Souvenir Packages)
+ *   - public/data/cs-collections.json  (16 Iconic Map & Armory Collections)
+ *   - public/data/cs-capsules.json     (18 Iconic Sticker & Autograph Capsules)
+ *   - public/data/cs-custom-cases.json (18 EV-calibrated 95% RTP GamPo Custom Cases)
+ *   - public/data/cs-prices.json       (Compact unified price & metadata index)
  *
  * Usage: node scripts/syncCsPrices.mjs
  */
@@ -18,8 +21,11 @@ const DATA_DIR = path.join(__dirname, '..', 'public', 'data')
 
 const BUFF163_URL = 'https://prices.csgotrader.app/latest/buff163.json'
 const STEAM_URL = 'https://prices.csgotrader.app/latest/steam.json'
+const CSFLOAT_URL = 'https://prices.csgotrader.app/latest/csfloat.json'
 const CRATES_URL = 'https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/crates.json'
 const SKINS_URL = 'https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/skins.json'
+const COLLECTIONS_URL = 'https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/collections.json'
+const STICKERS_URL = 'https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/stickers.json'
 
 const WEARS = [
   ['FN', 'Factory New'],
@@ -42,34 +48,112 @@ const DOPPLER_PHASES = [
   'Emerald',
 ]
 
-const OFFICIAL_CASE_NAMES = [
+// 42 Official CS:GO & CS2 Weapon Cases (chronological iconic roster)
+const OFFICIAL_WEAPON_CASE_NAMES = [
   'CS:GO Weapon Case',
+  'eSports 2013 Case',
   'Operation Bravo Case',
   'CS:GO Weapon Case 2',
+  'eSports 2013 Winter Case',
+  'Winter Offensive Weapon Case',
   'CS:GO Weapon Case 3',
-  'eSports 2013 Case',
   'Operation Phoenix Weapon Case',
   'Huntsman Weapon Case',
   'Operation Breakout Weapon Case',
+  'eSports 2014 Summer Case',
+  'Operation Vanguard Weapon Case',
   'Chroma Case',
   'Chroma 2 Case',
+  'Falchion Case',
+  'Shadow Case',
+  'Revolver Case',
+  'Operation Wildfire Case',
   'Chroma 3 Case',
   'Gamma Case',
   'Gamma 2 Case',
   'Glove Case',
   'Spectrum Case',
-  'Spectrum 2 Case',
   'Operation Hydra Case',
+  'Spectrum 2 Case',
   'Clutch Case',
+  'Horizon Case',
+  'Danger Zone Case',
   'Prisma Case',
+  'Shattered Web Case',
+  'CS20 Case',
+  'Prisma 2 Case',
   'Fracture Case',
+  'Operation Broken Fang Case',
+  'Snakebite Case',
   'Operation Riptide Case',
   'Dreams & Nightmares Case',
   'Recoil Case',
+  'Revolution Case',
   'Kilowatt Case',
   'Gallery Case',
-  'Revolution Case',
+  'Fever Case',
+]
+
+// 16 Iconic Major Souvenir Packages
+const SOUVENIR_PACKAGE_NAMES = [
   'ESL One Katowice 2015 Cobblestone Souvenir Package',
+  'ESL One Cologne 2014 Cobblestone Souvenir Package',
+  'Atlanta 2017 Cobblestone Souvenir Package',
+  'ESL One Katowice 2015 Overpass Souvenir Package',
+  'Atlanta 2017 Train Souvenir Package',
+  'Stockholm 2021 Mirage Souvenir Package',
+  'Stockholm 2021 Dust II Souvenir Package',
+  'Stockholm 2021 Vertigo Souvenir Package',
+  'Antwerp 2022 Mirage Souvenir Package',
+  'Antwerp 2022 Ancient Souvenir Package',
+  'Antwerp 2022 Inferno Souvenir Package',
+  'Paris 2023 Anubis Souvenir Package',
+  'Paris 2023 Mirage Souvenir Package',
+  'Copenhagen 2024 Overpass Souvenir Package',
+  'Copenhagen 2024 Nuke Souvenir Package',
+  'Shanghai 2024 Dust II Souvenir Package',
+]
+
+// 16 Iconic Map & Armory Collections
+const COLLECTION_NAMES = [
+  'The Cobblestone Collection',
+  'The Gods and Monsters Collection',
+  'The Norse Collection',
+  'The St. Marc Collection',
+  'The Canals Collection',
+  'The Control Collection',
+  'The Havoc Collection',
+  'The Ancient Collection',
+  'The 2021 Mirage Collection',
+  'The 2021 Train Collection',
+  'The 2021 Dust 2 Collection',
+  'The Overpass 2024 Collection',
+  'The Sport & Field Collection',
+  'The Graphic Design Collection',
+  'The Rising Sun Collection',
+  'The Assault Collection',
+]
+
+// 18 Iconic Sticker & Autograph Capsules
+const CAPSULE_NAMES = [
+  'EMS Katowice 2014 Challengers',
+  'EMS Katowice 2014 Legends',
+  'ESL One Katowice 2015 Legends (Holo/Foil)',
+  'ESL One Katowice 2015 Challengers (Holo/Foil)',
+  'Community Sticker Capsule 1',
+  'Sticker Capsule 2',
+  'Stockholm 2021 Legends Sticker Capsule',
+  'Stockholm 2021 Challengers Sticker Capsule',
+  'Stockholm 2021 Contenders Sticker Capsule',
+  'Stockholm 2021 Champions Autograph Capsule',
+  'Antwerp 2022 Legends Sticker Capsule',
+  'Antwerp 2022 Challengers Sticker Capsule',
+  'Paris 2023 Legends Sticker Capsule',
+  'Paris 2023 Challengers Sticker Capsule',
+  'Copenhagen 2024 Legends Sticker Capsule',
+  'Copenhagen 2024 Challengers Sticker Capsule',
+  'Shanghai 2024 Legends Sticker Capsule',
+  'Shanghai 2024 Challengers Sticker Capsule',
 ]
 
 const RARE_FINISH_PRIORITY = [
@@ -104,7 +188,42 @@ const RARE_FINISH_PRIORITY = [
   'Slingshot',
 ]
 
-const MAX_RARE_ITEMS_PER_CASE = 18
+// Compact cap per weapon case so 42 cases stay cleanly under ~700 KB raw JSON
+const MAX_RARE_ITEMS_PER_CASE = 12
+
+const RARITY_LADDER_ORDER = [
+  'consumer',
+  'industrial',
+  'milSpec',
+  'restricted',
+  'classified',
+  'covert',
+  'rare',
+]
+
+const VALVE_RARITY_ODDS = {
+  milSpec: 79.92,
+  restricted: 15.98,
+  classified: 3.2,
+  covert: 0.64,
+  rare: 0.26,
+}
+
+const SOUVENIR_RARITY_ODDS = {
+  consumer: 79.92,
+  industrial: 15.98,
+  milSpec: 3.2,
+  restricted: 0.64,
+  classified: 0.21,
+  covert: 0.05,
+}
+
+const CAPSULE_RARITY_ODDS = {
+  highGrade: 79.92,
+  remarkable: 15.98,
+  exotic: 3.2,
+  extraordinary: 0.64,
+}
 
 function round2(value) {
   return Math.round(Number(value) * 100) / 100
@@ -138,11 +257,18 @@ function extractBuffDoppler(entry) {
   return Object.keys(out).length > 0 ? out : null
 }
 
-function lookupMarketPrice(marketHashName, buff, steam) {
+function extractCsfloatAsk(entry) {
+  const ask = entry?.starting_at?.price ?? entry?.price
+  return isPositiveNumber(ask) ? round2(ask) : null
+}
+
+function lookupMarketPrice(marketHashName, buff, steam, csfloat) {
   const b = extractBuffPriceInfo(buff[marketHashName])
   if (b.price !== null && b.isAsk) return { price: b.price, source: 'buff163', isAsk: true }
   const sp = extractSteamPrice(steam[marketHashName])
   if (sp !== null) return { price: sp, source: 'steam', isAsk: true }
+  const cf = csfloat ? extractCsfloatAsk(csfloat[marketHashName]) : null
+  if (cf !== null) return { price: cf, source: 'csfloat', isAsk: true }
   if (b.price !== null) return { price: b.price, source: 'buff163', isAsk: false }
   return { price: null, source: null, isAsk: false }
 }
@@ -168,6 +294,12 @@ function isVanillaKnife(name) {
 function isGloveSkin(name, skinMeta) {
   if (skinMeta?.category?.name === 'Gloves') return true
   return /Gloves|Hand Wraps/i.test(name)
+}
+
+function resolveItemKind(name, skinMeta, isRare) {
+  if (isGloveSkin(name, skinMeta)) return 'glove'
+  if (name.startsWith('★ ') || isRare) return 'knife'
+  return 'skin'
 }
 
 function isDopplerSkin(name) {
@@ -207,16 +339,24 @@ function fallbackPriceByRarity(rarityName, isRare) {
     case 'Classified': return 12
     case 'Covert': return 45
     case 'Contraband': return 4500
-    case 'Extraordinary': return 250
+    case 'High Grade': return 0.12
+    case 'Remarkable': return 1.2
+    case 'Exotic': return 6.5
+    case 'Extraordinary': return 25
     default: return 1
   }
 }
 
-function buildSkinPricing(baseName, skinMeta, buff, steam, options = {}) {
-  const { souvenir = false, isRare = false, rarityName = skinMeta?.rarity?.name || 'Mil-Spec Grade' } = options
+function buildSkinPricing(baseName, skinMeta, buff, steam, csfloat, options = {}) {
+  const {
+    souvenir = false,
+    collection = false,
+    isRare = false,
+    rarityName = skinMeta?.rarity?.name || 'Mil-Spec Grade',
+  } = options
   const glove = isGloveSkin(baseName, skinMeta)
   const vanilla = isVanillaKnife(baseName)
-  const canStatTrak = !souvenir && !glove && (skinMeta ? skinMeta.stattrak !== false : true)
+  const canStatTrak = !souvenir && !collection && !glove && (skinMeta ? skinMeta.stattrak !== false : true)
 
   const wears = {}
   const wearAskFlags = {}
@@ -226,14 +366,14 @@ function buildSkinPricing(baseName, skinMeta, buff, steam, options = {}) {
   let usedBuff = false
 
   if (vanilla) {
-    const normal = lookupMarketPrice(baseName, buff, steam)
+    const normal = lookupMarketPrice(baseName, buff, steam, csfloat)
     if (normal.price !== null) {
       wears.FT = normal.price
       wearAskFlags.FT = normal.isAsk
       if (normal.source === 'buff163') usedBuff = true
     }
     if (canStatTrak) {
-      const stHit = lookupMarketPrice(buildStatTrakMarketKey(baseName, ''), buff, steam)
+      const stHit = lookupMarketPrice(buildStatTrakMarketKey(baseName, ''), buff, steam, csfloat)
       if (stHit.price !== null) {
         st.FT = stHit.price
         stAskFlags.FT = stHit.isAsk
@@ -243,10 +383,9 @@ function buildSkinPricing(baseName, skinMeta, buff, steam, options = {}) {
   } else {
     for (const [wearShort, wearFull] of WEARS) {
       const key = buildNormalMarketKey(baseName, wearFull, souvenir)
-      let hit = lookupMarketPrice(key, buff, steam)
+      let hit = lookupMarketPrice(key, buff, steam, csfloat)
       if (hit.price === null && souvenir) {
-        // Fallback to non-souvenir market price if souvenir wear is unlisted
-        hit = lookupMarketPrice(buildNormalMarketKey(baseName, wearFull, false), buff, steam)
+        hit = lookupMarketPrice(buildNormalMarketKey(baseName, wearFull, false), buff, steam, csfloat)
       }
       if (hit.price !== null) {
         wears[wearShort] = hit.price
@@ -256,7 +395,7 @@ function buildSkinPricing(baseName, skinMeta, buff, steam, options = {}) {
 
       if (canStatTrak) {
         const stKey = buildStatTrakMarketKey(baseName, wearFull)
-        const stHit = lookupMarketPrice(stKey, buff, steam)
+        const stHit = lookupMarketPrice(stKey, buff, steam, csfloat)
         if (stHit.price !== null) {
           st[wearShort] = stHit.price
           stAskFlags[wearShort] = stHit.isAsk
@@ -292,12 +431,134 @@ function buildSkinPricing(baseName, skinMeta, buff, steam, options = {}) {
   }
 }
 
-function classifyCaseTier(openPriceGc, isSouvenir) {
-  if (isSouvenir) return 'souvenir'
+function classifyCaseTier(openPriceGc, containerCategory) {
+  if (containerCategory === 'souvenirs') return 'souvenir'
+  if (containerCategory === 'collections') {
+    if (openPriceGc >= 100) return 'apex'
+    if (openPriceGc >= 25) return 'high'
+    if (openPriceGc >= 8) return 'mid'
+    return 'budget'
+  }
+  if (containerCategory === 'capsules') {
+    if (openPriceGc >= 100) return 'classic'
+    if (openPriceGc >= 10) return 'high'
+    if (openPriceGc >= 2) return 'mid'
+    return 'budget'
+  }
   if (openPriceGc <= 4) return 'budget'
   if (openPriceGc <= 10) return 'mid'
   if (openPriceGc <= 30) return 'high'
   return 'classic'
+}
+
+function classifySkinRarityKey(item) {
+  if (item.isRare) return 'rare'
+  const normalized = (item.rarity || '').toLowerCase()
+  if (normalized.includes('consumer')) return 'consumer'
+  if (normalized.includes('industrial')) return 'industrial'
+  if (normalized.includes('mil-spec')) return 'milSpec'
+  if (normalized.includes('restricted')) return 'restricted'
+  if (normalized.includes('classified')) return 'classified'
+  if (normalized.includes('covert') || normalized.includes('contraband')) return 'covert'
+  if (normalized.includes('extraordinary')) return 'rare'
+  return 'milSpec'
+}
+
+function classifyCapsuleRarityKey(item) {
+  const normalized = (item.rarity || '').toLowerCase()
+  if (normalized.includes('extraordinary')) return 'extraordinary'
+  if (normalized.includes('exotic')) return 'exotic'
+  if (normalized.includes('remarkable')) return 'remarkable'
+  return 'highGrade'
+}
+
+function computeCollectionTierWeights(presentTiers) {
+  const ordered = RARITY_LADDER_ORDER.filter(t => presentTiers.includes(t))
+  const n = ordered.length
+  if (n === 0) return []
+  if (n === 6) {
+    const preset = [79.92, 15.98, 3.2, 0.64, 0.21, 0.05]
+    return ordered.map((tier, idx) => ({ tier, weight: preset[idx] }))
+  }
+  if (n === 5) {
+    const preset = [79.92, 15.98, 3.2, 0.64, 0.26]
+    return ordered.map((tier, idx) => ({ tier, weight: preset[idx] }))
+  }
+  const raw = ordered.map((_, idx) => 5 ** (n - 1 - idx))
+  const sum = raw.reduce((a, b) => a + b, 0)
+  return ordered.map((tier, idx) => ({ tier, weight: (raw[idx] / sum) * 100 }))
+}
+
+function computeOfficialContainerEv(items, containerCategory) {
+  if (!items.length) return 0
+  if (containerCategory === 'capsules') {
+    const buckets = new Map()
+    for (const item of items) {
+      const k = classifyCapsuleRarityKey(item)
+      const list = buckets.get(k) || []
+      list.push(item)
+      buckets.set(k, list)
+    }
+    let totalW = 0
+    const active = []
+    for (const [tier, pool] of buckets.entries()) {
+      const w = CAPSULE_RARITY_ODDS[tier] || 0
+      if (w > 0 && pool.length > 0) {
+        active.push({ pool, w })
+        totalW += w
+      }
+    }
+    let ev = 0
+    for (const { pool, w } of active) {
+      const avg = pool.reduce((s, it) => s + (it.medianValueGc || it.valueGc || 0), 0) / pool.length
+      ev += avg * (w / totalW)
+    }
+    return round2(ev)
+  }
+
+  const buckets = new Map()
+  for (const item of items) {
+    const k = classifySkinRarityKey(item)
+    const list = buckets.get(k) || []
+    list.push(item)
+    buckets.set(k, list)
+  }
+
+  let tierWeights
+  if (containerCategory === 'collections') {
+    tierWeights = computeCollectionTierWeights(Array.from(buckets.keys()))
+  } else {
+    const table = containerCategory === 'souvenirs' ? SOUVENIR_RARITY_ODDS : VALVE_RARITY_ODDS
+    let total = 0
+    const active = []
+    for (const [tier, pool] of buckets.entries()) {
+      const w = table[tier] || 0
+      if (w > 0 && pool.length > 0) {
+        active.push({ tier, w })
+        total += w
+      }
+    }
+    tierWeights = active.map(e => ({ tier: e.tier, weight: (e.w / total) * 100 }))
+  }
+
+  let ev = 0
+  for (const { tier, weight } of tierWeights) {
+    const pool = buckets.get(tier) || []
+    if (!pool.length) continue
+    let tierAvg = 0
+    for (const item of pool) {
+      const normalVal = item.medianValueGc || item.valueGc || 1
+      const canSt = containerCategory === 'cases' && item.statTrak !== false
+      const stValues = item.stWearPrices ? Object.values(item.stWearPrices) : []
+      const stVal = canSt
+        ? (stValues.length > 0 ? computeMedian(stValues) : round2(normalVal * 1.35))
+        : normalVal
+      tierAvg += 0.9 * normalVal + 0.1 * stVal
+    }
+    tierAvg /= pool.length
+    ev += (tierAvg * weight) / 100
+  }
+  return round2(ev)
 }
 
 function scoreRareItem(item) {
@@ -324,27 +585,24 @@ function scoreRareItem(item) {
 
 function selectRepresentativeRares(rawRares) {
   if (!Array.isArray(rawRares) || rawRares.length === 0) return []
-  // Deduplicate by name (Doppler phases appear as separate entries in contains_rare)
   const byName = new Map()
   for (const item of rawRares) {
     const existing = byName.get(item.name)
     if (!existing) {
       byName.set(item.name, item)
     } else if (item.phase === 'Phase 2' || item.phase === 'Ruby' || item.phase === 'Emerald') {
-      // Prefer vibrant iconic Doppler image for case preview
       byName.set(item.name, item)
     }
   }
   const unique = Array.from(byName.values())
   unique.sort((a, b) => scoreRareItem(b) - scoreRareItem(a) || a.name.localeCompare(b.name))
-  // Ensure knife/glove model diversity while keeping top iconic finishes
   const selected = []
   const weaponCounts = new Map()
   for (const item of unique) {
     if (selected.length >= MAX_RARE_ITEMS_PER_CASE) break
     const model = item.name.split('|')[0].trim()
     const count = weaponCounts.get(model) || 0
-    if (count >= 4 && unique.length > MAX_RARE_ITEMS_PER_CASE) continue
+    if (count >= 3 && unique.length > MAX_RARE_ITEMS_PER_CASE) continue
     selected.push(item)
     weaponCounts.set(model, count + 1)
   }
@@ -362,7 +620,7 @@ function selectRepresentativeRares(rawRares) {
 }
 
 /**
- * 18 EV-calibrated CSGORoll-style custom cases (95% RTP) built from real skins
+ * 18 EV-calibrated GamPo Custom Cases (95% RTP) built from real CS2 skins
  * and real live Buff163/Steam wear/phase/StatTrak prices.
  */
 const CUSTOM_CASE_BLUEPRINTS = [
@@ -737,7 +995,7 @@ function indexSkins(skinsList) {
   return { byName, byNameAndPhase }
 }
 
-function resolveExactPrice(name, wearShort, statTrak, phase, buff, steam, skinMeta) {
+function resolveExactPrice(name, wearShort, statTrak, phase, buff, steam, csfloat, skinMeta) {
   const wearFull = WEAR_FULL_BY_SHORT[wearShort] || 'Field-Tested'
   const vanilla = isVanillaKnife(name)
   const key = statTrak
@@ -749,7 +1007,6 @@ function resolveExactPrice(name, wearShort, statTrak, phase, buff, steam, skinMe
     if (dop && isPositiveNumber(dop[phase])) {
       return { price: dop[phase], source: 'buff163' }
     }
-    // Fallback to non-ST doppler * 1.15 if ST doppler phase missing
     if (statTrak) {
       const normalKey = buildNormalMarketKey(name, wearFull, false)
       const normalDop = extractBuffDoppler(buff[normalKey])
@@ -759,11 +1016,10 @@ function resolveExactPrice(name, wearShort, statTrak, phase, buff, steam, skinMe
     }
   }
 
-  const direct = lookupMarketPrice(key, buff, steam)
+  const direct = lookupMarketPrice(key, buff, steam, csfloat)
   if (direct.price !== null) return direct
 
-  // Fallback to any available wear for this skin
-  const pricing = buildSkinPricing(name, skinMeta, buff, steam, { isRare: name.startsWith('★ ') })
+  const pricing = buildSkinPricing(name, skinMeta, buff, steam, csfloat, { isRare: name.startsWith('★ ') })
   if (statTrak && Object.keys(pricing.st).length > 0) {
     return { price: computeMedian(Object.values(pricing.st)), source: pricing.source }
   }
@@ -774,84 +1030,99 @@ function resolveExactPrice(name, wearShort, statTrak, phase, buff, steam, skinMe
 }
 
 async function main() {
-  const [buff, steam, crates, skins] = await Promise.all([
+  const [buff, steam, csfloat, crates, skins, collectionsRaw, stickersRaw] = await Promise.all([
     fetchJson(BUFF163_URL, 'Buff163 prices'),
     fetchJson(STEAM_URL, 'Steam prices'),
+    fetchJson(CSFLOAT_URL, 'CSFloat fallback prices').catch(() => ({})),
     fetchJson(CRATES_URL, 'ByMykel crates'),
     fetchJson(SKINS_URL, 'ByMykel skins'),
+    fetchJson(COLLECTIONS_URL, 'ByMykel collections'),
+    fetchJson(STICKERS_URL, 'ByMykel stickers'),
   ])
 
   console.log(
-    `Loaded: buff=${Object.keys(buff).length} keys, steam=${Object.keys(steam).length} keys, crates=${crates.length}, skins=${skins.length}`,
+    `Loaded: buff=${Object.keys(buff).length} keys, steam=${Object.keys(steam).length} keys, ` +
+    `crates=${crates.length}, skins=${skins.length}, collections=${collectionsRaw.length}, stickers=${stickersRaw.length}`,
   )
 
   const { byName: skinsByName, byNameAndPhase } = indexSkins(skins)
-  const trackedSkinNames = new Set()
-  const casesPriceMap = {}
-
-  // ---------------------------------------------------------------------------
-  // 1. Build Official Cases (public/data/cs-cases.json)
-  // ---------------------------------------------------------------------------
   const crateByName = new Map()
   for (const c of crates) {
     if (c?.name && !crateByName.has(c.name)) crateByName.set(c.name, c)
   }
+  const collectionByName = new Map()
+  for (const col of collectionsRaw) {
+    if (col?.name && !collectionByName.has(col.name)) collectionByName.set(col.name, col)
+  }
+  const stickerById = new Map()
+  for (const s of stickersRaw) {
+    if (s?.id && !stickerById.has(s.id)) stickerById.set(s.id, s)
+  }
 
-  const officialCases = []
-  for (const targetName of OFFICIAL_CASE_NAMES) {
-    let crate = crateByName.get(targetName)
-    if (!crate && targetName.includes('Cobblestone Souvenir Package')) {
-      crate = crates.find(c => c.name?.includes('Cobblestone Souvenir Package'))
+  const trackedSkinNames = new Set()
+  const trackedStickers = new Map() // marketHashName -> { image, rarity, color, median }
+  const casesPriceMap = {}
+
+  const mapSkinContainerItem = (entry, isRare, options = {}) => {
+    const { souvenir = false, collection = false, containerId, containerName } = options
+    const skinMeta = skinsByName.get(entry.name)
+    trackedSkinNames.add(entry.name)
+    const rarityName = entry.rarity?.name || skinMeta?.rarity?.name || (isRare ? 'Extraordinary' : 'Mil-Spec Grade')
+    const color = entry.rarity?.color || skinMeta?.rarity?.color || (isRare ? '#ffd700' : '#4b69ff')
+    const pricing = buildSkinPricing(entry.name, skinMeta, buff, steam, csfloat, {
+      souvenir,
+      collection,
+      isRare,
+      rarityName,
+    })
+    const item = {
+      id: entry.id,
+      name: entry.name,
+      image: entry.image || skinMeta?.image || '',
+      rarity: rarityName,
+      color,
+      isRare,
+      itemKind: resolveItemKind(entry.name, skinMeta, isRare),
+      minFloat: typeof skinMeta?.min_float === 'number' ? skinMeta.min_float : 0,
+      maxFloat: typeof skinMeta?.max_float === 'number' ? skinMeta.max_float : 1,
+      statTrak: pricing.canStatTrak,
+      medianValueGc: pricing.median,
+      valueGc: pricing.median,
+      wearPrices: pricing.wears,
     }
+    if (isDopplerSkin(entry.name)) item.isDoppler = true
+    if (Object.keys(pricing.st).length > 0) item.stWearPrices = pricing.st
+    if (Object.keys(pricing.doppler).length > 0) item.dopplerPrices = pricing.doppler
+    if (containerId) item.collectionId = containerId
+    if (containerName) item.collectionName = containerName
+    return item
+  }
+
+  // ---------------------------------------------------------------------------
+  // 1. Official Weapon Cases (public/data/cs-cases.json) — 42 Cases
+  // ---------------------------------------------------------------------------
+  const officialCases = []
+  for (const targetName of OFFICIAL_WEAPON_CASE_NAMES) {
+    const crate = crateByName.get(targetName)
     if (!crate) {
-      console.warn(`WARN: Official crate not found: ${targetName}`)
+      console.warn(`WARN: Official weapon case not found: ${targetName}`)
       continue
     }
-
-    const isSouvenir = /Souvenir Package/i.test(crate.name) || crate.type === 'Souvenir'
-    const cratePriceHit = lookupMarketPrice(crate.name, buff, steam)
-    const casePriceGc = cratePriceHit.price ?? (isSouvenir ? 400 : 1.5)
-    const keyPriceGc = isSouvenir ? 0 : 2.5
+    const cratePriceHit = lookupMarketPrice(crate.name, buff, steam, csfloat)
+    const casePriceGc = cratePriceHit.price ?? 1.5
+    const keyPriceGc = 2.5
     const openPriceGc = round2(casePriceGc + keyPriceGc)
     casesPriceMap[crate.name] = casePriceGc
 
     const rawContains = Array.isArray(crate.contains) ? crate.contains : []
     const rawRares = selectRepresentativeRares(crate.contains_rare || [])
 
-    const mapItem = (entry, isRare) => {
-      const skinMeta = skinsByName.get(entry.name)
-      trackedSkinNames.add(entry.name)
-      const rarityName = entry.rarity?.name || skinMeta?.rarity?.name || (isRare ? 'Extraordinary' : 'Mil-Spec Grade')
-      const color = entry.rarity?.color || skinMeta?.rarity?.color || (isRare ? '#ffd700' : '#4b69ff')
-      const pricing = buildSkinPricing(entry.name, skinMeta, buff, steam, {
-        souvenir: isSouvenir,
-        isRare,
-        rarityName,
-      })
-      const item = {
-        id: entry.id,
-        name: entry.name,
-        image: entry.image || skinMeta?.image || '',
-        rarity: rarityName,
-        color,
-        isRare,
-        minFloat: typeof skinMeta?.min_float === 'number' ? skinMeta.min_float : 0,
-        maxFloat: typeof skinMeta?.max_float === 'number' ? skinMeta.max_float : 1,
-        statTrak: pricing.canStatTrak,
-        isDoppler: isDopplerSkin(entry.name),
-        medianValueGc: pricing.median,
-        valueGc: pricing.median,
-        wearPrices: pricing.wears,
-      }
-      if (Object.keys(pricing.st).length > 0) item.stWearPrices = pricing.st
-      if (Object.keys(pricing.doppler).length > 0) item.dopplerPrices = pricing.doppler
-      return item
-    }
-
     const items = [
-      ...rawContains.map(it => mapItem(it, false)),
-      ...rawRares.map(it => mapItem(it, true)),
+      ...rawContains.map(it => mapSkinContainerItem(it, false)),
+      ...rawRares.map(it => mapSkinContainerItem(it, true)),
     ]
+    const evGc = computeOfficialContainerEv(items, 'cases')
+    const rtpPct = openPriceGc > 0 ? round2((evGc / openPriceGc) * 100) : 0
 
     officialCases.push({
       id: crate.id,
@@ -859,10 +1130,13 @@ async function main() {
       image: crate.image,
       description: crate.description || null,
       mode: 'official',
-      category: isSouvenir ? 'souvenir' : 'weapon',
-      tier: classifyCaseTier(openPriceGc, isSouvenir),
+      category: 'weapon',
+      containerCategory: 'cases',
+      tier: classifyCaseTier(openPriceGc, 'cases'),
       casePriceGc,
       keyPriceGc,
+      evGc,
+      rtpPct,
       openPriceGc,
       priceSource: cratePriceHit.source || 'buff163',
       items,
@@ -870,7 +1144,170 @@ async function main() {
   }
 
   // ---------------------------------------------------------------------------
-  // 2. Build 18 Custom EV-Calibrated Cases (public/data/cs-custom-cases.json)
+  // 2. Iconic Souvenir Packages (public/data/cs-souvenirs.json) — 16 Packages
+  // ---------------------------------------------------------------------------
+  const souvenirs = []
+  for (const targetName of SOUVENIR_PACKAGE_NAMES) {
+    const crate = crateByName.get(targetName)
+    if (!crate) {
+      console.warn(`WARN: Souvenir package not found: ${targetName}`)
+      continue
+    }
+    const cratePriceHit = lookupMarketPrice(crate.name, buff, steam, csfloat)
+    const casePriceGc = cratePriceHit.price ?? 12.0
+    const keyPriceGc = 0
+    const openPriceGc = round2(casePriceGc)
+    casesPriceMap[crate.name] = casePriceGc
+
+    const rawContains = Array.isArray(crate.contains) ? crate.contains : []
+    const items = rawContains.map(it => mapSkinContainerItem(it, false, { souvenir: true }))
+    const evGc = computeOfficialContainerEv(items, 'souvenirs')
+    const rtpPct = openPriceGc > 0 ? round2((evGc / openPriceGc) * 100) : 0
+
+    souvenirs.push({
+      id: crate.id,
+      name: crate.name,
+      image: crate.image,
+      description: crate.description || null,
+      mode: 'official',
+      category: 'souvenir',
+      containerCategory: 'souvenirs',
+      tier: 'souvenir',
+      casePriceGc,
+      keyPriceGc,
+      evGc,
+      rtpPct,
+      openPriceGc,
+      priceSource: cratePriceHit.source || 'buff163',
+      items,
+    })
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. Map & Armory Collections (public/data/cs-collections.json) — 16 Collections
+  // ---------------------------------------------------------------------------
+  const collections = []
+  for (const targetName of COLLECTION_NAMES) {
+    const col = collectionByName.get(targetName)
+    if (!col) {
+      console.warn(`WARN: Collection not found: ${targetName}`)
+      continue
+    }
+    const rawContains = Array.isArray(col.contains) ? col.contains : []
+    if (rawContains.length === 0) continue
+
+    const items = rawContains.map(it =>
+      mapSkinContainerItem(it, false, {
+        collection: true,
+        containerId: col.id,
+        containerName: col.name,
+      }),
+    )
+    const evGc = computeOfficialContainerEv(items, 'collections')
+    const openPriceGc = Math.max(0.5, round2(evGc / 0.92))
+    const rtpPct = openPriceGc > 0 ? round2((evGc / openPriceGc) * 100) : 92
+    casesPriceMap[col.name] = openPriceGc
+
+    // Use top-rarity skin image if collection emblem missing
+    const topItem = [...items].sort((a, b) => b.medianValueGc - a.medianValueGc)[0]
+
+    collections.push({
+      id: col.id,
+      name: col.name,
+      image: col.image || topItem?.image || '',
+      description: `Official CS2 ${col.name} (${items.length} finishes) calibrated at 92% collection EV.`,
+      mode: 'official',
+      category: 'collection',
+      containerCategory: 'collections',
+      tier: classifyCaseTier(openPriceGc, 'collections'),
+      casePriceGc: openPriceGc,
+      keyPriceGc: 0,
+      evGc,
+      rtpPct,
+      openPriceGc,
+      priceSource: 'buff163',
+      items,
+    })
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. Sticker & Autograph Capsules (public/data/cs-capsules.json) — 18 Capsules
+  // ---------------------------------------------------------------------------
+  const capsules = []
+  for (const targetName of CAPSULE_NAMES) {
+    const crate = crateByName.get(targetName)
+    if (!crate) {
+      console.warn(`WARN: Capsule not found: ${targetName}`)
+      continue
+    }
+    const cratePriceHit = lookupMarketPrice(crate.name, buff, steam, csfloat)
+    const casePriceGc = cratePriceHit.price ?? 1.0
+    const keyPriceGc = 0
+    const openPriceGc = round2(casePriceGc)
+    casesPriceMap[crate.name] = casePriceGc
+
+    const rawContains = Array.isArray(crate.contains) ? crate.contains : []
+    const items = rawContains.map(entry => {
+      const stickerMeta = stickerById.get(entry.id)
+      const marketHashName =
+        stickerMeta?.market_hash_name ||
+        (entry.name.startsWith('Sticker | ') ? entry.name : `Sticker | ${entry.name}`)
+      const rarityName = entry.rarity?.name || stickerMeta?.rarity?.name || 'High Grade'
+      const color = entry.rarity?.color || stickerMeta?.rarity?.color || '#4b69ff'
+      const isRare = rarityName.toLowerCase().includes('extraordinary')
+      const hit = lookupMarketPrice(marketHashName, buff, steam, csfloat)
+      const priceGc = hit.price ?? fallbackPriceByRarity(rarityName, false)
+      const image = entry.image || stickerMeta?.image || ''
+
+      if (!trackedStickers.has(marketHashName)) {
+        trackedStickers.set(marketHashName, {
+          image,
+          rarity: rarityName,
+          color,
+          median: priceGc,
+        })
+      }
+
+      return {
+        id: entry.id,
+        name: marketHashName,
+        image,
+        rarity: rarityName,
+        color,
+        isRare,
+        itemKind: 'sticker',
+        minFloat: 0,
+        maxFloat: 0,
+        statTrak: false,
+        medianValueGc: priceGc,
+        valueGc: priceGc,
+      }
+    })
+
+    const evGc = computeOfficialContainerEv(items, 'capsules')
+    const rtpPct = openPriceGc > 0 ? round2((evGc / openPriceGc) * 100) : 0
+
+    capsules.push({
+      id: crate.id,
+      name: crate.name,
+      image: crate.image,
+      description: crate.description || null,
+      mode: 'official',
+      category: 'capsule',
+      containerCategory: 'capsules',
+      tier: classifyCaseTier(openPriceGc, 'capsules'),
+      casePriceGc,
+      keyPriceGc,
+      evGc,
+      rtpPct,
+      openPriceGc,
+      priceSource: cratePriceHit.source || 'buff163',
+      items,
+    })
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. 18 GamPo Custom EV-Calibrated Cases (public/data/cs-custom-cases.json)
   // ---------------------------------------------------------------------------
   const customCases = CUSTOM_CASE_BLUEPRINTS.map(bp => {
     let pctSum = 0
@@ -889,6 +1326,7 @@ async function main() {
         spec.phase || null,
         buff,
         steam,
+        csfloat,
         skinMeta,
       )
       const isRare = spec.name.startsWith('★ ')
@@ -902,6 +1340,7 @@ async function main() {
         rarity: rarityName,
         color,
         isRare,
+        itemKind: resolveItemKind(spec.name, skinMeta, isRare),
         minFloat: typeof skinMeta.min_float === 'number' ? skinMeta.min_float : 0,
         maxFloat: typeof skinMeta.max_float === 'number' ? skinMeta.max_float : 1,
         wear: spec.wear,
@@ -933,6 +1372,7 @@ async function main() {
       description: bp.description,
       mode: 'custom',
       category: bp.category,
+      containerCategory: 'custom',
       tier: bp.tier,
       evGc,
       rtpPct: 95,
@@ -943,37 +1383,18 @@ async function main() {
   })
 
   // ---------------------------------------------------------------------------
-  // 3. Build Compact Price Index (public/data/cs-prices.json)
+  // 6. Compact Unified Price Index (public/data/cs-prices.json) — under ~850 KB
   // ---------------------------------------------------------------------------
-  // Keep every skin from official + custom cases, plus top iconic Covert/Knife/Glove
-  // skins while keeping total JSON compact (~250-500 KB).
-  const candidateExtras = []
-  for (const [name, skinMeta] of skinsByName.entries()) {
-    if (trackedSkinNames.has(name)) continue
-    const rarity = skinMeta.rarity?.name || ''
-    const isIconicRarity =
-      rarity === 'Covert' ||
-      rarity === 'Contraband' ||
-      rarity === 'Extraordinary' ||
-      name.startsWith('★ ')
-    if (!isIconicRarity) continue
-    const pricing = buildSkinPricing(name, skinMeta, buff, steam, {
-      isRare: name.startsWith('★ '),
-      rarityName: rarity,
-    })
-    if (Object.keys(pricing.wears).length === 0) continue
-    candidateExtras.push({ name, skinMeta, pricing })
-  }
-  candidateExtras.sort((a, b) => b.pricing.median - a.pricing.median)
-
   const skinsIndex = {}
   const addSkinToIndex = (name, skinMeta, pricing) => {
     if (!skinMeta || skinsIndex[name]) return
+    const isRare = name.startsWith('★ ')
     const entry = {
       image: skinMeta.image || '',
       rarity: skinMeta.rarity?.name || 'Mil-Spec Grade',
       color: skinMeta.rarity?.color || '#4b69ff',
       weapon: skinMeta.weapon?.name || name.split('|')[0].replace(/^★\s*/, '').trim(),
+      itemKind: resolveItemKind(name, skinMeta, isRare),
       minFloat: typeof skinMeta.min_float === 'number' ? skinMeta.min_float : 0,
       maxFloat: typeof skinMeta.max_float === 'number' ? skinMeta.max_float : 1,
       wears: pricing.wears,
@@ -984,24 +1405,60 @@ async function main() {
     skinsIndex[name] = entry
   }
 
-  // First add all skins appearing in official & custom cases
+  // First add every tracked weapon/knife/glove skin across all 5 datasets
   for (const name of trackedSkinNames) {
     const skinMeta = skinsByName.get(name)
     if (!skinMeta) continue
-    const pricing = buildSkinPricing(name, skinMeta, buff, steam, {
+    const pricing = buildSkinPricing(name, skinMeta, buff, steam, csfloat, {
       isRare: name.startsWith('★ '),
       rarityName: skinMeta.rarity?.name || 'Mil-Spec Grade',
     })
     addSkinToIndex(name, skinMeta, pricing)
   }
 
-  // Add top iconic Covert/Knife/Glove skins up to ~480 KB soft budget (max +220 extras)
-  const MAX_EXTRA_SKINS = 220
-  let extrasAdded = 0
-  for (const extra of candidateExtras) {
-    if (extrasAdded >= MAX_EXTRA_SKINS) break
+  // Add stickers sorted by market value descending (ensuring all Katowice & Holo/Gold chases are indexed)
+  const sortedStickers = Array.from(trackedStickers.entries()).sort((a, b) => b[1].median - a[1].median)
+  const addedStickerNames = []
+  for (const [marketHashName, meta] of sortedStickers) {
+    if (skinsIndex[marketHashName]) continue
+    skinsIndex[marketHashName] = {
+      image: meta.image,
+      rarity: meta.rarity,
+      color: meta.color,
+      weapon: 'Sticker',
+      itemKind: 'sticker',
+      minFloat: 0,
+      maxFloat: 0,
+      wears: {},
+      median: meta.median,
+    }
+    addedStickerNames.push(marketHashName)
+  }
+
+  // Add top iconic Covert/Knife/Glove extras if budget remains
+  const candidateExtras = []
+  for (const [name, skinMeta] of skinsByName.entries()) {
+    if (trackedSkinNames.has(name) || skinsIndex[name]) continue
+    const rarity = skinMeta.rarity?.name || ''
+    const isIconicRarity =
+      rarity === 'Covert' ||
+      rarity === 'Contraband' ||
+      rarity === 'Extraordinary' ||
+      name.startsWith('★ ')
+    if (!isIconicRarity) continue
+    const pricing = buildSkinPricing(name, skinMeta, buff, steam, csfloat, {
+      isRare: name.startsWith('★ '),
+      rarityName: rarity,
+    })
+    if (Object.keys(pricing.wears).length === 0) continue
+    candidateExtras.push({ name, skinMeta, pricing })
+  }
+  candidateExtras.sort((a, b) => b.pricing.median - a.pricing.median)
+
+  const addedExtraNames = []
+  for (const extra of candidateExtras.slice(0, 120)) {
     addSkinToIndex(extra.name, extra.skinMeta, extra.pricing)
-    extrasAdded += 1
+    addedExtraNames.push(extra.name)
   }
 
   const pricesPayload = {
@@ -1011,49 +1468,65 @@ async function main() {
     skins: skinsIndex,
   }
 
-  // Ensure cs-prices.json stays compact (under 550 KB)
+  // Enforce compact < 800 KB budget (strictly under 850 KB raw JSON)
+  const MAX_PRICES_BYTES = 800_000
   let pricesJson = JSON.stringify(pricesPayload)
-  if (Buffer.byteLength(pricesJson, 'utf8') > 550_000) {
-    const extraNames = candidateExtras.slice(0, extrasAdded).map(e => e.name).reverse()
-    for (const dropName of extraNames) {
+  if (Buffer.byteLength(pricesJson, 'utf8') > MAX_PRICES_BYTES) {
+    // Trim extra skins first, then lowest-value stickers
+    const trimOrder = [...addedExtraNames.reverse(), ...addedStickerNames.reverse()]
+    for (const dropName of trimOrder) {
       delete pricesPayload.skins[dropName]
       pricesJson = JSON.stringify(pricesPayload)
-      if (Buffer.byteLength(pricesJson, 'utf8') <= 480_000) break
+      if (Buffer.byteLength(pricesJson, 'utf8') <= MAX_PRICES_BYTES) break
     }
   }
 
   await fs.mkdir(DATA_DIR, { recursive: true })
-  const casesPath = path.join(DATA_DIR, 'cs-cases.json')
-  const customCasesPath = path.join(DATA_DIR, 'cs-custom-cases.json')
-  const pricesPath = path.join(DATA_DIR, 'cs-prices.json')
+  const outFiles = {
+    cases: path.join(DATA_DIR, 'cs-cases.json'),
+    souvenirs: path.join(DATA_DIR, 'cs-souvenirs.json'),
+    collections: path.join(DATA_DIR, 'cs-collections.json'),
+    capsules: path.join(DATA_DIR, 'cs-capsules.json'),
+    custom: path.join(DATA_DIR, 'cs-custom-cases.json'),
+    prices: path.join(DATA_DIR, 'cs-prices.json'),
+  }
 
   await Promise.all([
-    fs.writeFile(casesPath, JSON.stringify(officialCases)),
-    fs.writeFile(customCasesPath, JSON.stringify(customCases)),
-    fs.writeFile(pricesPath, pricesJson),
+    fs.writeFile(outFiles.cases, JSON.stringify(officialCases)),
+    fs.writeFile(outFiles.souvenirs, JSON.stringify(souvenirs)),
+    fs.writeFile(outFiles.collections, JSON.stringify(collections)),
+    fs.writeFile(outFiles.capsules, JSON.stringify(capsules)),
+    fs.writeFile(outFiles.custom, JSON.stringify(customCases)),
+    fs.writeFile(outFiles.prices, pricesJson),
   ])
 
-  const [casesStat, customStat, pricesStat] = await Promise.all([
-    fs.stat(casesPath),
-    fs.stat(customCasesPath),
-    fs.stat(pricesPath),
-  ])
+  const stats = Object.fromEntries(
+    await Promise.all(
+      Object.entries(outFiles).map(async ([k, p]) => [k, (await fs.stat(p)).size]),
+    ),
+  )
 
-  console.log('\n=== CS2 Market Sync Complete ===')
-  console.log(`Official cases: ${officialCases.length} -> ${casesPath} (${(casesStat.size / 1024).toFixed(1)} KB)`)
-  console.log(`Custom cases:   ${customCases.length} -> ${customCasesPath} (${(customStat.size / 1024).toFixed(1)} KB)`)
-  console.log(`Price index:    ${Object.keys(pricesPayload.skins).length} skins, ${Object.keys(pricesPayload.cases).length} cases -> ${pricesPath} (${(pricesStat.size / 1024).toFixed(1)} KB)`)
+  console.log('\n=== GamPo 5-Category CS2 Market Sync Complete ===')
+  console.log(`Official Cases:  ${String(officialCases.length).padStart(3)} -> cs-cases.json        (${(stats.cases / 1024).toFixed(1)} KB)`)
+  console.log(`Souvenirs:       ${String(souvenirs.length).padStart(3)} -> cs-souvenirs.json    (${(stats.souvenirs / 1024).toFixed(1)} KB)`)
+  console.log(`Collections:     ${String(collections.length).padStart(3)} -> cs-collections.json  (${(stats.collections / 1024).toFixed(1)} KB)`)
+  console.log(`Capsules:        ${String(capsules.length).padStart(3)} -> cs-capsules.json     (${(stats.capsules / 1024).toFixed(1)} KB)`)
+  console.log(`Custom Cases:    ${String(customCases.length).padStart(3)} -> cs-custom-cases.json (${(stats.custom / 1024).toFixed(1)} KB)`)
+  console.log(`Price Index:     ${Object.keys(pricesPayload.skins).length} items, ${Object.keys(pricesPayload.cases).length} containers -> cs-prices.json (${(stats.prices / 1024).toFixed(1)} KB)`)
 
   console.log('\nSample live Buff163 prices (GC):')
-  console.log(`  CS:GO Weapon Case:           ${pricesPayload.cases['CS:GO Weapon Case']} GC`)
-  console.log(`  AWP | Dragon Lore (FN):      ${pricesPayload.skins['AWP | Dragon Lore']?.wears?.FN} GC`)
-  console.log(`  AK-47 | Redline (FT / ST):   ${pricesPayload.skins['AK-47 | Redline']?.wears?.FT} / ${pricesPayload.skins['AK-47 | Redline']?.st?.FT} GC`)
-  console.log(`  Karambit | Doppler (FN):     base=${pricesPayload.skins['★ Karambit | Doppler']?.wears?.FN} | Ruby=${pricesPayload.skins['★ Karambit | Doppler']?.doppler?.FN?.Ruby} | Sapphire=${pricesPayload.skins['★ Karambit | Doppler']?.doppler?.FN?.Sapphire} | BP=${pricesPayload.skins['★ Karambit | Doppler']?.doppler?.FN?.['Black Pearl']} GC`)
+  console.log(`  CS:GO Weapon Case:                       ${pricesPayload.cases['CS:GO Weapon Case']} GC`)
+  console.log(`  EMS Katowice 2014 Challengers:           ${pricesPayload.cases['EMS Katowice 2014 Challengers']} GC`)
+  console.log(`  Katowice 2015 Cobblestone Souvenir:      ${pricesPayload.cases['ESL One Katowice 2015 Cobblestone Souvenir Package']} GC`)
+  console.log(`  AWP | Dragon Lore (FN):                  ${pricesPayload.skins['AWP | Dragon Lore']?.wears?.FN} GC`)
+  console.log(`  AWP | Gungnir (FN):                      ${pricesPayload.skins['AWP | Gungnir']?.wears?.FN} GC`)
+  console.log(`  Sticker | Titan (Holo) | Katowice 2014:  ${pricesPayload.skins['Sticker | Titan (Holo) | Katowice 2014']?.median} GC`)
+  console.log(`  Sticker | iBUYPOWER (Holo) | Kato 2014:  ${pricesPayload.skins['Sticker | iBUYPOWER (Holo) | Katowice 2014']?.median} GC`)
+  console.log(`  Karambit | Doppler (FN):                 base=${pricesPayload.skins['★ Karambit | Doppler']?.wears?.FN} | Ruby=${pricesPayload.skins['★ Karambit | Doppler']?.doppler?.FN?.Ruby} | Sapphire=${pricesPayload.skins['★ Karambit | Doppler']?.doppler?.FN?.Sapphire} | BP=${pricesPayload.skins['★ Karambit | Doppler']?.doppler?.FN?.['Black Pearl']} GC`)
 
-  console.log('\nCustom Case EV / Open Price (95% RTP):')
-  for (const c of customCases) {
-    const actualRtp = round2((c.evGc / c.openPriceGc) * 100)
-    console.log(`  ${c.id.padEnd(22)} | open=${String(c.openPriceGc).padStart(8)} GC | ev=${String(c.evGc).padStart(8)} GC | rtp=${actualRtp}% | items=${c.items.length}`)
+  console.log('\nCollection Open Prices (92% EV):')
+  for (const col of collections) {
+    console.log(`  ${col.name.padEnd(36)} | open=${String(col.openPriceGc).padStart(8)} GC | ev=${String(col.evGc).padStart(8)} GC | items=${col.items.length}`)
   }
 }
 

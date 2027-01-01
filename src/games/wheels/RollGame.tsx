@@ -7,7 +7,7 @@ import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 
-// Authentic CSGORoll 15-tile horizontal roulette order
+// 15-tile horizontal roulette order
 const ROLL_ORDER = [0, 11, 5, 10, 6, 9, 7, 8, 1, 14, 2, 13, 3, 12, 4] as const
 type RollPocket = (typeof ROLL_ORDER)[number]
 type RollLane = 'red' | 'green' | 'black' | 'bait'
@@ -590,7 +590,7 @@ export function RollGame() {
           </div>
         </div>
 
-        {/* CSGORoll 15-Tile Horizontal GPU Reel Stage */}
+        {/* 15-Tile Horizontal GPU Reel Stage */}
         <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[#0a0e13] py-6 shadow-[inset_0_8px_30px_rgba(0,0,0,0.75)]">
           {/* Edge fade vignettes */}
           <div className="pointer-events-none absolute inset-y-0 left-0 z-20 w-24 bg-gradient-to-r from-[#0a0e13] via-[#0a0e13]/85 to-transparent" />
@@ -723,7 +723,7 @@ export function RollGame() {
           </div>
         </div>
 
-        {/* 4-Column CSGORoll Multi-Lane Betting Board */}
+        {/* 4-Column Multi-Lane Betting Board */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {LANES.map((lane) => {
             const staked = laneStakes[lane.id]

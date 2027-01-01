@@ -5,6 +5,7 @@ import {
 } from '../utils/storage.js'
 import type {
     AchievementDef,
+    AppliedSticker,
     CaseDrop,
     GameSlug,
     LedgerEntry,
@@ -18,12 +19,12 @@ export const STARTING_BALANCE = 1000
 export const DEFAULT_PINNED_GAMES: GameSlug[] = ['crash', 'mines', 'plinko', 'blackjack']
 const MAX_HISTORY_ENTRIES = 500
 const MAX_SESSION_PNL_POINTS = 120
+const MAX_DISCOVERED_SKINS = 5000
 
-export type AppSkin = 'stake' | 'rainbet' | 'csgoroll'
+export type AppSkin = 'gampo'
 
-function normalizeSkin(value: unknown): AppSkin {
-    if (value === 'rainbet' || value === 'csgoroll') return value
-    return 'stake'
+function normalizeSkin(_value: unknown): AppSkin {
+    return 'gampo'
 }
 
 export interface SessionPnlPoint {
@@ -64,6 +65,11 @@ export interface WalletState {
     sessionLosses: number
     caseInventory: CaseDrop[]
     dailyCaseClaims: Record<string, string>
+    discoveredSkinIds: string[]
+    casesOpenedCount: number
+    totalCaseSpentGc: number
+    totalCaseReturnGc: number
+    bestPullDrop: CaseDrop | null
     placeStake: (amount: number, game: GameSlug) => boolean
     creditReturn: (amount: number, game: GameSlug, meta?: Record<string, unknown>) => boolean
     claimPracticeCredits: (amount?: number) => boolean
@@ -76,7 +82,7 @@ export interface WalletState {
     resetSessionStats: () => void
     setAudioPrefs: (prefs: Partial<AudioPrefs>) => void
     toggleBgm: () => void
-    setSkin: (skin: AppSkin) => void
+    setSkin: (skin?: AppSkin) => void
     toggleSkin: () => void
     setTurboMode: (enabled: boolean) => void
     toggleTurboMode: () => void
@@ -85,6 +91,11 @@ export interface WalletState {
     updateCaseInventory: (
         update: CaseDrop[] | CaseDrop | ((inventory: CaseDrop[]) => CaseDrop[]),
     ) => void
+    recordContainerOpen: (spentGc: number, drops: CaseDrop[]) => void
+    toggleDropLock: (dropId: string) => void
+    toggleDropFavorite: (dropId: string) => void
+    applyStickerToDrop: (targetDropId: string, stickerDropId: string) => boolean
+    bulkSellDrops: (dropIds: string[]) => { soldCount: number; totalGc: number }
 }
 
 type PersistedWallet = Omit<WalletState,
@@ -107,6 +118,11 @@ type PersistedWallet = Omit<WalletState,
     | 'addCaseDrop'
     | 'claimDailyCase'
     | 'updateCaseInventory'
+    | 'recordContainerOpen'
+    | 'toggleDropLock'
+    | 'toggleDropFavorite'
+    | 'applyStickerToDrop'
+    | 'bulkSellDrops'
 >
 
 const defaultWallet: PersistedWallet = {
@@ -125,7 +141,7 @@ const defaultWallet: PersistedWallet = {
     bgmEnabled: false,
     volume: 0.65,
     reducedMotion: false,
-    skin: 'stake',
+    skin: 'gampo',
     turboMode: false,
     favorites: [],
     pinnedGames: [...DEFAULT_PINNED_GAMES],
@@ -138,6 +154,11 @@ const defaultWallet: PersistedWallet = {
     sessionLosses: 0,
     caseInventory: [],
     dailyCaseClaims: {},
+    discoveredSkinIds: [],
+    casesOpenedCount: 0,
+    totalCaseSpentGc: 0,
+    totalCaseReturnGc: 0,
+    bestPullDrop: null,
 }
 
 export function applySkinToDocument(skin: AppSkin): void {
@@ -230,9 +251,40 @@ function sanitizeDailyClaims(raw: unknown): Record<string, string> {
     return out
 }
 
+function sanitizeDiscoveredSkinIds(raw: unknown): string[] {
+    if (!Array.isArray(raw)) return []
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const item of raw) {
+        if (typeof item !== 'string') continue
+        const trimmed = item.trim()
+        if (!trimmed || seen.has(trimmed)) continue
+        seen.add(trimmed)
+        out.push(trimmed)
+        if (out.length >= MAX_DISCOVERED_SKINS) break
+    }
+    return out
+}
+
+function sanitizeBestPullDrop(raw: unknown): CaseDrop | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+    const rec = raw as Partial<CaseDrop>
+    if (typeof rec.id !== 'string' || typeof rec.caseId !== 'string' || !Number.isFinite(Number(rec.createdAt))) {
+        return null
+    }
+    return rec as CaseDrop
+}
+
 function loadWallet(): PersistedWallet {
     const stored = readStorage<Partial<PersistedWallet> | null>(WALLET_STORAGE_KEY, null)
-    if (!stored || typeof stored !== 'object') return { ...defaultWallet, pinnedGames: [...DEFAULT_PINNED_GAMES], dailyCaseClaims: {} }
+    if (!stored || typeof stored !== 'object') {
+        return {
+            ...defaultWallet,
+            pinnedGames: [...DEFAULT_PINNED_GAMES],
+            dailyCaseClaims: {},
+            discoveredSkinIds: [],
+        }
+    }
     const storedVolume = Number(stored.volume)
     const xp = finiteNonNegative(Number(stored.xp)) ? Number(stored.xp) : 0
     const bgmEnabled = typeof stored.bgmEnabled === 'boolean' ? stored.bgmEnabled : defaultWallet.bgmEnabled
@@ -272,6 +324,11 @@ function loadWallet(): PersistedWallet {
         sessionLosses: finiteNonNegative(Number(stored.sessionLosses)) ? Math.floor(Number(stored.sessionLosses)) : 0,
         caseInventory: Array.isArray(stored.caseInventory) ? stored.caseInventory : [],
         dailyCaseClaims: sanitizeDailyClaims(stored.dailyCaseClaims),
+        discoveredSkinIds: sanitizeDiscoveredSkinIds(stored.discoveredSkinIds),
+        casesOpenedCount: finiteNonNegative(Number(stored.casesOpenedCount)) ? Math.floor(Number(stored.casesOpenedCount)) : 0,
+        totalCaseSpentGc: finiteNonNegative(Number(stored.totalCaseSpentGc)) ? roundCents(Number(stored.totalCaseSpentGc)) : 0,
+        totalCaseReturnGc: finiteNonNegative(Number(stored.totalCaseReturnGc)) ? roundCents(Number(stored.totalCaseReturnGc)) : 0,
+        bestPullDrop: sanitizeBestPullDrop(stored.bestPullDrop),
     }
 }
 
@@ -396,6 +453,11 @@ export const walletStore = create<WalletState>((set, get) => ({
             sessionWins: 0,
             sessionLosses: 0,
             caseInventory: [],
+            discoveredSkinIds: [],
+            casesOpenedCount: 0,
+            totalCaseSpentGc: 0,
+            totalCaseReturnGc: 0,
+            bestPullDrop: null,
         })
     },
 
@@ -495,21 +557,15 @@ export const walletStore = create<WalletState>((set, get) => ({
         })
     },
 
-    setSkin(skin) {
-        const nextSkin: AppSkin = normalizeSkin(skin)
+    setSkin(_skin) {
+        const nextSkin: AppSkin = normalizeSkin(_skin)
         applySkinToDocument(nextSkin)
         set({ skin: nextSkin })
     },
 
     toggleSkin() {
-        const current = get().skin
-        const nextSkin: AppSkin = current === 'stake'
-            ? 'rainbet'
-            : current === 'rainbet'
-                ? 'csgoroll'
-                : 'stake'
-        applySkinToDocument(nextSkin)
-        set({ skin: nextSkin })
+        applySkinToDocument('gampo')
+        set({ skin: 'gampo' })
     },
 
     setTurboMode(enabled) {
@@ -547,6 +603,167 @@ export const walletStore = create<WalletState>((set, get) => ({
                     : [...state.caseInventory, update],
         }))
     },
+
+    recordContainerOpen(spentGc, drops) {
+        const list = Array.isArray(drops) ? drops : []
+        const safeSpent = roundCents(finiteNonNegative(spentGc) ? spentGc : 0)
+        set((state) => {
+            const addedCount = Math.max(1, list.length)
+            let returnSum = 0
+            let nextBest = state.bestPullDrop
+            let bestValue = finiteNonNegative(Number(nextBest?.value ?? 0))
+                ? Number(nextBest?.value ?? 0)
+                : 0
+            const discoveredSet = new Set(state.discoveredSkinIds)
+            const nextDiscovered = [...state.discoveredSkinIds]
+
+            for (const drop of list) {
+                const val = finiteNonNegative(Number(drop.value)) ? Number(drop.value) : 0
+                returnSum += val
+                if (val > bestValue) {
+                    bestValue = val
+                    nextBest = drop
+                }
+                const candidates = [drop.meta?.skinId, drop.label]
+                for (const rawId of candidates) {
+                    if (typeof rawId !== 'string') continue
+                    const id = rawId.trim()
+                    if (!id || discoveredSet.has(id)) continue
+                    if (nextDiscovered.length >= MAX_DISCOVERED_SKINS) break
+                    discoveredSet.add(id)
+                    nextDiscovered.push(id)
+                }
+            }
+
+            return {
+                casesOpenedCount: state.casesOpenedCount + addedCount,
+                totalCaseSpentGc: roundCents(state.totalCaseSpentGc + safeSpent),
+                totalCaseReturnGc: roundCents(state.totalCaseReturnGc + roundCents(returnSum)),
+                bestPullDrop: nextBest,
+                discoveredSkinIds: nextDiscovered,
+            }
+        })
+    },
+
+    toggleDropLock(dropId) {
+        if (!dropId) return
+        set((state) => ({
+            caseInventory: state.caseInventory.map((drop) =>
+                drop.id === dropId
+                    ? {
+                        ...drop,
+                        meta: {
+                            ...(drop.meta ?? {}),
+                            locked: !Boolean(drop.meta?.locked),
+                        },
+                    }
+                    : drop,
+            ),
+        }))
+    },
+
+    toggleDropFavorite(dropId) {
+        if (!dropId) return
+        set((state) => ({
+            caseInventory: state.caseInventory.map((drop) =>
+                drop.id === dropId
+                    ? {
+                        ...drop,
+                        meta: {
+                            ...(drop.meta ?? {}),
+                            favorite: !Boolean(drop.meta?.favorite),
+                        },
+                    }
+                    : drop,
+            ),
+        }))
+    },
+
+    applyStickerToDrop(targetDropId, stickerDropId) {
+        if (!targetDropId || !stickerDropId || targetDropId === stickerDropId) return false
+        const state = get()
+        const target = state.caseInventory.find((drop) => drop.id === targetDropId)
+        const stickerDrop = state.caseInventory.find((drop) => drop.id === stickerDropId)
+        if (!target || !stickerDrop) return false
+        if (target.meta?.itemKind === 'sticker') return false
+
+        const isStickerDrop = stickerDrop.meta?.itemKind === 'sticker'
+            || (typeof stickerDrop.label === 'string' && stickerDrop.label.startsWith('Sticker |'))
+        if (!isStickerDrop) return false
+
+        const existingStickers = Array.isArray(target.meta?.appliedStickers)
+            ? (target.meta.appliedStickers as AppliedSticker[])
+            : []
+        if (existingStickers.length >= 4) return false
+
+        const stickerName = typeof stickerDrop.label === 'string' && stickerDrop.label.trim()
+            ? stickerDrop.label.trim()
+            : typeof stickerDrop.meta?.name === 'string' && stickerDrop.meta.name.trim()
+                ? stickerDrop.meta.name.trim()
+                : 'Sticker'
+        const applied: AppliedSticker = {
+            id: typeof stickerDrop.meta?.skinId === 'string' && stickerDrop.meta.skinId.trim()
+                ? stickerDrop.meta.skinId.trim()
+                : stickerDrop.id,
+            name: stickerName,
+            image: typeof stickerDrop.meta?.image === 'string' ? stickerDrop.meta.image : '',
+            valueGc: finiteNonNegative(Number(stickerDrop.value)) ? roundCents(Number(stickerDrop.value)) : 0,
+            appliedAt: Date.now(),
+        }
+
+        const nextInventory = state.caseInventory
+            .filter((drop) => drop.id !== stickerDropId)
+            .map((drop) =>
+                drop.id === targetDropId
+                    ? {
+                        ...drop,
+                        meta: {
+                            ...(drop.meta ?? {}),
+                            appliedStickers: [...existingStickers, applied],
+                        },
+                    }
+                    : drop,
+            )
+
+        set({ caseInventory: nextInventory })
+        return true
+    },
+
+    bulkSellDrops(dropIds) {
+        if (!Array.isArray(dropIds) || dropIds.length === 0) {
+            return { soldCount: 0, totalGc: 0 }
+        }
+        const idSet = new Set(dropIds)
+        const state = get()
+        const sellable = state.caseInventory.filter(
+            (drop) => idSet.has(drop.id) && drop.meta?.locked !== true,
+        )
+        if (sellable.length === 0) {
+            return { soldCount: 0, totalGc: 0 }
+        }
+        const soldIds = new Set(sellable.map((drop) => drop.id))
+        const totalGc = roundCents(
+            sellable.reduce(
+                (sum, drop) => sum + (finiteNonNegative(Number(drop.value)) ? Number(drop.value) : 0),
+                0,
+            ),
+        )
+        const nextBalance = roundCents(state.balance + totalGc)
+        const nextInventory = state.caseInventory.filter((drop) => !soldIds.has(drop.id))
+        set({
+            balance: nextBalance,
+            totalWon: roundCents(state.totalWon + totalGc),
+            caseInventory: nextInventory,
+            history: [
+                ...state.history,
+                ledgerEntry('return', totalGc, 'cases', nextBalance, {
+                    action: 'bulk-sell',
+                    soldCount: sellable.length,
+                }),
+            ].slice(-MAX_HISTORY_ENTRIES),
+        })
+        return { soldCount: sellable.length, totalGc }
+    },
 }))
 
 walletStore.subscribe((state) => {
@@ -570,6 +787,11 @@ walletStore.subscribe((state) => {
         addCaseDrop: _addCaseDrop,
         claimDailyCase: _claimDailyCase,
         updateCaseInventory: _updateCaseInventory,
+        recordContainerOpen: _recordContainerOpen,
+        toggleDropLock: _toggleDropLock,
+        toggleDropFavorite: _toggleDropFavorite,
+        applyStickerToDrop: _applyStickerToDrop,
+        bulkSellDrops: _bulkSellDrops,
         ...persisted
     } = state
     void _placeStake
@@ -591,6 +813,11 @@ walletStore.subscribe((state) => {
     void _addCaseDrop
     void _claimDailyCase
     void _updateCaseInventory
+    void _recordContainerOpen
+    void _toggleDropLock
+    void _toggleDropFavorite
+    void _applyStickerToDrop
+    void _bulkSellDrops
     applySkinToDocument(persisted.skin)
     writeStorage(WALLET_STORAGE_KEY, persisted)
 })

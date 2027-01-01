@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
+  Backpack,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -69,7 +70,7 @@ const PROMO_CARDS: PromoCardDef[] = [
     to: '/cases',
     artwork: '/assets/games/covers/cases.png',
     gradient: 'from-[#1b1f3a] via-[#1a2540] to-[#0e1529]',
-    ctaClass: 'rainbet-gradient-btn bg-[var(--accent-secondary)] text-white hover:bg-[var(--accent-secondary-hover)]',
+    ctaClass: 'gampo-gradient-btn text-[var(--accent-primary-ink)]',
   },
   {
     id: 'sportsbook',
@@ -96,12 +97,16 @@ function PortraitCarousel({
   badge,
   games,
   viewAllHref,
+  secondaryHref,
+  secondaryLabel,
   eager = false,
 }: {
   title: string
   badge?: string
   games: GameCatalogEntry[]
   viewAllHref?: string
+  secondaryHref?: string
+  secondaryLabel?: string
   eager?: boolean
 }) {
   const railRef = useRef<HTMLDivElement>(null)
@@ -129,6 +134,15 @@ function PortraitCarousel({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {secondaryHref && secondaryLabel && (
+            <Link
+              to={secondaryHref}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-primary)]/35 bg-[var(--accent-primary)]/10 px-3 py-1.5 text-xs font-extrabold text-[var(--accent-primary)] transition hover:bg-[var(--accent-primary)]/20"
+            >
+              <Backpack className="h-3.5 w-3.5" />
+              {secondaryLabel}
+            </Link>
+          )}
           {viewAllHref && (
             <Link
               to={viewAllHref}
@@ -176,6 +190,7 @@ function PortraitCarousel({
 
 export function LobbyPage() {
   const pinnedGames = walletStore((s) => s.pinnedGames)
+  const inventoryCount = walletStore((s) => s.caseInventory.length)
 
   const [filter, setFilter] = useState<LobbyFilter>('all')
   const [query, setQuery] = useState('')
@@ -226,7 +241,7 @@ export function LobbyPage() {
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <div className="mx-auto max-w-[1440px] px-4 py-4 sm:px-6 lg:px-8">
-        {/* 1. Rainbet-Style Compact Live Wins Thumbnail Strip */}
+        {/* 1. Compact Live Wins Thumbnail Strip */}
         <LiveWinsTicker />
 
         {/* 2. 3-Card Horizontal Visual Promo / Arena Carousel */}
@@ -237,7 +252,7 @@ export function LobbyPage() {
           {PROMO_CARDS.map((card) => (
             <div
               key={card.id}
-              className={`rainbet-glass group relative flex h-[162px] overflow-hidden rounded-xl border border-[var(--border)] bg-gradient-to-br ${card.gradient} p-4 shadow-[var(--shadow-md)] transition hover:border-[var(--card-hover-ring)]`}
+              className={`gampo-glass group relative flex h-[162px] overflow-hidden rounded-xl border border-[var(--border)] bg-gradient-to-br ${card.gradient} p-4 shadow-[var(--shadow-md)] transition hover:border-[var(--card-hover-ring)]`}
             >
               {/* Subtle right-side studio game artwork */}
               <img
@@ -281,7 +296,7 @@ export function LobbyPage() {
 
         {/* 3. Crisp Search Input + Horizontal Category Icon Pills */}
         <section className="mt-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <label className="rainbet-glass flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-2.5 focus-within:border-[var(--accent-secondary)] lg:w-72 lg:shrink-0">
+          <label className="gampo-glass flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-2.5 focus-within:border-[var(--accent-secondary)] lg:w-72 lg:shrink-0">
             <Search className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
             <input
               type="text"
@@ -357,10 +372,12 @@ export function LobbyPage() {
             )}
 
             <PortraitCarousel
-              title="CS2 Arena · CSGORoll Originals"
+              title="CS2 Arena · GamPo Originals"
               badge={`${csArena.length}`}
               games={csArena}
               viewAllHref="/roll"
+              secondaryHref="/inventory"
+              secondaryLabel={inventoryCount > 0 ? `Open Stash (${inventoryCount})` : 'Open Stash'}
               eager
             />
 

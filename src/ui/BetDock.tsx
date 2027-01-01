@@ -302,11 +302,11 @@ export function BetDock({
 
   const containerClass = embedded
     ? 'flex w-full flex-col gap-3 border-t border-[var(--border)] bg-[var(--bg-surface)] p-4 lg:w-[300px] lg:shrink-0 lg:border-r lg:border-t-0'
-    : 'rainbet-glass flex w-full flex-col gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-4 shadow-[0_12px_32px_rgba(0,0,0,0.34)] lg:w-[300px] lg:shrink-0'
+    : 'gampo-glass flex w-full flex-col gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-4 shadow-[0_12px_32px_rgba(0,0,0,0.34)] lg:w-[300px] lg:shrink-0'
 
   return (
     <section aria-label="Practice stake controls" className={containerClass}>
-      {/* Compact Stake / Rainbet Segmented Manual / Auto Toggle */}
+      {/* Compact Segmented Manual / Auto Toggle */}
       <div className="grid grid-cols-2 rounded-full bg-[var(--bg-canvas)] p-1">
         <button
           type="button"
@@ -336,7 +336,7 @@ export function BetDock({
         </button>
       </div>
 
-      {/* Stake-Exact Practice Stake Input */}
+      {/* Practice Stake Input */}
       <div>
         <div className="mb-1.5 flex items-center justify-between text-[11px]">
           <label htmlFor={`stake-${game}`} className="font-semibold text-[var(--text-secondary)]">

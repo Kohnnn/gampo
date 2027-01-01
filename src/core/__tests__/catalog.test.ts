@@ -1,14 +1,41 @@
 /// <reference types="node" />
-import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { GAME_CATALOG, catalogBySlug, findGameByRoute, getGame } from '../catalog'
-import { ENGINE_FAMILIES, GAME_SLUGS, type GameCategory } from '../types'
+import { ENGINE_FAMILIES, GAME_SLUGS, type AppliedSticker, type CaseDrop, type GameCategory } from '../types'
+import { walletStore } from '../walletStore'
 import { STANDALONE_SLOT_IDS } from '../../engines/slot/slotTemplates'
 
 const VALID_CATEGORIES = new Set<GameCategory>(['originals', 'slots', 'tables', 'arcade'])
 const VALID_ENGINES = new Set<string>(ENGINE_FAMILIES)
 const PUBLIC_DIR = resolve(process.cwd(), 'public')
+const SRC_DIR = resolve(process.cwd(), 'src')
+
+const FORBIDDEN_BRAND_PATTERNS: ReadonlyArray<RegExp> = [
+  /\b(rainbet|csgoroll)\b/i,
+  /stake\s+(slate|originals|style)|stake-style|stake\/rainbet/i,
+]
+
+function collectSourceFiles(targetPath: string, excludeBasenames = new Set<string>()): string[] {
+  if (!existsSync(targetPath)) return []
+  const st = statSync(targetPath)
+  if (!st.isDirectory()) {
+    return [targetPath]
+  }
+  const files: string[] = []
+  for (const entry of readdirSync(targetPath)) {
+    if (excludeBasenames.has(entry)) continue
+    const full = join(targetPath, entry)
+    const entryStat = statSync(full)
+    if (entryStat.isDirectory()) {
+      files.push(...collectSourceFiles(full, excludeBasenames))
+    } else if (/\.(ts|tsx|css|js|jsx)$/.test(entry)) {
+      files.push(full)
+    }
+  }
+  return files
+}
 
 describe('core/catalog', () => {
   it('contains all 60 unique catalog titles covering all 40 core GAME_SLUGS and all 20 standalone slots', () => {
@@ -85,5 +112,127 @@ describe('core/catalog', () => {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing cover for ${entry.slug}: ${entry.cover}`).toBe(true)
     }
+  })
+
+  it('enforces brand hygiene with zero third-party casino brand references across pages, chrome, theme, catalog, store, and games', () => {
+    const targets: string[] = [
+      ...collectSourceFiles(resolve(SRC_DIR, 'pages')),
+      ...collectSourceFiles(
+        resolve(SRC_DIR, 'ui'),
+        new Set(['LiveWinsTicker.tsx', 'GamePortraitCard.tsx']),
+      ),
+      resolve(SRC_DIR, 'core/catalog.ts'),
+      resolve(SRC_DIR, 'core/walletStore.ts'),
+      resolve(SRC_DIR, 'styles/theme.css'),
+      ...collectSourceFiles(resolve(SRC_DIR, 'games/wheels')),
+      ...collectSourceFiles(resolve(SRC_DIR, 'games/curves')),
+      ...collectSourceFiles(resolve(SRC_DIR, 'games/grids')),
+      resolve(SRC_DIR, 'games/showcase/UpgraderGame.tsx'),
+      resolve(SRC_DIR, 'games/showcase/PlinkoGame.tsx'),
+    ]
+
+    const violations: string[] = []
+    for (const filePath of targets) {
+      const content = readFileSync(filePath, 'utf8')
+      const lines = content.split('\n')
+      lines.forEach((line, idx) => {
+        for (const pattern of FORBIDDEN_BRAND_PATTERNS) {
+          if (pattern.test(line)) {
+            violations.push(`${filePath}:${idx + 1} matched ${pattern}: ${line.trim()}`)
+          }
+        }
+      })
+    }
+
+    expect(violations).toEqual([])
+  })
+
+  it('supports single native GamPo skin, stash stats, lock/favorite, sticker crafting, and bulk sell in walletStore', () => {
+    walletStore.getState().resetBalance()
+    expect(walletStore.getState().skin).toBe('gampo')
+    walletStore.getState().toggleSkin()
+    expect(walletStore.getState().skin).toBe('gampo')
+
+    const rifleDrop: CaseDrop = {
+      id: 'drop-ak-1',
+      caseId: 'case-kilowatt',
+      rarity: 'classified',
+      label: 'AK-47 | Redline',
+      value: 145.5,
+      createdAt: 1000,
+      meta: { skinId: 'skin-ak-redline', itemKind: 'weapon' },
+    }
+    const stickerDrop: CaseDrop = {
+      id: 'drop-stk-1',
+      caseId: 'capsule-stockholm',
+      rarity: 'restricted',
+      label: 'Sticker | Crown (Foil)',
+      value: 320.25,
+      createdAt: 1001,
+      meta: { skinId: 'stk-crown-foil', itemKind: 'sticker', image: '/assets/stickers/crown.png' },
+    }
+    const lockedDrop: CaseDrop = {
+      id: 'drop-awp-1',
+      caseId: 'case-kilowatt',
+      rarity: 'covert',
+      label: 'AWP | Dragon Lore',
+      value: 950,
+      createdAt: 1002,
+      meta: { skinId: 'skin-awp-dlore', itemKind: 'weapon' },
+    }
+
+    walletStore.getState().addCaseDrop(rifleDrop)
+    walletStore.getState().addCaseDrop(stickerDrop)
+    walletStore.getState().addCaseDrop(lockedDrop)
+    walletStore.getState().recordContainerOpen(50, [rifleDrop, stickerDrop])
+
+    let state = walletStore.getState()
+    expect(state.casesOpenedCount).toBe(2)
+    expect(state.totalCaseSpentGc).toBe(50)
+    expect(state.totalCaseReturnGc).toBe(465.75)
+    expect(state.bestPullDrop?.id).toBe('drop-stk-1')
+    expect(state.discoveredSkinIds).toContain('skin-ak-redline')
+    expect(state.discoveredSkinIds).toContain('AK-47 | Redline')
+    expect(state.discoveredSkinIds).toContain('stk-crown-foil')
+
+    // Lock & favorite toggles
+    walletStore.getState().toggleDropLock('drop-awp-1')
+    walletStore.getState().toggleDropFavorite('drop-ak-1')
+    state = walletStore.getState()
+    expect(state.caseInventory.find((d) => d.id === 'drop-awp-1')?.meta?.locked).toBe(true)
+    expect(state.caseInventory.find((d) => d.id === 'drop-ak-1')?.meta?.favorite).toBe(true)
+
+    // Sticker application removes sticker drop and attaches AppliedSticker
+    expect(walletStore.getState().applyStickerToDrop('drop-stk-1', 'drop-stk-1')).toBe(false)
+    expect(walletStore.getState().applyStickerToDrop('drop-ak-1', 'drop-awp-1')).toBe(false)
+    expect(walletStore.getState().applyStickerToDrop('drop-ak-1', 'drop-stk-1')).toBe(true)
+
+    state = walletStore.getState()
+    expect(state.caseInventory.some((d) => d.id === 'drop-stk-1')).toBe(false)
+    const crafted = state.caseInventory.find((d) => d.id === 'drop-ak-1')
+    const stickers = crafted?.meta?.appliedStickers as AppliedSticker[]
+    expect(stickers).toHaveLength(1)
+    expect(stickers[0]).toMatchObject({
+      id: 'stk-crown-foil',
+      name: 'Sticker | Crown (Foil)',
+      image: '/assets/stickers/crown.png',
+      valueGc: 320.25,
+    })
+
+    // Bulk sell respects locked drops and credits balance + return ledger entry
+    const balanceBeforeSell = state.balance
+    const sold = walletStore.getState().bulkSellDrops(['drop-ak-1', 'drop-awp-1'])
+    expect(sold).toEqual({ soldCount: 1, totalGc: 145.5 })
+
+    state = walletStore.getState()
+    expect(state.balance).toBe(balanceBeforeSell + 145.5)
+    expect(state.caseInventory.map((d) => d.id)).toEqual(['drop-awp-1'])
+    expect(state.history.at(-1)).toMatchObject({
+      kind: 'return',
+      amount: 145.5,
+      game: 'cases',
+    })
+
+    walletStore.getState().resetBalance()
   })
 })

@@ -86,6 +86,14 @@ export interface ToastItem {
   createdAt?: number
 }
 
+export interface AppliedSticker {
+  id: string
+  name: string
+  image: string
+  valueGc: number
+  appliedAt?: number
+}
+
 export interface CaseDrop {
   id: string
   caseId: string

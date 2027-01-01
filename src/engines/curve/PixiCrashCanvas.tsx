@@ -514,7 +514,7 @@ export function PixiCrashCanvas({
     >
       <div ref={hostRef} className="h-full w-full" />
 
-      {/* Centered HUGE Stake/Rainbet Tabular Multiplier Readout */}
+      {/* Centered GamPo Tabular Multiplier Readout */}
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
         <motion.div
           key={crashed ? 'crashed' : cashoutFlash ? 'collected' : 'live'}

@@ -136,7 +136,7 @@ export function GameWorkspace({
         }`}
       >
         {/* Single Unified Flush-Welded Split-Card Game Theater */}
-        <div className="rainbet-glass overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-2xl">
+        <div className="gampo-glass overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-2xl">
           <div className="flex flex-col-reverse lg:flex-row">
             {/* Left 300px Flush BetDock Column (welded seamlessly with hairline border, zero gap) */}
             <BetDock
@@ -167,7 +167,7 @@ export function GameWorkspace({
             </section>
           </div>
 
-          {/* Slim 48px Stake/Rainbet Utility Bar directly attached to bottom of game frame */}
+          {/* Slim 48px Utility Bar directly attached to bottom of game frame */}
           <div className="relative flex min-h-[48px] flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1.5 sm:px-4">
             {/* Left: Pure V1 Script GamPo Wordmark + Game Title + subtle RTP pill */}
             <div className="flex min-w-0 items-center gap-2.5">
@@ -256,7 +256,7 @@ export function GameWorkspace({
                 {theater ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
               </button>
 
-              {/* Live Stats button (toggles floating Stake Live Stats mini-modal) */}
+              {/* Live Stats button (toggles floating Live Stats mini-modal) */}
               <button
                 type="button"
                 onClick={handleOpenLiveStats}
@@ -384,7 +384,7 @@ export function GameWorkspace({
           </div>
         </div>
 
-        {/* Sleek Tabbed Stake/Rainbet Live Practice Feed directly below the game frame */}
+        {/* Sleek Tabbed Live Practice Feed directly below the game frame */}
         <div className="mt-5">
           <LiveBetsTable currentGame={game} />
         </div>

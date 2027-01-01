@@ -67,7 +67,7 @@ export function LiveWinsTicker({ intervalMs = 4200 }: { intervalMs?: number } = 
       className="flex min-w-0 items-stretch gap-2.5"
     >
       {/* Compact Live Wins badge pill */}
-      <div className="rainbet-glass hidden shrink-0 flex-col items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1.5 sm:flex">
+      <div className="gampo-glass hidden shrink-0 flex-col items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1.5 sm:flex">
         <span className="flex items-center gap-1.5 text-[10px] font-extrabold tracking-wider text-[var(--accent-primary)] uppercase">
           <span className="relative flex h-2 w-2">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--accent-primary)] opacity-60" />
@@ -80,13 +80,13 @@ export function LiveWinsTicker({ intervalMs = 4200 }: { intervalMs?: number } = 
         </span>
       </div>
 
-      {/* Horizontal scrolling Rainbet-style mini drop/win card strip */}
+      {/* Horizontal scrolling GamPo mini drop/win card strip */}
       <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-0.5">
         {wins.map((win) => (
           <Link
             key={win.id}
             to={win.route}
-            className="rainbet-glass group flex w-[186px] shrink-0 items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-1.5 pr-2.5 transition hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-surface)]"
+            className="gampo-glass group flex w-[186px] shrink-0 items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-1.5 pr-2.5 transition hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-surface)]"
           >
             <img
               src={win.cover}

@@ -514,7 +514,7 @@ export function UpgraderGame() {
         </div>
       }
     >
-      {/* 3-Column CSGORoll Target-Skin Radar Layout */}
+      {/* 3-Column Target-Skin Radar Layout */}
       <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-[minmax(0,0.95fr)_minmax(240px,1.05fr)_minmax(0,1.2fr)]">
         {/* LEFT PANEL: Armory Skins Selection + GC Balance Slider */}
         <section className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5">

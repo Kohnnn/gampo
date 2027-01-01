@@ -234,7 +234,7 @@ export function PixiCaseReel({
     const step = (now: number) => {
       const elapsed = now - startTs
       const t = clamp(elapsed / safeDuration, 0, 1)
-      // Smooth cubic-quintic deceleration curve like CS2/Rainbet reels
+      // Smooth cubic-quintic deceleration curve for GamPo CS2 reels
       const ease = 1 - Math.pow(1 - t, 3.8)
       const currentOffset = startOffset + travel * ease
 

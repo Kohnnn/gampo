@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowUpRight,
   Award,
+  BarChart3,
+  BookOpen,
+  Briefcase,
   Check,
+  ChevronDown,
+  ChevronUp,
   Coins,
   Crown,
   Eye,
@@ -18,53 +23,63 @@ import {
   RotateCw,
   Search,
   Shield,
-  ShoppingBag,
   Sparkles,
-  Star,
   Swords,
+  Tag,
   Trash2,
+  TrendingUp,
   X,
   Zap,
 } from 'lucide-react'
 import confetti from 'canvas-confetti'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { SkinInspectModal } from '../../ui/SkinInspectModal'
 import { CaseArt, PixiCaseReel, type CaseReelItem } from '../../engines/showcase'
 import { resolveCaseImageUrl } from '../../engines/showcase/PixiCaseReel'
-import { nextFloat, nextInt, nextRange, nextRoll } from '../../core/rng'
+import { nextFloat } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import {
-  buildArmoryCatalog,
+  buildCodexSummary,
   buildDailyFreeCaseDef,
+  CAPSULE_RARITY_ODDS,
   classifyItemRarityTier,
   computeCaseEv,
+  computeContainerRoiStats,
   DAILY_FREE_CASES,
+  executeTradeUpContract,
   formatFloatWear,
   formatSkinDisplayName,
+  inferContainerCategory,
+  inferItemKind,
+  loadAllContainers,
   loadCsPricesIndex,
-  loadCustomCases,
-  loadOfficialCases,
-  resolveSkinValueGc,
+  previewTradeUpContract,
   rollCaseDrop,
   rollDailyFreeCaseDrop,
   rolledDropToCaseDrop,
+  simulateBulkContainerOpens,
   SOUVENIR_RARITY_ODDS,
   VALVE_RARITY_ODDS,
-  WEAR_BANDS,
   WEAR_META,
-  WEAR_ORDER,
-  type ArmorySkinEntry,
+  type AllContainersBundle,
+  type BulkSimCurvePoint,
+  type BulkSimResult,
+  type ContainerCategory,
   type CsCaseDef,
+  type CsCaseItem,
   type CsPricesIndex,
   type DopplerPhase,
   type RolledSkinDrop,
+  type TradeUpMode,
+  type ValveRarityTierKey,
   type WearShort,
 } from '../../core/csEconomy'
 import type { BetResult, CaseDrop, GameSlug, VipRank } from '../../core/types'
 
 // ---------------------------------------------------------------------------
-// Backward-compatible & v2 Exported Types
+// Backward-compatible & v2/v3 Exported Types
 // ---------------------------------------------------------------------------
 
 export type ManifestItem = {
@@ -161,12 +176,16 @@ export type TradeUpResolution = {
 
 export type RarityKey = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic'
 
-type CasesTab = 'official' | 'custom' | 'battles' | 'armory' | 'trade' | 'daily'
+type CasesTab = 'unbox' | 'battles' | 'trade' | 'roi' | 'codex' | 'daily'
 
-type WalletStoreWithDaily = ReturnType<typeof useWalletStore.getState> & {
-  dailyCaseClaims?: Record<string, string>
-  claimDailyCase?: (tierId: string, drop: CaseDrop) => boolean
-}
+const VALID_TABS: readonly CasesTab[] = ['unbox', 'battles', 'trade', 'roi', 'codex', 'daily']
+const VALID_CATS: readonly ContainerCategory[] = [
+  'cases',
+  'souvenirs',
+  'collections',
+  'capsules',
+  'custom',
+]
 
 // ---------------------------------------------------------------------------
 // Constants & Fallback Catalog
@@ -177,7 +196,42 @@ const BOT_NAMES = ['KestrelBot', 'ViperBot', 'ApexBot', 'FrostBot', 'OrionBot'] 
 const RARITY_ORDER: readonly RarityKey[] = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic']
 const VIP_ORDER: readonly VipRank[] = ['bronze', 'silver', 'gold', 'platinum', 'diamond', 'obsidian']
 const MAX_BATTLE_QUEUE = 10
-const MARKET_PAGE_SIZE = 24
+const ROI_QUANTITIES = [10, 50, 100, 500] as const
+
+const CATEGORY_META: Readonly<
+  Record<ContainerCategory, { label: string; shortLabel: string; accent: string; badge: string }>
+> = {
+  cases: {
+    label: 'Weapon Cases',
+    shortLabel: 'Weapon Cases',
+    accent: '#38bdf8',
+    badge: 'Valve Odds',
+  },
+  souvenirs: {
+    label: 'Souvenirs',
+    shortLabel: 'Souvenirs',
+    accent: '#f59e0b',
+    badge: 'Souvenir Odds',
+  },
+  collections: {
+    label: 'Collections',
+    shortLabel: 'Collections',
+    accent: '#a855f7',
+    badge: 'Collection Odds',
+  },
+  capsules: {
+    label: 'Capsules',
+    shortLabel: 'Capsules',
+    accent: '#ec4899',
+    badge: 'Capsule Odds',
+  },
+  custom: {
+    label: 'Custom EV',
+    shortLabel: 'Custom EV',
+    accent: '#00e701',
+    badge: '95% RTP',
+  },
+}
 
 const RARITY_STYLES: Record<RarityKey, { hex: string; border: string; bg: string; label: string }> = {
   common: { hex: '#94a3b8', border: 'border-slate-400/40', bg: 'bg-slate-500/15', label: 'Consumer' },
@@ -187,6 +241,15 @@ const RARITY_STYLES: Record<RarityKey, { hex: string; border: string; bg: string
   legendary: { hex: '#d32ce6', border: 'border-fuchsia-400/55', bg: 'bg-fuchsia-500/15', label: 'Classified' },
   mythic: { hex: '#eb4b4b', border: 'border-rose-400/65', bg: 'bg-rose-500/20', label: 'Covert' },
 }
+
+const TRADE_RARITY_PILLS: ReadonlyArray<{ id: 'all' | ValveRarityTierKey; label: string; color: string }> = [
+  { id: 'all', label: 'All', color: '#94a3b8' },
+  { id: 'consumer', label: 'Consumer', color: '#b0c3d9' },
+  { id: 'industrial', label: 'Industrial', color: '#5e98d9' },
+  { id: 'milSpec', label: 'Mil-Spec', color: '#4b69ff' },
+  { id: 'restricted', label: 'Restricted', color: '#8847ff' },
+  { id: 'classified', label: 'Classified', color: '#d32ce6' },
+]
 
 const DOPPLER_STYLES: Record<DopplerPhase, { gradient: string; text: string; border: string }> = {
   Ruby: {
@@ -241,6 +304,7 @@ const FALLBACK_OFFICIAL_CASES: CsCaseDef[] = [
     description: 'Valve CS2 Weapon Case with Buff163 reference pricing.',
     mode: 'official',
     category: 'weapon',
+    containerCategory: 'cases',
     tier: 'official',
     casePriceGc: 0.07,
     keyPriceGc: 2.5,
@@ -324,6 +388,7 @@ const FALLBACK_CUSTOM_CASES: CsCaseDef[] = [
     description: '95% RTP calibrated budget starter case.',
     mode: 'custom',
     category: 'budget',
+    containerCategory: 'custom',
     tier: 'budget',
     evGc: 0.92,
     rtpPct: 95,
@@ -362,8 +427,17 @@ const FALLBACK_CUSTOM_CASES: CsCaseDef[] = [
   },
 ]
 
+const INITIAL_BUNDLE: AllContainersBundle = {
+  cases: FALLBACK_OFFICIAL_CASES,
+  souvenirs: [],
+  collections: [],
+  capsules: [],
+  custom: FALLBACK_CUSTOM_CASES,
+  all: [...FALLBACK_OFFICIAL_CASES, ...FALLBACK_CUSTOM_CASES],
+}
+
 // ---------------------------------------------------------------------------
-// Pure, Exported Helpers (Backward-Compatible + v2)
+// Pure, Exported Helpers (Backward-Compatible + v2/v3)
 // ---------------------------------------------------------------------------
 
 export function rarityName(value?: string): RarityKey {
@@ -376,9 +450,15 @@ export function rarityName(value?: string): RarityKey {
   ) {
     return 'mythic'
   }
-  if (text.includes('classified') || text.includes('legendary')) return 'legendary'
-  if (text.includes('restricted') || text.includes('epic')) return 'epic'
-  if (text.includes('mil-spec') || text.includes('rare')) return 'rare'
+  if (text.includes('classified') || text.includes('exotic') || text.includes('legendary')) {
+    return 'legendary'
+  }
+  if (text.includes('restricted') || text.includes('remarkable') || text.includes('epic')) {
+    return 'epic'
+  }
+  if (text.includes('mil-spec') || text.includes('high grade') || text.includes('rare')) {
+    return 'rare'
+  }
   if (text.includes('industrial') || text.includes('uncommon')) return 'uncommon'
   return 'common'
 }
@@ -497,7 +577,6 @@ export function resolveCaseBattleV2(
   const totalPot = round2(seats.reduce((sum, s) => sum + Math.max(0, s.totalValue), 0))
   const potDrops = seats.flatMap((s) => s.drops ?? [])
 
-  // Cooperative Group / Share Mode — everyone splits the combined pot evenly
   if (inferredFormat === 'group') {
     const winnerIds = seats.map((s) => s.id)
     const payoutPerWinner = round2(totalPot / seats.length)
@@ -517,7 +596,6 @@ export function resolveCaseBattleV2(
     }
   }
 
-  // Team formats: 2v2 (4 seats) and 2v2v2 (6 seats)
   if (
     (inferredFormat === '2v2' && seats.length >= 4) ||
     (inferredFormat === '2v2v2' && seats.length >= 6)
@@ -614,7 +692,6 @@ export function resolveCaseBattleV2(
     }
   }
 
-  // Solo formats: 1v1, 1v1v1, 1v1v1v1
   if (ruleset === 'jackpot') {
     const slices = buildJackpotSlices(
       seats.map((s) => ({
@@ -779,31 +856,26 @@ function extractDropColor(drop: CaseDrop): string {
   return RARITY_STYLES[rarityName(drop.rarity)].hex
 }
 
-function matchesMarketCategory(skin: ArmorySkinEntry, category: string): boolean {
-  if (category === 'all') return true
-  const name = skin.name.toLowerCase()
-  const weapon = skin.weapon.toLowerCase()
-  if (category === 'knives') {
-    return skin.isRare && !name.includes('gloves') && !name.includes('hand wraps')
+function extractDropName(drop: CaseDrop): string {
+  if (typeof drop.meta?.name === 'string' && drop.meta.name.trim()) {
+    return drop.meta.name.trim()
   }
-  if (category === 'gloves') {
-    return name.includes('gloves') || name.includes('hand wraps')
-  }
-  if (category === 'doppler') {
-    return Boolean(skin.phase) || skin.isDoppler || name.includes('doppler')
-  }
-  if (category === 'awp') {
-    return weapon === 'awp' || name.startsWith('awp |')
-  }
-  if (category === 'rifles') {
-    return /^(ak-47|m4a4|m4a1-s|aug|sg 553|famas|galil ar|ssg 08|scar-20|g3sg1)/i.test(weapon)
-  }
-  if (category === 'pistols') {
-    return /^(usp-s|glock-18|desert eagle|p250|five-seven|tec-9|cz75-auto|dual berettas|p2000|r8 revolver)/i.test(
-      weapon,
-    )
-  }
-  return true
+  return String(drop.label ?? 'CS2 Item')
+}
+
+function isDropSticker(drop: CaseDrop): boolean {
+  return (
+    drop.meta?.itemKind === 'sticker' ||
+    extractDropName(drop).startsWith('Sticker | ')
+  )
+}
+
+function isDropSouvenir(drop: CaseDrop, sourceCategory?: ContainerCategory): boolean {
+  return (
+    sourceCategory === 'souvenirs' ||
+    /^Souvenir\b/i.test(extractDropName(drop)) ||
+    String(drop.caseId ?? '').includes('souvenir')
+  )
 }
 
 function buildReelItemsForCase(
@@ -859,13 +931,49 @@ function buildSeatsForFormat(format: CaseBattleFormat): CaseBattleV2Seat[] {
       { id: 'bot-4', name: BOT_NAMES[4], isHuman: false, team: 'C', drops: [], totalValue: 0 },
     ]
   }
-  // 1v1v1v1 or group (4 seats)
   return [
     { id: 'human', name: 'You', isHuman: true, drops: [], totalValue: 0 },
     { id: 'bot-0', name: BOT_NAMES[0], isHuman: false, drops: [], totalValue: 0 },
     { id: 'bot-1', name: BOT_NAMES[1], isHuman: false, drops: [], totalValue: 0 },
     { id: 'bot-2', name: BOT_NAMES[2], isHuman: false, drops: [], totalValue: 0 },
   ]
+}
+
+function parseInitialTabAndCat(params: URLSearchParams): { tab: CasesTab; cat: ContainerCategory } {
+  const rawTab = (params.get('tab') ?? '').toLowerCase()
+  const rawCat = (params.get('cat') ?? '').toLowerCase()
+
+  let tab: CasesTab = 'unbox'
+  let cat: ContainerCategory = 'cases'
+
+  if (rawTab === 'official') {
+    tab = 'unbox'
+    cat = 'cases'
+  } else if (rawTab === 'custom') {
+    tab = 'unbox'
+    cat = 'custom'
+  } else if ((VALID_TABS as readonly string[]).includes(rawTab)) {
+    tab = rawTab as CasesTab
+  }
+
+  if ((VALID_CATS as readonly string[]).includes(rawCat)) {
+    cat = rawCat as ContainerCategory
+  }
+
+  return { tab, cat }
+}
+
+function rarityBadgeColor(rarity: string): string {
+  const r = rarity.toLowerCase()
+  if (r.includes('★') || r.includes('rare') || r.includes('extraordinary') || r.includes('contraband')) {
+    return '#e4ae39'
+  }
+  if (r.includes('covert')) return '#eb4b4b'
+  if (r.includes('classified') || r.includes('exotic')) return '#d32ce6'
+  if (r.includes('restricted') || r.includes('remarkable')) return '#8847ff'
+  if (r.includes('mil-spec') || r.includes('high grade')) return '#4b69ff'
+  if (r.includes('industrial')) return '#5e98d9'
+  return '#94a3b8'
 }
 
 // ---------------------------------------------------------------------------
@@ -921,7 +1029,7 @@ function SkinThumb({
     >
       <img
         src={activeSrc}
-        alt={alt ?? 'Weapon finish'}
+        alt={alt ?? 'CS2 item'}
         loading="eager"
         decoding="async"
         draggable={false}
@@ -961,7 +1069,6 @@ function FloatBar({
   return (
     <div className="w-full">
       <div className="relative h-2 w-full overflow-hidden rounded-full bg-[#09131c] ring-1 ring-white/10">
-        {/* Authentic CS2 Wear Bands: FN 0-7%, MW 7-15%, FT 15-38%, WW 38-45%, BS 45-100% */}
         <div className="flex h-full w-full opacity-90">
           <div style={{ width: '7%', backgroundColor: '#22c55e' }} />
           <div style={{ width: '8%', backgroundColor: '#38bdf8' }} />
@@ -970,7 +1077,6 @@ function FloatBar({
           <div style={{ width: '55%', backgroundColor: '#ef4444' }} />
         </div>
 
-        {/* Optional skin float range mask */}
         {hasRange && (
           <>
             {minFloat > 0 && (
@@ -988,7 +1094,6 @@ function FloatBar({
           </>
         )}
 
-        {/* Exact Float Needle */}
         {hasVal && (
           <div
             className="pointer-events-none absolute inset-y-0 z-10 w-[2.5px] -translate-x-1/2 bg-white shadow-[0_0_8px_#ffffff]"
@@ -1000,7 +1105,7 @@ function FloatBar({
       {!compact && (
         <div className="mt-1 flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-400">
           {hasVal ? (
-            <span className="font-bold text-slate-200">Float {clamped.toFixed(4)}</span>
+            <span className="font-bold text-slate-200">Float {clamped.toFixed(6)}</span>
           ) : (
             <span>
               Range {(minFloat ?? 0).toFixed(2)}–{(maxFloat ?? 1).toFixed(2)}
@@ -1016,31 +1121,53 @@ function FloatBar({
 function SkinBadges({
   wearShort,
   statTrak,
+  souvenir,
+  sticker,
   phase,
+  patternSeed,
+  patternTag,
 }: {
-  wearShort: WearShort
+  wearShort?: WearShort
   statTrak?: boolean
+  souvenir?: boolean
+  sticker?: boolean
   phase?: DopplerPhase
+  patternSeed?: number
+  patternTag?: string
 }) {
-  const wearMeta = WEAR_META[wearShort] ?? WEAR_META.FT
+  const wearMeta = wearShort ? (WEAR_META[wearShort] ?? WEAR_META.FT) : null
   const phaseStyle = phase ? DOPPLER_STYLES[phase] : null
 
   return (
     <div className="flex flex-wrap items-center gap-1">
-      <span
-        className="rounded px-1.5 py-0.5 text-[10px] font-black tracking-wide"
-        style={{
-          backgroundColor: `${wearMeta.badgeColor}24`,
-          color: wearMeta.badgeColor,
-          border: `1px solid ${wearMeta.badgeColor}66`,
-        }}
-        title={wearMeta.wear}
-      >
-        {wearMeta.wearShort}
-      </span>
+      {sticker ? (
+        <span className="inline-flex items-center gap-1 rounded border border-pink-400/60 bg-pink-500/20 px-1.5 py-0.5 text-[10px] font-black tracking-wide text-pink-200">
+          <Tag className="h-2.5 w-2.5" />
+          Sticker
+        </span>
+      ) : (
+        wearMeta && (
+          <span
+            className="rounded px-1.5 py-0.5 text-[10px] font-black tracking-wide"
+            style={{
+              backgroundColor: `${wearMeta.badgeColor}24`,
+              color: wearMeta.badgeColor,
+              border: `1px solid ${wearMeta.badgeColor}66`,
+            }}
+            title={wearMeta.wear}
+          >
+            {wearMeta.wearShort}
+          </span>
+        )
+      )}
       {statTrak && (
         <span className="rounded border border-orange-400/60 bg-orange-500/20 px-1.5 py-0.5 text-[10px] font-black tracking-wide text-orange-300">
           StatTrak™
+        </span>
+      )}
+      {souvenir && (
+        <span className="rounded border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-black tracking-wide text-amber-300">
+          Souvenir
         </span>
       )}
       {phase && phaseStyle && (
@@ -1053,6 +1180,17 @@ function SkinBadges({
           }}
         >
           {phase}
+        </span>
+      )}
+      {!sticker && typeof patternSeed === 'number' && Number.isFinite(patternSeed) && (
+        <span className="rounded border border-slate-500/50 bg-slate-800/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-200 tabular-nums">
+          #{patternSeed}
+        </span>
+      )}
+      {patternTag && (
+        <span className="inline-flex items-center gap-1 rounded border border-cyan-300/70 bg-gradient-to-r from-cyan-500/25 via-amber-400/25 to-fuchsia-500/25 px-1.5 py-0.5 text-[10px] font-black tracking-wide text-cyan-100 shadow-sm">
+          <Sparkles className="h-2.5 w-2.5 text-amber-300" />
+          {patternTag}
         </span>
       )}
     </div>
@@ -1078,7 +1216,6 @@ function JackpotWheelVisual({
       .join(', ')
   }, [slices])
 
-  // Pointer is at top (0deg). Rotate wheel counterclockwise so rollPct lands under top needle.
   const targetDeg = spinning ? 1440 + (360 - (rollPct / 100) * 360) : 360 - (rollPct / 100) * 360
 
   return (
@@ -1089,7 +1226,6 @@ function JackpotWheelVisual({
       </div>
 
       <div className="relative flex h-52 w-52 items-center justify-center">
-        {/* Top Pointer Needle */}
         <div className="pointer-events-none absolute -top-2 left-1/2 z-20 -translate-x-1/2">
           <div
             className="h-0 w-0 border-x-[10px] border-t-[16px] border-x-transparent border-t-[#ffce00]"
@@ -1097,7 +1233,6 @@ function JackpotWheelVisual({
           />
         </div>
 
-        {/* Spinning Wheel Disc */}
         <div
           className="relative h-48 w-48 rounded-full border-4 border-[#1e3444] shadow-[0_0_32px_rgba(0,0,0,0.65)]"
           style={{
@@ -1119,7 +1254,6 @@ function JackpotWheelVisual({
         </div>
       </div>
 
-      {/* Live Win % Slices Legend */}
       <div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-3">
         {slices.map((s, idx) => {
           const color = JACKPOT_PALETTE[idx % JACKPOT_PALETTE.length]
@@ -1151,63 +1285,194 @@ function JackpotWheelVisual({
   )
 }
 
+function BulkPnlSparkline({ points }: { points: BulkSimCurvePoint[] }) {
+  if (!points.length) return null
+  const width = 620
+  const height = 152
+  const padX = 14
+  const padY = 16
+  const innerW = width - padX * 2
+  const innerH = height - padY * 2
+
+  const values = [0, ...points.map((p) => p.netProfitGc)]
+  const minVal = Math.min(...values)
+  const maxVal = Math.max(...values)
+  const span = Math.max(1, maxVal - minVal)
+
+  const toX = (idx: number) =>
+    points.length <= 1 ? padX + innerW : padX + (idx / (points.length - 1)) * innerW
+  const toY = (val: number) => padY + ((maxVal - val) / span) * innerH
+
+  const zeroY = toY(0)
+  const finalNet = points[points.length - 1].netProfitGc
+  const strokeColor = finalNet >= 0 ? '#00e701' : '#f43f5e'
+  const gradId = finalNet >= 0 ? 'roiSparkPos' : 'roiSparkNeg'
+
+  const polyPoints = points.map((p, i) => `${toX(i).toFixed(1)},${toY(p.netProfitGc).toFixed(1)}`)
+  const linePath = `M ${polyPoints.join(' L ')}`
+  const areaPath = `${linePath} L ${toX(points.length - 1).toFixed(1)},${zeroY.toFixed(1)} L ${toX(0).toFixed(1)},${zeroY.toFixed(1)} Z`
+  const lastX = toX(points.length - 1)
+  const lastY = toY(finalNet)
+
+  return (
+    <div className="rounded-xl border border-[#2f4553]/80 bg-[#08131c] p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <span className="inline-flex items-center gap-1.5 font-black uppercase tracking-wider text-slate-300">
+          <TrendingUp className="h-3.5 w-3.5 text-sky-400" />
+          Cumulative P&L Curve ({points[points.length - 1].openIndex} Opens)
+        </span>
+        <div className="flex items-center gap-3 font-mono text-[10px] tabular-nums">
+          <span className="text-emerald-300">Peak: {maxVal >= 0 ? '+' : ''}{formatCredits(maxVal)}</span>
+          <span className="text-rose-300">Low: {minVal >= 0 ? '+' : ''}{formatCredits(minVal)}</span>
+        </div>
+      </div>
+
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="h-36 w-full overflow-visible"
+        role="img"
+        aria-label="Simulated cumulative profit and loss curve"
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.34" />
+            <stop offset="100%" stopColor={strokeColor} stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+
+        <line
+          x1={padX}
+          y1={zeroY}
+          x2={width - padX}
+          y2={zeroY}
+          stroke="#475569"
+          strokeWidth="1"
+          strokeDasharray="4 4"
+        />
+
+        <path d={areaPath} fill={`url(#${gradId})`} />
+        <path
+          d={linePath}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx={lastX} cy={lastY} r="4.5" fill={strokeColor} stroke="#08131c" strokeWidth="2" />
+      </svg>
+
+      <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-slate-500">
+        <span>Open #1</span>
+        <span>0 GC Baseline</span>
+        <span>Open #{points[points.length - 1].openIndex}</span>
+      </div>
+    </div>
+  )
+}
+
 // ---------------------------------------------------------------------------
-// Main CasesGame v2 Component
+// Main CasesGame v3 Component
 // ---------------------------------------------------------------------------
 
 export function CasesGame() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   // Wallet Store
   const balance = useWalletStore((s) => s.balance)
   const vipRank = useWalletStore((s) => s.vipRank)
   const globalTurbo = useWalletStore((s) => s.turboMode)
   const inventory = useWalletStore((s) => s.caseInventory)
+  const discoveredSkinIds = useWalletStore((s) => s.discoveredSkinIds)
+  const casesOpenedCount = useWalletStore((s) => s.casesOpenedCount)
+  const bestPullDrop = useWalletStore((s) => s.bestPullDrop)
+  const storeDailyClaims = useWalletStore((s) => s.dailyCaseClaims)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
   const addCaseDrop = useWalletStore((s) => s.addCaseDrop)
   const updateCaseInventory = useWalletStore((s) => s.updateCaseInventory)
-  const storeDailyClaims = useWalletStore((s) => (s as WalletStoreWithDaily).dailyCaseClaims)
-  const storeClaimDailyCase = useWalletStore((s) => (s as WalletStoreWithDaily).claimDailyCase)
+  const recordContainerOpen = useWalletStore((s) => s.recordContainerOpen)
+  const bulkSellDrops = useWalletStore((s) => s.bulkSellDrops)
+  const storeClaimDailyCase = useWalletStore((s) => s.claimDailyCase)
 
-  // Lazy-loaded Real Buff163 / Steam Datasets
-  const [officialCases, setOfficialCases] = useState<CsCaseDef[]>(FALLBACK_OFFICIAL_CASES)
-  const [customCases, setCustomCases] = useState<CsCaseDef[]>(FALLBACK_CUSTOM_CASES)
+  // Lazy-loaded All 5 Container Categories + Prices Index (110 Containers)
+  const [containersBundle, setContainersBundle] = useState<AllContainersBundle>(INITIAL_BUNDLE)
   const [pricesIndex, setPricesIndex] = useState<CsPricesIndex | null>(null)
   const [datasetsReady, setDatasetsReady] = useState(false)
 
-  // Primary 6-Tab Navigation
-  const [tab, setTab] = useState<CasesTab>('official')
+  // Primary 6-Tab Navigation + Unbox Category (synced with URL query params)
+  const initialQuery = useMemo(() => parseInitialTabAndCat(searchParams), [searchParams])
+  const [tab, setTabState] = useState<CasesTab>(initialQuery.tab)
+  const [unboxCategory, setUnboxCategoryState] = useState<ContainerCategory>(initialQuery.cat)
   const [quickLocal, setQuickLocal] = useState(false)
   const quick = quickLocal || globalTurbo
 
-  // Official & Custom Case Selection + Search / Sort
-  const [selectedOfficialId, setSelectedOfficialId] = useState<string>(FALLBACK_OFFICIAL_CASES[0].id)
-  const [officialSearch, setOfficialSearch] = useState('')
-  const [officialSort, setOfficialSort] = useState<'featured' | 'price-asc' | 'price-desc'>('price-asc')
+  useEffect(() => {
+    const parsed = parseInitialTabAndCat(searchParams)
+    setTabState(parsed.tab)
+    if (searchParams.get('cat')) {
+      setUnboxCategoryState(parsed.cat)
+    }
+  }, [searchParams])
 
-  const [selectedCustomId, setSelectedCustomId] = useState<string>(FALLBACK_CUSTOM_CASES[0].id)
-  const [customSearch, setCustomSearch] = useState('')
-  const [customSort, setCustomSort] = useState<'featured' | 'price-asc' | 'price-desc'>('price-asc')
+  const setTab = (nextTab: CasesTab) => {
+    setTabState(nextTab)
+    const next = new URLSearchParams(searchParams)
+    next.set('tab', nextTab)
+    if (nextTab === 'unbox') {
+      next.set('cat', unboxCategory)
+    } else {
+      next.delete('cat')
+    }
+    setSearchParams(next, { replace: true })
+  }
 
-  // Unbox Stage State (shared by Official & Custom EV tabs)
+  const setUnboxCategory = (nextCat: ContainerCategory) => {
+    setUnboxCategoryState(nextCat)
+    setUnboxReveals([])
+    const next = new URLSearchParams(searchParams)
+    next.set('tab', 'unbox')
+    next.set('cat', nextCat)
+    setSearchParams(next, { replace: true })
+  }
+
+  // Per-Category Container Selection + Search / Sort
+  const [selectedByCat, setSelectedByCat] = useState<Record<ContainerCategory, string>>({
+    cases: FALLBACK_OFFICIAL_CASES[0].id,
+    souvenirs: '',
+    collections: '',
+    capsules: '',
+    custom: FALLBACK_CUSTOM_CASES[0].id,
+  })
+  const [unboxSearch, setUnboxSearch] = useState('')
+  const [unboxSort, setUnboxSort] = useState<'featured' | 'price-asc' | 'price-desc'>('price-asc')
+
+  // Unbox Stage State
   const [unboxLanes, setUnboxLanes] = useState<1 | 2 | 3 | 4>(1)
   const [spinning, setSpinning] = useState(false)
   const [spinNonce, setSpinNonce] = useState(0)
   const [unboxReveals, setUnboxReveals] = useState<
-    Array<{ drop: CaseDrop; rolled: RolledSkinDrop; reelIndex: number; reelItems: CaseReelItem[] }>
+    Array<{
+      drop: CaseDrop
+      rolled: RolledSkinDrop
+      reelIndex: number
+      reelItems: CaseReelItem[]
+      sourceCategory: ContainerCategory
+    }>
   >([])
   const [soldRevealIds, setSoldRevealIds] = useState<Set<string>>(new Set())
   const [keptRevealIds, setKeptRevealIds] = useState<Set<string>>(new Set())
   const [bigWinBanner, setBigWinBanner] = useState<{ amount: number; multiplier: number } | null>(null)
 
-  // Valve Odds & Float Range Inspector Modal
+  // Modals: Odds & Float Inspector + SkinInspectModal
   const [inspectorCase, setInspectorCase] = useState<CsCaseDef | null>(null)
+  const [inspectedDrop, setInspectedDrop] = useState<CaseDrop | null>(null)
 
-  // Case Battles v2 State
+  // Case Battles · Arena Ruleset State (Mix Queue across all 5 categories!)
   const [battleQueue, setBattleQueue] = useState<CsCaseDef[]>([])
   const [battlePickerOpen, setBattlePickerOpen] = useState(false)
-  const [battlePickerMode, setBattlePickerMode] = useState<'custom' | 'official'>('custom')
+  const [battlePickerCat, setBattlePickerCat] = useState<ContainerCategory>('custom')
   const [battlePickerSearch, setBattlePickerSearch] = useState('')
   const [battleFormat, setBattleFormat] = useState<CaseBattleFormat>('1v1')
   const [battleRuleset, setBattleRuleset] = useState<CaseBattleRuleset>('standard')
@@ -1226,32 +1491,40 @@ export function CasesGame() {
   const [battleResolution, setBattleResolution] = useState<CaseBattleV2Resolution | null>(null)
   const [battlePotSold, setBattlePotSold] = useState(false)
 
-  // Skin Armory State (Your Armory + Browse Market)
-  const [armorySubTab, setArmorySubTab] = useState<'owned' | 'market'>('owned')
-  const [invSearch, setInvSearch] = useState('')
-  const [invFilter, setInvFilter] = useState('all')
-  const [invSort, setInvSort] = useState<'value' | 'rarity' | 'recent'>('value')
-  const [selectedInvIds, setSelectedInvIds] = useState<Set<string>>(new Set())
-
-  const [marketSearch, setMarketSearch] = useState('')
-  const [marketCategory, setMarketCategory] = useState<
-    'all' | 'knives' | 'gloves' | 'rifles' | 'awp' | 'pistols' | 'doppler'
-  >('all')
-  const [marketSort, setMarketSort] = useState<'price-desc' | 'price-asc' | 'name'>('price-desc')
-  const [marketPage, setMarketPage] = useState(0)
-  const [marketSelectedWear, setMarketSelectedWear] = useState<Record<string, WearShort>>({})
-  const [marketAcquiredBanner, setMarketAcquiredBanner] = useState<string | null>(null)
-
-  // Trade-Up Contract State
+  // Authentic CS2 Trade-Up Simulator State (10-Skin Standard + 5-Covert Knife/Glove)
+  const [tradeMode, setTradeMode] = useState<TradeUpMode>('standard10')
+  const [tradeRarityFilter, setTradeRarityFilter] = useState<'all' | ValveRarityTierKey>('all')
   const [tradeSelectedIds, setTradeSelectedIds] = useState<string[]>([])
   const [tradeForging, setTradeForging] = useState(false)
-  const [tradeReveal, setTradeReveal] = useState<CaseDrop | null>(null)
+  const [tradeReveal, setTradeReveal] = useState<{
+    drop: CaseDrop
+    rolled: RolledSkinDrop
+    inputTotalGc: number
+  } | null>(null)
+
+  // ROI Bulk Simulator State
+  const [roiCategory, setRoiCategory] = useState<'all' | ContainerCategory>('all')
+  const [roiSearch, setRoiSearch] = useState('')
+  const [roiContainerId, setRoiContainerId] = useState<string>(FALLBACK_OFFICIAL_CASES[0].id)
+  const [roiCount, setRoiCount] = useState<(typeof ROI_QUANTITIES)[number]>(100)
+  const [roiSimResult, setRoiSimResult] = useState<BulkSimResult | null>(null)
+  const [roiSimRunCounter, setRoiSimRunCounter] = useState(0)
+
+  // Collection Codex State
+  const [codexCategory, setCodexCategory] = useState<'all' | ContainerCategory>('all')
+  const [codexSearch, setCodexSearch] = useState('')
+  const [codexProgressFilter, setCodexProgressFilter] = useState<
+    'all' | 'started' | 'completed' | 'undiscovered'
+  >('all')
+  const [expandedCodexIds, setExpandedCodexIds] = useState<Set<string>>(new Set())
 
   // Daily Free Cases State
   const [sessionDailyClaims, setSessionDailyClaims] = useState<Record<string, string>>({})
-  const [dailyReveal, setDailyReveal] = useState<{ tierTitle: string; drop: CaseDrop; sold: boolean } | null>(
-    null,
-  )
+  const [dailyReveal, setDailyReveal] = useState<{
+    tierTitle: string
+    drop: CaseDrop
+    sold: boolean
+  } | null>(null)
 
   const [results, setResults] = useState<BetResult[]>([])
   const timersRef = useRef<number[]>([])
@@ -1262,34 +1535,48 @@ export function CasesGame() {
     return id
   }
 
-  // Lazy-load all Buff163 / Steam datasets once
+  // Lazy-load all 5 container datasets + Buff163 prices index once
   useEffect(() => {
     let cancelled = false
     Promise.all([
-      loadOfficialCases().catch(() => []),
-      loadCustomCases().catch(() => []),
+      loadAllContainers().catch(() => INITIAL_BUNDLE),
       loadCsPricesIndex().catch(() => null),
-    ]).then(([official, custom, prices]) => {
+    ]).then(([bundle, prices]) => {
       if (cancelled) return
-      if (official.length > 0) {
-        setOfficialCases(official)
-        const kilowatt = official.find((c) => c.id === 'crate-4904') ?? official[0]
-        setSelectedOfficialId(kilowatt.id)
+      const safeBundle: AllContainersBundle = {
+        cases: bundle.cases.length ? bundle.cases : FALLBACK_OFFICIAL_CASES,
+        souvenirs: bundle.souvenirs,
+        collections: bundle.collections,
+        capsules: bundle.capsules,
+        custom: bundle.custom.length ? bundle.custom : FALLBACK_CUSTOM_CASES,
+        all:
+          bundle.all.length
+            ? bundle.all
+            : [...FALLBACK_OFFICIAL_CASES, ...FALLBACK_CUSTOM_CASES],
       }
-      if (custom.length > 0) {
-        setCustomCases(custom)
-        const starter = custom.find((c) => c.id === 'fifty-fifty-redline') ?? custom[0]
-        setSelectedCustomId(starter.id)
-      }
+      setContainersBundle(safeBundle)
       if (prices) setPricesIndex(prices)
 
-      // Seed default Battle v2 mixed queue once datasets arrive
+      const defaultCase =
+        safeBundle.cases.find((c) => c.id === 'crate-4904') ?? safeBundle.cases[0]
+      const defaultCustom =
+        safeBundle.custom.find((c) => c.id === 'fifty-fifty-redline') ?? safeBundle.custom[0]
+
+      setSelectedByCat({
+        cases: defaultCase?.id ?? '',
+        souvenirs: safeBundle.souvenirs[0]?.id ?? '',
+        collections: safeBundle.collections[0]?.id ?? '',
+        capsules: safeBundle.capsules[0]?.id ?? '',
+        custom: defaultCustom?.id ?? '',
+      })
+      if (defaultCase) setRoiContainerId(defaultCase.id)
+
       setBattleQueue((prev) => {
         if (prev.length > 0) return prev
         const seeded: CsCaseDef[] = []
-        const c1 = custom.find((c) => c.id === 'budget-1gc') ?? custom[0]
-        const c2 = official.find((c) => c.id === 'crate-4904') ?? official[0]
-        const c3 = custom.find((c) => c.id === 'fifty-fifty-redline')
+        const c1 = safeBundle.custom.find((c) => c.id === 'budget-1gc') ?? safeBundle.custom[0]
+        const c2 = defaultCase
+        const c3 = safeBundle.custom.find((c) => c.id === 'fifty-fifty-redline')
         if (c1) seeded.push(c1)
         if (c2) seeded.push(c2)
         if (c3) seeded.push(c3)
@@ -1305,41 +1592,34 @@ export function CasesGame() {
     }
   }, [])
 
-  // Active Official / Custom Case
-  const filteredOfficialCases = useMemo(() => {
-    const q = officialSearch.trim().toLowerCase()
-    const list = officialCases.filter(
-      (c) => !q || c.name.toLowerCase().includes(q) || c.category.toLowerCase().includes(q),
-    )
-    if (officialSort === 'price-asc') return [...list].sort((a, b) => a.openPriceGc - b.openPriceGc)
-    if (officialSort === 'price-desc') return [...list].sort((a, b) => b.openPriceGc - a.openPriceGc)
-    return list
-  }, [officialCases, officialSearch, officialSort])
+  // -------------------------------------------------------------------------
+  // Derived Unbox State (All 5 Categories)
+  // -------------------------------------------------------------------------
 
-  const filteredCustomCases = useMemo(() => {
-    const q = customSearch.trim().toLowerCase()
-    const list = customCases.filter(
+  const activeCategoryContainers = useMemo(
+    () => containersBundle[unboxCategory] ?? [],
+    [containersBundle, unboxCategory],
+  )
+
+  const filteredUnboxContainers = useMemo(() => {
+    const q = unboxSearch.trim().toLowerCase()
+    const list = activeCategoryContainers.filter(
       (c) =>
         !q ||
         c.name.toLowerCase().includes(q) ||
         (c.description ?? '').toLowerCase().includes(q),
     )
-    if (customSort === 'price-asc') return [...list].sort((a, b) => a.openPriceGc - b.openPriceGc)
-    if (customSort === 'price-desc') return [...list].sort((a, b) => b.openPriceGc - a.openPriceGc)
+    if (unboxSort === 'price-asc') return [...list].sort((a, b) => a.openPriceGc - b.openPriceGc)
+    if (unboxSort === 'price-desc') return [...list].sort((a, b) => b.openPriceGc - a.openPriceGc)
     return list
-  }, [customCases, customSearch, customSort])
+  }, [activeCategoryContainers, unboxSearch, unboxSort])
 
-  const activeOfficialCase = useMemo(
-    () => officialCases.find((c) => c.id === selectedOfficialId) ?? officialCases[0],
-    [officialCases, selectedOfficialId],
-  )
+  const activeUnboxCase = useMemo(() => {
+    const list = activeCategoryContainers
+    const targetId = selectedByCat[unboxCategory]
+    return list.find((c) => c.id === targetId) ?? list[0] ?? containersBundle.all[0]
+  }, [activeCategoryContainers, containersBundle.all, selectedByCat, unboxCategory])
 
-  const activeCustomCase = useMemo(
-    () => customCases.find((c) => c.id === selectedCustomId) ?? customCases[0],
-    [customCases, selectedCustomId],
-  )
-
-  const activeUnboxCase = tab === 'custom' ? activeCustomCase : activeOfficialCase
   const activeUnboxTotalCost = round2((activeUnboxCase?.openPriceGc ?? 0) * unboxLanes)
 
   const activeUnboxIdleReelItems = useMemo(
@@ -1347,74 +1627,22 @@ export function CasesGame() {
     [activeUnboxCase],
   )
 
-  // Armory Catalog (Market)
-  const armoryCatalog = useMemo(
-    () => buildArmoryCatalog(pricesIndex, [...officialCases, ...customCases]),
-    [pricesIndex, officialCases, customCases],
-  )
-
-  const filteredMarketCatalog = useMemo(() => {
-    const q = marketSearch.trim().toLowerCase()
-    const filtered = armoryCatalog.filter((skin) => {
-      if (!matchesMarketCategory(skin, marketCategory)) return false
-      if (!q) return true
-      return (
-        skin.name.toLowerCase().includes(q) ||
-        skin.weapon.toLowerCase().includes(q) ||
-        (skin.phase ?? '').toLowerCase().includes(q)
-      )
-    })
-    if (marketSort === 'price-asc') {
-      return [...filtered].sort((a, b) => a.valueGc - b.valueGc)
-    }
-    if (marketSort === 'name') {
-      return [...filtered].sort((a, b) => a.name.localeCompare(b.name))
-    }
-    return filtered // default already sorted high -> low
-  }, [armoryCatalog, marketCategory, marketSearch, marketSort])
-
-  const totalMarketPages = Math.max(1, Math.ceil(filteredMarketCatalog.length / MARKET_PAGE_SIZE))
-  const pagedMarketCatalog = useMemo(() => {
-    const safePage = Math.min(marketPage, totalMarketPages - 1)
-    return filteredMarketCatalog.slice(
-      safePage * MARKET_PAGE_SIZE,
-      (safePage + 1) * MARKET_PAGE_SIZE,
-    )
-  }, [filteredMarketCatalog, marketPage, totalMarketPages])
-
-  // Inventory Summary & Filtering
+  // Inventory Summary
   const armoryTotalValue = useMemo(
     () => round2(inventory.reduce((sum, d) => sum + Math.max(0, Number(d.value ?? 0)), 0)),
     [inventory],
   )
 
-  const visibleInventory = useMemo(() => {
-    const q = invSearch.trim().toLowerCase()
-    const filtered = inventory.filter((drop) => {
-      const rk = rarityName(drop.rarity)
-      const matchesFilter =
-        invFilter === 'all' ||
-        rk === invFilter ||
-        (invFilter === 'rare' && Boolean(drop.meta?.isRare)) ||
-        (invFilter === 'favorite' && Boolean(drop.meta?.favorite))
-      const matchesSearch =
-        !q ||
-        `${drop.label ?? ''} ${drop.rarity ?? ''} ${String(drop.meta?.phase ?? '')}`
-          .toLowerCase()
-          .includes(q)
-      return matchesFilter && matchesSearch
-    })
-    return [...filtered].sort((a, b) => {
-      if (invSort === 'value') return Number(b.value ?? 0) - Number(a.value ?? 0)
-      if (invSort === 'rarity') {
-        return rarityTier(b.rarity) - rarityTier(a.rarity) || Number(b.value ?? 0) - Number(a.value ?? 0)
-      }
-      return b.createdAt - a.createdAt
-    })
-  }, [inventory, invFilter, invSearch, invSort])
+  // Collection Codex Summary
+  const codexSummary = useMemo(
+    () => buildCodexSummary(discoveredSkinIds, containersBundle.all),
+    [discoveredSkinIds, containersBundle.all],
+  )
+
+  const discoveredSet = useMemo(() => new Set(discoveredSkinIds), [discoveredSkinIds])
 
   // -------------------------------------------------------------------------
-  // Unbox Handler (Official & Custom EV Cases — 1x to 4x lanes)
+  // Unbox Handler (All 5 Categories — 1x to 4x lanes + Analytics/Codex)
   // -------------------------------------------------------------------------
 
   const handleUnboxCase = (targetCase: CsCaseDef) => {
@@ -1422,6 +1650,7 @@ export function CasesGame() {
     const totalCost = round2(targetCase.openPriceGc * unboxLanes)
     if (totalCost <= 0 || !placeStake(totalCost, game)) return
 
+    const sourceCategory = inferContainerCategory(targetCase)
     const now = Date.now()
     const picks = Array.from({ length: unboxLanes }, (_, laneIdx) => {
       const rolled = rollCaseDrop(
@@ -1435,7 +1664,7 @@ export function CasesGame() {
       )
       const drop = rolledDropToCaseDrop(rolled, targetCase.id)
       const laneReelItems = buildReelItemsForCase(targetCase, { index: itemIdx, rolled })
-      return { drop, rolled, reelIndex: itemIdx, reelItems: laneReelItems }
+      return { drop, rolled, reelIndex: itemIdx, reelItems: laneReelItems, sourceCategory }
     })
 
     setUnboxReveals(picks)
@@ -1448,7 +1677,9 @@ export function CasesGame() {
     const spinMs = quick ? 480 : 2350
     scheduleTimer(() => {
       setSpinning(false)
-      picks.forEach((p) => addCaseDrop(p.drop))
+      const drops = picks.map((p) => p.drop)
+      drops.forEach((d) => addCaseDrop(d))
+      recordContainerOpen(totalCost, drops)
 
       const totalReturn = round2(picks.reduce((sum, p) => sum + p.rolled.valueGc, 0))
       const hasKnife = picks.some((p) => p.rolled.isRare || /★/.test(p.rolled.name))
@@ -1474,6 +1705,7 @@ export function CasesGame() {
         createdAt: Date.now(),
         meta: {
           mode: targetCase.mode,
+          category: sourceCategory,
           caseId: targetCase.id,
           lanes: unboxLanes,
           drops: picks.map((p) => p.drop.label),
@@ -1483,33 +1715,57 @@ export function CasesGame() {
     }, spinMs)
   }
 
-  const sellRevealDrop = (drop: CaseDrop) => {
+  const sellDropById = (drop: CaseDrop) => {
     if (soldRevealIds.has(drop.id)) return
-    const val = round2(Number(drop.value ?? 0))
-    updateCaseInventory((items) => items.filter((it) => it.id !== drop.id))
-    if (val > 0) creditReturn(val, game, { action: 'sell-reveal', item: drop.label })
-    setSoldRevealIds((prev) => new Set(prev).add(drop.id))
-    playSound('cashout')
+    const { soldCount } = bulkSellDrops([drop.id])
+    if (soldCount > 0) {
+      setSoldRevealIds((prev) => new Set(prev).add(drop.id))
+      setTradeSelectedIds((prev) => prev.filter((id) => id !== drop.id))
+      playSound('cashout')
+    }
   }
 
   const sellAllUnsoldReveals = () => {
     if (spinning || !unboxReveals.length) return
-    const unsold = unboxReveals.filter((r) => !soldRevealIds.has(r.drop.id))
-    if (!unsold.length) return
-    const ids = new Set(unsold.map((u) => u.drop.id))
-    const credit = round2(unsold.reduce((sum, u) => sum + Number(u.drop.value ?? 0), 0))
-    updateCaseInventory((items) => items.filter((it) => !ids.has(it.id)))
-    if (credit > 0) creditReturn(credit, game, { action: 'sell-all-reveals', count: unsold.length })
-    setSoldRevealIds((prev) => {
-      const next = new Set(prev)
-      ids.forEach((id) => next.add(id))
-      return next
+    const unsoldIds = unboxReveals
+      .filter((r) => !soldRevealIds.has(r.drop.id))
+      .map((r) => r.drop.id)
+    if (!unsoldIds.length) return
+    const { soldCount } = bulkSellDrops(unsoldIds)
+    if (soldCount > 0) {
+      setSoldRevealIds((prev) => {
+        const next = new Set(prev)
+        unsoldIds.forEach((id) => next.add(id))
+        return next
+      })
+      playSound('cashout')
+    }
+  }
+
+  const handleSendDropToTradeUp = (drop: CaseDrop) => {
+    setInspectedDrop(null)
+    if (drop.meta?.locked || isDropSticker(drop)) return
+    const tier = classifyItemRarityTier({
+      rarity: String(drop.rarity ?? drop.meta?.rarity ?? ''),
+      isRare: Boolean(drop.meta?.isRare),
     })
-    playSound('cashout')
+    if (tier === 'rare') return
+    const targetMode: TradeUpMode = tier === 'covert' ? 'covert5' : 'standard10'
+    setTradeMode(targetMode)
+    setTradeRarityFilter(targetMode === 'covert5' ? 'all' : tier)
+    setTradeReveal(null)
+    setTradeSelectedIds((prev) => {
+      const limit = targetMode === 'covert5' ? 5 : 10
+      const base = targetMode === tradeMode ? prev : []
+      if (base.includes(drop.id)) return base
+      return [...base, drop.id].slice(0, limit)
+    })
+    setTab('trade')
+    playSound('click')
   }
 
   // -------------------------------------------------------------------------
-  // Case Battles v2 Queue & Execution
+  // Case Battles · Arena Ruleset (All 5 Categories Mix Queue)
   // -------------------------------------------------------------------------
 
   const battleTotalEntry = useMemo(
@@ -1529,12 +1785,9 @@ export function CasesGame() {
     playSound('click')
   }
 
-  const applyBattlePreset = (preset: 'budget' | 'knife' | 'doppler') => {
+  const applyBattlePreset = (preset: 'budget' | 'knife' | 'doppler' | 'souvenir') => {
     if (battleActive) return
-    const allCustom = customCases
-    const allOfficial = officialCases
-    const findC = (id: string) =>
-      allCustom.find((c) => c.id === id) ?? allOfficial.find((c) => c.id === id)
+    const findC = (id: string) => containersBundle.all.find((c) => c.id === id)
 
     if (preset === 'budget') {
       const next = [
@@ -1555,6 +1808,14 @@ export function CasesGame() {
       if (next.length) setBattleQueue(next)
       setBattleFormat('1v1')
       setBattleRuleset('standard')
+    } else if (preset === 'souvenir') {
+      const next = [
+        containersBundle.collections[0],
+        containersBundle.souvenirs[0],
+        containersBundle.capsules[containersBundle.capsules.length - 1],
+      ].filter((x): x is CsCaseDef => Boolean(x))
+      if (next.length) setBattleQueue(next)
+      setBattleRuleset('jackpot')
     } else {
       const next = [
         findC('crate-4904'),
@@ -1596,11 +1857,14 @@ export function CasesGame() {
         setBattleResolution(resolution)
         setBattleActive(false)
         const mult = totalEntry > 0 ? round2(resolution.humanPayout / totalEntry) : 0
+        const humanSeat = finalSeats.find((s) => s.isHuman)
+        const humanDrops = humanSeat?.drops ?? []
 
         if (resolution.isGroupSplit) {
+          recordContainerOpen(totalEntry, humanDrops)
           if (resolution.humanPayout > 0) {
             creditReturn(resolution.humanPayout, game, {
-              mode: 'battle-v2',
+              mode: 'battle-arena',
               format: activeFormat,
               ruleset: activeRuleset,
               pot: resolution.totalPot,
@@ -1612,12 +1876,12 @@ export function CasesGame() {
           }
         } else if (resolution.humanWon && resolution.humanPayout > 0) {
           if (resolution.winnerIds.length === 1 && resolution.potDrops.length > 0) {
-            // Solo outright human victory: add all battle pot skins directly to Armory!
             resolution.potDrops.forEach((drop) => addCaseDrop(drop))
+            recordContainerOpen(totalEntry, resolution.potDrops)
           } else {
-            // Team or tie split: credit exact human GC share
+            recordContainerOpen(totalEntry, humanDrops)
             creditReturn(resolution.humanPayout, game, {
-              mode: 'battle-v2',
+              mode: 'battle-arena',
               format: activeFormat,
               ruleset: activeRuleset,
               pot: resolution.totalPot,
@@ -1627,6 +1891,7 @@ export function CasesGame() {
           confetti({ particleCount: 120, spread: 80, origin: { y: 0.52 } })
           setBigWinBanner({ amount: resolution.humanPayout, multiplier: mult })
         } else {
+          recordContainerOpen(totalEntry, humanDrops)
           playSound('lose')
         }
 
@@ -1640,7 +1905,7 @@ export function CasesGame() {
           won: resolution.humanWon,
           createdAt: Date.now(),
           meta: {
-            mode: 'battle-v2',
+            mode: 'battle-arena',
             format: activeFormat,
             ruleset: activeRuleset,
             rounds: queueSnapshot.length,
@@ -1722,150 +1987,35 @@ export function CasesGame() {
 
   const sellWonBattlePot = () => {
     if (!battleResolution || battlePotSold || !battleResolution.potDrops.length) return
-    const ids = new Set(battleResolution.potDrops.map((d) => d.id))
-    const owned = inventory.filter((d) => ids.has(d.id))
-    if (!owned.length) {
-      setBattlePotSold(true)
-      return
-    }
-    const credit = round2(owned.reduce((sum, d) => sum + Number(d.value ?? 0), 0))
-    updateCaseInventory((items) => items.filter((it) => !ids.has(it.id)))
-    if (credit > 0) creditReturn(credit, game, { action: 'sell-battle-pot', count: owned.length })
+    const ids = battleResolution.potDrops.map((d) => d.id)
+    bulkSellDrops(ids)
     setBattlePotSold(true)
     playSound('cashout')
   }
 
   // -------------------------------------------------------------------------
-  // Skin Armory & Market Actions
+  // Authentic CS2 Trade-Up Simulator (10-Skin Standard + 5-Covert Rare)
   // -------------------------------------------------------------------------
 
-  const sellSingleInventoryDrop = (drop: CaseDrop) => {
-    const val = round2(Number(drop.value ?? 0))
-    updateCaseInventory((items) => items.filter((it) => it.id !== drop.id))
-    setSelectedInvIds((prev) => {
-      const next = new Set(prev)
-      next.delete(drop.id)
-      return next
+  const tradeRequiredCount = tradeMode === 'covert5' ? 5 : 10
+
+  const tradeEligibleInventory = useMemo(() => {
+    return inventory.filter((drop) => {
+      if (drop.meta?.archived) return false
+      if (isDropSticker(drop)) return false
+      const rawRarity = String(drop.rarity ?? drop.meta?.rarity ?? '')
+      const isRare = Boolean(drop.meta?.isRare) || extractDropName(drop).startsWith('★ ')
+      if (isRare || rawRarity.toLowerCase().includes('contraband')) return false
+      const tier = classifyItemRarityTier({ rarity: rawRarity, isRare: false })
+      if (tier === 'rare') return false
+      if (tradeMode === 'covert5') {
+        return tier === 'covert'
+      }
+      if (tier === 'covert') return false
+      if (tradeRarityFilter !== 'all' && tier !== tradeRarityFilter) return false
+      return true
     })
-    setTradeSelectedIds((prev) => prev.filter((id) => id !== drop.id))
-    if (val > 0) creditReturn(val, game, { action: 'armory-sell', item: drop.label })
-    playSound('cashout')
-  }
-
-  const sellSelectedInventory = () => {
-    if (selectedInvIds.size === 0) return
-    const toSell = inventory.filter((d) => selectedInvIds.has(d.id))
-    if (!toSell.length) return
-    const credit = round2(toSell.reduce((sum, d) => sum + Number(d.value ?? 0), 0))
-    updateCaseInventory((items) => items.filter((it) => !selectedInvIds.has(it.id)))
-    setSelectedInvIds(new Set())
-    setTradeSelectedIds((prev) => prev.filter((id) => !selectedInvIds.has(id)))
-    if (credit > 0) creditReturn(credit, game, { action: 'armory-sell-selected', count: toSell.length })
-    playSound('cashout')
-  }
-
-  const sellAllArmory = () => {
-    const sellable = visibleInventory.filter((d) => !d.meta?.favorite)
-    if (!sellable.length) return
-    const ids = new Set(sellable.map((d) => d.id))
-    const credit = round2(sellable.reduce((sum, d) => sum + Number(d.value ?? 0), 0))
-    updateCaseInventory((items) => items.filter((it) => !ids.has(it.id)))
-    setSelectedInvIds(new Set())
-    setTradeSelectedIds((prev) => prev.filter((id) => !ids.has(id)))
-    if (credit > 0) creditReturn(credit, game, { action: 'armory-sell-all', count: sellable.length })
-    playSound('cashout')
-  }
-
-  const toggleFavoriteDrop = (dropId: string) => {
-    updateCaseInventory((items) =>
-      items.map((it) =>
-        it.id === dropId
-          ? { ...it, meta: { ...(it.meta ?? {}), favorite: !it.meta?.favorite } }
-          : it,
-      ),
-    )
-    playSound('click')
-  }
-
-  const acquireMarketSkin = (skin: ArmorySkinEntry, chosenWear: WearShort) => {
-    const wearPrice = skin.phase
-      ? skin.valueGc
-      : resolveSkinValueGc(
-          {
-            name: skin.name,
-            valueGc: skin.valueGc,
-            medianValueGc: skin.valueGc,
-            wearPrices: skin.wears,
-            stWearPrices: skin.st,
-            dopplerPrices: skin.doppler,
-          },
-          chosenWear,
-          skin.statTrak,
-          skin.phase,
-          pricesIndex,
-        )
-    const cost = round2(Math.max(0.01, wearPrice))
-    if (!placeStake(cost, game)) return
-
-    const [bandLo, bandHi] = WEAR_BANDS[chosenWear]
-    const lo = Math.max(skin.minFloat, bandLo)
-    const hi = Math.min(skin.maxFloat, bandHi)
-    const floatVal =
-      hi > lo
-        ? Math.round(nextRange(`armory:acquire:${skin.id}:${Date.now()}`, lo, hi) * 1_000_000) /
-          1_000_000
-        : Math.round(
-            nextRange(`armory:acquire:${skin.id}:${Date.now()}`, skin.minFloat, skin.maxFloat) *
-              1_000_000,
-          ) / 1_000_000
-    const wearInfo = WEAR_META[chosenWear] ?? formatFloatWear(floatVal)
-    const receipt = nextRoll(`armory:acquire:${skin.id}`)
-    const rolled: RolledSkinDrop = {
-      item: {
-        id: skin.id,
-        name: skin.name,
-        image: skin.image,
-        rarity: skin.rarity,
-        color: skin.color,
-        isRare: skin.isRare,
-        minFloat: skin.minFloat,
-        maxFloat: skin.maxFloat,
-        statTrak: skin.statTrak,
-        isDoppler: skin.isDoppler,
-        medianValueGc: cost,
-        valueGc: cost,
-        wear: chosenWear,
-        phase: skin.phase,
-      },
-      name: skin.name,
-      image: skin.image,
-      rarity: skin.rarity,
-      color: skin.color,
-      isRare: skin.isRare,
-      floatValue: floatVal,
-      wear: wearInfo.wear,
-      wearShort: wearInfo.wearShort,
-      wearBadgeColor: wearInfo.badgeColor,
-      statTrak: skin.statTrak,
-      phase: skin.phase,
-      valueGc: cost,
-      fairness: receipt,
-    }
-    const drop = rolledDropToCaseDrop(rolled, 'armory-market')
-    addCaseDrop(drop)
-    playSound('caseRare')
-    setMarketAcquiredBanner(`Acquired ${drop.label} for ${formatCredits(cost)}!`)
-    scheduleTimer(() => setMarketAcquiredBanner(null), 3200)
-  }
-
-  // -------------------------------------------------------------------------
-  // Trade-Up Contract (Authentic CS2 Float Formula + Real Buff163 Outcomes)
-  // -------------------------------------------------------------------------
-
-  const tradeEligibleInventory = useMemo(
-    () => inventory.filter((d) => !d.meta?.archived && rarityTier(d.rarity) < 6),
-    [inventory],
-  )
+  }, [inventory, tradeMode, tradeRarityFilter])
 
   const selectedTradeDrops = useMemo(
     () =>
@@ -1875,167 +2025,97 @@ export function CasesGame() {
     [inventory, tradeSelectedIds],
   )
 
-  const tradeEvaluation = useMemo(
-    () => evaluateTradeUpContract(selectedTradeDrops),
-    [selectedTradeDrops],
+  const tradePreview = useMemo(
+    () => previewTradeUpContract(selectedTradeDrops, containersBundle.all, pricesIndex),
+    [selectedTradeDrops, containersBundle.all, pricesIndex],
   )
 
-  const tradeAvgInputFloat = useMemo(() => {
-    if (!selectedTradeDrops.length) return 0
-    const sum = selectedTradeDrops.reduce((acc, d) => acc + extractDropFloat(d), 0)
-    return Math.round((sum / selectedTradeDrops.length) * 1_000_000) / 1_000_000
-  }, [selectedTradeDrops])
-
-  const tradeInputTotalGc = useMemo(
-    () => round2(selectedTradeDrops.reduce((sum, d) => sum + Number(d.value ?? 0), 0)),
-    [selectedTradeDrops],
-  )
-
-  const tradePossibleOutcomes = useMemo(() => {
-    if (!tradeEvaluation.valid) return []
-    const targetRarity = tradeEvaluation.targetRarity
-    const avgInputVal = tradeInputTotalGc / 5
-
-    // Pull real Buff163 non-rare skins matching the next rarity tier
-    const candidates = armoryCatalog.filter(
-      (s) => !s.isRare && !s.phase && rarityName(s.rarity) === targetRarity,
-    )
-    const fallbackPool =
-      candidates.length > 0
-        ? candidates
-        : armoryCatalog.filter((s) => rarityTier(s.rarity) >= tradeEvaluation.targetTier)
-
-    // Pick a balanced set of up to 8 real skins centered around plausible contract values
-    const scored = fallbackPool
-      .map((skin) => {
-        const projectedFloat = computeTradeUpFloat(
-          tradeAvgInputFloat,
-          skin.minFloat,
-          skin.maxFloat,
-        )
-        const wearInfo = formatFloatWear(projectedFloat)
-        const valueGc = resolveSkinValueGc(
-          {
-            name: skin.name,
-            valueGc: skin.valueGc,
-            medianValueGc: skin.valueGc,
-            wearPrices: skin.wears,
-            stWearPrices: skin.st,
-            dopplerPrices: skin.doppler,
-          },
-          wearInfo.wearShort,
-          false,
-          undefined,
-          pricesIndex,
-        )
-        return { skin, projectedFloat, wearInfo, valueGc }
-      })
-      .filter((entry) => entry.valueGc > 0)
-
-    if (!scored.length) return []
-
-    // Sort by closeness to realistic contract value band (0.6x–4x total input)
-    const targetCenter = Math.max(1, avgInputVal * 5.2)
-    const near = [...scored]
-      .sort(
-        (a, b) =>
-          Math.abs(Math.log(Math.max(0.1, a.valueGc) / targetCenter)) -
-          Math.abs(Math.log(Math.max(0.1, b.valueGc) / targetCenter)),
-      )
-      .slice(0, 8)
-      .sort((a, b) => b.valueGc - a.valueGc)
-
-    const pct = round2(100 / near.length)
-    return near.map((entry) => ({ ...entry, pct }))
-  }, [armoryCatalog, pricesIndex, tradeAvgInputFloat, tradeEvaluation, tradeInputTotalGc])
-
-  const tradeExpectedEvGc = useMemo(() => {
-    if (!tradePossibleOutcomes.length) return 0
-    return round2(
-      tradePossibleOutcomes.reduce((sum, o) => sum + o.valueGc, 0) / tradePossibleOutcomes.length,
-    )
-  }, [tradePossibleOutcomes])
-
-  const toggleTradeSelect = (dropId: string) => {
+  const toggleTradeSelect = (drop: CaseDrop) => {
+    if (drop.meta?.locked) return
     setTradeReveal(null)
     setTradeSelectedIds((prev) => {
-      if (prev.includes(dropId)) return prev.filter((id) => id !== dropId)
-      if (prev.length >= 5) return prev
-      return [...prev, dropId]
+      if (prev.includes(drop.id)) return prev.filter((id) => id !== drop.id)
+      if (prev.length >= tradeRequiredCount) return prev
+      return [...prev, drop.id]
     })
+    playSound('click')
   }
 
   const autoFillTradeUp = () => {
     setTradeReveal(null)
-    const lowest = [...tradeEligibleInventory]
-      .sort((a, b) => rarityTier(a.rarity) - rarityTier(b.rarity) || Number(a.value ?? 0) - Number(b.value ?? 0))
-      .slice(0, 5)
-    setTradeSelectedIds(lowest.map((d) => d.id))
+    const unlocked = tradeEligibleInventory.filter((d) => d.meta?.locked !== true)
+    if (!unlocked.length) return
+
+    const groups = new Map<string, CaseDrop[]>()
+    for (const drop of unlocked) {
+      const tier = classifyItemRarityTier({
+        rarity: String(drop.rarity ?? drop.meta?.rarity ?? ''),
+        isRare: false,
+      })
+      const st = extractDropStatTrak(drop) ? 'ST' : 'N'
+      const key = `${tier}::${st}`
+      const bucket = groups.get(key)
+      if (bucket) bucket.push(drop)
+      else groups.set(key, [drop])
+    }
+
+    const sortedGroups = Array.from(groups.values())
+      .map((list) =>
+        [...list].sort((a, b) => Number(a.value ?? 0) - Number(b.value ?? 0)),
+      )
+      .sort((a, b) => b.length - a.length)
+
+    for (const bucket of sortedGroups) {
+      if (bucket.length < tradeRequiredCount) continue
+      const candidate = bucket.slice(0, tradeRequiredCount)
+      const check = previewTradeUpContract(candidate, containersBundle.all, pricesIndex)
+      if (check.valid) {
+        setTradeSelectedIds(candidate.map((d) => d.id))
+        playSound('click')
+        return
+      }
+    }
+
+    const fallback = sortedGroups[0]?.slice(0, tradeRequiredCount) ?? []
+    setTradeSelectedIds(fallback.map((d) => d.id))
     playSound('click')
   }
 
   const forgeTradeUpContract = () => {
-    if (tradeForging || !tradeEvaluation.valid || !tradePossibleOutcomes.length) return
-    const usedIds = new Set(tradeSelectedIds)
-    const inputTotal = tradeInputTotalGc
-    const outcomesSnapshot = [...tradePossibleOutcomes]
-    const targetTierNum = tradeEvaluation.targetTier
+    if (tradeForging || !tradePreview.valid) return
+    const inputsSnapshot = [...selectedTradeDrops]
+    const usedIds = new Set(inputsSnapshot.map((d) => d.id))
+    const inputTotalGc = tradePreview.inputTotalGc
 
     setTradeForging(true)
     setTradeReveal(null)
     playSound('caseOpen')
 
     scheduleTimer(() => {
-      const pickIdx = nextInt(`cases:tradeup:${Date.now()}`, outcomesSnapshot.length)
-      const chosen = outcomesSnapshot[pickIdx]
-      const receipt = nextRoll('cases:tradeup:forge')
-
-      const rolled: RolledSkinDrop = {
-        item: {
-          id: chosen.skin.id,
-          name: chosen.skin.name,
-          image: chosen.skin.image,
-          rarity: chosen.skin.rarity,
-          color: chosen.skin.color,
-          isRare: chosen.skin.isRare,
-          minFloat: chosen.skin.minFloat,
-          maxFloat: chosen.skin.maxFloat,
-          medianValueGc: chosen.valueGc,
-          valueGc: chosen.valueGc,
-        },
-        name: chosen.skin.name,
-        image: chosen.skin.image,
-        rarity: chosen.skin.rarity,
-        color: chosen.skin.color,
-        isRare: chosen.skin.isRare,
-        floatValue: chosen.projectedFloat,
-        wear: chosen.wearInfo.wear,
-        wearShort: chosen.wearInfo.wearShort,
-        wearBadgeColor: chosen.wearInfo.badgeColor,
-        statTrak: false,
-        valueGc: chosen.valueGc,
-        fairness: receipt,
-      }
-
-      const forged = rolledDropToCaseDrop(rolled, 'trade-up-contract')
-      forged.meta = {
-        ...(forged.meta ?? {}),
-        rarityTier: targetTierNum,
-        forgedFrom: 5,
-      }
-
-      updateCaseInventory((items) => [...items.filter((it) => !usedIds.has(it.id)), forged])
-      setTradeSelectedIds([])
+      const exec = executeTradeUpContract(
+        inputsSnapshot,
+        containersBundle.all,
+        pricesIndex,
+        `cases:tradeup:${tradeMode}:${Date.now()}`,
+      )
       setTradeForging(false)
-      setTradeReveal(forged)
+      if (!exec.ok || !exec.drop || !exec.rolled) return
 
-      const mult = inputTotal > 0 ? round2(chosen.valueGc / inputTotal) : 1
-      playSound(chosen.valueGc >= inputTotal ? 'caseRare' : 'drop')
-      if (chosen.valueGc >= inputTotal) {
-        confetti({ particleCount: 95, spread: 75, origin: { y: 0.55 } })
+      const forgedDrop = exec.drop
+      const forgedRolled = exec.rolled
+      updateCaseInventory((items) => [forgedDrop, ...items.filter((it) => !usedIds.has(it.id))])
+      recordContainerOpen(inputTotalGc, [forgedDrop])
+      setTradeSelectedIds([])
+      setTradeReveal({ drop: forgedDrop, rolled: forgedRolled, inputTotalGc })
+
+      const mult = inputTotalGc > 0 ? round2(forgedRolled.valueGc / inputTotalGc) : 1
+      const won = forgedRolled.valueGc >= inputTotalGc
+      playSound(forgedRolled.isRare ? 'caseKnife' : won ? 'caseRare' : 'drop')
+      if (won || forgedRolled.isRare) {
+        confetti({ particleCount: forgedRolled.isRare ? 130 : 95, spread: 78, origin: { y: 0.55 } })
       }
-      if (mult >= 2) {
-        setBigWinBanner({ amount: chosen.valueGc, multiplier: mult })
+      if (forgedRolled.isRare || won) {
+        setBigWinBanner({ amount: forgedRolled.valueGc, multiplier: mult })
       }
 
       setResults((prev) =>
@@ -2043,22 +2123,68 @@ export function CasesGame() {
           {
             id: `tradeup-${Date.now()}`,
             game,
-            stake: inputTotal,
-            payout: chosen.valueGc,
-            net: round2(chosen.valueGc - inputTotal),
+            stake: inputTotalGc,
+            payout: forgedRolled.valueGc,
+            net: round2(forgedRolled.valueGc - inputTotalGc),
             multiplier: mult,
-            won: chosen.valueGc >= inputTotal,
+            won,
             createdAt: Date.now(),
-            meta: { mode: 'tradeup', forged: forged.label, avgFloat: tradeAvgInputFloat },
+            meta: {
+              mode: `tradeup-${tradeMode}`,
+              forged: forgedDrop.label,
+              avgFloat: exec.preview.avgInputFloat,
+            },
           },
           ...prev,
         ].slice(0, 12),
       )
-    }, quick ? 450 : 1200)
+    }, quick ? 420 : 1080)
   }
 
   // -------------------------------------------------------------------------
-  // Daily Free Cases (VIP-Tiered)
+  // ROI Bulk Simulator Derived State
+  // -------------------------------------------------------------------------
+
+  const roiFilteredContainers = useMemo(() => {
+    const base =
+      roiCategory === 'all' ? containersBundle.all : (containersBundle[roiCategory] ?? [])
+    const q = roiSearch.trim().toLowerCase()
+    if (!q) return base
+    return base.filter((c) => c.name.toLowerCase().includes(q))
+  }, [containersBundle, roiCategory, roiSearch])
+
+  const activeRoiContainer = useMemo(
+    () =>
+      containersBundle.all.find((c) => c.id === roiContainerId) ??
+      roiFilteredContainers[0] ??
+      containersBundle.all[0],
+    [containersBundle.all, roiContainerId, roiFilteredContainers],
+  )
+
+  const roiStats = useMemo(
+    () =>
+      activeRoiContainer
+        ? computeContainerRoiStats(activeRoiContainer, roiCount, pricesIndex)
+        : null,
+    [activeRoiContainer, roiCount, pricesIndex],
+  )
+
+  const runRoiBulkSimulation = () => {
+    if (!activeRoiContainer) return
+    const nextRun = roiSimRunCounter + 1
+    setRoiSimRunCounter(nextRun)
+    const sim = simulateBulkContainerOpens(
+      activeRoiContainer,
+      roiCount,
+      `cases:roi:sim:${activeRoiContainer.id}:${roiCount}:${nextRun}:${Date.now()}`,
+      pricesIndex,
+    )
+    setRoiSimResult(sim)
+    playSound(sim.netProfitGc >= 0 ? 'caseRare' : 'drop')
+  }
+
+  // -------------------------------------------------------------------------
+  // Daily Free Cases (VIP-Tiered + Discovery Tracking)
   // -------------------------------------------------------------------------
 
   const userVipIdx = Math.max(0, VIP_ORDER.indexOf(vipRank))
@@ -2089,14 +2215,10 @@ export function CasesGame() {
     const rolled = rollDailyFreeCaseDrop(rank, `cases:daily:${rank}:${Date.now()}`, pricesIndex)
     const drop = rolledDropToCaseDrop(rolled, `daily-free-${rank}`)
 
-    let accepted = true
-    if (typeof storeClaimDailyCase === 'function') {
-      accepted = storeClaimDailyCase(rank, drop)
-    } else {
-      addCaseDrop(drop)
-    }
-
+    const accepted = storeClaimDailyCase(rank, drop)
     if (!accepted) return
+    recordContainerOpen(0, [drop])
+
     setSessionDailyClaims((prev) => ({ ...prev, [rank]: getTodayUtcKey() }))
     setDailyReveal({ tierTitle: title, drop, sold: false })
 
@@ -2113,28 +2235,29 @@ export function CasesGame() {
       startBattleV2()
       return
     }
-    if (tab === 'official' || tab === 'custom') {
+    if (tab === 'roi') {
+      runRoiBulkSimulation()
+      return
+    }
+    if (tab === 'trade') {
+      forgeTradeUpContract()
+      return
+    }
+    if (tab === 'unbox') {
       if (activeUnboxCase) handleUnboxCase(activeUnboxCase)
       return
     }
-    setTab('official')
-    if (activeOfficialCase) handleUnboxCase(activeOfficialCase)
+    setTab('unbox')
+    if (activeUnboxCase) handleUnboxCase(activeUnboxCase)
   }
 
   // -------------------------------------------------------------------------
-  // Render Helpers: Active Case Unbox Stage (Official & Custom EV)
+  // Render Tab 1: Unbox (All 5 Container Categories — 110 Containers)
   // -------------------------------------------------------------------------
 
-  const renderCaseUnboxStage = (mode: 'official' | 'custom') => {
-    const isCustom = mode === 'custom'
-    const casesList = isCustom ? filteredCustomCases : filteredOfficialCases
-    const activeCase = isCustom ? activeCustomCase : activeOfficialCase
-    const searchVal = isCustom ? customSearch : officialSearch
-    const setSearchVal = isCustom ? setCustomSearch : setOfficialSearch
-    const sortVal = isCustom ? customSort : officialSort
-    const setSortVal = isCustom ? setCustomSort : setOfficialSort
-    const setSelectedId = isCustom ? setSelectedCustomId : setSelectedOfficialId
-
+  const renderUnboxTab = () => {
+    const catMeta = CATEGORY_META[unboxCategory]
+    const activeCase = activeUnboxCase
     const evStats = activeCase ? computeCaseEv(activeCase, pricesIndex) : { evGc: 0, rtpPct: 0 }
     const totalCost = round2((activeCase?.openPriceGc ?? 0) * unboxLanes)
     const canAfford = balance >= totalCost
@@ -2146,17 +2269,54 @@ export function CasesGame() {
 
     return (
       <div className="space-y-4">
-        {/* Top Active Case Theater */}
+        {/* Compact 5-Category Pill Switcher */}
+        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#2f4553] bg-[#0b1822] p-2">
+          {VALID_CATS.map((cat) => {
+            const meta = CATEGORY_META[cat]
+            const count = containersBundle[cat]?.length ?? 0
+            const active = unboxCategory === cat
+            return (
+              <button
+                key={cat}
+                type="button"
+                disabled={spinning}
+                onClick={() => {
+                  setUnboxCategory(cat)
+                  playSound('click')
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black transition ${
+                  active
+                    ? 'border-[#00e701] bg-[#00e701]/18 text-white shadow-[0_0_16px_rgba(0,231,1,0.16)]'
+                    : 'border-transparent bg-[#10212e] text-slate-300 hover:border-[#2f4553] hover:text-white'
+                }`}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: meta.accent }}
+                />
+                <span>{meta.label}</span>
+                <span
+                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-black tabular-nums ${
+                    active ? 'bg-[#00e701] text-[#04180b]' : 'bg-white/10 text-slate-300'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Active Container Unbox Theater */}
         {activeCase && (
           <div className="rounded-2xl border border-[#2f4553] bg-[radial-gradient(ellipse_at_top,rgba(0,231,1,0.08),transparent_60%),#0e1d29] p-4 shadow-xl">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              {/* Case Identity */}
               <div className="flex items-center gap-3.5">
                 <SkinThumb
                   src={activeCase.image}
                   alt={activeCase.name}
-                  rarity={isCustom ? 'legendary' : 'rare'}
-                  accentHex={isCustom ? '#00e701' : '#38bdf8'}
+                  rarity={unboxCategory === 'custom' ? 'legendary' : 'rare'}
+                  accentHex={catMeta.accent}
                   size={74}
                 />
                 <div className="min-w-0">
@@ -2164,42 +2324,54 @@ export function CasesGame() {
                     <h2 className="truncate text-lg font-black tracking-tight text-white">
                       {activeCase.name}
                     </h2>
-                    {isCustom ? (
-                      <span className="rounded-md border border-[#00e701]/45 bg-[#00e701]/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#00e701]">
-                        {Math.round(activeCase.rtpPct ?? evStats.rtpPct)}% RTP
-                      </span>
-                    ) : (
-                      <span className="rounded-md border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-sky-300">
-                        {activeCase.category === 'souvenir' ? 'Souvenir Odds' : 'Valve Odds'}
-                      </span>
-                    )}
+                    <span
+                      className="rounded-md px-2 py-0.5 text-[10px] font-black uppercase tracking-wider"
+                      style={{
+                        backgroundColor: `${catMeta.accent}22`,
+                        color: catMeta.accent,
+                        border: `1px solid ${catMeta.accent}66`,
+                      }}
+                    >
+                      {unboxCategory === 'custom'
+                        ? `${Math.round(activeCase.rtpPct ?? evStats.rtpPct)}% RTP`
+                        : catMeta.badge}
+                    </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-400">
-                    {isCustom ? (
+                    {unboxCategory === 'custom' ? (
                       <>
                         Calibrated EV:{' '}
                         <span className="font-bold text-slate-200">
                           {formatCredits(activeCase.evGc ?? evStats.evGc)}
                         </span>{' '}
-                        · {activeCase.items.length} real Buff163 finishes
+                        · {activeCase.items.length} Buff163 finishes
                       </>
-                    ) : activeCase.category === 'souvenir' ? (
-                      <>
-                        Buff163 Ref Souvenir Package · No key required · {activeCase.items.length}{' '}
-                        skins
-                      </>
-                    ) : (
+                    ) : unboxCategory === 'cases' ? (
                       <>
                         Buff163 Ref: Crate {formatCredits(activeCase.casePriceGc ?? 0)} + Key{' '}
                         {formatCredits(activeCase.keyPriceGc ?? 2.5)} · {activeCase.items.length}{' '}
                         finishes
+                      </>
+                    ) : unboxCategory === 'capsules' ? (
+                      <>
+                        Sticker Capsule · No key required · {activeCase.items.length} stickers · EV{' '}
+                        <span className="font-bold text-slate-200">
+                          {formatCredits(evStats.evGc)}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        Buff163 Ref {catMeta.label} · No key required · {activeCase.items.length}{' '}
+                        skins · EV{' '}
+                        <span className="font-bold text-slate-200">
+                          {formatCredits(evStats.evGc)}
+                        </span>
                       </>
                     )}
                   </p>
                 </div>
               </div>
 
-              {/* Lane Count + Inspector + Unbox CTA */}
               <div className="flex flex-wrap items-center gap-2">
                 <div
                   className="inline-flex rounded-xl border border-[#2f4553] bg-[#09151f] p-1"
@@ -2245,14 +2417,12 @@ export function CasesGame() {
                   className="inline-flex items-center gap-2 rounded-xl bg-[#00e701] px-4 py-2 text-xs font-black uppercase tracking-wider text-[#04180b] shadow-[0_0_24px_rgba(0,231,1,0.28)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Package className="h-4 w-4" />
-                  {spinning
-                    ? 'Unboxing…'
-                    : `Unbox ${unboxLanes}× · ${formatCredits(totalCost)}`}
+                  {spinning ? 'Unboxing…' : `Unbox ${unboxLanes}× · ${formatCredits(totalCost)}`}
                 </button>
               </div>
             </div>
 
-            {/* Smooth GPU Horizontal Reels (1x to 4x lanes) */}
+            {/* Synchronized GPU Reels (1x to 4x lanes) */}
             <div
               className={`mt-4 grid gap-2.5 ${
                 unboxLanes >= 3 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
@@ -2276,7 +2446,7 @@ export function CasesGame() {
               })}
             </div>
 
-            {/* Rich Skin Drop Result Cards */}
+            {/* Rich Drop Result Cards with Pattern Seed, Pattern Callout, Sticker & Inspect */}
             <AnimatePresence>
               {!spinning && unboxReveals.length > 0 && (
                 <motion.div
@@ -2293,9 +2463,7 @@ export function CasesGame() {
                       </span>
                       <span className="rounded-md bg-[#00e701]/15 px-2 py-0.5 font-mono text-xs font-black text-[#00e701] tabular-nums">
                         {formatCredits(
-                          round2(
-                            unboxReveals.reduce((s, r) => s + r.rolled.valueGc, 0),
-                          ),
+                          round2(unboxReveals.reduce((s, r) => s + r.rolled.valueGc, 0)),
                         )}
                       </span>
                     </div>
@@ -2319,10 +2487,12 @@ export function CasesGame() {
                         : 'grid-cols-1 sm:grid-cols-2'
                     }`}
                   >
-                    {unboxReveals.map(({ drop, rolled }) => {
+                    {unboxReveals.map(({ drop, rolled, sourceCategory }) => {
                       const isSold = soldRevealIds.has(drop.id)
                       const isKept = keptRevealIds.has(drop.id)
                       const rk = rarityName(rolled.rarity)
+                      const isSticker = rolled.itemKind === 'sticker' || isDropSticker(drop)
+                      const isSouvenir = isDropSouvenir(drop, sourceCategory)
                       return (
                         <div
                           key={drop.id}
@@ -2338,7 +2508,7 @@ export function CasesGame() {
                               alt={rolled.name}
                               rarity={rk}
                               accentHex={rolled.color}
-                              size={66}
+                              size={68}
                             />
                             <div className="min-w-0 flex-1 space-y-1.5">
                               <div className="flex items-start justify-between gap-2">
@@ -2352,17 +2522,39 @@ export function CasesGame() {
                               <SkinBadges
                                 wearShort={rolled.wearShort}
                                 statTrak={rolled.statTrak}
+                                souvenir={isSouvenir}
+                                sticker={isSticker}
                                 phase={rolled.phase}
+                                patternSeed={rolled.patternSeed}
+                                patternTag={rolled.patternTag}
                               />
-                              <FloatBar
-                                floatValue={rolled.floatValue}
-                                minFloat={rolled.item.minFloat}
-                                maxFloat={rolled.item.maxFloat}
-                              />
+                              {isSticker ? (
+                                <p className="text-[11px] font-semibold text-pink-200/80">
+                                  Applicable to any CS2 skin in your Inventory (up to 4 slots)
+                                </p>
+                              ) : (
+                                <FloatBar
+                                  floatValue={rolled.floatValue}
+                                  minFloat={rolled.item.minFloat}
+                                  maxFloat={rolled.item.maxFloat}
+                                />
+                              )}
                             </div>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-2.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInspectedDrop(drop)
+                                playSound('click')
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-sky-400/50 bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-sky-200 transition hover:bg-sky-500/25"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              Inspect
+                            </button>
+
                             {isSold ? (
                               <span className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-400">
                                 <Check className="h-3.5 w-3.5 text-[#00e701]" />
@@ -2383,28 +2575,30 @@ export function CasesGame() {
                                   }`}
                                 >
                                   <Shield className="h-3.5 w-3.5" />
-                                  {isKept ? 'Saved in Armory' : 'Keep in Armory'}
+                                  {isKept ? 'Saved' : 'Keep'}
                                 </button>
 
                                 <button
                                   type="button"
-                                  onClick={() => sellRevealDrop(drop)}
+                                  onClick={() => sellDropById(drop)}
                                   className="inline-flex items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-300 transition hover:bg-amber-500/25"
                                 >
                                   <Coins className="h-3.5 w-3.5" />
                                   Sell for GC
                                 </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    navigate('/upgrader', { state: { selectedDropId: drop.id } })
-                                  }
-                                  className="ml-auto inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/50 bg-fuchsia-500/15 px-2.5 py-1 text-xs font-bold text-fuchsia-200 transition hover:bg-fuchsia-500/25"
-                                >
-                                  Upgrade Skin
-                                  <ArrowUpRight className="h-3.5 w-3.5" />
-                                </button>
+                                {!isSticker && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      navigate('/upgrader', { state: { selectedDropId: drop.id } })
+                                    }
+                                    className="ml-auto inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/50 bg-fuchsia-500/15 px-2.5 py-1 text-xs font-bold text-fuchsia-200 transition hover:bg-fuchsia-500/25"
+                                  >
+                                    Upgrade
+                                    <ArrowUpRight className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
                               </>
                             )}
                           </div>
@@ -2418,16 +2612,14 @@ export function CasesGame() {
           </div>
         )}
 
-        {/* Case Selector Header (Search & Sort) */}
+        {/* Container Selector Header (Search & Sort) */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h3 className="text-xs font-black uppercase tracking-wider text-slate-300">
-              {isCustom
-                ? `Custom EV Cases (${casesList.length} · 95% RTP)`
-                : `Official CS2 Cases (${casesList.length} · Buff163 Ref)`}
+              {catMeta.label} ({filteredUnboxContainers.length} · Buff163 Ref)
             </h3>
             {!datasetsReady && (
-              <span className="text-[11px] text-slate-500">Syncing Buff163 data…</span>
+              <span className="text-[11px] text-slate-500">Syncing Buff163 containers…</span>
             )}
           </div>
 
@@ -2436,38 +2628,39 @@ export function CasesGame() {
               <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                value={searchVal}
-                onChange={(e) => setSearchVal(e.target.value)}
-                placeholder="Filter cases…"
-                className="w-40 rounded-lg border border-[#2f4553] bg-[#0b1822] py-1.5 pr-2.5 pl-8 text-xs text-white placeholder-slate-500 focus:border-[#00e701] focus:outline-none sm:w-48"
+                value={unboxSearch}
+                onChange={(e) => setUnboxSearch(e.target.value)}
+                placeholder={`Filter ${catMeta.label.toLowerCase()}…`}
+                className="w-40 rounded-lg border border-[#2f4553] bg-[#0b1822] py-1.5 pr-2.5 pl-8 text-xs text-white placeholder-slate-500 focus:border-[#00e701] focus:outline-none sm:w-52"
               />
             </div>
 
             <select
-              aria-label="Sort cases"
-              value={sortVal}
+              aria-label="Sort containers"
+              value={unboxSort}
               onChange={(e) =>
-                setSortVal(e.target.value as 'featured' | 'price-asc' | 'price-desc')
+                setUnboxSort(e.target.value as 'featured' | 'price-asc' | 'price-desc')
               }
               className="rounded-lg border border-[#2f4553] bg-[#0b1822] px-2.5 py-1.5 text-xs font-bold text-slate-200 focus:border-[#00e701] focus:outline-none"
             >
-              <option value="price-asc">Price: Low → High</option>
-              <option value="price-desc">Price: High → Low</option>
-              <option value="featured">Featured Order</option>
+              <option value="price-asc">Low → High</option>
+              <option value="price-desc">High → Low</option>
+              <option value="featured">Featured</option>
             </select>
           </div>
         </div>
 
-        {/* Case Catalog Grid */}
-        <div className="grid max-h-[320px] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3 lg:grid-cols-4">
-          {casesList.map((c) => {
+        {/* Container Catalog Grid */}
+        <div className="grid max-h-[340px] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3 lg:grid-cols-4">
+          {filteredUnboxContainers.map((c) => {
             const selected = activeCase?.id === c.id
+            const itemNoun = unboxCategory === 'capsules' ? 'stickers' : 'skins'
             return (
               <button
                 key={c.id}
                 type="button"
                 onClick={() => {
-                  setSelectedId(c.id)
+                  setSelectedByCat((prev) => ({ ...prev, [unboxCategory]: c.id }))
                   setUnboxReveals([])
                   playSound('click')
                 }}
@@ -2479,24 +2672,18 @@ export function CasesGame() {
               >
                 <div className="flex w-full items-center justify-between text-[10px]">
                   <span className="rounded bg-white/5 px-1.5 py-0.5 font-bold text-slate-400">
-                    {c.items.length} skins
+                    {c.items.length} {itemNoun}
                   </span>
-                  {isCustom ? (
-                    <span className="font-black text-[#00e701]">
-                      {Math.round(c.rtpPct ?? 95)}% RTP
-                    </span>
-                  ) : c.category === 'souvenir' ? (
-                    <span className="font-black text-amber-300">Souvenir</span>
-                  ) : (
-                    <span className="font-bold text-sky-300">Valve</span>
-                  )}
+                  <span className="font-black" style={{ color: catMeta.accent }}>
+                    {unboxCategory === 'custom' ? `${Math.round(c.rtpPct ?? 95)}% RTP` : catMeta.shortLabel.split(' ')[0]}
+                  </span>
                 </div>
 
                 <SkinThumb
                   src={c.image}
                   alt={c.name}
-                  rarity={isCustom ? 'legendary' : 'rare'}
-                  accentHex={selected ? '#00e701' : isCustom ? '#d32ce6' : '#38bdf8'}
+                  rarity={unboxCategory === 'custom' ? 'legendary' : 'rare'}
+                  accentHex={selected ? '#00e701' : catMeta.accent}
                   size={62}
                 />
 
@@ -2508,7 +2695,7 @@ export function CasesGame() {
                   <span className="font-mono font-black text-[#00e701] tabular-nums">
                     {formatCredits(c.openPriceGc)}
                   </span>
-                  {isCustom && typeof c.evGc === 'number' ? (
+                  {unboxCategory === 'custom' && typeof c.evGc === 'number' ? (
                     <span className="font-mono text-[10px] text-slate-400 tabular-nums">
                       EV {c.evGc.toFixed(1)}
                     </span>
@@ -2521,7 +2708,7 @@ export function CasesGame() {
           })}
         </div>
 
-        {/* Active Case Contents Preview */}
+        {/* Active Container Contents Preview */}
         {activeCase && (
           <div className="rounded-xl border border-[#2f4553]/80 bg-[#0b1822] p-3.5">
             <div className="mb-2.5 flex items-center justify-between">
@@ -2542,6 +2729,7 @@ export function CasesGame() {
                 .slice(0, 10)
                 .map((item) => {
                   const rk = rarityName(item.rarity)
+                  const isStickerItem = inferItemKind(item) === 'sticker'
                   return (
                     <div
                       key={item.id}
@@ -2552,7 +2740,7 @@ export function CasesGame() {
                       }}
                     >
                       <div className="flex w-full items-center justify-between text-[9px] font-bold">
-                        <span style={{ color: item.color }}>
+                        <span className="truncate" style={{ color: item.color }}>
                           {item.isRare ? '★ Rare' : item.rarity}
                         </span>
                         {typeof item.dropPct === 'number' && (
@@ -2572,16 +2760,22 @@ export function CasesGame() {
                         {item.name}
                       </p>
                       <div className="flex items-center gap-1">
-                        {item.wear && (
-                          <span
-                            className="rounded px-1 text-[9px] font-black"
-                            style={{
-                              color: WEAR_META[item.wear].badgeColor,
-                              backgroundColor: `${WEAR_META[item.wear].badgeColor}20`,
-                            }}
-                          >
-                            {item.wear}
+                        {isStickerItem ? (
+                          <span className="rounded bg-pink-500/20 px-1 text-[9px] font-black text-pink-200">
+                            Sticker
                           </span>
+                        ) : (
+                          item.wear && (
+                            <span
+                              className="rounded px-1 text-[9px] font-black"
+                              style={{
+                                color: WEAR_META[item.wear].badgeColor,
+                                backgroundColor: `${WEAR_META[item.wear].badgeColor}20`,
+                              }}
+                            >
+                              {item.wear}
+                            </span>
+                          )
                         )}
                         {item.phase && (
                           <span className="rounded bg-fuchsia-500/20 px-1 text-[9px] font-black text-fuchsia-200">
@@ -2603,11 +2797,11 @@ export function CasesGame() {
   }
 
   // -------------------------------------------------------------------------
-  // Render: Case Battles v2 Tab
+  // Render Tab 2: Case Battles · Arena Ruleset (All 5 Categories Mix Queue)
   // -------------------------------------------------------------------------
 
   const renderCaseBattlesTab = () => {
-    const pickerSource = battlePickerMode === 'custom' ? customCases : officialCases
+    const pickerSource = containersBundle[battlePickerCat] ?? []
     const pickerFiltered = pickerSource.filter(
       (c) =>
         !battlePickerSearch.trim() ||
@@ -2625,21 +2819,19 @@ export function CasesGame() {
 
     return (
       <div className="space-y-4">
-        {/* Battle Configuration & Multi-Case Queue Builder */}
-        <div className="rounded-2xl border border-[#2f4553] bg-[#0e1d29] p-4 space-y-4">
+        <div className="space-y-4 rounded-2xl border border-[#2f4553] bg-[#0e1d29] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="flex items-center gap-2 text-base font-black text-white">
                 <Swords className="h-4 w-4 text-[#00e701]" />
-                Case Battles v2 · CSGORoll Ruleset
+                Case Battles · Arena Ruleset
               </h2>
               <p className="text-xs text-slate-400">
-                Mix up to {MAX_BATTLE_QUEUE} Official & Custom EV cases across 6 formats and 4
-                rulesets.
+                Mix up to {MAX_BATTLE_QUEUE} containers across all 5 CS2 categories, 6 seat formats,
+                and 4 rulesets.
               </p>
             </div>
 
-            {/* One-Click Presets */}
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
@@ -2655,7 +2847,7 @@ export function CasesGame() {
                 onClick={() => applyBattlePreset('knife')}
                 className="rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-50"
               >
-                High-Roller Knife Duel
+                Knife Duel
               </button>
               <button
                 type="button"
@@ -2664,6 +2856,14 @@ export function CasesGame() {
                 className="rounded-lg border border-fuchsia-400/40 bg-fuchsia-500/10 px-2.5 py-1 text-[11px] font-bold text-fuchsia-300 transition hover:bg-fuchsia-500/20 disabled:opacity-50"
               >
                 Doppler Terminal
+              </button>
+              <button
+                type="button"
+                disabled={battleActive}
+                onClick={() => applyBattlePreset('souvenir')}
+                className="rounded-lg border border-pink-400/40 bg-pink-500/10 px-2.5 py-1 text-[11px] font-bold text-pink-300 transition hover:bg-pink-500/20 disabled:opacity-50"
+              >
+                5-Category Jackpot
               </button>
             </div>
           </div>
@@ -2713,7 +2913,7 @@ export function CasesGame() {
                 {(
                   [
                     { id: 'standard', label: 'Standard', desc: 'Highest total wins' },
-                    { id: 'cursed', label: 'Cursed (Crazy)', desc: 'Lowest total wins' },
+                    { id: 'cursed', label: 'Cursed', desc: 'Lowest total wins' },
                     { id: 'terminal', label: 'Terminal', desc: 'Final round decides all' },
                     { id: 'jackpot', label: 'Jackpot Wheel', desc: 'Weighted ticket wheel' },
                   ] as const
@@ -2750,7 +2950,7 @@ export function CasesGame() {
           <div className="rounded-xl border border-[#2f4553]/80 bg-[#09151f] p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-black uppercase tracking-wider text-slate-300">
-                Battle Case Queue ({battleQueue.length}/{MAX_BATTLE_QUEUE}) · Entry:{' '}
+                Battle Mix Queue ({battleQueue.length}/{MAX_BATTLE_QUEUE}) · Entry:{' '}
                 <span className="font-mono text-[#00e701]">{formatCredits(battleTotalEntry)}</span>
               </span>
               <div className="flex items-center gap-2">
@@ -2761,7 +2961,7 @@ export function CasesGame() {
                   className="inline-flex items-center gap-1 rounded-lg border border-sky-400/50 bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  {battlePickerOpen ? 'Hide Picker' : 'Add Cases'}
+                  {battlePickerOpen ? 'Hide Picker' : 'Add Containers'}
                 </button>
                 {battleQueue.length > 0 && (
                   <button
@@ -2795,14 +2995,15 @@ export function CasesGame() {
 
             {battleQueue.length === 0 ? (
               <p className="py-3 text-center text-xs text-slate-500">
-                Add 1 to 10 Official or Custom EV cases above (or pick a preset) to launch a Case
-                Battle.
+                Add 1 to 10 containers from any of the 5 CS2 categories above (or choose a preset)
+                to launch a Case Battle.
               </p>
             ) : (
               <div className="flex flex-wrap gap-2">
                 {battleQueue.map((c, idx) => {
                   const isCurrent = battleActive && battleRoundIndex === idx + 1
                   const isDone = battleActive && battleRoundIndex > idx + 1
+                  const cCat = inferContainerCategory(c)
                   return (
                     <div
                       key={`${c.id}-${idx}`}
@@ -2820,10 +3021,11 @@ export function CasesGame() {
                       <SkinThumb
                         src={c.image}
                         alt={c.name}
-                        rarity={c.mode === 'custom' ? 'legendary' : 'rare'}
+                        rarity={cCat === 'custom' ? 'legendary' : 'rare'}
+                        accentHex={CATEGORY_META[cCat].accent}
                         size={28}
                       />
-                      <div className="max-w-[130px]">
+                      <div className="max-w-[136px]">
                         <p className="truncate font-bold text-white">{c.name}</p>
                         <p className="font-mono text-[10px] text-[#00e701]">
                           {formatCredits(c.openPriceGc)}
@@ -2845,40 +3047,34 @@ export function CasesGame() {
               </div>
             )}
 
-            {/* Collapsible Multi-Case Mix Picker */}
+            {/* Collapsible 5-Category Multi-Container Mix Picker */}
             {battlePickerOpen && !battleActive && (
               <div className="mt-3 space-y-2.5 border-t border-[#2f4553]/70 pt-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex rounded-lg border border-[#2f4553] bg-[#0c1a25] p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setBattlePickerMode('custom')}
-                      className={`rounded-md px-2.5 py-1 text-xs font-bold ${
-                        battlePickerMode === 'custom'
-                          ? 'bg-[#00e701] text-[#05180c]'
-                          : 'text-slate-300'
-                      }`}
-                    >
-                      Custom EV ({customCases.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setBattlePickerMode('official')}
-                      className={`rounded-md px-2.5 py-1 text-xs font-bold ${
-                        battlePickerMode === 'official'
-                          ? 'bg-sky-400 text-[#05180c]'
-                          : 'text-slate-300'
-                      }`}
-                    >
-                      Official ({officialCases.length})
-                    </button>
+                  <div className="flex flex-wrap gap-1 rounded-lg border border-[#2f4553] bg-[#0c1a25] p-1">
+                    {VALID_CATS.map((cat) => {
+                      const meta = CATEGORY_META[cat]
+                      const active = battlePickerCat === cat
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setBattlePickerCat(cat)}
+                          className={`rounded-md px-2 py-1 text-[11px] font-bold transition ${
+                            active ? 'bg-[#00e701] text-[#05180c]' : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {meta.shortLabel} ({containersBundle[cat].length})
+                        </button>
+                      )
+                    })}
                   </div>
 
                   <input
                     type="text"
                     value={battlePickerSearch}
                     onChange={(e) => setBattlePickerSearch(e.target.value)}
-                    placeholder="Search cases to stack…"
+                    placeholder="Search containers to stack…"
                     className="w-48 rounded-lg border border-[#2f4553] bg-[#0c1a25] px-2.5 py-1 text-xs text-white placeholder-slate-500 focus:border-[#00e701] focus:outline-none"
                   />
                 </div>
@@ -2895,7 +3091,8 @@ export function CasesGame() {
                       <SkinThumb
                         src={c.image}
                         alt={c.name}
-                        rarity={c.mode === 'custom' ? 'legendary' : 'rare'}
+                        rarity={battlePickerCat === 'custom' ? 'legendary' : 'rare'}
+                        accentHex={CATEGORY_META[battlePickerCat].accent}
                         size={36}
                       />
                       <div className="min-w-0 flex-1">
@@ -2942,7 +3139,6 @@ export function CasesGame() {
         {/* Active Battle Arena / Synchronized Multi-Lane Reels */}
         {battleSeats.length > 0 && (
           <div className="space-y-3">
-            {/* Live Round Header */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#2f4553] bg-[#0c1a25] px-4 py-2.5 text-xs">
               <div className="flex items-center gap-2">
                 <span className="rounded bg-[#00e701]/15 px-2 py-0.5 font-black text-[#00e701]">
@@ -2962,7 +3158,6 @@ export function CasesGame() {
               </div>
             </div>
 
-            {/* Jackpot Wheel Overlay Phase */}
             {battleJackpotPhase && (
               <JackpotWheelVisual
                 slices={battleJackpotPhase.slices}
@@ -2971,7 +3166,6 @@ export function CasesGame() {
               />
             )}
 
-            {/* Seat Lanes Grid */}
             <div
               className={`grid gap-3 ${
                 battleSeats.length === 2
@@ -3045,7 +3239,6 @@ export function CasesGame() {
                       />
                     )}
 
-                    {/* Pulled Skins History for this Seat */}
                     {(seat.drops?.length ?? 0) > 0 && (
                       <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
                         {(seat.drops ?? []).map((d) => {
@@ -3053,11 +3246,16 @@ export function CasesGame() {
                           const wearShort = extractDropWearShort(d)
                           const phase = extractDropPhase(d)
                           const st = extractDropStatTrak(d)
+                          const sticker = isDropSticker(d)
                           const flt = extractDropFloat(d)
+                          const patternTag =
+                            typeof d.meta?.patternTag === 'string' ? d.meta.patternTag : undefined
                           return (
-                            <div
+                            <button
                               key={d.id}
-                              className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#08131c] p-1.5 text-[11px]"
+                              type="button"
+                              onClick={() => setInspectedDrop(d)}
+                              className="flex w-full items-center gap-2 rounded-lg border border-white/10 bg-[#08131c] p-1.5 text-left text-[11px] transition hover:border-sky-400/50"
                             >
                               <SkinThumb
                                 src={String(d.meta?.image ?? '')}
@@ -3068,19 +3266,27 @@ export function CasesGame() {
                               />
                               <div className="min-w-0 flex-1">
                                 <p className="truncate font-bold text-white">
-                                  {String(d.meta?.name ?? d.label)}
+                                  {extractDropName(d)}
                                 </p>
                                 <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                                  <SkinBadges wearShort={wearShort} statTrak={st} phase={phase} />
-                                  <span className="font-mono text-[9px] text-slate-400">
-                                    {flt.toFixed(4)}
-                                  </span>
+                                  <SkinBadges
+                                    wearShort={wearShort}
+                                    statTrak={st}
+                                    sticker={sticker}
+                                    phase={phase}
+                                    patternTag={patternTag}
+                                  />
+                                  {!sticker && (
+                                    <span className="font-mono text-[9px] text-slate-400">
+                                      {flt.toFixed(4)}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                               <span className="shrink-0 font-mono font-black text-[#00e701] tabular-nums">
                                 {formatCredits(Number(d.value ?? 0))}
                               </span>
-                            </div>
+                            </button>
                           )
                         })}
                       </div>
@@ -3090,7 +3296,6 @@ export function CasesGame() {
               })}
             </div>
 
-            {/* Battle Settlement Summary Banner */}
             {battleResolution && !battleActive && (
               <div
                 className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ${
@@ -3105,7 +3310,7 @@ export function CasesGame() {
                       ? `Group Split Complete! Everyone receives ${formatCredits(battleResolution.payoutPerWinner)}`
                       : battleResolution.humanWon
                         ? battleResolution.winnerIds.length === 1
-                          ? `Victory! ${battleResolution.potDrops.length} Battle Skins added to your Armory (${formatCredits(battleResolution.totalPot)})`
+                          ? `Victory! ${battleResolution.potDrops.length} Battle Items added to your Inventory (${formatCredits(battleResolution.totalPot)})`
                           : `Team / Split Victory! ${formatCredits(battleResolution.humanPayout)} credited to Balance`
                         : `Battle Lost · Pot of ${formatCredits(battleResolution.totalPot)} claimed by opponent`}
                   </p>
@@ -3149,408 +3354,772 @@ export function CasesGame() {
   }
 
   // -------------------------------------------------------------------------
-  // Render: Skin Armory Tab (Your Armory + Browse Market)
+  // Render Tab 3: Authentic CS2 Trade-Up Simulator (10-Skin + 5-Covert Rare)
   // -------------------------------------------------------------------------
 
-  const renderArmoryTab = () => {
-    const selectedTotalGc = round2(
-      inventory
-        .filter((d) => selectedInvIds.has(d.id))
-        .reduce((sum, d) => sum + Number(d.value ?? 0), 0),
-    )
-
+  const renderTradeUpTab = () => {
+    const slotCount = tradeRequiredCount
     return (
       <div className="space-y-4">
-        {/* Sub-Tab Switcher + Stats */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2f4553] bg-[#0e1d29] p-3.5">
-          <div className="inline-flex rounded-xl border border-[#2f4553] bg-[#09151f] p-1">
-            <button
-              type="button"
-              onClick={() => setArmorySubTab('owned')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-black transition ${
-                armorySubTab === 'owned'
-                  ? 'bg-[#00e701] text-[#05180c]'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Shield className="h-3.5 w-3.5" />
-              Your Armory ({inventory.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setArmorySubTab('market')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-black transition ${
-                armorySubTab === 'market'
-                  ? 'bg-sky-400 text-[#05180c]'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <ShoppingBag className="h-3.5 w-3.5" />
-              Browse Market ({armoryCatalog.length})
-            </button>
+        <div className="space-y-4 rounded-2xl border border-[#2f4553] bg-[#0e1d29] p-4">
+          {/* Header + Mode Selector */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-black text-white">
+                <Repeat className="h-4 w-4 text-fuchsia-400" />
+                Authentic CS2 Trade-Up Contract Simulator
+              </h2>
+              <p className="text-xs text-slate-400">
+                Collection-weighted odds & exact CS2 float scaling across 10-Skin Standard and
+                5-Covert Rare Contracts.
+              </p>
+            </div>
+
+            <div className="inline-flex rounded-xl border border-[#2f4553] bg-[#09151f] p-1">
+              <button
+                type="button"
+                disabled={tradeForging}
+                onClick={() => {
+                  setTradeMode('standard10')
+                  setTradeSelectedIds([])
+                  setTradeReveal(null)
+                  playSound('click')
+                }}
+                className={`rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                  tradeMode === 'standard10'
+                    ? 'bg-fuchsia-500 text-white shadow-sm'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                10-Skin Standard
+              </button>
+              <button
+                type="button"
+                disabled={tradeForging}
+                onClick={() => {
+                  setTradeMode('covert5')
+                  setTradeSelectedIds([])
+                  setTradeReveal(null)
+                  playSound('click')
+                }}
+                className={`rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                  tradeMode === 'covert5'
+                    ? 'bg-amber-400 text-[#120d02] shadow-sm'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                5-Covert Knife/Glove ★
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            <span className="rounded-lg border border-[#2f4553] bg-[#09151f] px-3 py-1.5 font-bold text-slate-300">
-              Armory Value:{' '}
-              <span className="font-mono font-black text-[#00e701]">
-                {formatCredits(armoryTotalValue)}
-              </span>
-            </span>
-            <Link
-              to="/upgrader"
-              className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/50 bg-fuchsia-500/15 px-3 py-1.5 font-bold text-fuchsia-200 transition hover:bg-fuchsia-500/25"
-            >
-              Open Skin Upgrader
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-        </div>
+          {/* Action Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {tradeMode === 'standard10' ? (
+                TRADE_RARITY_PILLS.map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setTradeRarityFilter(pill.id)}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                      tradeRarityFilter === pill.id
+                        ? 'border-fuchsia-400 bg-fuchsia-500/20 text-white'
+                        : 'border-[#2f4553] bg-[#09151f] text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <span
+                      className="mr-1.5 inline-block h-2 w-2 rounded-full"
+                      style={{ backgroundColor: pill.color }}
+                    />
+                    {pill.label}
+                  </button>
+                ))
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-200">
+                  <Crown className="h-3.5 w-3.5" />
+                  Select 5 Covert Skins → ★ Rare Knife / Gloves
+                </span>
+              )}
+            </div>
 
-        {armorySubTab === 'owned' ? (
-          <div className="space-y-3">
-            {/* Owned Armory Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={invSearch}
-                    onChange={(e) => setInvSearch(e.target.value)}
-                    placeholder="Search your skins…"
-                    className="w-44 rounded-lg border border-[#2f4553] bg-[#0b1822] py-1.5 pr-2.5 pl-8 text-xs text-white placeholder-slate-500 focus:border-[#00e701] focus:outline-none"
-                  />
-                </div>
-                <select
-                  aria-label="Filter Armory rarity"
-                  value={invFilter}
-                  onChange={(e) => setInvFilter(e.target.value)}
-                  className="rounded-lg border border-[#2f4553] bg-[#0b1822] px-2.5 py-1.5 text-xs font-bold text-slate-200"
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={tradeForging || tradeEligibleInventory.length === 0}
+                onClick={autoFillTradeUp}
+                className="rounded-lg border border-sky-400/50 bg-sky-500/15 px-3 py-1.5 text-xs font-black text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-40"
+              >
+                Auto-Fill ({slotCount})
+              </button>
+              {tradeSelectedIds.length > 0 && (
+                <button
+                  type="button"
+                  disabled={tradeForging}
+                  onClick={() => {
+                    setTradeSelectedIds([])
+                    setTradeReveal(null)
+                  }}
+                  className="rounded-lg border border-[#2f4553] bg-[#0b1822] px-2.5 py-1.5 text-xs font-bold text-slate-300 hover:text-rose-300"
                 >
-                  <option value="all">All Rarities</option>
-                  <option value="rare">★ Knives & Gloves</option>
-                  <option value="mythic">Covert</option>
-                  <option value="legendary">Classified</option>
-                  <option value="epic">Restricted</option>
-                  <option value="favorite">Favorites ★</option>
-                </select>
-                <select
-                  aria-label="Sort Armory"
-                  value={invSort}
-                  onChange={(e) => setInvSort(e.target.value as 'value' | 'rarity' | 'recent')}
-                  className="rounded-lg border border-[#2f4553] bg-[#0b1822] px-2.5 py-1.5 text-xs font-bold text-slate-200"
+                  Clear
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={tradeForging || !tradePreview.valid}
+                onClick={forgeTradeUpContract}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#00e701] px-4 py-1.5 text-xs font-black uppercase tracking-wider text-[#04180b] shadow-[0_0_20px_rgba(0,231,1,0.28)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {tradeForging ? 'Forging…' : 'Forge Contract'}
+              </button>
+            </div>
+          </div>
+
+          {/* 10 or 5 Visual Input Slots */}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {Array.from({ length: slotCount }, (_, idx) => {
+              const drop = selectedTradeDrops[idx]
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  disabled={!drop || tradeForging}
+                  onClick={() => drop && toggleTradeSelect(drop)}
+                  className={`flex min-h-[108px] flex-col items-center justify-center gap-1 rounded-xl border p-2 text-center transition ${
+                    drop
+                      ? 'cursor-pointer border-fuchsia-400/60 bg-fuchsia-500/10 hover:border-rose-400'
+                      : 'cursor-default border-dashed border-[#2f4553] bg-[#09151f]'
+                  }`}
                 >
-                  <option value="value">Value: High → Low</option>
-                  <option value="rarity">Rarity Tier</option>
-                  <option value="recent">Newest First</option>
-                </select>
+                  {drop ? (
+                    <>
+                      <SkinThumb
+                        src={String(drop.meta?.image ?? '')}
+                        alt={drop.label}
+                        rarity={rarityName(drop.rarity)}
+                        accentHex={extractDropColor(drop)}
+                        size={42}
+                      />
+                      <p className="w-full truncate text-[10px] font-bold text-white">
+                        {extractDropName(drop)}
+                      </p>
+                      <span className="font-mono text-[9px] text-slate-400">
+                        {extractDropWearShort(drop)} · {extractDropFloat(drop).toFixed(4)}
+                      </span>
+                      <span className="font-mono text-[10px] font-black text-[#00e701]">
+                        {formatCredits(Number(drop.value ?? 0))}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-[11px] font-bold text-slate-500">Slot #{idx + 1}</span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+
+          {/* Live Contract Odds & EV Preview Panel */}
+          <div className="space-y-3 rounded-xl border border-fuchsia-400/35 bg-[#09151f] p-3.5">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              <div className="rounded-lg border border-white/5 bg-[#0e1d29] p-2.5">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">Slots</p>
+                <p className="font-mono text-sm font-black text-white tabular-nums">
+                  {selectedTradeDrops.length} / {slotCount}
+                </p>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {selectedInvIds.size > 0 && (
-                  <button
-                    type="button"
-                    onClick={sellSelectedInventory}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/20 px-3 py-1.5 text-xs font-black text-amber-200 hover:bg-amber-500/30"
-                  >
-                    <Coins className="h-3.5 w-3.5" />
-                    Sell Selected ({selectedInvIds.size} · {formatCredits(selectedTotalGc)})
-                  </button>
-                )}
-                {visibleInventory.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={sellAllArmory}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/45 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-200 hover:bg-rose-500/25"
-                  >
-                    Sell All for GC
-                  </button>
-                )}
+              <div className="rounded-lg border border-white/5 bg-[#0e1d29] p-2.5">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">Total Input</p>
+                <p className="font-mono text-sm font-black text-white tabular-nums">
+                  {formatCredits(tradePreview.inputTotalGc)}
+                </p>
+              </div>
+              <div className="rounded-lg border border-white/5 bg-[#0e1d29] p-2.5">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">Avg Float</p>
+                <p className="font-mono text-sm font-black text-sky-300 tabular-nums">
+                  {tradePreview.avgInputFloat.toFixed(4)}
+                </p>
+              </div>
+              <div className="rounded-lg border border-white/5 bg-[#0e1d29] p-2.5">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">Expected EV</p>
+                <p className="font-mono text-sm font-black text-[#00e701] tabular-nums">
+                  {formatCredits(tradePreview.evGc)}
+                </p>
+              </div>
+              <div className="rounded-lg border border-white/5 bg-[#0e1d29] p-2.5">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">Contract ROI</p>
+                <p
+                  className={`font-mono text-sm font-black tabular-nums ${
+                    tradePreview.roiPct >= 100 ? 'text-[#00e701]' : 'text-amber-300'
+                  }`}
+                >
+                  {tradePreview.roiPct.toFixed(1)}%
+                </p>
+              </div>
+              <div className="rounded-lg border border-white/5 bg-[#0e1d29] p-2.5">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">Profit Chance</p>
+                <p className="font-mono text-sm font-black text-fuchsia-300 tabular-nums">
+                  {tradePreview.profitChancePct.toFixed(1)}%
+                </p>
               </div>
             </div>
 
-            {visibleInventory.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#2f4553] bg-[#0b1822] p-10 text-center">
-                <Shield className="mx-auto mb-2 h-8 w-8 text-slate-500" />
-                <p className="text-sm font-bold text-slate-300">Your Skin Armory is empty</p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Unbox Official or Custom EV cases, win a Case Battle, or acquire skins in Browse
-                  Market.
-                </p>
+            {tradePreview.valid && tradePreview.outcomes.length > 0 ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-black uppercase tracking-wider text-slate-300">
+                    Possible Outcomes ({tradePreview.outcomes.length})
+                  </span>
+                  <span className="rounded bg-fuchsia-500/20 px-2 py-0.5 text-[10px] font-black uppercase text-fuchsia-200">
+                    {tradePreview.inputRarity} → {tradePreview.outputRarity}
+                  </span>
+                </div>
+
+                <div className="grid max-h-64 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-4">
+                  {tradePreview.outcomes.map((o) => (
+                    <div
+                      key={`${o.item.id}-${o.containerId}`}
+                      className="flex flex-col justify-between gap-1.5 rounded-lg border border-white/10 bg-[#10212e] p-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[10px] font-black text-sky-300 tabular-nums">
+                          {o.probabilityPct.toFixed(2)}%
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                            o.isProfit
+                              ? 'bg-[#00e701]/20 text-[#00e701]'
+                              : 'bg-rose-500/20 text-rose-300'
+                          }`}
+                        >
+                          {o.isProfit ? 'Profit' : 'Loss'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <SkinThumb
+                          src={o.item.image}
+                          alt={o.item.name}
+                          rarity={rarityName(o.item.rarity)}
+                          accentHex={o.item.color}
+                          size={44}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[11px] font-extrabold text-white">
+                            {o.item.name}
+                          </p>
+                          <p className="truncate text-[9px] text-slate-400">{o.containerName}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-white/10 pt-1.5">
+                        <div className="flex items-center gap-1">
+                          <SkinBadges wearShort={o.wearShort} statTrak={o.statTrak} />
+                          <span className="font-mono text-[9px] text-slate-400 tabular-nums">
+                            {o.outputFloat.toFixed(4)}
+                          </span>
+                        </div>
+                        <span className="font-mono text-xs font-black text-[#00e701] tabular-nums">
+                          {formatCredits(o.valueGc)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                {visibleInventory.map((drop) => {
-                  const rk = rarityName(drop.rarity)
-                  const accent = extractDropColor(drop)
-                  const flt = extractDropFloat(drop)
-                  const wearShort = extractDropWearShort(drop)
-                  const st = extractDropStatTrak(drop)
-                  const phase = extractDropPhase(drop)
-                  const isChecked = selectedInvIds.has(drop.id)
-                  const isFav = Boolean(drop.meta?.favorite)
-                  return (
-                    <div
-                      key={drop.id}
-                      className={`flex flex-col justify-between gap-2.5 rounded-xl border p-3 transition ${
-                        isChecked
-                          ? 'border-[#00e701] bg-[#00e701]/10'
-                          : 'border-[#2f4553] bg-[#0e1d29]'
-                      }`}
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${drop.label}`}
-                          checked={isChecked}
-                          onChange={() =>
-                            setSelectedInvIds((prev) => {
-                              const next = new Set(prev)
-                              if (next.has(drop.id)) next.delete(drop.id)
-                              else next.add(drop.id)
-                              return next
-                            })
-                          }
-                          className="mt-1 h-4 w-4 accent-[#00e701]"
-                        />
+              <p className="text-xs font-semibold text-amber-200/90">
+                {tradePreview.reason ??
+                  `Select ${slotCount} matching-rarity unlocked skins from your CS2 Inventory below.`}
+              </p>
+            )}
+          </div>
+
+          {/* Forged Contract Reveal Card (Click-to-Inspect) */}
+          {tradeReveal && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#00e701] bg-[#00e701]/12 p-4">
+              <button
+                type="button"
+                onClick={() => setInspectedDrop(tradeReveal.drop)}
+                className="flex items-center gap-3 text-left transition hover:opacity-90"
+              >
+                <SkinThumb
+                  src={tradeReveal.rolled.image}
+                  alt={tradeReveal.rolled.name}
+                  rarity={rarityName(tradeReveal.rolled.rarity)}
+                  accentHex={tradeReveal.rolled.color}
+                  size={66}
+                />
+                <div className="space-y-1">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-[#00e701]">
+                    Contract Forged! (Click to Inspect)
+                  </p>
+                  <p className="text-sm font-black text-white">{tradeReveal.drop.label}</p>
+                  <SkinBadges
+                    wearShort={tradeReveal.rolled.wearShort}
+                    statTrak={tradeReveal.rolled.statTrak}
+                    phase={tradeReveal.rolled.phase}
+                    patternSeed={tradeReveal.rolled.patternSeed}
+                    patternTag={tradeReveal.rolled.patternTag}
+                  />
+                  <p className="font-mono text-xs text-slate-300">
+                    Float {tradeReveal.rolled.floatValue.toFixed(6)} ·{' '}
+                    <strong className="text-[#00e701]">
+                      {formatCredits(tradeReveal.rolled.valueGc)}
+                    </strong>
+                  </p>
+                </div>
+              </button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setInspectedDrop(tradeReveal.drop)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-sky-400/50 bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-sky-100"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  Inspect
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sellDropById(tradeReveal.drop)
+                    setTradeReveal(null)
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200"
+                >
+                  <Coins className="h-3.5 w-3.5" />
+                  Sell for GC
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate('/upgrader', { state: { selectedDropId: tradeReveal.drop.id } })
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/50 bg-fuchsia-500/20 px-3 py-1.5 text-xs font-bold text-fuchsia-100"
+                >
+                  Upgrade
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Eligible Inventory Skin Picker */}
+        <div className="rounded-xl border border-[#2f4553] bg-[#0b1822] p-3.5">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-black uppercase tracking-wider text-slate-300">
+              Eligible Inventory Skins ({tradeEligibleInventory.length})
+            </p>
+            <Link
+              to="/inventory"
+              className="text-xs font-bold text-sky-400 hover:underline"
+            >
+              Manage Locks in CS2 Inventory →
+            </Link>
+          </div>
+
+          {tradeEligibleInventory.length === 0 ? (
+            <p className="py-6 text-center text-xs text-slate-500">
+              {tradeMode === 'covert5'
+                ? 'No Covert skins in your Inventory yet. Unbox Weapon Cases or Collections to collect 5 Coverts!'
+                : 'No eligible skins matching this filter. Unbox containers to build your Trade-Up stash!'}
+            </p>
+          ) : (
+            <div className="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3 lg:grid-cols-4">
+              {tradeEligibleInventory.map((drop) => {
+                const selected = tradeSelectedIds.includes(drop.id)
+                const locked = Boolean(drop.meta?.locked)
+                const st = extractDropStatTrak(drop)
+                return (
+                  <button
+                    key={drop.id}
+                    type="button"
+                    disabled={locked}
+                    onClick={() => toggleTradeSelect(drop)}
+                    className={`flex items-center gap-2 rounded-lg border p-2 text-left transition ${
+                      locked
+                        ? 'cursor-not-allowed border-slate-700/70 bg-slate-900/50 opacity-50'
+                        : selected
+                          ? 'border-fuchsia-400 bg-fuchsia-500/18'
+                          : 'border-[#2f4553] bg-[#10212e] hover:border-slate-500'
+                    }`}
+                  >
+                    <SkinThumb
+                      src={String(drop.meta?.image ?? '')}
+                      alt={drop.label}
+                      rarity={rarityName(drop.rarity)}
+                      accentHex={extractDropColor(drop)}
+                      size={38}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1">
+                        <p className="truncate text-[11px] font-bold text-white">
+                          {extractDropName(drop)}
+                        </p>
+                        {locked && <Lock className="h-3 w-3 shrink-0 text-amber-400" />}
+                      </div>
+                      <p className="font-mono text-[10px] text-slate-400">
+                        {st ? 'ST · ' : ''}
+                        {extractDropWearShort(drop)} · {extractDropFloat(drop).toFixed(3)} ·{' '}
+                        <span className="font-black text-[#00e701]">
+                          {formatCredits(Number(drop.value ?? 0))}
+                        </span>
+                      </p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  // -------------------------------------------------------------------------
+  // Render Tab 4: ROI Sim (Odds Calculator & Instant Bulk Simulator)
+  // -------------------------------------------------------------------------
+
+  const renderRoiSimTab = () => {
+    const stats = roiStats
+    return (
+      <div className="space-y-4">
+        {/* Container Picker & Quantity Controls */}
+        <div className="space-y-4 rounded-2xl border border-[#2f4553] bg-[#0e1d29] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-black text-white">
+                <BarChart3 className="h-4 w-4 text-sky-400" />
+                Case ROI Calculator & Instant Bulk Simulator
+              </h2>
+              <p className="text-xs text-slate-400">
+                Inspect analytical EV across all {containersBundle.all.length} containers and run
+                zero-cost instant dry-run simulations.
+              </p>
+            </div>
+
+            <div className="inline-flex items-center gap-1 rounded-xl border border-[#2f4553] bg-[#09151f] p-1">
+              {ROI_QUANTITIES.map((qty) => (
+                <button
+                  key={qty}
+                  type="button"
+                  onClick={() => {
+                    setRoiCount(qty)
+                    playSound('click')
+                  }}
+                  className={`rounded-lg px-3 py-1.5 font-mono text-xs font-black transition ${
+                    roiCount === qty
+                      ? 'bg-[#00e701] text-[#04180b]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {qty}×
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Category Filter + Container Selector */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setRoiCategory('all')}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                roiCategory === 'all'
+                  ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                  : 'border-[#2f4553] bg-[#09151f] text-slate-400 hover:text-white'
+              }`}
+            >
+              All ({containersBundle.all.length})
+            </button>
+            {VALID_CATS.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setRoiCategory(cat)}
+                className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                  roiCategory === cat
+                    ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                    : 'border-[#2f4553] bg-[#09151f] text-slate-400 hover:text-white'
+                }`}
+              >
+                {CATEGORY_META[cat].shortLabel} ({containersBundle[cat].length})
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={roiSearch}
+                onChange={(e) => setRoiSearch(e.target.value)}
+                placeholder="Search 110 containers…"
+                className="w-48 rounded-lg border border-[#2f4553] bg-[#09151f] py-2 pr-2.5 pl-8 text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+              />
+            </div>
+
+            <select
+              aria-label="Select container for ROI simulation"
+              value={activeRoiContainer?.id ?? ''}
+              onChange={(e) => {
+                setRoiContainerId(e.target.value)
+                setRoiSimResult(null)
+              }}
+              className="min-w-[240px] flex-1 rounded-lg border border-[#2f4553] bg-[#09151f] px-3 py-2 text-xs font-bold text-white focus:border-[#00e701] focus:outline-none"
+            >
+              {roiFilteredContainers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} — {formatCredits(c.openPriceGc)} ({CATEGORY_META[inferContainerCategory(c)].shortLabel})
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              disabled={!activeRoiContainer}
+              onClick={runRoiBulkSimulation}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#00e701] px-4 py-2 text-xs font-black uppercase tracking-wider text-[#04180b] shadow-[0_0_20px_rgba(0,231,1,0.28)] transition hover:brightness-110 disabled:opacity-45"
+            >
+              <Zap className="h-4 w-4" />
+              Simulate {roiCount}× Instant Opens
+            </button>
+          </div>
+
+          {/* Analytical ROI Stats Grid */}
+          {activeRoiContainer && stats && (
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+              <div className="rounded-xl border border-[#2f4553]/80 bg-[#09151f] p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Total Cost ({roiCount}×)
+                </p>
+                <p className="mt-1 font-mono text-sm font-black text-white tabular-nums">
+                  {formatCredits(stats.totalCostGc)}
+                </p>
+                <p className="font-mono text-[10px] text-slate-500">
+                  {formatCredits(stats.costPerOpenGc)} / open
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#2f4553]/80 bg-[#09151f] p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Expected Return (EV)
+                </p>
+                <p className="mt-1 font-mono text-sm font-black text-[#00e701] tabular-nums">
+                  {formatCredits(stats.totalEvGc)}
+                </p>
+                <p className="font-mono text-[10px] text-slate-500">
+                  {formatCredits(stats.evPerOpenGc)} / open
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#2f4553]/80 bg-[#09151f] p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Expected ROI
+                </p>
+                <p
+                  className={`mt-1 font-mono text-sm font-black tabular-nums ${
+                    stats.roiPct >= 90
+                      ? 'text-[#00e701]'
+                      : stats.roiPct >= 65
+                        ? 'text-amber-300'
+                        : 'text-rose-300'
+                  }`}
+                >
+                  {stats.roiPct.toFixed(2)}%
+                </p>
+                <p className="text-[10px] text-slate-500">Buff163 ref</p>
+              </div>
+              <div className="rounded-xl border border-[#2f4553]/80 bg-[#09151f] p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Profit Chance
+                </p>
+                <p className="mt-1 font-mono text-sm font-black text-sky-300 tabular-nums">
+                  {stats.profitChancePct.toFixed(2)}%
+                </p>
+                <p className="text-[10px] text-slate-500">Per single open</p>
+              </div>
+              <div className="rounded-xl border border-[#2f4553]/80 bg-[#09151f] p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Expected ★ Rares
+                </p>
+                <p className="mt-1 font-mono text-sm font-black text-amber-300 tabular-nums">
+                  {stats.expectedRares.toFixed(3)}
+                </p>
+                <p className="text-[10px] text-slate-500">In {roiCount} opens</p>
+              </div>
+              <div className="rounded-xl border border-[#2f4553]/80 bg-[#09151f] p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Expected Coverts
+                </p>
+                <p className="mt-1 font-mono text-sm font-black text-rose-300 tabular-nums">
+                  {stats.expectedCoverts.toFixed(2)}
+                </p>
+                <p className="text-[10px] text-slate-500">In {roiCount} opens</p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Simulated Bulk Dry-Run Results */}
+        {roiSimResult ? (
+          <div className="space-y-4 rounded-2xl border border-[#2f4553] bg-[#0e1d29] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-[#00e701]" />
+                <h3 className="text-sm font-black text-white">
+                  Dry-Run Simulation: {roiSimResult.openCount}× {roiSimResult.containerName}
+                </h3>
+              </div>
+              <span className="rounded-md border border-slate-600/60 bg-slate-800/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                Zero Balance Cost · Provably Fair RNG
+              </span>
+            </div>
+
+            {/* Realized Summary Cards */}
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="rounded-xl border border-white/10 bg-[#09151f] p-3">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                  Simulated Spent
+                </p>
+                <p className="mt-1 font-mono text-base font-black text-white tabular-nums">
+                  {formatCredits(roiSimResult.totalSpentGc)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-[#09151f] p-3">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                  Simulated Return
+                </p>
+                <p className="mt-1 font-mono text-base font-black text-[#00e701] tabular-nums">
+                  {formatCredits(roiSimResult.totalReturnGc)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-[#09151f] p-3">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                  Net Profit / Loss
+                </p>
+                <p
+                  className={`mt-1 font-mono text-base font-black tabular-nums ${
+                    roiSimResult.netProfitGc >= 0 ? 'text-[#00e701]' : 'text-rose-400'
+                  }`}
+                >
+                  {roiSimResult.netProfitGc >= 0 ? '+' : ''}
+                  {formatCredits(roiSimResult.netProfitGc)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-[#09151f] p-3">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">Realized ROI</p>
+                <p
+                  className={`mt-1 font-mono text-base font-black tabular-nums ${
+                    roiSimResult.roiPct >= 100 ? 'text-[#00e701]' : 'text-amber-300'
+                  }`}
+                >
+                  {roiSimResult.roiPct.toFixed(2)}%
+                </p>
+              </div>
+            </div>
+
+            {/* Inline SVG Cumulative P&L Sparkline */}
+            <BulkPnlSparkline points={roiSimResult.pnlCurve} />
+
+            {/* Color-Coded Rarity Hit Breakdown Pills */}
+            <div className="space-y-2">
+              <p className="text-xs font-black uppercase tracking-wider text-slate-300">
+                Rarity Hit Breakdown
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {Object.entries(roiSimResult.rarityCounts)
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([rarity, count]) => {
+                    const color = rarityBadgeColor(rarity)
+                    const pct = round2((count / roiSimResult.openCount) * 100)
+                    return (
+                      <div
+                        key={rarity}
+                        className="inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-xs font-bold"
+                        style={{
+                          borderColor: `${color}66`,
+                          backgroundColor: `${color}1c`,
+                          color,
+                        }}
+                      >
+                        <span>{rarity}</span>
+                        <span className="font-mono font-black text-white tabular-nums">
+                          {count} ({pct}%)
+                        </span>
+                      </div>
+                    )
+                  })}
+              </div>
+            </div>
+
+            {/* Top 6 Best Simulated Pulls */}
+            {roiSimResult.topDrops.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs font-black uppercase tracking-wider text-slate-300">
+                  Top {roiSimResult.topDrops.length} Best Simulated Pulls
+                </p>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {roiSimResult.topDrops.map((rolled, idx) => {
+                    const isSticker = rolled.itemKind === 'sticker'
+                    return (
+                      <div
+                        key={`${rolled.item.id}-${idx}-${rolled.fairness.nonce}`}
+                        className="flex items-start gap-2.5 rounded-xl border p-2.5"
+                        style={{
+                          borderColor: `${rolled.color}66`,
+                          background: `radial-gradient(circle at top right, ${rolled.color}1e, transparent 60%), #10212e`,
+                        }}
+                      >
                         <SkinThumb
-                          src={String(drop.meta?.image ?? '')}
-                          alt={drop.label}
-                          rarity={rk}
-                          accentHex={accent}
-                          size={54}
+                          src={rolled.image}
+                          alt={rolled.name}
+                          rarity={rarityName(rolled.rarity)}
+                          accentHex={rolled.color}
+                          size={52}
                         />
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex items-start justify-between gap-1">
                             <p className="truncate text-xs font-extrabold text-white">
-                              {String(drop.meta?.name ?? drop.label)}
+                              #{idx + 1} {rolled.name}
                             </p>
-                            <button
-                              type="button"
-                              aria-label="Favorite skin"
-                              onClick={() => toggleFavoriteDrop(drop.id)}
-                              className={`shrink-0 ${
-                                isFav ? 'text-amber-300' : 'text-slate-600 hover:text-amber-300'
-                              }`}
-                            >
-                              <Star className={`h-3.5 w-3.5 ${isFav ? 'fill-current' : ''}`} />
-                            </button>
                           </div>
-                          <SkinBadges wearShort={wearShort} statTrak={st} phase={phase} />
-                          <FloatBar floatValue={flt} compact />
-                          <div className="flex items-center justify-between text-[11px]">
+                          <SkinBadges
+                            wearShort={rolled.wearShort}
+                            statTrak={rolled.statTrak}
+                            sticker={isSticker}
+                            phase={rolled.phase}
+                            patternSeed={rolled.patternSeed}
+                            patternTag={rolled.patternTag}
+                          />
+                          <div className="flex items-center justify-between pt-0.5 text-[11px]">
                             <span className="font-mono text-[10px] text-slate-400">
-                              {flt.toFixed(4)}
+                              {isSticker ? 'Sticker' : `F ${rolled.floatValue.toFixed(4)}`}
                             </span>
                             <span className="font-mono font-black text-[#00e701] tabular-nums">
-                              {formatCredits(Number(drop.value ?? 0))}
+                              {formatCredits(rolled.valueGc)}
                             </span>
                           </div>
                         </div>
                       </div>
-
-                      <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
-                        <button
-                          type="button"
-                          onClick={() => sellSingleInventoryDrop(drop)}
-                          className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25"
-                        >
-                          Sell for GC
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            navigate('/upgrader', { state: { selectedDropId: drop.id } })
-                          }
-                          className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/45 bg-fuchsia-500/15 px-2.5 py-1 text-[11px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/25"
-                        >
-                          Send to Upgrader
-                          <ArrowUpRight className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </div>
-                  )
-                })}
+                    )
+                  })}
+                </div>
               </div>
             )}
           </div>
         ) : (
-          <div className="space-y-3">
-            {/* Browse Market Filters */}
-            {marketAcquiredBanner && (
-              <div className="rounded-xl border border-[#00e701]/50 bg-[#00e701]/15 px-3.5 py-2 text-xs font-bold text-[#00e701]">
-                {marketAcquiredBanner}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    { id: 'all', label: 'All' },
-                    { id: 'knives', label: 'Knives ★' },
-                    { id: 'gloves', label: 'Gloves' },
-                    { id: 'rifles', label: 'Rifles' },
-                    { id: 'awp', label: 'AWP' },
-                    { id: 'pistols', label: 'Pistols' },
-                    { id: 'doppler', label: 'Doppler Gems' },
-                  ] as const
-                ).map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      setMarketCategory(cat.id)
-                      setMarketPage(0)
-                    }}
-                    className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
-                      marketCategory === cat.id
-                        ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                        : 'border-[#2f4553] bg-[#0b1822] text-slate-300 hover:border-slate-500'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={marketSearch}
-                    onChange={(e) => {
-                      setMarketSearch(e.target.value)
-                      setMarketPage(0)
-                    }}
-                    placeholder="Search Buff163 skins…"
-                    className="w-44 rounded-lg border border-[#2f4553] bg-[#0b1822] py-1.5 pr-2.5 pl-8 text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
-                  />
-                </div>
-                <select
-                  aria-label="Sort Market"
-                  value={marketSort}
-                  onChange={(e) =>
-                    setMarketSort(e.target.value as 'price-desc' | 'price-asc' | 'name')
-                  }
-                  className="rounded-lg border border-[#2f4553] bg-[#0b1822] px-2.5 py-1.5 text-xs font-bold text-slate-200"
-                >
-                  <option value="price-desc">Price: High → Low</option>
-                  <option value="price-asc">Price: Low → High</option>
-                  <option value="name">Name A–Z</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Paginated Market Catalog Grid */}
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {pagedMarketCatalog.map((skin) => {
-                const availableWears = skin.phase
-                  ? ([skin.wear] as WearShort[])
-                  : WEAR_ORDER.filter((w) => typeof skin.wears[w] === 'number' && (skin.wears[w] ?? 0) > 0)
-                const activeWear = marketSelectedWear[skin.id] ?? availableWears[0] ?? skin.wear
-                const activePrice = skin.phase
-                  ? skin.valueGc
-                  : round2(skin.wears[activeWear] ?? skin.valueGc)
-                const canAfford = balance >= activePrice
-
-                return (
-                  <div
-                    key={skin.id}
-                    className="flex flex-col justify-between gap-2.5 rounded-xl border border-[#2f4553] bg-[#0e1d29] p-3"
-                  >
-                    <div className="flex items-start gap-2.5">
-                      <SkinThumb
-                        src={skin.image}
-                        alt={skin.name}
-                        rarity={rarityName(skin.rarity)}
-                        accentHex={skin.color}
-                        size={56}
-                      />
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <p className="truncate text-xs font-extrabold text-white">{skin.name}</p>
-                        <SkinBadges
-                          wearShort={activeWear}
-                          statTrak={skin.statTrak}
-                          phase={skin.phase}
-                        />
-                        <FloatBar minFloat={skin.minFloat} maxFloat={skin.maxFloat} compact />
-                      </div>
-                    </div>
-
-                    {availableWears.length > 1 && (
-                      <div className="flex flex-wrap gap-1">
-                        {availableWears.map((w) => (
-                          <button
-                            key={w}
-                            type="button"
-                            onClick={() =>
-                              setMarketSelectedWear((prev) => ({ ...prev, [skin.id]: w }))
-                            }
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-black transition ${
-                              activeWear === w
-                                ? 'bg-white text-slate-950'
-                                : 'bg-white/5 text-slate-400 hover:text-white'
-                            }`}
-                          >
-                            {w}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
-                      <div>
-                        <p className="text-[9px] uppercase tracking-wider text-slate-500">
-                          Buff163 Ref
-                        </p>
-                        <p className="font-mono text-xs font-black text-[#00e701] tabular-nums">
-                          {formatCredits(activePrice)}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={!canAfford}
-                        onClick={() => acquireMarketSkin(skin, activeWear)}
-                        className="rounded-lg bg-[#00e701] px-3 py-1.5 text-[11px] font-black text-[#04180b] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
-                      >
-                        Acquire for GC
-                      </button>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-
-            {/* Pagination Footer */}
-            {totalMarketPages > 1 && (
-              <div className="flex items-center justify-between rounded-xl border border-[#2f4553] bg-[#0b1822] px-3 py-2 text-xs">
-                <span className="text-slate-400">
-                  Page {Math.min(marketPage + 1, totalMarketPages)} of {totalMarketPages} (
-                  {filteredMarketCatalog.length} skins)
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={marketPage <= 0}
-                    onClick={() => setMarketPage((p) => Math.max(0, p - 1))}
-                    className="rounded-lg border border-[#2f4553] px-2.5 py-1 font-bold text-slate-200 disabled:opacity-40"
-                  >
-                    Prev
-                  </button>
-                  <button
-                    type="button"
-                    disabled={marketPage + 1 >= totalMarketPages}
-                    onClick={() => setMarketPage((p) => Math.min(totalMarketPages - 1, p + 1))}
-                    className="rounded-lg border border-[#2f4553] px-2.5 py-1 font-bold text-slate-200 disabled:opacity-40"
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
-            )}
+          <div className="rounded-2xl border border-dashed border-[#2f4553] bg-[#0b1822] p-10 text-center">
+            <BarChart3 className="mx-auto mb-2 h-8 w-8 text-slate-500" />
+            <p className="text-sm font-bold text-slate-300">
+              Ready to simulate {roiCount}× instant opens
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Click <strong>Simulate {roiCount}× Instant Opens</strong> above to visualize variance,
+              realized ROI, P&L sparkline, and top simulated pulls at zero GC cost.
+            </p>
           </div>
         )}
       </div>
@@ -3558,237 +4127,291 @@ export function CasesGame() {
   }
 
   // -------------------------------------------------------------------------
-  // Render: Trade-Up Contract Tab
+  // Render Tab 5: Collection Codex (Completionist Book)
   // -------------------------------------------------------------------------
 
-  const renderTradeUpTab = () => (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-[#2f4553] bg-[#0e1d29] p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-black text-white">
-              <Repeat className="h-4 w-4 text-fuchsia-400" />
-              Trade-Up Contract (5 → 1 CS2 Float Formula)
-            </h2>
-            <p className="text-xs text-slate-400">
-              Select 5 Armory skins to forge a real higher-tier Buff163 skin using exact CS2 float
-              averaging.
-            </p>
+  const renderCodexTab = () => {
+    const q = codexSearch.trim().toLowerCase()
+    const containerById = new Map(containersBundle.all.map((c) => [c.id, c]))
+
+    const filteredCodexContainers = codexSummary.containers
+      .filter((entry) => {
+        if (codexCategory !== 'all' && entry.containerCategory !== codexCategory) return false
+        if (codexProgressFilter === 'started' && entry.discoveredItems === 0) return false
+        if (codexProgressFilter === 'completed' && entry.completionPct < 100) return false
+        if (codexProgressFilter === 'undiscovered' && entry.discoveredItems > 0) return false
+        if (!q) return true
+        if (entry.containerName.toLowerCase().includes(q)) return true
+        const full = containerById.get(entry.containerId)
+        return Boolean(full?.items.some((it) => it.name.toLowerCase().includes(q)))
+      })
+      .sort((a, b) => b.completionPct - a.completionPct || a.containerName.localeCompare(b.containerName))
+
+    return (
+      <div className="space-y-4">
+        {/* Global Discovery Header */}
+        <div className="space-y-4 rounded-2xl border border-[#2f4553] bg-[radial-gradient(ellipse_at_top_right,rgba(0,231,1,0.12),transparent_60%),#0e1d29] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-black text-white">
+                <BookOpen className="h-4 w-4 text-[#00e701]" />
+                CS2 Collection Codex
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-300">
+                <strong className="font-mono text-[#00e701]">
+                  {codexSummary.discoveredUniqueItems.toLocaleString('en-US')} /{' '}
+                  {codexSummary.totalUniqueItems.toLocaleString('en-US')}
+                </strong>{' '}
+                Unique CS2 Items Discovered across all 5 container categories
+              </p>
+            </div>
+            <span className="rounded-xl border border-[#00e701]/45 bg-[#00e701]/15 px-3 py-1.5 font-mono text-sm font-black text-[#00e701] tabular-nums">
+              {codexSummary.completionPct.toFixed(1)}% Complete
+            </span>
           </div>
-          <div className="flex items-center gap-2">
+
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#09151f] ring-1 ring-white/10">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#00e701] via-emerald-400 to-sky-400 transition-all duration-500"
+              style={{ width: `${Math.min(100, Math.max(0, codexSummary.completionPct))}%` }}
+            />
+          </div>
+
+          {/* Category Completion Pills */}
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={tradeEligibleInventory.length < 5}
-              onClick={autoFillTradeUp}
-              className="rounded-lg border border-[#2f4553] bg-[#132534] px-3 py-1.5 text-xs font-bold text-slate-200 hover:border-[#00e701] disabled:opacity-40"
+              onClick={() => setCodexCategory('all')}
+              className={`rounded-xl border px-3 py-1.5 text-xs font-black transition ${
+                codexCategory === 'all'
+                  ? 'border-[#00e701] bg-[#00e701]/15 text-white'
+                  : 'border-[#2f4553] bg-[#09151f] text-slate-300 hover:text-white'
+              }`}
             >
-              Auto-Fill 5 Lowest
+              All ({codexSummary.discoveredUniqueItems}/{codexSummary.totalUniqueItems})
             </button>
-            <button
-              type="button"
-              disabled={tradeForging || !tradeEvaluation.valid || !tradePossibleOutcomes.length}
-              onClick={forgeTradeUpContract}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-fuchsia-500 px-4 py-1.5 text-xs font-black uppercase tracking-wider text-white shadow-[0_0_20px_rgba(217,70,239,0.3)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              {tradeForging ? 'Forging…' : 'Forge Contract'}
-            </button>
+            {VALID_CATS.map((cat) => {
+              const meta = CATEGORY_META[cat]
+              const cStat = codexSummary.byCategory[cat]
+              const active = codexCategory === cat
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCodexCategory(cat)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                    active
+                      ? 'border-[#00e701] bg-[#00e701]/15 text-white'
+                      : 'border-[#2f4553] bg-[#09151f] text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: meta.accent }}
+                  />
+                  <span>{meta.shortLabel}</span>
+                  <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                    {cStat.discovered}/{cStat.total} ({cStat.completionPct.toFixed(0)}%)
+                  </span>
+                </button>
+              )
+            })}
           </div>
         </div>
 
-        {/* 5 Input Slots */}
-        <div className="grid grid-cols-5 gap-2">
-          {Array.from({ length: 5 }, (_, idx) => {
-            const drop = selectedTradeDrops[idx]
-            return (
-              <div
-                key={idx}
-                onClick={() => drop && toggleTradeSelect(drop.id)}
-                className={`flex min-h-[112px] flex-col items-center justify-center gap-1 rounded-xl border p-2 text-center transition ${
-                  drop
-                    ? 'cursor-pointer border-fuchsia-400/60 bg-fuchsia-500/10 hover:border-rose-400'
-                    : 'border-dashed border-[#2f4553] bg-[#09151f]'
+        {/* Search & Filter Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={codexSearch}
+              onChange={(e) => setCodexSearch(e.target.value)}
+              placeholder="Search containers or skins…"
+              className="w-56 rounded-lg border border-[#2f4553] bg-[#0b1822] py-1.5 pr-2.5 pl-8 text-xs text-white placeholder-slate-500 focus:border-[#00e701] focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'started', label: 'Started' },
+                { id: 'completed', label: 'Completed' },
+                { id: 'undiscovered', label: 'Undiscovered' },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setCodexProgressFilter(f.id)}
+                className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                  codexProgressFilter === f.id
+                    ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
+                    : 'border-[#2f4553] bg-[#0b1822] text-slate-400 hover:text-white'
                 }`}
               >
-                {drop ? (
-                  <>
-                    <SkinThumb
-                      src={String(drop.meta?.image ?? '')}
-                      alt={drop.label}
-                      rarity={rarityName(drop.rarity)}
-                      accentHex={extractDropColor(drop)}
-                      size={44}
-                    />
-                    <p className="w-full truncate text-[10px] font-bold text-white">
-                      {String(drop.meta?.name ?? drop.label)}
-                    </p>
-                    <span className="font-mono text-[9px] text-slate-400">
-                      F {extractDropFloat(drop).toFixed(4)}
-                    </span>
-                    <span className="font-mono text-[10px] font-black text-[#00e701]">
-                      {formatCredits(Number(drop.value ?? 0))}
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-[11px] font-bold text-slate-500">Slot #{idx + 1}</span>
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Expandable Container Codex Cards */}
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          {filteredCodexContainers.map((entry) => {
+            const expanded = expandedCodexIds.has(entry.containerId)
+            const fullContainer = containerById.get(entry.containerId)
+            const meta = CATEGORY_META[entry.containerCategory]
+
+            const uniqueItems: CsCaseItem[] = []
+            if (expanded && fullContainer) {
+              const seen = new Set<string>()
+              for (const item of [...fullContainer.items].sort((a, b) => b.valueGc - a.valueGc)) {
+                if (seen.has(item.name)) continue
+                seen.add(item.name)
+                uniqueItems.push(item)
+              }
+            }
+
+            return (
+              <div
+                key={entry.containerId}
+                className="overflow-hidden rounded-xl border border-[#2f4553] bg-[#0e1d29]"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpandedCodexIds((prev) => {
+                      const next = new Set(prev)
+                      if (next.has(entry.containerId)) next.delete(entry.containerId)
+                      else next.add(entry.containerId)
+                      return next
+                    })
+                    playSound('click')
+                  }}
+                  className="flex w-full items-center gap-3 p-3 text-left transition hover:bg-white/[0.03]"
+                >
+                  <SkinThumb
+                    src={entry.image}
+                    alt={entry.containerName}
+                    rarity={entry.completionPct >= 100 ? 'legendary' : 'rare'}
+                    accentHex={entry.completionPct >= 100 ? '#00e701' : meta.accent}
+                    size={50}
+                  />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-xs font-black text-white">
+                        {entry.containerName}
+                      </p>
+                      <span className="shrink-0 font-mono text-[11px] font-black text-[#00e701] tabular-nums">
+                        {entry.discoveredItems}/{entry.totalItems}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#09151f]">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${entry.completionPct}%`,
+                          backgroundColor: entry.completionPct >= 100 ? '#00e701' : meta.accent,
+                        }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span style={{ color: meta.accent }}>{meta.shortLabel}</span>
+                      <span>{entry.completionPct.toFixed(0)}% discovered</span>
+                    </div>
+                  </div>
+                  {expanded ? (
+                    <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                  )}
+                </button>
+
+                {expanded && fullContainer && (
+                  <div className="space-y-2.5 border-t border-[#2f4553]/80 bg-[#09151f] p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-slate-400">
+                        Collection Checklist
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedByCat((prev) => ({
+                            ...prev,
+                            [entry.containerCategory]: entry.containerId,
+                          }))
+                          setUnboxCategory(entry.containerCategory)
+                          setTab('unbox')
+                          playSound('click')
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#00e701]/15 px-2.5 py-1 text-[11px] font-black text-[#00e701] hover:bg-[#00e701]/25"
+                      >
+                        Unbox Container
+                        <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                    </div>
+
+                    <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
+                      {uniqueItems.map((item) => {
+                        const unlocked =
+                          discoveredSet.has(item.id) || discoveredSet.has(item.name)
+                        return (
+                          <div
+                            key={item.id}
+                            className={`flex flex-col items-center gap-1 rounded-lg border p-2 text-center transition ${
+                              unlocked
+                                ? 'bg-[#10212e]'
+                                : 'border-[#2f4553]/50 bg-[#0b1620] opacity-45 grayscale-[65%]'
+                            }`}
+                            style={
+                              unlocked
+                                ? {
+                                    borderColor: `${item.color}88`,
+                                    boxShadow: `0 0 12px ${item.color}1e`,
+                                  }
+                                : undefined
+                            }
+                          >
+                            <div className="flex w-full items-center justify-between text-[9px] font-bold">
+                              <span
+                                className="truncate"
+                                style={{ color: unlocked ? item.color : '#64748b' }}
+                              >
+                                {item.isRare ? '★ Rare' : item.rarity}
+                              </span>
+                              {unlocked && <Check className="h-3 w-3 shrink-0 text-[#00e701]" />}
+                            </div>
+                            <SkinThumb
+                              src={item.image}
+                              alt={item.name}
+                              rarity={rarityName(item.rarity)}
+                              accentHex={unlocked ? item.color : '#475569'}
+                              size={42}
+                            />
+                            <p className="w-full truncate text-[10px] font-bold text-white">
+                              {item.name}
+                            </p>
+                            <span className="font-mono text-[10px] font-black text-[#00e701] tabular-nums">
+                              {formatCredits(item.valueGc)}
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
                 )}
               </div>
             )
           })}
         </div>
-
-        {/* Live Contract EV & Projected Outcomes Preview */}
-        {tradeEvaluation.valid && tradePossibleOutcomes.length > 0 ? (
-          <div className="rounded-xl border border-fuchsia-400/35 bg-[#09151f] p-3.5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="text-slate-400">
-                  Input:{' '}
-                  <strong className="font-mono text-white">
-                    {formatCredits(tradeInputTotalGc)}
-                  </strong>
-                </span>
-                <span className="text-slate-400">
-                  Avg Float:{' '}
-                  <strong className="font-mono text-sky-300">
-                    {tradeAvgInputFloat.toFixed(4)}
-                  </strong>
-                </span>
-                <span className="text-slate-400">
-                  Projected EV:{' '}
-                  <strong className="font-mono text-[#00e701]">
-                    {formatCredits(tradeExpectedEvGc)}
-                  </strong>
-                </span>
-              </div>
-              <span className="rounded bg-fuchsia-500/20 px-2 py-0.5 text-[10px] font-black uppercase text-fuchsia-200">
-                Target: {RARITY_STYLES[tradeEvaluation.targetRarity].label}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {tradePossibleOutcomes.map((o) => (
-                <div
-                  key={o.skin.id}
-                  className="flex flex-col items-center gap-1 rounded-lg border border-white/10 bg-[#10212e] p-2 text-center"
-                >
-                  <span className="self-end font-mono text-[9px] font-bold text-slate-400">
-                    {o.pct}%
-                  </span>
-                  <SkinThumb
-                    src={o.skin.image}
-                    alt={o.skin.name}
-                    rarity={rarityName(o.skin.rarity)}
-                    accentHex={o.skin.color}
-                    size={44}
-                  />
-                  <p className="w-full truncate text-[10px] font-bold text-white">{o.skin.name}</p>
-                  <SkinBadges wearShort={o.wearInfo.wearShort} />
-                  <span className="font-mono text-[9px] text-slate-400">
-                    {o.projectedFloat.toFixed(4)}
-                  </span>
-                  <span className="font-mono text-[11px] font-black text-[#00e701]">
-                    {formatCredits(o.valueGc)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <p className="text-xs text-slate-400">
-            {tradeEvaluation.reason ?? 'Select 5 skins from your Armory below to preview outcomes.'}
-          </p>
-        )}
-
-        {/* Forged Reveal Banner */}
-        {tradeReveal && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#00e701] bg-[#00e701]/12 p-3.5">
-            <div className="flex items-center gap-3">
-              <SkinThumb
-                src={String(tradeReveal.meta?.image ?? '')}
-                alt={tradeReveal.label}
-                rarity={rarityName(tradeReveal.rarity)}
-                accentHex={extractDropColor(tradeReveal)}
-                size={60}
-              />
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-wider text-[#00e701]">
-                  Trade-Up Forged!
-                </p>
-                <p className="text-sm font-black text-white">{tradeReveal.label}</p>
-                <p className="font-mono text-xs text-slate-300">
-                  Float {extractDropFloat(tradeReveal).toFixed(4)} ·{' '}
-                  <strong className="text-[#00e701]">
-                    {formatCredits(Number(tradeReveal.value ?? 0))}
-                  </strong>
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => navigate('/upgrader', { state: { selectedDropId: tradeReveal.id } })}
-              className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/50 bg-fuchsia-500/20 px-3 py-1.5 text-xs font-bold text-fuchsia-100"
-            >
-              Upgrade Skin
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
       </div>
-
-      {/* Eligible Armory Picker */}
-      <div className="rounded-xl border border-[#2f4553] bg-[#0b1822] p-3.5">
-        <p className="mb-2.5 text-xs font-black uppercase tracking-wider text-slate-300">
-          Eligible Armory Skins ({tradeEligibleInventory.length})
-        </p>
-        {tradeEligibleInventory.length === 0 ? (
-          <p className="py-6 text-center text-xs text-slate-500">
-            No eligible skins below Covert tier yet. Unbox cases or acquire skins in Armory Market!
-          </p>
-        ) : (
-          <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3 lg:grid-cols-4">
-            {tradeEligibleInventory.map((drop) => {
-              const selected = tradeSelectedIds.includes(drop.id)
-              return (
-                <button
-                  key={drop.id}
-                  type="button"
-                  onClick={() => toggleTradeSelect(drop.id)}
-                  className={`flex items-center gap-2 rounded-lg border p-2 text-left transition ${
-                    selected
-                      ? 'border-fuchsia-400 bg-fuchsia-500/15'
-                      : 'border-[#2f4553] bg-[#10212e] hover:border-slate-500'
-                  }`}
-                >
-                  <SkinThumb
-                    src={String(drop.meta?.image ?? '')}
-                    alt={drop.label}
-                    rarity={rarityName(drop.rarity)}
-                    accentHex={extractDropColor(drop)}
-                    size={38}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[11px] font-bold text-white">
-                      {String(drop.meta?.name ?? drop.label)}
-                    </p>
-                    <p className="font-mono text-[10px] text-slate-400">
-                      F {extractDropFloat(drop).toFixed(3)} ·{' '}
-                      <span className="font-black text-[#00e701]">
-                        {formatCredits(Number(drop.value ?? 0))}
-                      </span>
-                    </p>
-                  </div>
-                </button>
-              )
-            })}
-          </div>
-        )}
-      </div>
-    </div>
-  )
+    )
+  }
 
   // -------------------------------------------------------------------------
-  // Render: Daily Free Cases Tab (6 VIP-Tiered Cases)
+  // Render Tab 6: Daily Free Cases (6 VIP-Tiered Cases)
   // -------------------------------------------------------------------------
 
   const renderDailyFreeTab = () => (
@@ -3810,10 +4433,13 @@ export function CasesGame() {
         </div>
       </div>
 
-      {/* Latest Daily Reveal Card */}
       {dailyReveal && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#00e701] bg-[#00e701]/12 p-4">
-          <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setInspectedDrop(dailyReveal.drop)}
+            className="flex items-center gap-3 text-left"
+          >
             <SkinThumb
               src={String(dailyReveal.drop.meta?.image ?? '')}
               alt={dailyReveal.drop.label}
@@ -3837,14 +4463,22 @@ export function CasesGame() {
                 </span>
               </div>
             </div>
-          </div>
+          </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setInspectedDrop(dailyReveal.drop)}
+              className="inline-flex items-center gap-1 rounded-lg border border-sky-400/50 bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-sky-100"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              Inspect
+            </button>
             {!dailyReveal.sold && (
               <button
                 type="button"
                 onClick={() => {
-                  sellSingleInventoryDrop(dailyReveal.drop)
+                  sellDropById(dailyReveal.drop)
                   setDailyReveal((prev) => (prev ? { ...prev, sold: true } : null))
                 }}
                 className="rounded-lg border border-amber-400/50 bg-amber-500/15 px-3 py-1.5 text-xs font-black text-amber-200"
@@ -3866,7 +4500,6 @@ export function CasesGame() {
         </div>
       )}
 
-      {/* 6 VIP-Tiered Daily Free Case Cards */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
         {hydratedDailyTiers.map(({ tier, def, unlocked, claimed }) => (
           <div
@@ -3901,7 +4534,6 @@ export function CasesGame() {
                 <p className="text-[11px] text-slate-400">{tier.subtitle}</p>
               </div>
 
-              {/* Droppable Skin Preview */}
               <div className="space-y-1.5 rounded-xl border border-white/5 bg-[#08131c] p-2">
                 {def.items.slice(0, 4).map((item) => (
                   <div key={item.id} className="flex items-center gap-2 text-[11px]">
@@ -3915,9 +4547,7 @@ export function CasesGame() {
                     <span className="min-w-0 flex-1 truncate font-semibold text-slate-200">
                       {item.name}
                     </span>
-                    <span className="font-mono text-[10px] text-slate-400">
-                      {item.dropPct}%
-                    </span>
+                    <span className="font-mono text-[10px] text-slate-400">{item.dropPct}%</span>
                     <span className="font-mono font-black text-[#00e701] tabular-nums">
                       {formatCredits(item.valueGc)}
                     </span>
@@ -3957,32 +4587,55 @@ export function CasesGame() {
 
   const betDockChildren = (
     <div className="space-y-3 text-xs">
-      <div className="rounded-xl border border-[#2f4553] bg-[#0b1822] p-3 space-y-2">
+      <div className="space-y-2 rounded-xl border border-[#2f4553] bg-[#0b1822] p-3">
         <div className="flex items-center justify-between">
-          <span className="font-bold uppercase tracking-wider text-slate-400">Active Mode</span>
+          <span className="font-bold uppercase tracking-wider text-slate-400">Active Tab</span>
           <span className="font-black uppercase text-[#00e701]">{tab}</span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="text-slate-400">Armory Skins</span>
-          <span className="font-mono font-bold text-white">{inventory.length}</span>
+          <span className="text-slate-400">CS2 Inventory</span>
+          <span className="font-mono font-bold text-white">{inventory.length} items</span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="text-slate-400">Armory Value</span>
+          <span className="text-slate-400">Stash Value</span>
           <span className="font-mono font-black text-[#00e701]">
             {formatCredits(armoryTotalValue)}
           </span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="text-slate-400">VIP Rank</span>
-          <span className="font-black uppercase text-amber-300">{vipRank}</span>
+          <span className="text-slate-400">Containers Opened</span>
+          <span className="font-mono font-bold text-slate-200">{casesOpenedCount}</span>
         </div>
+        <div className="flex items-center justify-between">
+          <span className="text-slate-400">Codex Progress</span>
+          <span className="font-mono font-bold text-sky-300">
+            {codexSummary.discoveredUniqueItems}/{codexSummary.totalUniqueItems}
+          </span>
+        </div>
+        {bestPullDrop && (
+          <div className="border-t border-white/10 pt-2">
+            <p className="text-[10px] uppercase tracking-wider text-slate-500">Best Pull</p>
+            <button
+              type="button"
+              onClick={() => setInspectedDrop(bestPullDrop)}
+              className="mt-0.5 flex w-full items-center justify-between gap-2 text-left hover:text-[#00e701]"
+            >
+              <span className="truncate font-bold text-white">
+                {extractDropName(bestPullDrop)}
+              </span>
+              <span className="shrink-0 font-mono font-black text-[#00e701]">
+                {formatCredits(Number(bestPullDrop.value ?? 0))}
+              </span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {(tab === 'official' || tab === 'custom') && activeUnboxCase && (
-        <div className="rounded-xl border border-[#2f4553] bg-[#0b1822] p-3 space-y-2">
+      {tab === 'unbox' && activeUnboxCase && (
+        <div className="space-y-2 rounded-xl border border-[#2f4553] bg-[#0b1822] p-3">
           <p className="truncate font-extrabold text-white">{activeUnboxCase.name}</p>
           <div className="flex items-center justify-between text-[11px]">
-            <span className="text-slate-400">Practice Stake ({unboxLanes}×)</span>
+            <span className="text-slate-400">Open Cost ({unboxLanes}×)</span>
             <span className="font-mono font-black text-[#00e701]">
               {formatCredits(activeUnboxTotalCost)}
             </span>
@@ -4027,6 +4680,17 @@ export function CasesGame() {
       </button>
 
       <Link
+        to="/inventory"
+        className="flex w-full items-center justify-between rounded-xl border border-sky-400/45 bg-sky-500/15 px-3 py-2 font-bold text-sky-200 transition hover:bg-sky-500/25"
+      >
+        <span className="inline-flex items-center gap-1.5">
+          <Briefcase className="h-3.5 w-3.5" />
+          CS2 Inventory ({inventory.length})
+        </span>
+        <ArrowUpRight className="h-4 w-4" />
+      </Link>
+
+      <Link
         to="/upgrader"
         className="flex w-full items-center justify-between rounded-xl border border-fuchsia-400/45 bg-fuchsia-500/15 px-3 py-2 font-bold text-fuchsia-200 transition hover:bg-fuchsia-500/25"
       >
@@ -4046,11 +4710,16 @@ export function CasesGame() {
     badge: string
     icon: typeof Package
   }> = [
-    { id: 'official', label: 'Official', badge: String(officialCases.length), icon: Package },
-    { id: 'custom', label: 'Custom EV', badge: String(customCases.length), icon: Sparkles },
+    { id: 'unbox', label: 'Unbox', badge: String(containersBundle.all.length), icon: Package },
     { id: 'battles', label: 'Battles', badge: `${battleQueue.length}Q`, icon: Swords },
-    { id: 'armory', label: 'Armory', badge: String(inventory.length), icon: Shield },
-    { id: 'trade', label: 'Trade-Up', badge: '5→1', icon: Repeat },
+    { id: 'trade', label: 'Trade-Up', badge: '10/5', icon: Repeat },
+    { id: 'roi', label: 'ROI Sim', badge: 'EV', icon: BarChart3 },
+    {
+      id: 'codex',
+      label: 'Codex',
+      badge: `${Math.round(codexSummary.completionPct)}%`,
+      icon: BookOpen,
+    },
     {
       id: 'daily',
       label: 'Daily',
@@ -4068,7 +4737,36 @@ export function CasesGame() {
       betDockChildren={betDockChildren}
     >
       <div className="space-y-4">
-        {/* Clean 6-Tab Workspace Bar */}
+        {/* Top Utility Strip + Crisp Open CS2 Inventory CTA */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#2f4553]/80 bg-[#0b1822] px-3.5 py-2">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className="font-black tracking-tight text-white">
+              GamPo CS2 Simulator
+            </span>
+            <span className="hidden text-slate-500 sm:inline">·</span>
+            <span className="text-slate-400">
+              {containersBundle.all.length} Containers
+            </span>
+            <span className="hidden text-slate-500 md:inline">·</span>
+            <span className="hidden text-slate-400 md:inline">
+              Codex{' '}
+              <strong className="font-mono text-[#00e701]">
+                {codexSummary.discoveredUniqueItems}/{codexSummary.totalUniqueItems}
+              </strong>
+            </span>
+          </div>
+
+          <Link
+            to="/inventory"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/55 bg-sky-500/15 px-3 py-1.5 text-xs font-black text-sky-200 transition hover:bg-sky-500/25 hover:text-white"
+          >
+            <Briefcase className="h-3.5 w-3.5" />
+            Open CS2 Inventory ({inventory.length})
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        {/* Clean 6-Tab Workspace Bar (zero ellipsis truncation at 1440px) */}
         <div
           role="tablist"
           aria-label="CS2 Cases Hub navigation"
@@ -4087,16 +4785,16 @@ export function CasesGame() {
                   setTab(t.id)
                   playSound('click')
                 }}
-                className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-black transition ${
+                className={`flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 py-2 text-xs font-black transition ${
                   active
                     ? 'bg-[#00e701] text-[#04180b] shadow-[0_0_16px_rgba(0,231,1,0.22)]'
                     : 'text-slate-300 hover:bg-white/5 hover:text-white'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{t.label}</span>
+                <span>{t.label}</span>
                 <span
-                  className={`rounded px-1 py-0.5 text-[9px] font-black ${
+                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-black ${
                     active ? 'bg-black/20 text-[#04180b]' : 'bg-white/10 text-slate-300'
                   }`}
                 >
@@ -4108,15 +4806,15 @@ export function CasesGame() {
         </div>
 
         {/* Active Tab View */}
-        {tab === 'official' && renderCaseUnboxStage('official')}
-        {tab === 'custom' && renderCaseUnboxStage('custom')}
+        {tab === 'unbox' && renderUnboxTab()}
         {tab === 'battles' && renderCaseBattlesTab()}
-        {tab === 'armory' && renderArmoryTab()}
         {tab === 'trade' && renderTradeUpTab()}
+        {tab === 'roi' && renderRoiSimTab()}
+        {tab === 'codex' && renderCodexTab()}
         {tab === 'daily' && renderDailyFreeTab()}
       </div>
 
-      {/* Valve Odds & Float Range Inspector Modal */}
+      {/* Odds & Float Range Inspector Modal (All 5 Container Categories) */}
       <AnimatePresence>
         {inspectorCase && (
           <motion.div
@@ -4157,10 +4855,25 @@ export function CasesGame() {
                 </button>
               </div>
 
-              {/* Valve Odds Summary Pills for Official Cases */}
               {inspectorCase.mode === 'official' && (
                 <div className="flex flex-wrap gap-2 border-b border-[#2f4553]/70 bg-[#09151f] px-5 py-2.5 text-[11px]">
-                  {inspectorCase.category === 'souvenir' ? (
+                  {inferContainerCategory(inspectorCase) === 'capsules' ? (
+                    <>
+                      <span className="rounded bg-blue-500/20 px-2 py-0.5 font-bold text-blue-300">
+                        High Grade {CAPSULE_RARITY_ODDS.highGrade}%
+                      </span>
+                      <span className="rounded bg-purple-500/20 px-2 py-0.5 font-bold text-purple-300">
+                        Remarkable {CAPSULE_RARITY_ODDS.remarkable}%
+                      </span>
+                      <span className="rounded bg-fuchsia-500/20 px-2 py-0.5 font-bold text-fuchsia-300">
+                        Exotic {CAPSULE_RARITY_ODDS.exotic}%
+                      </span>
+                      <span className="rounded bg-amber-500/20 px-2 py-0.5 font-bold text-amber-300">
+                        Extraordinary {CAPSULE_RARITY_ODDS.extraordinary}%
+                      </span>
+                    </>
+                  ) : inferContainerCategory(inspectorCase) === 'souvenirs' ||
+                    inferContainerCategory(inspectorCase) === 'collections' ? (
                     <>
                       <span className="rounded bg-slate-500/20 px-2 py-0.5 font-bold text-slate-300">
                         Consumer {SOUVENIR_RARITY_ODDS.consumer}%
@@ -4198,18 +4911,18 @@ export function CasesGame() {
                       <span className="rounded bg-amber-500/20 px-2 py-0.5 font-bold text-amber-300">
                         ★ Rare Special {VALVE_RARITY_ODDS.rare}%
                       </span>
-                      <span className="ml-auto text-orange-300 font-bold">10% StatTrak™ roll</span>
+                      <span className="ml-auto font-bold text-orange-300">10% StatTrak™ roll</span>
                     </>
                   )}
                 </div>
               )}
 
-              {/* Scrollable Skin Pool Table */}
               <div className="flex-1 space-y-2 overflow-y-auto p-4">
                 {[...inspectorCase.items]
                   .sort((a, b) => b.valueGc - a.valueGc)
                   .map((item) => {
                     const tier = classifyItemRarityTier(item)
+                    const isStickerItem = inferItemKind(item) === 'sticker'
                     return (
                       <div
                         key={item.id}
@@ -4225,15 +4938,21 @@ export function CasesGame() {
                         <div className="min-w-[160px] flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-extrabold text-white">{item.name}</span>
-                            {item.wear && (
-                              <SkinBadges
-                                wearShort={item.wear}
-                                statTrak={item.statTrak && inspectorCase.mode === 'custom'}
-                                phase={item.phase}
-                              />
+                            {isStickerItem ? (
+                              <SkinBadges sticker />
+                            ) : (
+                              item.wear && (
+                                <SkinBadges
+                                  wearShort={item.wear}
+                                  statTrak={item.statTrak && inspectorCase.mode === 'custom'}
+                                  phase={item.phase}
+                                />
+                              )
                             )}
                           </div>
-                          <FloatBar minFloat={item.minFloat} maxFloat={item.maxFloat} />
+                          {!isStickerItem && (
+                            <FloatBar minFloat={item.minFloat} maxFloat={item.maxFloat} />
+                          )}
                         </div>
                         <div className="text-right">
                           <p className="font-mono text-xs font-black text-[#00e701] tabular-nums">
@@ -4255,6 +4974,17 @@ export function CasesGame() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Skin Inspect Modal (Shared CS2 3D/Pattern/Sticker Inspector) */}
+      <SkinInspectModal
+        drop={inspectedDrop}
+        onClose={() => setInspectedDrop(null)}
+        onSell={(drop) => {
+          sellDropById(drop)
+          setInspectedDrop(null)
+        }}
+        onSendToTradeUp={handleSendDropToTradeUp}
+      />
 
       {/* BigWin Overlay */}
       {bigWinBanner && (
