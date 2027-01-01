@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Sparkles } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
 import { ChipStack, PixiTableStage, PlayingCard } from '../../engines/table'
 import { nextFloat, shuffle } from '../../core/rng'
+import { POKER_MIN_DECK_CARDS } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
@@ -140,6 +141,13 @@ export function PokerGame() {
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
 
+  useEffect(() => () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+  }, [])
+
   const roundActive = street !== 'idle' && street !== 'showdown'
   const strengthBadge = useMemo(() => describePokerStrength(hero, community), [hero, community])
 
@@ -147,7 +155,7 @@ export function PokerGame() {
     if (roundActive || !placeStake(blindStake, 'poker')) return
     if (timerRef.current !== null) window.clearTimeout(timerRef.current)
 
-    const freshDeck = makeDeck()
+    const freshDeck = deck.length < POKER_MIN_DECK_CARDS ? makeDeck() : [...deck]
     const nextHero = [freshDeck.shift()!, freshDeck.shift()!]
     const nextBots: BotSeat[] = BOT_PROFILES.map((profile, idx) => ({
       ...profile,
@@ -191,20 +199,29 @@ export function PokerGame() {
 
     if (!heroFolded) {
       try {
-        const heroSolved = solveHand([...hero, ...finalBoard])
+        const HandApi = (
+          pokerSolver as {
+            Hand: {
+              solve: (c: string[]) => { rank: number; name: string; descr?: string }
+              winners: <T>(hands: T[]) => T[]
+            }
+          }
+        ).Hand
+        const heroSolved = HandApi.solve(toSolverCards([...hero, ...finalBoard]))
         heroHandName = heroSolved.name
         const evaluatedBots = activeBots.map((b) => ({
           id: b.id,
-          solved: solveHand([...b.cards, ...finalBoard]),
+          solved: HandApi.solve(toSolverCards([...b.cards, ...finalBoard])),
         }))
-        const bestRank = Math.max(heroSolved.rank, ...evaluatedBots.map((eb) => eb.solved.rank))
-        const winningBotIds = new Set(evaluatedBots.filter((eb) => eb.solved.rank === bestRank).map((eb) => eb.id))
-        const heroIsWinner = heroSolved.rank === bestRank
-        const totalWinners = (heroIsWinner ? 1 : 0) + winningBotIds.size
+        const winningHands = HandApi.winners([heroSolved, ...evaluatedBots.map((eb) => eb.solved)])
+        const winningSet = new Set(winningHands)
+        const winningBotIds = new Set(evaluatedBots.filter((eb) => winningSet.has(eb.solved)).map((eb) => eb.id))
+        const heroIsWinner = winningSet.has(heroSolved)
+        const totalWinners = Math.max(1, winningHands.length)
 
         if (heroIsWinner) {
           heroWinFlag = true
-          heroPayout = round2((finalPot * 0.96) / Math.max(1, totalWinners))
+          heroPayout = round2((finalPot * 0.99) / totalWinners)
         }
 
         setBots(
@@ -218,8 +235,8 @@ export function PokerGame() {
           }),
         )
       } catch {
-        heroWinFlag = true
-        heroPayout = round2(finalPot * 0.5)
+        heroWinFlag = false
+        heroPayout = 0
       }
     } else {
       setBots(finalBots)
@@ -286,7 +303,7 @@ export function PokerGame() {
       let botAddedPot = 0
       const updatedBots = bots.map((bot) => {
         if (bot.folded) return bot
-        const r = nextFloat(`poker:bot:${bot.id}:${street}:${Date.now()}`)
+        const r = nextFloat(`poker:bot:${bot.id}:${street}`)
         const foldChance = action === 'raise' ? 0.34 : 0.16
         if (r < foldChance) {
           return { ...bot, folded: true, lastAction: 'Fold' }
@@ -305,7 +322,7 @@ export function PokerGame() {
 
       // If every bot folded, Hero wins the pot immediately!
       if (updatedBots.every((b) => b.folded)) {
-        const winPot = round2(nextPot * 0.96)
+        const winPot = round2(nextPot * 0.99)
         creditReturn(winPot, 'poker', { reason: 'all-bots-folded', street })
         const result: BetResult = {
           id: `poker-${Date.now()}`,
@@ -327,13 +344,13 @@ export function PokerGame() {
         return
       }
 
-      const nextDeck = [...deck]
+      const nextDeck = deck.length < 3 ? makeDeck() : [...deck]
       if (street === 'preflop') {
         const flop = [nextDeck.shift()!, nextDeck.shift()!, nextDeck.shift()!]
         setDeck(nextDeck)
         setCommunity(flop)
         setStreet('flop')
-        const nextBet = nextFloat(`poker:bet:flop:${Date.now()}`) > 0.55 ? Math.max(10, round2(nextPot * 0.2)) : 0
+        const nextBet = nextFloat('poker:bet:flop') > 0.55 ? Math.max(10, round2(nextPot * 0.2)) : 0
         setToCall(nextBet)
         setRaiseAmount(Math.max(10, round2(nextPot * 0.5)))
         setHeroTurn(true)
@@ -344,7 +361,7 @@ export function PokerGame() {
         setDeck(nextDeck)
         setCommunity([...community, turnCard])
         setStreet('turn')
-        const nextBet = nextFloat(`poker:bet:turn:${Date.now()}`) > 0.55 ? Math.max(10, round2(nextPot * 0.25)) : 0
+        const nextBet = nextFloat('poker:bet:turn') > 0.55 ? Math.max(10, round2(nextPot * 0.25)) : 0
         setToCall(nextBet)
         setRaiseAmount(Math.max(10, round2(nextPot * 0.5)))
         setHeroTurn(true)
@@ -355,7 +372,7 @@ export function PokerGame() {
         setDeck(nextDeck)
         setCommunity([...community, riverCard])
         setStreet('river')
-        const nextBet = nextFloat(`poker:bet:river:${Date.now()}`) > 0.5 ? Math.max(10, round2(nextPot * 0.3)) : 0
+        const nextBet = nextFloat('poker:bet:river') > 0.5 ? Math.max(10, round2(nextPot * 0.3)) : 0
         setToCall(nextBet)
         setRaiseAmount(Math.max(10, round2(nextPot * 0.6)))
         setHeroTurn(true)

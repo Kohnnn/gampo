@@ -5,6 +5,7 @@ import confetti from 'canvas-confetti'
 import type { BetResult } from '../../core/types'
 import { nextRoll, shuffle } from '../../core/rng'
 import { formatCredits, round2 } from '../../core/format'
+import { lotteryMultiplier } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import { GameWorkspace } from '../../ui/GameWorkspace'
@@ -12,11 +13,11 @@ import { GridTileBoard, type GridTile, type GridTileKind } from '../../engines/g
 
 const NUMBERS = Array.from({ length: 49 }, (_, index) => index + 1)
 const TIERS = [
-  ['6 matches', '25.00×'],
-  ['5 matches', '5.00×'],
-  ['4 matches', '2.00×'],
-  ['3 matches', '1.00×'],
-  ['Bonus only', '1.50×'],
+  ['6 matches', '250,000×'],
+  ['5 matches', '5,000×'],
+  ['4 matches', '250×'],
+  ['3 matches', '25×'],
+  ['Bonus only', '7.80×'],
 ]
 
 export function LotteryGame() {
@@ -60,8 +61,7 @@ export function LotteryGame() {
     const winningBonus = winning[6]
     const matches = ticket.filter((number) => drawnMain.includes(number)).length
     const bonusHit = bonus !== null && bonus === winningBonus
-    const multiplier =
-      matches >= 6 ? 25 : matches === 5 ? 5 : matches === 4 ? 2 : matches === 3 ? 1 : bonusHit ? 1.5 : 0
+    const multiplier = lotteryMultiplier(matches, bonusHit)
     const payout = round2(stake * multiplier)
     if (payout > 0) {
       creditReturn(payout, 'lottery', { matches, bonusHit, multiplier })
@@ -90,7 +90,7 @@ export function LotteryGame() {
         ? `${matches} matches${bonusHit ? ' plus the bonus ball' : ''}! ${formatCredits(payout)} returned.`
         : 'Draw complete. Build a new ticket for the next practice draw.',
     )
-    playSound(payout > 0 ? (multiplier >= 5 ? 'bigwin' : 'win') : 'lose')
+    playSound(payout > 0 ? (multiplier >= 25 ? 'bigwin' : 'win') : 'lose')
   }
 
   useEffect(() => {
@@ -107,9 +107,11 @@ export function LotteryGame() {
   const toggleNumber = (number: number) => {
     if (active || drawing) return
     if (bonusMode) {
+      if (ticket.includes(number)) return
       setBonus((current) => (current === number ? null : number))
       return
     }
+    if (bonus === number) return
     setTicket((current) =>
       current.includes(number) ? current.filter((value) => value !== number) : current.length >= 6 ? current : [...current, number],
     )

@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { GameWorkspace } from '../../ui'
 import { OdometerDisplay } from '../../engines/curve'
 import { nextRange, nextRoll } from '../../core/rng'
+import { DRILL_MAX_SAFE_RATIO, drillCollapseDepthFromRoll, drillMultiplier } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
@@ -64,6 +65,7 @@ export function DrillGame() {
     (cashOut: boolean) => {
       if (!active || stake <= 0) return
       if (cashOut) {
+        if (depth <= 0) return
         const payout = round2(stake * multiplier)
         creditReturn(payout, 'drill', {
           depth: Math.round(depth),
@@ -102,17 +104,13 @@ export function DrillGame() {
     (nextStake: number) => {
       if (!placeStake(nextStake, 'drill')) return
       const fairness = nextRoll('drill')
-      const targetBias = Math.min(0.18, (depthTarget - 100) / 7000)
-      const sampledCollapse = Math.min(
-        depthTarget,
-        Math.max(170, depthTarget * (0.76 + fairness.roll * 0.28) - targetBias * depthTarget),
-      )
+      const sampledCollapse = drillCollapseDepthFromRoll(fairness.roll, depthTarget)
       setStake(nextStake)
       setRoundNonce(fairness.nonce)
       setCollapseDepth(sampledCollapse)
       setDepth(0)
-      setPressure(0.04)
-      setMultiplier(1.02)
+      setPressure(0)
+      setMultiplier(1)
       setBurst(false)
       setCashoutFlash(false)
       setActive(true)
@@ -124,12 +122,9 @@ export function DrillGame() {
   const drill = useCallback(() => {
     if (!active) return
     const step = nextRange('drill-step', 28, 56)
-    const nextDepth = Math.min(depthTarget, depth + step)
+    const maxSafeDepth = depthTarget * DRILL_MAX_SAFE_RATIO
+    const nextDepth = Math.min(maxSafeDepth, depth + step)
     const nextPressure = Math.min(1, nextDepth / Math.max(1, collapseDepth))
-    const nextMultiplier = 1 + (nextDepth / Math.max(100, depthTarget)) * 5.8
-    setDepth(nextDepth)
-    setPressure(nextPressure)
-    setMultiplier(nextMultiplier)
     playSound('tick')
     if (nextDepth >= collapseDepth) {
       setDepth(collapseDepth)
@@ -141,8 +136,24 @@ export function DrillGame() {
         [makeResult(stake, 0, 0, false, roundNonce, { depth: nextDepth, collapseDepth }), ...current].slice(0, 8),
       )
       playSound('explode')
+      return
     }
-  }, [active, collapseDepth, depth, depthTarget, roundNonce, stake])
+    const nextMultiplier = drillMultiplier(nextDepth, depthTarget)
+    setDepth(nextDepth)
+    setPressure(nextPressure)
+    setMultiplier(nextMultiplier)
+    if (nextDepth >= maxSafeDepth) {
+      const payout = round2(stake * nextMultiplier)
+      creditReturn(payout, 'drill', { depth: Math.round(nextDepth), targetDepth: depthTarget, multiplier: nextMultiplier })
+      setResults((current) =>
+        [makeResult(stake, payout, nextMultiplier, true, roundNonce, { depth: Math.round(nextDepth), targetDepth: depthTarget }), ...current].slice(0, 8),
+      )
+      setCashoutFlash(true)
+      setActive(false)
+      playSound('cashout')
+      window.setTimeout(() => setCashoutFlash(false), reducedMotion ? 0 : 600)
+    }
+  }, [active, collapseDepth, creditReturn, depth, depthTarget, reducedMotion, roundNonce, stake])
 
   useEffect(() => {
     if (!active) return undefined
@@ -173,7 +184,7 @@ export function DrillGame() {
       game="drill"
       onPlay={startRound}
       activeRound={active}
-      onCashOut={active ? () => settle(true) : undefined}
+      onCashOut={active && depth > 0 ? () => settle(true) : undefined}
       results={results}
       betDockChildren={
         <label className="block text-xs text-slate-400">
@@ -410,7 +421,7 @@ export function DrillGame() {
           <button
             type="button"
             onClick={() => settle(true)}
-            disabled={!active}
+            disabled={!active || depth <= 0}
             className="rounded-xl border border-emerald-300/70 bg-emerald-400/20 px-4 py-3 text-sm font-black text-emerald-100 shadow-[0_0_30px_rgba(52,211,153,.35)] transition hover:bg-emerald-400/30 disabled:opacity-40"
           >
             Cash Out {active ? formatMultiplier(multiplier) : 'at Safe Depth'}

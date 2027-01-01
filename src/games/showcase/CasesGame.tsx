@@ -5,6 +5,7 @@ import confetti from 'canvas-confetti'
 import { GameWorkspace } from '../../ui'
 import { CaseArt, PixiCaseReel, type CaseReelItem } from '../../engines/showcase'
 import { nextFloat, nextInt, nextRange } from '../../core/rng'
+import { selectWeightedCaseEntry } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
@@ -117,22 +118,8 @@ export function pickWeightedCaseItem(items: readonly ManifestItem[], scope: stri
   if (!items.length) {
     return { item: fallbackCases[0].items![0], index: 0 }
   }
-  const weights = items.map((entry) => {
-    if (entry.isRare) return 0.45
-    const r = rarityName(entry.rarity)
-    if (r === 'mythic') return 1.8
-    if (r === 'legendary') return 5.5
-    if (r === 'epic') return 18
-    if (r === 'rare') return 55
-    return 70
-  })
-  const total = weights.reduce((sum, w) => sum + w, 0)
-  let cursor = nextFloat(scope) * total
-  for (let i = 0; i < items.length; i++) {
-    cursor -= weights[i]
-    if (cursor <= 0) return { item: items[i], index: i }
-  }
-  return { item: items[items.length - 1], index: items.length - 1 }
+  const selected = selectWeightedCaseEntry(items, nextFloat(scope))
+  return { item: selected.item, index: selected.index }
 }
 
 export function resolveCaseBattle(
@@ -171,13 +158,6 @@ export function evaluateTradeUpContract(items: readonly CaseDrop[]): TradeUpReso
   const totalInput = items.reduce((sum, item) => sum + Math.max(1, Number(item.value ?? 1)), 0)
   const estimatedValue = round2(totalInput * 1.18)
   return { valid: true, targetTier, targetRarity, estimatedValue }
-}
-
-function itemPracticeValue(item: ManifestItem, unitStake: number): number {
-  const baseMult = Number(item.multiplier ?? item.valueGc ?? 1)
-  // Scale value cleanly with unitStake so both default open prices and custom BetDock stakes feel accurate
-  const raw = unitStake * Math.max(0.25, baseMult * 0.28)
-  return round2(Math.max(0.5, raw))
 }
 
 function parseHexColor(color?: string, rarity?: RarityKey): number {
@@ -261,7 +241,6 @@ export function CasesGame() {
 
   const activeCase = manifest.find((item) => item.id === selectedCase) ?? manifest[0]
   const caseItems = activeCase?.items?.length ? activeCase.items : fallbackCases[0].items ?? []
-
   const reelItems = useMemo<CaseReelItem[]>(
     () =>
       caseItems.map((item) => {
@@ -277,16 +256,15 @@ export function CasesGame() {
     [caseItems],
   )
 
-  const makeDrop = (item: ManifestItem, index: number, sourceCase: ManifestCase, unitStake: number): CaseDrop => {
-    const wear = nextRange(`cases:wear:${sourceCase.id}:${index}:${Date.now()}`, 0.01, 0.98)
+  const makeDrop = (item: ManifestItem, index: number, sourceCase: ManifestCase, creditValue: number): CaseDrop => {
+    const wear = nextRange(`cases:wear:${sourceCase.id}:${index}`, 0.01, 0.98)
     const label = item.name || 'Mystery Finish'
-    const value = itemPracticeValue(item, unitStake)
     return {
       id: `drop-${Date.now()}-${index}-${nextInt('cases:id', 99999)}`,
       caseId: sourceCase.id,
       rarity: item.rarity ?? 'Mil-Spec Grade',
       label,
-      value,
+      value: round2(creditValue),
       opened: true,
       createdAt: Date.now(),
       meta: {
@@ -319,9 +297,9 @@ export function CasesGame() {
     if (spinning || battleActive || !activeCase || !placeStake(totalStake, game)) return
 
     const picks = Array.from({ length: quantity }, (_, index) => {
-      const picked = pickWeightedCaseItem(caseItems, `cases:open:${activeCase.id}:${index}:${Date.now()}`)
-      const drop = makeDrop(picked.item, index, activeCase, stake)
-      return { drop, reelIndex: picked.index }
+      const selected = selectWeightedCaseEntry(caseItems, nextFloat(`cases:open:${activeCase.id}:${index}`))
+      const drop = makeDrop(selected.item, index, activeCase, stake * selected.payoutMultiplier)
+      return { drop, reelIndex: selected.index }
     })
 
     setReveal(picks)
@@ -395,13 +373,13 @@ export function CasesGame() {
     setBattleActive(true)
 
     const runRound = (roundIdx: number, runningSeats: CaseBattleSeat[]) => {
-      const roundPicks = runningSeats.map((seat, seatIdx) => {
-        const picked = pickWeightedCaseItem(
+      const roundPicks = runningSeats.map((_, seatIdx) => {
+        const selected = selectWeightedCaseEntry(
           caseItems,
-          `cases:battle:${activeCase.id}:r${roundIdx}:s${seatIdx}:${Date.now()}`,
+          nextFloat(`cases:battle:${activeCase.id}:r${roundIdx}:s${seatIdx}`),
         )
-        const drop = makeDrop(picked.item, roundIdx * 10 + seatIdx, activeCase, stakePerRound)
-        return { drop, reelIndex: picked.index }
+        const drop = makeDrop(selected.item, roundIdx * 10 + seatIdx, activeCase, stakePerRound * selected.payoutMultiplier)
+        return { drop, reelIndex: selected.index }
       })
 
       setBattleRoundIndex(roundIdx + 1)

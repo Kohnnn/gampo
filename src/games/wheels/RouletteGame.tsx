@@ -3,7 +3,8 @@ import type { BetResult } from '../../core/types'
 import { nextRoll } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { playSound } from '../../core/audio'
-import { formatCredits, formatMultiplier } from '../../core/format'
+import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { ROULETTE_RED_NUMBERS, rouletteBetMultiplier } from '../../core/gameMath'
 import { GameWorkspace } from '../../ui'
 import { ChipStack } from '../../engines/table'
 import {
@@ -19,7 +20,7 @@ type ChipValue = 1 | 5 | 25 | 100 | 500
 type ChipPlacement = { label: string; value: number; color: string }
 type BetMap = Partial<Record<FeltBetKey | string, number>>
 
-const RED_NUMBERS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36])
+const RED_NUMBERS = ROULETTE_RED_NUMBERS
 const CHIP_COLORS: Record<ChipValue, string> = {
   1: '#d6e4ef',
   5: '#ef5d68',
@@ -34,22 +35,7 @@ function numberColor(number: number): string {
   return RED_NUMBERS.has(number) ? 'text-rose-200' : 'text-slate-200'
 }
 
-function winningBet(key: string, number: number): number {
-  if (key.startsWith('number:')) return Number(key.slice(7)) === number ? 36 : 0
-  if (key === 'red') return number > 0 && RED_NUMBERS.has(number) ? 2 : 0
-  if (key === 'black') return number > 0 && !RED_NUMBERS.has(number) ? 2 : 0
-  if (key === 'even') return number > 0 && number % 2 === 0 ? 2 : 0
-  if (key === 'odd') return number % 2 === 1 ? 2 : 0
-  if (key === 'low') return number >= 1 && number <= 18 ? 2 : 0
-  if (key === 'high') return number >= 19 && number <= 36 ? 2 : 0
-  if (key === 'dozen:first') return number >= 1 && number <= 12 ? 3 : 0
-  if (key === 'dozen:second') return number >= 13 && number <= 24 ? 3 : 0
-  if (key === 'dozen:third') return number >= 25 && number <= 36 ? 3 : 0
-  if (key === 'column:first') return number > 0 && number % 3 === 1 ? 3 : 0
-  if (key === 'column:second') return number > 0 && number % 3 === 2 ? 3 : 0
-  if (key === 'column:third') return number > 0 && number % 3 === 0 ? 3 : 0
-  return 0
-}
+const winningBet = rouletteBetMultiplier
 
 function labelForKey(key: string): string {
   if (key.startsWith('number:')) return `Number ${key.slice(7)}`
@@ -167,6 +153,7 @@ export function RouletteGame() {
     Object.entries(roundBets).forEach(([key, amount]) => {
       payout += (amount ?? 0) * winningBet(key, number)
     })
+    payout = round2(payout)
     creditReturn(payout, 'roulette', { number, nonce: receipt?.nonce })
     if (payout > 0) {
       playSound(payout >= stake * 10 ? 'bigwin' : 'win')

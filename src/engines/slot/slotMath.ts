@@ -1,4 +1,4 @@
-import { nextRoll } from '../../core/rng'
+import { nextRoll, type FairnessStream } from '../../core/rng'
 import type { FairnessReceipt } from '../../core/types'
 import {
   getSlotTemplate,
@@ -39,11 +39,14 @@ export interface SlotCollectedValue {
   value: number
 }
 
+export type SlotRollSource = Pick<FairnessStream, 'nextRoll'>
+
 export interface SpinSlotOptions {
   persistentMultiplier?: number
   freeSpin?: boolean
   guaranteedScatters?: number
   stickyWildReels?: number[]
+  stream?: SlotRollSource
 }
 
 export interface SlotEvaluation {
@@ -111,9 +114,20 @@ const CASCADE_LADDER = [1, 2, 3, 5, 8, 12] as const
 const DUEL_POOL_STANDARD = [2, 3, 5, 10, 25] as const
 const DUEL_POOL_HIGH = [2, 5, 10, 25, 50, 100] as const
 
-function weightedSymbol(template: SlotTemplate, roll: number): SlotSymbolDefinition {
+function isRollSource(value: SpinSlotOptions | SlotRollSource | undefined): value is SlotRollSource {
+  return Boolean(value && typeof (value as SlotRollSource).nextRoll === 'function')
+}
+
+function normalizeSpinOptions(optionsOrStream?: SpinSlotOptions | SlotRollSource): SpinSlotOptions {
+  if (!optionsOrStream) return {}
+  if (isRollSource(optionsOrStream)) return { stream: optionsOrStream }
+  return optionsOrStream
+}
+
+export function weightedSlotSymbol(template: SlotTemplate, roll: number): SlotSymbolDefinition {
   const total = template.symbols.reduce((sum, symbol) => sum + symbol.weight, 0)
-  let cursor = Math.min(0.999999999, Math.max(0, roll)) * total
+  const clampedRoll = Number.isFinite(roll) ? Math.min(0.999999999, Math.max(0, roll)) : 0
+  let cursor = clampedRoll * total
   for (const symbol of template.symbols) {
     cursor -= symbol.weight
     if (cursor <= 0) return symbol
@@ -121,32 +135,37 @@ function weightedSymbol(template: SlotTemplate, roll: number): SlotSymbolDefinit
   return template.symbols[template.symbols.length - 1]
 }
 
-function rollReelHeights(template: SlotTemplate): number[] {
+function rollReelHeights(template: SlotTemplate, rollSource: SlotRollSource): number[] {
   if (template.mechanicFamily === 'megaways' && template.minRows && template.maxRows) {
     const span = template.maxRows - template.minRows + 1
     return Array.from({ length: template.reels }, (_, column) => {
-      const r = nextRoll(`slot:${template.id}:megaways-height:${column}`).roll
+      const r = rollSource.nextRoll(`slot:${template.id}:megaways-height:${column}`).roll
       return template.minRows! + Math.min(span - 1, Math.floor(r * span))
     })
   }
   return Array.from({ length: template.reels }, () => template.rows)
 }
 
-export function createSlotGrid(templateId: SlotTemplateId | string, options?: SpinSlotOptions): SlotRollReceipt {
+export function createSlotGrid(
+  templateId: SlotTemplateId | string,
+  optionsOrStream?: SpinSlotOptions | SlotRollSource,
+): SlotRollReceipt {
   const template = getSlotTemplate(templateId)
-  const reelHeights = rollReelHeights(template)
+  const options = normalizeSpinOptions(optionsOrStream)
+  const rollSource: SlotRollSource = options.stream ?? { nextRoll }
+  const reelHeights = rollReelHeights(template, rollSource)
   let firstFairness: FairnessReceipt | undefined
   const symbols: string[][] = Array.from({ length: template.reels }, (_, column) => (
     Array.from({ length: template.rows }, (_, row) => {
-      const fairness = nextRoll(`slot:${template.id}:${column}:${row}`)
+      const fairness = rollSource.nextRoll(`slot:${template.id}:${column}:${row}`)
       firstFairness ??= fairness
-      return weightedSymbol(template, fairness.roll).id
+      return weightedSlotSymbol(template, fairness.roll).id
     })
   ))
 
   // Apply sticky wild reels during Free Spins for expanding-wilds titles
   const wildSym = template.symbols.find((s) => s.kind === 'wild')
-  if (wildSym && options?.stickyWildReels?.length) {
+  if (wildSym && options.stickyWildReels?.length) {
     for (const col of options.stickyWildReels) {
       if (col >= 0 && col < template.reels) {
         const activeRows = reelHeights[col] ?? template.rows
@@ -159,18 +178,18 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
 
   // Practice Feature Trigger: deterministically place guaranteed scatters on distinct reels
   const scatterSym = template.symbols.find((s) => s.kind === 'scatter')
-  const neededScatters = Math.min(template.reels, Math.max(0, options?.guaranteedScatters ?? 0))
+  const neededScatters = Math.min(template.reels, Math.max(0, options.guaranteedScatters ?? 0))
   if (scatterSym && neededScatters > 0) {
     for (let i = 0; i < neededScatters; i++) {
       const col = Math.min(template.reels - 1, Math.floor((i * template.reels) / neededScatters))
       const maxRow = Math.max(1, reelHeights[col] ?? template.rows)
-      const row = Math.min(maxRow - 1, Math.floor(nextRoll(`slot:${template.id}:feature-scatter:${i}`).roll * maxRow))
+      const row = Math.min(maxRow - 1, Math.floor(rollSource.nextRoll(`slot:${template.id}:feature-scatter:${i}`).roll * maxRow))
       symbols[col][row] = scatterSym.id
     }
   }
 
   return {
-    fairness: firstFairness ?? nextRoll(`slot:${template.id}:fallback`),
+    fairness: firstFairness ?? rollSource.nextRoll(`slot:${template.id}:fallback`),
     templateId: template.id,
     symbols,
     reelHeights,
@@ -181,20 +200,36 @@ function symbolAt(template: SlotTemplate, id: string): SlotSymbolDefinition {
   return template.symbols.find((symbol) => symbol.id === id) ?? template.symbols[0]
 }
 
+function payoutForCount(symbol: SlotSymbolDefinition, count: number): number {
+  if (count < 3) return 0
+  if (symbol.payouts[count] !== undefined) return symbol.payouts[count]
+  const keys = Object.keys(symbol.payouts)
+    .map(Number)
+    .filter((k) => Number.isFinite(k) && k <= count)
+  if (keys.length === 0) return 0
+  const bestKey = Math.max(...keys)
+  return symbol.payouts[bestKey] ?? 0
+}
+
 function lineFor(template: SlotTemplate, grid: SlotGrid, pattern: number[], line: number, stake: number): SlotWin | null {
-  const first = symbolAt(template, grid[0]?.[pattern[0]] ?? template.symbols[0].id)
-  const base = first.kind === 'wild' ? template.symbols.find((symbol) => symbol.kind === 'regular') ?? first : first
+  const lineSymbols = Array.from({ length: template.reels }, (_, column) => {
+    const row = pattern[column] ?? 0
+    return symbolAt(template, grid[column]?.[row] ?? template.symbols[0].id)
+  })
+  // Resolve leading wilds to the first non-wild symbol along the payline
+  // (or the wild symbol itself if every position on the payline is wild).
+  const base = lineSymbols.find((symbol) => symbol.kind !== 'wild') ?? lineSymbols[0]
   let count = 0
   const cells: Array<[number, number]> = []
   for (let column = 0; column < template.reels; column++) {
     const row = pattern[column] ?? 0
-    const symbol = symbolAt(template, grid[column]?.[row] ?? base.id)
-    if (symbol.id === base.id || symbol.kind === 'wild' || (column === 0 && first.kind === 'wild')) {
+    const symbol = lineSymbols[column]
+    if (symbol.id === base.id || symbol.kind === 'wild') {
       count += 1
       cells.push([column, row])
     } else break
   }
-  const payout = base.payouts[count]
+  const payout = payoutForCount(base, count)
   if (!payout || count < 3) return null
   return { line, symbolId: base.id, count, amount: stake * payout, cells }
 }
@@ -229,8 +264,8 @@ function evaluateMegawaysGrid(
         break
       }
     }
-    const basePay = sym.payouts[consecutiveReels]
-    if (consecutiveReels >= 3 && basePay) {
+    const basePay = payoutForCount(sym, consecutiveReels)
+    if (consecutiveReels >= 3 && basePay > 0) {
       // Scale ways cleanly so multi-way hits feel exciting without exploding variance
       const waysScale = 1 + Math.min(8, Math.log2(Math.max(1, waysCount)))
       wins.push({
@@ -273,7 +308,7 @@ function evaluateClusterGrid(
     if (combinedCount >= threshold) {
       const sym = symbolAt(template, symbolId)
       const tier = combinedCount >= threshold + 4 ? 5 : combinedCount >= threshold + 2 ? 4 : 3
-      const pay = sym.payouts[tier] ?? sym.payouts[3] ?? 0.5
+      const pay = payoutForCount(sym, tier) || sym.payouts[3] || 0.5
       wins.push({
         line: lineIndex++,
         symbolId,
@@ -316,6 +351,7 @@ function dropCascadeGrid(
   winningCells: Array<[number, number]>,
   reelHeights: number[],
   stepIndex: number,
+  rollSource: SlotRollSource,
 ): SlotGrid {
   const removeSet = new Set(winningCells.map(([c, r]) => `${c}:${r}`))
   return grid.map((col, colIndex) => {
@@ -326,8 +362,8 @@ function dropCascadeGrid(
     }
     const missing = activeH - survivors.length
     const incoming: string[] = Array.from({ length: missing }, (_, idx) => {
-      const r = nextRoll(`slot:${template.id}:cascade:${stepIndex}:${colIndex}:${idx}`).roll
-      return weightedSymbol(template, r).id
+      const r = rollSource.nextRoll(`slot:${template.id}:cascade:${stepIndex}:${colIndex}:${idx}`).roll
+      return weightedSlotSymbol(template, r).id
     })
     const tail = col.slice(activeH)
     return [...incoming, ...survivors, ...tail]
@@ -343,10 +379,12 @@ export function evaluateSlot(
     reelHeights?: number[]
     persistentMultiplier?: number
     allowCascades?: boolean
+    stream?: SlotRollSource
   },
 ): SlotEvaluation {
   const template = getSlotTemplate(templateId)
-  const safeStake = Number.isFinite(stake) && stake > 0 ? stake : 1
+  const rollSource: SlotRollSource = options?.stream ?? { nextRoll }
+  const safeStake = Number.isFinite(stake) && stake > 0 ? stake : 0
   const reelHeights = options?.reelHeights ?? Array.from({ length: template.reels }, () => template.rows)
   const waysToWin =
     template.mechanicFamily === 'megaways'
@@ -369,8 +407,8 @@ export function evaluateSlot(
           for (let row = 0; row < template.rows; row++) {
             workingGrid[col][row] = wildSym.id
           }
-          const roll = nextRoll(`slot:${template.id}:duel-mult:${col}`).roll
-          const idx = Math.min(pool.length - 1, Math.floor(Math.pow(roll, 1.6) * pool.length))
+          const roll = rollSource.nextRoll(`slot:${template.id}:duel-mult:${col}`).roll
+          const idx = Math.min(pool.length - 1, Math.floor(Math.pow(roll, 3.2) * pool.length))
           duelMultipliers.push({ column: col, value: pool[idx] })
         }
       }
@@ -394,6 +432,7 @@ export function evaluateSlot(
 
   // Evaluate wins according to template mechanic family
   const evaluateOnce = (g: SlotGrid): SlotWin[] => {
+    if (safeStake <= 0) return []
     if (template.mechanicFamily === 'megaways') {
       return evaluateMegawaysGrid(template, g, reelHeights, safeStake)
     }
@@ -430,7 +469,8 @@ export function evaluateSlot(
   const freeSpinsAwarded = scatterCount >= 3 ? template.freeSpinCount + Math.max(0, scatterCount - 3) * 2 : 0
   // Keep base multiplier formula invariant for deterministic unit tests (1..5.5)
   const multiplier = template.multiplier * (1 + (bonusCount >= 3 ? 1 : 0) + (scatterCount >= 4 ? 0.5 : 0) + Math.min(3, multiplierCount))
-  const scatterPayout = scatter?.payouts[scatterCount] ? safeStake * scatter.payouts[scatterCount] : 0
+  const scatterMult = scatter ? payoutForCount(scatter, scatterCount) : 0
+  const scatterPayout = safeStake > 0 && scatterMult > 0 ? safeStake * scatterMult : 0
 
   // Collector & Hold-and-Win money values
   const collectedValues: SlotCollectedValue[] = []
@@ -441,13 +481,13 @@ export function evaluateSlot(
       for (let row = 0; row < template.rows; row++) {
         const id = grid[col]?.[row]
         if (id === bonus?.id || id === multiplierSymbol?.id) {
-          const r = nextRoll(`slot:${template.id}:collect:${col}:${row}`).roll
+          const r = rollSource.nextRoll(`slot:${template.id}:collect:${col}:${row}`).roll
           const valIdx = Math.min(valuePool.length - 1, Math.floor(Math.pow(r, 1.5) * valuePool.length))
           collectedValues.push({ column: col, row, value: valuePool[valIdx] })
         }
       }
     }
-    if (collectedValues.length > 0 && (wildCount > 0 || collectedValues.length >= 3)) {
+    if (safeStake > 0 && collectedValues.length > 0 && (wildCount > 0 || collectedValues.length >= 3)) {
       collectorTotal = collectedValues.reduce((sum, item) => sum + item.value * safeStake, 0)
     }
   }
@@ -465,6 +505,7 @@ export function evaluateSlot(
   let cascadeTotalPayout = 0
   let maxCascadeMultiplier = 1
   const canCascade =
+    safeStake > 0 &&
     (options?.allowCascades ?? true) &&
     (template.mechanicFamily === 'tumble' || template.mechanicFamily === 'megaways')
 
@@ -489,7 +530,7 @@ export function evaluateSlot(
       if (stepIdx > 0) {
         cascadeTotalPayout += stepPayout
       }
-      stepGrid = dropCascadeGrid(template, stepGrid, stepWinCells, reelHeights, stepIdx + 1)
+      stepGrid = dropCascadeGrid(template, stepGrid, stepWinCells, reelHeights, stepIdx + 1, rollSource)
       stepWins = evaluateOnce(stepGrid)
       stepIdx += 1
     }
@@ -502,12 +543,13 @@ export function evaluateSlot(
     maxCascadeMultiplier *
     persistentMult
 
-  const totalPayout =
-    (baseLineWin * (duelMultipliers.length > 0 && wins.length > 0 ? duelBoost : 1) + scatterPayout) *
-      multiplier *
-      persistentMult +
-    cascadeTotalPayout * persistentMult +
-    collectorTotal * persistentMult
+  const totalPayout = safeStake > 0
+    ? (baseLineWin * (duelMultipliers.length > 0 && wins.length > 0 ? duelBoost : 1) + scatterPayout) *
+        multiplier *
+        persistentMult +
+      cascadeTotalPayout * persistentMult +
+      collectorTotal * persistentMult
+    : 0
 
   const winningCells = wins.flatMap((win) => win.cells)
   if (scatterCount >= 3) {
@@ -533,7 +575,7 @@ export function evaluateSlot(
     freeSpinsAwarded,
     bonusTriggered: bonusCount >= 3 || (template.mechanicFamily === 'collector' && collectedValues.length >= 3),
     winningCells,
-    fairness: fairness ?? nextRoll(`slot:${template.id}:evaluation`),
+    fairness: fairness ?? rollSource.nextRoll(`slot:${template.id}:evaluation`),
     grid,
     mechanicFamily: template.mechanicFamily,
     reelHeights,
@@ -551,13 +593,15 @@ export function evaluateSlot(
 export function spinSlot(
   templateId: SlotTemplateId | string,
   stake = 1,
-  options?: SpinSlotOptions,
+  optionsOrStream?: SpinSlotOptions | SlotRollSource,
 ): SlotEvaluation {
+  const options = normalizeSpinOptions(optionsOrStream)
   const roll = createSlotGrid(templateId, options)
   return evaluateSlot(roll.templateId, roll.symbols, stake, roll.fairness, {
     reelHeights: roll.reelHeights,
-    persistentMultiplier: options?.persistentMultiplier,
+    persistentMultiplier: options.persistentMultiplier,
     allowCascades: true,
+    stream: options.stream,
   })
 }
 

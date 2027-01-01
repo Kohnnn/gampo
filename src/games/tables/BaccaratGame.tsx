@@ -4,6 +4,12 @@ import { Sparkles } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
 import { ChipStack, PixiTableStage, PlayingCard } from '../../engines/table'
 import { shuffle } from '../../core/rng'
+import {
+  baccaratBankerDraws,
+  baccaratHandValue,
+  baccaratPayoutMultiplier,
+  type BaccaratSelection,
+} from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
@@ -16,7 +22,7 @@ export interface BaccaratCard {
   value: number
 }
 export type BaccaratOutcome = 'Player' | 'Banker' | 'Tie'
-export type BaccaratBetType = 'Player' | 'Banker' | 'Tie' | 'Player Pair' | 'Banker Pair'
+export type BaccaratBetType = BaccaratSelection
 
 export interface BaccaratCoup {
   id: string
@@ -56,17 +62,11 @@ function makeShoe(): BaccaratCard[] {
 }
 
 export function computeBaccaratScore(cards: readonly Pick<BaccaratCard, 'value'>[]): number {
-  return cards.reduce((sum, card) => sum + card.value, 0) % 10
+  return baccaratHandValue(cards)
 }
 
 export function shouldBankerDraw(bankerTotal: number, playerThird: number | undefined): boolean {
-  if (playerThird === undefined) return bankerTotal <= 5
-  if (bankerTotal <= 2) return true
-  if (bankerTotal === 3) return playerThird !== 8
-  if (bankerTotal === 4) return ![0, 1, 8, 9].includes(playerThird)
-  if (bankerTotal === 5) return ![0, 1, 2, 3, 8, 9].includes(playerThird)
-  if (bankerTotal === 6) return [6, 7].includes(playerThird)
-  return false
+  return baccaratBankerDraws(bankerTotal, playerThird)
 }
 
 /** Authentic casino Big Road layout (6 rows, column streak shifts on side change, ties slash last cell). */
@@ -242,27 +242,11 @@ export function BaccaratGame() {
 
     const playerTotal = computeBaccaratScore(nextPlayer)
     const bankerTotal = computeBaccaratScore(nextBanker)
-    const outcome: BaccaratOutcome =
-      playerTotal > bankerTotal ? 'Player' : playerTotal < bankerTotal ? 'Banker' : 'Tie'
-    const playerPair = nextPlayer[0].rank === nextPlayer[1].rank
-    const bankerPair = nextBanker[0].rank === nextBanker[1].rank
+    const settled = baccaratPayoutMultiplier(nextPlayer, nextBanker, selection)
+    const { outcome, multiplier, playerPair, bankerPair } = settled
     const natural = playerNatural || bankerNatural
 
-    let multiplier = 0
-    if (selection === 'Tie') {
-      multiplier = outcome === 'Tie' ? 9 : 0
-    } else if (selection === 'Player Pair') {
-      multiplier = playerPair ? 12 : 0
-    } else if (selection === 'Banker Pair') {
-      multiplier = bankerPair ? 12 : 0
-    } else if (selection === outcome) {
-      multiplier = outcome === 'Banker' ? 1.95 : 2
-    } else if (outcome === 'Tie') {
-      // Standard casino rule: Player / Banker main bets push on Tie
-      multiplier = 1
-    }
-
-    const payout = round2(amount * multiplier)
+    const payout = multiplier > 0 ? round2(amount * multiplier) : 0
     if (payout > 0) creditReturn(payout, 'baccarat', { selection, outcome, natural })
 
     const coupNumber = coups.length + 1
@@ -292,6 +276,7 @@ export function BaccaratGame() {
       setNaturalBanner(null)
     }
 
+    const pair = playerPair && bankerPair ? 'Both Pairs' : playerPair ? 'Player Pair' : bankerPair ? 'Banker Pair' : ''
     const result: BetResult = {
       id: `bac-${Date.now()}`,
       game: 'baccarat',
@@ -301,7 +286,7 @@ export function BaccaratGame() {
       multiplier,
       won: payout > amount,
       createdAt: Date.now(),
-      meta: { outcome, player: playerTotal, banker: bankerTotal, playerPair, bankerPair, natural },
+      meta: { outcome, player: playerTotal, banker: bankerTotal, pair, playerPair, bankerPair, natural, playerThird },
     }
     setResults((old) => [result, ...old].slice(0, 10))
     setMessage(

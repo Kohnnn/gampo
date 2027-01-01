@@ -3,6 +3,8 @@ import { motion } from 'framer-motion'
 import { Crosshair, Flame, Snowflake, Target } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
 import { nextInt } from '../../core/rng'
+import { round2 } from '../../core/format'
+import { guessMultiplier } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
@@ -79,10 +81,7 @@ export function GuessGame() {
   const creditReturn = useWalletStore((state) => state.creditReturn)
 
   const probability = 1 / range
-  const multiplier = useMemo(
-    () => Math.round((Math.max(1.05, Math.min(80, 0.96 / probability)) + Number.EPSILON) * 100) / 100,
-    [probability],
-  )
+  const multiplier = useMemo(() => guessMultiplier(range), [range])
 
   const guessPct = range > 1 ? ((guess - 1) / (range - 1)) * 100 : 0
   const targetPct = target !== null && range > 1 ? ((target - 1) / (range - 1)) * 100 : null
@@ -92,7 +91,7 @@ export function GuessGame() {
     if (!placeStake(stake, GAME)) return
     const hidden = nextInt(`guess:${range}:target`, range) + 1
     const won = hidden === guess
-    const payout = won ? Math.round((stake * multiplier + Number.EPSILON) * 100) / 100 : 0
+    const payout = won ? round2(stake * multiplier) : 0
     if (payout > 0) creditReturn(payout, GAME, { range, guess, hidden })
     setTarget(hidden)
     setHint(
@@ -302,7 +301,7 @@ export function GuessGame() {
               className="w-full accent-gold-400"
             />
             <p className="text-xs text-slate-500">
-              Wider search windows reduce hit probability and raise the target multiplier up to 80x.
+              Wider search windows reduce hit probability and raise the target multiplier up to 97x.
             </p>
           </div>
 

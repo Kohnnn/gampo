@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Coins, Flame, Sparkles } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
 import { CardDeckView, PixiTableStage } from '../../engines/table'
 import { nextInt } from '../../core/rng'
+import { evaluateHiloGuess, hiloOddsForRank } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
@@ -42,12 +43,6 @@ function drawCard(scope: string): HiloCard {
   }
 }
 
-function stepMultiplierFor(prob: number): number {
-  const safeProb = Math.max(1 / 13, Math.min(1, prob))
-  const raw = Math.max(1.04, Math.min(12.87, 0.97 / safeProb))
-  return Math.round((raw + Number.EPSILON) * 100) / 100
-}
-
 export function HiloGame() {
   const [current, setCurrent] = useState<HiloCard>(() => drawCard('hilo:init'))
   const [trail, setTrail] = useState<TrailItem[]>(() => [{ card: current, tag: 'start' }])
@@ -65,17 +60,11 @@ export function HiloGame() {
   const odds = useMemo(() => {
     const isAce = current.value === 1
     const isKing = current.value === 13
-    const lowerCount = isAce ? 1 : current.value - 1
-    const higherCount = isKing ? 1 : 13 - current.value
-    const lowerProb = lowerCount / 13
-    const higherProb = higherCount / 13
+    const computed = hiloOddsForRank(current.value)
     return {
       isAce,
       isKing,
-      lowerProb,
-      higherProb,
-      lowerMult: stepMultiplierFor(lowerProb),
-      higherMult: stepMultiplierFor(higherProb),
+      ...computed,
       lowerLabel: isAce ? 'Same (A)' : 'Lower',
       higherLabel: isKing ? 'Same (K)' : 'Higher',
     }
@@ -100,14 +89,7 @@ export function HiloGame() {
   const guess = (direction: 'higher' | 'lower') => {
     if (!active) return
     const next = drawCard(`hilo:draw:${streak + 1}`)
-    const won =
-      direction === 'higher'
-        ? current.value === 13
-          ? next.value === 13
-          : next.value > current.value
-        : current.value === 1
-          ? next.value === 1
-          : next.value < current.value
+    const won = evaluateHiloGuess(current.value, next.value, direction)
 
     const stepMult = direction === 'higher' ? odds.higherMult : odds.lowerMult
     setCurrent(next)

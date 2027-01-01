@@ -5,13 +5,14 @@ import confetti from 'canvas-confetti'
 import type { BetResult } from '../../core/types'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { MOLES_BOMB_PROB, MOLES_MAX_HITS, molesMultiplier } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import { GameWorkspace } from '../../ui/GameWorkspace'
 import { GridTileBoard, type GridTile, type GridTileKind } from '../../engines/grid'
 
 const EMPTY_GRID: GridTile[] = Array.from({ length: 9 }, (_, index) => ({ id: index, kind: 'hidden' }))
-const STREAK_LADDER = [1.32, 1.64, 1.96, 2.28, 2.6, 2.92]
+const STREAK_LADDER = Array.from({ length: MOLES_MAX_HITS }, (_, index) => molesMultiplier(index + 1))
 
 export function MolesGame() {
   const [stake, setStake] = useState(10)
@@ -66,7 +67,7 @@ export function MolesGame() {
 
   const reveal = (index: number) => {
     if (!active || cells[index]?.revealed) return
-    const bomb = nextFloat(`moles:bomb:${index}:${revealedCount}`) < 0.24
+    const bomb = nextFloat(`moles:bomb:${index}:${revealedCount}`) < MOLES_BOMB_PROB
     const kind: GridTileKind = bomb ? 'bomb' : 'gem'
     const nextCells: GridTile[] = cells.map((cell, cellIndex): GridTile =>
       cellIndex === index ? { ...cell, revealed: true, kind, label: bomb ? 'BOMB' : 'GEM' } : cell,
@@ -79,10 +80,10 @@ export function MolesGame() {
     }
     playSound('win')
     const nextHits = hits + 1
-    const nextMultiplier = round2(1 + nextHits * 0.32)
+    const nextMultiplier = molesMultiplier(nextHits)
     setHits(nextHits)
     setMultiplier(nextMultiplier)
-    if (nextHits >= 6 || nextCells.every((cell) => cell.revealed)) {
+    if (nextHits >= MOLES_MAX_HITS || nextCells.every((cell) => cell.revealed)) {
       const payout = round2(stake * nextMultiplier)
       creditReturn(payout, 'moles', { multiplier: nextMultiplier, reason: 'clear' })
       playSound('bigwin')

@@ -1,3 +1,4 @@
+import { round2 } from '../../core/format'
 import type { FairnessReceipt } from '../../core/types'
 
 export const STANDALONE_SLOT_IDS = [
@@ -106,31 +107,105 @@ interface TemplateConfig {
   premiumLabels?: [string, string, string]
 }
 
+interface CalibrationProfile {
+  payScale: number
+  wildWeight: number
+  scatterWeight: number
+  bonusWeight: number
+  multiplierWeight: number
+}
+
+// Per-family & geometry calibration profiles keeping free-spin retriggers sub-critical
+// and effective RTP centered around each title's nominal ~96% target.
+function calibrationFor(cfg: TemplateConfig): CalibrationProfile {
+  const reels = cfg.reels ?? 5
+  const rows = cfg.rows ?? 3
+  const cells = reels * rows
+  const fs = cfg.freeSpinCount ?? 8
+  const baseScatter = cells >= 30 ? 2.4 : cells >= 25 ? 3.0 : cells >= 20 ? 3.8 : 4.6
+  if (cfg.mechanicFamily === 'megaways') {
+    const isMystery = cfg.id === 'mansion-megaways'
+    return { payScale: isMystery ? 0.147 : 0.166, wildWeight: 4, scatterWeight: 2.8, bonusWeight: 2.5, multiplierWeight: 2 }
+  }
+  if (cfg.mechanicFamily === 'tumble') {
+    const payScale = reels >= 6 ? 0.455 : fs >= 10 ? 0.62 : 0.655
+    return {
+      payScale,
+      wildWeight: 4,
+      scatterWeight: baseScatter,
+      bonusWeight: 2.5,
+      multiplierWeight: 2,
+    }
+  }
+  if (cfg.mechanicFamily === 'expanding-wilds') {
+    const maxDuel = cfg.duelMaxMultiplier ?? 25
+    const payScale =
+      rows >= 5
+        ? 0.062
+        : maxDuel >= 50
+          ? 0.144
+          : fs >= 10
+            ? 0.149
+            : 0.155
+    return {
+      payScale,
+      wildWeight: rows >= 5 ? 2.6 : 3.4,
+      scatterWeight: baseScatter,
+      bonusWeight: 2.5,
+      multiplierWeight: 2,
+    }
+  }
+  if (cfg.mechanicFamily === 'collector') {
+    return {
+      payScale: fs >= 10 ? 1.48 : 1.32,
+      wildWeight: 4.5,
+      scatterWeight: baseScatter,
+      bonusWeight: 2.5,
+      multiplierWeight: 2,
+    }
+  }
+  return {
+    payScale: fs >= 10 ? 3.35 : 3.35,
+    wildWeight: 7.5,
+    scatterWeight: baseScatter,
+    bonusWeight: 3,
+    multiplierWeight: 2.5,
+  }
+}
+
+function scaledPayouts(base: Record<number, number>, scale: number): Record<number, number> {
+  return Object.fromEntries(
+    Object.entries(base).map(([count, mult]) => [Number(count), Math.max(0.01, round2(mult * scale))]),
+  )
+}
+
 function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
   const { directory, prefix, atmosphere } = cfg
   const [heroLabel, mid1Label, mid2Label] = cfg.premiumLabels ?? ['HERO', 'RELIC', 'CREST']
+  const profile = calibrationFor(cfg)
+  const scale = profile.payScale * (cfg.nominalRtpPct / 96.0)
 
   // Keep the 5 rank symbols first so existing deterministic tests that destructure
   // the first 5 regular symbols remain 100% stable across all templates.
   const ranks: SlotSymbolDefinition[] = [
-    { id: `${prefix}-A`, label: 'A', kind: 'regular', color: atmosphere.rim, weight: 16, asset: asset(`${directory}/slot-rank-${prefix}-A.webp`), payouts: { 3: 1.2, 4: 2.4, 5: 5, 6: 9 } },
-    { id: `${prefix}-K`, label: 'K', kind: 'regular', color: 0xe9c46a, weight: 18, asset: asset(`${directory}/slot-rank-${prefix}-K.webp`), payouts: { 3: 0.8, 4: 1.5, 5: 3, 6: 6 } },
-    { id: `${prefix}-Q`, label: 'Q', kind: 'regular', color: 0x7dd3fc, weight: 20, asset: asset(`${directory}/slot-rank-${prefix}-Q.webp`), payouts: { 3: 0.6, 4: 1.1, 5: 2.2, 6: 4.5 } },
-    { id: `${prefix}-J`, label: 'J', kind: 'regular', color: 0xc4b5fd, weight: 22, asset: asset(`${directory}/slot-rank-${prefix}-J.webp`), payouts: { 3: 0.45, 4: 0.8, 5: 1.6, 6: 3.2 } },
-    { id: `${prefix}-10`, label: '10', kind: 'regular', color: 0xfda4af, weight: 24, asset: asset(`${directory}/slot-rank-${prefix}-10.webp`), payouts: { 3: 0.35, 4: 0.6, 5: 1.2, 6: 2.5 } },
+    { id: `${prefix}-A`, label: 'A', kind: 'regular', color: atmosphere.rim, weight: 16, asset: asset(`${directory}/slot-rank-${prefix}-A.webp`), payouts: scaledPayouts({ 3: 1.2, 4: 2.4, 5: 5, 6: 9 }, scale) },
+    { id: `${prefix}-K`, label: 'K', kind: 'regular', color: 0xe9c46a, weight: 18, asset: asset(`${directory}/slot-rank-${prefix}-K.webp`), payouts: scaledPayouts({ 3: 0.8, 4: 1.5, 5: 3, 6: 6 }, scale) },
+    { id: `${prefix}-Q`, label: 'Q', kind: 'regular', color: 0x7dd3fc, weight: 20, asset: asset(`${directory}/slot-rank-${prefix}-Q.webp`), payouts: scaledPayouts({ 3: 0.6, 4: 1.1, 5: 2.2, 6: 4.5 }, scale) },
+    { id: `${prefix}-J`, label: 'J', kind: 'regular', color: 0xc4b5fd, weight: 22, asset: asset(`${directory}/slot-rank-${prefix}-J.webp`), payouts: scaledPayouts({ 3: 0.45, 4: 0.8, 5: 1.6, 6: 3.2 }, scale) },
+    { id: `${prefix}-10`, label: '10', kind: 'regular', color: 0xfda4af, weight: 24, asset: asset(`${directory}/slot-rank-${prefix}-10.webp`), payouts: scaledPayouts({ 3: 0.35, 4: 0.6, 5: 1.2, 6: 2.5 }, scale) },
   ]
 
   const premiums: SlotSymbolDefinition[] = [
-    { id: `${prefix}-mid1`, label: mid1Label, kind: 'regular', color: atmosphere.glow, weight: 11, asset: asset(`${directory}/${prefix}-mid1.webp`), payouts: { 3: 2.0, 4: 4.5, 5: 10, 6: 18 } },
-    { id: `${prefix}-mid2`, label: mid2Label, kind: 'regular', color: atmosphere.highlight, weight: 13, asset: asset(`${directory}/${prefix}-mid2.webp`), payouts: { 3: 1.6, 4: 3.5, 5: 7.5, 6: 14 } },
-    { id: `${prefix}-hero`, label: heroLabel, kind: 'regular', color: atmosphere.rim, weight: 8, asset: asset(`${directory}/${prefix}-hero.webp`), payouts: { 3: 3.0, 4: 7.5, 5: 18, 6: 32 } },
+    { id: `${prefix}-mid1`, label: mid1Label, kind: 'regular', color: atmosphere.glow, weight: 11, asset: asset(`${directory}/${prefix}-mid1.webp`), payouts: scaledPayouts({ 3: 2.0, 4: 4.5, 5: 10, 6: 18 }, scale) },
+    { id: `${prefix}-mid2`, label: mid2Label, kind: 'regular', color: atmosphere.highlight, weight: 13, asset: asset(`${directory}/${prefix}-mid2.webp`), payouts: scaledPayouts({ 3: 1.6, 4: 3.5, 5: 7.5, 6: 14 }, scale) },
+    { id: `${prefix}-hero`, label: heroLabel, kind: 'regular', color: atmosphere.rim, weight: 8, asset: asset(`${directory}/${prefix}-hero.webp`), payouts: scaledPayouts({ 3: 3.0, 4: 7.5, 5: 18, 6: 32 }, scale) },
   ]
 
   const specials: SlotSymbolDefinition[] = [
-    { id: `${prefix}-wild`, label: 'WILD', kind: 'wild', color: 0xf6c453, weight: 6, asset: asset(`${directory}/${prefix}-hero.webp`), payouts: { 3: 2.5, 4: 6, 5: 15, 6: 28 } },
-    { id: `${prefix}-scatter`, label: 'SCATTER', kind: 'scatter', color: 0xf59e0b, weight: 5, asset: asset(`${directory}/${prefix}-bonus.webp`), payouts: { 3: 2, 4: 8, 5: 20, 6: 40 } },
-    { id: `${prefix}-bonus`, label: 'BONUS', kind: 'bonus', color: 0x34d399, weight: 4, asset: asset(`${directory}/${prefix}-mid2.webp`), payouts: { 3: 3, 4: 10, 5: 30, 6: 50 } },
-    { id: `${prefix}-multiplier`, label: 'MULT', kind: 'multiplier', color: 0xfef08a, weight: 3, asset: asset(`${directory}/${prefix}-mid1.webp`), payouts: { 3: 2, 4: 4, 5: 8, 6: 16 } },
+    { id: `${prefix}-wild`, label: 'WILD', kind: 'wild', color: 0xf6c453, weight: profile.wildWeight, asset: asset(`${directory}/${prefix}-hero.webp`), payouts: scaledPayouts({ 3: 2.5, 4: 6, 5: 15, 6: 28 }, scale) },
+    { id: `${prefix}-scatter`, label: 'SCATTER', kind: 'scatter', color: 0xf59e0b, weight: profile.scatterWeight, asset: asset(`${directory}/${prefix}-bonus.webp`), payouts: scaledPayouts({ 3: 2, 4: 8, 5: 20, 6: 40 }, scale) },
+    { id: `${prefix}-bonus`, label: 'BONUS', kind: 'bonus', color: 0x34d399, weight: profile.bonusWeight, asset: asset(`${directory}/${prefix}-mid2.webp`), payouts: scaledPayouts({ 3: 3, 4: 10, 5: 30, 6: 50 }, scale) },
+    { id: `${prefix}-multiplier`, label: 'MULT', kind: 'multiplier', color: 0xfef08a, weight: profile.multiplierWeight, asset: asset(`${directory}/${prefix}-mid1.webp`), payouts: scaledPayouts({ 3: 2, 4: 4, 5: 8, 6: 16 }, scale) },
   ]
 
   return [...ranks, ...premiums, ...specials]
@@ -176,7 +251,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     reels: 5,
     rows: 3,
     freeSpinCount: 8,
-    collectorValues: [1, 2, 5, 10, 20, 50],
+    collectorValues: [0.3, 0.6, 1.5, 3, 6, 15],
     premiumLabels: ['VAULT', 'GOLD', 'KEY'],
     atmosphere: { surface: 0x172231, surfaceDeep: 0x090f1a, rim: 0xf5c84b, glow: 0xffdb74, highlight: 0xfff2b2, accentHex: '#f5c84b' },
   }),
@@ -194,7 +269,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     reels: 5,
     rows: 3,
     freeSpinCount: 10,
-    collectorValues: [1, 2, 5, 10, 25, 50],
+    collectorValues: [0.25, 0.5, 1.25, 2.5, 6, 12],
     premiumLabels: ['CATCH', 'LURE', 'FLOAT'],
     atmosphere: { surface: 0x102d2b, surfaceDeep: 0x061513, rim: 0xffd24d, glow: 0x65e0b0, highlight: 0xc6ffe5, accentHex: '#65e0b0' },
   }),
@@ -352,7 +427,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     reels: 5,
     rows: 3,
     freeSpinCount: 10,
-    collectorValues: [1, 2, 5, 10, 20, 50],
+    collectorValues: [0.3, 0.6, 1.5, 3, 6, 15],
     premiumLabels: ['BASS', 'LANTERN', 'SKIFF'],
     atmosphere: { surface: 0x162b23, surfaceDeep: 0x07120e, rim: 0x9bd86b, glow: 0x59d6a0, highlight: 0xe2ffba, accentHex: '#9bd86b' },
   }),

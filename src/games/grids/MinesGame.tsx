@@ -5,9 +5,9 @@ import { shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { playSound } from '../../core/audio'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { MINE_PRESETS, MINES_TOTAL_TILES, minesMultiplier } from '../../core/gameMath'
 import type { BetResult } from '../../core/types'
 
-const MINE_PRESETS = [1, 3, 5, 10, 16, 20] as const
 type MinePreset = (typeof MINE_PRESETS)[number]
 
 type TileState = {
@@ -18,7 +18,7 @@ type TileState = {
   missed?: boolean
 }
 
-const TOTAL_TILES = 25
+const TOTAL_TILES = MINES_TOTAL_TILES
 
 function makeInitialTiles(): TileState[] {
   return Array.from({ length: TOTAL_TILES }, (_, index) => ({
@@ -26,16 +26,6 @@ function makeInitialTiles(): TileState[] {
     kind: 'hidden',
     revealed: false,
   }))
-}
-
-function minesMultiplier(picks: number, mineCount: number): number {
-  if (picks <= 0) return 1
-  let survivalProbability = 1
-  for (let step = 0; step < picks; step += 1) {
-    survivalProbability *= (TOTAL_TILES - mineCount - step) / (TOTAL_TILES - step)
-  }
-  if (survivalProbability <= 0) return 1
-  return round2(Math.min(500, 0.97 / survivalProbability))
 }
 
 export function MinesGame() {

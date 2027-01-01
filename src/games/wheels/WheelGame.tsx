@@ -3,31 +3,23 @@ import { GameWorkspace } from '../../ui'
 import { PixiPrizeWheel, type PrizeWheelSegment } from '../../engines/wheel'
 import { nextRoll } from '../../core/rng'
 import { round2 } from '../../core/format'
+import { buildWheelMultipliers, type WheelRisk } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
-type Risk = 'Low' | 'Medium' | 'High'
+type Risk = WheelRisk
 type Round = { stake: number; index: number; receiptRoll: number; nonce: number }
-
-const RISK_TABLE: Record<Risk, readonly number[]> = {
-  Low: [0, 0.5, 0.75, 1, 1.25, 1.5, 2],
-  Medium: [0, 0, 0.5, 1, 1.5, 2, 3, 5],
-  High: [0, 0, 0, 0.25, 0.5, 1, 3, 8, 20],
-}
 
 const TIER_COLORS = ['#293443', '#276f69', '#3c8e7d', '#a27b2b', '#c78d2a', '#a84d45', '#793251', '#5c2f67', '#311d4f']
 
 function makeSegments(count: number, risk: Risk): PrizeWheelSegment[] {
-  const multipliers = RISK_TABLE[risk]
-  return Array.from({ length: count }, (_, index) => {
-    const tier = multipliers[index % multipliers.length]
-    return {
-      label: `${tier}×`,
-      value: tier,
-      color: TIER_COLORS[index % TIER_COLORS.length],
-    }
-  })
+  const multipliers = buildWheelMultipliers(count, risk)
+  return multipliers.map((tier, index) => ({
+    label: `${tier}×`,
+    value: tier,
+    color: tier === 0 ? TIER_COLORS[0] : TIER_COLORS[1 + (index % (TIER_COLORS.length - 1))],
+  }))
 }
 
 function resultId() {
@@ -209,15 +201,17 @@ export function WheelGame() {
           />
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[#b1bad3]">
-          {RISK_TABLE[risk].map((multiplier, index) => (
-            <span
-              key={`${multiplier}-${index}`}
-              className="rounded-full border border-[#2f4553] px-2.5 py-1 font-bold"
-              style={{ borderColor: `${TIER_COLORS[index % TIER_COLORS.length]}aa` }}
-            >
-              {multiplier}×
-            </span>
-          ))}
+          {Array.from(new Set(buildWheelMultipliers(segmentCount, risk)))
+            .sort((a, b) => a - b)
+            .map((multiplier, index) => (
+              <span
+                key={`${multiplier}-${index}`}
+                className="rounded-full border border-[#2f4553] px-2.5 py-1 font-bold"
+                style={{ borderColor: `${TIER_COLORS[index % TIER_COLORS.length]}aa` }}
+              >
+                {multiplier}×
+              </span>
+            ))}
         </div>
       </div>
     </GameWorkspace>

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Shield, Sparkles, Split } from 'lucide-react'
 import { GameWorkspace } from '../../ui'
@@ -188,6 +188,14 @@ export function BlackjackGame() {
   const [insuranceStake, setInsuranceStake] = useState(0)
   const [message, setMessage] = useState('Place a practice stake to deal from the 6-deck shoe')
   const [results, setResults] = useState<BetResult[]>([])
+  const naturalTimerRef = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (naturalTimerRef.current !== null) {
+      window.clearTimeout(naturalTimerRef.current)
+      naturalTimerRef.current = null
+    }
+  }, [])
 
   const balance = useWalletStore((s) => s.balance)
   const placeStake = useWalletStore((s) => s.placeStake)
@@ -208,6 +216,7 @@ export function BlackjackGame() {
 
       if (anyLiveHand) {
         while (evaluateBlackjackHand(house, true).total < 17) {
+          if (deck.length === 0) deck.push(...createShoe())
           const drawn = deck.shift()
           if (!drawn) break
           house.push(drawn)
@@ -308,7 +317,8 @@ export function BlackjackGame() {
 
     setInsurancePrompt(false)
     if (playerEval.isBlackjack) {
-      window.setTimeout(() => {
+      naturalTimerRef.current = window.setTimeout(() => {
+        naturalTimerRef.current = null
         settleAllHands([initialHand], dealerCards, deck, 0, false)
       }, 420)
       setMessage('Natural Blackjack 21!')
@@ -367,7 +377,7 @@ export function BlackjackGame() {
     if (!round || insurancePrompt) return
     const active = hands[activeHandIndex]
     if (!active || active.stood || active.busted) return
-    const deck = [...shoeCards]
+    const deck = shoeCards.length > 0 ? [...shoeCards] : createShoe()
     const drawn = deck.shift()
     if (!drawn) return
 
@@ -403,7 +413,7 @@ export function BlackjackGame() {
     const active = hands[activeHandIndex]
     if (!active || active.cards.length !== 2 || !placeStake(active.stake, 'blackjack')) return
 
-    const deck = [...shoeCards]
+    const deck = shoeCards.length > 0 ? [...shoeCards] : createShoe()
     const drawn = deck.shift()
     if (!drawn) return
     const updatedCards = [...active.cards, drawn]
@@ -429,7 +439,7 @@ export function BlackjackGame() {
     if (active.cards[0].rank !== active.cards[1].rank && active.cards[0].value !== active.cards[1].value) return
     if (!placeStake(active.stake, 'blackjack')) return
 
-    const deck = [...shoeCards]
+    const deck = shoeCards.length >= 2 ? [...shoeCards] : createShoe()
     const cardA = deck.shift()!
     const cardB = deck.shift()!
 

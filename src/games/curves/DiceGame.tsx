@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { GameWorkspace } from '../../ui/GameWorkspace'
 import { OdometerDisplay } from '../../engines/curve'
 import { formatMultiplier, formatPct, round2 } from '../../core/format'
+import { diceMultiplier, diceWinChance, evaluateDice } from '../../core/gameMath'
 import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
@@ -25,8 +26,8 @@ export function DiceGame() {
   const [results, setResults] = useState<BetResult[]>([])
   const lastStakeRef = useRef(10)
 
-  const chance = direction === 'over' ? 100 - threshold : threshold
-  const multiplier = Number((97 / Math.max(1, chance)).toFixed(4))
+  const chance = diceWinChance(threshold, direction)
+  const multiplier = diceMultiplier(threshold, direction)
   const trackStyle = useMemo(
     () => ({
       background:
@@ -42,14 +43,15 @@ export function DiceGame() {
       if (!placeStake(stake, 'dice')) return null
       lastStakeRef.current = stake
       const receipt = nextRoll('dice')
-      const generated = Number((receipt.roll * 100).toFixed(2))
+      const evaluated = evaluateDice(receipt.roll, threshold, direction)
+      const generated = evaluated.generated
       setRoll(generated)
       setRollSeq((s) => s + 1)
-      const won = direction === 'over' ? generated > threshold : generated < threshold
-      const payout = won ? round2(stake * multiplier) : 0
+      const won = evaluated.won
+      const payout = won ? round2(stake * evaluated.multiplier) : 0
       if (won) {
         creditReturn(payout, 'dice', { direction, threshold, roll: generated })
-        playSound(multiplier >= 5 ? 'bigwin' : 'win')
+        playSound(evaluated.multiplier >= 5 ? 'bigwin' : 'win')
       } else {
         playSound('lose')
       }
@@ -60,18 +62,18 @@ export function DiceGame() {
         stake,
         payout,
         net,
-        multiplier: won ? multiplier : 0,
+        multiplier: won ? evaluated.multiplier : 0,
         won,
         nonce: receipt.nonce,
         roll: receipt.roll,
         fairness: receipt,
         createdAt: Date.now(),
-        meta: { direction, threshold, generated, chance },
+        meta: { direction, threshold, generated, chance: evaluated.chance },
       }
       setResults((current) => [result, ...current].slice(0, 12))
       return { profit: net, won }
     },
-    [chance, creditReturn, direction, multiplier, placeStake, threshold],
+    [creditReturn, direction, placeStake, threshold],
   )
 
   const handlePlay = useCallback(
@@ -145,8 +147,8 @@ export function DiceGame() {
               <input
                 aria-label="Dice threshold"
                 type="range"
-                min={2}
-                max={98}
+                min={4}
+                max={96}
                 step={0.01}
                 value={threshold}
                 onChange={(event) => setThreshold(Number(event.target.value))}

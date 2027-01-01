@@ -3,6 +3,7 @@ import {
     readStorage,
     writeStorage,
 } from '../utils/storage.js'
+import { round2 } from './format'
 import type {
     AchievementDef,
     CaseDrop,
@@ -180,14 +181,17 @@ export const walletStore = create<WalletState>((set, get) => ({
 
     placeStake(amount, game) {
         if (!finitePositive(amount)) return false
+        const safeAmount = round2(amount)
+        if (!finitePositive(safeAmount)) return false
         const state = get()
-        if (amount > state.balance) return false
-        const balance = state.balance - amount
-        const nextXp = state.xp + Math.max(1, Math.floor(amount / 10))
+        if (safeAmount > state.balance) return false
+        const balance = round2(state.balance - safeAmount)
+        if (!finiteNonNegative(balance)) return false
+        const nextXp = state.xp + Math.max(1, Math.floor(safeAmount / 10))
         set({
             balance,
-            totalWagered: state.totalWagered + amount,
-            history: [...state.history, ledgerEntry('stake', -amount, game, balance)].slice(-MAX_HISTORY_ENTRIES),
+            totalWagered: round2(state.totalWagered + safeAmount),
+            history: [...state.history, ledgerEntry('stake', -safeAmount, game, balance)].slice(-MAX_HISTORY_ENTRIES),
             xp: nextXp,
             level: deriveLevel(nextXp),
             vipRank: deriveVipRank(nextXp),
@@ -197,23 +201,29 @@ export const walletStore = create<WalletState>((set, get) => ({
 
     creditReturn(amount, game, meta) {
         if (!finiteNonNegative(amount)) return false
+        const safeAmount = round2(amount)
+        if (!finiteNonNegative(safeAmount)) return false
         const state = get()
-        const balance = state.balance + amount
+        const balance = round2(state.balance + safeAmount)
+        if (!finiteNonNegative(balance)) return false
         set({
             balance,
-            totalWon: state.totalWon + amount,
-            history: [...state.history, ledgerEntry('return', amount, game, balance, meta)].slice(-MAX_HISTORY_ENTRIES),
+            totalWon: round2(state.totalWon + safeAmount),
+            history: [...state.history, ledgerEntry('return', safeAmount, game, balance, meta)].slice(-MAX_HISTORY_ENTRIES),
         })
         return true
     },
 
     claimPracticeCredits(amount = 100) {
         if (!finitePositive(amount)) return false
+        const safeAmount = round2(amount)
+        if (!finitePositive(safeAmount)) return false
         const state = get()
-        const balance = state.balance + amount
+        const balance = round2(state.balance + safeAmount)
+        if (!finiteNonNegative(balance)) return false
         set({
             balance,
-            history: [...state.history, ledgerEntry('practice-credit', amount, undefined, balance)].slice(-MAX_HISTORY_ENTRIES),
+            history: [...state.history, ledgerEntry('practice-credit', safeAmount, undefined, balance)].slice(-MAX_HISTORY_ENTRIES),
         })
         return true
     },
@@ -258,22 +268,25 @@ export const walletStore = create<WalletState>((set, get) => ({
 
     claimMilestone(milestoneId, reward, title) {
         if (!milestoneId || !finitePositive(reward)) return false
+        const safeReward = round2(reward)
+        if (!finitePositive(safeReward)) return false
         const state = get()
         if (state.claimedMilestones.includes(milestoneId)) return false
-        const balance = state.balance + reward
+        const balance = round2(state.balance + safeReward)
+        if (!finiteNonNegative(balance)) return false
         set({
             balance,
             claimedMilestones: [...state.claimedMilestones, milestoneId],
             history: [
                 ...state.history,
-                ledgerEntry('practice-credit', reward, undefined, balance, { milestoneId }),
+                ledgerEntry('practice-credit', safeReward, undefined, balance, { milestoneId }),
             ].slice(-MAX_HISTORY_ENTRIES),
             toasts: [
                 ...state.toasts,
                 {
                     id: makeId('toast'),
                     title: title ? `Milestone: ${title}` : 'Milestone Claimed',
-                    message: `+${reward.toLocaleString('en-US')} GC practice credits granted.`,
+                    message: `+${safeReward.toLocaleString('en-US')} GC practice credits granted.`,
                     tone: 'success' as const,
                     createdAt: Date.now(),
                 } satisfies ToastItem,

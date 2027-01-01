@@ -6,7 +6,7 @@ import { formatCredits, formatMultiplier } from '../../core/format'
 import { nextInt } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
-import { getSlotTemplate, PixiSlotCabinet, slotTemplates, type PixiSlotCabinetHandle, type SlotEvaluation } from '../../engines/slot'
+import { getSlotTemplate, PixiSlotCabinet, type PixiSlotCabinetHandle, type SlotEvaluation } from '../../engines/slot'
 
 const TEMPLATE_ID = 'tome-of-life' as const
 
@@ -53,21 +53,10 @@ export function TomeOfLifeGame() {
   const [bigWin, setBigWin] = useState<BetResult | null>(null)
   const [paytableOpen, setPaytableOpen] = useState(false)
   const [chapter, setChapter] = useState(1)
-  const [rowsConfigured, setRowsConfigured] = useState(false)
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const pushToast = useWalletStore((state) => state.pushToast)
-  const template = useMemo(() => getSlotTemplate(TEMPLATE_ID), [rowsConfigured])
-
-  useEffect(() => {
-    const original = slotTemplates[TEMPLATE_ID]
-    if (original.rows === 3) return undefined
-    slotTemplates[TEMPLATE_ID] = { ...original, rows: 3 }
-    setRowsConfigured(true)
-    return () => {
-      slotTemplates[TEMPLATE_ID] = original
-    }
-  }, [])
+  const template = useMemo(() => getSlotTemplate(TEMPLATE_ID), [])
 
   useEffect(() => {
     mountedRef.current = true

@@ -2,25 +2,23 @@ import { useMemo, useRef, useState } from 'react'
 import { GameWorkspace } from '../../ui'
 import { PixiPrizeWheel, type PrizeWheelSegment } from '../../engines/wheel'
 import { nextRoll } from '../../core/rng'
+import { round2 } from '../../core/format'
+import { COLOR_PICK_CONFIG, COLOR_PICK_ORDER, COLOR_PICK_WHEEL, type ColorPickChoice } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
-type ColorChoice = 'Emerald' | 'Sapphire' | 'Ruby' | 'Gold'
+type ColorChoice = ColorPickChoice
 type Round = { stake: number; predicted: ColorChoice; index: number; roll: number; nonce: number }
 
-const COLORS: Record<ColorChoice, { multiplier: number; hex: string }> = {
-  Emerald: { multiplier: 2, hex: '#149b76' },
-  Sapphire: { multiplier: 3, hex: '#2773bd' },
-  Ruby: { multiplier: 5, hex: '#bd3d52' },
-  Gold: { multiplier: 14, hex: '#d29a31' },
-}
-const ORDER: ColorChoice[] = ['Emerald', 'Sapphire', 'Ruby', 'Gold']
+const COLORS = COLOR_PICK_CONFIG
+const ORDER = COLOR_PICK_ORDER
 
-const segments: PrizeWheelSegment[] = Array.from({ length: 16 }, (_, index) => {
-  const choice = ORDER[index % ORDER.length]
-  return { label: `${COLORS[choice].multiplier}×`, value: choice, color: COLORS[choice].hex }
-})
+const segments: PrizeWheelSegment[] = COLOR_PICK_WHEEL.map((choice) => ({
+  label: `${COLORS[choice].multiplier}×`,
+  value: choice,
+  color: COLORS[choice].hex,
+}))
 
 function resultId() {
   return `color-${Date.now().toString(36)}-${Math.trunc(performance.now())}`
@@ -57,7 +55,7 @@ export function ColorPickGame() {
     const landed = String(segment.value) as ColorChoice
     const match = landed === round.predicted
     const multiplier = COLORS[landed]?.multiplier ?? 0
-    const payout = match ? round.stake * multiplier : 0
+    const payout = match ? round2(round.stake * multiplier) : 0
     creditReturn(payout, 'color', { color: landed, multiplier, segment: index, nonce: round.nonce })
     if (payout > 0) {
       playSound(multiplier >= 5 ? 'bigwin' : 'win')
@@ -103,7 +101,7 @@ export function ColorPickGame() {
           <div className="absolute inset-0 grid place-items-center"><span className="rounded-full border border-white/20 bg-black/55 px-3 py-1 text-xs font-semibold text-white backdrop-blur">{predicted} · {currentChoice.multiplier}×</span></div>
         </PixiPrizeWheel>
       </div>
-      <p className="text-center text-xs text-slate-500">The highlighted swatch is your prediction. Four equal color groups fill the wheel.</p>
+      <p className="text-center text-xs text-slate-500">The highlighted swatch is your prediction. Sixteen weighted color slices match each return tier.</p>
     </div>
   </GameWorkspace>
 }

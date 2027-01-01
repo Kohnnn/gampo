@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { GameWorkspace } from '../../ui'
 import { PixiRunnerCanvas, OdometerDisplay } from '../../engines/curve'
 import { nextRange, nextRoll } from '../../core/rng'
+import { dinoCrashPointFromRoll } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
@@ -38,6 +39,7 @@ export function DinoGame() {
   const [jumping, setJumping] = useState(false)
   const [distance, setDistance] = useState(0)
   const [multiplier, setMultiplier] = useState(1)
+  const [crashPoint, setCrashPoint] = useState(2)
   const [stake, setStake] = useState(0)
   const [roundNonce, setRoundNonce] = useState<number>()
   const [cashoutFlash, setCashoutFlash] = useState(false)
@@ -48,6 +50,7 @@ export function DinoGame() {
     (cashOut: boolean) => {
       if (!running || stake <= 0) return
       if (cashOut) {
+        if (multiplier <= 1) return
         const payout = round2(stake * multiplier)
         creditReturn(payout, 'dino', {
           distance: Math.round(distance),
@@ -89,8 +92,10 @@ export function DinoGame() {
     (nextStake: number) => {
       if (!placeStake(nextStake, 'dino')) return
       const fairness = nextRoll('dino')
+      const sampledCrash = dinoCrashPointFromRoll(fairness.roll)
       setStake(nextStake)
       setRoundNonce(fairness.nonce)
+      setCrashPoint(sampledCrash)
       setRunning(true)
       setCrashed(false)
       setJumping(false)
@@ -139,12 +144,16 @@ export function DinoGame() {
 
   useEffect(() => {
     if (!running) return undefined
+    if (multiplier >= crashPoint) {
+      settle(false)
+      return undefined
+    }
     const timer = window.setInterval(() => {
       setDistance((current) => current + nextRange('dino-distance', 2.4, 4.8))
-      setMultiplier((current) => Math.min(12, current + nextRange('dino-multiplier', 0.012, 0.026)))
+      setMultiplier((current) => Math.min(crashPoint, current + nextRange('dino-multiplier', 0.012, 0.026)))
     }, reducedMotion ? 120 : 70)
     return () => window.clearInterval(timer)
-  }, [reducedMotion, running])
+  }, [crashPoint, multiplier, reducedMotion, running, settle])
 
   const status = useMemo(
     () =>
@@ -163,7 +172,7 @@ export function DinoGame() {
       game="dino"
       onPlay={startRun}
       activeRound={running}
-      onCashOut={running ? () => settle(true) : undefined}
+      onCashOut={running && multiplier > 1 ? () => settle(true) : undefined}
       results={results}
     >
       <div className="grid gap-5 lg:grid-cols-[1fr_260px]">
@@ -221,7 +230,7 @@ export function DinoGame() {
           <button
             type="button"
             onClick={() => settle(true)}
-            disabled={!running}
+            disabled={!running || multiplier <= 1}
             className="rounded-xl border border-emerald-300/70 bg-emerald-400/20 px-4 py-3 text-sm font-black text-emerald-100 shadow-[0_0_30px_rgba(52,211,153,.35)] transition hover:bg-emerald-400/30 disabled:opacity-40"
           >
             Cash Out {running ? formatMultiplier(multiplier) : 'Before Impact'}

@@ -1,17 +1,18 @@
 import { useCallback, useRef, useState } from 'react'
 import { PixiPlinkoBoard, type PlinkoRisk } from '../../engines/showcase'
 import { GameWorkspace } from '../../ui'
-import { nextInt, nextRoll } from '../../core/rng'
+import { nextFloat, nextRoll } from '../../core/rng'
 import { round2 } from '../../core/format'
+import { PLINKO_PEG_STEPS, plinkoBucketFromRolls } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
 const risks: PlinkoRisk[] = ['low', 'medium', 'high']
-const ladders: Record<PlinkoRisk, number[]> = {
-  low: [1.4, 1.15, 1, 0.85, 0.7, 0.85, 1, 1.15, 1.4],
-  medium: [5, 2, 1.4, 0.9, 0.5, 0.9, 1.4, 2, 5],
-  high: [15, 5, 2, 0.5, 0.2, 0.5, 2, 5, 15],
+
+function sampleBinomialBucket(): number {
+  const steps = Array.from({ length: PLINKO_PEG_STEPS }, (_, idx) => nextFloat(`plinko:peg:${idx}`))
+  return plinkoBucketFromRolls(steps)
 }
 
 function readDockStake(game: string, fallback: number): number {
@@ -39,7 +40,6 @@ export function PlinkoGame() {
 
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
-  const multipliers = ladders[risk]
 
   const startDrop = useCallback(
     (amount: number) => {
@@ -51,11 +51,11 @@ export function PlinkoGame() {
       setRemaining(balls)
       setRunning(true)
       setRoundKey((value) => value + 1)
-      setTargetBucket(nextInt(`plinko:bucket:${Date.now()}`, multipliers.length))
+      setTargetBucket(sampleBinomialBucket())
       playSound('chip')
       return true
     },
-    [balls, multipliers.length, placeStake, running],
+    [balls, placeStake, running],
   )
 
   const onPlay = useCallback(
@@ -103,7 +103,7 @@ export function PlinkoGame() {
       if (nextRemaining > 0) {
         setRemaining(nextRemaining)
         setRoundKey((value) => value + 1)
-        setTargetBucket(nextInt(`plinko:bucket:${receipt.nonce}`, multipliers.length))
+        setTargetBucket(sampleBinomialBucket())
       } else {
         setRemaining(0)
         setRunning(false)
@@ -115,7 +115,7 @@ export function PlinkoGame() {
         }
       }
     },
-    [creditReturn, remaining, risk, rows, stake, multipliers.length],
+    [creditReturn, remaining, risk, rows, stake],
   )
 
   return (

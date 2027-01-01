@@ -1,8 +1,9 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { GameWorkspace } from '../../ui/GameWorkspace'
 import { OdometerDisplay } from '../../engines/curve'
 import { formatMultiplier, formatPct, round2 } from '../../core/format'
+import { evaluateLimbo, limboWinChance } from '../../core/gameMath'
 import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
@@ -24,6 +25,14 @@ export function LimboGame() {
   const [rolling, setRolling] = useState(false)
   const [results, setResults] = useState<BetResult[]>([])
   const lastStakeRef = useRef(10)
+  const timerRef = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+  }, [])
 
   const executeRound = useCallback(
     (stake: number): Promise<{ profit: number; won: boolean }> => {
@@ -34,21 +43,23 @@ export function LimboGame() {
       setRolling(true)
       playSound('spin')
       const receipt = nextRoll('limbo')
-      const generated = Number((1.01 + Math.pow(Math.max(0.0001, receipt.roll), 2.35) * 9998.99).toFixed(2))
+      const evaluation = evaluateLimbo(receipt.roll, target)
 
       return new Promise((resolve) => {
-        window.setTimeout(() => {
-          setRolled(generated)
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null
+          setRolled(evaluation.generated)
           setRollSeq((s) => s + 1)
           setRolling(false)
-          const won = generated >= target
-          const chance = Math.max(0.01, Math.min(99, (1 / target) * 97))
-          const multiplier = Number((100 / chance).toFixed(4))
-          const payout = won ? round2(stake * multiplier) : 0
+          const payout = evaluation.won ? round2(stake * evaluation.multiplier) : 0
           const net = round2(payout - stake)
-          if (won) {
-            creditReturn(payout, 'limbo', { target, chance, roll: receipt.roll })
-            playSound(target >= 10 ? 'bigwin' : 'win')
+          if (evaluation.won) {
+            creditReturn(payout, 'limbo', {
+              target: evaluation.target,
+              chance: evaluation.chance,
+              roll: receipt.roll,
+            })
+            playSound(evaluation.target >= 10 ? 'bigwin' : 'win')
           } else {
             playSound('lose')
           }
@@ -58,16 +69,20 @@ export function LimboGame() {
             stake,
             payout,
             net,
-            multiplier: won ? multiplier : 0,
-            won,
+            multiplier: evaluation.multiplier,
+            won: evaluation.won,
             nonce: receipt.nonce,
             roll: receipt.roll,
             fairness: receipt,
             createdAt: Date.now(),
-            meta: { target, generated, chance },
+            meta: {
+              target: evaluation.target,
+              generated: evaluation.generated,
+              chance: evaluation.chance,
+            },
           }
           setResults((current) => [result, ...current].slice(0, 12))
-          resolve({ profit: net, won })
+          resolve({ profit: net, won: evaluation.won })
         }, 240)
       })
     },
@@ -86,7 +101,7 @@ export function LimboGame() {
     return executeRound(stake)
   }, [executeRound])
 
-  const winChance = Math.max(0.01, Math.min(99, (1 / target) * 97))
+  const winChance = limboWinChance(target)
 
   return (
     <GameWorkspace

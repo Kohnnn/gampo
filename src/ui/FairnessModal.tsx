@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CheckCircle2, Copy, RefreshCw, ShieldCheck, X } from 'lucide-react'
-import { getFairnessState, rotateSeeds, verifyRoll } from '../core/rng'
+import { getFairnessState, rotateSeeds, sha256Hex, verifyRoll } from '../core/rng'
 
 export interface FairnessModalProps {
   open: boolean
@@ -18,7 +18,9 @@ export function FairnessModal({ open, onClose, game = 'gampo', nonce }: Fairness
 
   if (!open) return null
 
-  const hash = state.serverSeed || 'Generate a round to reveal the server seed hash'
+  const hash = state.serverSeed
+    ? sha256Hex(state.serverSeed)
+    : 'Generate a round to reveal the server seed hash'
 
   return (
     <div

@@ -5,12 +5,13 @@ import confetti from 'canvas-confetti'
 import type { BetResult } from '../../core/types'
 import { nextFloat, nextInt, nextRoll, shuffle } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { SNAKES_MULTIPLIERS, snakesStepFromDice } from '../../core/gameMath'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import { GameWorkspace } from '../../ui/GameWorkspace'
 import { LaneBoard, type Lane } from '../../engines/grid'
 
-const MULTIPLIERS = [1, 1.12, 1.28, 1.5, 1.8, 2.2, 2.8, 3.6, 4.8, 6.4]
+const MULTIPLIERS = SNAKES_MULTIPLIERS
 
 export function SnakesGame() {
   const [stake, setStake] = useState(10)
@@ -30,27 +31,32 @@ export function SnakesGame() {
 
   const lanes = useMemo<Lane[]>(
     () =>
-      MULTIPLIERS.map((value, index) => ({
-        label:
-          index === 0
-            ? 'Start · 1.00×'
-            : index === MULTIPLIERS.length - 1
-              ? `Nest · ${value}×`
-              : viperTiles.has(index)
-                ? `Viper ${index}`
-                : `Tile ${index} · ${value}×`,
-        progress: index <= position ? 1 : 0.12,
-        status:
-          index < position
-            ? 'safe'
-            : index === position
-              ? 'active'
-              : viperTiles.has(index)
-                ? 'hazard'
-                : 'locked',
-        color: viperTiles.has(index) ? 0xed4163 : index === position ? 0xffce00 : 0x00e701,
-      })),
-    [position, viperTiles],
+      MULTIPLIERS.map((value, index) => {
+        const showViper = !active && viperTiles.has(index)
+        return {
+          label:
+            index === 0
+              ? 'Start · 1.00×'
+              : index === MULTIPLIERS.length - 1
+                ? `Nest · ${value}×`
+                : showViper
+                  ? `Viper ${index}`
+                  : `Tile ${index} · ${value}×`,
+          progress: index <= position ? 1 : 0.12,
+          status:
+            index < position
+              ? 'safe'
+              : index === position
+                ? showViper
+                  ? 'hazard'
+                  : 'active'
+                : showViper
+                  ? 'hazard'
+                  : 'locked',
+          color: showViper ? 0xed4163 : index === position ? 0xffce00 : 0x00e701,
+        }
+      }),
+    [active, position, viperTiles],
   )
 
   const finish = (payout: number, won: boolean, text: string) => {
@@ -105,7 +111,7 @@ export function SnakesGame() {
     setDice([first, second])
     setRollKey((k) => k + 1)
     playSound('tick')
-    const nextPosition = Math.min(MULTIPLIERS.length - 1, position + Math.max(1, Math.ceil((first + second) / 3)))
+    const nextPosition = Math.min(MULTIPLIERS.length - 1, position + snakesStepFromDice(first, second))
     const viper = viperTiles.has(nextPosition) && nextPosition < MULTIPLIERS.length - 1
     if (viper) {
       playSound('explode')
@@ -167,7 +173,7 @@ export function SnakesGame() {
         <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
           {MULTIPLIERS.map((m, idx) => {
             const isHere = idx === position
-            const isViper = viperTiles.has(idx)
+            const isViper = !active && viperTiles.has(idx)
             const passed = idx < position
             return (
               <motion.div
