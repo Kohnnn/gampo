@@ -137,10 +137,14 @@ export function HiloGame() {
   }, [bigWin])
 
   const turboMode = useWalletStore((s) => s.turboMode)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
   const oddsMode = oddsModeStore((s) => s.mode)
   const effectiveRtp = oddsBoostedRtp(0.97, oddsMode)
+  const isHotStreak = streak >= 3
+  const isBlazingStreak = streak >= 5
+  const isInfernoStreak = streak >= 8
 
   const odds = useMemo(() => {
     const isAce = current.value === 1
@@ -368,10 +372,47 @@ export function HiloGame() {
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,rgba(16,185,129,0.06),transparent_60%)]"
         />
 
-        {/* Top Row: Live Streak Telemetry + Animated Streak Multiplier Ladder Pills */}
+        {/* Top Row: Live Escalating Streak Flame Pill + Animated Streak Multiplier Ladder Pills */}
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 rounded-xl border border-amber-400/35 bg-[var(--bg-panel)]/90 px-3.5 py-2 shadow-[0_0_20px_rgba(251,191,36,0.12)]">
-            <Flame className="h-4 w-4 text-amber-400" />
+          <motion.div
+            key={`streak-pill-${streak}`}
+            animate={
+              isHotStreak && !reducedMotion
+                ? { scale: [1, 1.045, 1] }
+                : { scale: 1 }
+            }
+            transition={{ duration: 0.35 }}
+            className={`relative flex flex-wrap items-center gap-2.5 rounded-xl border px-3.5 py-2 transition-all ${
+              isInfernoStreak
+                ? 'border-rose-400 bg-gradient-to-r from-rose-500/25 via-amber-500/25 to-emerald-500/20 shadow-[0_0_28px_rgba(244,63,94,0.45)]'
+                : isBlazingStreak
+                  ? 'border-orange-400 bg-gradient-to-r from-orange-500/25 via-amber-400/20 to-[#0d1924] shadow-[0_0_26px_rgba(249,115,22,0.42)]'
+                  : isHotStreak
+                    ? 'border-amber-300 bg-gradient-to-r from-amber-500/25 via-orange-500/15 to-[#0d1924] shadow-[0_0_22px_rgba(251,191,36,0.36)]'
+                    : 'border-amber-400/35 bg-[var(--bg-panel)]/90 shadow-[0_0_18px_rgba(251,191,36,0.12)]'
+            }`}
+          >
+            <motion.span
+              animate={
+                isHotStreak && !reducedMotion
+                  ? { scale: [1, 1.22, 1], rotate: [-6, 6, -4, 0] }
+                  : { scale: 1, rotate: 0 }
+              }
+              transition={isHotStreak && !reducedMotion ? { duration: 1.1, repeat: Infinity } : undefined}
+              className="inline-flex shrink-0"
+            >
+              <Flame
+                className={`h-4 w-4 ${
+                  isInfernoStreak
+                    ? 'text-rose-400 drop-shadow-[0_0_8px_rgba(244,63,94,0.9)]'
+                    : isBlazingStreak
+                      ? 'text-orange-400 drop-shadow-[0_0_8px_rgba(249,115,22,0.85)]'
+                      : isHotStreak
+                        ? 'text-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.85)]'
+                        : 'text-amber-400'
+                }`}
+              />
+            </motion.span>
             <div className="flex items-baseline gap-2">
               <span className="text-lg font-black text-amber-300 tabular-nums">
                 {multiplier.toFixed(2)}×
@@ -380,6 +421,19 @@ export function HiloGame() {
                 {active ? formatCredits(livePayout) : `${streak} streak`}
               </span>
             </div>
+            {isHotStreak && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black tracking-wider uppercase tabular-nums ${
+                  isInfernoStreak
+                    ? 'border-rose-300/80 bg-rose-500/30 text-rose-100'
+                    : isBlazingStreak
+                      ? 'border-orange-300/80 bg-orange-500/30 text-orange-100'
+                      : 'border-amber-300/80 bg-amber-400/25 text-amber-100'
+                }`}
+              >
+                {isInfernoStreak ? 'Inferno' : isBlazingStreak ? 'Blazing' : '3+ Streak'} · {streak}×
+              </span>
+            )}
             {active && streak > 0 && (
               <button
                 type="button"
@@ -390,15 +444,15 @@ export function HiloGame() {
                 Collect
               </button>
             )}
-          </div>
+          </motion.div>
 
           {/* Animated Streak Multiplier Ladder Pills */}
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
             {streakLadder.map((rung) => (
               <motion.span
                 key={`rung-${rung.step}`}
-                layout
-                animate={rung.current ? { scale: [1, 1.08, 1] } : { scale: 1 }}
+                layout={!reducedMotion}
+                animate={rung.current && !reducedMotion ? { scale: [1, 1.08, 1] } : { scale: 1 }}
                 className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-extrabold tabular-nums transition ${
                   rung.current
                     ? 'border-emerald-400 bg-emerald-400/20 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.4)]'
@@ -413,9 +467,9 @@ export function HiloGame() {
           </div>
         </div>
 
-        {/* Live Dual Probability Split Bar (Emerald Higher vs Amber Lower) */}
+        {/* Live Dual Higher vs Lower Probability Split Bar + 13-Rank Visual Ruler */}
         <div className="relative z-10 w-full rounded-xl border border-white/10 bg-[#0b1622]/90 p-3 shadow-inner">
-          <div className="mb-1.5 flex items-center justify-between text-xs font-extrabold tabular-nums">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-xs font-extrabold tabular-nums">
             <span className="inline-flex items-center gap-1.5 text-emerald-400">
               <ArrowUp className="h-3.5 w-3.5" />
               {odds.higherLabel} {(odds.higherProb * 100).toFixed(1)}% · {odds.higherMult.toFixed(2)}×
@@ -425,25 +479,52 @@ export function HiloGame() {
               <ArrowDown className="h-3.5 w-3.5" />
             </span>
           </div>
-          <div className="relative flex h-3 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/10">
+          <div className="relative flex h-5 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/10">
             <motion.div
-              className="h-full bg-gradient-to-r from-emerald-500 to-emerald-400 shadow-[0_0_14px_rgba(16,185,129,0.6)]"
-              animate={{ width: `${Math.max(8, Math.min(92, odds.higherSharePct))}%` }}
-              transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-            />
-            <div className="w-[2px] shrink-0 bg-white/80" />
+              className="flex h-full items-center justify-start bg-gradient-to-r from-emerald-600 via-emerald-500 to-emerald-400 px-2 text-[10px] font-black text-[#041d08] shadow-[0_0_14px_rgba(16,185,129,0.6)] tabular-nums"
+              animate={{ width: `${Math.max(14, Math.min(86, odds.higherSharePct))}%` }}
+              transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 260, damping: 28 }}
+            >
+              <span className="truncate">{Math.round(odds.higherProb * 100)}%</span>
+            </motion.div>
+            <div className="w-[2px] shrink-0 bg-white/85" />
             <motion.div
-              className="h-full flex-1 bg-gradient-to-r from-amber-500 to-amber-400 shadow-[0_0_14px_rgba(245,158,11,0.55)]"
-              animate={{ width: `${Math.max(8, Math.min(92, odds.lowerSharePct))}%` }}
-              transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-            />
+              className="flex h-full flex-1 items-center justify-end bg-gradient-to-r from-amber-500 to-amber-400 px-2 text-[10px] font-black text-[#1f1302] shadow-[0_0_14px_rgba(245,158,11,0.55)] tabular-nums"
+              animate={{ width: `${Math.max(14, Math.min(86, odds.lowerSharePct))}%` }}
+              transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 260, damping: 28 }}
+            >
+              <span className="truncate">{Math.round(odds.lowerProb * 100)}%</span>
+            </motion.div>
+          </div>
+
+          {/* 13-Rank Visual Distribution Ruler (A..K) */}
+          <div className="mt-2 grid grid-cols-13 gap-0.5 text-center" aria-hidden="true">
+            {RANKS.map((rankLabel, idx) => {
+              const rankVal = idx + 1
+              const isActiveRank = rankVal === current.value
+              const isHigherRank = rankVal > current.value
+              return (
+                <span
+                  key={rankLabel}
+                  className={`rounded py-0.5 text-[9px] font-black tabular-nums transition sm:text-[10px] ${
+                    isActiveRank
+                      ? 'bg-amber-300 text-[#1a1102] shadow-[0_0_10px_rgba(251,191,36,0.75)]'
+                      : isHigherRank
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-amber-500/15 text-amber-300/85'
+                  }`}
+                >
+                  {rankLabel}
+                </span>
+              )
+            })}
           </div>
         </div>
 
         {/* Center 3D Card Pedestal + Decision Buttons */}
         <div className="relative z-10 flex flex-col items-center justify-center gap-6 sm:flex-row sm:gap-10">
-          {/* 3D Card Deck Stack with smooth flip / skip transitions */}
-          <div className="relative flex items-center justify-center [perspective:1100px]">
+          {/* Crisp 3D Two-Sided Card-Flip Pedestal */}
+          <div className="relative flex items-center justify-center [perspective:1200px]">
             <span
               aria-hidden="true"
               className="pointer-events-none absolute -left-2.5 top-2.5 h-full w-full rounded-[13px] border border-[#d6b25e]/40 bg-[#102230] shadow-lg"
@@ -455,33 +536,67 @@ export function HiloGame() {
             <AnimatePresence mode="wait">
               <motion.div
                 key={current.id}
+                style={{ transformStyle: 'preserve-3d' }}
                 initial={
-                  turboMode
-                    ? { opacity: 0, scale: 0.95 }
-                    : lastAction === 'skip'
-                      ? { opacity: 0, x: 46, rotateZ: 8, scale: 0.9 }
-                      : { opacity: 0, y: -18, rotateY: -65, scale: 0.92 }
+                  reducedMotion
+                    ? { opacity: 0 }
+                    : turboMode
+                      ? { opacity: 0, scale: 0.94, rotateY: -40 }
+                      : lastAction === 'skip'
+                        ? { opacity: 0, x: 48, rotateZ: 8, scale: 0.9 }
+                        : { opacity: 0.65, y: -16, rotateY: -165, scale: 0.92 }
                 }
                 animate={{ opacity: 1, x: 0, y: 0, rotateY: 0, rotateZ: 0, scale: 1 }}
                 exit={
-                  lastAction === 'skip'
-                    ? { opacity: 0, x: -46, rotateZ: -10, scale: 0.9 }
-                    : { opacity: 0, y: 14, rotateY: 45, scale: 0.92 }
+                  reducedMotion
+                    ? { opacity: 0 }
+                    : lastAction === 'skip'
+                      ? { opacity: 0, x: -48, rotateZ: -10, scale: 0.9 }
+                      : { opacity: 0, y: 12, rotateY: 85, scale: 0.92 }
                 }
-                transition={turboMode ? { duration: 0.08 } : { type: 'spring', stiffness: 300, damping: 23 }}
+                transition={
+                  reducedMotion
+                    ? { duration: 0.05 }
+                    : turboMode
+                      ? { duration: 0.1 }
+                      : { type: 'spring', stiffness: 260, damping: 22 }
+                }
                 className="relative"
               >
-                <CrispPlayingCard
-                  rank={current.rank}
-                  suit={current.suit}
-                  highlight={
-                    outcomeTone === 'win' || outcomeTone === 'cashout'
-                      ? 'win'
-                      : outcomeTone === 'bust'
-                        ? 'bust'
-                        : 'neutral'
-                  }
-                />
+                {/* Embossed Card Back visible during 3D flip */}
+                <div
+                  aria-hidden="true"
+                  style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
+                  className="pointer-events-none absolute inset-0 rounded-[13px] border-2 border-amber-300/75 bg-[radial-gradient(circle_at_50%_40%,#1e3a5f,#0b1726_80%)] p-2 shadow-xl"
+                >
+                  <div className="flex h-full w-full items-center justify-center rounded-[8px] border border-dashed border-amber-300/50 bg-[repeating-linear-gradient(45deg,rgba(251,191,36,0.08)_0_6px,transparent_6px_12px)]">
+                    <span className="text-lg font-black tracking-widest text-amber-300/90">GP</span>
+                  </div>
+                </div>
+
+                {/* Front Playing Card Face + Diagonal Specular Sheen */}
+                <div style={{ backfaceVisibility: 'hidden' }} className="relative overflow-hidden rounded-[13px]">
+                  <CrispPlayingCard
+                    rank={current.rank}
+                    suit={current.suit}
+                    highlight={
+                      outcomeTone === 'win' || outcomeTone === 'cashout'
+                        ? 'win'
+                        : outcomeTone === 'bust'
+                          ? 'bust'
+                          : 'neutral'
+                    }
+                  />
+                  {!reducedMotion && !turboMode && (
+                    <motion.span
+                      aria-hidden="true"
+                      initial={{ x: '-130%', opacity: 0.75 }}
+                      animate={{ x: '170%', opacity: 0 }}
+                      transition={{ duration: 0.52, ease: 'easeOut' }}
+                      className="pointer-events-none absolute inset-y-0 left-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/65 to-transparent"
+                    />
+                  )}
+                </div>
               </motion.div>
             </AnimatePresence>
           </div>

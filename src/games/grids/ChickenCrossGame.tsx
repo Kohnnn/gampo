@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { AlertTriangle, Coins, Footprints, ShieldCheck, Signpost } from 'lucide-react'
+import { AlertTriangle, Coins, Footprints, ShieldCheck, Signpost, Sparkles } from 'lucide-react'
 import confetti from 'canvas-confetti'
 import type { BetResult } from '../../core/types'
 import { nextFloat, nextRoll } from '../../core/rng'
@@ -51,11 +51,15 @@ export function ChickenCrossGame() {
   const [laneIndex, setLaneIndex] = useState(-1)
   const [bustLane, setBustLane] = useState<number | null>(null)
   const [multiplier, setMultiplier] = useState(1)
+  const [hopGlowKey, setHopGlowKey] = useState(0)
   const [winBanner, setWinBanner] = useState<{ multiplier: number; payout: number; profit: number } | null>(null)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
+  const trackScrollRef = useRef<HTMLDivElement | null>(null)
+
   const balance = useWalletStore((state) => state.balance)
+  const reducedMotion = useWalletStore((state) => state.reducedMotion)
   const turboMode = useWalletStore((state) => state.turboMode)
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
@@ -69,6 +73,16 @@ export function ChickenCrossGame() {
     const timer = window.setTimeout(() => setBigWin(null), 2600)
     return () => window.clearTimeout(timer)
   }, [bigWin])
+
+  // Keep active lane smoothly centered inside the mobile horizontal scroll track
+  useEffect(() => {
+    const el = trackScrollRef.current
+    if (!el || el.scrollWidth <= el.clientWidth + 4) return
+    const focusLane = Math.max(0, Math.min(TOTAL_LANES - 1, active ? laneIndex + 1 : Math.max(0, laneIndex)))
+    const laneWidth = el.scrollWidth / TOTAL_LANES
+    const targetLeft = Math.max(0, laneWidth * focusLane + laneWidth / 2 - el.clientWidth / 2)
+    el.scrollTo({ left: targetLeft, behavior: reducedMotion ? 'auto' : 'smooth' })
+  }, [active, laneIndex, reducedMotion])
 
   const laneMultipliers = useMemo(
     () => config.multipliers.map((mult) => oddsPayoutMultiplier(mult, 0.97, oddsMode)),
@@ -93,14 +107,14 @@ export function ChickenCrossGame() {
     [active, bustLane, laneIndex, laneMultipliers],
   )
 
-  // Glowing milestone multiplier road signs (lanes 1, 3, 5, 7)
-  const milestoneSigns = useMemo(
-    () => [
-      { laneIdx: 0, label: 'Mile 1', mult: laneMultipliers[0] },
-      { laneIdx: 2, label: 'Mile 3', mult: laneMultipliers[2] },
-      { laneIdx: 4, label: 'Mile 5', mult: laneMultipliers[4] },
-      { laneIdx: 6, label: 'Coop', mult: laneMultipliers[6] },
-    ],
+  // Complete 7-lane glowing multiplier road markers
+  const roadMarkers = useMemo(
+    () =>
+      laneMultipliers.map((mult, laneIdx) => ({
+        laneIdx,
+        label: laneIdx === TOTAL_LANES - 1 ? 'Coop' : `L${laneIdx + 1}`,
+        mult,
+      })),
     [laneMultipliers],
   )
 
@@ -122,7 +136,7 @@ export function ChickenCrossGame() {
       setWinBanner({ multiplier: finalMult, payout: round2(payout), profit: round2(payout - stake) })
       if (finalMult >= getBigWinThreshold('chickencross')) {
         setBigWin({ amount: round2(payout), multiplier: finalMult })
-      } else if (finalMult >= 2) {
+      } else if (finalMult >= 2 && !reducedMotion) {
         confetti({ particleCount: 70, spread: 68, origin: { y: 0.58 } })
       }
     } else {
@@ -157,6 +171,7 @@ export function ChickenCrossGame() {
     const nextMultiplier = laneMultipliers[nextLane]
     setLaneIndex(nextLane)
     setMultiplier(nextMultiplier)
+    setHopGlowKey((current) => current + 1)
     if (nextLane >= TOTAL_LANES - 1) {
       const payout = round2(stake * nextMultiplier)
       creditReturn(payout, 'chickencross', { difficulty, multiplier: nextMultiplier, reason: 'coop' })
@@ -243,13 +258,13 @@ export function ChickenCrossGame() {
         </div>
       }
     >
-      <div className="relative mx-auto flex w-full max-w-4xl flex-col gap-3.5 rounded-2xl border border-amber-400/25 bg-[radial-gradient(ellipse_at_50%_10%,#172636_0%,#0b141e_70%)] p-4 shadow-[0_22px_54px_rgba(0,0,0,0.5)] sm:p-5">
+      <div className="relative mx-auto flex w-full max-w-4xl flex-col gap-3.5 overflow-hidden rounded-2xl border border-amber-400/25 bg-[radial-gradient(ellipse_at_50%_10%,#172636_0%,#0b141e_70%)] p-3.5 shadow-[0_22px_54px_rgba(0,0,0,0.5)] sm:p-5">
         {/* Top Row: Safe-Lane vs Hazard Indicators + Recent Results Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <motion.div
               key={multiplier}
-              initial={{ scale: 0.9 }}
+              initial={reducedMotion ? false : { scale: 0.9 }}
               animate={{ scale: 1 }}
               className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-primary)]/45 bg-[var(--accent-primary)]/12 px-3.5 py-1 text-xs font-black text-[var(--accent-primary)] tabular-nums"
             >
@@ -286,31 +301,65 @@ export function ChickenCrossGame() {
           </div>
         </div>
 
-        {/* Glowing Highway Gantry Milestone Multiplier Road Signs */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/30 bg-[#08241b]/85 px-3 py-2 shadow-[inset_0_1px_0_rgba(16,185,129,0.2)]">
-          <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.2em] text-emerald-300">
-            <Signpost className="h-3.5 w-3.5 text-amber-300" />
-            Highway Milestones
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {milestoneSigns.map((sign, i) => {
-              const reached = laneIndex >= sign.laneIdx
-              const upcoming = active && laneIndex + 1 === sign.laneIdx
+        {/* Glowing Multiplier Road Markers Strip (all 7 lanes, mobile-safe scroll) */}
+        <div className="rounded-xl border border-emerald-400/30 bg-[#08241b]/85 px-3 py-2.5 shadow-[inset_0_1px_0_rgba(16,185,129,0.2)]">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.2em] text-emerald-300">
+              <Signpost className="h-3.5 w-3.5 text-amber-300" />
+              Multiplier Road Markers
+            </span>
+            <span className="text-[10px] font-bold text-amber-200/85 tabular-nums">
+              {active ? `Active: Lane ${Math.min(TOTAL_LANES, laneIndex + 2)}` : `${difficulty} Route`}
+            </span>
+          </div>
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {roadMarkers.map((marker, i) => {
+              const reached = laneIndex >= marker.laneIdx && bustLane !== marker.laneIdx
+              const busted = bustLane === marker.laneIdx
+              const isNextTarget = active && laneIndex + 1 === marker.laneIdx
               return (
-                <div key={sign.label} className="flex items-center gap-1.5">
-                  <span
-                    className={`rounded-md border px-2 py-0.5 text-[11px] font-black tabular-nums transition ${
-                      reached
-                        ? 'border-[#00e701] bg-[#00e701]/25 text-[#00e701] shadow-[0_0_12px_rgba(0,231,1,0.35)]'
-                        : upcoming
-                          ? 'border-amber-300 bg-amber-400/20 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
-                          : 'border-emerald-400/25 bg-black/35 text-emerald-100/80'
+                <div key={marker.label} className="flex shrink-0 items-center gap-1.5">
+                  <motion.button
+                    type="button"
+                    disabled={!isNextTarget}
+                    onClick={() => isNextTarget && hop()}
+                    animate={
+                      isNextTarget && !reducedMotion
+                        ? { scale: [1, 1.06, 1] }
+                        : reached && laneIndex === marker.laneIdx && !reducedMotion
+                          ? { scale: [0.92, 1.1, 1] }
+                          : { scale: 1 }
+                    }
+                    transition={
+                      isNextTarget && !reducedMotion
+                        ? { duration: 1.4, repeat: Infinity }
+                        : { duration: 0.28 }
+                    }
+                    className={`flex flex-col items-center rounded-lg border px-2.5 py-1 text-center transition ${
+                      busted
+                        ? 'border-rose-400 bg-rose-500/25 text-rose-200 shadow-[0_0_14px_rgba(244,63,94,0.45)]'
+                        : reached
+                          ? 'border-[#00e701] bg-[#00e701]/22 text-[#00e701] shadow-[0_0_14px_rgba(0,231,1,0.42)]'
+                          : isNextTarget
+                            ? 'cursor-pointer border-amber-300 bg-amber-400/22 text-amber-100 ring-1 ring-amber-300/70 shadow-[0_0_16px_rgba(251,191,36,0.45)] hover:brightness-110'
+                            : 'border-emerald-400/25 bg-black/35 text-emerald-100/75'
                     }`}
                   >
-                    {sign.mult.toFixed(1)}×
-                  </span>
-                  {i < milestoneSigns.length - 1 && (
-                    <span className="text-[10px] font-bold text-emerald-400/50">→</span>
+                    <span className="text-[8px] font-black uppercase tracking-wider opacity-80">
+                      {isNextTarget ? 'NEXT' : marker.label}
+                    </span>
+                    <span className="text-[11px] font-black tabular-nums">
+                      {marker.mult.toFixed(marker.mult >= 10 ? 1 : 2)}×
+                    </span>
+                  </motion.button>
+                  {i < roadMarkers.length - 1 && (
+                    <span
+                      className={`text-[10px] font-black ${
+                        reached ? 'text-[#00e701]' : 'text-emerald-400/40'
+                      }`}
+                    >
+                      →
+                    </span>
                   )}
                 </div>
               )
@@ -323,51 +372,102 @@ export function ChickenCrossGame() {
           {canCashOut && (
             <motion.button
               type="button"
-              initial={{ opacity: 0, y: -6 }}
+              initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               onClick={cashOut}
-              className="relative flex w-full items-center justify-between overflow-hidden rounded-xl border border-amber-300/80 bg-gradient-to-r from-amber-500/25 via-emerald-500/25 to-amber-500/25 px-4 py-2.5 text-left shadow-[0_0_24px_rgba(251,191,36,0.28)] transition hover:brightness-110"
+              className="relative flex w-full items-center justify-between gap-2 overflow-hidden rounded-xl border border-amber-300/80 bg-gradient-to-r from-amber-500/25 via-emerald-500/25 to-amber-500/25 px-3.5 py-2.5 text-left shadow-[0_0_24px_rgba(251,191,36,0.28)] transition hover:brightness-110"
             >
-              <motion.span
-                aria-hidden="true"
-                animate={{ x: ['-100%', '220%'] }}
-                transition={{ duration: 2.2, repeat: Infinity, ease: 'linear' }}
-                className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/25 to-transparent skew-x-[-20deg]"
-              />
+              {!reducedMotion && (
+                <motion.span
+                  aria-hidden="true"
+                  animate={{ x: ['-100%', '220%'] }}
+                  transition={{ duration: 2.2, repeat: Infinity, ease: 'linear' }}
+                  className="pointer-events-none absolute inset-y-0 left-0 w-1/3 skew-x-[-20deg] bg-gradient-to-r from-transparent via-white/25 to-transparent"
+                />
+              )}
               <span className="relative z-10 inline-flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amber-200">
-                <Coins className="h-4 w-4 text-amber-300" />
-                Live Cashout Ready · {formatMultiplier(multiplier)}
+                <Coins className="h-4 w-4 shrink-0 text-amber-300" />
+                Live Cashout · {formatMultiplier(multiplier)}
               </span>
-              <span className="relative z-10 rounded-lg bg-[#00e701] px-3 py-1 text-xs font-black text-[#051a05] tabular-nums shadow-[0_0_14px_rgba(0,231,1,0.45)]">
+              <span className="relative z-10 shrink-0 rounded-lg bg-[#00e701] px-3 py-1 text-xs font-black text-[#051a05] tabular-nums shadow-[0_0_14px_rgba(0,231,1,0.45)]">
                 Collect {formatCredits(liveCollectPayout)}
               </span>
             </motion.button>
           )}
         </AnimatePresence>
 
-        {/* Animated Multi-Lane Dark-Asphalt Highway */}
+        {/* Mobile-Safe Horizontal Scroll Lane Track with Active Lane Highlight + Animated Hop Glow */}
         <div className="relative">
-          <LaneBoard
-            variant="highway"
-            lanes={highwayLanes}
-            active={active}
-            activeLane={laneIndex + 1}
-            characterLane={laneIndex}
-            bustLane={bustLane}
-            turbo={turboMode}
-            onLaneClick={() => hop()}
-          />
+          <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold text-slate-400 sm:hidden">
+            <span className="inline-flex items-center gap-1 text-amber-300">
+              <Sparkles className="h-3 w-3" />
+              {active ? `Lane ${Math.min(TOTAL_LANES, laneIndex + 2)} highlighted` : 'Swipe lane track'}
+            </span>
+            <span className="tabular-nums">
+              {Math.max(0, laneIndex + 1)}/{TOTAL_LANES} cleared
+            </span>
+          </div>
+
+          <div
+            ref={trackScrollRef}
+            className="no-scrollbar relative w-full overflow-x-auto rounded-2xl"
+          >
+            <div className="relative min-w-[540px] sm:min-w-0">
+              {/* Active Target Lane Spotlight Column Highlight */}
+              {active && bustLane === null && laneIndex + 1 < TOTAL_LANES && (
+                <motion.div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-2.5 z-20 rounded-xl border-2 border-amber-300/85 bg-amber-400/[0.08] shadow-[inset_0_0_24px_rgba(251,191,36,0.22),0_0_22px_rgba(251,191,36,0.26)]"
+                  style={{
+                    width: `${100 / TOTAL_LANES}%`,
+                    left: `${((laneIndex + 1) / TOTAL_LANES) * 100}%`,
+                  }}
+                  animate={reducedMotion ? { opacity: 0.9 } : { opacity: [0.65, 1, 0.65] }}
+                  transition={reducedMotion ? { duration: 0 } : { duration: 1.35, repeat: Infinity, ease: 'easeInOut' }}
+                />
+              )}
+
+              {/* Animated Lane Hop Radial Emerald-Gold Glow Burst */}
+              <AnimatePresence>
+                {hopGlowKey > 0 && laneIndex >= 0 && bustLane === null && !reducedMotion && (
+                  <motion.div
+                    key={`hop-glow-${hopGlowKey}`}
+                    aria-hidden="true"
+                    initial={{ opacity: 0.95, scale: 0.65 }}
+                    animate={{ opacity: 0, scale: 1.35 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: turboMode ? 0.25 : 0.62, ease: 'easeOut' }}
+                    className="pointer-events-none absolute top-1/2 z-30 h-32 w-32 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(0,231,1,0.72)_0%,rgba(251,191,36,0.34)_45%,transparent_75%)] blur-md"
+                    style={{
+                      left: `${((laneIndex + 0.5) / TOTAL_LANES) * 100}%`,
+                    }}
+                  />
+                )}
+              </AnimatePresence>
+
+              <LaneBoard
+                variant="highway"
+                lanes={highwayLanes}
+                active={active}
+                activeLane={laneIndex + 1}
+                characterLane={laneIndex}
+                bustLane={bustLane}
+                turbo={turboMode}
+                onLaneClick={() => hop()}
+              />
+            </div>
+          </div>
 
           {/* Floating Win Modal */}
           <AnimatePresence>
             {winBanner && !active && (
               <motion.button
                 type="button"
-                initial={{ opacity: 0, scale: 0.86 }}
+                initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.86 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.9 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: reducedMotion ? 0 : 0.2 }}
                 onClick={() => setWinBanner(null)}
                 className="absolute left-1/2 top-1/2 z-30 flex min-w-[210px] -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-2xl border-[3px] border-[#00e701] bg-[var(--bg-panel)]/95 px-6 py-4 text-center shadow-[0_18px_48px_rgba(0,0,0,0.75),0_0_30px_rgba(0,231,1,0.34)] backdrop-blur-sm"
               >

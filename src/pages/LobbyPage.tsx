@@ -20,7 +20,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import { GAME_CATALOG, catalogBySlug } from '../core/catalog'
+import { GAME_CATALOG, catalogBySlug, type CatalogEntry } from '../core/catalog'
 import { formatCredits } from '../core/format'
 import { walletStore } from '../core/walletStore'
 import { GamePortraitCard } from '../ui/GamePortraitCard'
@@ -202,17 +202,26 @@ interface BigHitEntry {
   tag: string
 }
 
+const NEW_FLAGSHIP_SLUGS = [
+  'bonus-battles',
+  'crazy-wheel',
+  'leverage-arena',
+  'lightning-roulette',
+] as const
+
 const SEEDED_BIG_HITS: readonly BigHitEntry[] = [
+  { id: 'seed-bonus-battles', slug: 'bonus-battles', player: 'Kael', multiplier: 245.0, payoutGc: 12_250, isPlayer: false, tag: 'PVP SWEEP' },
+  { id: 'seed-lightning', slug: 'lightning-roulette', player: 'Zara', multiplier: 500.0, payoutGc: 15_000, isPlayer: false, tag: '500× STRIKE' },
   { id: 'seed-gates', slug: 'gates-ascent', player: 'Orion', multiplier: 148.5, payoutGc: 7_425, isPlayer: false, tag: 'ORB 50×' },
   { id: 'seed-wanted', slug: 'wanted-revelation', player: 'Vesper', multiplier: 215.0, payoutGc: 10_750, isPlayer: false, tag: 'DUEL VS' },
+  { id: 'seed-crazy-wheel', slug: 'crazy-wheel', player: 'Nyx', multiplier: 180.0, payoutGc: 9_000, isPlayer: false, tag: 'SHOWDOWN' },
+  { id: 'seed-leverage', slug: 'leverage-arena', player: 'Vex', multiplier: 124.6, payoutGc: 6_230, isPlayer: false, tag: '1000× PERP' },
   { id: 'seed-phoenix', slug: 'phoenix-megaways', player: 'Kairo', multiplier: 92.4, payoutGc: 4_620, isPlayer: false, tag: 'MEGAWAYS' },
   { id: 'seed-samurai', slug: 'blue-samurai', player: 'Lyra', multiplier: 74.0, payoutGc: 3_700, isPlayer: false, tag: 'xSPLIT 4×' },
   { id: 'seed-crash', slug: 'crash', player: 'Nova', multiplier: 42.8, payoutGc: 4_280, isPlayer: false, tag: 'CASHOUT' },
   { id: 'seed-vault', slug: 'vault-rush', player: 'Atlas', multiplier: 120.0, payoutGc: 6_000, isPlayer: false, tag: 'HOLD & WIN' },
   { id: 'seed-roll', slug: 'roll', player: 'Juno', multiplier: 14.0, payoutGc: 2_800, isPlayer: false, tag: 'GREEN 0' },
   { id: 'seed-plinko', slug: 'plinko', player: 'Riven', multiplier: 130.0, payoutGc: 6_500, isPlayer: false, tag: 'EDGE BIN' },
-  { id: 'seed-gummy', slug: 'gummy-drops', player: 'Mira', multiplier: 164.0, payoutGc: 8_200, isPlayer: false, tag: '128× SPOT' },
-  { id: 'seed-mines', slug: 'mines', player: 'Sable', multiplier: 36.4, payoutGc: 3_640, isPlayer: false, tag: 'CLEAR RUN' },
 ]
 
 function extractPlayerBigHits(history: LedgerEntry[]): BigHitEntry[] {
@@ -334,6 +343,94 @@ function PracticeBigHitShowcase({ history }: { history: LedgerEntry[] }) {
   )
 }
 
+function NewStudioFlagshipsRail({ games }: { games: CatalogEntry[] }) {
+  if (games.length === 0) return null
+
+  return (
+    <section
+      aria-label="New Studio Flagships"
+      className="mt-5 overflow-hidden rounded-2xl border border-emerald-400/30 bg-[radial-gradient(ellipse_at_15%_0%,rgba(0,231,1,0.12),transparent_52%),radial-gradient(ellipse_at_85%_100%,rgba(245,166,35,0.1),transparent_55%),var(--bg-panel)] p-4 shadow-[0_14px_38px_rgba(0,0,0,0.42)]"
+    >
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-500/18 px-2.5 py-0.5 text-[10px] font-black tracking-[0.16em] text-emerald-300 uppercase shadow-[0_0_12px_rgba(16,185,129,0.28)]">
+            <Sparkles className="h-3 w-3" />
+            NEW
+          </span>
+          <h2 className="text-base font-black tracking-tight text-[var(--text-primary)] sm:text-lg">
+            New Studio Flagships
+          </h2>
+          <span className="rounded-md bg-[var(--bg-canvas)]/90 px-2 py-0.5 text-[11px] font-bold text-emerald-300 tabular-nums">
+            {games.length} Launches
+          </span>
+        </div>
+        <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+          Fresh flagship mechanics · 100% Virtual GC
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {games.map((game) => (
+          <Link
+            key={game.slug}
+            to={game.route}
+            className="gampo-card-lift group relative flex min-w-0 items-stretch gap-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/90 p-2.5 transition hover:border-emerald-400/60"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full opacity-20 blur-2xl transition-opacity duration-300 group-hover:opacity-40"
+              style={{ backgroundColor: game.accent }}
+            />
+
+            <div className="relative h-[106px] w-[78px] shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[var(--bg-surface)]">
+              <img
+                src={game.cover}
+                alt={`${game.title} cover`}
+                loading="eager"
+                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+              <span className="absolute left-1 top-1 rounded bg-emerald-500/90 px-1.5 py-0.5 text-[8px] font-black tracking-wider text-[#041d08] uppercase shadow">
+                NEW
+              </span>
+            </div>
+
+            <div className="relative z-10 flex min-w-0 flex-1 flex-col justify-between py-0.5">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: game.accent }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate text-[10px] font-extrabold tracking-wider text-[var(--text-muted)] uppercase">
+                    {game.category}
+                  </span>
+                </div>
+                <h3 className="mt-1 truncate text-sm font-black leading-tight text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent-primary)]">
+                  {game.title}
+                </h3>
+                <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--text-secondary)]">
+                  {game.subtitle}
+                </p>
+              </div>
+
+              <div className="mt-2 flex items-center justify-between gap-1.5 text-[10px] font-extrabold tabular-nums">
+                <span className="rounded bg-amber-400/15 px-1.5 py-0.5 text-amber-300">
+                  {game.maxWin ? `Max ${game.maxWin}` : `${game.rtpPct.toFixed(1)}% RTP`}
+                </span>
+                <span className="inline-flex items-center gap-0.5 text-emerald-300 transition-transform group-hover:translate-x-0.5">
+                  Play
+                  <ArrowRight className="h-3 w-3" />
+                </span>
+              </div>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 export function LobbyPage() {
   const pinnedGames = walletStore((s) => s.pinnedGames)
   const inventoryCount = walletStore((s) => s.caseInventory.length)
@@ -345,6 +442,11 @@ export function LobbyPage() {
   const pinnedEntries = useMemo(
     () => pinnedGames.map((slug) => catalogBySlug[slug]).filter(Boolean),
     [pinnedGames],
+  )
+
+  const newStudioFlagships = useMemo(
+    () => NEW_FLAGSHIP_SLUGS.map((slug) => catalogBySlug[slug]).filter(Boolean),
+    [],
   )
 
   const csArena = useMemo(
@@ -443,6 +545,9 @@ export function LobbyPage() {
             </div>
           ))}
         </section>
+
+        {/* 2a. Prominent New Studio Flagships Showcase Rail */}
+        <NewStudioFlagshipsRail games={newStudioFlagships} />
 
         {/* 2b. Live Practice Big-Hit Showcase (Player Session Hits + Seeded Highlights) */}
         <PracticeBigHitShowcase history={history} />

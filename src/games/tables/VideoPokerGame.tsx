@@ -160,12 +160,14 @@ export function VideoPokerGame() {
   const [coachEnabled, setCoachEnabled] = useState(true)
   const [stake, setStake] = useState(0)
   const [roundId, setRoundId] = useState(0)
+  const [slotFlipKeys, setSlotFlipKeys] = useState<number[]>([0, 0, 0, 0, 0])
   const [status, setStatus] = useState('Place a practice bet to deal 5 cards')
   const [jackpotBanner, setJackpotBanner] = useState<string | null>(null)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
   const turboMode = useWalletStore((s) => s.turboMode)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
   const oddsMode = oddsModeStore((s) => s.mode)
@@ -217,6 +219,7 @@ export function VideoPokerGame() {
     setHeld([false, false, false, false, false])
     setPhase('holding')
     setRoundId((current) => current + 1)
+    setSlotFlipKeys((prev) => prev.map((k) => k + 1))
     setStatus('Select cards to HOLD or apply the 9/6 Coach, then Draw')
     playSound('deal')
   }
@@ -254,6 +257,7 @@ export function VideoPokerGame() {
     }
 
     setCards(nextHand)
+    setSlotFlipKeys((prev) => prev.map((k, idx) => (held[idx] ? k : k + 1)))
     setPhase('settled')
     setStatus(
       evaluation.multiplier > 0
@@ -267,12 +271,14 @@ export function VideoPokerGame() {
       evaluation.tier === 'Four of a Kind'
     ) {
       setJackpotBanner(`${evaluation.tier.toUpperCase()} · ${evaluation.multiplier}×`)
-      confetti({
-        particleCount: evaluation.tier === 'Royal Flush' ? 140 : 90,
-        spread: 85,
-        origin: { y: 0.55 },
-        colors: ['#ffce00', '#00e701', '#38bdf8', '#f472b6'],
-      })
+      if (!reducedMotion) {
+        confetti({
+          particleCount: evaluation.tier === 'Royal Flush' ? 140 : 90,
+          spread: 85,
+          origin: { y: 0.55 },
+          colors: ['#ffce00', '#00e701', '#38bdf8', '#f472b6'],
+        })
+      }
     }
 
     const bigWinThreshold = getBigWinThreshold('videopoker')
@@ -438,32 +444,85 @@ export function VideoPokerGame() {
           )}
         </AnimatePresence>
 
-        {/* Illuminated Interactive 9-Tier Vegas Paytable Ladder */}
+        {/* Illuminated Interactive 9-Tier Vegas Paytable Ladder with Live Made-Hand Row Highlight */}
         <div className="relative z-10 w-full max-w-3xl rounded-xl border border-cyan-400/25 bg-[#081226]/90 p-3 shadow-[inset_0_0_24px_rgba(14,165,233,0.12)]">
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-black uppercase tracking-[0.16em]">
+            <span className="text-cyan-300/85">Live 9/6 Paytable</span>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 tabular-nums transition ${
+                activeWinningTier
+                  ? 'border-[#00e701] bg-[#00e701]/20 text-[#00e701] shadow-[0_0_16px_rgba(0,231,1,0.4)]'
+                  : previewHoldingTier
+                    ? 'border-amber-300 bg-amber-400/20 text-amber-200 shadow-[0_0_14px_rgba(251,191,36,0.35)]'
+                    : 'border-white/10 bg-white/[0.04] text-slate-400'
+              }`}
+            >
+              {activeWinningTier
+                ? `PAID · ${activeWinningTier.toUpperCase()} (${currentEvaluation.multiplier}×)`
+                : previewHoldingTier
+                  ? `MADE HAND · ${previewHoldingTier.toUpperCase()} (${currentEvaluation.multiplier}×)`
+                  : phase === 'idle'
+                    ? 'PREVIEW · ROYAL FLUSH'
+                    : 'NO MADE HAND YET'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
             {effectivePaytable.map((row) => {
               const isWinner = activeWinningTier === row.tier
               const isCurrentHint = previewHoldingTier === row.tier
+              const isMatchedRow = isWinner || isCurrentHint
               const isRoyal = row.tier === 'Royal Flush'
               return (
                 <motion.div
                   key={row.tier}
-                  animate={isWinner ? { scale: [1, 1.04, 1] } : { scale: 1 }}
-                  transition={isWinner ? { repeat: 2, duration: 0.45 } : undefined}
-                  className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] transition ${
+                  animate={
+                    isMatchedRow && !reducedMotion
+                      ? { scale: [1, 1.035, 1] }
+                      : { scale: 1 }
+                  }
+                  transition={isMatchedRow && !reducedMotion ? { repeat: isWinner ? 2 : 0, duration: 0.42 } : undefined}
+                  className={`relative flex items-center justify-between overflow-hidden rounded-lg border px-2.5 py-1.5 text-[11px] transition ${
                     isWinner
-                      ? 'border-[#00e701] bg-[#00e701]/22 text-white shadow-[0_0_22px_rgba(0,231,1,0.45)]'
+                      ? 'border-[#00e701] bg-[#00e701]/24 text-white ring-1 ring-[#00e701] shadow-[0_0_24px_rgba(0,231,1,0.5)]'
                       : isCurrentHint
-                        ? 'border-amber-400/85 bg-amber-400/20 text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.28)]'
+                        ? 'border-amber-300 bg-gradient-to-r from-amber-400/25 via-cyan-400/15 to-amber-400/20 text-amber-50 ring-1 ring-amber-300/75 shadow-[0_0_18px_rgba(251,191,36,0.36)]'
                         : isRoyal
                           ? 'border-amber-400/35 bg-gradient-to-r from-amber-500/12 to-fuchsia-500/12 text-amber-100'
                           : 'border-cyan-400/15 bg-[#0b1933]/85 text-slate-300'
                   }`}
                 >
-                  <span className="truncate font-bold">{row.tier}</span>
+                  {isMatchedRow && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute inset-y-0 left-0 w-1 ${
+                        isWinner ? 'bg-[#00e701]' : 'bg-amber-300'
+                      }`}
+                    />
+                  )}
+                  <span className="flex min-w-0 items-center gap-1.5 pl-0.5">
+                    <span className="truncate font-bold uppercase tracking-tight">{row.tier}</span>
+                    {isMatchedRow && (
+                      <span
+                        className={`shrink-0 rounded px-1 py-0.5 text-[8px] font-black uppercase ${
+                          isWinner
+                            ? 'bg-[#00e701] text-[#051a05]'
+                            : 'bg-amber-300 text-[#1a1102]'
+                        }`}
+                      >
+                        {isWinner ? 'WIN' : 'LIVE'}
+                      </span>
+                    )}
+                  </span>
                   <strong
-                    className={`ml-2 shrink-0 font-black tabular-nums ${
-                      isWinner ? 'text-[#00e701]' : isRoyal ? 'text-amber-300' : 'text-[var(--accent-gold)]'
+                    className={`ml-1.5 shrink-0 font-black tabular-nums ${
+                      isWinner
+                        ? 'text-[#00e701]'
+                        : isCurrentHint
+                          ? 'text-amber-200'
+                          : isRoyal
+                            ? 'text-amber-300'
+                            : 'text-[var(--accent-gold)]'
                     }`}
                   >
                     {row.multiplier}×
@@ -474,8 +533,8 @@ export function VideoPokerGame() {
           </div>
         </div>
 
-        {/* 5 3D-Styled Playing Cards with Crisp Gold HELD Badges & Optimal Hold Emerald Pulse */}
-        <div className="relative z-10 grid w-full max-w-3xl grid-cols-5 justify-items-center gap-2 sm:gap-3.5">
+        {/* 5 3D-Flipping Playing Cards with Deal/Draw Sheen & Glowing HOLD Neon Badges */}
+        <div className="relative z-10 grid w-full max-w-3xl grid-cols-5 justify-items-center gap-1.5 [perspective:1100px] sm:gap-3.5">
           {cards.map((card, index) => {
             const isHeld = phase === 'holding' && held[index]
             const isInteractive = phase === 'holding'
@@ -483,32 +542,51 @@ export function VideoPokerGame() {
             const isWinningCard = phase === 'settled' && currentEvaluation.multiplier > 0
             const red = card.suit === 'hearts' || card.suit === 'diamonds'
             const symbol = SUIT_SYMBOL[card.suit]
+            const flipKey = slotFlipKeys[index] ?? 0
+            const staggerDelay = reducedMotion || turboMode ? 0 : index * 0.045
 
             return (
               <motion.button
-                key={`${roundId}-${index}-${card.rank}-${card.suit}`}
+                key={`slot-${index}-${flipKey}`}
                 type="button"
                 disabled={!isInteractive}
                 onClick={() => toggleHold(index)}
-                initial={turboMode ? { opacity: 0.7 } : { opacity: 0, y: -16, rotateY: -35 }}
+                style={{ transformStyle: 'preserve-3d' }}
+                initial={
+                  reducedMotion
+                    ? { opacity: 1 }
+                    : turboMode
+                      ? { opacity: 0.7, rotateY: -35 }
+                      : { opacity: 0.4, y: -14, rotateY: -105 }
+                }
                 animate={{ opacity: 1, y: isHeld ? -10 : 0, rotateY: 0 }}
-                whileHover={isInteractive ? { y: isHeld ? -14 : -6, scale: 1.02 } : undefined}
-                transition={turboMode ? { duration: 0.08 } : { type: 'spring', stiffness: 340, damping: 24 }}
+                whileHover={isInteractive && !reducedMotion ? { y: isHeld ? -14 : -6, scale: 1.02 } : undefined}
+                transition={
+                  reducedMotion
+                    ? { duration: 0.05 }
+                    : turboMode
+                      ? { duration: 0.09 }
+                      : { type: 'spring', stiffness: 320, damping: 23, delay: staggerDelay }
+                }
                 aria-pressed={isHeld}
                 aria-label={`${card.rank} of ${card.suit}${isHeld ? ' held' : ''}${isOptimalTarget ? ' recommended hold' : ''}`}
                 className="group relative flex w-full max-w-[122px] flex-col items-center focus:outline-none disabled:cursor-default"
               >
                 <div className="mb-1.5 flex h-6 items-center justify-center">
                   {isHeld ? (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-200/80 bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-300 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#1a1102] shadow-[0_0_18px_rgba(251,191,36,0.7)]">
+                    <motion.span
+                      animate={reducedMotion ? undefined : { boxShadow: ['0 0 12px rgba(34,211,238,0.55)', '0 0 22px rgba(0,231,1,0.75)', '0 0 12px rgba(34,211,238,0.55)'] }}
+                      transition={reducedMotion ? undefined : { duration: 1.4, repeat: Infinity }}
+                      className="inline-flex items-center gap-1 rounded-full border border-cyan-200 bg-gradient-to-r from-cyan-400 via-[#00e701] to-amber-300 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#041d11] shadow-[0_0_18px_rgba(34,211,238,0.7)] sm:px-2.5 sm:text-[10px]"
+                    >
                       <Shield className="h-2.5 w-2.5" />
-                      HELD
-                    </span>
+                      HOLD
+                    </motion.span>
                   ) : isOptimalTarget ? (
                     <motion.span
-                      animate={{ opacity: [0.65, 1, 0.65] }}
-                      transition={{ duration: 1.4, repeat: Infinity }}
-                      className="inline-flex items-center gap-1 rounded-full border border-emerald-400/70 bg-emerald-500/20 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-300"
+                      animate={reducedMotion ? { opacity: 1 } : { opacity: [0.65, 1, 0.65] }}
+                      transition={reducedMotion ? { duration: 0 } : { duration: 1.4, repeat: Infinity }}
+                      className="inline-flex items-center gap-1 rounded-full border border-emerald-400/70 bg-emerald-500/20 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wider text-emerald-300 sm:px-2 sm:text-[9px]"
                     >
                       COACH
                     </motion.span>
@@ -523,18 +601,18 @@ export function VideoPokerGame() {
                 {isOptimalTarget && !isHeld && (
                   <motion.div
                     aria-hidden="true"
-                    animate={{ opacity: [0.35, 0.85, 0.35], scale: [0.99, 1.03, 0.99] }}
-                    transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
+                    animate={reducedMotion ? { opacity: 0.7 } : { opacity: [0.35, 0.85, 0.35], scale: [0.99, 1.03, 0.99] }}
+                    transition={reducedMotion ? { duration: 0 } : { duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
                     className="pointer-events-none absolute -inset-1 top-6 rounded-[14px] border-2 border-emerald-400/80 shadow-[0_0_24px_rgba(16,185,129,0.55)]"
                   />
                 )}
 
                 <div
-                  className={`relative flex aspect-[0.71] w-full select-none flex-col justify-between overflow-hidden rounded-[12px] border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] via-[#f8fafc] to-[#e9eef5] p-2 shadow-[0_18px_30px_rgba(0,0,0,0.58),inset_0_2px_0_#ffffff] transition sm:p-2.5 ${
+                  className={`relative flex aspect-[0.71] w-full select-none flex-col justify-between overflow-hidden rounded-[11px] border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] via-[#f8fafc] to-[#e9eef5] p-1.5 shadow-[0_18px_30px_rgba(0,0,0,0.58),inset_0_2px_0_#ffffff] transition sm:rounded-[12px] sm:p-2.5 ${
                     red ? 'text-[#dc2626]' : 'text-[#0f172a]'
                   } ${
                     isHeld
-                      ? 'ring-2 ring-amber-400 shadow-[0_0_28px_rgba(251,191,36,0.52)]'
+                      ? 'ring-2 ring-cyan-300 shadow-[0_0_28px_rgba(34,211,238,0.6),0_0_16px_rgba(0,231,1,0.45)]'
                       : isOptimalTarget
                         ? 'ring-2 ring-emerald-400/90'
                         : isWinningCard
@@ -542,36 +620,48 @@ export function VideoPokerGame() {
                           : ''
                   }`}
                 >
+                  {/* Crisp Deal / Draw Diagonal Specular Sheen */}
+                  {flipKey > 0 && !reducedMotion && !turboMode && (
+                    <motion.span
+                      key={`sheen-${index}-${flipKey}`}
+                      aria-hidden="true"
+                      initial={{ x: '-140%', opacity: 0.85 }}
+                      animate={{ x: '180%', opacity: 0 }}
+                      transition={{ duration: 0.56, delay: staggerDelay + 0.08, ease: 'easeOut' }}
+                      className="pointer-events-none absolute inset-y-0 left-0 z-20 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/80 to-transparent"
+                    />
+                  )}
+
                   <div className="flex flex-col items-start leading-none">
-                    <span className="text-[15px] font-black tracking-tight sm:text-[20px]">
+                    <span className="text-[13px] font-black tracking-tight sm:text-[20px]">
                       {card.rank}
                     </span>
-                    <span className="mt-0.5 text-[13px] leading-none sm:text-[16px]">{symbol}</span>
+                    <span className="mt-0.5 text-[11px] leading-none sm:text-[16px]">{symbol}</span>
                   </div>
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                    <span className="text-[34px] leading-none opacity-95 drop-shadow-[0_2px_4px_rgba(0,0,0,0.12)] sm:text-[46px]">
+                    <span className="text-[28px] leading-none opacity-95 drop-shadow-[0_2px_4px_rgba(0,0,0,0.12)] sm:text-[46px]">
                       {symbol}
                     </span>
                   </div>
                   <div className="flex rotate-180 flex-col items-start self-end leading-none">
-                    <span className="text-[15px] font-black tracking-tight sm:text-[20px]">
+                    <span className="text-[13px] font-black tracking-tight sm:text-[20px]">
                       {card.rank}
                     </span>
-                    <span className="mt-0.5 text-[13px] leading-none sm:text-[16px]">{symbol}</span>
+                    <span className="mt-0.5 text-[11px] leading-none sm:text-[16px]">{symbol}</span>
                   </div>
 
-                  {/* Crisp Gold HELD Ribbon Stamp across held card */}
+                  {/* Glowing Neon HOLD Ribbon Stamp across held card */}
                   <AnimatePresence>
                     {isHeld && (
                       <motion.div
-                        initial={{ opacity: 0, scale: 0.7 }}
+                        initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.72 }}
                         animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0, scale: 0.8 }}
-                        transition={{ duration: 0.14 }}
+                        transition={{ duration: reducedMotion ? 0 : 0.14 }}
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 border-y border-amber-200 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 py-1 text-center text-[11px] font-black tracking-[0.26em] text-[#1c1202] shadow-[0_0_20px_rgba(251,191,36,0.85)]"
+                        className="pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2 border-y border-cyan-100 bg-gradient-to-r from-cyan-400 via-[#00e701] to-amber-300 py-0.5 text-center text-[10px] font-black tracking-[0.24em] text-[#041d11] shadow-[0_0_22px_rgba(34,211,238,0.85)] sm:py-1 sm:text-[11px]"
                       >
-                        HELD
+                        HOLD
                       </motion.div>
                     )}
                   </AnimatePresence>

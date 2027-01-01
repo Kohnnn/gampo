@@ -25,8 +25,10 @@ import {
   Swords,
   Target,
   Ticket,
+  TrendingUp,
   Trophy,
   X,
+  Zap,
   type LucideIcon,
 } from 'lucide-react'
 import { catalogBySlug } from '../core/catalog'
@@ -46,6 +48,7 @@ interface NavItem {
   to: string
   icon: LucideIcon
   badge?: string
+  badgeTone?: 'default' | 'new'
 }
 
 interface NavSection {
@@ -61,6 +64,15 @@ const CASINO_SECTIONS: NavSection[] = [
       { label: 'GamPo Originals', to: '/originals', icon: Sparkles },
       { label: 'Slots', to: '/slots-lobby', icon: Layers3 },
       { label: 'Live & Tables', to: '/live', icon: Radio },
+    ],
+  },
+  {
+    title: 'New Flagships',
+    items: [
+      { label: 'Slot Bonus Battles', to: '/bonus-battles', icon: Swords, badge: 'NEW', badgeTone: 'new' },
+      { label: 'Crazy Showdown Wheel', to: '/crazy-wheel', icon: Disc3, badge: 'NEW', badgeTone: 'new' },
+      { label: '1000× Leverage Arena', to: '/leverage-arena', icon: TrendingUp, badge: 'NEW', badgeTone: 'new' },
+      { label: 'Lightning Roulette', to: '/lightning-roulette', icon: Zap, badge: 'NEW', badgeTone: 'new' },
     ],
   },
   {
@@ -342,7 +354,7 @@ function SidebarContent({
               </p>
             )}
             <div className="space-y-1">
-              {section.items.map(({ label, to, icon: Icon, badge }) => {
+              {section.items.map(({ label, to, icon: Icon, badge, badgeTone }) => {
                 const active = isNavItemActive(to, location.pathname, location.search, location.hash)
                 const isInventory = to === '/inventory'
                 return (
@@ -385,12 +397,21 @@ function SidebarContent({
                       </span>
                     )}
                     {!collapsed && !isInventory && badge && (
-                      <span className="ml-auto rounded bg-[#14805e] px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-[#ffdf1a]">
+                      <span
+                        className={`ml-auto shrink-0 px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider uppercase ${
+                          badgeTone === 'new'
+                            ? 'rounded-full border border-emerald-400/40 bg-emerald-500/15 text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.2)]'
+                            : 'rounded bg-[#14805e] text-[#ffdf1a]'
+                        }`}
+                      >
                         {badge}
                       </span>
                     )}
                     {collapsed && isInventory && inventoryCount > 0 && (
                       <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--accent-primary)]" />
+                    )}
+                    {collapsed && !isInventory && badgeTone === 'new' && (
+                      <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.85)]" />
                     )}
                   </Link>
                 )

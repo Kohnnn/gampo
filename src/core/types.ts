@@ -4,6 +4,7 @@ export const GAME_SLUGS = [
   'dice', 'diceduels', 'pump', 'drill', 'dino', 'mines', 'tower', 'keno', 'diamonds', 'snakes',
   'chickencross', 'clucknboom', 'moles', 'lottery', 'plinko', 'cases', 'upgrader', 'packs', 'coinflip', 'flip',
   'rps', 'darts', 'guess',
+  'bonus-battles', 'crazy-wheel', 'leverage-arena', 'lightning-roulette',
 ] as const
 
 export type GameSlug = (typeof GAME_SLUGS)[number]

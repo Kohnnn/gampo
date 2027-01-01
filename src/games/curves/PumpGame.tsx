@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { CheckCircle2, Flame } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Flame, Zap } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { OdometerDisplay, PixiPressureGauge } from '../../engines/curve'
 import { nextRange, nextRoll } from '../../core/rng'
@@ -18,6 +18,64 @@ import type { BetResult } from '../../core/types'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 
 type PumpMode = 'Easy' | 'Medium' | 'Hard' | 'Expert'
+type PressureZoneId = 'safe' | 'pressurized' | 'critical' | 'overdrive'
+
+interface PressureZoneMeta {
+  id: PressureZoneId
+  label: string
+  min: number
+  accentHex: string
+  auraBg: string
+  badgeClass: string
+  borderClass: string
+}
+
+const PRESSURE_ZONES: readonly PressureZoneMeta[] = [
+  {
+    id: 'safe',
+    label: 'SAFE',
+    min: 0,
+    accentHex: '#00e701',
+    auraBg: 'radial-gradient(circle, rgba(0,231,1,0.28) 0%, rgba(0,231,1,0.06) 46%, transparent 72%)',
+    badgeClass: 'border-emerald-400/60 bg-emerald-500/18 text-emerald-300 shadow-[0_0_12px_rgba(0,231,1,0.28)]',
+    borderClass: 'border-emerald-400/35',
+  },
+  {
+    id: 'pressurized',
+    label: 'PRESSURIZED',
+    min: 0.3,
+    accentHex: '#fbbf24',
+    auraBg: 'radial-gradient(circle, rgba(251,191,36,0.32) 0%, rgba(251,191,36,0.08) 48%, transparent 74%)',
+    badgeClass: 'border-amber-300/70 bg-amber-400/20 text-amber-200 shadow-[0_0_14px_rgba(251,191,36,0.32)]',
+    borderClass: 'border-amber-400/45',
+  },
+  {
+    id: 'critical',
+    label: 'CRITICAL',
+    min: 0.58,
+    accentHex: '#f97316',
+    auraBg: 'radial-gradient(circle, rgba(249,115,22,0.38) 0%, rgba(249,115,22,0.12) 50%, transparent 76%)',
+    badgeClass: 'border-orange-400/80 bg-orange-500/25 text-orange-200 shadow-[0_0_16px_rgba(249,115,22,0.42)]',
+    borderClass: 'border-orange-400/60',
+  },
+  {
+    id: 'overdrive',
+    label: 'OVERDRIVE',
+    min: 0.8,
+    accentHex: '#ef4444',
+    auraBg: 'radial-gradient(circle, rgba(239,68,68,0.46) 0%, rgba(237,65,99,0.18) 52%, transparent 78%)',
+    badgeClass: 'border-rose-400 bg-rose-500/30 text-rose-100 shadow-[0_0_20px_rgba(239,68,68,0.55)]',
+    borderClass: 'border-rose-500/75',
+  },
+]
+
+function resolvePressureZone(p: number): PressureZoneMeta {
+  if (p >= 0.8) return PRESSURE_ZONES[3]
+  if (p >= 0.58) return PRESSURE_ZONES[2]
+  if (p >= 0.3) return PRESSURE_ZONES[1]
+  return PRESSURE_ZONES[0]
+}
+
 const BURST_FLOOR: Record<PumpMode, number> = { Easy: 0.86, Medium: 0.74, Hard: 0.62, Expert: 0.5 }
 const MULTIPLIER_SCALE: Record<PumpMode, number> = { Easy: 4.4, Medium: 5.5, Hard: 7.2, Expert: 9.5 }
 
@@ -160,6 +218,9 @@ export function PumpGame() {
   }, [active, pump, reducedMotion, turboMode])
 
   const clampedPressure = Math.min(1, Math.max(0, pressure))
+  const pressureZone = useMemo(() => resolvePressureZone(clampedPressure), [clampedPressure])
+  const shouldMicroShake = active && !burst && !reducedMotion && clampedPressure >= 0.58
+  const isOverdriveShake = shouldMicroShake && clampedPressure >= 0.8
 
   const status = useMemo(
     () =>
@@ -250,8 +311,120 @@ export function PumpGame() {
         </div>
 
         <div className="grid gap-4 lg:grid-cols-[1fr_250px]">
-          <section className="relative rounded-2xl border border-[var(--border)] bg-[radial-gradient(circle_at_50%_45%,var(--bg-stage-glow),transparent_68%),var(--bg-panel)] p-4">
-            <div className="relative flex items-center justify-center">
+          <section
+            className={`relative overflow-hidden rounded-2xl border bg-[var(--bg-panel)] p-4 transition-colors duration-300 ${
+              burst
+                ? 'border-rose-500/70'
+                : collectedBadge
+                  ? 'border-[#00e701]/60'
+                  : active
+                    ? pressureZone.borderClass
+                    : 'border-[var(--border)]'
+            }`}
+          >
+            {/* Escalating Pressure-Zone Radial Aura (SAFE -> PRESSURIZED -> CRITICAL -> OVERDRIVE) */}
+            <motion.div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 top-1/2 h-[380px] w-[380px] -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl"
+              style={{
+                background: burst
+                  ? 'radial-gradient(circle, rgba(237,65,99,0.5) 0%, rgba(237,65,99,0.12) 48%, transparent 72%)'
+                  : collectedBadge
+                    ? 'radial-gradient(circle, rgba(0,231,1,0.42) 0%, rgba(0,231,1,0.1) 48%, transparent 72%)'
+                    : pressureZone.auraBg,
+              }}
+              animate={
+                reducedMotion
+                  ? { opacity: active || burst || collectedBadge ? 0.75 : 0.35, scale: 1 }
+                  : active
+                    ? {
+                        opacity:
+                          pressureZone.id === 'overdrive'
+                            ? [0.65, 1, 0.7]
+                            : pressureZone.id === 'critical'
+                              ? [0.55, 0.9, 0.55]
+                              : [0.45, 0.7, 0.45],
+                        scale:
+                          pressureZone.id === 'overdrive'
+                            ? [0.95, 1.14, 0.98]
+                            : pressureZone.id === 'critical'
+                              ? [0.96, 1.08, 0.96]
+                              : [0.96, 1.03, 0.96],
+                      }
+                    : { opacity: burst || collectedBadge ? 0.8 : 0.35, scale: 1 }
+              }
+              transition={
+                reducedMotion
+                  ? { duration: 0 }
+                  : {
+                      duration:
+                        pressureZone.id === 'overdrive'
+                          ? 0.45
+                          : pressureZone.id === 'critical'
+                            ? 0.75
+                            : 1.6,
+                      repeat: active ? Infinity : 0,
+                      ease: 'easeInOut',
+                    }
+              }
+            />
+
+            {/* 4-Stage Pressure-Zone Telemetry Strip */}
+            <div className="relative z-10 mb-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              {PRESSURE_ZONES.map((zone) => {
+                const isZoneActive = (active || burst) && pressureZone.id === zone.id
+                const isZonePassed = (active || burst) && clampedPressure >= zone.min
+                return (
+                  <div
+                    key={zone.id}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] font-black tracking-wider uppercase transition ${
+                      isZoneActive
+                        ? zone.badgeClass
+                        : isZonePassed
+                          ? 'border-white/15 bg-white/[0.06] text-slate-200'
+                          : 'border-white/[0.06] bg-black/25 text-slate-500'
+                    }`}
+                  >
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: isZonePassed ? zone.accentHex : 'rgba(148,163,184,0.35)',
+                      }}
+                    />
+                    <span className="truncate">{zone.label}</span>
+                  </div>
+                )
+              })}
+            </div>
+
+            {/* Pressure Sphere Stage with Peak-Pressure Micro Pulse Shake */}
+            <motion.div
+              animate={
+                isOverdriveShake
+                  ? {
+                      x: [-3, 3, -2.5, 2.5, -1.5, 0],
+                      y: [-1.5, 1.5, -1, 1, 0],
+                      scale: [1, 1.018, 0.992, 1.014, 1],
+                    }
+                  : shouldMicroShake
+                    ? {
+                        x: [-1.5, 1.5, -1, 1, 0],
+                        y: [0, -1, 1, 0],
+                        scale: [1, 1.008, 1],
+                      }
+                    : { x: 0, y: 0, scale: 1 }
+              }
+              transition={
+                shouldMicroShake
+                  ? {
+                      duration: isOverdriveShake ? 0.24 : 0.38,
+                      repeat: Infinity,
+                      ease: 'easeInOut',
+                    }
+                  : { duration: 0.15 }
+              }
+              className="relative z-10 flex items-center justify-center"
+            >
               <PixiPressureGauge
                 pressure={clampedPressure}
                 multiplier={multiplier}
@@ -263,27 +436,73 @@ export function PumpGame() {
                 size={316}
               />
 
-              {/* Sleek Glowing Green Collect Badge */}
+              {/* Dramatic Pop Rupture Burst Badge */}
+              <AnimatePresence>
+                {burst && !active && (
+                  <motion.div
+                    initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.65, y: 10 }}
+                    animate={reducedMotion ? { opacity: 1 } : { opacity: 1, scale: [1.1, 0.96, 1], y: 0 }}
+                    exit={{ opacity: 0, scale: 0.9 }}
+                    transition={{ duration: reducedMotion ? 0 : 0.32 }}
+                    className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-2xl border-2 border-rose-400 bg-[#240912]/95 px-4 py-2 text-center shadow-[0_0_32px_rgba(237,65,99,0.65)] backdrop-blur-sm"
+                  >
+                    {!reducedMotion && (
+                      <motion.span
+                        aria-hidden="true"
+                        initial={{ opacity: 0.85, scale: 0.85 }}
+                        animate={{ opacity: 0, scale: 1.45 }}
+                        transition={{ duration: 0.65, ease: 'easeOut' }}
+                        className="pointer-events-none absolute inset-0 rounded-2xl border-2 border-rose-300"
+                      />
+                    )}
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+                    <div className="text-left">
+                      <p className="text-xs font-black uppercase tracking-wider text-rose-300">
+                        POPPED · OVERDRIVE RUPTURE
+                      </p>
+                      <p className="text-[11px] font-bold text-rose-100/80 tabular-nums">
+                        Burst at {Math.round(burstPoint * 100)}% PSI
+                      </p>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Dramatic Glowing Cashout Burst Badge */}
               <AnimatePresence>
                 {collectedBadge && !active && (
                   <motion.div
-                    initial={{ opacity: 0, scale: 0.85, y: 8 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.72, y: 10 }}
+                    animate={reducedMotion ? { opacity: 1 } : { opacity: 1, scale: [1.08, 0.98, 1], y: 0 }}
                     exit={{ opacity: 0, scale: 0.9 }}
-                    className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border-2 border-[#00e701] bg-[#091812]/95 px-5 py-1.5 text-center shadow-[0_0_26px_rgba(0,231,1,0.45)]"
+                    transition={{ duration: reducedMotion ? 0 : 0.3 }}
+                    className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-2xl border-2 border-[#00e701] bg-[#071d12]/95 px-5 py-2 text-center shadow-[0_0_32px_rgba(0,231,1,0.58)] backdrop-blur-sm"
                   >
-                    <span className="text-sm font-black text-[#00e701] tabular-nums">
-                      {formatMultiplier(collectedBadge.multiplier)} · +{formatCredits(collectedBadge.payout)}
+                    {!reducedMotion && (
+                      <motion.span
+                        aria-hidden="true"
+                        initial={{ opacity: 0.9, scale: 0.85 }}
+                        animate={{ opacity: 0, scale: 1.45 }}
+                        transition={{ duration: 0.7, ease: 'easeOut' }}
+                        className="pointer-events-none absolute inset-0 rounded-2xl border-2 border-amber-300"
+                      />
+                    )}
+                    <Zap className="h-4 w-4 shrink-0 text-amber-300" />
+                    <span className="whitespace-nowrap text-sm font-black text-[#00e701] tabular-nums">
+                      CASHED {formatMultiplier(collectedBadge.multiplier)} · +{formatCredits(collectedBadge.payout)}
                     </span>
                   </motion.div>
                 )}
               </AnimatePresence>
-            </div>
+            </motion.div>
 
-            <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
+            <div className="relative z-10 mt-3 grid grid-cols-3 gap-2 text-center text-xs">
               <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
                 <p className="text-[var(--text-muted)]">Pressure</p>
-                <p className="mt-0.5 text-base font-black tabular-nums text-[var(--text-primary)]">
+                <p
+                  className="mt-0.5 text-base font-black tabular-nums"
+                  style={{ color: active ? pressureZone.accentHex : 'var(--text-primary)' }}
+                >
                   {Math.round(clampedPressure * 100)}%
                 </p>
               </div>

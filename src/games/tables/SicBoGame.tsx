@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import { Crown, Dices, Flame, Snowflake, Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { ChipStack, DiceDome } from '../../engines/table'
@@ -133,6 +133,7 @@ export function SicBoGame() {
   const [results, setResults] = useState<BetResult[]>([])
 
   const turboMode = useWalletStore((s) => s.turboMode)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
   const oddsMode = oddsModeStore((s) => s.mode)
@@ -309,7 +310,7 @@ export function SicBoGame() {
       }
     >
       {/* Macau Emerald-Gold VIP Hazard Felt */}
-      <div className="relative flex min-h-[520px] w-full flex-col items-center justify-between gap-4 overflow-hidden rounded-2xl border-2 border-amber-400/45 bg-[radial-gradient(ellipse_at_50%_24%,#0d4a36_0%,#072b20_52%,#041712_100%)] p-4 shadow-[inset_0_0_50px_rgba(0,0,0,0.55),0_22px_54px_rgba(0,0,0,0.55)] sm:p-6">
+      <div className="relative flex min-h-[520px] w-full flex-col items-center justify-between gap-4 overflow-hidden rounded-2xl border-2 border-amber-400/45 bg-[radial-gradient(ellipse_at_50%_24%,#0d4a36_0%,#072b20_52%,#041712_100%)] p-3.5 shadow-[inset_0_0_50px_rgba(0,0,0,0.55),0_22px_54px_rgba(0,0,0,0.55)] sm:p-6">
         {/* Ornate Macau Double Gold Inner Trim */}
         <div
           aria-hidden="true"
@@ -353,9 +354,9 @@ export function SicBoGame() {
           </div>
         </div>
 
-        {/* Glass Dice Dome Framed by Gold-Trimmed Telemetry Pods */}
+        {/* Glass Dice Dome Framed by Gold-Trimmed Telemetry Pods & Bounce Energy */}
         <div className="relative z-10 flex w-full max-w-3xl flex-col items-center justify-between gap-4 sm:flex-row">
-          <div className="flex items-center gap-3 rounded-2xl border border-amber-400/35 bg-black/35 px-4 py-3 backdrop-blur-sm">
+          <div className="flex w-full items-center justify-center gap-3 rounded-2xl border border-amber-400/35 bg-black/35 px-4 py-3 backdrop-blur-sm sm:w-auto sm:justify-start">
             <ChipStack value={25} count={3} />
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-amber-300/75">
@@ -368,32 +369,107 @@ export function SicBoGame() {
             </div>
           </div>
 
-          <div className="rounded-full p-1 ring-2 ring-amber-400/45 shadow-[0_0_32px_rgba(251,191,36,0.22)]">
-            <DiceDome values={dice} rollKey={rollCount} turbo={turboMode} onRoll={(values) => resolveRoll(values)} />
+          {/* Kinetic Dice-Roll Bounce Energy Pedestal */}
+          <div className="relative flex items-center justify-center">
+            {/* Expanding golden-emerald shockwave ring on every roll */}
+            <AnimatePresence>
+              {rollCount > 0 && !reducedMotion && (
+                <motion.span
+                  key={`dome-pulse-${rollCount}`}
+                  aria-hidden="true"
+                  initial={{ opacity: 0.9, scale: 0.78 }}
+                  animate={{ opacity: 0, scale: 1.38 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: turboMode ? 0.28 : 0.72, ease: 'easeOut' }}
+                  className={`pointer-events-none absolute inset-0 rounded-full border-2 ${
+                    isTriple
+                      ? 'border-amber-300 shadow-[0_0_32px_rgba(251,191,36,0.85)]'
+                      : outcomeTone === 'win'
+                        ? 'border-[#00e701] shadow-[0_0_26px_rgba(0,231,1,0.7)]'
+                        : 'border-amber-400/70 shadow-[0_0_20px_rgba(251,191,36,0.4)]'
+                  }`}
+                />
+              )}
+            </AnimatePresence>
+
+            <motion.div
+              key={`dome-bounce-${rollCount}`}
+              animate={
+                rollCount > 0 && !reducedMotion
+                  ? {
+                      y: turboMode ? [0, -4, 0] : [0, -8, 2, -3, 0],
+                      scale: turboMode ? [1, 1.03, 1] : [1, 1.055, 0.985, 1.02, 1],
+                    }
+                  : { y: 0, scale: 1 }
+              }
+              transition={{ duration: reducedMotion ? 0 : turboMode ? 0.18 : 0.52, ease: [0.22, 1, 0.36, 1] }}
+              className={`rounded-full p-1 transition-all ${
+                isTriple && rollCount > 0
+                  ? 'ring-2 ring-amber-300 shadow-[0_0_42px_rgba(251,191,36,0.58)]'
+                  : outcomeTone === 'win' && rollCount > 0
+                    ? 'ring-2 ring-[#00e701]/80 shadow-[0_0_36px_rgba(0,231,1,0.34)]'
+                    : 'ring-2 ring-amber-400/45 shadow-[0_0_32px_rgba(251,191,36,0.22)]'
+              }`}
+            >
+              <DiceDome values={dice} rollKey={rollCount} turbo={turboMode} onRoll={(values) => resolveRoll(values)} />
+            </motion.div>
           </div>
 
-          <div
-            className={`flex items-center gap-3 rounded-2xl border px-4 py-3 backdrop-blur-sm transition ${
+          {/* Glowing Winning Sum & Triple Highlight Ring Telemetry Pod */}
+          <motion.div
+            key={`sum-pod-${rollCount}`}
+            animate={
+              rollCount > 0 && !reducedMotion
+                ? { scale: isTriple ? [0.92, 1.08, 1] : [0.95, 1.04, 1] }
+                : { scale: 1 }
+            }
+            transition={{ duration: reducedMotion ? 0 : 0.32 }}
+            className={`relative flex w-full items-center justify-center gap-3 rounded-2xl border px-4 py-3 backdrop-blur-sm transition sm:w-auto sm:justify-start ${
               isTriple && rollCount > 0
-                ? 'border-amber-300 bg-amber-400/20 shadow-[0_0_28px_rgba(251,191,36,0.45)]'
-                : 'border-amber-400/35 bg-black/35'
+                ? 'border-amber-300 bg-gradient-to-br from-amber-500/25 via-rose-500/15 to-black/50 ring-2 ring-amber-300/75 shadow-[0_0_34px_rgba(251,191,36,0.55)]'
+                : rollCount > 0 && outcomeTone === 'win'
+                  ? 'border-[#00e701] bg-[#00e701]/14 ring-2 ring-[#00e701]/55 shadow-[0_0_28px_rgba(0,231,1,0.38)]'
+                  : 'border-amber-400/35 bg-black/35'
             }`}
           >
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-400/15 text-amber-300">
+            {isTriple && rollCount > 0 && !reducedMotion && (
+              <motion.span
+                aria-hidden="true"
+                animate={{ opacity: [0.45, 1, 0.45], scale: [0.98, 1.04, 0.98] }}
+                transition={{ duration: 1.2, repeat: Infinity }}
+                className="pointer-events-none absolute -inset-1 rounded-2xl border-2 border-amber-300/80"
+              />
+            )}
+            <span
+              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+                isTriple && rollCount > 0
+                  ? 'border-amber-200 bg-amber-400/30 text-amber-200'
+                  : 'border-amber-400/40 bg-amber-400/15 text-amber-300'
+              }`}
+            >
               <Dices className="h-5 w-5" />
             </span>
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-amber-300/75">
-                Dice Sum
+                {isTriple && rollCount > 0 ? 'Triple Strike!' : 'Dice Sum'}
               </p>
               <p className="text-xl font-black text-white tabular-nums">
                 {currentTotal}
-                <span className="ml-2 text-xs font-semibold text-amber-300">
-                  {isTriple ? 'TRIPLE!' : currentTotal <= 10 ? 'SMALL' : 'BIG'}
+                <span
+                  className={`ml-2 rounded-full px-2 py-0.5 text-[11px] font-black ${
+                    isTriple
+                      ? 'bg-amber-300 text-[#1a1102]'
+                      : 'bg-amber-400/15 text-amber-300'
+                  }`}
+                >
+                  {isTriple ? `TRIPLE ${dice[0]}` : currentTotal <= 10 ? 'SMALL' : 'BIG'}
                 </span>
               </p>
+              <p className="mt-0.5 text-[10px] font-bold text-emerald-200/75 tabular-nums">
+                {dice[0]} + {dice[1]} + {dice[2]}
+              </p>
             </div>
-          </div>
+          </motion.div>
         </div>
 
         {/* Hot / Cold Sum Probability Ribbon (4..17 + Big/Small/Triple live stats) */}
@@ -458,7 +534,7 @@ export function SicBoGame() {
           </div>
         </div>
 
-        {/* Grouped Macau Felt Betting Board with Gold Chips & Winning Shimmer */}
+        {/* Grouped Macau Felt Betting Board with Gold Chips & Glowing Winning Sum / Triple Rings */}
         <div className="relative z-10 w-full max-w-3xl space-y-3 rounded-2xl border border-amber-400/35 bg-[#052017]/85 p-3.5 shadow-[inset_0_1px_0_rgba(251,191,36,0.2)]">
           <div>
             <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300/75">
@@ -468,26 +544,52 @@ export function SicBoGame() {
               {[...OUTSIDE_BETS, ...COMBO_BETS].map((bet) => {
                 const active = selectedId === bet.id
                 const justHit = rollCount > 0 && evaluateSicBoBet(bet, dice)
+                const isTripleZoneHit = bet.id === 'any-triple' && justHit && isTriple
                 return (
                   <motion.button
                     key={bet.id}
                     type="button"
-                    animate={justHit ? { scale: [1, 1.04, 1] } : { scale: 1 }}
-                    transition={justHit ? { duration: 0.45, repeat: 1 } : undefined}
+                    animate={justHit && !reducedMotion ? { scale: [1, 1.05, 1] } : { scale: 1 }}
+                    transition={justHit && !reducedMotion ? { duration: 0.42, repeat: 1 } : undefined}
                     onClick={() => {
                       setSelectedId(bet.id)
                       playSound('chip')
                     }}
                     className={`relative flex flex-col items-center justify-center rounded-xl border px-2.5 py-2.5 text-center transition ${
-                      active && justHit
-                        ? 'border-[#00e701] bg-[#00e701]/25 text-white shadow-[0_0_26px_rgba(0,231,1,0.48)]'
-                        : active
-                          ? 'border-amber-400 bg-amber-400/20 text-white shadow-[0_0_18px_rgba(251,191,36,0.3)]'
-                          : justHit
-                            ? 'border-[#00e701]/70 bg-[#00e701]/14 text-[#00e701] shadow-[0_0_18px_rgba(0,231,1,0.28)]'
-                            : 'border-amber-300/20 bg-emerald-950/60 text-emerald-100/80 hover:border-amber-400/55 hover:text-white'
+                      isTripleZoneHit
+                        ? 'border-amber-300 bg-gradient-to-b from-amber-400/35 to-rose-500/20 text-white ring-2 ring-amber-300 shadow-[0_0_30px_rgba(251,191,36,0.65)]'
+                        : active && justHit
+                          ? 'border-[#00e701] bg-[#00e701]/25 text-white ring-2 ring-[#00e701] shadow-[0_0_28px_rgba(0,231,1,0.52)]'
+                          : active
+                            ? 'border-amber-400 bg-amber-400/20 text-white shadow-[0_0_18px_rgba(251,191,36,0.3)]'
+                            : justHit
+                              ? 'border-[#00e701]/80 bg-[#00e701]/16 text-[#00e701] ring-1 ring-[#00e701]/70 shadow-[0_0_20px_rgba(0,231,1,0.32)]'
+                              : 'border-amber-300/20 bg-emerald-950/60 text-emerald-100/80 hover:border-amber-400/55 hover:text-white'
                     }`}
                   >
+                    {justHit && !reducedMotion && (
+                      <motion.span
+                        key={`zone-ring-${bet.id}-${rollCount}`}
+                        aria-hidden="true"
+                        initial={{ opacity: 0.9, scale: 0.94 }}
+                        animate={{ opacity: [0.85, 0.25, 0.85], scale: [0.99, 1.03, 0.99] }}
+                        transition={{ duration: 1.25, repeat: Infinity }}
+                        className={`pointer-events-none absolute -inset-0.5 rounded-xl border-2 ${
+                          isTripleZoneHit ? 'border-amber-300' : 'border-[#00e701]/80'
+                        }`}
+                      />
+                    )}
+                    {justHit && (
+                      <span
+                        className={`absolute left-1.5 top-1 rounded px-1 py-0.5 text-[7px] font-black tracking-wider uppercase ${
+                          isTripleZoneHit
+                            ? 'bg-amber-300 text-[#1a1102]'
+                            : 'bg-[#00e701] text-[#051a05]'
+                        }`}
+                      >
+                        {isTripleZoneHit ? 'TRIPLE' : 'HIT'}
+                      </span>
+                    )}
                     {active && <ActiveGoldChip />}
                     <span className="text-xs font-extrabold">{bet.label}</span>
                     <span
@@ -519,22 +621,32 @@ export function SicBoGame() {
                   <motion.button
                     key={bet.id}
                     type="button"
-                    animate={justHit ? { scale: [1, 1.07, 1] } : { scale: 1 }}
-                    transition={justHit ? { duration: 0.45, repeat: 1 } : undefined}
+                    animate={justHit && !reducedMotion ? { scale: [1, 1.09, 1] } : { scale: 1 }}
+                    transition={justHit && !reducedMotion ? { duration: 0.42, repeat: 1 } : undefined}
                     onClick={() => {
                       setSelectedId(bet.id)
                       playSound('chip')
                     }}
                     className={`relative flex flex-col items-center justify-center rounded-xl border py-2 transition ${
                       active && justHit
-                        ? 'border-[#00e701] bg-[#00e701]/28 text-white shadow-[0_0_24px_rgba(0,231,1,0.5)]'
+                        ? 'border-[#00e701] bg-[#00e701]/30 text-white ring-2 ring-[#00e701] shadow-[0_0_26px_rgba(0,231,1,0.58)]'
                         : active
                           ? 'border-amber-400 bg-amber-400/25 text-white shadow-[0_0_16px_rgba(251,191,36,0.28)]'
                           : justHit
-                            ? 'border-[#00e701]/75 bg-[#00e701]/18 text-[#00e701] shadow-[0_0_18px_rgba(0,231,1,0.3)]'
+                            ? 'border-[#00e701] bg-[#00e701]/20 text-[#00e701] ring-2 ring-amber-300/80 shadow-[0_0_22px_rgba(0,231,1,0.42)]'
                             : 'border-amber-300/20 bg-emerald-950/60 text-emerald-100/80 hover:border-amber-400/55'
                     }`}
                   >
+                    {justHit && !reducedMotion && (
+                      <motion.span
+                        key={`total-ring-${bet.targetTotal}-${rollCount}`}
+                        aria-hidden="true"
+                        initial={{ opacity: 0.95, scale: 0.85 }}
+                        animate={{ opacity: [0.9, 0.25, 0.9], scale: [1, 1.06, 1] }}
+                        transition={{ duration: 1.15, repeat: Infinity }}
+                        className="pointer-events-none absolute -inset-0.5 rounded-xl border-2 border-amber-300/90"
+                      />
+                    )}
                     {active && <ActiveGoldChip />}
                     <span className="text-sm font-black leading-none tabular-nums">{bet.targetTotal}</span>
                     <span className="mt-1 text-[10px] font-bold text-amber-300 tabular-nums">

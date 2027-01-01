@@ -38,16 +38,33 @@ function collectSourceFiles(targetPath: string, excludeBasenames = new Set<strin
 }
 
 describe('core/catalog', () => {
-  it('contains all 60 unique catalog titles covering all 40 core GAME_SLUGS and all 20 standalone slots', () => {
-    expect(GAME_CATALOG).toHaveLength(60)
-    expect(GAME_SLUGS).toHaveLength(40)
+  it('contains all 64 unique catalog titles covering all 44 core GAME_SLUGS and all 20 standalone slots', () => {
+    expect(GAME_CATALOG).toHaveLength(64)
+    expect(GAME_SLUGS).toHaveLength(44)
     expect(STANDALONE_SLOT_IDS).toHaveLength(20)
 
     const slugs = GAME_CATALOG.map((entry) => entry.slug)
-    expect(new Set(slugs).size).toBe(60)
+    expect(new Set(slugs).size).toBe(64)
 
     for (const coreSlug of GAME_SLUGS) {
       expect(catalogBySlug[coreSlug]).toBeDefined()
+    }
+
+    const flagshipExpectations = [
+      { slug: 'bonus-battles', category: 'slots', engine: 'slot', rtpPct: 96.4, maxWin: '15,000×' },
+      { slug: 'crazy-wheel', category: 'originals', engine: 'wheel', rtpPct: 96.6, maxWin: '2,500×' },
+      { slug: 'leverage-arena', category: 'originals', engine: 'curve', rtpPct: 97.5, maxWin: '1,000×' },
+      { slug: 'lightning-roulette', category: 'tables', engine: 'wheel', rtpPct: 97.1, maxWin: '1,000×' },
+    ] as const
+    for (const expected of flagshipExpectations) {
+      const entry = catalogBySlug[expected.slug]
+      expect(entry).toBeDefined()
+      expect(entry.category).toBe(expected.category)
+      expect(entry.engine).toBe(expected.engine)
+      expect(entry.route).toBe(`/${expected.slug}`)
+      expect(entry.rtpPct).toBe(expected.rtpPct)
+      expect(entry.maxWin).toBe(expected.maxWin)
+      expect(findGameByRoute(`/${expected.slug}`)?.slug).toBe(expected.slug)
     }
 
     for (const slotId of STANDALONE_SLOT_IDS) {
@@ -95,11 +112,11 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies all 60 dedicated PNG covers in catalog.ts and all 21 widescreen slot backdrops exist on disk under public/', () => {
+  it('verifies all 64 dedicated PNG covers in catalog.ts and all 21 widescreen slot backdrops exist on disk under public/', () => {
     const dedicatedEntries = GAME_CATALOG.filter((entry) =>
       entry.cover.startsWith('/assets/games/covers/'),
     )
-    expect(dedicatedEntries).toHaveLength(60)
+    expect(dedicatedEntries).toHaveLength(64)
 
     for (const entry of dedicatedEntries) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
@@ -115,7 +132,7 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies every cover across all 60 catalog titles exists on disk under public/', () => {
+  it('verifies every cover across all 64 catalog titles exists on disk under public/', () => {
     for (const entry of GAME_CATALOG) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing cover for ${entry.slug}: ${entry.cover}`).toBe(true)

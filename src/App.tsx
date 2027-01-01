@@ -40,20 +40,23 @@ const HiloGame = lazyNamed(loadTables, 'HiloGame')
 const SicBoGame = lazyNamed(loadTables, 'SicBoGame')
 const TarotGame = lazyNamed(loadTables, 'TarotGame')
 
-// 5 Wheel & Ribbon Games (PixiWheelEngine + 15-Tile Roll)
+// 7 Wheel & Ribbon Games (PixiWheelEngine + 15-Tile Roll + Crazy Showdown + Lightning Roulette)
 const loadWheels = () => import('./games/wheels')
 const RouletteGame = lazyNamed(loadWheels, 'RouletteGame')
 const WheelGame = lazyNamed(loadWheels, 'WheelGame')
 const ColorPickGame = lazyNamed(loadWheels, 'ColorPickGame')
 const SlideGame = lazyNamed(loadWheels, 'SlideGame')
 const RollGame = lazyNamed(loadWheels, 'RollGame')
+const CrazyWheelGame = lazy(() => import('./games/wheels/CrazyWheelGame'))
+const LightningRouletteGame = lazy(() => import('./games/wheels/LightningRouletteGame'))
 
-// 2 Slot Studios + 20 Standalone Slot Titles (PixiSlotEngine)
+// 3 Slot Studios + 20 Standalone Slot Titles (PixiSlotEngine + Slot Bonus Battles)
 const loadSlots = () => import('./games/slots')
 const SlotsGame = lazyNamed(loadSlots, 'SlotsGame')
 const TomeOfLifeGame = lazyNamed(loadSlots, 'TomeOfLifeGame')
+const BonusBattlesGame = lazy(() => import('./games/slots/BonusBattlesGame'))
 
-// 7 Curve & Runner Games (PixiCurveEngine + PvP Dice Duels)
+// 8 Curve & Runner Games (PixiCurveEngine + PvP Dice Duels + 1000× Leverage Arena)
 const loadCurves = () => import('./games/curves')
 const CrashGame = lazyNamed(loadCurves, 'CrashGame')
 const LimboGame = lazyNamed(loadCurves, 'LimboGame')
@@ -62,6 +65,7 @@ const DiceDuelsGame = lazyNamed(loadCurves, 'DiceDuelsGame')
 const PumpGame = lazyNamed(loadCurves, 'PumpGame')
 const DrillGame = lazyNamed(loadCurves, 'DrillGame')
 const DinoGame = lazyNamed(loadCurves, 'DinoGame')
+const LeverageArenaGame = lazy(() => import('./games/curves/LeverageArenaGame'))
 
 // 9 Grid & Ascent Games (PixiGridEngine + Cluck 'N' Boom)
 const loadGrids = () => import('./games/grids')
@@ -143,7 +147,7 @@ export default function App() {
           <Route path="/sicbo" element={<SicBoGame />} />
           <Route path="/tarot" element={<TarotGame />} />
 
-          {/* 5 Wheel & Ribbon Games */}
+          {/* 7 Wheel & Ribbon Games */}
           <Route path="/roulette" element={<RouletteGame />} />
           <Route path="/wheel" element={<WheelGame />} />
           <Route path="/color" element={<ColorPickGame />} />
@@ -151,10 +155,18 @@ export default function App() {
           <Route path="/slide" element={<SlideGame />} />
           <Route path="/roll" element={<RollGame />} />
           <Route path="/roulette-15" element={<Navigate replace to="/roll" />} />
+          <Route path="/crazy-wheel" element={<CrazyWheelGame />} />
+          <Route path="/crazywheel" element={<Navigate replace to="/crazy-wheel" />} />
+          <Route path="/showdown-wheel" element={<Navigate replace to="/crazy-wheel" />} />
+          <Route path="/lightning-roulette" element={<LightningRouletteGame />} />
+          <Route path="/lightningroulette" element={<Navigate replace to="/lightning-roulette" />} />
 
-          {/* Slot Studio + Tome of Life + 20 Standalone Slot Titles + 7 V1 Aliases */}
+          {/* Slot Studio + Slot Bonus Battles + Tome of Life + 20 Standalone Slot Titles + 7 V1 Aliases */}
           <Route path="/slots" element={<SlotsGame />} />
           <Route path="/slot-factory" element={<Navigate replace to="/slots" />} />
+          <Route path="/bonus-battles" element={<BonusBattlesGame />} />
+          <Route path="/bonusbattles" element={<Navigate replace to="/bonus-battles" />} />
+          <Route path="/slot-bonus-battles" element={<Navigate replace to="/bonus-battles" />} />
           <Route path="/tomeoflife" element={<TomeOfLifeGame />} />
           <Route path="/tome-of-life" element={<TomeOfLifeGame />} />
           {STANDALONE_SLOT_ROUTES.map(({ id, path }) => (
@@ -164,7 +176,7 @@ export default function App() {
             <Route key={path} path={path} element={<Navigate replace to={target} />} />
           ))}
 
-          {/* 7 Curve & Runner Games */}
+          {/* 8 Curve & Runner Games */}
           <Route path="/crash" element={<CrashGame />} />
           <Route path="/limbo" element={<LimboGame />} />
           <Route path="/dice" element={<DiceGame />} />
@@ -173,6 +185,9 @@ export default function App() {
           <Route path="/pump" element={<PumpGame />} />
           <Route path="/drill" element={<DrillGame />} />
           <Route path="/dino" element={<DinoGame />} />
+          <Route path="/leverage-arena" element={<LeverageArenaGame />} />
+          <Route path="/leveragearena" element={<Navigate replace to="/leverage-arena" />} />
+          <Route path="/perp-arena" element={<Navigate replace to="/leverage-arena" />} />
 
           {/* 9 Grid & Ascent Games */}
           <Route path="/mines" element={<MinesGame />} />
