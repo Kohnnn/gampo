@@ -201,6 +201,40 @@ type VegasWheelStageState = {
   seed: string
 }
 
+const FS_LEVEL_MAX = 4
+const FS_LEVEL_TARGET = 4
+const FS_LEVEL_EXTRA_SPINS = 3
+const MAX_LOCAL_REPLAYS = 12
+
+export type FreeSpinLevelProgress = {
+  level: number
+  collected: number
+  target: number
+  nextBonusMult: number
+}
+
+function countWildsAndScatters(
+  grid: string[][],
+  template: (typeof slotTemplates)[SlotTemplateId],
+  reelHeights?: number[],
+): number {
+  const wildId = template.symbols.find((s) => s.kind === 'wild')?.id
+  const scatterId = template.symbols.find((s) => s.kind === 'scatter')?.id
+  if (!wildId && !scatterId) return 0
+  let count = 0
+  for (let col = 0; col < grid.length; col += 1) {
+    const column = grid[col] ?? []
+    const activeH = Math.min(reelHeights?.[col] ?? column.length, column.length)
+    for (let row = 0; row < activeH; row += 1) {
+      const symId = column[row]
+      if (symId === wildId || symId === scatterId) {
+        count += 1
+      }
+    }
+  }
+  return count
+}
+
 type PendingSpin = {
   stake: number
   roundDebit: number
@@ -208,6 +242,8 @@ type PendingSpin = {
   freeRemaining: number
   freeTotal: number
   freeSpinsPlayed: number
+  fsLevel: number
+  fsCollected: number
   peakMultiplier: number
   featureTier?: FeatureBuyTier['id']
   featureTrigger: boolean
@@ -305,6 +341,7 @@ function buildDeterministicReplayEvaluation(
   const baseEval = evaluateSlot(slotId, grid, replay.stakeGc, fairness, {
     reelHeights,
     allowCascades: false,
+    secondChanceRescue: false,
     topTrackerRow: replay.snapshot?.topTrackerRow,
     syncedReels: replay.snapshot?.syncedReels,
   })
@@ -328,13 +365,14 @@ function makeResult(
   freeSpin: boolean,
 ): BetResult {
   const payout = round2(result.totalPayout)
+  const refStake = stake > 0 ? stake : result.stake
   return {
     id: `slots-${Date.now().toString(36)}`,
     game: gameSlug,
     stake,
     payout,
     net: round2(payout - stake),
-    multiplier: stake > 0 ? round2(payout / stake) : 0,
+    multiplier: refStake > 0 ? round2(payout / refStake) : 0,
     won: payout > 0,
     nonce: result.fairness.nonce,
     roll: result.fairness.roll,
@@ -490,8 +528,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const oddsCfg = getOddsModeConfig(oddsMode)
   const [freeSpins, setFreeSpins] = useState(0)
   const [freeSpinsTotal, setFreeSpinsTotal] = useState(0)
+  const [freeSpinLevelProgress, setFreeSpinLevelProgress] = useState<FreeSpinLevelProgress | null>(null)
   const [globalMult, setGlobalMult] = useState(1)
   const [results, setResults] = useState<BetResult[]>([])
+  const [replayByResultId, setReplayByResultId] = useState<Record<string, RecordedReplay>>({})
+  const [recentReplayIds, setRecentReplayIds] = useState<string[]>([])
+  const replayMapRef = useRef<Map<string, RecordedReplay>>(new Map())
   const [paytableOpen, setPaytableOpen] = useState(false)
   const [featureBuyOpen, setFeatureBuyOpen] = useState(false)
   const [bonusHuntOpen, setBonusHuntOpen] = useState(false)
@@ -663,7 +705,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     clearBanner()
     setFreeSpins(0)
     setFreeSpinsTotal(0)
+    setFreeSpinLevelProgress(null)
     setGlobalMult(1)
+    setResults([])
+    replayMapRef.current.clear()
+    setReplayByResultId({})
+    setRecentReplayIds([])
   }, [clearBanner, stopAutoSpin])
 
   useEffect(() => {
@@ -694,12 +741,60 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     bgmEngine.setSlotTheme(template.id, inBonus ? 'bonus' : 'idle')
   }, [deadMansHand, freeSpins, holdAndWinLive?.triggered, template.id, vegasWheel])
 
+  const storeLocalReplay = useCallback((resultId: string, replay: RecordedReplay) => {
+    const map = replayMapRef.current
+    if (map.has(resultId)) map.delete(resultId)
+    map.set(resultId, replay)
+    while (map.size > MAX_LOCAL_REPLAYS) {
+      const oldestKey = map.keys().next().value
+      if (oldestKey === undefined) break
+      map.delete(oldestKey)
+    }
+    const orderedIds = Array.from(map.keys()).reverse()
+    const nextRecord: Record<string, RecordedReplay> = {}
+    for (const key of orderedIds) {
+      const rec = map.get(key)
+      if (rec) nextRecord[key] = rec
+    }
+    setReplayByResultId(nextRecord)
+    setRecentReplayIds(orderedIds)
+  }, [])
+
   const addResult = useCallback((result: SlotEvaluation, betStake: number, freeSpin: boolean) => {
     const entry = makeResult(result, betStake, workspaceGame, templateId, freeSpin)
     entry.id = `slots-${Date.now().toString(36)}-${sequenceRef.current++}`
-    setResults((current) => [entry, ...current].slice(0, 8))
+    setResults((current) => [entry, ...current].slice(0, MAX_LOCAL_REPLAYS))
     setLastEvaluation(result)
     const payout = round2(result.totalPayout)
+    if (
+      !replayModeRef.current &&
+      payout > 0 &&
+      (result.effectiveMultiplier >= 15 || entry.multiplier >= 15)
+    ) {
+      const refStake = betStake > 0 ? betStake : result.stake
+      const hitMult = entry.multiplier > 0 ? entry.multiplier : round2(result.effectiveMultiplier)
+      storeLocalReplay(entry.id, {
+        id: entry.id,
+        slotId: template.id,
+        slotTitle: template.title,
+        seed: result.fairness.digest || `${template.id}-${entry.id}`,
+        stakeGc: refStake,
+        totalMult: hitMult,
+        totalWinGc: payout,
+        bonusMode: freeSpin ? 'Free Spins' : undefined,
+        timestamp: entry.createdAt,
+        snapshot: {
+          grid: result.grid.map((c) => [...c]),
+          reelHeights: [...result.reelHeights],
+          effectiveMultiplier: result.effectiveMultiplier,
+          waysToWin: result.waysToWin,
+          freeSpinsAwarded: result.freeSpinsAwarded,
+          bonusWheelMultiplier: result.bonusWheelMultiplier,
+          topTrackerRow: result.topTrackerRow ? [...result.topTrackerRow] : undefined,
+          syncedReels: result.syncedReels ? [...result.syncedReels] : undefined,
+        },
+      })
+    }
     if (payout > 0) {
       setLastWin(payout)
       setWinPulseKey((k) => k + 1)
@@ -713,7 +808,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     } else if (betStake > 0 && payout >= betStake * 15) {
       playSound('bigwin')
     }
-  }, [templateId, workspaceGame])
+  }, [storeLocalReplay, template.id, template.title, templateId, workspaceGame])
 
   const queue = useCallback((action: () => void) => {
     if (timerRef.current) clearTimeout(timerRef.current)
@@ -821,6 +916,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     if (pending.freeRemaining > 0) {
       setFreeSpins(pending.freeRemaining)
       setGlobalMult(pending.globalMultiplier)
+      setFreeSpinLevelProgress({
+        level: Math.min(FS_LEVEL_MAX, Math.max(1, pending.fsLevel)),
+        collected: Math.max(0, pending.fsCollected),
+        target: FS_LEVEL_TARGET,
+        nextBonusMult: pending.globalMultiplier + 1,
+      })
       queue(startFreeSpin)
       return
     }
@@ -877,6 +978,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     setDeadMansHand(null)
     setFreeSpins(0)
     setFreeSpinsTotal(0)
+    setFreeSpinLevelProgress(null)
     setGlobalMult(1)
     setBookSpecialSymbolId(null)
     setActiveSpots(null)
@@ -906,6 +1008,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         featureTier: 'super',
         freeRemaining: 3,
         freeTotal: 3,
+        fsLevel: 1,
+        fsCollected: 0,
       }
       pendingRef.current = dmhPending
       playSound('slotBonusIntro')
@@ -929,6 +1033,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       featureTier: mode === 'duel-at-dawn' ? 'super' : 'standard',
       freeRemaining: totalSpins,
       freeTotal: totalSpins,
+      fsLevel: 1,
+      fsCollected: 0,
       globalMultiplier: startMult,
       stickyWildReels: mode === 'train-robbery' ? (offer.pending.stickyWildReels.length > 0 ? offer.pending.stickyWildReels : [2]) : [],
       peakMultiplier: Math.max(offer.pending.peakMultiplier, startMult),
@@ -936,6 +1042,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     pendingRef.current = nextPending
     setFreeSpins(totalSpins)
     setFreeSpinsTotal(totalSpins)
+    setFreeSpinLevelProgress({
+      level: 1,
+      collected: 0,
+      target: FS_LEVEL_TARGET,
+      nextBonusMult: startMult + 1,
+    })
     setGlobalMult(startMult)
     playSound('slotBonusIntro')
     showBanner(
@@ -985,6 +1097,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
           featureTier: 'super',
           freeRemaining: 3,
           freeTotal: 3,
+          fsLevel: 1,
+          fsCollected: 0,
           globalMultiplier: nextMult,
           stickyWildReels: stickyCols,
           peakMultiplier: Math.max(curr.pending.peakMultiplier, nextMult),
@@ -992,6 +1106,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         pendingRef.current = showdownPending
         setFreeSpins(3)
         setFreeSpinsTotal(3)
+        setFreeSpinLevelProgress({
+          level: 1,
+          collected: 0,
+          target: FS_LEVEL_TARGET,
+          nextBonusMult: nextMult + 1,
+        })
         setGlobalMult(nextMult)
         playSound('slotDuelShot')
         showBanner(
@@ -1138,6 +1258,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     setDeadMansHand(null)
     setVaultDoorPick(null)
     setVegasWheel(null)
+    setFreeSpinLevelProgress(null)
     pendingRef.current = null
     holdSessionRef.current = null
     replayModeRef.current = true
@@ -1176,6 +1297,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       selectedCarBonus: car,
       freeRemaining: offer.freeSpins,
       freeTotal: offer.freeSpins,
+      fsLevel: 1,
+      fsCollected: 0,
       globalMultiplier: startMult,
       stickyWildReels:
         car === 'safe-sticky'
@@ -1187,6 +1310,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     pendingRef.current = nextPending
     setFreeSpins(offer.freeSpins)
     setFreeSpinsTotal(offer.freeSpins)
+    setFreeSpinLevelProgress({
+      level: 1,
+      collected: 0,
+      target: FS_LEVEL_TARGET,
+      nextBonusMult: startMult + 1,
+    })
     setGlobalMult(startMult)
     playSound('slotBonusIntro')
     showBanner(
@@ -1209,6 +1338,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       lockedSyncCols: cols,
       freeRemaining: offer.freeSpins,
       freeTotal: offer.freeSpins,
+      fsLevel: 1,
+      fsCollected: 0,
       globalMultiplier: offer.startMultiplier,
       peakMultiplier: Math.max(offer.pending.peakMultiplier, offer.startMultiplier),
     }
@@ -1216,6 +1347,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     pendingRef.current = nextPending
     setFreeSpins(offer.freeSpins)
     setFreeSpinsTotal(offer.freeSpins)
+    setFreeSpinLevelProgress({
+      level: 1,
+      collected: 0,
+      target: FS_LEVEL_TARGET,
+      nextBonusMult: offer.startMultiplier + 1,
+    })
     setGlobalMult(offer.startMultiplier)
     playSound('slotBonusIntro')
     showBanner(
@@ -1241,6 +1378,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       ...offer.pending,
       freeRemaining: totalSpins,
       freeTotal: totalSpins,
+      fsLevel: 1,
+      fsCollected: 0,
       globalMultiplier: startMult,
       peakMultiplier: Math.max(offer.pending.peakMultiplier, startMult),
     }
@@ -1248,6 +1387,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     pendingRef.current = nextPending
     setFreeSpins(totalSpins)
     setFreeSpinsTotal(totalSpins)
+    setFreeSpinLevelProgress({
+      level: 1,
+      collected: 0,
+      target: FS_LEVEL_TARGET,
+      nextBonusMult: startMult + 1,
+    })
     setGlobalMult(startMult)
 
     playSound(chestBoost?.major ? 'bigwin' : 'slotBonusIntro')
@@ -1292,6 +1437,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     setPreBonusOffer(null)
     setFreeSpins(0)
     setFreeSpinsTotal(0)
+    setFreeSpinLevelProgress(null)
     setBookSpecialSymbolId(null)
     setGlobalMult(1)
     pendingRef.current = null
@@ -1333,6 +1479,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       freeRemaining: openingBonus.freeSpins,
       freeTotal: openingBonus.freeSpins,
       freeSpinsPlayed: 0,
+      fsLevel: 1,
+      fsCollected: 0,
       peakMultiplier: startMult,
       featureTrigger: false,
       bonusTriggeredInRound: true,
@@ -1352,6 +1500,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     pendingRef.current = huntPending
     setFreeSpins(openingBonus.freeSpins)
     setFreeSpinsTotal(openingBonus.freeSpins)
+    setFreeSpinLevelProgress({
+      level: 1,
+      collected: 0,
+      target: FS_LEVEL_TARGET,
+      nextBonusMult: startMult + 1,
+    })
     setGlobalMult(startMult)
     setBusy(true)
     playSound('slotBonusIntro')
@@ -1718,21 +1872,42 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     }
 
     if (freeSpin) {
-      const nextMult = pending.globalMultiplier + (evaluation.totalPayout > 0 ? 1 : 0)
+      const spinCollected = countWildsAndScatters(evaluation.grid, template, evaluation.reelHeights)
+      let nextFsLevel = Math.min(FS_LEVEL_MAX, Math.max(1, pending.fsLevel))
+      let nextFsCollected = Math.max(0, pending.fsCollected) + spinCollected
+      let levelUpTriggered = false
+      let levelUpExtraSpins = 0
+      let levelUpMultBonus = 0
+
+      if (nextFsLevel < FS_LEVEL_MAX && nextFsCollected >= FS_LEVEL_TARGET) {
+        nextFsLevel = Math.min(FS_LEVEL_MAX, nextFsLevel + 1)
+        nextFsCollected = nextFsLevel >= FS_LEVEL_MAX ? FS_LEVEL_TARGET : nextFsCollected % FS_LEVEL_TARGET
+        levelUpTriggered = true
+        levelUpExtraSpins = FS_LEVEL_EXTRA_SPINS
+        levelUpMultBonus = 1
+      } else if (nextFsLevel >= FS_LEVEL_MAX) {
+        nextFsCollected = FS_LEVEL_TARGET
+      }
+
+      const nextMult = pending.globalMultiplier + (evaluation.totalPayout > 0 ? 1 : 0) + levelUpMultBonus
       const stickyCap = pending.wantedMode === 'dead-mans-hand' ? 4 : 3
       const nextSticky =
         pending.wantedMode === 'duel-at-dawn'
           ? pending.stickyWildReels
           : Array.from(new Set([...pending.stickyWildReels, ...evaluation.expandedWildReels])).slice(0, stickyCap)
-      const remaining = pending.freeRemaining - 1 + evaluation.freeSpinsAwarded
-      const nextTotal = pending.freeTotal + evaluation.freeSpinsAwarded
+      const totalExtraSpins = evaluation.freeSpinsAwarded + levelUpExtraSpins
+      const remaining = pending.freeRemaining - 1 + totalExtraSpins
+      const nextTotal = pending.freeTotal + totalExtraSpins
+      const nextPeakWithLevel = Math.max(nextPeak, nextMult)
       const nextPending: PendingSpin = {
         ...pending,
         roundPayout: updatedPayout,
         freeRemaining: remaining,
         freeTotal: nextTotal,
         freeSpinsPlayed: pending.freeSpinsPlayed + 1,
-        peakMultiplier: nextPeak,
+        fsLevel: nextFsLevel,
+        fsCollected: nextFsCollected,
+        peakMultiplier: nextPeakWithLevel,
         globalMultiplier: nextMult,
         stickyWildReels: nextSticky,
         spots: nextSpots,
@@ -1746,7 +1921,31 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       setFreeSpins(remaining)
       setFreeSpinsTotal(nextTotal)
       setGlobalMult(nextMult)
-      if (evaluation.freeSpinsAwarded > 0) {
+      setFreeSpinLevelProgress({
+        level: nextFsLevel,
+        collected: nextFsCollected,
+        target: FS_LEVEL_TARGET,
+        nextBonusMult: nextMult + 1,
+      })
+      if (levelUpTriggered) {
+        playSound('slotBonusIntro')
+        showBanner(
+          {
+            kind: 'intro',
+            badge: evaluation.freeSpinsAwarded > 0 ? 'LEVEL UP + RETRIGGER!' : 'FREE SPINS LEVEL UP!',
+            title: `LEVEL UP! LVL ${nextFsLevel} · +3 FREE SPINS · ${nextMult}× MULT`,
+            subtitle:
+              evaluation.freeSpinsAwarded > 0
+                ? `+${evaluation.freeSpinsAwarded} scatter retrigger · ${remaining} Free Spins remaining`
+                : `${remaining} Free Spins remaining · ${
+                    nextFsLevel >= FS_LEVEL_MAX
+                      ? 'MAX LEVEL REACHED'
+                      : `Collect ${FS_LEVEL_TARGET} Wild/Scatter for LVL ${nextFsLevel + 1}`
+                  }`,
+          },
+          2800,
+        )
+      } else if (evaluation.freeSpinsAwarded > 0) {
         playSound('slotBonusIntro')
         showBanner(
           {
@@ -1781,6 +1980,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         freeRemaining: newlyAwarded,
         freeTotal: newlyAwarded,
         freeSpinsPlayed: 0,
+        fsLevel: 1,
+        fsCollected: 0,
         peakMultiplier: Math.max(nextPeak, startMult),
         featureTrigger: false,
         bonusTriggeredInRound: true,
@@ -1850,10 +2051,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     startFreeSpin,
     stepHoldAndWinRespin,
     stopAutoSpin,
-    template.freeSpinCount,
-    template.id,
-    template.signatureMechanic,
-    template.symbols,
+    template,
     templateId,
     workspaceGame,
   ])
@@ -1923,6 +2121,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     setGlobalOrbMult(0)
     setOrbHistory([])
     setRoamingWilds(null)
+    setFreeSpinLevelProgress(null)
 
     pendingRef.current = {
       stake: baseStake,
@@ -1931,6 +2130,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       freeRemaining: 0,
       freeTotal: 0,
       freeSpinsPlayed: 0,
+      fsLevel: 1,
+      fsCollected: 0,
       peakMultiplier: startMult,
       featureTier: activeTierId,
       featureTrigger: isFeatureEntry,
@@ -2240,6 +2441,23 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     [template.signatureMechanic],
   )
 
+  const replayBlocked =
+    busy ||
+    freeSpins > 0 ||
+    Boolean(holdAndWinLive) ||
+    Boolean(preBonusOffer) ||
+    Boolean(deadMansHand) ||
+    Boolean(vaultDoorPick) ||
+    Boolean(vegasWheel)
+
+  const replayableWinBadges = useMemo(
+    () =>
+      recentReplayIds
+        .map((id) => replayByResultId[id])
+        .filter((rec): rec is RecordedReplay => Boolean(rec && rec.totalMult >= 15)),
+    [recentReplayIds, replayByResultId],
+  )
+
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <main className="mx-auto max-w-[1440px] px-3 py-3 sm:px-5 lg:px-6">
@@ -2355,6 +2573,14 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               <span className="inline-flex items-center gap-1 rounded-full border border-violet-300/50 bg-violet-500/20 px-2.5 py-1 text-[11px] font-bold text-violet-100 tabular-nums">
                 <Flame className="h-3.5 w-3.5 text-fuchsia-300" />
                 FS {freeSpins} · {globalMult}×
+                {freeSpinLevelProgress && (
+                  <span className="ml-0.5 rounded bg-fuchsia-400/25 px-1.5 py-0.5 text-[10px] font-black text-fuchsia-200">
+                    LVL {freeSpinLevelProgress.level}
+                    {freeSpinLevelProgress.level < FS_LEVEL_MAX
+                      ? ` (${freeSpinLevelProgress.collected}/${freeSpinLevelProgress.target})`
+                      : ' MAX'}
+                  </span>
+                )}
               </span>
             )}
 
@@ -2366,18 +2592,39 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
             )}
 
             <div className="no-scrollbar hidden items-center gap-1 overflow-x-auto lg:flex">
-              {results.slice(0, 5).map((item) => (
-                <span
-                  key={item.id}
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
-                    item.won
-                      ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
-                      : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {item.multiplier.toFixed(2)}×
-                </span>
-              ))}
+              {results.slice(0, 5).map((item) => {
+                const storedReplay = replayByResultId[item.id]
+                if (item.multiplier >= 15 && storedReplay) {
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={replayBlocked}
+                      title="Watch deterministic replay (0 GC deducted)"
+                      aria-label={`Watch deterministic replay of ${item.multiplier.toFixed(1)}× hit (0 GC deducted)`}
+                      onClick={() => {
+                        playSound('click')
+                        startReplayPlayback(storedReplay)
+                      }}
+                      className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-300/80 bg-gradient-to-r from-amber-400 to-yellow-300 px-2.5 py-0.5 text-[10px] font-black text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.45)] transition hover:scale-105 hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 tabular-nums"
+                    >
+                      ▶ {item.multiplier.toFixed(1)}×
+                    </button>
+                  )
+                }
+                return (
+                  <span
+                    key={item.id}
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                      item.won
+                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                        : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {item.multiplier.toFixed(2)}×
+                  </span>
+                )
+              })}
             </div>
 
             <button
@@ -2447,6 +2694,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               spinSpeed={speed}
               freeSpins={freeSpins}
               globalMultiplier={globalMult}
+              winStreak={winStreak}
+              freeSpinLevelProgress={freeSpinLevelProgress}
               holdAndWinState={holdAndWinLive}
               bookSpecialSymbolId={bookSpecialSymbolId}
               activeSpots={activeSpots}
@@ -3197,6 +3446,34 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
             </div>
           ))}
         </div>
+
+        {/* One-Click Deterministic Replay Pills for Recent >= 15x Wins */}
+        {replayableWinBadges.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-amber-400/25 bg-[var(--bg-panel)]/85 px-3 py-2">
+            <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
+              <Film className="h-3 w-3" />
+              Watch Replays (≥15×)
+            </span>
+            <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto">
+              {replayableWinBadges.map((replay) => (
+                <button
+                  key={replay.id}
+                  type="button"
+                  disabled={replayBlocked}
+                  title="Watch deterministic replay (0 GC deducted)"
+                  aria-label={`Watch deterministic replay of ${replay.totalMult.toFixed(1)}× hit (0 GC deducted)`}
+                  onClick={() => {
+                    playSound('click')
+                    startReplayPlayback(replay)
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-300/75 bg-gradient-to-r from-amber-400/95 to-yellow-300/95 px-2.5 py-0.5 text-[10px] font-black text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.35)] transition hover:scale-105 hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 tabular-nums"
+                >
+                  ▶ {replay.totalMult.toFixed(1)}×
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Live Practice Feed & Fairness Footer */}
         <div className="mt-5">

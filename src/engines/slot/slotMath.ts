@@ -1,4 +1,4 @@
-import { nextFloat, nextInt, nextRoll, shuffle } from '../../core/rng'
+import { nextFloat, nextInt, nextRoll, shuffle, verifyRoll } from '../../core/rng'
 import {
   getActiveOddsMode,
   getOddsModeConfig,
@@ -168,6 +168,7 @@ export interface SpinSlotOptions {
   selectedCarBonus?: 'engine-wilds' | 'gold-car-mult' | 'safe-sticky'
   lockedSyncCols?: [number, number]
   chapterMode?: 'radiant-bloom' | 'blood-moon'
+  secondChanceRescue?: boolean
 }
 
 export function getEffectiveSlotRtp(nominalRtpPct: number, mode?: OddsMode): number {
@@ -195,6 +196,7 @@ export interface EvaluateSlotOptions {
   selectedCarBonus?: 'engine-wilds' | 'gold-car-mult' | 'safe-sticky'
   lockedSyncCols?: [number, number]
   chapterMode?: 'radiant-bloom' | 'blood-moon'
+  secondChanceRescue?: boolean
 }
 
 export interface SlotEvaluation {
@@ -240,6 +242,7 @@ export interface SlotEvaluation {
   sandstormTriggered?: boolean
   jackpotDrop?: SlotJackpotDrop | null
   uniqueEvent?: SlotUniqueEvent
+  secondChanceRescue?: boolean
 }
 
 const linePatterns: Record<number, number[][]> = {
@@ -294,6 +297,28 @@ const ORB_POOL_STANDARD = [2, 2, 2, 3, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 50, 10
 const ORB_POOL_SUPER = [5, 8, 10, 15, 20, 25, 50, 100, 250, 500] as const
 const VEGAS_WHEEL_STANDARD = [2, 2, 2, 3, 3, 5, 8, 10, 15, 25] as const
 const VEGAS_WHEEL_SUPER = [5, 8, 10, 15, 25] as const
+
+const SECOND_CHANCE_RESCUE_CHANCE: Record<OddsMode, number> = {
+  strict: 0.035,
+  balanced: 0.05,
+  lucky: 0.07,
+}
+
+function secondChanceRescueHeadline(templateId: SlotTemplateId): string {
+  switch (templateId) {
+    case 'gates-ascent':
+      return 'ZEUS THUNDER RESCUE!'
+    case 'wanted-revelation':
+      return 'OUTLAW DYNAMITE RESCUE!'
+    case 'iron-fist':
+      return 'IRON KNOCKOUT RESCUE!'
+    case 'blue-samurai':
+    case 'ghostblade-strike':
+      return 'SHOGUN BLADE RESCUE!'
+    default:
+      return 'MASCOT SECOND-CHANCE RESCUE!'
+  }
+}
 
 export function parseSlotMaxWin(maxWinLabel: string): number {
   const numeric = Number(String(maxWinLabel).replace(/[^0-9.]/g, ''))
@@ -2211,8 +2236,10 @@ export function evaluateSlot(
 
   const anticipationReels = computeAnticipationReels(template, grid, reelHeights)
   const outputGrid = gridMutated || sandstormTriggered ? workingGrid : grid
+  const baseBonusTriggered =
+    bonusCount >= 3 || (template.mechanicFamily === 'collector' && collectedValues.length >= 3)
 
-  return {
+  const baseEvaluation: SlotEvaluation = {
     stake: safeStake,
     totalPayout,
     multiplier,
@@ -2220,7 +2247,7 @@ export function evaluateSlot(
     wins,
     scatterCount,
     freeSpinsAwarded,
-    bonusTriggered: bonusCount >= 3 || (template.mechanicFamily === 'collector' && collectedValues.length >= 3),
+    bonusTriggered: baseBonusTriggered,
     winningCells,
     fairness: fairness ?? nextRoll(`slot:${template.id}:evaluation`),
     grid: outputGrid,
@@ -2256,6 +2283,119 @@ export function evaluateSlot(
     ...(uniqueEvent !== undefined ? { uniqueEvent } : {}),
     jackpotDrop,
   }
+
+  // Mascot Second-Chance Scatter Rescue: strictly bounded inside the Strict RTP budget.
+  // Eligible only on base-game spins with exactly 2 Scatters and no bonus already triggered.
+  if (
+    !isFreeSpin &&
+    scatter &&
+    scatterCount === 2 &&
+    !baseBonusTriggered &&
+    !holdAndWin?.triggered &&
+    freeSpinsAwarded === 0 &&
+    options?.secondChanceRescue !== false
+  ) {
+    const rescueChance = SECOND_CHANCE_RESCUE_CHANCE[mode] ?? SECOND_CHANCE_RESCUE_CHANCE.strict
+    const rescueRoll = (scope: string): number =>
+      verifyRoll(
+        baseEvaluation.fairness.digest || baseEvaluation.fairness.serverSeedHash,
+        baseEvaluation.fairness.clientSeed,
+        baseEvaluation.fairness.nonce,
+        scope,
+      )
+    const shouldRescue =
+      options?.secondChanceRescue === true ||
+      rescueRoll(`slot:${template.id}:second-chance-rescue`) < rescueChance
+
+    if (shouldRescue) {
+      const scatterReelSet = new Set<number>()
+      for (let col = 0; col < template.reels; col++) {
+        const activeH = Math.min(reelHeights[col] ?? template.rows, outputGrid[col]?.length ?? template.rows)
+        for (let row = 0; row < activeH; row++) {
+          if (outputGrid[col]?.[row] === scatter.id) {
+            scatterReelSet.add(col)
+          }
+        }
+      }
+
+      const openReels = Array.from({ length: template.reels }, (_, col) => col).filter(
+        (col) => !scatterReelSet.has(col),
+      )
+
+      if (openReels.length > 0) {
+        const colIdx = Math.min(
+          openReels.length - 1,
+          Math.floor(rescueRoll(`slot:${template.id}:second-chance-col`) * openReels.length),
+        )
+        const targetCol = openReels[colIdx]
+        const activeH = Math.min(
+          reelHeights[targetCol] ?? template.rows,
+          outputGrid[targetCol]?.length ?? template.rows,
+        )
+        const nonScatterRows: number[] = []
+        const nonWildNonScatterRows: number[] = []
+        for (let row = 0; row < activeH; row++) {
+          const cellId = outputGrid[targetCol][row]
+          if (cellId !== scatter.id) {
+            nonScatterRows.push(row)
+            if (!wildSymbol || cellId !== wildSymbol.id) {
+              nonWildNonScatterRows.push(row)
+            }
+          }
+        }
+
+        if (nonScatterRows.length > 0) {
+          const upgradeToScatter =
+            !wildSymbol || rescueRoll(`slot:${template.id}:second-chance-kind`) < 0.5
+          const rowPool = !upgradeToScatter && nonWildNonScatterRows.length > 0
+            ? nonWildNonScatterRows
+            : nonScatterRows
+          const rowIdx = Math.min(
+            rowPool.length - 1,
+            Math.floor(rescueRoll(`slot:${template.id}:second-chance-row`) * rowPool.length),
+          )
+          const targetRow = rowPool[rowIdx]
+          const rescuedGrid: SlotGrid = outputGrid.map((col) => [...col])
+          rescuedGrid[targetCol][targetRow] = upgradeToScatter ? scatter.id : wildSymbol!.id
+
+          const rescuedEval = evaluateSlot(template.id, rescuedGrid, safeStake, baseEvaluation.fairness, {
+            ...options,
+            reelHeights,
+            ...(roamingWilds ? { roamingWilds } : {}),
+            ...(topTrackerRow ? { topTrackerRow } : {}),
+            ...(syncedReels ? { syncedReels } : {}),
+            secondChanceRescue: false,
+          })
+
+          const cappedPayout = Math.min(
+            maxWinCap,
+            Math.max(baseEvaluation.totalPayout, rescuedEval.totalPayout),
+          )
+          const rescueEvent: SlotUniqueEvent = {
+            twistId: template.uniqueTwist,
+            headline: secondChanceRescueHeadline(template.id),
+            detail: upgradeToScatter
+              ? `Reel ${targetCol + 1} upgraded to a 3rd Scatter — ${rescuedEval.freeSpinsAwarded} Free Spins unlocked!`
+              : `Reel ${targetCol + 1} surged with a Rescue Wild boost!`,
+            ...(rescuedEval.effectiveMultiplier > baseEvaluation.effectiveMultiplier
+              ? { bonusMultiplier: Math.round(rescuedEval.effectiveMultiplier * 100) / 100 }
+              : {}),
+            affectedCells: [[targetCol, targetRow]],
+            accentHex: template.atmosphere.accentHex,
+          }
+
+          return {
+            ...rescuedEval,
+            totalPayout: cappedPayout,
+            uniqueEvent: baseEvaluation.uniqueEvent ?? rescueEvent,
+            secondChanceRescue: true,
+          }
+        }
+      }
+    }
+  }
+
+  return baseEvaluation
 }
 
 export function spinSlot(
@@ -2285,6 +2425,7 @@ export function spinSlot(
     selectedCarBonus: options?.selectedCarBonus,
     lockedSyncCols: options?.lockedSyncCols,
     chapterMode: options?.chapterMode,
+    secondChanceRescue: options?.secondChanceRescue,
   })
 }
 

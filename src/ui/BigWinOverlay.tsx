@@ -11,10 +11,29 @@ import {
 import { formatCredits } from '../core/format'
 import { progressionStore } from '../core/progressionStore'
 import { walletStore } from '../core/walletStore'
-import { PixiLive2DMascot } from '../engines/slot/PixiLive2DMascot'
 import { STANDALONE_SLOT_IDS } from '../engines/slot/slotTemplates'
 
 const SLOT_MASCOT_SLUGS = new Set<string>([...STANDALONE_SLOT_IDS, 'tome-of-life'])
+
+interface CameoSparkleSpec {
+  left: string
+  bottom: string
+  sizePx: number
+  delaySec: number
+  durationSec: number
+  isGold: boolean
+}
+
+const CAMEO_SPARKLES: readonly CameoSparkleSpec[] = [
+  { left: '14%', bottom: '18%', sizePx: 4, delaySec: 0.0, durationSec: 1.45, isGold: true },
+  { left: '28%', bottom: '28%', sizePx: 3, delaySec: 0.35, durationSec: 1.65, isGold: false },
+  { left: '72%', bottom: '22%', sizePx: 4.5, delaySec: 0.18, durationSec: 1.5, isGold: true },
+  { left: '84%', bottom: '34%', sizePx: 3, delaySec: 0.62, durationSec: 1.75, isGold: false },
+  { left: '20%', bottom: '46%', sizePx: 3.5, delaySec: 0.85, durationSec: 1.55, isGold: true },
+  { left: '64%', bottom: '40%', sizePx: 3, delaySec: 0.48, durationSec: 1.6, isGold: true },
+  { left: '44%', bottom: '16%', sizePx: 3.5, delaySec: 1.05, durationSec: 1.4, isGold: false },
+  { left: '78%', bottom: '52%', sizePx: 3.5, delaySec: 0.92, durationSec: 1.7, isGold: true },
+]
 
 export interface BigWinOverlayProps {
   amount: number
@@ -1003,29 +1022,147 @@ export function BigWinOverlay({
                 <X className="h-4 w-4" />
               </button>
 
-              {/* Spotlighted Victory Stage: Live2D Hero Victory Cameo (or GamPo Sovereign Crown Crest) + 3D Spinning Tier Medallion */}
+              {/* Spotlighted Victory Stage: Zero-WebGL GPU-Accelerated Hero Celebration Cameo (or GamPo Sovereign Crown Crest) + 3D Spinning Tier Medallion */}
               <div className="relative mb-3 flex items-center justify-center gap-4">
                 {resolvedMascotUrl && !mascotLoadFailed ? (
                   <div
                     data-testid="bigwin-live2d-cameo"
+                    data-cameo-renderer="css-gpu"
                     className="relative flex h-[96px] w-[86px] shrink-0 items-end justify-center overflow-hidden rounded-2xl border shadow-2xl"
                     style={{
-                      borderColor: `${activeSpec.accentHex}88`,
-                      background: `radial-gradient(ellipse at 50% 25%, ${activeSpec.accentHex}44 0%, rgba(8, 12, 24, 0.88) 72%)`,
-                      boxShadow: `0 0 28px ${visual.glowColor}, inset 0 1px 0 rgba(255,255,255,0.28)`,
+                      borderColor: `${activeSpec.accentHex}99`,
+                      background: `radial-gradient(ellipse at 50% 22%, ${activeSpec.accentHex}52 0%, rgba(16, 18, 34, 0.92) 72%)`,
+                      boxShadow: `0 0 30px ${visual.glowColor}, inset 0 1px 0 rgba(255,255,255,0.34)`,
                     }}
                   >
-                    <PixiLive2DMascot
+                    {/* Golden Rotating Spotlight Rays behind Hero */}
+                    <div
+                      aria-hidden="true"
+                      className={
+                        reduced
+                          ? 'pointer-events-none absolute -inset-6 opacity-50'
+                          : 'gampo-sunbeam-spin pointer-events-none absolute -inset-6 opacity-60'
+                      }
+                      style={{
+                        background: `repeating-conic-gradient(from 0deg, rgba(255, 212, 59, 0.36) 0deg 15deg, transparent 15deg 34deg)`,
+                        maskImage: 'radial-gradient(circle, rgba(0,0,0,0.95) 18%, transparent 72%)',
+                        WebkitMaskImage: 'radial-gradient(circle, rgba(0,0,0,0.95) 18%, transparent 72%)',
+                      }}
+                    />
+
+                    {/* Vertical Golden Spotlight Cone */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-1 top-0 h-full opacity-55"
+                      style={{
+                        background: `linear-gradient(180deg, rgba(255, 243, 191, 0.44) 0%, ${activeSpec.accentHex}24 58%, transparent 96%)`,
+                        clipPath: 'polygon(30% 0%, 70% 0%, 96% 100%, 4% 100%)',
+                      }}
+                    />
+
+                    {/* Layered Concentric CSS Aura Rings */}
+                    <motion.div
+                      aria-hidden="true"
+                      animate={
+                        reduced
+                          ? undefined
+                          : { scale: [0.92, 1.08, 0.92], opacity: [0.48, 0.85, 0.48] }
+                      }
+                      transition={
+                        reduced
+                          ? undefined
+                          : { duration: 1.8, repeat: Infinity, ease: 'easeInOut' }
+                      }
+                      className="pointer-events-none absolute left-1/2 top-1/2 h-[68px] w-[68px] -translate-x-1/2 -translate-y-1/2 rounded-full border"
+                      style={{
+                        borderColor: `${activeSpec.accentHex}aa`,
+                        boxShadow: `0 0 18px ${activeSpec.accentHex}80`,
+                      }}
+                    />
+                    <motion.div
+                      aria-hidden="true"
+                      animate={
+                        reduced
+                          ? undefined
+                          : { scale: [1.04, 0.9, 1.04], opacity: [0.75, 0.35, 0.75] }
+                      }
+                      transition={
+                        reduced
+                          ? undefined
+                          : { duration: 1.5, repeat: Infinity, ease: 'easeInOut' }
+                      }
+                      className="pointer-events-none absolute left-1/2 top-1/2 h-[50px] w-[50px] -translate-x-1/2 -translate-y-1/2 rounded-full border"
+                      style={{
+                        borderColor: 'rgba(255, 243, 191, 0.75)',
+                        boxShadow: '0 0 14px rgba(255, 212, 59, 0.55)',
+                      }}
+                    />
+
+                    {/* Glowing Stage Floor Disc */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute bottom-1 h-2.5 w-[74%] rounded-full blur-[2px]"
+                      style={{
+                        background: `radial-gradient(ellipse at center, rgba(255, 243, 191, 0.9) 0%, ${activeSpec.accentHex}88 55%, transparent 100%)`,
+                      }}
+                    />
+
+                    {/* Spring Hop-Bounce GPU-Accelerated Hero Cameo Image */}
+                    <motion.img
                       src={resolvedMascotUrl}
                       alt={`${gameTitle || gameSlug || 'Hero'} victory cameo`}
-                      mood="celebrate"
-                      accentHex={activeSpec.accentHex}
-                      secondaryHex={targetSpec.secondaryHex}
-                      compactCameo
-                      reducedMotion={reduced}
+                      decoding="async"
                       onError={() => setMascotLoadFailed(true)}
-                      className="h-full w-full"
+                      initial={reduced ? false : { scale: 0.72, y: 12, opacity: 0 }}
+                      animate={
+                        reduced
+                          ? { scale: 1, y: 0, opacity: 1 }
+                          : {
+                              opacity: 1,
+                              y: [0, -7, 0, -5, 0],
+                              scale: [1.02, 1.09, 1.01, 1.07, 1.02],
+                              rotate: [0, -2.5, 1.2, -1.8, 0],
+                            }
+                      }
+                      transition={
+                        reduced
+                          ? { duration: 0.1 }
+                          : {
+                              opacity: { duration: 0.2 },
+                              y: { duration: 0.92, repeat: Infinity, ease: [0.22, 1, 0.36, 1] },
+                              scale: { duration: 0.92, repeat: Infinity, ease: [0.22, 1, 0.36, 1] },
+                              rotate: { duration: 0.92, repeat: Infinity, ease: [0.22, 1, 0.36, 1] },
+                            }
+                      }
+                      className="relative z-10 max-h-[88px] max-w-[78px] select-none object-contain object-bottom will-change-transform"
+                      style={{
+                        filter: `drop-shadow(0 0 12px rgba(255, 212, 59, 0.85)) drop-shadow(0 0 6px ${activeSpec.accentHex})`,
+                      }}
                     />
+
+                    {/* Deterministic Floating Celebration Sparkle Dots (ZERO Math.random()) */}
+                    <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+                      {CAMEO_SPARKLES.map((sparkle, idx) => (
+                        <span
+                          key={idx}
+                          className="absolute rounded-full"
+                          style={{
+                            left: sparkle.left,
+                            bottom: sparkle.bottom,
+                            width: `${sparkle.sizePx}px`,
+                            height: `${sparkle.sizePx}px`,
+                            backgroundColor: sparkle.isGold ? '#fff3bf' : activeSpec.accentHex,
+                            boxShadow: sparkle.isGold
+                              ? '0 0 6px #ffd43b, 0 0 2px #ffffff'
+                              : `0 0 6px ${activeSpec.accentHex}`,
+                            opacity: reduced ? 0.72 : undefined,
+                            animation: reduced
+                              ? undefined
+                              : `gampo-spark-rise ${sparkle.durationSec}s ease-out ${sparkle.delaySec}s infinite`,
+                          }}
+                        />
+                      ))}
+                    </div>
                   </div>
                 ) : (
                   <div

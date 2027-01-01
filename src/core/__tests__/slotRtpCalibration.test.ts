@@ -62,6 +62,7 @@ describe('core/slotRtpCalibration (v2.9.7 Strict casino math)', () => {
     const stake = 10
 
     try {
+      let totalRescuesAcrossFleet = 0
       for (const slotId of CALIBRATION_SLOTS) {
         rotateSeeds(`strict-rtp-calibration-${slotId}`)
         const template = SLOT_TEMPLATES[slotId]
@@ -70,6 +71,7 @@ describe('core/slotRtpCalibration (v2.9.7 Strict casino math)', () => {
         let totalWagered = 0
         let totalReturned = 0
         let fourReelDuelCount = 0
+        let secondChanceRescueCount = 0
 
         for (let i = 0; i < spinsPerSlot; i += 1) {
           const res = spinSlot(slotId, stake, { oddsMode: 'strict' })
@@ -81,17 +83,26 @@ describe('core/slotRtpCalibration (v2.9.7 Strict casino math)', () => {
           if (res.expandedWildReels.length >= 4) {
             fourReelDuelCount += 1
           }
+          if (res.secondChanceRescue) {
+            secondChanceRescueCount += 1
+          }
         }
 
+        totalRescuesAcrossFleet += secondChanceRescueCount
         const avgReturn = totalReturned / totalWagered
         expect(
           avgReturn,
-          `${slotId} Strict base-game RTP (${(avgReturn * 100).toFixed(2)}%) out of authentic range [25%, 105%]`,
+          `${slotId} Strict base-game RTP (${(avgReturn * 100).toFixed(2)}%) out of authentic range [25%, 98%]`,
         ).toBeGreaterThanOrEqual(0.25)
         expect(
           avgReturn,
-          `${slotId} Strict base-game RTP (${(avgReturn * 100).toFixed(2)}%) exceeded authentic casino ceiling (105%)`,
-        ).toBeLessThanOrEqual(1.05)
+          `${slotId} Strict base-game RTP (${(avgReturn * 100).toFixed(2)}%) exceeded authentic casino ceiling (98%)`,
+        ).toBeLessThanOrEqual(0.98)
+
+        expect(
+          secondChanceRescueCount / spinsPerSlot,
+          `${slotId} Strict Second-Chance Rescue rate (${((secondChanceRescueCount / spinsPerSlot) * 100).toFixed(2)}%) must stay < 1%`,
+        ).toBeLessThan(0.01)
 
         if (slotId === 'iron-fist' || slotId === 'wanted-revelation') {
           const fourReelRate = fourReelDuelCount / spinsPerSlot
@@ -101,6 +112,12 @@ describe('core/slotRtpCalibration (v2.9.7 Strict casino math)', () => {
           ).toBeLessThan(0.01)
         }
       }
+
+      const fleetRescueRate = totalRescuesAcrossFleet / (spinsPerSlot * CALIBRATION_SLOTS.length)
+      expect(
+        fleetRescueRate,
+        `Fleet Strict Second-Chance Rescue rate (${(fleetRescueRate * 100).toFixed(2)}%) must stay < 0.25%`,
+      ).toBeLessThan(0.0025)
     } finally {
       restoreCrypto()
     }

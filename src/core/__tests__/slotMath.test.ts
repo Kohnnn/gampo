@@ -2,10 +2,12 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { nextRoll, rotateSeeds } from '../rng'
 import {
   chooseBookSpecialSymbol,
   createSlotGrid,
   evaluateSlot,
+  parseSlotMaxWin,
   rollHoldAndWinRespin,
   spinSlot,
   type HoldAndWinCoin,
@@ -298,7 +300,9 @@ describe('engines/slot/slotMath', () => {
       [ten.id, ten.id, ten.id],
       [ten.id, ten.id, ten.id],
     ]
-    const evalRes = evaluateSlot('scarab-spin', grid, 10)
+    const evalRes = evaluateSlot('scarab-spin', grid, 10, undefined, {
+      secondChanceRescue: false,
+    })
     expect(evalRes.scatterCount).toBe(2)
     expect(evalRes.anticipationReels).toEqual([2, 3, 4])
   })
@@ -1114,5 +1118,174 @@ describe('engines/slot/slotMath', () => {
     expect(bloodMoon.effectiveMultiplier).toBe(normalFree.effectiveMultiplier * 3)
     expect(bloodMoon.uniqueEvent?.twistId).toBe('arcane-dual-chapter')
     expect(bloodMoon.uniqueEvent?.bonusMultiplier).toBe(3)
+  })
+
+  it('triggers deterministic Second-Chance Scatter Rescue on 2-scatter base spins with bespoke hero headlines and strict guardrails', () => {
+    const headlineCases: ReadonlyArray<[SlotTemplateId, string]> = [
+      ['gates-ascent', 'ZEUS THUNDER RESCUE!'],
+      ['wanted-revelation', 'OUTLAW DYNAMITE RESCUE!'],
+      ['iron-fist', 'IRON KNOCKOUT RESCUE!'],
+      ['blue-samurai', 'SHOGUN BLADE RESCUE!'],
+      ['ghostblade-strike', 'SHOGUN BLADE RESCUE!'],
+      ['vault-rush', 'MASCOT SECOND-CHANCE RESCUE!'],
+    ]
+
+    for (const [slotId, expectedHeadline] of headlineCases) {
+      const tpl = SLOT_TEMPLATES[slotId]
+      const scatter = tpl.symbols.find((s) => s.kind === 'scatter')!
+      const wild = tpl.symbols.find((s) => s.kind === 'wild')!
+      const regulars = tpl.symbols.filter((s) => s.kind === 'regular')
+      // Non-winning 2-scatter base grid (scatters on reels 0 and 1, varied regulars elsewhere)
+      const twoScatterGrid: SlotGrid = Array.from({ length: tpl.reels }, (_, col) =>
+        Array.from({ length: tpl.rows }, (_, row) => {
+          if (col === 0 && row === 0) return scatter.id
+          if (col === 1 && row === 1) return scatter.id
+          return regulars[(col * 3 + row) % regulars.length].id
+        }),
+      )
+
+      const fixedFairness = {
+        serverSeedHash: `fixed-hash-${slotId}`,
+        clientSeed: 'second-chance-determinism',
+        nonce: 42,
+        roll: 0.123456,
+        game: slotId,
+        digest: `fixed-digest-${slotId}-42`,
+        verifiedAt: 1700000000000,
+      }
+
+      const run1 = evaluateSlot(slotId, twoScatterGrid, 10, fixedFairness, {
+        oddsMode: 'strict',
+        allowCascades: false,
+        secondChanceRescue: true,
+      })
+      const run2 = evaluateSlot(slotId, twoScatterGrid, 10, fixedFairness, {
+        oddsMode: 'strict',
+        allowCascades: false,
+        secondChanceRescue: true,
+      })
+
+      expect(run1.secondChanceRescue).toBe(true)
+      expect(run1.uniqueEvent?.headline).toBe(expectedHeadline)
+      expect(run1.uniqueEvent?.affectedCells).toHaveLength(1)
+      const [[rescuedCol, rescuedRow]] = run1.uniqueEvent!.affectedCells!
+      // Target cell must lie on a reel that had NO scatter (reels 2..reels-1)
+      expect(rescuedCol).toBeGreaterThanOrEqual(2)
+      expect(rescuedCol).toBeLessThan(tpl.reels)
+      expect([scatter.id, wild.id]).toContain(run1.grid[rescuedCol][rescuedRow])
+      expect(run1.totalPayout).toBeLessThanOrEqual(10 * parseSlotMaxWin(tpl.maxWin))
+
+      // Exact determinism for identical grid + fairness receipt
+      expect(run2.secondChanceRescue).toBe(true)
+      expect(run2.grid).toEqual(run1.grid)
+      expect(run2.scatterCount).toBe(run1.scatterCount)
+      expect(run2.freeSpinsAwarded).toBe(run1.freeSpinsAwarded)
+      expect(run2.uniqueEvent).toEqual(run1.uniqueEvent)
+      expect(run2.totalPayout).toBe(run1.totalPayout)
+
+      // Guardrail: NEVER triggers during Free Spins even when forced
+      const fsAttempt = evaluateSlot(slotId, twoScatterGrid, 10, fixedFairness, {
+        oddsMode: 'strict',
+        freeSpin: true,
+        secondChanceRescue: true,
+      })
+      expect(fsAttempt.secondChanceRescue).toBeUndefined()
+      expect(fsAttempt.scatterCount).toBe(2)
+    }
+
+    // Verify both upgrade branches (3rd Scatter & Wild boost) occur deterministically across nonces
+    const gatesTpl = SLOT_TEMPLATES['gates-ascent']
+    const gScatter = gatesTpl.symbols.find((s) => s.kind === 'scatter')!
+    const gWild = gatesTpl.symbols.find((s) => s.kind === 'wild')!
+    const gRegs = gatesTpl.symbols.filter((s) => s.kind === 'regular')
+    const gatesTwoScatter: SlotGrid = Array.from({ length: gatesTpl.reels }, (_, col) =>
+      Array.from({ length: gatesTpl.rows }, (_, row) => {
+        if (col === 0 && row === 0) return gScatter.id
+        if (col === 2 && row === 1) return gScatter.id
+        return gRegs[(col * 5 + row) % gRegs.length].id
+      }),
+    )
+
+    let sawThirdScatter = false
+    let sawWildBoost = false
+    for (let nonce = 1; nonce <= 30; nonce += 1) {
+      const f = {
+        serverSeedHash: 'branch-check',
+        clientSeed: 'second-chance-branches',
+        nonce,
+        roll: 0.25,
+        game: 'gates-ascent',
+        digest: `branch-digest-${nonce}`,
+        verifiedAt: 1700000000000,
+      }
+      const res = evaluateSlot('gates-ascent', gatesTwoScatter, 10, f, {
+        oddsMode: 'strict',
+        allowCascades: false,
+        secondChanceRescue: true,
+      })
+      expect(res.secondChanceRescue).toBe(true)
+      const [[c, r]] = res.uniqueEvent!.affectedCells!
+      if (res.grid[c][r] === gScatter.id) {
+        sawThirdScatter = true
+        expect(res.scatterCount).toBe(3)
+        expect(res.freeSpinsAwarded).toBeGreaterThanOrEqual(gatesTpl.freeSpinCount)
+      } else if (res.grid[c][r] === gWild.id) {
+        sawWildBoost = true
+        expect(res.scatterCount).toBe(2)
+      }
+    }
+    expect(sawThirdScatter).toBe(true)
+    expect(sawWildBoost).toBe(true)
+
+    // Guardrail: preserves an existing uniqueEvent if already set on the base spin
+    const fistTpl = SLOT_TEMPLATES['iron-fist']
+    const fScatter = fistTpl.symbols.find((s) => s.kind === 'scatter')!
+    const fAce = fistTpl.symbols.find((s) => s.label === 'A')!
+    const fTen = fistTpl.symbols.find((s) => s.label === '10')!
+    const fistWinTwoScatter: SlotGrid = Array.from({ length: fistTpl.reels }, (_, col) =>
+      Array.from({ length: fistTpl.rows }, (_, row) => {
+        if (col === 0 && row === 0) return fScatter.id
+        if (col === 1 && row === 0) return fScatter.id
+        return row === 1 && col < 4 ? fAce.id : fTen.id
+      }),
+    )
+    const preserved = evaluateSlot('iron-fist', fistWinTwoScatter, 10, nextRoll('iron-fist-preserve'), {
+      oddsMode: 'strict',
+      koComboRound: 2,
+      secondChanceRescue: true,
+    })
+    expect(preserved.secondChanceRescue).toBe(true)
+    expect(preserved.uniqueEvent?.headline).toBe('KO UPPERCUT!')
+
+    // Guardrail: probability gating scales Strict (~3.5%) <= Balanced (~5%) <= Lucky (~7%) on 2-scatter base spins
+    rotateSeeds('second-chance-rate-check')
+    let strictHits = 0
+    let balancedHits = 0
+    let luckyHits = 0
+    const samples = 600
+    for (let i = 1; i <= samples; i += 1) {
+      const f = {
+        serverSeedHash: 'rate-hash',
+        clientSeed: 'rate-client',
+        nonce: i,
+        roll: 0.5,
+        game: 'gates-ascent',
+        digest: `rate-digest-${i}`,
+        verifiedAt: 1700000000000,
+      }
+      if (evaluateSlot('gates-ascent', gatesTwoScatter, 10, f, { oddsMode: 'strict', allowCascades: false }).secondChanceRescue) {
+        strictHits += 1
+      }
+      if (evaluateSlot('gates-ascent', gatesTwoScatter, 10, f, { oddsMode: 'balanced', allowCascades: false }).secondChanceRescue) {
+        balancedHits += 1
+      }
+      if (evaluateSlot('gates-ascent', gatesTwoScatter, 10, f, { oddsMode: 'lucky', allowCascades: false }).secondChanceRescue) {
+        luckyHits += 1
+      }
+    }
+    expect(strictHits).toBeGreaterThan(0)
+    expect(strictHits / samples).toBeLessThan(0.08)
+    expect(luckyHits).toBeGreaterThanOrEqual(balancedHits)
+    expect(balancedHits).toBeGreaterThanOrEqual(strictHits)
   })
 })

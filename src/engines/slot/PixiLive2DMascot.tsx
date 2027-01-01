@@ -10,6 +10,8 @@ export interface PixiLive2DMascotProps {
   lookTargetX?: number
   lookTargetY?: number
   hypePulseSeq?: number
+  /** 0 = calm, 1 = heated, 2 = electric, 3+ = blazing golden overdrive */
+  streakLevel?: number
   reducedMotion?: boolean
   compactCameo?: boolean
   className?: string
@@ -21,9 +23,12 @@ const VERTS_Y = 14
 const GOLD_NUM = 0xffd43b
 const CREAM_NUM = 0xfff3bf
 const NEARMISS_NUM = 0xf87171
+const ELECTRIC_NUM = 0x38bdf8
+const BLINK_PERIOD_SEC = 3.8
+const BLINK_DURATION_SEC = 0.14
 
-// Shared module-level decoded image promise cache so switching slots or opening BigWinOverlay
-// reuses already-loaded mascot images with zero re-fetch or decode hitch.
+// Shared module-level decoded image promise cache so switching slots reuses
+// already-loaded mascot images with zero re-fetch or decode hitch.
 const DECODED_IMAGE_CACHE = new Map<string, Promise<HTMLImageElement>>()
 
 function loadDecodedMascotImage(url: string): Promise<HTMLImageElement> {
@@ -110,6 +115,15 @@ function drawDiamond(g: Graphics, cx: number, cy: number, rx: number, ry: number
   g.fill({ color, alpha })
 }
 
+function fallbackRigClass(mood: PixiLive2DMascotProps['mood'], allowMotion: boolean): string {
+  if (!allowMotion) return ''
+  if (mood === 'tease') return 'gampo-mascot-tease'
+  if (mood === 'attack') return 'gampo-mascot-attack'
+  if (mood === 'celebrate') return 'gampo-mascot-celebrate'
+  if (mood === 'near-miss') return 'gampo-mascot-nearmiss'
+  return 'gampo-mascot-idle'
+}
+
 export function PixiLive2DMascot({
   src,
   alt,
@@ -119,6 +133,7 @@ export function PixiLive2DMascot({
   lookTargetX = 0,
   lookTargetY = 0,
   hypePulseSeq = 0,
+  streakLevel = 0,
   reducedMotion = false,
   compactCameo = false,
   className = '',
@@ -128,12 +143,16 @@ export function PixiLive2DMascot({
   const [fallback, setFallback] = useState(false)
   const [meshReady, setMeshReady] = useState(false)
 
-  // Live prop refs so state/look/hype updates run at 60fps without rebuilding WebGL
+  const safeStreak = Number.isFinite(streakLevel) ? Math.max(0, streakLevel) : 0
+  const streakTier = Math.floor(Math.min(4, safeStreak))
+
+  // Live prop refs so state/look/hype/streak updates run at 60fps without rebuilding WebGL
   const moodRef = useRef(mood)
   const accentNumRef = useRef(parseHexColor(accentHex, GOLD_NUM))
   const secondaryNumRef = useRef(parseHexColor(secondaryHex, CREAM_NUM))
   const lookTargetRef = useRef({ x: clamp(lookTargetX, -1, 1), y: clamp(lookTargetY, -1, 1) })
   const hypeSeqRef = useRef(hypePulseSeq)
+  const streakLevelRef = useRef(safeStreak)
   const onErrorRef = useRef(onError)
 
   moodRef.current = mood
@@ -144,6 +163,7 @@ export function PixiLive2DMascot({
     y: clamp(Number.isFinite(lookTargetY) ? lookTargetY : 0, -1, 1),
   }
   hypeSeqRef.current = hypePulseSeq
+  streakLevelRef.current = safeStreak
   onErrorRef.current = onError
 
   const prefersReduced =
@@ -151,7 +171,9 @@ export function PixiLive2DMascot({
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  const useFallback = Boolean(reducedMotion || prefersReduced || fallback || !src)
+  const motionDisabled = Boolean(reducedMotion || prefersReduced)
+  const hardFallback = Boolean(motionDisabled || !src)
+  const useFallback = Boolean(hardFallback || fallback)
 
   // Reset fallback & ready state whenever texture URL changes
   useEffect(() => {
@@ -159,16 +181,22 @@ export function PixiLive2DMascot({
     setMeshReady(false)
   }, [src])
 
+  // Keep Pixi lifecycle bound to hardFallback/src so soft WebGL context-loss fallback
+  // keeps app.canvas mounted and listening for `webglcontextrestored`.
   useEffect(() => {
-    if (useFallback) return undefined
+    if (hardFallback) return undefined
     const host = hostRef.current
     if (!host || typeof window === 'undefined') return undefined
 
     let cancelled = false
     let appInited = false
+    let isContextLost = false
     let observer: ResizeObserver | null = null
     let visibilityObserver: IntersectionObserver | null = null
     let handleVisibilityChange: (() => void) | null = null
+    let boundCanvas: HTMLCanvasElement | null = null
+    let handleContextLost: ((event: Event) => void) | null = null
+    let handleContextRestored: (() => void) | null = null
     let tickerFn: ((ticker: { deltaTime: number }) => void) | null = null
     const app = new Application()
 
@@ -201,7 +229,51 @@ export function PixiLive2DMascot({
         }
         appInited = true
 
-        // Reuse shared decoded image promise cache for instant switching & BigWinOverlay cameos
+        let isTabHidden = typeof document !== 'undefined' ? document.hidden : false
+        let isInViewport = true
+
+        const syncTickerActivity = () => {
+          if (cancelled || !appInited) return
+          const shouldRun = !isTabHidden && isInViewport && !isContextLost
+          try {
+            if (shouldRun) {
+              if (!app.ticker.started) app.ticker.start()
+            } else if (app.ticker.started) {
+              app.ticker.stop()
+            }
+          } catch {
+            // ignore ticker state transitions during teardown
+          }
+        }
+
+        const canvasEl = app.canvas as HTMLCanvasElement
+        boundCanvas = canvasEl
+
+        handleContextLost = (event: Event) => {
+          event.preventDefault()
+          isContextLost = true
+          try {
+            if (app.ticker.started) app.ticker.stop()
+          } catch {
+            // ignore ticker pause errors during context loss
+          }
+          if (!cancelled) {
+            setFallback(true)
+          }
+        }
+
+        handleContextRestored = () => {
+          isContextLost = false
+          if (!cancelled) {
+            setFallback(false)
+            syncTickerActivity()
+          }
+        }
+
+        canvasEl.addEventListener('webglcontextlost', handleContextLost, false)
+        canvasEl.addEventListener('webglcontextrestored', handleContextRestored, false)
+
+        // Reuse shared decoded image promise cache for instant switching
         const loadedImg = await loadDecodedMascotImage(src)
 
         if (cancelled) return
@@ -228,7 +300,6 @@ export function PixiLive2DMascot({
         const frontFx = new Graphics()
         app.stage.addChild(backFx, plane, frontFx)
 
-        const canvasEl = app.canvas as HTMLCanvasElement
         canvasEl.style.width = '100%'
         canvasEl.style.height = '100%'
         canvasEl.style.display = 'block'
@@ -264,7 +335,7 @@ export function PixiLive2DMascot({
 
         if (typeof ResizeObserver !== 'undefined') {
           observer = new ResizeObserver((entries) => {
-            if (cancelled || !appInited) return
+            if (cancelled || !appInited || isContextLost) return
             const rect = entries[0]?.contentRect
             const nextW = Math.max(48, Math.floor(rect?.width || host.clientWidth || defaultW))
             const nextH = Math.max(48, Math.floor(rect?.height || host.clientHeight || defaultH))
@@ -275,7 +346,7 @@ export function PixiLive2DMascot({
           observer.observe(host)
         }
 
-        // Simulation state for 60fps Live2D physics & transitions
+        // Simulation state for 60fps Live2D v2 physics & transitions
         let clock = 0
         let prevMood = moodRef.current
         let moodEnteredAt = 0
@@ -286,12 +357,12 @@ export function PixiLive2DMascot({
         let lookVelX = 0
         let lookVelY = 0
 
-        const emberCount = compactCameo ? 8 : 14
-        const runeCount = compactCameo ? 5 : 8
+        const baseEmberCount = compactCameo ? 8 : 14
+        const baseRuneCount = compactCameo ? 5 : 8
         const confettiCount = compactCameo ? 10 : 16
 
         tickerFn = (ticker) => {
-          if (cancelled) return
+          if (cancelled || isContextLost) return
           const dt = Math.min(0.05, Math.max(0.001, (ticker.deltaTime || 1) / 60))
           clock += dt
           const t = clock
@@ -310,6 +381,10 @@ export function PixiLive2DMascot({
           const hypeAge = t - hypeTriggeredAt
           const hypeActive = hypeAge >= 0 && hypeAge < 0.72
 
+          const streak = Math.max(0, streakLevelRef.current)
+          const streakIntensity = Math.min(3, streak)
+          const streakWhole = Math.floor(streakIntensity)
+
           // Spring-damped head look-tracking toward cursor / active winning reel
           const targetX = lookTargetRef.current.x
           const targetY = lookTargetRef.current.y
@@ -320,7 +395,7 @@ export function PixiLive2DMascot({
           smoothLookX = clamp(smoothLookX + lookVelX * dt, -1.15, 1.15)
           smoothLookY = clamp(smoothLookY + lookVelY * dt, -1.15, 1.15)
 
-          // Cloth / hair wave surge multiplier (2.4x during tease, attack, celebrate, or hype!)
+          // Cloth / hair wave surge multiplier (2.4x during tease, attack, celebrate, or hype, boosted by streak)
           let waveGain = 1.0
           if (curMood === 'tease') waveGain = 2.4
           else if (curMood === 'attack') waveGain = 2.55
@@ -330,18 +405,44 @@ export function PixiLive2DMascot({
             const hypeBoost = 1.0 + 1.45 * Math.sin((hypeAge / 0.72) * Math.PI)
             waveGain = Math.max(waveGain, hypeBoost)
           }
+          waveGain *= 1 + streakIntensity * 0.14
 
           // State-specific envelopes computed once per frame
-          const breathCycle = Math.sin(t * (curMood === 'tease' ? 3.4 : curMood === 'celebrate' ? 2.85 : 2.15))
+          const breathSpeed =
+            (curMood === 'tease' ? 3.4 : curMood === 'celebrate' ? 2.85 : 2.15) + streakIntensity * 0.25
+          const breathCycle = Math.sin(t * breathSpeed)
           const microNod = Math.sin(t * 1.85 + 0.6) * 0.009 + Math.sin(t * 3.1) * 0.003
 
+          // Periodic ~3.8s Eye-Blink / Eye-Glow Pulse (140ms crisp envelope)
+          const blinkPhase = (t + 1.4) % BLINK_PERIOD_SEC
+          const blinkLocal = blinkPhase - (BLINK_PERIOD_SEC - BLINK_DURATION_SEC)
+          const blinkEnv =
+            blinkLocal > 0 && blinkLocal < BLINK_DURATION_SEC
+              ? Math.sin((blinkLocal / BLINK_DURATION_SEC) * Math.PI)
+              : 0
+
+          // Tease anticipation coil + Attack weapon/hand snap with spring-damped recoil
+          const teaseWingCoil =
+            curMood === 'tease' ? Math.min(1, moodAge / 0.22) * (0.88 + 0.12 * Math.sin(t * 16)) : 0
+
           let attackLunge = 0
+          let attackWingSnap = 0
           if (curMood === 'attack') {
             const phase = Math.min(1, moodAge / 0.64)
             attackLunge =
               phase < 0.24
                 ? Math.sin((phase / 0.24) * Math.PI * 0.5)
                 : Math.cos(((phase - 0.24) / 0.76) * Math.PI * 0.5) * Math.exp(-(phase - 0.24) * 2.4)
+
+            // Asymmetric weapon/hand pre-coil (0..65ms) -> explosive forward snap -> spring-damped recoil
+            if (moodAge < 0.065) {
+              attackWingSnap = -0.36 * Math.sin((moodAge / 0.065) * Math.PI)
+            } else {
+              const snapAge = moodAge - 0.065
+              const strikeRise = Math.sin(Math.min(1, snapAge / 0.105) * Math.PI * 0.5)
+              const springRecoil = Math.cos(snapAge * 17.5) * Math.exp(-snapAge * 5.2)
+              attackWingSnap = strikeRise * springRecoil
+            }
           }
 
           const celebrateHop = curMood === 'celebrate' ? Math.abs(Math.sin(t * 5.6)) : 0
@@ -355,6 +456,10 @@ export function PixiLive2DMascot({
             hypeFlex = Math.sin(hypeAge * 18) * Math.exp(-hypeAge * 5.2)
           }
 
+          // Base multi-layer depth parallax displacements (head 1.0x, torso 0.48x, outer cloak/hair/wings 1.38x)
+          const parallaxUnitX = smoothLookX * texW * 0.052
+          const parallaxUnitY = smoothLookY * texH * 0.03
+
           // Deform 10x14 MeshPlane vertices in place
           const positions = plane.geometry.positions
           for (let row = 0; row < VERTS_Y; row += 1) {
@@ -363,13 +468,22 @@ export function PixiLive2DMascot({
             const grounded = v >= 0.86
             const groundMask = grounded ? 0 : Math.min(1, (0.86 - v) / 0.14)
 
-            // Zone 2: Ribcage breathing bell (v: 0.28..0.58 with smooth shoulders)
+            // Zone 2: Ribcage breathing bell (v: 0.24..0.62)
             const breathBell =
               !grounded && v >= 0.24 && v <= 0.62 ? Math.sin(((v - 0.24) / 0.38) * Math.PI) : 0
 
-            // Zone 3: Head tilt & live look-tracking (v < 0.30)
+            // Zone 3: Head tilt, multi-layer parallax blend & eye-blink band (v: 0.14..0.24)
             const headWeight = v < 0.32 ? Math.pow(Math.max(0, 1 - v / 0.32), 1.25) : 0
-            const neckWeight = !grounded && v < 0.46 ? Math.max(0, 1 - v / 0.46) * 0.28 : 0
+            const headBlend = clamp((0.34 - v) / 0.14, 0, 1)
+            const coreParallaxGain = (0.48 + (1.0 - 0.48) * headBlend) * groundMask
+
+            const eyeBandWeight =
+              blinkEnv > 0.001 && v >= 0.14 && v <= 0.24 ? Math.sin(((v - 0.14) / 0.1) * Math.PI) : 0
+            const eyeCompressDir = (0.19 - v) / 0.05
+
+            // Zone 4: Weapon / hand outer-wing vertical envelope (v: 0.30..0.72)
+            const wingVWeight =
+              !grounded && v >= 0.3 && v <= 0.72 ? Math.sin(((v - 0.3) / 0.42) * Math.PI) : 0
 
             const upperBias = Math.pow(Math.max(0, 1 - v), 1.08) * groundMask
 
@@ -388,6 +502,7 @@ export function PixiLive2DMascot({
               let dx = 0
               let dy = 0
               const uFromCenter = u - 0.5
+              const absSide = Math.abs(uFromCenter)
 
               // 2. Ribcage breathing (organic chest inflation + gentle shoulder rise + subtle torso sway)
               if (breathBell > 0) {
@@ -396,20 +511,28 @@ export function PixiLive2DMascot({
               }
               dx += Math.sin(t * 1.15) * upperBias * texW * 0.011
 
-              // 3. Head tilt & live look-tracking + natural micro-nod
+              // 3. Multi-Layer Depth Parallax (head 1.0x, torso 0.48x, outer cloak/hair/wings 1.38x)
+              const outerMask = absSide > 0.2 ? clamp((absSide - 0.2) / 0.24, 0, 1) : 0
+              const parallaxGain = coreParallaxGain * (1 - outerMask) + 1.38 * outerMask * groundMask
+              dx += parallaxUnitX * parallaxGain
+              dy += parallaxUnitY * parallaxGain
+
+              // Head tilt roll & natural micro-nod
               if (headWeight > 0) {
-                dx += smoothLookX * headWeight * texW * 0.052
                 dy +=
-                  smoothLookY * headWeight * texH * 0.03 +
                   uFromCenter * smoothLookX * headWeight * texH * 0.028 +
                   microNod * headWeight * texH
               }
-              if (neckWeight > 0) {
-                dx += smoothLookX * neckWeight * texW * 0.02
+
+              // Periodic 140ms Eye-Blink upper-head micro-compression (v: 0.14..0.24)
+              if (eyeBandWeight > 0) {
+                const eyeFaceMask = Math.max(0, 1 - absSide / 0.32)
+                if (eyeFaceMask > 0) {
+                  dy += blinkEnv * eyeBandWeight * eyeFaceMask * eyeCompressDir * texH * 0.015
+                }
               }
 
               // 4. Cloth / hair / cloak wave physics (|u - 0.5| > 0.16)
-              const absSide = Math.abs(uFromCenter)
               if (absSide > 0.16) {
                 const sideNorm = (absSide - 0.16) / 0.34
                 const clothFactor = sideNorm * sideNorm * groundMask
@@ -418,7 +541,32 @@ export function PixiLive2DMascot({
                 dy += Math.cos(t * 3.1 - v * 5.2) * clothFactor * waveGain * texH * 0.007
               }
 
-              // 5. Expressive state deformations
+              // 5. Asymmetric Weapon / Hand Anticipation Wind-Up & Recoil (u < 0.25 || u > 0.75, v: 0.30..0.72)
+              if (wingVWeight > 0 && (u < 0.25 || u > 0.75)) {
+                const isLeadWing = u < 0.25
+                const wingHoriz = isLeadWing ? (0.25 - u) / 0.25 : (u - 0.75) / 0.25
+                const wingWeight = wingHoriz * wingVWeight * groundMask
+
+                if (teaseWingCoil > 0) {
+                  // Coil back slightly away from reels on tease, asymmetric leverage across arms
+                  const coilX = isLeadWing ? 0.052 : 0.036
+                  const coilY = isLeadWing ? -0.022 : 0.016
+                  dx += teaseWingCoil * wingWeight * texW * coilX
+                  dy += teaseWingCoil * wingWeight * texH * coilY
+                }
+                if (attackWingSnap !== 0) {
+                  // Explosive forward weapon snap on lead wing + counter-swing + spring recoil
+                  if (isLeadWing) {
+                    dx -= attackWingSnap * wingWeight * texW * 0.138
+                    dy -= attackWingSnap * wingWeight * texH * 0.034
+                  } else {
+                    dx += attackWingSnap * wingWeight * texW * 0.088
+                    dy += attackWingSnap * wingWeight * texH * 0.022
+                  }
+                }
+              }
+
+              // 6. Expressive state deformations
               if (curMood === 'tease') {
                 // Coiled anticipation crouch + rapid energy quiver
                 dy += upperBias * texH * 0.032
@@ -460,29 +608,144 @@ export function PixiLive2DMascot({
           const lungeOffsetPx = curMood === 'attack' ? -attackLunge * stageW * 0.055 : 0
           plane.position.set(basePlaneX + lungeOffsetPx, basePlaneY - hopPx)
 
-          // 6. Layered WebGL Aura VFX (behind & over mesh — 100% deterministic trig/index formulas)
+          // 7. Layered WebGL Aura VFX (behind & over mesh — 100% deterministic trig/index formulas)
           const accentNum = accentNumRef.current
           const secondaryNum = secondaryNumRef.current
           const cx = stageW * 0.5
           const cy = stageH * 0.56
           const minDim = Math.min(stageW, stageH)
+          const headAnchorX = basePlaneX + drawW * 0.5 + lungeOffsetPx + smoothLookX * drawW * 0.052
+          const headAnchorY = basePlaneY + drawH * 0.195 - hopPx + smoothLookY * drawH * 0.03
 
           backFx.clear()
           frontFx.clear()
 
-          // Soft concentric WebGL aura backdrop behind character
+          // Soft concentric WebGL aura backdrop behind character (evolves with streakLevel)
+          const isOverdrive = streak >= 3
+          const isElectric = streak >= 2
           const auraColor =
-            curMood === 'celebrate'
+            curMood === 'celebrate' || isOverdrive
               ? GOLD_NUM
               : curMood === 'near-miss'
                 ? NEARMISS_NUM
-                : accentNum
-          const auraPulse = 0.88 + 0.12 * Math.sin(t * (curMood === 'tease' ? 6.5 : 2.6))
-          const auraBaseR = minDim * (curMood === 'attack' ? 0.44 : curMood === 'celebrate' ? 0.42 : 0.36) * auraPulse
+                : isElectric
+                  ? ELECTRIC_NUM
+                  : accentNum
+          const auraPulse =
+            0.88 + 0.12 * Math.sin(t * (curMood === 'tease' ? 6.5 : 2.6 + streakIntensity * 1.15))
+          const streakScaleBoost = 1 + streakIntensity * 0.095
+          const streakAlphaBoost = streakIntensity * 0.055
+          const auraBaseR =
+            minDim *
+            (curMood === 'attack' ? 0.44 : curMood === 'celebrate' ? 0.42 : 0.36) *
+            auraPulse *
+            streakScaleBoost
+
           backFx.circle(cx, cy, auraBaseR)
-          backFx.fill({ color: auraColor, alpha: curMood === 'idle' ? 0.11 : 0.2 })
+          backFx.fill({
+            color: auraColor,
+            alpha: Math.min(0.42, (curMood === 'idle' ? 0.11 : 0.2) + streakAlphaBoost),
+          })
           backFx.circle(cx, cy, auraBaseR * 0.66)
-          backFx.fill({ color: curMood === 'celebrate' ? CREAM_NUM : secondaryNum, alpha: curMood === 'idle' ? 0.09 : 0.16 })
+          backFx.fill({
+            color: curMood === 'celebrate' || isOverdrive ? CREAM_NUM : secondaryNum,
+            alpha: Math.min(0.36, (curMood === 'idle' ? 0.09 : 0.16) + streakAlphaBoost * 0.8),
+          })
+
+          // Streak-Evolving Overdrive Rings & Corona (1 = heated, 2 = electric, 3+ = blazing golden overdrive)
+          if (streak >= 1) {
+            const heatedRingR = minDim * (0.31 + 0.03 * Math.sin(t * 4.2))
+            backFx.circle(cx, cy, heatedRingR)
+            backFx.stroke({
+              color: isOverdrive ? GOLD_NUM : isElectric ? ELECTRIC_NUM : accentNum,
+              width: isOverdrive ? 2.4 : 1.6,
+              alpha: 0.34 + 0.14 * Math.sin(t * 5.0),
+            })
+
+            if (isElectric) {
+              // Electric arc pulses orbiting the character silhouette
+              const arcCount = isOverdrive ? 6 : 4
+              for (let a = 0; a < arcCount; a += 1) {
+                const baseAngle = t * (isOverdrive ? 2.4 : 1.75) + (a / arcCount) * Math.PI * 2
+                const rOuter = minDim * (0.36 + 0.045 * Math.sin(t * 6.3 + a * 1.9))
+                const span = 0.42
+                backFx.arc(cx, cy, rOuter, baseAngle, baseAngle + span)
+                backFx.stroke({
+                  color: a % 2 === 0 ? (isOverdrive ? GOLD_NUM : ELECTRIC_NUM) : CREAM_NUM,
+                  width: isOverdrive ? 2.2 : 1.6,
+                  alpha: 0.52 + 0.25 * Math.sin(t * 8.4 + a),
+                })
+              }
+            }
+
+            if (isOverdrive) {
+              // Blazing golden overdrive radiant corona rays
+              const rayCount = compactCameo ? 8 : 12
+              for (let k = 0; k < rayCount; k += 1) {
+                const angle = (k / rayCount) * Math.PI * 2 + t * 0.42
+                const innerR = minDim * 0.18
+                const outerR = minDim * (0.44 + 0.06 * Math.sin(t * 5.5 + k * 1.3))
+                backFx.moveTo(cx + Math.cos(angle) * innerR, cy + Math.sin(angle) * innerR)
+                backFx.lineTo(cx + Math.cos(angle) * outerR, cy + Math.sin(angle) * outerR)
+                backFx.stroke({
+                  color: k % 2 === 0 ? GOLD_NUM : CREAM_NUM,
+                  width: 1.8,
+                  alpha: 0.32 + 0.14 * Math.sin(t * 4.8 + k),
+                })
+              }
+            }
+          }
+
+          // Golden Crown Arc Halo behind the head when streakLevel >= 2 or mood === 'celebrate'
+          if (streak >= 2 || curMood === 'celebrate') {
+            const haloIntensity = isOverdrive || curMood === 'celebrate' ? 1.0 : 0.78
+            const haloR = Math.max(16, drawW * (compactCameo ? 0.34 : 0.36))
+            const haloPulse = 0.94 + 0.06 * Math.sin(t * 4.4)
+            const rMain = haloR * haloPulse
+
+            // Soft golden backlight behind head
+            backFx.circle(headAnchorX, headAnchorY, rMain * 0.95)
+            backFx.fill({ color: GOLD_NUM, alpha: 0.16 * haloIntensity })
+
+            // Primary golden crown arc + crisp cream inner rim
+            backFx.arc(headAnchorX, headAnchorY, rMain, Math.PI * 1.08, Math.PI * 1.92)
+            backFx.stroke({ color: GOLD_NUM, width: compactCameo ? 2.4 : 3.2, alpha: 0.85 * haloIntensity })
+            backFx.arc(headAnchorX, headAnchorY, rMain * 0.86, Math.PI * 1.14, Math.PI * 1.86)
+            backFx.stroke({ color: CREAM_NUM, width: compactCameo ? 1.2 : 1.6, alpha: 0.72 * haloIntensity })
+
+            // Radiant crown spikes along upper arc
+            const spikeCount = compactCameo ? 5 : 7
+            for (let s = 0; s < spikeCount; s += 1) {
+              const frac = spikeCount > 1 ? s / (spikeCount - 1) : 0.5
+              const ang = Math.PI * (1.16 + frac * 0.68)
+              const centerBoost = 1 - Math.abs(frac - 0.5) * 1.25
+              const spikeLen =
+                (compactCameo ? 5 : 8) *
+                (0.68 + centerBoost * 0.75 + 0.18 * Math.sin(t * 5.2 + s * 1.1))
+              const sx0 = headAnchorX + Math.cos(ang) * (rMain * 0.96)
+              const sy0 = headAnchorY + Math.sin(ang) * (rMain * 0.96)
+              const sx1 = headAnchorX + Math.cos(ang) * (rMain + spikeLen)
+              const sy1 = headAnchorY + Math.sin(ang) * (rMain + spikeLen)
+              backFx.moveTo(sx0, sy0)
+              backFx.lineTo(sx1, sy1)
+              backFx.stroke({
+                color: s % 2 === 0 ? CREAM_NUM : GOLD_NUM,
+                width: centerBoost > 0.5 ? 2.1 : 1.4,
+                alpha: 0.82 * haloIntensity,
+              })
+            }
+
+            // Crown apex diamond jewel
+            drawDiamond(
+              backFx,
+              headAnchorX,
+              headAnchorY - rMain - (compactCameo ? 5 : 8),
+              compactCameo ? 2.4 : 3.4,
+              compactCameo ? 3.8 : 5.2,
+              CREAM_NUM,
+              (0.75 + 0.22 * Math.sin(t * 6.0)) * haloIntensity,
+            )
+          }
 
           // Celebrate: Golden spotlight cone + glowing floor disc
           if (curMood === 'celebrate') {
@@ -548,16 +811,26 @@ export function PixiLive2DMascot({
             }
           }
 
-          // Deterministic rising theme embers behind character
-          const emberColor = curMood === 'near-miss' ? NEARMISS_NUM : curMood === 'celebrate' ? GOLD_NUM : accentNum
-          for (let i = 0; i < emberCount; i += 1) {
+          // Deterministic rising theme embers / sparks behind character (density & speed scale with streakLevel)
+          const activeEmberCount = baseEmberCount + streakWhole * (compactCameo ? 3 : 5)
+          const emberColor =
+            curMood === 'near-miss'
+              ? NEARMISS_NUM
+              : curMood === 'celebrate' || isOverdrive
+                ? GOLD_NUM
+                : isElectric
+                  ? ELECTRIC_NUM
+                  : accentNum
+          const streakEmberSpeedMul = 1 + streakIntensity * 0.22
+          for (let i = 0; i < activeEmberCount; i += 1) {
             const u1 = deterministicUnit(i * 11.9 + 1.7)
             const u2 = deterministicUnit(i * 23.3 + 5.1)
-            const speed = (curMood === 'idle' ? 0.24 : 0.44) + u1 * 0.24
+            const speed = ((curMood === 'idle' ? 0.24 : 0.44) + u1 * 0.24) * streakEmberSpeedMul
             const life = (t * speed + u2) % 1
             const px = stageW * (0.14 + u1 * 0.72) + Math.sin(t * 1.9 + i * 1.7) * (compactCameo ? 5 : 9)
             const py = stageH * (0.94 - life * 0.82)
-            const alpha = Math.sin(life * Math.PI) * (curMood === 'idle' ? 0.68 : 0.88)
+            const alpha =
+              Math.sin(life * Math.PI) * Math.min(0.96, (curMood === 'idle' ? 0.68 : 0.88) + streakIntensity * 0.05)
             const rad = (compactCameo ? 1.3 : 1.7) + (i % 3) * 0.8
             backFx.circle(px, py, rad * 2.1)
             backFx.fill({ color: emberColor, alpha: alpha * 0.24 })
@@ -565,20 +838,74 @@ export function PixiLive2DMascot({
             backFx.fill({ color: i % 4 === 0 ? CREAM_NUM : emberColor, alpha })
           }
 
-          // Orbiting rune diamond glints over/around hero
+          // Orbiting rune diamond glints over/around hero (speed & count scale with streakLevel)
+          const activeRuneCount = baseRuneCount + Math.min(3, streakWhole) * (compactCameo ? 1 : 2)
+          const runeSpeedBase = 0.78 + streakIntensity * 0.42
           const orbitRx = Math.min(stageW * 0.36, compactCameo ? 46 : 74)
           const orbitRy = Math.min(stageH * 0.14, compactCameo ? 16 : 32)
-          for (let i = 0; i < runeCount; i += 1) {
-            const theta = t * (0.78 + (i % 2) * 0.28) + (i / runeCount) * Math.PI * 2
+          for (let i = 0; i < activeRuneCount; i += 1) {
+            const theta = t * (runeSpeedBase + (i % 2) * 0.28) + (i / activeRuneCount) * Math.PI * 2
             const ox = cx + Math.cos(theta) * orbitRx
             const oy = cy - stageH * 0.05 + Math.sin(theta) * orbitRy + Math.sin(i * 2.3) * (compactCameo ? 10 : 16)
-            const pulse = 0.38 + 0.5 * Math.sin(t * 2.9 + i * 1.3)
-            const sz = (compactCameo ? 2.1 : 2.8) + (i % 2) * 1.1
+            const pulse = Math.min(0.95, 0.38 + streakIntensity * 0.08 + 0.48 * Math.sin(t * 2.9 + i * 1.3))
+            const sz = (compactCameo ? 2.1 : 2.8) + (i % 2) * 1.1 + streakIntensity * 0.18
             const targetGfx = Math.sin(theta) > 0 ? frontFx : backFx
-            drawDiamond(targetGfx, ox, oy, sz * 0.75, sz * 1.15, i % 2 === 0 ? emberColor : CREAM_NUM, pulse)
+            const runeCol = i % 2 === 0 ? emberColor : isOverdrive ? GOLD_NUM : CREAM_NUM
+            drawDiamond(targetGfx, ox, oy, sz * 0.75, sz * 1.15, runeCol, pulse)
           }
 
-          // Pulsing rim / eye specular glint sweep across upper character silhouette
+          // Twin Eye / Visor Specular Glint Flash (periodic 3.8s blink pulse + intensified glow on hype states/streak >= 2)
+          const highIntensityEye =
+            curMood === 'tease' || curMood === 'attack' || curMood === 'celebrate' || streak >= 2
+          const eyeSpread = Math.max(5, drawW * 0.072)
+          const leftEyeX = headAnchorX - eyeSpread
+          const rightEyeX = headAnchorX + eyeSpread
+          const eyeColor =
+            curMood === 'celebrate' || isOverdrive
+              ? GOLD_NUM
+              : isElectric
+                ? ELECTRIC_NUM
+                : accentNum
+
+          if (highIntensityEye) {
+            const steadyGlow =
+              (curMood === 'attack' || curMood === 'celebrate' || isOverdrive ? 0.42 : 0.28) +
+              0.16 * Math.sin(t * 5.8)
+            const eyeDotR = compactCameo ? 2.2 : 3.1
+            frontFx.circle(leftEyeX, headAnchorY, eyeDotR * 2.2)
+            frontFx.fill({ color: eyeColor, alpha: steadyGlow * 0.45 })
+            frontFx.circle(rightEyeX, headAnchorY, eyeDotR * 2.2)
+            frontFx.fill({ color: eyeColor, alpha: steadyGlow * 0.45 })
+            frontFx.circle(leftEyeX, headAnchorY, eyeDotR * 0.85)
+            frontFx.fill({ color: CREAM_NUM, alpha: steadyGlow })
+            frontFx.circle(rightEyeX, headAnchorY, eyeDotR * 0.85)
+            frontFx.fill({ color: CREAM_NUM, alpha: steadyGlow })
+          }
+
+          if (blinkEnv > 0.02) {
+            const flashBoost = highIntensityEye ? 1.4 : 0.95
+            const glintR = (compactCameo ? 4.4 : 6.8) * blinkEnv * flashBoost
+            const glintAlpha = Math.min(0.98, blinkEnv * (highIntensityEye ? 0.96 : 0.72))
+
+            // Horizontal twin visor specular streak
+            const streakHalf = eyeSpread * (1.55 + 0.35 * blinkEnv)
+            frontFx.moveTo(headAnchorX - streakHalf, headAnchorY)
+            frontFx.lineTo(headAnchorX + streakHalf, headAnchorY)
+            frontFx.stroke({
+              color: highIntensityEye ? eyeColor : CREAM_NUM,
+              width: (compactCameo ? 1.4 : 2.1) * blinkEnv * flashBoost,
+              alpha: glintAlpha * 0.65,
+            })
+
+            drawFourPointStar(frontFx, leftEyeX, headAnchorY, glintR, CREAM_NUM, glintAlpha)
+            drawFourPointStar(frontFx, rightEyeX, headAnchorY, glintR, CREAM_NUM, glintAlpha)
+            if (highIntensityEye) {
+              drawFourPointStar(frontFx, leftEyeX, headAnchorY, glintR * 1.35, eyeColor, glintAlpha * 0.45)
+              drawFourPointStar(frontFx, rightEyeX, headAnchorY, glintR * 1.35, eyeColor, glintAlpha * 0.45)
+            }
+          }
+
+          // Pulsing rim specular glint sweep across upper character silhouette
           const glintCycle = (t * 0.55) % 1
           if (glintCycle < 0.32) {
             const gNorm = glintCycle / 0.32
@@ -644,23 +971,6 @@ export function PixiLive2DMascot({
         app.ticker.add(tickerFn)
 
         // Auto-pause WebGL ticker when tab is hidden or mascot container scrolls off-viewport
-        let isTabHidden = typeof document !== 'undefined' ? document.hidden : false
-        let isInViewport = true
-
-        const syncTickerActivity = () => {
-          if (cancelled || !appInited) return
-          const shouldRun = !isTabHidden && isInViewport
-          try {
-            if (shouldRun) {
-              if (!app.ticker.started) app.ticker.start()
-            } else if (app.ticker.started) {
-              app.ticker.stop()
-            }
-          } catch {
-            // ignore ticker state transitions during teardown
-          }
-        }
-
         if (typeof document !== 'undefined') {
           handleVisibilityChange = () => {
             isTabHidden = document.hidden
@@ -685,6 +995,19 @@ export function PixiLive2DMascot({
         syncTickerActivity()
         setMeshReady(true)
       } catch (err) {
+        if (boundCanvas) {
+          if (handleContextLost) boundCanvas.removeEventListener('webglcontextlost', handleContextLost)
+          if (handleContextRestored) boundCanvas.removeEventListener('webglcontextrestored', handleContextRestored)
+          boundCanvas = null
+        }
+        if (appInited) {
+          appInited = false
+          try {
+            app.destroy(true, { children: true, texture: false })
+          } catch {
+            // ignore cleanup errors on failed init
+          }
+        }
         if (!cancelled) {
           const msg = err instanceof Error ? err.message : ''
           if (msg.includes('Mascot texture') || msg.includes('Invalid mascot texture')) {
@@ -704,6 +1027,15 @@ export function PixiLive2DMascot({
       if (handleVisibilityChange && typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange)
       }
+      if (boundCanvas) {
+        if (handleContextLost) {
+          boundCanvas.removeEventListener('webglcontextlost', handleContextLost)
+        }
+        if (handleContextRestored) {
+          boundCanvas.removeEventListener('webglcontextrestored', handleContextRestored)
+        }
+        boundCanvas = null
+      }
       if (appInited) {
         if (tickerFn) {
           try {
@@ -719,37 +1051,107 @@ export function PixiLive2DMascot({
         }
       }
     }
-  }, [compactCameo, src, useFallback])
+  }, [compactCameo, hardFallback, src])
 
-  if (useFallback) {
-    return (
-      <div className={`relative flex items-end justify-center overflow-hidden ${className}`}>
-        <img
-          src={src}
-          alt={alt}
-          onError={onError}
-          className="max-h-full max-w-full object-contain object-bottom"
+  const showCrownHalo = safeStreak >= 2 || mood === 'celebrate'
+  const fallbackAuraHex =
+    mood === 'celebrate' || safeStreak >= 3
+      ? '#ffd43b'
+      : mood === 'near-miss'
+        ? '#f87171'
+        : safeStreak >= 2
+          ? '#38bdf8'
+          : accentHex
+  const fallbackGlowOpacity = Math.min(0.82, (mood === 'idle' ? 0.34 : 0.56) + Math.min(3, safeStreak) * 0.1)
+  const fallbackFilter =
+    mood === 'celebrate' || safeStreak >= 3
+      ? `drop-shadow(0 0 22px rgba(255, 212, 59, 0.88)) drop-shadow(0 0 12px ${accentHex})`
+      : mood === 'attack'
+        ? `drop-shadow(0 0 24px ${accentHex}) brightness(1.15)`
+        : safeStreak >= 2
+          ? `drop-shadow(0 0 18px rgba(56, 189, 248, 0.72)) drop-shadow(0 0 10px ${accentHex})`
+          : safeStreak >= 1
+            ? `drop-shadow(0 0 14px ${accentHex}aa) drop-shadow(0 10px 16px rgba(0, 0, 0, 0.72))`
+            : `drop-shadow(0 12px 18px rgba(0, 0, 0, 0.72))`
+
+  const renderFallbackStage = (overlay: boolean) => (
+    <div
+      className={
+        overlay
+          ? 'pointer-events-none absolute inset-0 flex items-end justify-center overflow-hidden'
+          : `relative flex h-full w-full items-end justify-center overflow-hidden ${className}`
+      }
+    >
+      {/* Layered GPU CSS Streak & Mood Aura */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-[8%] bottom-[4%] top-[10%] rounded-full blur-xl transition-opacity duration-300"
+        style={{
+          opacity: fallbackGlowOpacity,
+          background: `radial-gradient(circle at 50% 56%, ${fallbackAuraHex}66 0%, ${secondaryHex || accentHex}26 48%, transparent 74%)`,
+        }}
+      />
+
+      {/* Streak Overdrive Orbiting Halo Ring */}
+      {safeStreak >= 1 && (
+        <div
+          aria-hidden="true"
+          className={
+            motionDisabled
+              ? 'pointer-events-none absolute inset-x-[12%] top-[14%] aspect-square rounded-full border'
+              : 'gampo-sunbeam-spin pointer-events-none absolute inset-x-[12%] top-[14%] aspect-square rounded-full border border-dashed'
+          }
           style={{
-            filter:
-              mood === 'celebrate'
-                ? `drop-shadow(0 0 22px rgba(255, 212, 59, 0.85)) drop-shadow(0 0 12px ${accentHex})`
-                : mood === 'attack'
-                  ? `drop-shadow(0 0 24px ${accentHex}) brightness(1.15)`
-                  : `drop-shadow(0 12px 18px rgba(0, 0, 0, 0.72))`,
+            borderColor: `${fallbackAuraHex}99`,
+            boxShadow: `0 0 20px ${fallbackAuraHex}55`,
           }}
         />
+      )}
+
+      {/* Golden Crown Arc Halo behind head for streak >= 2 or celebrate */}
+      {showCrownHalo && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 top-[11%] h-[30%] w-[52%] -translate-x-1/2 rounded-t-full border-t-2 border-x"
+          style={{
+            borderColor: 'rgba(255, 212, 59, 0.85)',
+            boxShadow: '0 -4px 18px rgba(255, 212, 59, 0.55), inset 0 6px 14px rgba(255, 243, 191, 0.35)',
+          }}
+        />
+      )}
+
+      <img
+        src={src}
+        alt={alt}
+        onError={onError}
+        className={`relative z-10 max-h-full max-w-full object-contain object-bottom ${fallbackRigClass(mood, !motionDisabled)}`}
+        style={{ filter: fallbackFilter }}
+      />
+    </div>
+  )
+
+  if (hardFallback) {
+    return (
+      <div
+        data-live2d-mascot="css-fallback"
+        data-live2d-mood={mood}
+        data-live2d-streak={streakTier}
+        className={`relative h-full w-full overflow-hidden ${className}`}
+      >
+        {renderFallbackStage(false)}
       </div>
     )
   }
 
   return (
     <div
-      data-live2d-mascot="pixi-mesh"
+      data-live2d-mascot={useFallback ? 'css-fallback' : 'pixi-mesh'}
       data-live2d-mood={mood}
+      data-live2d-streak={streakTier}
       className={`relative h-full w-full overflow-visible ${className}`}
     >
       {/* Crisp immediate placeholder while WebGL mesh texture finishes decoding */}
-      {!meshReady && (
+      {!useFallback && !meshReady && (
         <img
           src={src}
           alt={alt}
@@ -760,12 +1162,21 @@ export function PixiLive2DMascot({
           className="pointer-events-none absolute inset-0 m-auto max-h-full max-w-full object-contain object-bottom opacity-90"
         />
       )}
+
+      {/* Rich GPU CSS fallback during WebGL context loss or init fallback while keeping canvas mounted for recovery */}
+      {useFallback && renderFallbackStage(true)}
+
       <div
         ref={hostRef}
-        aria-label={alt}
-        role="img"
+        aria-label={useFallback ? undefined : alt}
+        aria-hidden={useFallback ? true : undefined}
+        role={useFallback ? undefined : 'img'}
         className="h-full w-full"
-        style={{ opacity: meshReady ? 1 : 0, transition: 'opacity 140ms ease-out' }}
+        style={{
+          opacity: !useFallback && meshReady ? 1 : 0,
+          pointerEvents: 'none',
+          transition: 'opacity 140ms ease-out',
+        }}
       />
     </div>
   )
