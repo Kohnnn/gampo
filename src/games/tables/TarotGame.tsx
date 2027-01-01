@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   Compass,
@@ -15,7 +15,7 @@ import {
   Wand2,
   type LucideIcon,
 } from 'lucide-react'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
@@ -69,7 +69,14 @@ export function TarotGame() {
   const [roundActive, setRoundActive] = useState(false)
   const [roundId, setRoundId] = useState(0)
   const [message, setMessage] = useState('Choose a 3-card or 5-card spread and place a practice stake')
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
   const settledRef = useRef(true)
 
   const turboMode = useWalletStore((s) => s.turboMode)
@@ -107,12 +114,18 @@ export function TarotGame() {
         ...items,
       ].slice(0, 8),
     )
-    playSound(mult > 0 ? 'win' : 'lose')
+    if (mult >= 5) {
+      setBigWin({ amount: payout, multiplier: mult })
+      playSound('bigwin')
+    } else {
+      playSound(mult > 0 ? 'win' : 'lose')
+    }
   }
 
   const draw = (amount: number) => {
     if (roundActive) return
     if (!placeStake(amount, GAME)) return
+    setBigWin(null)
     const nextCards = shuffle('tarot:draw', ARCANA_DECK).slice(0, count)
     settledRef.current = false
     setStake(amount)
@@ -378,6 +391,13 @@ export function TarotGame() {
             )}
           </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

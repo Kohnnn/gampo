@@ -1,9 +1,9 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Coins, Flame, Trophy } from 'lucide-react'
 import confetti from 'canvas-confetti'
 import { PixiCoinFlip, type CoinFace } from '../../engines/showcase'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
@@ -38,12 +38,19 @@ export function FlipGame() {
   const [streak, setStreak] = useState(0)
   const [stake, setStake] = useState(0)
   const [streakHistory, setStreakHistory] = useState<CoinFace[]>([])
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
   const lastStakeRef = useRef(10)
   const autoResolveRef = useRef<((res: { profit: number; won: boolean }) => void) | null>(null)
   const autoModeRef = useRef(false)
   const activeChoiceRef = useRef<CoinFace>('heads')
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const currentMultiplier = useMemo(() => streakMultiplier(streak), [streak])
   const nextMultiplier = useMemo(() => streakMultiplier(streak + 1), [streak])
@@ -62,6 +69,7 @@ export function FlipGame() {
   const startRound = useCallback(
     (amount: number, isAuto: boolean) => {
       if (active || spinning || !placeStake(amount, 'flip')) return false
+      setBigWin(null)
       lastStakeRef.current = amount
       autoModeRef.current = isAuto
       setStake(amount)
@@ -134,7 +142,6 @@ export function FlipGame() {
       setStreak(nextStreak)
       playSound(nextStreak >= 3 ? 'bigwin' : 'win')
 
-      // In 1-flip Auto-Bet mode, automatically collect after winning flip #1
       if (autoModeRef.current && autoResolveRef.current) {
         const payout = round2(stake * mult)
         const net = round2(payout - stake)
@@ -189,9 +196,14 @@ export function FlipGame() {
     setActive(false)
     setLanded(false)
     setStreak(0)
-    playSound(currentMultiplier >= 7 ? 'bigwin' : 'cashout')
-    if (currentMultiplier >= 3.9) {
-      confetti({ particleCount: 85, spread: 70, origin: { y: 0.55 } })
+    if (currentMultiplier >= 5) {
+      setBigWin({ amount: payout, multiplier: currentMultiplier })
+      playSound('bigwin')
+    } else {
+      playSound('cashout')
+      if (currentMultiplier >= 3.9) {
+        confetti({ particleCount: 85, spread: 70, origin: { y: 0.55 } })
+      }
     }
   }, [active, creditReturn, currentMultiplier, spinning, stake, streak])
 
@@ -224,7 +236,9 @@ export function FlipGame() {
                 }}
                 className={`flex items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-extrabold capitalize transition ${
                   choice === side
-                    ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                    ? side === 'heads'
+                      ? 'border-[#ffce00] bg-[#ffce00]/15 text-[#ffce00]'
+                      : 'border-[#22d3ee] bg-[#22d3ee]/15 text-[#67e8f9]'
                     : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-white'
                 } disabled:opacity-45`}
               >
@@ -242,7 +256,6 @@ export function FlipGame() {
       }
     >
       <div className="mx-auto max-w-3xl space-y-4">
-        {/* Top Row: Recent Outcomes Pill Strip */}
         {results.length > 0 && (
           <div className="no-scrollbar flex items-center justify-end gap-1.5 overflow-x-auto">
             {results.slice(0, 8).map((item) => (
@@ -296,7 +309,7 @@ export function FlipGame() {
         </div>
 
         {/* 3D Metallic Spinning Coin Stage */}
-        <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[#060a0e] shadow-2xl">
+        <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[#071018] shadow-2xl">
           <PixiCoinFlip
             key={roundKey}
             face={face}
@@ -305,7 +318,6 @@ export function FlipGame() {
             onLand={onLand}
           />
 
-          {/* Live Streak Badge Overlay */}
           <AnimatePresence>
             {streak > 0 && active && (
               <motion.div
@@ -345,7 +357,7 @@ export function FlipGame() {
               setChoice('tails')
               triggerFlip('tails')
             }}
-            className="flex items-center justify-center gap-2 rounded-xl border border-[var(--accent-secondary)]/60 bg-[var(--accent-secondary)]/15 px-4 py-3 text-sm font-black text-[#7cc4ff] transition hover:bg-[var(--accent-secondary)]/25 disabled:opacity-40"
+            className="flex items-center justify-center gap-2 rounded-xl border border-[#22d3ee]/60 bg-[#22d3ee]/15 px-4 py-3 text-sm font-black text-[#67e8f9] transition hover:bg-[#22d3ee]/25 disabled:opacity-40"
           >
             Flip Tails ({formatMultiplier(nextMultiplier)})
           </motion.button>
@@ -365,7 +377,6 @@ export function FlipGame() {
           </motion.button>
         </div>
 
-        {/* Recent Toss History Pills */}
         {streakHistory.length > 0 && (
           <div className="flex flex-wrap items-center justify-center gap-1.5">
             {streakHistory.map((h, i) => (
@@ -374,7 +385,7 @@ export function FlipGame() {
                 className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase ${
                   h === 'heads'
                     ? 'border-[var(--accent-gold)]/50 bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
-                    : 'border-[var(--accent-secondary)]/50 bg-[var(--accent-secondary)]/15 text-[#7cc4ff]'
+                    : 'border-[#22d3ee]/50 bg-[#22d3ee]/15 text-[#67e8f9]'
                 }`}
               >
                 {h}
@@ -383,6 +394,13 @@ export function FlipGame() {
           </div>
         )}
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

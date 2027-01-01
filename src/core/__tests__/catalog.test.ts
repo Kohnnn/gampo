@@ -68,11 +68,11 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies all 27 dedicated PNG covers in catalog.ts exist on disk under public/', () => {
+  it('verifies all 34 dedicated PNG covers in catalog.ts exist on disk under public/', () => {
     const dedicatedEntries = GAME_CATALOG.filter((entry) =>
       entry.cover.startsWith('/assets/games/covers/'),
     )
-    expect(dedicatedEntries).toHaveLength(27)
+    expect(dedicatedEntries).toHaveLength(34)
 
     for (const entry of dedicatedEntries) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))

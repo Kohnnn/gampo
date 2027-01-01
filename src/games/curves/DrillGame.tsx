@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
-import { GameWorkspace } from '../../ui'
-import { OdometerDisplay } from '../../engines/curve'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { OdometerDisplay, PixiRunnerCanvas } from '../../engines/curve'
 import { nextRange, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
@@ -56,10 +56,17 @@ export function DrillGame() {
   const [active, setActive] = useState(false)
   const [burst, setBurst] = useState(false)
   const [cashoutFlash, setCashoutFlash] = useState(false)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [stake, setStake] = useState(0)
   const [roundNonce, setRoundNonce] = useState<number>()
   const [collapseDepth, setCollapseDepth] = useState(900)
   const [results, setResults] = useState<BetResult[]>([])
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const settle = useCallback(
     (cashOut: boolean) => {
@@ -82,7 +89,12 @@ export function DrillGame() {
         )
         setCashoutFlash(true)
         setActive(false)
-        playSound('cashout')
+        if (multiplier >= 5) {
+          setBigWin({ amount: payout, multiplier: round2(multiplier) })
+          playSound('bigwin')
+        } else {
+          playSound('cashout')
+        }
         window.setTimeout(() => setCashoutFlash(false), reducedMotion ? 0 : 600)
         return
       }
@@ -102,6 +114,7 @@ export function DrillGame() {
   const startRound = useCallback(
     (nextStake: number) => {
       if (!placeStake(nextStake, 'drill')) return
+      setBigWin(null)
       const fairness = nextRoll('drill')
       const targetBias = Math.min(0.18, (depthTarget - 100) / 7000)
       const sampledCollapse = Math.min(
@@ -222,7 +235,20 @@ export function DrillGame() {
         <div className="grid gap-4 lg:grid-cols-[1fr_250px]">
           <section className="rounded-2xl border border-[var(--border)] bg-[radial-gradient(circle_at_50%_45%,rgba(245,158,11,0.12),transparent_68%),var(--bg-panel)] p-4">
 
-          <div className="relative mx-auto flex aspect-square w-full max-w-[300px] items-center justify-center">
+          {/* Live Subterranean Rock Strata & Shattering Debris Canvas */}
+          <div className="mb-3 overflow-hidden rounded-xl border border-amber-400/25 bg-[#120d0c]">
+            <PixiRunnerCanvas
+              variant="drill"
+              running={active}
+              distance={depth * 0.2}
+              multiplier={multiplier}
+              crashed={burst}
+              reducedMotion={reducedMotion}
+              height={165}
+            />
+          </div>
+
+          <div className="relative mx-auto flex aspect-square w-full max-w-[260px] items-center justify-center">
             {/* Glowing molten core backdrop */}
             <div
               className="pointer-events-none absolute inset-6 rounded-full transition-all duration-300"
@@ -436,6 +462,13 @@ export function DrillGame() {
         </aside>
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

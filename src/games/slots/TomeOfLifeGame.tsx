@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, Flame, Sparkles, X } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
-import { playSound } from '../../core/audio'
+import { bgmEngine, playSound } from '../../core/audio'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { nextInt } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
@@ -98,8 +98,45 @@ export function TomeOfLifeGame() {
         autoResolverRef.current({ profit: 0, won: false })
         autoResolverRef.current = null
       }
+      bgmEngine.stopBgm()
     }
   }, [])
+
+  useEffect(() => {
+    const bgmFolder = (template as { bgmFolder?: string }).bgmFolder || 'mummy'
+    bgmEngine.playSlotBgm(bgmFolder, freeSpinsLeft > 0 ? 'bonus' : 'idle')
+  }, [freeSpinsLeft, template])
+
+  // Spacebar slam-stop mid-spin (and dismiss any open big-win banner)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'Space' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
+        return
+      }
+      const target = event.target as HTMLElement | null
+      if (target) {
+        const tag = target.tagName
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          tag === 'BUTTON' ||
+          target.isContentEditable
+        ) {
+          return
+        }
+      }
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      setBigWin(null)
+      if (spinning) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        cabinetRef.current?.slamStop()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [spinning])
 
   const settleAutoIfComplete = useCallback(() => {
     if (!autoResolverRef.current) return
@@ -111,12 +148,13 @@ export function TomeOfLifeGame() {
 
   const launchFreeSpin = useCallback(() => {
     if (!mountedRef.current || spinning || freeSpinsLeft <= 0) return
+    setBigWin(null)
     setFreeSpinsLeft((remaining) => Math.max(0, remaining - 1))
     setChapter(nextInt('tome:chapter', 9) + 1)
     freeSpinRef.current = true
     setSpinning(true)
     setExpandingSpecial(true)
-    playSound('spin')
+    playSound('slotStart')
     cabinetRef.current?.spin(speed)
   }, [freeSpinsLeft, spinning, speed])
 
@@ -136,6 +174,8 @@ export function TomeOfLifeGame() {
   }, [speed, spinning, stake])
 
   const startPaidSpin = useCallback((requestedStake: number, onSettled?: (outcome: AutoOutcome) => void) => {
+    // CRITICAL P0: Clear any active big-win overlay immediately on every new spin (manual or auto)
+    setBigWin(null)
     if (spinning || freeSpinsLeft > 0 || !cabinetRef.current) {
       onSettled?.({ profit: 0, won: false })
       return
@@ -166,10 +206,16 @@ export function TomeOfLifeGame() {
   }, [freeSpinsLeft, placeStake, pushToast, spinning])
 
   const handlePlay = useCallback((requestedStake: number) => {
+    setBigWin(null)
+    if (spinning) {
+      cabinetRef.current?.slamStop()
+      return
+    }
     startPaidSpin(requestedStake)
-  }, [startPaidSpin])
+  }, [spinning, startPaidSpin])
 
   const handleAutoTick = useCallback(async (): Promise<AutoOutcome> => {
+    setBigWin(null)
     const activeStake = readDockStake(stake)
     return new Promise<AutoOutcome>((resolve) => {
       startPaidSpin(activeStake, resolve)
@@ -229,7 +275,7 @@ export function TomeOfLifeGame() {
       game="tomeoflife"
       onPlay={handlePlay}
       results={results}
-      activeRound={spinning || freeSpinsLeft > 0}
+      activeRound={false}
       supportsAuto
       onAutoTick={handleAutoTick}
       expectedMultiplier={expectedMult}
@@ -257,6 +303,15 @@ export function TomeOfLifeGame() {
               </button>
             ))}
           </div>
+          {spinning && (
+            <button
+              type="button"
+              onClick={() => cabinetRef.current?.slamStop()}
+              className="w-full rounded-xl border border-violet-300/70 bg-violet-400/20 px-3 py-2 text-xs font-extrabold text-violet-100 transition hover:bg-violet-400/30"
+            >
+              Slam Stop Reels (Space)
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setPaytableOpen(true)}
@@ -290,7 +345,12 @@ export function TomeOfLifeGame() {
             ))}
           </div>
         </div>
-        <div className="relative min-h-[400px] overflow-hidden rounded-2xl border border-violet-300/15 bg-black/30 p-2">
+        <div
+          onClick={() => {
+            if (spinning) cabinetRef.current?.slamStop()
+          }}
+          className={`relative min-h-[400px] overflow-hidden rounded-2xl border border-violet-300/15 bg-black/30 p-2 ${spinning ? 'cursor-pointer' : ''}`}
+        >
           <PixiSlotCabinet
             ref={cabinetRef}
             templateId={TEMPLATE_ID}

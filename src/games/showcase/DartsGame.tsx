@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Target } from 'lucide-react'
 import confetti from 'canvas-confetti'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { PixiDartboard } from '../../engines/showcase'
 import { nextFloat } from '../../core/rng'
 import { playSound } from '../../core/audio'
@@ -36,7 +36,14 @@ export function DartsGame() {
   const [hitOutcome, setHitOutcome] = useState<boolean | null>(null)
   const [throwKey, setThrowKey] = useState(0)
   const [lastPayout, setLastPayout] = useState(0)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const lastStakeRef = useRef(10)
   const timerRef = useRef<number | null>(null)
@@ -54,6 +61,7 @@ export function DartsGame() {
         return Promise.resolve({ profit: 0, won: false })
       }
       lastStakeRef.current = stake
+      setBigWin(null)
       const success = nextFloat(`darts:${tier.id}:hit:${Date.now()}`) < tier.chance
       setHit(null)
       setHitOutcome(success)
@@ -71,7 +79,9 @@ export function DartsGame() {
           setHit(success ? tier.multiplier : 0)
           setLastPayout(payout)
           playSound(success ? (tier.id === 'expert' || tier.id === 'hard' ? 'bigwin' : 'win') : 'lose')
-          if (success && tier.multiplier >= 4) {
+          if (success && tier.multiplier >= 5) {
+            setBigWin({ amount: payout, multiplier: tier.multiplier })
+          } else if (success && tier.multiplier >= 4) {
             confetti({ particleCount: 80, spread: 70, origin: { y: 0.55 } })
           }
           const result: BetResult = {
@@ -238,6 +248,13 @@ export function DartsGame() {
           </motion.div>
         </AnimatePresence>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

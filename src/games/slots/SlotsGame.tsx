@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Flame, Grid3X3, HelpCircle, Layers, Sparkles, X, Zap } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
-import { playSound } from '../../core/audio'
+import { bgmEngine, playSound } from '../../core/audio'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
@@ -23,6 +23,30 @@ export interface SlotsGameProps {
 }
 
 const studioTemplateIds: readonly StandaloneSlotId[] = STANDALONE_SLOT_IDS
+
+const SLOT_BGM_FOLDERS: Record<SlotTemplateId, string> = {
+  'vault-rush': 'vault',
+  'river-catcher': 'catcher',
+  'dust-rail': 'western',
+  'storm-banner': 'mythic',
+  'bassline-bonus': 'rock',
+  'scarab-spin': 'mythic',
+  bars: 'bars',
+  'blue-samurai': 'cyber',
+  'wanted-revelation': 'wanted',
+  'gates-ascent': 'olympus',
+  'bass-bayou': 'bayou',
+  'mummy-cascade': 'mummy',
+  'phoenix-megaways': 'phoenix',
+  'mansion-megaways': 'mansion',
+  'ghostblade-strike': 'ronin',
+  'iron-fist': 'iron',
+  'coop-cluck': 'coop',
+  'miko-spirit': 'spirit',
+  'forge-anvil': 'forge',
+  'gummy-drops': 'gummy',
+  'tome-of-life': 'mummy',
+}
 
 type AutoOutcome = { profit: number; won: boolean }
 
@@ -144,6 +168,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     if (initialTemplateId && slotTemplates[initialTemplateId]) {
       setTemplateId(initialTemplateId)
       setLastEvaluation(null)
+      setBigWin(null)
       setFreeSpins(0)
       setGlobalMult(1)
     }
@@ -155,10 +180,50 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       pendingRef.current.onSettled({ profit: 0, won: false })
       pendingRef.current = null
     }
+    bgmEngine.stopBgm()
   }, [])
 
   const template = slotTemplates[templateId]
   const workspaceGame = (standalone ? templateId : 'slots') as GameSlug
+
+  useEffect(() => {
+    const bgmFolder =
+      (template as { bgmFolder?: string }).bgmFolder ||
+      SLOT_BGM_FOLDERS[template.id] ||
+      template.id
+    bgmEngine.playSlotBgm(bgmFolder, freeSpins > 0 ? 'bonus' : 'idle')
+  }, [freeSpins, template])
+
+  // Spacebar slam-stop mid-spin (and clear any open big-win banner)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'Space' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
+        return
+      }
+      const target = event.target as HTMLElement | null
+      if (target) {
+        const tag = target.tagName
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          tag === 'BUTTON' ||
+          target.isContentEditable
+        ) {
+          return
+        }
+      }
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      setBigWin(null)
+      if (busy || pendingRef.current) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        cabinetRef.current?.slamStop()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [busy])
 
   const addResult = useCallback((result: SlotEvaluation, stake: number, freeSpin: boolean) => {
     const entry = makeResult(result, stake, workspaceGame, templateId, freeSpin)
@@ -180,6 +245,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const startFreeSpin = useCallback(() => {
     const pending = pendingRef.current
     if (!pending || pending.freeRemaining <= 0) return
+    setBigWin(null)
     cabinetRef.current?.spin(speedRef.current, {
       freeSpin: true,
       persistentMultiplier: pending.globalMultiplier,
@@ -265,6 +331,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     featureTrigger = false,
     onSettled?: (outcome: AutoOutcome) => void,
   ): boolean => {
+    // CRITICAL P0: Clear any active big-win overlay immediately on every new spin (manual or auto)
+    setBigWin(null)
     if (busy || pendingRef.current || !cabinetRef.current) {
       onSettled?.({ profit: 0, won: false })
       return false
@@ -298,10 +366,16 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   }, [ante, busy, placeStake, queue, workspaceGame])
 
   const handlePlay = useCallback((stake: number) => {
+    setBigWin(null)
+    if (busy || pendingRef.current) {
+      cabinetRef.current?.slamStop()
+      return
+    }
     startPaidSpin(stake, false)
-  }, [startPaidSpin])
+  }, [busy, startPaidSpin])
 
   const handleAutoTick = useCallback(async (): Promise<AutoOutcome> => {
+    setBigWin(null)
     const stake = readDockStake(workspaceGame, cabinetStake)
     return new Promise<AutoOutcome>((resolve) => {
       startPaidSpin(stake, false, resolve)
@@ -309,6 +383,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   }, [cabinetStake, startPaidSpin, workspaceGame])
 
   const handleFeatureTrigger = useCallback(() => {
+    setBigWin(null)
     const stake = readDockStake(workspaceGame, cabinetStake)
     startPaidSpin(stake, true)
   }, [cabinetStake, startPaidSpin, workspaceGame])
@@ -360,7 +435,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         game={workspaceGame}
         onPlay={handlePlay}
         results={results}
-        activeRound={busy}
+        activeRound={false}
         supportsAuto
         onAutoTick={handleAutoTick}
         turboMode={turboMode}
@@ -393,6 +468,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                   onChange={(event) => {
                     setTemplateId(event.target.value as SlotTemplateId)
                     setLastEvaluation(null)
+                    setBigWin(null)
                   }}
                   className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2 py-2 text-xs text-[var(--text-primary)] disabled:opacity-40"
                 >
@@ -454,8 +530,19 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               Browse All 21 Slots
             </Link>
 
+            {busy && (
+              <button
+                type="button"
+                onClick={() => cabinetRef.current?.slamStop()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--accent-gold)]/70 bg-[var(--accent-gold)]/20 px-3 py-2.5 text-xs font-extrabold text-[var(--accent-gold)] transition hover:bg-[var(--accent-gold)]/30"
+              >
+                <Zap className="h-3.5 w-3.5 fill-current" />
+                Slam Stop Reels (Space)
+              </button>
+            )}
+
             <p className="text-[10px] leading-4 text-[var(--text-muted)]">
-              {busy ? 'Reels are running. Controls unlock when the round settles.' : `Ready · ${speedLabel} speed · practice credits only`}
+              {busy ? 'Press Space or click the reels to slam stop.' : `Ready · ${speedLabel} speed · practice credits only`}
             </p>
           </>
         )}
@@ -512,7 +599,10 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
           </div>
 
           <div
-            className="relative overflow-hidden rounded-2xl border bg-[#070b14]"
+            onClick={() => {
+              if (busy) cabinetRef.current?.slamStop()
+            }}
+            className={`relative overflow-hidden rounded-2xl border bg-[#070b14] ${busy ? 'cursor-pointer' : ''}`}
             style={{
               borderColor: `${template.atmosphere.accentHex}38`,
               boxShadow: `0 0 50px ${template.atmosphere.accentHex}1c`,

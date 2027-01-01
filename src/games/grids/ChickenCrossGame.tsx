@@ -1,13 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, Flame, Footprints, Trophy } from 'lucide-react'
+import { Footprints } from 'lucide-react'
 import confetti from 'canvas-confetti'
 import type { BetResult } from '../../core/types'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
-import { GameWorkspace } from '../../ui/GameWorkspace'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { LaneBoard, type Lane } from '../../engines/grid'
 
 type Difficulty = 'Easy' | 'Medium' | 'Hard' | 'Expert'
 
@@ -29,6 +30,7 @@ export function ChickenCrossGame() {
   const [bustLane, setBustLane] = useState<number | null>(null)
   const [multiplier, setMultiplier] = useState(1)
   const [winBanner, setWinBanner] = useState<{ multiplier: number; payout: number; profit: number } | null>(null)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
   const balance = useWalletStore((state) => state.balance)
@@ -37,9 +39,33 @@ export function ChickenCrossGame() {
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const config = SETTINGS[difficulty]
 
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
+
   const laneMultipliers = useMemo(
     () => Array.from({ length: TOTAL_LANES }, (_, i) => round2(1 + (i + 1) * 0.22 * config.step)),
     [config.step],
+  )
+
+  const highwayLanes = useMemo<Lane[]>(
+    () =>
+      laneMultipliers.map((mult, idx) => ({
+        label: idx === TOTAL_LANES - 1 ? 'Coop' : `Lane ${idx + 1}`,
+        multiplier: mult,
+        progress: idx <= laneIndex ? 1 : 0,
+        status:
+          bustLane === idx
+            ? 'hazard'
+            : idx <= laneIndex
+              ? 'safe'
+              : active && idx === laneIndex + 1
+                ? 'active'
+                : 'locked',
+      })),
+    [active, bustLane, laneIndex, laneMultipliers],
   )
 
   const finish = (payout: number, won: boolean, finalMult: number) => {
@@ -58,7 +84,9 @@ export function ChickenCrossGame() {
     setActive(false)
     if (won && payout > 0) {
       setWinBanner({ multiplier: finalMult, payout: round2(payout), profit: round2(payout - stake) })
-      if (finalMult >= 2) {
+      if (finalMult >= 5) {
+        setBigWin({ amount: round2(payout), multiplier: finalMult })
+      } else if (finalMult >= 2) {
         confetti({ particleCount: 70, spread: 68, origin: { y: 0.58 } })
       }
     } else {
@@ -69,6 +97,7 @@ export function ChickenCrossGame() {
   const start = (amount: number) => {
     const safeStake = Math.max(1, Math.min(amount, balance))
     if (!placeStake(safeStake, 'chickencross')) return
+    setBigWin(null)
     setStake(safeStake)
     setLaneIndex(-1)
     setBustLane(null)
@@ -175,8 +204,8 @@ export function ChickenCrossGame() {
         </div>
       }
     >
-      <div className="relative mx-auto flex w-full max-w-3xl flex-col gap-5 py-1">
-        {/* Compact Top Multiplier Badge + Recent Results Strip */}
+      <div className="relative mx-auto flex w-full max-w-4xl flex-col gap-4 py-1">
+        {/* Top Live Multiplier Badge + Recent Results Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <motion.div
             key={multiplier}
@@ -207,84 +236,18 @@ export function ChickenCrossGame() {
           </div>
         </div>
 
-        {/* 7-Lane 3D Beveled Stake Crossing Highway */}
-        <div className="relative rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4 shadow-xl sm:p-5">
-          {/* Dashed road lane markers */}
-          <div className="grid grid-cols-7 gap-2 sm:gap-2.5">
-            {laneMultipliers.map((mult, idx) => {
-              const isCleared = idx <= laneIndex
-              const isBust = bustLane === idx
-              const isNextUp = active && idx === laneIndex + 1
-              const isCoop = idx === TOTAL_LANES - 1
-
-              return (
-                <motion.button
-                  key={idx}
-                  type="button"
-                  disabled={!isNextUp}
-                  onClick={hop}
-                  aria-label={`${isCoop ? 'Coop' : `Lane ${idx + 1}`} ${mult.toFixed(2)}x`}
-                  initial={false}
-                  animate={
-                    isCleared || isBust
-                      ? { scale: [0.92, 1.05, 1] }
-                      : { scale: 1 }
-                  }
-                  transition={{ duration: turboMode ? 0.08 : 0.2 }}
-                  className={`relative flex min-h-[180px] flex-col items-center justify-between overflow-hidden rounded-xl px-1.5 py-3.5 transition-all duration-150 sm:min-h-[210px] ${
-                    isBust
-                      ? 'border-2 border-[#ed4163] bg-[radial-gradient(circle_at_50%_50%,rgba(237,65,99,0.42),rgba(38,9,18,0.96)_76%)] text-[#ff6b89] shadow-[0_0_24px_rgba(237,65,99,0.45)]'
-                      : isCleared
-                        ? 'border border-[#00e701]/60 bg-[radial-gradient(circle_at_50%_46%,rgba(0,231,1,0.24),rgba(7,24,36,0.95)_78%)] text-[#00e701] shadow-[0_0_18px_rgba(0,231,1,0.22)]'
-                        : isNextUp
-                          ? 'cursor-pointer border-2 border-[var(--accent-gold)] bg-[#2f4553] text-white shadow-[0_5px_0_#1e3340,0_0_18px_rgba(255,206,0,0.22)] hover:-translate-y-1 hover:bg-[#3a5465] active:translate-y-[2px]'
-                          : 'bg-[#2f4553]/80 text-[var(--text-secondary)] shadow-[0_5px_0_#1e3340]/80 opacity-85'
-                  }`}
-                >
-                  {/* Top lane index */}
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider opacity-75">
-                    {isCoop ? 'Coop' : `L${idx + 1}`}
-                  </span>
-
-                  {/* Center status medallion */}
-                  <div
-                    className={`grid h-11 w-11 place-items-center rounded-full border transition sm:h-12 sm:w-12 ${
-                      isBust
-                        ? 'border-[#ed4163] bg-[#ed4163]/20 text-[#ff6b89]'
-                        : isCleared
-                          ? 'border-[#00e701] bg-[#00e701]/20 text-[#00e701]'
-                          : isNextUp
-                            ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)]'
-                            : 'border-white/10 bg-black/25 text-[var(--text-muted)]'
-                    }`}
-                  >
-                    {isBust ? (
-                      <Flame className="h-5 w-5" />
-                    ) : isCleared ? (
-                      <Check className="h-5 w-5" strokeWidth={3} />
-                    ) : isCoop ? (
-                      <Trophy className="h-5 w-5" />
-                    ) : (
-                      <Footprints className="h-5 w-5" />
-                    )}
-                  </div>
-
-                  {/* Bottom multiplier pill */}
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 text-[11px] font-black tabular-nums sm:text-xs ${
-                      isCleared
-                        ? 'bg-[#00e701]/20 text-[#00e701]'
-                        : isNextUp
-                          ? 'bg-[var(--accent-gold)] text-[#171204]'
-                          : 'bg-black/30 text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {mult.toFixed(2)}×
-                  </span>
-                </motion.button>
-              )
-            })}
-          </div>
+        {/* Lush Animated Multi-Lane Dark-Asphalt Highway */}
+        <div className="relative">
+          <LaneBoard
+            variant="highway"
+            lanes={highwayLanes}
+            active={active}
+            activeLane={laneIndex + 1}
+            characterLane={laneIndex}
+            bustLane={bustLane}
+            turbo={turboMode}
+            onLaneClick={() => hop()}
+          />
 
           {/* Floating Stake Win Modal */}
           <AnimatePresence>
@@ -296,7 +259,7 @@ export function ChickenCrossGame() {
                 exit={{ opacity: 0, scale: 0.9 }}
                 transition={{ duration: 0.2 }}
                 onClick={() => setWinBanner(null)}
-                className="absolute left-1/2 top-1/2 z-30 flex min-w-[200px] -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-2xl border-[3px] border-[#00e701] bg-[var(--bg-panel)]/95 px-6 py-4 text-center shadow-[0_18px_48px_rgba(0,0,0,0.72),0_0_30px_rgba(0,231,1,0.34)] backdrop-blur-sm"
+                className="absolute left-1/2 top-1/2 z-30 flex min-w-[210px] -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-2xl border-[3px] border-[#00e701] bg-[var(--bg-panel)]/95 px-6 py-4 text-center shadow-[0_18px_48px_rgba(0,0,0,0.75),0_0_30px_rgba(0,231,1,0.34)] backdrop-blur-sm"
               >
                 <span className="text-3xl font-black tracking-tight tabular-nums text-[#00e701]">
                   {formatMultiplier(winBanner.multiplier)}
@@ -337,6 +300,13 @@ export function ChickenCrossGame() {
           )}
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

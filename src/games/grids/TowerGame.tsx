@@ -1,23 +1,23 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Skull } from 'lucide-react'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { TowerBoard, type TowerFloor, type TowerTileState } from '../../engines/grid'
 import { shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { playSound } from '../../core/audio'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import type { BetResult } from '../../core/types'
 
-type TowerMode = 'easy' | 'medium' | 'hard' | 'expert'
-type TileStatus = 'hidden' | 'safe' | 'danger' | 'missed-safe' | 'missed-danger'
+type TowerMode = 'easy' | 'medium' | 'hard' | 'expert' | 'master'
 
 interface TowerRow {
   floor: number
   multiplier: number
-  tiles: TileStatus[]
+  tiles: TowerTileState[]
+  pickedTile?: number
 }
 
-const TOTAL_FLOORS = 8
+const TOTAL_FLOORS = 9
 
 const MODES: Record<
   TowerMode,
@@ -28,29 +28,67 @@ const MODES: Record<
     shortLabel: 'Easy',
     tiles: 4,
     safe: 3,
-    multipliers: [1.28, 1.71, 2.28, 3.03, 4.05, 5.4, 7.19, 9.59],
+    multipliers: [1.31, 1.74, 2.32, 3.1, 4.13, 5.51, 7.34, 9.79, 13.05],
   },
   medium: {
     label: '2 / 3 safe',
     shortLabel: 'Medium',
     tiles: 3,
     safe: 2,
-    multipliers: [1.44, 2.16, 3.24, 4.86, 7.29, 10.94, 16.4, 24.5],
+    multipliers: [1.47, 2.21, 3.31, 4.96, 7.44, 11.16, 16.74, 25.11, 37.67],
   },
   hard: {
     label: '1 / 2 safe',
     shortLabel: 'Hard',
     tiles: 2,
     safe: 1,
-    multipliers: [1.92, 3.84, 7.68, 15.36, 30.72, 61.44, 122.88, 245.76],
+    multipliers: [1.96, 3.92, 7.84, 15.68, 31.36, 62.72, 125.44, 250.88, 501.76],
   },
   expert: {
     label: '1 / 3 safe',
     shortLabel: 'Expert',
     tiles: 3,
     safe: 1,
-    multipliers: [2.88, 8.64, 25.92, 77.76, 233.28, 699.84, 1500, 3000],
+    multipliers: [2.94, 8.82, 26.46, 79.38, 238.14, 714.42, 2143.26, 6429.78, 19289.34],
   },
+  master: {
+    label: '1 / 4 safe',
+    shortLabel: 'Master',
+    tiles: 4,
+    safe: 1,
+    multipliers: [3.92, 15.68, 62.72, 250.88, 1003.52, 4014.08, 16056.32, 64225.28, 256901.12],
+  },
+}
+
+const MODE_LIST: readonly TowerMode[] = ['easy', 'medium', 'hard', 'expert', 'master']
+
+let climbAudioCtx: AudioContext | null = null
+
+function playEscalatingChime(floorIndex: number, muted: boolean, volume: number) {
+  if (muted || volume <= 0 || typeof window === 'undefined') return
+  try {
+    const AudioCtor =
+      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AudioCtor) return
+    if (!climbAudioCtx) climbAudioCtx = new AudioCtor()
+    if (climbAudioCtx.state === 'suspended') {
+      void climbAudioCtx.resume().catch(() => {})
+    }
+    const baseFreq = 440 * Math.pow(1.12246, floorIndex) // whole-tone harmonic climb per floor
+    const osc = climbAudioCtx.createOscillator()
+    const gain = climbAudioCtx.createGain()
+    osc.type = 'triangle'
+    osc.frequency.setValueAtTime(baseFreq, climbAudioCtx.currentTime)
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.18, climbAudioCtx.currentTime + 0.14)
+    gain.gain.setValueAtTime(Math.min(0.16, volume * 0.18), climbAudioCtx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001, climbAudioCtx.currentTime + 0.18)
+    osc.connect(gain)
+    gain.connect(climbAudioCtx.destination)
+    osc.start()
+    osc.stop(climbAudioCtx.currentTime + 0.19)
+  } catch {
+    // Optional audio enhancement
+  }
 }
 
 function buildRows(mode: TowerMode): TowerRow[] {
@@ -58,46 +96,24 @@ function buildRows(mode: TowerMode): TowerRow[] {
   return cfg.multipliers.map((mult, idx) => ({
     floor: idx + 1,
     multiplier: mult,
-    tiles: Array.from({ length: cfg.tiles }, () => 'hidden' as TileStatus),
+    tiles: Array.from({ length: cfg.tiles }, () => 'hidden' as TowerTileState),
   }))
 }
 
-function revealRow(tiles: number, hazardIndexes: Set<number>, pickedTile?: number): TileStatus[] {
-  return Array.from({ length: tiles }, (_, idx): TileStatus => {
+function revealRow(tiles: number, hazardIndexes: Set<number>, pickedTile?: number): TowerTileState[] {
+  return Array.from({ length: tiles }, (_, idx): TowerTileState => {
     const isHazard = hazardIndexes.has(idx)
     if (pickedTile === idx) return isHazard ? 'danger' : 'safe'
     return isHazard ? 'missed-danger' : 'missed-safe'
   })
 }
 
-function SafeGemSvg({ dimmed }: { dimmed?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 64 64"
-      fill="none"
-      aria-hidden="true"
-      className={`h-6 w-6 sm:h-7 sm:w-7 ${
-        dimmed ? 'opacity-40 saturate-75' : 'drop-shadow-[0_0_12px_rgba(0,231,1,0.75)]'
-      }`}
-    >
-      <polygon points="20,10 44,10 56,24 32,56 8,24" fill="#00e701" />
-      <polygon points="20,10 44,10 48,24 16,24" fill="#b8ffbe" fillOpacity="0.65" />
-      <polygon points="8,24 22,24 32,56" fill="#059669" fillOpacity="0.72" />
-      <polygon points="56,24 42,24 32,56" fill="#047857" fillOpacity="0.82" />
-      <polygon
-        points="20,10 44,10 56,24 32,56 8,24"
-        stroke="#d1fae5"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
 export function TowerGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const soundMuted = useWalletStore((state) => state.soundMuted)
+  const volume = useWalletStore((state) => state.volume)
 
   const [mode, setMode] = useState<TowerMode>('easy')
   const [inRound, setInRound] = useState(false)
@@ -106,7 +122,14 @@ export function TowerGame() {
   const [rows, setRows] = useState<TowerRow[]>(() => buildRows('easy'))
   const [hazards, setHazards] = useState<Set<number>[]>([])
   const [winBanner, setWinBanner] = useState<{ multiplier: number; profit: number; payout: number } | null>(null)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const config = MODES[mode]
   const multiplier = activeFloor > 0 ? config.multipliers[Math.min(activeFloor - 1, TOTAL_FLOORS - 1)] : 1
@@ -121,11 +144,13 @@ export function TowerGame() {
     setRows(buildRows(nextMode))
     setHazards([])
     setWinBanner(null)
+    setBigWin(null)
     playSound('click')
   }
 
   const startRound = (stake: number) => {
     if (inRound || !placeStake(stake, 'tower')) return
+    setBigWin(null)
     const cfg = MODES[mode]
     const hazardCount = cfg.tiles - cfg.safe
     const generatedHazards = Array.from({ length: TOTAL_FLOORS }, (_, floorIdx) => {
@@ -145,18 +170,22 @@ export function TowerGame() {
   }
 
   const settle = (payout: number, won: boolean, meta?: Record<string, unknown>) => {
+    const mult = payout > 0 ? round2(payout / Math.max(1, roundStake)) : 0
     const result: BetResult = {
       id: `tower-${Date.now()}-${results.length}`,
       game: 'tower',
       stake: roundStake,
       payout,
       net: round2(payout - roundStake),
-      multiplier: payout > 0 ? round2(payout / Math.max(1, roundStake)) : 0,
+      multiplier: mult,
       won,
       createdAt: Date.now(),
       meta,
     }
     setResults((current) => [result, ...current].slice(0, 10))
+    if (won && mult >= 5) {
+      setBigWin({ amount: payout, multiplier: mult })
+    }
   }
 
   const cashOut = () => {
@@ -185,6 +214,7 @@ export function TowerGame() {
       setRows((current) =>
         current.map((row, idx) => ({
           ...row,
+          pickedTile: idx === floorIndex ? tileIndex : row.pickedTile,
           tiles:
             idx === floorIndex
               ? revealRow(config.tiles, rowHazards, tileIndex)
@@ -201,6 +231,7 @@ export function TowerGame() {
     }
 
     const nextFloor = floorIndex + 1
+    playEscalatingChime(floorIndex, soundMuted, volume)
     playSound('win')
 
     if (nextFloor >= TOTAL_FLOORS) {
@@ -211,6 +242,7 @@ export function TowerGame() {
       setRows((current) =>
         current.map((row, idx) => ({
           ...row,
+          pickedTile: idx === floorIndex ? tileIndex : row.pickedTile,
           tiles: idx === floorIndex ? revealRow(config.tiles, rowHazards, tileIndex) : row.tiles,
         })),
       )
@@ -225,16 +257,34 @@ export function TowerGame() {
     setRows((current) =>
       current.map((row, idx) =>
         idx === floorIndex
-          ? { ...row, tiles: revealRow(config.tiles, rowHazards, tileIndex) }
+          ? { ...row, pickedTile: tileIndex, tiles: revealRow(config.tiles, rowHazards, tileIndex) }
           : row,
       ),
     )
   }
 
-  // Render floors bottom-up (Floor 8 at top, Floor 1 at bottom)
-  const displayRows = useMemo(
-    () => rows.map((row, idx) => ({ row, floorIndex: idx })).reverse(),
-    [rows],
+  const boardFloors = useMemo<TowerFloor[]>(
+    () =>
+      rows.map((row, idx) => {
+        const hasDanger = row.tiles.includes('danger')
+        const hasSafe = row.tiles.includes('safe')
+        const status: TowerFloor['status'] = hasDanger
+          ? 'danger'
+          : hasSafe
+            ? 'safe'
+            : inRound && idx === activeFloor
+              ? 'active'
+              : 'locked'
+        return {
+          label: `Floor ${row.floor}`,
+          multiplier: row.multiplier,
+          status,
+          disabled: !inRound || idx !== activeFloor,
+          tiles: row.tiles,
+          pickedTile: row.pickedTile,
+        }
+      }),
+    [activeFloor, inRound, rows],
   )
 
   return (
@@ -254,15 +304,17 @@ export function TowerGame() {
               <span className="font-bold text-[var(--text-muted)]">{config.label}</span>
             </div>
             <div className="grid grid-cols-2 gap-1.5">
-              {(Object.keys(MODES) as TowerMode[]).map((key) => (
+              {MODE_LIST.map((key) => (
                 <button
                   key={key}
                   type="button"
                   disabled={inRound}
                   onClick={() => handleModeChange(key)}
                   className={`rounded-lg border px-2 py-2 text-xs font-extrabold transition ${
+                    key === 'master' ? 'col-span-2' : ''
+                  } ${
                     mode === key
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                      ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
                       : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   } disabled:opacity-45`}
                 >
@@ -293,18 +345,18 @@ export function TowerGame() {
         </div>
       }
     >
-      <div className="relative mx-auto flex w-full max-w-[540px] flex-col gap-3.5 py-1">
-        {/* Compact Top Live Multiplier Badge + Recent Outcomes Strip */}
+      <div className="relative mx-auto flex w-full max-w-[560px] flex-col gap-3.5 py-1">
+        {/* Top Live Multiplier Badge + Recent Outcomes Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <motion.span
             key={multiplier}
             initial={{ scale: 0.9 }}
             animate={{ scale: 1 }}
-            className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/12 px-3.5 py-1 text-xs font-black text-[var(--accent-primary)] tabular-nums"
+            className="inline-flex items-center gap-2 rounded-full border border-[#ffce00]/45 bg-[#ffce00]/12 px-3.5 py-1 text-xs font-black text-[#ffce00] tabular-nums"
           >
             <span>{formatMultiplier(multiplier)}</span>
             {canCashOut && (
-              <span className="text-[var(--text-primary)]">+{formatCredits(profit)}</span>
+              <span className="text-[var(--accent-primary)]">+{formatCredits(profit)}</span>
             )}
           </motion.span>
 
@@ -324,91 +376,18 @@ export function TowerGame() {
           </div>
         </div>
 
-        {/* 8-Floor 3D Beveled Stake Slate Tower */}
-        <div className="relative rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5 shadow-xl sm:p-4">
-          <div className="space-y-2">
-            {displayRows.map(({ row, floorIndex }) => {
-              const isCurrent = inRound && floorIndex === activeFloor
-              const isCleared = floorIndex < activeFloor
-              return (
-                <div
-                  key={row.floor}
-                  className={`flex items-center gap-2.5 rounded-xl p-1.5 transition ${
-                    isCurrent
-                      ? 'bg-[var(--accent-primary)]/8 ring-1 ring-[var(--accent-primary)]/45'
-                      : ''
-                  }`}
-                >
-                  <span
-                    className={`w-16 shrink-0 text-right text-xs font-black tabular-nums ${
-                      isCurrent
-                        ? 'text-[var(--accent-primary)]'
-                        : isCleared
-                          ? 'text-[var(--text-primary)]'
-                          : 'text-[var(--text-muted)]'
-                    }`}
-                  >
-                    {formatMultiplier(row.multiplier)}
-                  </span>
-
-                  <div
-                    className="grid flex-1 gap-2"
-                    style={{ gridTemplateColumns: `repeat(${config.tiles}, minmax(0, 1fr))` }}
-                  >
-                    {row.tiles.map((tile, tileIdx) => {
-                      const clickable = isCurrent && tile === 'hidden'
-                      const isSafe = tile === 'safe' || tile === 'missed-safe'
-                      const isDanger = tile === 'danger' || tile === 'missed-danger'
-                      const isDimmed = tile === 'missed-safe' || tile === 'missed-danger'
-
-                      return (
-                        <motion.button
-                          key={tileIdx}
-                          type="button"
-                          disabled={!clickable}
-                          onClick={() => onTileClick(floorIndex, tileIdx)}
-                          aria-label={`Floor ${row.floor} tile ${tileIdx + 1}`}
-                          initial={false}
-                          animate={
-                            tile === 'safe' || tile === 'danger'
-                              ? { scale: [0.9, 1.04, 1] }
-                              : { scale: 1 }
-                          }
-                          transition={{ duration: turboMode ? 0.08 : 0.2 }}
-                          className={`relative flex h-11 items-center justify-center rounded-xl transition-all duration-150 sm:h-12 ${
-                            tile === 'safe'
-                              ? 'border border-[#00e701]/60 bg-[radial-gradient(circle_at_50%_46%,rgba(0,231,1,0.28),rgba(7,24,36,0.95)_75%)] shadow-[0_0_18px_rgba(0,231,1,0.25)]'
-                              : tile === 'danger'
-                                ? 'border-2 border-[#ed4163] bg-[radial-gradient(circle_at_50%_50%,rgba(237,65,99,0.45),rgba(38,9,18,0.96)_74%)] text-[#ff6b89] shadow-[0_0_22px_rgba(237,65,99,0.5)]'
-                                : isDimmed
-                                  ? 'border border-[var(--border)]/60 bg-[var(--bg-canvas)]/75 opacity-55'
-                                  : clickable
-                                    ? 'cursor-pointer bg-[#2f4553] shadow-[0_4px_0_#1e3340] hover:-translate-y-0.5 hover:bg-[#3a5465] hover:shadow-[0_5px_0_#1e3340] active:translate-y-[2px] active:shadow-[0_2px_0_#1e3340]'
-                                    : 'bg-[#2f4553]/70 shadow-[0_4px_0_#1e3340]/70 opacity-75'
-                          }`}
-                        >
-                          {tile === 'hidden' && (
-                            <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-x-2 top-1 h-[2px] rounded-full bg-white/10"
-                            />
-                          )}
-                          {isSafe && <SafeGemSvg dimmed={isDimmed} />}
-                          {isDanger && (
-                            <Skull
-                              className={`h-5 w-5 ${
-                                isDimmed ? 'text-[#ed4163]/55' : 'text-[#ff5c7c] drop-shadow-[0_0_10px_rgba(237,65,99,0.75)]'
-                              }`}
-                            />
-                          )}
-                        </motion.button>
-                      )
-                    })}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
+        {/* Stake Dragon Tower 3D Board */}
+        <div className="relative">
+          <TowerBoard
+            floors={boardFloors}
+            activeFloor={activeFloor}
+            tilesPerFloor={config.tiles}
+            inRound={inRound}
+            turbo={turboMode}
+            onFloorClick={(floorIndex, _floor, tileIndex) => {
+              if (tileIndex !== undefined) onTileClick(floorIndex, tileIndex)
+            }}
+          />
 
           {/* Floating Stake Win Modal */}
           <AnimatePresence>
@@ -420,7 +399,7 @@ export function TowerGame() {
                 exit={{ opacity: 0, scale: 0.9 }}
                 transition={{ duration: 0.2 }}
                 onClick={() => setWinBanner(null)}
-                className="absolute left-1/2 top-1/2 z-30 flex min-w-[200px] -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-2xl border-[3px] border-[#00e701] bg-[var(--bg-panel)]/95 px-6 py-4 text-center shadow-[0_18px_48px_rgba(0,0,0,0.72),0_0_30px_rgba(0,231,1,0.34)] backdrop-blur-sm"
+                className="absolute left-1/2 top-1/2 z-30 flex min-w-[210px] -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-2xl border-[3px] border-[#00e701] bg-[var(--bg-panel)]/95 px-6 py-4 text-center shadow-[0_18px_48px_rgba(0,0,0,0.75),0_0_30px_rgba(0,231,1,0.34)] backdrop-blur-sm"
               >
                 <span className="text-3xl font-black tracking-tight tabular-nums text-[#00e701]">
                   {formatMultiplier(winBanner.multiplier)}
@@ -437,6 +416,13 @@ export function TowerGame() {
           </AnimatePresence>
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Sparkles } from 'lucide-react'
 import confetti from 'canvas-confetti'
@@ -7,7 +7,7 @@ import { nextFloat, nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
-import { GameWorkspace } from '../../ui/GameWorkspace'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { GridTileBoard, type GridTile, type GridTileKind } from '../../engines/grid'
 
 const EMPTY_GRID: GridTile[] = Array.from({ length: 9 }, (_, index) => ({ id: index, kind: 'hidden' }))
@@ -20,8 +20,15 @@ export function MolesGame() {
   const [hits, setHits] = useState(0)
   const [multiplier, setMultiplier] = useState(1)
   const [winBurst, setWinBurst] = useState<string | null>(null)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [message, setMessage] = useState('Whack glowing gems and dodge the hidden bombs.')
   const [results, setResults] = useState<BetResult[]>([])
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const balance = useWalletStore((state) => state.balance)
   const placeStake = useWalletStore((state) => state.placeStake)
@@ -45,7 +52,12 @@ export function MolesGame() {
     setMessage(text)
     if (won && payout > 0) {
       setWinBurst(`+${formatCredits(round2(payout))}`)
-      confetti({ particleCount: 70, spread: 68, origin: { y: 0.58 } })
+      const mult = round2(payout / Math.max(0.01, stake))
+      if (mult >= 5) {
+        setBigWin({ amount: round2(payout), multiplier: mult })
+      } else {
+        confetti({ particleCount: 70, spread: 68, origin: { y: 0.58 } })
+      }
     } else {
       setWinBurst(null)
     }
@@ -54,6 +66,7 @@ export function MolesGame() {
   const start = (amount: number) => {
     const safeStake = Math.max(1, Math.min(amount, balance))
     if (!placeStake(safeStake, 'moles')) return
+    setBigWin(null)
     setStake(safeStake)
     setCells(EMPTY_GRID.map((cell, index) => ({ ...cell, id: index, revealed: false })))
     setHits(0)
@@ -197,6 +210,13 @@ export function MolesGame() {
           {message}
         </p>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

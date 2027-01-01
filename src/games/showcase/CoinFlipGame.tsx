@@ -1,11 +1,15 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
+import { Flame } from 'lucide-react'
 import { PixiCoinFlip, type CoinFace } from '../../engines/showcase'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
+
+const STREAK_RUNGS = [1, 2, 3, 4, 5, 6] as const
 
 function readDockStake(game: string, fallback: number): number {
   if (typeof document === 'undefined') return fallback
@@ -24,6 +28,7 @@ export function CoinFlipGame() {
   const [streak, setStreak] = useState(0)
   const [multiplier, setMultiplier] = useState(1)
   const [stake, setStake] = useState(0)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
   const lastStakeRef = useRef(10)
@@ -33,6 +38,12 @@ export function CoinFlipGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const flip = useCallback(() => {
     const nextFace: CoinFace = nextFloat('coinflip:outcome') >= 0.5 ? 'heads' : 'tails'
@@ -46,6 +57,7 @@ export function CoinFlipGame() {
   const startRound = useCallback(
     (amount: number, isAuto: boolean) => {
       if (active || !placeStake(amount, 'coinflip')) return false
+      setBigWin(null)
       lastStakeRef.current = amount
       autoModeRef.current = isAuto
       setStake(amount)
@@ -116,7 +128,6 @@ export function CoinFlipGame() {
       setMultiplier(nextMultiplier)
       playSound('win')
 
-      // In Auto-Bet mode, automatically collect single-flip win so Auto-Bet loops cleanly
       if (autoModeRef.current && autoResolveRef.current) {
         const payout = round2(stake * nextMultiplier)
         const net = round2(payout - stake)
@@ -170,7 +181,12 @@ export function CoinFlipGame() {
     setResults((current) => [result, ...current].slice(0, 10))
     setActive(false)
     setLanded(false)
-    playSound('cashout')
+    if (multiplier >= 5) {
+      setBigWin({ amount: payout, multiplier })
+      playSound('bigwin')
+    } else {
+      playSound('cashout')
+    }
   }, [active, choice, creditReturn, landed, multiplier, stake, streak])
 
   const canCashOut = active && !spinning && landed && multiplier > 1
@@ -203,7 +219,9 @@ export function CoinFlipGame() {
                 }}
                 className={`inline-flex items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-extrabold capitalize transition ${
                   choice === item
-                    ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                    ? item === 'heads'
+                      ? 'border-[#ffce00] bg-[#ffce00]/15 text-[#ffce00]'
+                      : 'border-[#22d3ee] bg-[#22d3ee]/15 text-[#67e8f9]'
                     : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 } disabled:opacity-45`}
               >
@@ -246,7 +264,40 @@ export function CoinFlipGame() {
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[#060a0e] shadow-[0_18px_46px_rgba(0,0,0,0.45)]">
+        {/* Glowing Streak Multiplier Ladder */}
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3">
+          <div className="mb-2 flex items-center justify-between text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-[var(--accent-gold)]">
+              <Flame className="h-3.5 w-3.5" /> Streak Multiplier Ladder
+            </span>
+            <span className="font-bold text-[var(--text-muted)] tabular-nums">1.85× per consecutive hit</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+            {STREAK_RUNGS.map((rung) => {
+              const rungMult = Number(Math.pow(1.85, rung).toFixed(2))
+              const hit = streak >= rung
+              const nextUp = active && streak + 1 === rung
+              return (
+                <motion.div
+                  key={rung}
+                  animate={hit ? { scale: [1, 1.08, 1] } : { scale: 1 }}
+                  className={`rounded-xl border px-2 py-1.5 text-center transition ${
+                    hit
+                      ? 'border-[#00e701] bg-[#00e701]/20 text-[#00e701] shadow-[0_0_14px_rgba(0,231,1,0.25)]'
+                      : nextUp
+                        ? 'border-[#ffce00] bg-[#ffce00]/15 text-[#ffce00]'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  <span className="block text-[9px] font-bold uppercase opacity-75">Hit {rung}</span>
+                  <span className="text-xs font-black tabular-nums">{rungMult.toFixed(2)}×</span>
+                </motion.div>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[#071018] shadow-[0_18px_46px_rgba(0,0,0,0.45)]">
           <PixiCoinFlip key={roundKey} face={face} spinning={spinning} durationMs={turboMode ? 360 : 1200} onLand={onLand} />
         </div>
 
@@ -273,6 +324,13 @@ export function CoinFlipGame() {
           </button>
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

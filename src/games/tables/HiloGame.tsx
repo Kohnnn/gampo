@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowDown, ArrowUp, Coins, Flame, SkipForward } from 'lucide-react'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextInt } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
@@ -121,7 +121,14 @@ export function HiloGame() {
   const [active, setActive] = useState(false)
   const [stake, setStake] = useState(0)
   const [outcomeTone, setOutcomeTone] = useState<'idle' | 'win' | 'bust' | 'cashout'>('idle')
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const turboMode = useWalletStore((s) => s.turboMode)
   const placeStake = useWalletStore((s) => s.placeStake)
@@ -151,6 +158,7 @@ export function HiloGame() {
 
   const start = (amount: number) => {
     if (!placeStake(amount, GAME)) return
+    setBigWin(null)
     const opening = drawCard(`hilo:open:${Date.now()}`)
     setStake(amount)
     setMultiplier(1)
@@ -241,7 +249,12 @@ export function HiloGame() {
         ...items,
       ].slice(0, 10),
     )
-    playSound('cashout')
+    if (multiplier >= 5) {
+      setBigWin({ amount: payout, multiplier })
+      playSound('bigwin')
+    } else {
+      playSound('cashout')
+    }
   }
 
   return (
@@ -473,6 +486,13 @@ export function HiloGame() {
           </div>
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

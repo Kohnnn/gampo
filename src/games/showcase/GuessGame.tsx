@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { motion } from 'framer-motion'
 import { Crosshair, Flame, Snowflake, Target } from 'lucide-react'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextInt } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
@@ -80,7 +80,14 @@ export function GuessGame() {
   const [guess, setGuess] = useState(25)
   const [target, setTarget] = useState<number | null>(null)
   const [hint, setHint] = useState('Click the range bar or enter a number, then lock your guess')
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
   const lastStakeRef = useRef(10)
 
   const placeStake = useWalletStore((state) => state.placeStake)
@@ -99,6 +106,7 @@ export function GuessGame() {
   const onPlay = useCallback(
     (stake: number): { profit: number; won: boolean } | null => {
       if (!placeStake(stake, GAME)) return null
+      setBigWin(null)
       lastStakeRef.current = stake
       const hidden = nextInt(`guess:${range}:target`, range) + 1
       const won = hidden === guess
@@ -113,7 +121,12 @@ export function GuessGame() {
             ? `Hidden target was ${hidden} — ${hidden - guess} higher than your pin`
             : `Hidden target was ${hidden} — ${guess - hidden} lower than your pin`,
       )
-      playSound(won ? 'win' : 'lose')
+      if (won && multiplier >= 5) {
+        setBigWin({ amount: payout, multiplier })
+        playSound('bigwin')
+      } else {
+        playSound(won ? 'win' : 'lose')
+      }
       const result: BetResult = {
         id: `guess-${Date.now()}-${nextInt('guess:id', 9999)}`,
         game: GAME,
@@ -371,6 +384,13 @@ export function GuessGame() {
           </div>
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

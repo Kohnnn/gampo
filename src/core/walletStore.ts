@@ -17,10 +17,18 @@ export const WALLET_STORAGE_KEY = 'gampo_v2_wallet'
 export const STARTING_BALANCE = 1000
 export const DEFAULT_PINNED_GAMES: GameSlug[] = ['crash', 'mines', 'plinko', 'blackjack']
 const MAX_HISTORY_ENTRIES = 500
+const MAX_SESSION_PNL_POINTS = 120
 
 export type AppSkin = 'stake' | 'rainbet'
 
-type AudioPrefs = Pick<WalletState, 'soundMuted' | 'bgmMuted' | 'volume' | 'reducedMotion'>
+export interface SessionPnlPoint {
+    t: number
+    pnl: number
+    staked: number
+    won: boolean
+}
+
+type AudioPrefs = Pick<WalletState, 'soundMuted' | 'bgmMuted' | 'bgmEnabled' | 'volume' | 'reducedMotion'>
 
 export interface WalletState {
     balance: number
@@ -35,6 +43,7 @@ export interface WalletState {
     achievements: AchievementDef[]
     soundMuted: boolean
     bgmMuted: boolean
+    bgmEnabled: boolean
     volume: number
     reducedMotion: boolean
     skin: AppSkin
@@ -43,6 +52,11 @@ export interface WalletState {
     pinnedGames: GameSlug[]
     claimedMilestones: string[]
     sessionStatsStartedAt: number
+    sessionPnlPoints: SessionPnlPoint[]
+    sessionStaked: number
+    sessionProfit: number
+    sessionWins: number
+    sessionLosses: number
     caseInventory: CaseDrop[]
     placeStake: (amount: number, game: GameSlug) => boolean
     creditReturn: (amount: number, game: GameSlug, meta?: Record<string, unknown>) => boolean
@@ -55,6 +69,7 @@ export interface WalletState {
     claimMilestone: (milestoneId: string, reward: number, title?: string) => boolean
     resetSessionStats: () => void
     setAudioPrefs: (prefs: Partial<AudioPrefs>) => void
+    toggleBgm: () => void
     setSkin: (skin: AppSkin) => void
     toggleSkin: () => void
     setTurboMode: (enabled: boolean) => void
@@ -77,6 +92,7 @@ type PersistedWallet = Omit<WalletState,
     | 'claimMilestone'
     | 'resetSessionStats'
     | 'setAudioPrefs'
+    | 'toggleBgm'
     | 'setSkin'
     | 'toggleSkin'
     | 'setTurboMode'
@@ -97,7 +113,8 @@ const defaultWallet: PersistedWallet = {
     missions: [],
     achievements: [],
     soundMuted: false,
-    bgmMuted: false,
+    bgmMuted: true,
+    bgmEnabled: false,
     volume: 0.65,
     reducedMotion: false,
     skin: 'stake',
@@ -106,6 +123,11 @@ const defaultWallet: PersistedWallet = {
     pinnedGames: [...DEFAULT_PINNED_GAMES],
     claimedMilestones: [],
     sessionStatsStartedAt: 0,
+    sessionPnlPoints: [],
+    sessionStaked: 0,
+    sessionProfit: 0,
+    sessionWins: 0,
+    sessionLosses: 0,
     caseInventory: [],
 }
 
@@ -121,6 +143,10 @@ function finiteNonNegative(value: number) {
 
 function finitePositive(value: number) {
     return Number.isFinite(value) && value > 0
+}
+
+function roundCents(value: number) {
+    return Math.round(value * 100) / 100
 }
 
 function deriveLevel(xp: number): number {
@@ -142,6 +168,7 @@ function makeId(prefix: string) {
 }
 
 let idCounter = 0
+let pendingSessionStake: { amount: number; game: GameSlug } | null = null
 
 function ledgerEntry(
     kind: 'stake' | 'return' | 'practice-credit' | 'reset' | 'adjustment',
@@ -161,11 +188,35 @@ function ledgerEntry(
     } satisfies LedgerEntry
 }
 
+function sanitizeSessionPoints(raw: unknown): SessionPnlPoint[] {
+    if (!Array.isArray(raw)) return []
+    const valid: SessionPnlPoint[] = []
+    for (const item of raw) {
+        if (!item || typeof item !== 'object') continue
+        const rec = item as Partial<SessionPnlPoint>
+        if (
+            Number.isFinite(Number(rec.t))
+            && Number.isFinite(Number(rec.pnl))
+            && Number.isFinite(Number(rec.staked))
+        ) {
+            valid.push({
+                t: Number(rec.t),
+                pnl: roundCents(Number(rec.pnl)),
+                staked: roundCents(Math.max(0, Number(rec.staked))),
+                won: Boolean(rec.won),
+            })
+        }
+    }
+    return valid.slice(-MAX_SESSION_PNL_POINTS)
+}
+
 function loadWallet(): PersistedWallet {
     const stored = readStorage<Partial<PersistedWallet> | null>(WALLET_STORAGE_KEY, null)
     if (!stored || typeof stored !== 'object') return { ...defaultWallet, pinnedGames: [...DEFAULT_PINNED_GAMES] }
     const storedVolume = Number(stored.volume)
     const xp = finiteNonNegative(Number(stored.xp)) ? Number(stored.xp) : 0
+    const bgmEnabled = typeof stored.bgmEnabled === 'boolean' ? stored.bgmEnabled : defaultWallet.bgmEnabled
+    const bgmMuted = typeof stored.bgmMuted === 'boolean' ? stored.bgmMuted : !bgmEnabled
     return {
         ...defaultWallet,
         ...stored,
@@ -179,7 +230,8 @@ function loadWallet(): PersistedWallet {
             ? Math.min(1, Math.max(0, storedVolume))
             : defaultWallet.volume,
         soundMuted: typeof stored.soundMuted === 'boolean' ? stored.soundMuted : defaultWallet.soundMuted,
-        bgmMuted: typeof stored.bgmMuted === 'boolean' ? stored.bgmMuted : defaultWallet.bgmMuted,
+        bgmMuted,
+        bgmEnabled,
         reducedMotion: typeof stored.reducedMotion === 'boolean' ? stored.reducedMotion : defaultWallet.reducedMotion,
         skin: stored.skin === 'rainbet' ? 'rainbet' : 'stake',
         turboMode: typeof stored.turboMode === 'boolean' ? stored.turboMode : defaultWallet.turboMode,
@@ -193,6 +245,11 @@ function loadWallet(): PersistedWallet {
         sessionStatsStartedAt: finiteNonNegative(Number(stored.sessionStatsStartedAt))
             ? Number(stored.sessionStatsStartedAt)
             : 0,
+        sessionPnlPoints: sanitizeSessionPoints(stored.sessionPnlPoints),
+        sessionStaked: finiteNonNegative(Number(stored.sessionStaked)) ? roundCents(Number(stored.sessionStaked)) : 0,
+        sessionProfit: Number.isFinite(Number(stored.sessionProfit)) ? roundCents(Number(stored.sessionProfit)) : 0,
+        sessionWins: finiteNonNegative(Number(stored.sessionWins)) ? Math.floor(Number(stored.sessionWins)) : 0,
+        sessionLosses: finiteNonNegative(Number(stored.sessionLosses)) ? Math.floor(Number(stored.sessionLosses)) : 0,
         caseInventory: Array.isArray(stored.caseInventory) ? stored.caseInventory : [],
     }
 }
@@ -209,6 +266,15 @@ export const walletStore = create<WalletState>((set, get) => ({
         if (amount > state.balance) return false
         const balance = state.balance - amount
         const nextXp = state.xp + Math.max(1, Math.floor(amount / 10))
+        const nextSessionStaked = roundCents(state.sessionStaked + amount)
+        const nextSessionProfit = roundCents(state.sessionProfit - amount)
+        const nextPoint: SessionPnlPoint = {
+            t: Date.now(),
+            pnl: nextSessionProfit,
+            staked: nextSessionStaked,
+            won: false,
+        }
+        pendingSessionStake = { amount, game }
         set({
             balance,
             totalWagered: state.totalWagered + amount,
@@ -216,6 +282,10 @@ export const walletStore = create<WalletState>((set, get) => ({
             xp: nextXp,
             level: deriveLevel(nextXp),
             vipRank: deriveVipRank(nextXp),
+            sessionStaked: nextSessionStaked,
+            sessionProfit: nextSessionProfit,
+            sessionLosses: state.sessionLosses + 1,
+            sessionPnlPoints: [...state.sessionPnlPoints, nextPoint].slice(-MAX_SESSION_PNL_POINTS),
         })
         return true
     },
@@ -224,10 +294,55 @@ export const walletStore = create<WalletState>((set, get) => ({
         if (!finiteNonNegative(amount)) return false
         const state = get()
         const balance = state.balance + amount
+        const nextSessionProfit = roundCents(state.sessionProfit + amount)
+        const pending = pendingSessionStake
+        pendingSessionStake = null
+
+        let nextSessionWins = state.sessionWins
+        let nextSessionLosses = state.sessionLosses
+        let nextSessionPoints = state.sessionPnlPoints
+
+        if (pending) {
+            const won = amount > pending.amount
+            if (won) {
+                nextSessionWins += 1
+                nextSessionLosses = Math.max(0, nextSessionLosses - 1)
+            }
+            const settledPoint: SessionPnlPoint = {
+                t: Date.now(),
+                pnl: nextSessionProfit,
+                staked: state.sessionStaked,
+                won,
+            }
+            if (nextSessionPoints.length > 0) {
+                nextSessionPoints = [
+                    ...nextSessionPoints.slice(0, -1),
+                    settledPoint,
+                ].slice(-MAX_SESSION_PNL_POINTS)
+            } else {
+                nextSessionPoints = [settledPoint]
+            }
+        } else if (amount > 0) {
+            nextSessionWins += 1
+            nextSessionPoints = [
+                ...nextSessionPoints,
+                {
+                    t: Date.now(),
+                    pnl: nextSessionProfit,
+                    staked: state.sessionStaked,
+                    won: true,
+                },
+            ].slice(-MAX_SESSION_PNL_POINTS)
+        }
+
         set({
             balance,
             totalWon: state.totalWon + amount,
             history: [...state.history, ledgerEntry('return', amount, game, balance, meta)].slice(-MAX_HISTORY_ENTRIES),
+            sessionProfit: nextSessionProfit,
+            sessionWins: nextSessionWins,
+            sessionLosses: nextSessionLosses,
+            sessionPnlPoints: nextSessionPoints,
         })
         return true
     },
@@ -244,6 +359,7 @@ export const walletStore = create<WalletState>((set, get) => ({
     },
 
     resetBalance() {
+        pendingSessionStake = null
         set({
             balance: STARTING_BALANCE,
             totalWagered: 0,
@@ -253,6 +369,11 @@ export const walletStore = create<WalletState>((set, get) => ({
             vipRank: 'bronze' as VipRank,
             history: [],
             toasts: [],
+            sessionPnlPoints: [],
+            sessionStaked: 0,
+            sessionProfit: 0,
+            sessionWins: 0,
+            sessionLosses: 0,
             caseInventory: [],
         })
     },
@@ -308,18 +429,49 @@ export const walletStore = create<WalletState>((set, get) => ({
     },
 
     resetSessionStats() {
-        set({ sessionStatsStartedAt: Date.now() })
+        pendingSessionStake = null
+        set({
+            sessionStatsStartedAt: Date.now(),
+            sessionPnlPoints: [],
+            sessionStaked: 0,
+            sessionProfit: 0,
+            sessionWins: 0,
+            sessionLosses: 0,
+        })
     },
 
     setAudioPrefs(prefs) {
-        set((state) => ({
-            soundMuted: typeof prefs.soundMuted === 'boolean' ? prefs.soundMuted : state.soundMuted,
-            bgmMuted: typeof prefs.bgmMuted === 'boolean' ? prefs.bgmMuted : state.bgmMuted,
-            volume: typeof prefs.volume === 'number' && Number.isFinite(prefs.volume)
-                ? Math.min(1, Math.max(0, prefs.volume))
-                : state.volume,
-            reducedMotion: typeof prefs.reducedMotion === 'boolean' ? prefs.reducedMotion : state.reducedMotion,
-        }))
+        set((state) => {
+            const nextBgmEnabled = typeof prefs.bgmEnabled === 'boolean'
+                ? prefs.bgmEnabled
+                : typeof prefs.bgmMuted === 'boolean'
+                    ? !prefs.bgmMuted
+                    : state.bgmEnabled
+            const nextBgmMuted = typeof prefs.bgmMuted === 'boolean'
+                ? prefs.bgmMuted
+                : typeof prefs.bgmEnabled === 'boolean'
+                    ? !prefs.bgmEnabled
+                    : state.bgmMuted
+            return {
+                soundMuted: typeof prefs.soundMuted === 'boolean' ? prefs.soundMuted : state.soundMuted,
+                bgmMuted: nextBgmMuted,
+                bgmEnabled: nextBgmEnabled,
+                volume: typeof prefs.volume === 'number' && Number.isFinite(prefs.volume)
+                    ? Math.min(1, Math.max(0, prefs.volume))
+                    : state.volume,
+                reducedMotion: typeof prefs.reducedMotion === 'boolean' ? prefs.reducedMotion : state.reducedMotion,
+            }
+        })
+    },
+
+    toggleBgm() {
+        set((state) => {
+            const nextEnabled = !state.bgmEnabled
+            return {
+                bgmEnabled: nextEnabled,
+                bgmMuted: !nextEnabled,
+            }
+        })
     },
 
     setSkin(skin) {
@@ -370,6 +522,7 @@ walletStore.subscribe((state) => {
         claimMilestone: _claimMilestone,
         resetSessionStats: _resetSessionStats,
         setAudioPrefs: _setAudioPrefs,
+        toggleBgm: _toggleBgm,
         setSkin: _setSkin,
         toggleSkin: _toggleSkin,
         setTurboMode: _setTurboMode,
@@ -389,6 +542,7 @@ walletStore.subscribe((state) => {
     void _claimMilestone
     void _resetSessionStats
     void _setAudioPrefs
+    void _toggleBgm
     void _setSkin
     void _toggleSkin
     void _setTurboMode

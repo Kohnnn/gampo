@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
-import { GameWorkspace } from '../../ui'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { PixiPrizeWheel, type PrizeWheelSegment } from '../../engines/wheel'
 import { nextRoll } from '../../core/rng'
 import { round2 } from '../../core/format'
@@ -8,24 +8,45 @@ import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
 type Risk = 'Low' | 'Medium' | 'High'
+type SegmentCount = 10 | 20 | 30 | 40 | 50
 type Round = { stake: number; index: number; receiptRoll: number; nonce: number }
 
+const SEGMENT_COUNTS: readonly SegmentCount[] = [10, 20, 30, 40, 50]
+
 const RISK_TABLE: Record<Risk, readonly number[]> = {
-  Low: [0, 0.5, 0.75, 1, 1.25, 1.5, 2],
-  Medium: [0, 0, 0.5, 1, 1.5, 2, 3, 5],
-  High: [0, 0, 0, 0.25, 0.5, 1, 3, 8, 20],
+  Low: [0, 1.2, 1.2, 1.2, 1.5, 1.2, 1.2, 1.5, 1.2, 1.5],
+  Medium: [0, 1.5, 0, 1.5, 0, 2, 0, 1.5, 0, 3],
+  High: [0, 0, 0, 0, 0, 0, 0, 0, 0, 9.9],
 }
 
-const TIER_COLORS = ['#293443', '#276f69', '#3c8e7d', '#a27b2b', '#c78d2a', '#a84d45', '#793251', '#5c2f67', '#311d4f']
+function stakeColorFor(mult: number): string {
+  if (mult <= 0) return '#3b4e5c'
+  if (mult < 1.5) return '#00e701'
+  if (mult < 2) return '#1475e1'
+  if (mult < 3) return '#ffce00'
+  if (mult < 9) return '#a855f7'
+  return '#ed4163'
+}
 
-function makeSegments(count: number, risk: Risk): PrizeWheelSegment[] {
-  const multipliers = RISK_TABLE[risk]
-  return Array.from({ length: count }, (_, index) => {
-    const tier = multipliers[index % multipliers.length]
+function makeSegments(count: SegmentCount, risk: Risk): PrizeWheelSegment[] {
+  if (risk === 'High') {
+    const highMult = round2(count * 0.99)
+    return Array.from({ length: count }, (_, idx) => {
+      const value = idx === 0 ? highMult : 0
+      return {
+        label: `${value}×`,
+        value,
+        color: stakeColorFor(value),
+      }
+    })
+  }
+  const base = RISK_TABLE[risk]
+  return Array.from({ length: count }, (_, idx) => {
+    const tier = base[idx % base.length]
     return {
       label: `${tier}×`,
       value: tier,
-      color: TIER_COLORS[index % TIER_COLORS.length],
+      color: stakeColorFor(tier),
     }
   })
 }
@@ -43,10 +64,12 @@ function readDockStake(game: string, fallback: number): number {
 
 export function WheelGame() {
   const [risk, setRisk] = useState<Risk>('Medium')
-  const [segmentCount, setSegmentCount] = useState(20)
+  const [segmentCount, setSegmentCount] = useState<SegmentCount>(20)
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>()
   const [spinning, setSpinning] = useState(false)
   const [lastReturn, setLastReturn] = useState<number | null>(null)
+  const [lastMultiplier, setLastMultiplier] = useState<number | null>(null)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
   const roundRef = useRef<Round | null>(null)
@@ -56,13 +79,39 @@ export function WheelGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
+
   const segments = useMemo(() => makeSegments(segmentCount, risk), [segmentCount, risk])
-  const topMultiplier = useMemo(() => Math.max(...RISK_TABLE[risk]), [risk])
+
+  // Unique color-coded bottom multiplier legend entries (Stake style)
+  const legendEntries = useMemo(() => {
+    const counts = new Map<number, number>()
+    for (const seg of segments) {
+      const m = Number(seg.value) || 0
+      counts.set(m, (counts.get(m) ?? 0) + 1)
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([mult, count]) => ({
+        mult,
+        count,
+        chancePct: round2((count / segments.length) * 100),
+        color: stakeColorFor(mult),
+      }))
+  }, [segments])
+
+  const topMultiplier = useMemo(() => Math.max(...legendEntries.map((e) => e.mult)), [legendEntries])
 
   const startSpin = useCallback(
     (stake: number) => {
       if (spinning) return false
       if (!placeStake(stake, 'wheel')) return false
+      setBigWin(null)
       lastStakeRef.current = stake
       const receipt = nextRoll('wheel')
       const index = Math.min(segments.length - 1, Math.floor(receipt.roll * segments.length))
@@ -102,7 +151,12 @@ export function WheelGame() {
     const net = round2(payout - round.stake)
     creditReturn(payout, 'wheel', { multiplier, segment: index, nonce: round.nonce })
     if (payout > 0) {
-      playSound(payout >= round.stake * 5 ? 'bigwin' : 'win')
+      if (multiplier >= 5) {
+        setBigWin({ amount: payout, multiplier })
+        playSound('bigwin')
+      } else {
+        playSound('win')
+      }
     } else {
       playSound('lose')
     }
@@ -121,6 +175,7 @@ export function WheelGame() {
     }
     setResults((current) => [result, ...current].slice(0, 12))
     setLastReturn(payout)
+    setLastMultiplier(multiplier)
     setSpinning(false)
     roundRef.current = null
 
@@ -168,8 +223,8 @@ export function WheelGame() {
 
           <div>
             <span className="mb-1.5 block text-[11px] font-semibold text-[var(--text-secondary)]">Segments</span>
-            <div className="grid grid-cols-4 gap-1.5">
-              {[10, 20, 30, 50].map((value) => (
+            <div className="grid grid-cols-5 gap-1">
+              {SEGMENT_COUNTS.map((value) => (
                 <button
                   type="button"
                   key={value}
@@ -178,7 +233,7 @@ export function WheelGame() {
                     playSound('click')
                     setSegmentCount(value)
                   }}
-                  className={`rounded-lg border px-2 py-2 text-xs font-extrabold tabular-nums transition ${
+                  className={`rounded-lg border px-1 py-2 text-xs font-extrabold tabular-nums transition ${
                     segmentCount === value
                       ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
                       : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -221,32 +276,55 @@ export function WheelGame() {
           </div>
         </div>
 
-        {/* Center Wheel Stage */}
+        {/* Center Stake Wheel Stage */}
         <div className="flex min-h-[390px] items-center justify-center rounded-2xl border border-[var(--border)] bg-[radial-gradient(circle_at_center,var(--bg-stage-glow),transparent_58%),var(--bg-panel)] p-4">
           <PixiPrizeWheel
             segments={segments}
             selectedIndex={selectedIndex}
             spinning={spinning}
             turbo={turboMode}
+            centerLabel={lastMultiplier !== null ? `${lastMultiplier.toFixed(2)}×` : `${topMultiplier.toFixed(2)}×`}
             onSpinStart={() => playSound('spin')}
             onComplete={handleComplete}
-            size={380}
+            size={390}
           />
         </div>
 
-        {/* Multiplier Payout Legend Bar */}
-        <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--text-secondary)]">
-          {RISK_TABLE[risk].map((multiplier, index) => (
-            <span
-              key={`${multiplier}-${index}`}
-              className="rounded-lg border bg-[var(--bg-panel)] px-3 py-1 font-extrabold tabular-nums text-[var(--text-primary)]"
-              style={{ borderColor: `${TIER_COLORS[index % TIER_COLORS.length]}cc` }}
-            >
-              {multiplier}×
-            </span>
-          ))}
+        {/* Stake Color-Coded Bottom Multiplier Payout Legend Strip */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {legendEntries.map((entry) => {
+            const isLanded = !spinning && lastMultiplier === entry.mult
+            return (
+              <div
+                key={entry.mult}
+                className={`relative overflow-hidden rounded-xl border bg-[var(--bg-panel)] px-3 py-2.5 text-center transition ${
+                  isLanded ? 'scale-[1.03] ring-2 ring-white/80' : 'border-[var(--border)]'
+                }`}
+                style={isLanded ? { borderColor: entry.color, boxShadow: `0 0 22px ${entry.color}44` } : undefined}
+              >
+                <span className="block text-sm font-black text-white tabular-nums">
+                  {entry.mult.toFixed(2)}×
+                </span>
+                <span className="block text-[10px] font-semibold text-[var(--text-muted)] tabular-nums">
+                  {entry.chancePct}% ({entry.count}/{segments.length})
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-0 bottom-0 h-1.5"
+                  style={{ backgroundColor: entry.color }}
+                />
+              </div>
+            )
+          })}
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

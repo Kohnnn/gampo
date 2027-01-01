@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { PixiRunnerCanvas, OdometerDisplay } from '../../engines/curve'
 import { nextRange, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
@@ -42,8 +42,15 @@ export function DinoGame() {
   const [stake, setStake] = useState(0)
   const [roundNonce, setRoundNonce] = useState<number>()
   const [cashoutFlash, setCashoutFlash] = useState(false)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [lastCheckpoint, setLastCheckpoint] = useState(0)
   const [results, setResults] = useState<BetResult[]>([])
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const settle = useCallback(
     (cashOut: boolean) => {
@@ -66,7 +73,12 @@ export function DinoGame() {
         )
         setRunning(false)
         setCashoutFlash(true)
-        playSound('cashout')
+        if (multiplier >= 5) {
+          setBigWin({ amount: payout, multiplier: round2(multiplier) })
+          playSound('bigwin')
+        } else {
+          playSound('cashout')
+        }
         window.setTimeout(() => setCashoutFlash(false), reducedMotion ? 0 : 500)
         return
       }
@@ -89,6 +101,7 @@ export function DinoGame() {
   const startRun = useCallback(
     (nextStake: number) => {
       if (!placeStake(nextStake, 'dino')) return
+      setBigWin(null)
       const fairness = nextRoll('dino')
       setStake(nextStake)
       setRoundNonce(fairness.nonce)
@@ -246,6 +259,13 @@ export function DinoGame() {
           </aside>
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

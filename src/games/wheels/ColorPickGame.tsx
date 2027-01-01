@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Sparkles } from 'lucide-react'
-import confetti from 'canvas-confetti'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
@@ -58,7 +57,14 @@ export function ColorPickGame() {
   const [spinDurationSec, setSpinDurationSec] = useState(2.2)
   const [lastLanded, setLastLanded] = useState<{ color: ColorChoice; won: boolean; payout: number } | null>(null)
   const [history, setHistory] = useState<ColorChoice[]>(['Emerald', 'Sapphire', 'Ruby', 'Emerald', 'Sapphire'])
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const lastStakeRef = useRef(10)
   const timerRef = useRef<number | null>(null)
@@ -76,6 +82,7 @@ export function ColorPickGame() {
   const startSpin = useCallback(
     (stake: number) => {
       if (spinning || !placeStake(stake, 'color')) return false
+      setBigWin(null)
       lastStakeRef.current = stake
 
       const receipt = nextRoll('color')
@@ -117,7 +124,7 @@ export function ColorPickGame() {
           creditReturn(payout, 'color', { color: landedColor, multiplier: mult, nonce: receipt.nonce })
           playSound(mult >= 5 ? 'bigwin' : 'win')
           if (mult >= 5) {
-            confetti({ particleCount: 95, spread: 75, origin: { y: 0.52 } })
+            setBigWin({ amount: payout, multiplier: mult })
           }
         } else {
           playSound('lose')
@@ -352,6 +359,13 @@ export function ColorPickGame() {
           )}
         </AnimatePresence>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

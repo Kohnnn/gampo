@@ -16,7 +16,7 @@ import {
   Zap,
 } from 'lucide-react'
 import confetti from 'canvas-confetti'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { CaseArt, PixiCaseReel, type CaseReelItem } from '../../engines/showcase'
 import { resolveCaseImageUrl } from '../../engines/showcase/PixiCaseReel'
 import { nextFloat, nextInt, nextRange, nextRoll } from '../../core/rng'
@@ -348,6 +348,8 @@ export function CasesGame() {
   const [battleCurrentReelIndices, setBattleCurrentReelIndices] = useState<number[]>([])
   const [battleResolution, setBattleResolution] = useState<CaseBattleResolution | null>(null)
   const [battleSpinKey, setBattleSpinKey] = useState(0)
+  const [battleLastStake, setBattleLastStake] = useState(10)
+  const [battleBigWin, setBattleBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
 
   // Case Upgrade Wheel state (Rainbet Upgrader)
   const [upgradeMultiplier, setUpgradeMultiplier] = useState<1.5 | 2 | 5 | 10>(2)
@@ -500,15 +502,16 @@ export function CasesGame() {
     setRollUpValue(0)
     setSpinNonce((n) => n + 1)
     setSpinning(true)
-    playSound('spin')
+    playSound('caseOpen')
 
     const spinDuration = quick ? 420 : 2300
     scheduleTimer(() => {
       setSpinning(false)
       picks.forEach((p) => addCaseDrop(p.drop))
       const totalValue = round2(picks.reduce((sum, p) => sum + Number(p.drop.value ?? 0), 0))
+      const hasKnife = picks.some((p) => /★|knife|karambit|butterfly|bayonet/i.test(p.drop.label ?? ''))
       const hasHighRarity = picks.some((p) => rarityTier(p.drop.rarity) >= 5)
-      playSound(hasHighRarity || totalValue >= totalStake * 2 ? 'bigwin' : 'drop')
+      playSound(hasKnife ? 'caseKnife' : hasHighRarity || totalValue >= totalStake * 2 ? 'caseRare' : 'drop')
       if (hasHighRarity || totalValue >= totalStake * 1.5) {
         confetti({ particleCount: 95, spread: 75, origin: { y: 0.55 } })
       }
@@ -574,6 +577,8 @@ export function CasesGame() {
             ]
 
     const activeCrazy = crazyMode
+    setBattleLastStake(stakePerRound)
+    setBattleBigWin(null)
     setBattleResolution(null)
     setBattleSeats(initialSeats)
     setBattleRoundIndex(0)
@@ -592,7 +597,7 @@ export function CasesGame() {
       setBattleRoundIndex(roundIdx + 1)
       setBattleCurrentReelIndices(roundPicks.map((p) => p.reelIndex))
       setBattleSpinKey((k) => k + 1)
-      playSound('spin')
+      playSound('caseOpen')
 
       const spinDuration = quick ? 480 : 1950
       scheduleTimer(() => {
@@ -605,7 +610,8 @@ export function CasesGame() {
           }
         })
         setBattleSeats(updatedSeats)
-        playSound('drop')
+        const anyRare = roundPicks.some((p) => rarityTier(p.drop.rarity) >= 5)
+        playSound(anyRare ? 'caseRare' : 'drop')
 
         if (roundIdx + 1 < battleRounds) {
           scheduleTimer(() => runRound(roundIdx + 1, updatedSeats), quick ? 260 : 580)
@@ -616,6 +622,7 @@ export function CasesGame() {
           })
           setBattleResolution(resolution)
           setBattleActive(false)
+          const battleMult = totalEntry > 0 ? round2(resolution.humanPayout / totalEntry) : 0
           if (resolution.humanWon && resolution.humanPayout > 0) {
             creditReturn(resolution.humanPayout, game, {
               mode: 'battle',
@@ -625,7 +632,9 @@ export function CasesGame() {
               pot: resolution.totalPot,
             })
             playSound('bigwin')
-            confetti({ particleCount: 120, spread: 85, origin: { y: 0.5 } })
+            if (resolution.humanPayout >= totalEntry) {
+              setBattleBigWin({ amount: resolution.humanPayout, multiplier: battleMult })
+            }
           } else {
             playSound('lose')
           }
@@ -636,7 +645,7 @@ export function CasesGame() {
             stake: totalEntry,
             payout: resolution.humanPayout,
             net: round2(resolution.humanPayout - totalEntry),
-            multiplier: totalEntry ? round2(resolution.humanPayout / totalEntry) : 0,
+            multiplier: battleMult,
             won: resolution.humanWon,
             createdAt: Date.now(),
             meta: {
@@ -1339,97 +1348,216 @@ export function CasesGame() {
           </div>
         )}
 
-        {/* TAB 2: CASE BATTLES (1v1, 2v2 Team, 4-Way + Crazy Mode) */}
+        {/* TAB 2: RAINBET SYNCHRONIZED MULTI-LANE CASE BATTLES (1v1, 2v2 Team, 4-Way + Crazy Mode) */}
         {tab === 'battles' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/95 p-4">
-              <div className="flex items-center gap-3">
-                <SkinThumb src={activeCase?.image} alt={activeCase?.name} rarity={rarityName(activeCase?.tier)} size={72} />
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-secondary)]/20 px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#7cc4ff]">
-                      {battleFormat === '2v2' ? <Users className="h-3 w-3" /> : <Swords className="h-3 w-3" />}
-                      {battleFormat === '1v1' ? '1v1 Duel' : battleFormat === '2v2' ? '2v2 Team Battle' : '4-Way Pot'}
-                    </span>
-                    {crazyMode && (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-fuchsia-400/50 bg-fuchsia-500/20 px-2 py-0.5 text-[10px] font-extrabold uppercase text-fuchsia-300">
-                        <Zap className="h-3 w-3" /> Crazy Mode · Lowest Wins
+            {/* Arena Header + Synchronized Round Progress Bar */}
+            <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/95 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <SkinThumb src={activeCase?.image} alt={activeCase?.name} rarity={rarityName(activeCase?.tier)} size={68} />
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-secondary)]/20 px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#7cc4ff]">
+                        {battleFormat === '2v2' ? <Users className="h-3 w-3" /> : <Swords className="h-3 w-3" />}
+                        {battleFormat === '1v1' ? '1v1 Duel' : battleFormat === '2v2' ? '2v2 Team Battle' : '4-Way Pot'}
                       </span>
-                    )}
-                    <span className="rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-gold)]">
-                      {battleActive
-                        ? `Round ${battleRoundIndex} / ${battleRounds}`
-                        : `${battleRounds} Round${battleRounds > 1 ? 's' : ''} Ready`}
-                    </span>
+                      {crazyMode && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-[#a855f7]/60 bg-[#a855f7]/20 px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#d8b4fe]">
+                          <Zap className="h-3 w-3" /> Crazy Mode · Lowest Wins
+                        </span>
+                      )}
+                      <span className="rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-gold)]">
+                        {battleActive
+                          ? `Round ${battleRoundIndex} / ${battleRounds}`
+                          : `${battleRounds} Round${battleRounds > 1 ? 's' : ''} Synchronized`}
+                      </span>
+                    </div>
+                    <h2 className="mt-1 text-xl font-black text-[var(--text-primary)]">{activeCase?.name} Arena</h2>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {battleFormat === '2v2'
+                        ? `Team Alpha (You + NovaAlly) vs Team Bravo. ${crazyMode ? 'Lowest combined team score sweeps & splits the pot!' : 'Highest combined team score sweeps & splits the pot!'}`
+                        : `All seats spin simultaneously. ${crazyMode ? 'Crazy Mode active: LOWEST cumulative value sweeps the entire pot!' : 'Highest cumulative value sweeps the entire pot.'}`}
+                    </p>
                   </div>
-                  <h2 className="mt-1 text-xl font-black text-[var(--text-primary)]">{activeCase?.name} Arena</h2>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    {battleFormat === '2v2'
-                      ? `Team Alpha (You + NovaAlly) vs Team Bravo. ${crazyMode ? 'Lowest combined team score splits the pot!' : 'Highest combined team score splits the pot!'}`
-                      : `Synced reels vs practice bots. ${crazyMode ? 'Crazy Mode active: LOWEST total value wins the entire pot!' : 'Highest total value claims the entire pot.'}`}
+                </div>
+
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-4 py-2.5 text-right">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Live Battle Pot</p>
+                  <p className="text-xl font-black text-[var(--accent-primary)] tabular-nums">
+                    {formatCredits(round2(battleSeats.reduce((sum, s) => sum + s.totalValue, 0)))}
                   </p>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-4 py-2.5 text-right">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Live Battle Pot</p>
-                <p className="text-xl font-black text-[var(--accent-primary)] tabular-nums">
-                  {formatCredits(round2(battleSeats.reduce((sum, s) => sum + s.totalValue, 0)))}
-                </p>
+              {/* Synchronized Round Stepper */}
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border)]/70 pt-2.5">
+                <span className="mr-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[var(--text-muted)]">
+                  Rounds
+                </span>
+                {Array.from({ length: battleRounds }, (_, idx) => {
+                  const roundNum = idx + 1
+                  const completed = battleSeats.length > 0 && (battleSeats[0]?.drops.length ?? 0) >= roundNum
+                  const active = battleActive && battleRoundIndex === roundNum
+                  return (
+                    <span
+                      key={roundNum}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-extrabold tabular-nums transition ${
+                        active
+                          ? crazyMode
+                            ? 'border-[#a855f7] bg-[#a855f7]/25 text-[#e9d5ff] shadow-[0_0_12px_rgba(168,85,247,0.4)]'
+                            : 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)] shadow-[0_0_12px_rgba(255,206,0,0.3)]'
+                          : completed
+                            ? 'border-[var(--accent-primary)]/45 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                      }`}
+                    >
+                      R{roundNum}
+                    </span>
+                  )
+                })}
               </div>
             </div>
 
             {/* 2v2 Team Scoreboard */}
             {battleFormat === '2v2' && battleSeats.length === 4 && (
               <div className="grid grid-cols-2 gap-3">
-                <div className="flex items-center justify-between rounded-xl border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 px-4 py-2.5">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--accent-primary)]">
-                    Team Alpha (You + NovaAlly)
-                  </span>
-                  <span className="text-base font-black text-white tabular-nums">{formatCredits(teamATotal)}</span>
-                </div>
-                <div className="flex items-center justify-between rounded-xl border border-rose-400/40 bg-rose-500/10 px-4 py-2.5">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-rose-300">
-                    Team Bravo (ViperBot + ApexBot)
-                  </span>
-                  <span className="text-base font-black text-white tabular-nums">{formatCredits(teamBTotal)}</span>
-                </div>
+                {(() => {
+                  const hasScore = battleSeats.some((s) => s.drops.length > 0)
+                  const teamALeading = hasScore && (crazyMode ? teamATotal < teamBTotal : teamATotal > teamBTotal)
+                  const teamBLeading = hasScore && (crazyMode ? teamBTotal < teamATotal : teamBTotal > teamATotal)
+                  return (
+                    <>
+                      <div
+                        className={`flex items-center justify-between rounded-xl border px-4 py-2.5 transition ${
+                          teamALeading
+                            ? crazyMode
+                              ? 'border-[#a855f7] bg-[#a855f7]/15 shadow-[0_0_18px_rgba(168,85,247,0.22)]'
+                              : 'border-[#ffce00]/70 bg-[var(--accent-primary)]/12 shadow-[0_0_18px_rgba(0,231,1,0.16)]'
+                            : 'border-[var(--accent-primary)]/35 bg-[var(--accent-primary)]/8'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[var(--accent-primary)]">
+                          {teamALeading && (
+                            crazyMode
+                              ? <Zap className="h-3.5 w-3.5 text-[#c084fc]" />
+                              : <Crown className="h-3.5 w-3.5 text-[#ffce00]" />
+                          )}
+                          Team Alpha (You + NovaAlly)
+                        </span>
+                        <span className="text-base font-black text-white tabular-nums">{formatCredits(teamATotal)}</span>
+                      </div>
+                      <div
+                        className={`flex items-center justify-between rounded-xl border px-4 py-2.5 transition ${
+                          teamBLeading
+                            ? crazyMode
+                              ? 'border-[#a855f7] bg-[#a855f7]/15 shadow-[0_0_18px_rgba(168,85,247,0.22)]'
+                              : 'border-[#ffce00]/70 bg-rose-500/15 shadow-[0_0_18px_rgba(244,63,94,0.16)]'
+                            : 'border-rose-400/35 bg-rose-500/8'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-rose-300">
+                          {teamBLeading && (
+                            crazyMode
+                              ? <Zap className="h-3.5 w-3.5 text-[#c084fc]" />
+                              : <Crown className="h-3.5 w-3.5 text-[#ffce00]" />
+                          )}
+                          Team Bravo (ViperBot + ApexBot)
+                        </span>
+                        <span className="text-base font-black text-white tabular-nums">{formatCredits(teamBTotal)}</span>
+                      </div>
+                    </>
+                  )
+                })()}
               </div>
             )}
 
-            {battleResolution && !battleActive && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${
-                  battleResolution.humanWon
-                    ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/12'
-                    : 'border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/10'
-                }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <Crown className={`h-6 w-6 ${battleResolution.humanWon ? 'text-[var(--accent-gold)]' : 'text-[var(--accent-danger)]'}`} />
-                  <div>
-                    <p className="text-base font-black text-white">
-                      {battleResolution.humanWon
-                        ? `Victory${battleResolution.crazyMode ? ' (Crazy Mode!)' : ''}! You claimed ${formatCredits(battleResolution.humanPayout)}!`
-                        : `${battleSeats
-                            .filter((s) => battleResolution.winnerIds.includes(s.id))
-                            .map((s) => s.name)
-                            .join(' & ')} won the ${formatCredits(battleResolution.totalPot)} pot.`}
-                    </p>
-                    <p className="text-xs text-[var(--text-secondary)]">
-                      {battleResolution.crazyMode ? 'Lowest' : 'Winning'} score: {formatCredits(battleResolution.winningScore)} across {battleRounds} round{battleRounds > 1 ? 's' : ''}.
-                    </p>
-                  </div>
-                </div>
-                <span className="rounded-lg bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-extrabold text-[var(--accent-primary)] tabular-nums">
-                  Pot: {formatCredits(battleResolution.totalPot)}
-                </span>
-              </motion.div>
-            )}
+            {/* Dramatic End-of-Battle Pot Sweep Banner */}
+            <AnimatePresence>
+              {battleResolution && !battleActive && (
+                <motion.div
+                  initial={{ opacity: 0, y: -10, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.96 }}
+                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                  className={`relative overflow-hidden rounded-2xl border p-4 ${
+                    battleResolution.humanWon
+                      ? battleResolution.crazyMode
+                        ? 'border-[#a855f7] bg-[radial-gradient(circle_at_left,rgba(168,85,247,0.28),transparent_60%),var(--bg-panel)] shadow-[0_0_32px_rgba(168,85,247,0.28)]'
+                        : 'border-[#00e701]/70 bg-[radial-gradient(circle_at_left,rgba(0,231,1,0.22),transparent_60%),var(--bg-panel)] shadow-[0_0_32px_rgba(0,231,1,0.22)]'
+                      : 'border-[var(--accent-danger)]/55 bg-[radial-gradient(circle_at_left,rgba(237,65,99,0.2),transparent_60%),var(--bg-panel)]'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <motion.div
+                        animate={{ rotate: battleResolution.humanWon ? [0, -8, 8, 0] : 0, scale: [1, 1.08, 1] }}
+                        transition={{ duration: 0.9, repeat: battleResolution.humanWon ? 2 : 0 }}
+                        className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl border ${
+                          battleResolution.humanWon
+                            ? battleResolution.crazyMode
+                              ? 'border-[#a855f7]/60 bg-[#a855f7]/20 text-[#d8b4fe]'
+                              : 'border-[#ffce00]/60 bg-[#ffce00]/15 text-[#ffce00]'
+                            : 'border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/15 text-[var(--accent-danger)]'
+                        }`}
+                      >
+                        {battleResolution.crazyMode ? <Zap className="h-6 w-6" /> : <Crown className="h-6 w-6" />}
+                      </motion.div>
+                      <div>
+                        <p
+                          className={`text-[10px] font-black uppercase tracking-[0.22em] ${
+                            battleResolution.humanWon
+                              ? battleResolution.crazyMode
+                                ? 'text-[#d8b4fe]'
+                                : 'text-[#00e701]'
+                              : 'text-[#ed4163]'
+                          }`}
+                        >
+                          {battleResolution.humanWon
+                            ? battleResolution.crazyMode
+                              ? 'Crazy Mode Pot Swept'
+                              : 'Battle Pot Swept'
+                            : 'Rival Pot Sweep'}
+                        </p>
+                        <p className="mt-0.5 text-base font-black text-white sm:text-lg">
+                          {battleResolution.humanWon
+                            ? `You swept +${formatCredits(battleResolution.humanPayout)} from the ${formatCredits(battleResolution.totalPot)} pot!`
+                            : `${battleSeats
+                                .filter((s) => battleResolution.winnerIds.includes(s.id))
+                                .map((s) => s.name)
+                                .join(' & ')} swept the ${formatCredits(battleResolution.totalPot)} pot.`}
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          {battleResolution.crazyMode ? 'Lowest' : 'Winning'} score:{' '}
+                          <strong className="text-white tabular-nums">{formatCredits(battleResolution.winningScore)}</strong>{' '}
+                          across {battleRounds} synchronized round{battleRounds > 1 ? 's' : ''}.
+                        </p>
+                      </div>
+                    </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-black text-[var(--accent-primary)] tabular-nums">
+                        Pot: {formatCredits(battleResolution.totalPot)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => startCaseBattle(battleLastStake)}
+                        className="stake-cta-primary rounded-xl px-3.5 py-2 text-xs font-extrabold"
+                      >
+                        Rematch
+                      </button>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Synchronized Multi-Lane Arena: grid-cols-2 for 1v1, grid-cols-2 xl:grid-cols-4 for 2v2 / 4-Way */}
+            <div
+              className={`grid gap-3 ${
+                battleFormat === '1v1' ? 'grid-cols-2' : 'grid-cols-2 xl:grid-cols-4'
+              }`}
+            >
               {(battleSeats.length
                 ? battleSeats
                 : battleFormat === '1v1'
@@ -1455,61 +1583,124 @@ export function CasesGame() {
                         })),
                       ]
               ).map((seat, seatIdx) => {
-                const isWinner = battleResolution?.winnerIds.includes(seat.id)
-                const isLeader = battleSeats.length > 0 && Math.abs(seat.totalValue - leaderScore) < 0.005
+                const isWinner = Boolean(battleResolution?.winnerIds.includes(seat.id))
+                const hasScored = battleSeats.length > 0 && seat.drops.length > 0
+                const isTeamLeader =
+                  battleFormat === '2v2' &&
+                  hasScored &&
+                  ((seat.team === 'A' && (crazyMode ? teamATotal <= teamBTotal : teamATotal >= teamBTotal)) ||
+                    (seat.team === 'B' && (crazyMode ? teamBTotal <= teamATotal : teamBTotal >= teamATotal)))
+                const isIndividualLeader =
+                  battleFormat !== '2v2' && hasScored && Math.abs(seat.totalValue - leaderScore) < 0.005
+                const isLeader = isWinner || isTeamLeader || isIndividualLeader
+
                 return (
                   <div
                     key={seat.id}
-                    className={`space-y-2.5 rounded-2xl border p-3 transition ${
+                    className={`relative flex flex-col gap-2.5 rounded-2xl border p-2.5 transition-all sm:p-3 ${
                       isWinner
-                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 shadow-[0_0_24px_rgba(0,231,1,0.18)]'
+                        ? crazyMode
+                          ? 'border-[#a855f7] bg-[#a855f7]/12 shadow-[0_0_26px_rgba(168,85,247,0.3)]'
+                          : 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 shadow-[0_0_26px_rgba(0,231,1,0.22)]'
                         : isLeader
-                          ? 'border-[var(--accent-gold)]/60 bg-[var(--bg-panel)]'
+                          ? crazyMode
+                            ? 'border-[#a855f7]/75 bg-[var(--bg-panel)] shadow-[0_0_18px_rgba(168,85,247,0.2)]'
+                            : 'border-[#ffce00]/70 bg-[var(--bg-panel)] shadow-[0_0_18px_rgba(255,206,0,0.16)]'
                           : 'border-[var(--border)] bg-[var(--bg-panel)]/90'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`grid h-7 w-7 place-items-center rounded-full text-xs font-black ${
-                            seat.isHuman
-                              ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
-                              : seat.team === 'A'
-                                ? 'bg-[var(--accent-secondary)] text-white'
-                                : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                          }`}
-                        >
-                          {seat.name[0]}
-                        </span>
-                        <div>
-                          <p className="flex items-center gap-1.5 text-sm font-extrabold text-[var(--text-primary)]">
-                            {seat.name}
+                    {/* Animated Leader Crown / Crazy Mode Lowest-Wins Crown */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <div className="relative shrink-0">
+                          <span
+                            className={`grid h-7 w-7 place-items-center rounded-full text-xs font-black ${
+                              seat.isHuman
+                                ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                                : seat.team === 'A'
+                                  ? 'bg-[var(--accent-secondary)] text-white'
+                                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {seat.name[0]}
+                          </span>
+                          {isLeader && (
+                            <motion.span
+                              initial={{ scale: 0.7, y: -4 }}
+                              animate={{ scale: [1, 1.14, 1], y: [0, -2.5, 0] }}
+                              transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }}
+                              title={crazyMode ? 'Crazy Mode Leader (Lowest Wins)' : 'Battle Leader'}
+                              className={`absolute -right-1.5 -top-2 grid h-4.5 w-4.5 place-items-center rounded-full border shadow-md ${
+                                crazyMode
+                                  ? 'border-[#d8b4fe] bg-[#6b21a8] text-[#e9d5ff] shadow-[0_0_10px_rgba(168,85,247,0.75)]'
+                                  : 'border-[#fff3b0] bg-[#1a2c38] text-[#ffce00] shadow-[0_0_10px_rgba(255,206,0,0.7)]'
+                              }`}
+                            >
+                              {crazyMode ? <Zap className="h-2.5 w-2.5 fill-current" /> : <Crown className="h-2.5 w-2.5 fill-current" />}
+                            </motion.span>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="flex flex-wrap items-center gap-1 truncate text-xs font-extrabold text-[var(--text-primary)] sm:text-sm">
+                            <span className="truncate">{seat.name}</span>
                             {seat.team && (
                               <span
-                                className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                                className={`rounded px-1 py-0.5 text-[9px] font-black uppercase ${
                                   seat.team === 'A'
                                     ? 'bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
                                     : 'bg-rose-500/15 text-rose-300'
                                 }`}
                               >
-                                Team {seat.team}
+                                {seat.team}
                               </span>
                             )}
-                            {(isWinner || isLeader) && <Crown className="h-3.5 w-3.5 text-[var(--accent-gold)]" />}
                           </p>
-                          <p className="text-[10px] text-[var(--text-muted)]">
-                            {seat.isHuman ? 'Player Seat' : seat.team === 'A' ? 'Ally Bot' : 'Rival Bot'}
-                          </p>
+                          <div className="flex items-center gap-1">
+                            {isLeader ? (
+                              <span
+                                className={`inline-flex items-center gap-0.5 text-[9px] font-black uppercase tracking-wider ${
+                                  crazyMode ? 'text-[#c084fc]' : 'text-[#ffce00]'
+                                }`}
+                              >
+                                {crazyMode ? (
+                                  <>
+                                    <Zap className="h-2.5 w-2.5" />
+                                    {isWinner ? 'Lowest Won' : 'Lowest Leads'}
+                                  </>
+                                ) : (
+                                  <>
+                                    <Crown className="h-2.5 w-2.5" />
+                                    {isWinner ? 'Winner' : 'Leader'}
+                                  </>
+                                )}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-[var(--text-muted)]">
+                                {seat.isHuman ? 'Player' : seat.team === 'A' ? 'Ally' : 'Rival'}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
-                      <div className="text-right">
-                        <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Total</p>
-                        <p className="text-base font-black text-[var(--accent-primary)] tabular-nums">
+
+                      <motion.div
+                        key={`${seat.id}-${seat.totalValue}`}
+                        initial={hasScored ? { scale: 1.12 } : false}
+                        animate={{ scale: 1 }}
+                        className="shrink-0 text-right"
+                      >
+                        <p className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Cumulative</p>
+                        <p
+                          className={`text-sm font-black tabular-nums sm:text-base ${
+                            isLeader && crazyMode ? 'text-[#d8b4fe]' : 'text-[var(--accent-primary)]'
+                          }`}
+                        >
                           {formatCredits(seat.totalValue)}
                         </p>
-                      </div>
+                      </motion.div>
                     </div>
 
+                    {/* Active Synchronized Reel per Seat */}
                     <PixiCaseReel
                       key={`battle-reel-${seat.id}-${battleSpinKey}`}
                       items={reelItems}
@@ -1517,12 +1708,18 @@ export function CasesGame() {
                       selectedIndex={battleCurrentReelIndices[seatIdx]}
                       durationMs={quick ? 440 : 1850}
                       compact
-                      height={120}
+                      height={battleFormat === '1v1' ? 132 : 118}
+                      accentHex={crazyMode && isLeader ? '#a855f7' : undefined}
                       seatLabel={seat.name}
                     />
 
+                    {/* Per-Seat Cumulative Round Pulls */}
                     {seat.drops.length > 0 && (
-                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                      <div
+                        className={`grid gap-1.5 ${
+                          battleFormat === '1v1' ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-1'
+                        }`}
+                      >
                         {seat.drops.map((d, rIdx) => {
                           const rk = rarityName(d.rarity)
                           return (
@@ -1530,7 +1727,7 @@ export function CasesGame() {
                               key={d.id}
                               className={`flex items-center gap-2 rounded-lg border ${RARITY_STYLES[rk].border} ${RARITY_STYLES[rk].bg} px-2 py-1.5`}
                             >
-                              <SkinThumb src={String(d.meta?.image ?? '')} alt={d.label} rarity={rk} size={32} />
+                              <SkinThumb src={String(d.meta?.image ?? '')} alt={d.label} rarity={rk} size={28} />
                               <div className="min-w-0 flex-1">
                                 <p className="truncate text-[10px] font-bold text-white">
                                   R{rIdx + 1}: {d.label}
@@ -2205,6 +2402,13 @@ export function CasesGame() {
           </div>
         )}
       </div>
+
+      <BigWinOverlay
+        open={Boolean(battleBigWin)}
+        amount={battleBigWin?.amount ?? 0}
+        multiplier={battleBigWin?.multiplier}
+        onClose={() => setBattleBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

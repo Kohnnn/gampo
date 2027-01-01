@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Gem, Sparkles } from 'lucide-react'
-import { GameWorkspace } from '../../ui'
+import { Sparkles } from 'lucide-react'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { PixiGridBackdrop, type PixiGridBackdropHandle } from '../../engines/grid'
 import { nextInt } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
@@ -36,17 +36,18 @@ export type DiamondTier =
 
 export interface DiamondPaytableRow {
   readonly tier: Exclude<DiamondTier, 'No Match'>
+  readonly displayLabel: string
   readonly multiplier: number
   readonly pattern: string
 }
 
 export const DIAMOND_PAYTABLE: readonly DiamondPaytableRow[] = [
-  { tier: '5 of a Kind', multiplier: 50, pattern: '5 matching gems' },
-  { tier: '4 of a Kind', multiplier: 5, pattern: '4 matching gems' },
-  { tier: 'Full House', multiplier: 4, pattern: '3 + 2 matching gems' },
-  { tier: '3 of a Kind', multiplier: 3, pattern: '3 matching gems' },
-  { tier: '2 Pair', multiplier: 2, pattern: 'Two distinct pairs' },
-  { tier: '1 Pair', multiplier: 0.1, pattern: 'One matching pair' },
+  { tier: '5 of a Kind', displayLabel: 'Five of a Kind', multiplier: 50, pattern: '5 matching gems' },
+  { tier: '4 of a Kind', displayLabel: 'Four of a Kind', multiplier: 5, pattern: '4 matching gems' },
+  { tier: 'Full House', displayLabel: 'Full House', multiplier: 4, pattern: '3 + 2 matching gems' },
+  { tier: '3 of a Kind', displayLabel: 'Three of a Kind', multiplier: 3, pattern: '3 matching gems' },
+  { tier: '2 Pair', displayLabel: 'Two Pair', multiplier: 2, pattern: 'Two distinct pairs' },
+  { tier: '1 Pair', displayLabel: 'One Pair', multiplier: 0.1, pattern: 'One matching pair' },
 ] as const
 
 export interface DiamondHandEvaluation {
@@ -64,6 +65,16 @@ const TIER_MULTIPLIERS: Record<DiamondTier, number> = {
   '2 Pair': 2,
   '1 Pair': 0.1,
   'No Match': 0,
+}
+
+const TIER_BANNER_LABEL: Record<DiamondTier, string> = {
+  '5 of a Kind': 'Five of a Kind',
+  '4 of a Kind': 'Four of a Kind',
+  'Full House': 'Full House',
+  '3 of a Kind': 'Three of a Kind',
+  '2 Pair': 'Two Pair',
+  '1 Pair': 'One Pair',
+  'No Match': 'No Match',
 }
 
 export function evaluateDiamondHand(hand: readonly number[]): DiamondHandEvaluation {
@@ -102,6 +113,49 @@ export function evaluateDiamondHand(hand: readonly number[]): DiamondHandEvaluat
   }
 }
 
+/** Glossy faceted 3D SVG gem with distinct cut per gem ID */
+function FacetedGemSvg({ gem, matched }: { gem: DiamondGem; matched: boolean }) {
+  const gradId = `gem-facet-${gem.id}`
+  return (
+    <svg
+      viewBox="0 0 80 80"
+      fill="none"
+      className={`h-16 w-16 sm:h-20 sm:w-20 ${matched ? 'drop-shadow-[0_0_18px_currentColor]' : 'drop-shadow-[0_10px_14px_rgba(0,0,0,0.65)]'}`}
+      style={{ color: gem.accent }}
+      aria-label={gem.name}
+    >
+      <defs>
+        <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
+          <stop offset="35%" stopColor={gem.accent} stopOpacity="1" />
+          <stop offset="100%" stopColor="#0f172a" stopOpacity="0.9" />
+        </linearGradient>
+      </defs>
+      {/* Outer faceted crown & pavilion */}
+      <polygon
+        points="24,10 56,10 72,30 40,72 8,30"
+        fill={`url(#${gradId})`}
+        stroke="#ffffff"
+        strokeOpacity="0.65"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      {/* Top specular table facet */}
+      <polygon points="24,10 56,10 58,28 22,28" fill="#ffffff" fillOpacity="0.34" />
+      {/* Left pavilion bevel */}
+      <polygon points="8,30 22,28 40,72" fill="#000000" fillOpacity="0.24" />
+      {/* Right bright facet */}
+      <polygon points="72,30 58,28 40,72" fill="#000000" fillOpacity="0.36" />
+      {/* Center brilliant prism */}
+      <polygon points="22,28 58,28 40,72" fill={gem.accent} fillOpacity="0.45" />
+      {/* Sparkle star highlight */}
+      <path d="M30 16 L32 22 L38 24 L32 26 L30 32 L28 26 L22 24 L28 22 Z" fill="#ffffff" fillOpacity="0.88" />
+    </svg>
+  )
+}
+
+const PEDESTAL_OFFSETS = [22, 10, 0, 10, 22] as const
+
 function readDockStake(fallback: number): number {
   if (typeof document === 'undefined') return fallback
   const el = document.getElementById('stake-diamonds') as HTMLInputElement | null
@@ -116,9 +170,16 @@ export function DiamondsGame() {
   const [hand, setHand] = useState<number[]>([])
   const [drawId, setDrawId] = useState(0)
   const [roundStake, setRoundStake] = useState(0)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
   const backdropRef = useRef<PixiGridBackdropHandle>(null)
   const lastStakeRef = useRef(10)
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const evaluation = useMemo(() => evaluateDiamondHand(hand), [hand])
   const matchedIndexSet = useMemo(() => new Set(evaluation.matchedIndices), [evaluation.matchedIndices])
@@ -135,6 +196,7 @@ export function DiamondsGame() {
   const drawHand = useCallback(
     (stake: number): { profit: number; won: boolean } | null => {
       if (!placeStake(stake, 'diamonds')) return null
+      setBigWin(null)
       lastStakeRef.current = stake
       const nextHand = Array.from({ length: 5 }, () => nextInt('diamonds:gem', DIAMOND_GEMS.length))
       const nextEval = evaluateDiamondHand(nextHand)
@@ -146,6 +208,10 @@ export function DiamondsGame() {
       setHand(nextHand)
       setRoundStake(stake)
       setDrawId((current) => current + 1)
+
+      if (nextEval.multiplier >= 5) {
+        setBigWin({ amount: payout, multiplier: nextEval.multiplier })
+      }
 
       const result: BetResult = {
         id: `diamonds-${Date.now()}-${nextInt('diamonds:id', 99999)}`,
@@ -194,11 +260,11 @@ export function DiamondsGame() {
                   key={row.tier}
                   className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 transition ${
                     active
-                      ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--text-primary)]'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--text-primary)]'
                       : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)]'
                   }`}
                 >
-                  <span>{row.tier}</span>
+                  <span>{row.displayLabel}</span>
                   <strong className="text-[var(--accent-gold)] tabular-nums">
                     {row.multiplier}×
                   </strong>
@@ -209,28 +275,30 @@ export function DiamondsGame() {
         </div>
       }
     >
-      <div className="relative mx-auto w-full max-w-4xl space-y-5 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-2xl">
-        <PixiGridBackdrop ref={backdropRef} className="pointer-events-none opacity-80" intensity={1.35} />
+      <div className="relative mx-auto w-full max-w-4xl space-y-5 overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_50%_20%,#1b2f3f_0%,#0f1e29_60%,#0a141c_100%)] p-5 shadow-2xl">
+        <PixiGridBackdrop ref={backdropRef} className="pointer-events-none opacity-75" intensity={1.35} />
 
-        {/* Top Row: Live Tier Pill + Recent Outcomes Pill Strip */}
+        {/* Stake Poker-Hand Rank Banner + Recent Outcomes Strip */}
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <span className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-3.5 py-1 text-xs font-extrabold text-[var(--text-primary)]">
-              {hand.length === 5 ? evaluation.tier : '5-Gem Draw'}
-            </span>
-            <span
-              className={`rounded-full border px-3 py-1 text-xs font-black tabular-nums ${
-                evaluation.multiplier >= 2
-                  ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
-                  : evaluation.multiplier > 0
-                    ? 'border-[var(--accent-gold)]/50 bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
-                    : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
-              }`}
-            >
+          <motion.div
+            key={`${drawId}-${evaluation.tier}`}
+            initial={{ scale: 0.94, opacity: 0.7 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className={`inline-flex items-center gap-2.5 rounded-full border px-4 py-1.5 text-xs font-black ${
+              evaluation.multiplier >= 2
+                ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701] shadow-[0_0_20px_rgba(0,231,1,0.28)]'
+                : evaluation.multiplier > 0
+                  ? 'border-[#ffce00]/60 bg-[#ffce00]/15 text-[#ffce00]'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
+            }`}
+          >
+            <span>{hand.length === 5 ? TIER_BANNER_LABEL[evaluation.tier] : 'Stake Diamonds'}</span>
+            <span className="opacity-50">·</span>
+            <span className="tabular-nums">
               {formatMultiplier(evaluation.multiplier)}
-              {hand.length === 5 ? ` · ${formatCredits(lastPayout)}` : ''}
+              {hand.length === 5 && lastPayout > 0 ? ` (+${formatCredits(lastPayout)})` : ''}
             </span>
-          </div>
+          </motion.div>
 
           <div
             aria-label="Recent diamonds multipliers"
@@ -251,88 +319,93 @@ export function DiamondsGame() {
           </div>
         </div>
 
-        {/* Five-slot gem reveal stage */}
-        <div className="relative z-10 grid grid-cols-5 gap-2.5 sm:gap-4">
+        {/* 5 Staggered Dark-Slate Pedestal Columns with Radiant Glow Beams */}
+        <div className="relative z-10 grid min-h-[250px] grid-cols-5 items-end gap-2.5 px-1 pb-2 pt-8 sm:gap-4">
           {Array.from({ length: 5 }, (_, slotIndex) => {
             const gemValue = hand[slotIndex]
             const hasGem = gemValue !== undefined
             const gem = hasGem ? DIAMOND_GEMS[gemValue] : undefined
             const isMatched = hasGem && matchedIndexSet.has(slotIndex)
             const isDimmed = hasGem && evaluation.matchedIndices.length > 0 && !isMatched
+            const staggerY = PEDESTAL_OFFSETS[slotIndex]
 
             return (
-              <motion.div
-                key={`${drawId}-${slotIndex}`}
-                initial={hasGem ? { opacity: 0, y: -18, scale: 0.86 } : false}
-                animate={{
-                  opacity: isDimmed ? 0.5 : 1,
-                  y: isMatched ? -4 : 0,
-                  scale: isMatched ? 1.03 : 1,
-                }}
-                transition={{
-                  type: 'spring',
-                  stiffness: 300,
-                  damping: 20,
-                  delay: hasGem && !turboMode ? slotIndex * 0.055 : 0,
-                }}
-                className="relative flex aspect-[0.82] flex-col items-center justify-between overflow-hidden rounded-2xl border bg-[var(--bg-canvas)]/90 p-2.5 sm:p-3.5"
-                style={{
-                  borderColor: isMatched && gem ? gem.accent : 'var(--border)',
-                  boxShadow:
-                    isMatched && gem
-                      ? `0 0 24px ${gem.accent}55, inset 0 0 16px ${gem.accent}2a`
-                      : '0 8px 20px rgba(0,0,0,0.35)',
-                }}
+              <div
+                key={slotIndex}
+                className="relative flex flex-col items-center justify-end"
+                style={{ paddingBottom: `${staggerY}px` }}
               >
-                {isMatched && gem ? (
-                  <span
-                    className="rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.16em] text-[#091019]"
-                    style={{ backgroundColor: gem.accent }}
-                  >
-                    Match
-                  </span>
-                ) : (
-                  <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
-                    #{slotIndex + 1}
-                  </span>
+                {/* Rising radiant vertical glow beam behind matching gems */}
+                {isMatched && gem && (
+                  <motion.div
+                    key={`beam-${drawId}-${slotIndex}`}
+                    initial={{ opacity: 0, scaleY: 0.2 }}
+                    animate={{ opacity: 0.85, scaleY: 1 }}
+                    transition={{ duration: 0.35, ease: 'easeOut' }}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-12 h-44 w-16 origin-bottom rounded-t-full blur-md sm:w-20"
+                    style={{
+                      background: `linear-gradient(180deg, transparent 0%, ${gem.accent}44 45%, ${gem.accent}aa 100%)`,
+                    }}
+                  />
                 )}
 
-                <div className="relative my-auto flex h-16 w-16 items-center justify-center sm:h-24 sm:w-24">
-                  {gem ? (
-                    <>
-                      {isMatched && (
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-1 rounded-full blur-md"
-                          style={{ backgroundColor: `${gem.accent}44` }}
-                        />
-                      )}
-                      <img
-                        src={gem.image}
-                        alt={gem.name}
-                        className="relative h-full w-full object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.55)]"
-                        draggable={false}
-                      />
-                    </>
-                  ) : (
-                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-dashed border-[var(--border)] bg-[var(--bg-surface)]/40 text-[var(--text-muted)] sm:h-16 sm:w-16">
-                      <Gem className="h-7 w-7" />
-                    </div>
-                  )}
-                </div>
-
-                <span
-                  className="truncate text-[11px] font-bold tracking-wide sm:text-xs"
-                  style={{ color: gem ? gem.accent : 'var(--text-muted)' }}
+                {/* Dropping Glossy Faceted 3D SVG Gem */}
+                <motion.div
+                  key={`${drawId}-${slotIndex}`}
+                  initial={hasGem ? { opacity: 0, y: -56, scale: 0.72 } : false}
+                  animate={{
+                    opacity: isDimmed ? 0.42 : 1,
+                    y: isMatched ? -8 : 0,
+                    scale: isMatched ? 1.08 : 1,
+                  }}
+                  transition={{
+                    type: 'spring',
+                    stiffness: 320,
+                    damping: 18,
+                    delay: hasGem && !turboMode ? slotIndex * 0.06 : 0,
+                  }}
+                  className="relative z-20 mb-2 flex h-20 items-center justify-center sm:h-24"
                 >
-                  {gem ? gem.name : 'Sealed'}
-                </span>
-              </motion.div>
+                  {gem ? (
+                    <FacetedGemSvg gem={gem} matched={isMatched} />
+                  ) : (
+                    <div className="h-14 w-14 rounded-2xl border border-dashed border-white/15 bg-[#0f212e]/70" />
+                  )}
+                </motion.div>
+
+                {/* Elevated 3D Dark-Slate Pedestal Column */}
+                <div
+                  className="relative z-10 flex w-full flex-col items-center rounded-xl border bg-[linear-gradient(180deg,#2a3e4d_0%,#1b2c39_55%,#12202b_100%)] px-2 py-2.5 text-center shadow-[0_12px_24px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.18)]"
+                  style={{
+                    borderColor: isMatched && gem ? gem.accent : 'rgba(255,255,255,0.1)',
+                    boxShadow:
+                      isMatched && gem
+                        ? `0 0 22px ${gem.accent}55, inset 0 1px 0 rgba(255,255,255,0.28)`
+                        : undefined,
+                  }}
+                >
+                  {/* Top glowing plinth bar */}
+                  <span
+                    aria-hidden="true"
+                    className="mb-1.5 h-1 w-10 rounded-full"
+                    style={{
+                      backgroundColor: isMatched && gem ? gem.accent : 'rgba(148,163,184,0.25)',
+                    }}
+                  />
+                  <span
+                    className="truncate text-[10px] font-extrabold uppercase tracking-wider sm:text-[11px]"
+                    style={{ color: gem ? gem.accent : 'var(--text-muted)' }}
+                  >
+                    {gem ? gem.name : `Col ${slotIndex + 1}`}
+                  </span>
+                </div>
+              </div>
             )
           })}
         </div>
 
-        {/* Full 6-tier payout table */}
+        {/* Full 6-Tier Iconic Stake Poker-Hand Rank Strip */}
         <div className="relative z-10 grid grid-cols-2 gap-2 sm:grid-cols-3">
           {DIAMOND_PAYTABLE.map((row) => {
             const isWinningTier = hand.length === 5 && evaluation.tier === row.tier
@@ -341,12 +414,12 @@ export function DiamondsGame() {
                 key={row.tier}
                 className={`flex items-center justify-between rounded-xl border px-3 py-2 transition ${
                   isWinningTier
-                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--text-primary)] shadow-[0_0_18px_rgba(0,231,1,0.22)]'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/18 text-[var(--text-primary)] shadow-[0_0_20px_rgba(0,231,1,0.28)]'
                     : 'border-[var(--border)] bg-[var(--bg-canvas)]/75 text-[var(--text-secondary)]'
                 }`}
               >
                 <div>
-                  <p className="text-xs font-bold text-[var(--text-primary)]">{row.tier}</p>
+                  <p className="text-xs font-extrabold text-[var(--text-primary)]">{row.displayLabel}</p>
                   <p className="text-[10px] text-[var(--text-muted)]">{row.pattern}</p>
                 </div>
                 <strong
@@ -371,11 +444,10 @@ export function DiamondsGame() {
               key={gem.id}
               className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1"
             >
-              <img
-                src={gem.image}
-                alt={gem.name}
-                className="h-4 w-4 object-contain"
-                draggable={false}
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 rounded-full"
+                style={{ backgroundColor: gem.accent, boxShadow: `0 0 8px ${gem.accent}` }}
               />
               <span className="text-[10px] font-semibold" style={{ color: gem.accent }}>
                 {gem.name}
@@ -384,6 +456,13 @@ export function DiamondsGame() {
           ))}
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

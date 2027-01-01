@@ -4,20 +4,20 @@ import { nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { PixiSlideRibbon, type PixiSlideRibbonHandle, type SlideRibbonTile } from '../../engines/wheel'
 
 const TILES: readonly SlideRibbonTile[] = [
-  { label: '1.1x', multiplier: 1.1, color: '#1b806c' },
-  { label: '1.25x', multiplier: 1.25, color: '#216c9e' },
-  { label: '1.5x', multiplier: 1.5, color: '#5d438d' },
-  { label: '2x', multiplier: 2, color: '#a5662b' },
-  { label: '3x', multiplier: 3, color: '#8b3d66' },
-  { label: '5x', multiplier: 5, color: '#316e73' },
-  { label: '10x', multiplier: 10, color: '#b1772e' },
-  { label: '25x', multiplier: 25, color: '#71489a' },
-  { label: '50x', multiplier: 50, color: '#9a3f54' },
-  { label: '100x', multiplier: 100, color: '#c2852f' },
+  { label: '1.12×', multiplier: 1.12, color: '#475569' },
+  { label: '1.35×', multiplier: 1.35, color: '#22d3ee' },
+  { label: '1.75×', multiplier: 1.75, color: '#38bdf8' },
+  { label: '2.25×', multiplier: 2.25, color: '#1475e1' },
+  { label: '3.45×', multiplier: 3.45, color: '#00e701' },
+  { label: '5.80×', multiplier: 5.8, color: '#10b981' },
+  { label: '12.40×', multiplier: 12.4, color: '#a855f7' },
+  { label: '24.80×', multiplier: 24.8, color: '#f97316' },
+  { label: '50.00×', multiplier: 50, color: '#ed4163' },
+  { label: '100.0×', multiplier: 100, color: '#ffce00' },
 ]
 const TARGET_PRESETS = [1.1, 1.5, 2, 3, 5, 10, 25, 50, 100]
 
@@ -52,6 +52,7 @@ export function SlideGame() {
   const [target, setTarget] = useState(2)
   const [round, setRound] = useState<ActiveRound | null>(null)
   const [settled, setSettled] = useState<{ won: boolean; multiplier: number } | null>(null)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
   const ribbonRef = useRef<PixiSlideRibbonHandle | null>(null)
@@ -59,6 +60,12 @@ export function SlideGame() {
   const completionTimerRef = useRef<number | null>(null)
   const lastStakeRef = useRef(10)
   const autoResolveRef = useRef<((res: { profit: number; won: boolean }) => void) | null>(null)
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const clearCompletionTimer = () => {
     if (completionTimerRef.current !== null) {
@@ -99,7 +106,12 @@ export function SlideGame() {
       setResults((current) => [result, ...current].slice(0, 12))
       setSettled({ won, multiplier: active.sampledMultiplier })
       setRound(null)
-      playSound(won ? (active.target >= 10 ? 'bigwin' : 'win') : 'lose')
+      if (won && active.target >= 5) {
+        setBigWin({ amount: payout, multiplier: active.target })
+        playSound('bigwin')
+      } else {
+        playSound(won ? 'win' : 'lose')
+      }
 
       const resolver = autoResolveRef.current
       if (resolver) {
@@ -120,6 +132,7 @@ export function SlideGame() {
         playSound('lose')
         return false
       }
+      setBigWin(null)
       lastStakeRef.current = safeStake
       const receipt = nextRoll('slide')
       const sampledMultiplier = sampledMultiplierFor(receipt.roll)
@@ -135,7 +148,7 @@ export function SlideGame() {
       setRound(active)
       playSound('spin')
       window.setTimeout(() => ribbonRef.current?.slide(active.outcomeIndex), 60)
-      completionTimerRef.current = window.setTimeout(() => settleRound(), turboMode ? 1000 : 3200)
+      completionTimerRef.current = window.setTimeout(() => settleRound(), turboMode ? 1100 : 3400)
       return true
     },
     [placeStake, settleRound, target, turboMode],
@@ -246,7 +259,7 @@ export function SlideGame() {
           </div>
         </div>
 
-        {/* Slide Ribbon Stage */}
+        {/* Stake Slide Ribbon Stage */}
         <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3 shadow-xl">
           <PixiSlideRibbon
             ref={ribbonRef}
@@ -255,13 +268,12 @@ export function SlideGame() {
             sliding={false}
             turbo={turboMode}
             width="100%"
-            height={200}
-            onSlideStart={() => playSound('tick')}
+            height={210}
             onComplete={(tile) => settleRound(tile)}
           />
           <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
-            <span className="rounded-full border border-[var(--accent-gold)]/45 bg-[var(--bg-canvas)]/85 px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[var(--accent-gold)]">
-              Settle Line
+            <span className="rounded-full border border-[#00e701]/45 bg-[var(--bg-canvas)]/90 px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#00e701]">
+              Laser Settle Line
             </span>
           </div>
         </div>
@@ -302,10 +314,10 @@ export function SlideGame() {
         >
           <span>
             {round
-              ? `Sliding toward settle line · Target ${formatMultiplier(round.target)}`
+              ? `Sliding toward laser needle · Target ${formatMultiplier(round.target)}`
               : settled
                 ? settled.won
-                  ? `Target reached! Draw ${formatMultiplier(settled.multiplier)}`
+                  ? `Target hit! Landed ${formatMultiplier(settled.multiplier)}`
                   : `Stopped at ${formatMultiplier(settled.multiplier)} (below ${formatMultiplier(target)})`
                 : 'Select target multiplier and start round'}
           </span>
@@ -316,6 +328,13 @@ export function SlideGame() {
           )}
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

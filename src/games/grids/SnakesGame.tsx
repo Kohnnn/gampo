@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Dices, Sparkles } from 'lucide-react'
 import confetti from 'canvas-confetti'
@@ -7,7 +7,7 @@ import { nextFloat, nextInt, nextRoll, shuffle } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
-import { GameWorkspace } from '../../ui/GameWorkspace'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { LaneBoard, type Lane } from '../../engines/grid'
 
 const MULTIPLIERS = [1, 1.12, 1.28, 1.5, 1.8, 2.2, 2.8, 3.6, 4.8, 6.4]
@@ -21,8 +21,15 @@ export function SnakesGame() {
   const [dice, setDice] = useState<[number, number] | null>(null)
   const [rollKey, setRollKey] = useState(0)
   const [winBurst, setWinBurst] = useState<string | null>(null)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [message, setMessage] = useState('Place a practice stake to start the crystal path.')
   const [results, setResults] = useState<BetResult[]>([])
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const balance = useWalletStore((state) => state.balance)
   const placeStake = useWalletStore((state) => state.placeStake)
@@ -71,7 +78,12 @@ export function SnakesGame() {
     setMessage(text)
     if (won && payout > 0) {
       setWinBurst(`+${formatCredits(round2(payout))}`)
-      confetti({ particleCount: 75, spread: 70, origin: { y: 0.58 } })
+      const mult = round2(payout / Math.max(0.01, stake))
+      if (mult >= 5) {
+        setBigWin({ amount: round2(payout), multiplier: mult })
+      } else {
+        confetti({ particleCount: 75, spread: 70, origin: { y: 0.58 } })
+      }
     } else {
       setWinBurst(null)
     }
@@ -80,6 +92,7 @@ export function SnakesGame() {
   const start = (amount: number) => {
     const safeStake = Math.max(1, Math.min(amount, balance))
     if (!placeStake(safeStake, 'snakes')) return
+    setBigWin(null)
     setStake(safeStake)
     setPosition(0)
     setMultiplier(1)
@@ -251,6 +264,13 @@ export function SnakesGame() {
           {message}
         </p>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

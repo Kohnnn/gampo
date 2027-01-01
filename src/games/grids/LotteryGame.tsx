@@ -7,7 +7,7 @@ import { nextRoll, shuffle } from '../../core/rng'
 import { formatCredits, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
-import { GameWorkspace } from '../../ui/GameWorkspace'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { GridTileBoard, type GridTile, type GridTileKind } from '../../engines/grid'
 
 const NUMBERS = Array.from({ length: 49 }, (_, index) => index + 1)
@@ -36,8 +36,15 @@ export function LotteryGame() {
   const [drawNumbers, setDrawNumbers] = useState<number[]>([])
   const [revealedCount, setRevealedCount] = useState(0)
   const [winBurst, setWinBurst] = useState<string | null>(null)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [message, setMessage] = useState('Choose six ticket numbers and one bonus ball.')
   const [results, setResults] = useState<BetResult[]>([])
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const balance = useWalletStore((state) => state.balance)
   const placeStake = useWalletStore((state) => state.placeStake)
@@ -81,7 +88,11 @@ export function LotteryGame() {
       if (payout > 0) {
         creditReturn(payout, 'lottery', { matches, bonusHit, multiplier })
         setWinBurst(`${matches} Match${matches === 1 ? '' : 'es'}${bonusHit ? ' + Bonus' : ''} · +${formatCredits(payout)}`)
-        confetti({ particleCount: 90, spread: 75, origin: { y: 0.55 } })
+        if (multiplier >= 5) {
+          setBigWin({ amount: payout, multiplier })
+        } else {
+          confetti({ particleCount: 90, spread: 75, origin: { y: 0.55 } })
+        }
       } else {
         setWinBurst(null)
       }
@@ -170,6 +181,7 @@ export function LotteryGame() {
       }
       const safeStake = Math.max(1, Math.min(amount, balance))
       if (!placeStake(safeStake, 'lottery')) return false
+      setBigWin(null)
       lastStakeRef.current = safeStake
       activeTicketRef.current = { ticket: currentTicket, bonus: currentBonus }
       setWinBurst(null)
@@ -323,6 +335,13 @@ export function LotteryGame() {
 
         <p className="text-center text-xs font-semibold text-[var(--text-secondary)]">{message}</p>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

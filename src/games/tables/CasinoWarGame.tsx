@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Flag, Swords } from 'lucide-react'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
@@ -96,7 +96,14 @@ export function CasinoWarGame() {
   const [roundId, setRoundId] = useState(0)
   const [tone, setTone] = useState<OutcomeTone>('idle')
   const [banner, setBanner] = useState('Place a practice stake to deal Player vs Dealer')
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const balance = useWalletStore((s) => s.balance)
   const turboMode = useWalletStore((s) => s.turboMode)
@@ -129,6 +136,7 @@ export function CasinoWarGame() {
     const sideStake = tieSideBet ? stake : 0
     const totalStake = round2(stake + sideStake)
     if (!placeStake(totalStake, 'war')) return
+    setBigWin(null)
 
     const deck = shuffle(`war:deal:${Date.now()}`, buildDeck())
     const playerCard = deck[0]
@@ -162,6 +170,7 @@ export function CasinoWarGame() {
     if (tieSideBet) {
       sideWin = round2(stake * 11)
       creditReturn(sideWin, 'war', { result: 'tie-side' })
+      setBigWin({ amount: sideWin, multiplier: 11 })
     }
     setPendingStake(stake)
     setInitialTotalStake(totalStake)
@@ -198,6 +207,9 @@ export function CasinoWarGame() {
       setTone('win')
       setBanner(`War Victory (${playerWarCard.rank} vs ${dealerWarCard.rank}) · ${formatCredits(warPayout)}`)
       recordResult(totalStake, totalPayout, 'war-win', true)
+      if (totalStake > 0 && totalPayout / totalStake >= 5) {
+        setBigWin({ amount: totalPayout, multiplier: round2(totalPayout / totalStake) })
+      }
       playSound('bigwin')
     } else {
       const totalPayout = tieSidePayout
@@ -383,6 +395,13 @@ export function CasinoWarGame() {
           )}
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

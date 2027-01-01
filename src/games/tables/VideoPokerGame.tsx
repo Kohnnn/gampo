@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
-import { motion } from 'framer-motion'
+import { useEffect, useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { RefreshCw, Shield } from 'lucide-react'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
@@ -168,11 +168,18 @@ export function VideoPokerGame() {
   const [stake, setStake] = useState(0)
   const [roundId, setRoundId] = useState(0)
   const [status, setStatus] = useState('Place a practice stake to deal 5 cards')
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
   const turboMode = useWalletStore((s) => s.turboMode)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const currentEvaluation = useMemo(() => evaluateVideoPokerHand(cards), [cards])
   const activeWinningTier = phase === 'settled' && currentEvaluation.multiplier > 0 ? currentEvaluation.tier : null
@@ -181,6 +188,7 @@ export function VideoPokerGame() {
   const dealNewHand = (amount: number) => {
     if (phase === 'holding') return
     if (!placeStake(amount, 'videopoker')) return
+    setBigWin(null)
 
     const shuffled = shuffle(`videopoker:deal:${Date.now()}`, buildDeck())
     const dealt = shuffled.slice(0, 5)
@@ -229,6 +237,10 @@ export function VideoPokerGame() {
         ? `${evaluation.tier} · ${evaluation.multiplier}× (${formatCredits(payout)})`
         : 'No qualifying pair · Deal again',
     )
+
+    if (evaluation.multiplier >= 5) {
+      setBigWin({ amount: payout, multiplier: evaluation.multiplier })
+    }
 
     const result: BetResult = {
       id: `videopoker-${Date.now()}-${roundId}`,
@@ -285,36 +297,41 @@ export function VideoPokerGame() {
         </div>
       }
     >
-      {/* Sleek Dark-Slate Stake Felt */}
       <div className="relative flex min-h-[480px] w-full flex-col items-center justify-between gap-5 overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_50%_30%,var(--bg-surface)_0%,var(--bg-canvas)_74%)] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_50px_rgba(0,0,0,0.45)] sm:p-6">
-        {/* Compact 9-Tier Jacks-or-Better Paytable */}
+        {/* Animated 9-Tier Jacks-or-Better Paytable */}
         <div className="relative z-10 w-full max-w-3xl rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/90 p-3">
           <div className="grid grid-cols-3 gap-1.5">
             {VIDEO_POKER_PAYTABLE.map((row) => {
               const isWinner = activeWinningTier === row.tier
               const isCurrentHint = previewHoldingTier === row.tier
               return (
-                <div
+                <motion.div
                   key={row.tier}
+                  animate={isWinner ? { scale: [1, 1.04, 1] } : { scale: 1 }}
+                  transition={isWinner ? { repeat: 2, duration: 0.45 } : undefined}
                   className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] transition ${
                     isWinner
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/18 text-[var(--text-primary)] shadow-[0_0_16px_rgba(0,231,1,0.28)]'
+                      ? 'border-[#00e701] bg-[#00e701]/22 text-white shadow-[0_0_20px_rgba(0,231,1,0.38)]'
                       : isCurrentHint
-                        ? 'border-[var(--accent-gold)]/70 bg-[var(--accent-gold)]/12 text-[var(--text-primary)]'
+                        ? 'border-[var(--accent-gold)]/75 bg-[var(--accent-gold)]/15 text-[var(--text-primary)] shadow-[0_0_14px_rgba(255,206,0,0.2)]'
                         : 'border-[var(--border)] bg-[var(--bg-canvas)]/75 text-[var(--text-secondary)]'
                   }`}
                 >
                   <span className="truncate font-bold">{row.tier}</span>
-                  <strong className="ml-2 shrink-0 font-black text-[var(--accent-gold)] tabular-nums">
+                  <strong
+                    className={`ml-2 shrink-0 font-black tabular-nums ${
+                      isWinner ? 'text-[#00e701]' : 'text-[var(--accent-gold)]'
+                    }`}
+                  >
                     {row.multiplier}×
                   </strong>
-                </div>
+                </motion.div>
               )
             })}
           </div>
         </div>
 
-        {/* 5 Crisp High-Contrast Ivory-White Interactive Playing Cards */}
+        {/* 5 Crisp High-Contrast Playing Cards with Glowing HELD Ribbon Stamp */}
         <div className="relative z-10 grid w-full max-w-3xl grid-cols-5 justify-items-center gap-2 sm:gap-3.5">
           {cards.map((card, index) => {
             const isHeld = phase === 'holding' && held[index]
@@ -338,9 +355,9 @@ export function VideoPokerGame() {
               >
                 <div className="mb-1.5 flex h-5 items-center justify-center">
                   {isHeld ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-primary)] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[var(--accent-primary-ink)] shadow-[0_0_14px_rgba(0,231,1,0.5)]">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#00e701] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#051a05] shadow-[0_0_16px_rgba(0,231,1,0.55)]">
                       <Shield className="h-2.5 w-2.5" />
-                      HOLD
+                      HELD
                     </span>
                   ) : (
                     <span className="text-[9px] font-bold uppercase tracking-widest text-[var(--text-muted)]">
@@ -354,7 +371,7 @@ export function VideoPokerGame() {
                     red ? 'text-[#dc2626]' : 'text-[#0f172a]'
                   } ${
                     isHeld
-                      ? 'ring-2 ring-[#00e701] shadow-[0_0_24px_rgba(0,231,1,0.4)]'
+                      ? 'ring-2 ring-[#00e701] shadow-[0_0_26px_rgba(0,231,1,0.45)]'
                       : isWinningCard
                         ? 'ring-2 ring-[var(--accent-gold)] shadow-[0_0_22px_rgba(255,206,0,0.35)]'
                         : ''
@@ -375,13 +392,29 @@ export function VideoPokerGame() {
                     </span>
                     <span className="mt-0.5 text-[13px] leading-none sm:text-[16px]">{symbol}</span>
                   </div>
+
+                  {/* Crisp Glowing HELD Ribbon Stamp across held card */}
+                  <AnimatePresence>
+                    {isHeld && (
+                      <motion.div
+                        initial={{ opacity: 0, scale: 0.7 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.8 }}
+                        transition={{ duration: 0.14 }}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 bg-[#00e701]/95 py-1 text-center text-[11px] font-black tracking-[0.24em] text-[#051a05] shadow-[0_0_18px_rgba(0,231,1,0.75)]"
+                      >
+                        HELD
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               </motion.button>
             )
           })}
         </div>
 
-        {/* Bottom Draw CTA + Compact Status Pill */}
+        {/* Bottom Draw CTA + Status Pill */}
         <div className="relative z-10 flex flex-col items-center gap-2.5">
           <button
             type="button"
@@ -406,6 +439,13 @@ export function VideoPokerGame() {
           </span>
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

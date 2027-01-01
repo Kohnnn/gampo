@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Flame, ShieldCheck, Swords, Trophy } from 'lucide-react'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextInt } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { useWalletStore } from '../../core/walletStore'
@@ -114,7 +114,14 @@ export function RpsGame() {
   const [streak, setStreak] = useState(0)
   const [outcome, setOutcome] = useState<Outcome>('idle')
   const [lastPayout, setLastPayout] = useState(0)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
   const lastStakeRef = useRef(10)
 
   const placeStake = useWalletStore((state) => state.placeStake)
@@ -125,6 +132,7 @@ export function RpsGame() {
   const onPlay = useCallback(
     (stake: number): { profit: number; won: boolean } | null => {
       if (!placeStake(stake, GAME)) return null
+      setBigWin(null)
       lastStakeRef.current = stake
       const enemy = CHOICES[nextInt('rps:opponent', CHOICES.length)]
       const nextRound = round + 1
@@ -145,7 +153,12 @@ export function RpsGame() {
       setStreak(nextStreak)
       setOutcome(nextOutcome)
       setLastPayout(payout)
-      playSound(won ? 'win' : tied ? 'click' : 'lose')
+      if (won && multiplier >= 5) {
+        setBigWin({ amount: payout, multiplier })
+        playSound('bigwin')
+      } else {
+        playSound(won ? 'win' : tied ? 'click' : 'lose')
+      }
 
       const result: BetResult = {
         id: `rps-${Date.now()}-${nextRound}`,
@@ -364,6 +377,13 @@ export function RpsGame() {
           </div>
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

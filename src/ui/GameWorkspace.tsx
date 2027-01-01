@@ -5,6 +5,7 @@ import {
   Info,
   Maximize2,
   Minimize2,
+  Music,
   ShieldCheck,
   Star,
   Volume2,
@@ -14,11 +15,12 @@ import {
 } from 'lucide-react'
 import { getGame } from '../core/catalog'
 import { walletStore, type AppSkin } from '../core/walletStore'
-import { audioEngine, playSound } from '../core/audio'
+import { audioEngine, bgmEngine, playSound } from '../core/audio'
 import type { BetResult, GameSlug } from '../core/types'
 import { BetDock } from './BetDock'
 import { FairnessModal } from './FairnessModal'
 import { LiveBetsTable } from './LiveBetsTable'
+import { LiveStatsModal } from './LiveStatsModal'
 
 export interface GameWorkspaceProps {
   game: GameSlug
@@ -60,6 +62,8 @@ export function GameWorkspace({
   const pinned = walletStore((s) => s.pinnedGames.includes(game))
   const togglePinnedGame = walletStore((s) => s.togglePinnedGame)
   const soundMuted = walletStore((s) => s.soundMuted)
+  const bgmEnabled = walletStore((s) => s.bgmEnabled)
+  const toggleBgm = walletStore((s) => s.toggleBgm)
   const setAudioPrefs = walletStore((s) => s.setAudioPrefs)
   const storeTurboMode = walletStore((s) => s.turboMode)
   const toggleTurboMode = walletStore((s) => s.toggleTurboMode)
@@ -70,6 +74,7 @@ export function GameWorkspace({
 
   const [fairness, setFairness] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
+  const [statsOpen, setStatsOpen] = useState(false)
   const [theater, setTheater] = useState(false)
   const infoPopoverRef = useRef<HTMLDivElement>(null)
 
@@ -98,6 +103,13 @@ export function GameWorkspace({
     if (!nextMuted) playSound('click')
   }
 
+  const handleToggleBgm = () => {
+    const nextEnabled = !bgmEnabled
+    toggleBgm()
+    bgmEngine.setEnabled(nextEnabled)
+    playSound('click')
+  }
+
   const handleToggleTurbo = () => {
     playSound('click')
     toggleTurboMode()
@@ -110,7 +122,7 @@ export function GameWorkspace({
 
   const handleOpenLiveStats = () => {
     playSound('click')
-    document.dispatchEvent(new CustomEvent('gampo:open-chat', { detail: { tab: 'stats' } }))
+    setStatsOpen((prev) => !prev)
   }
 
   return (
@@ -212,6 +224,22 @@ export function GameWorkspace({
                 {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
 
+              {/* Studio BGM toggle */}
+              <button
+                type="button"
+                onClick={handleToggleBgm}
+                aria-label={bgmEnabled ? 'Disable studio BGM' : 'Enable studio BGM'}
+                aria-pressed={bgmEnabled}
+                title="Toggle Studio BGM"
+                className={`grid h-8 w-8 place-items-center rounded-lg transition ${
+                  bgmEnabled && !soundMuted
+                    ? 'bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/35'
+                    : 'text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Music className="h-4 w-4" />
+              </button>
+
               {/* Theater Wide Mode toggle */}
               <button
                 type="button"
@@ -228,13 +256,18 @@ export function GameWorkspace({
                 {theater ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
               </button>
 
-              {/* Live Stats button (opens ChatDock directly to Live Stats PnL tab) */}
+              {/* Live Stats button (toggles floating Stake Live Stats mini-modal) */}
               <button
                 type="button"
                 onClick={handleOpenLiveStats}
-                aria-label="Open live session stats"
+                aria-label="Toggle live session stats"
+                aria-pressed={statsOpen}
                 title="Live Session Stats & PnL"
-                className="grid h-8 w-8 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--accent-primary)]"
+                className={`grid h-8 w-8 place-items-center rounded-lg transition ${
+                  statsOpen
+                    ? 'bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/35'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--accent-primary)]'
+                }`}
               >
                 <BarChart3 className="h-4 w-4" />
               </button>
@@ -358,6 +391,7 @@ export function GameWorkspace({
       </main>
 
       <FairnessModal open={fairness} onClose={() => setFairness(false)} game={game} />
+      <LiveStatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
     </div>
   )
 }

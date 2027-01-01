@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import { Sparkles } from 'lucide-react'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextFloat, shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
@@ -91,6 +91,16 @@ export function describePokerStrength(hero: readonly PokerCard[], board: readonl
   }
 }
 
+function botActionBadgeTone(action: string): string {
+  const upper = action.toUpperCase()
+  if (upper.startsWith('FOLD')) return 'border-[#ed4163]/60 bg-[#ed4163]/20 text-[#ff8fa3]'
+  if (upper.startsWith('RAISE') || upper.startsWith('BB') || upper.startsWith('SB'))
+    return 'border-[#ffce00]/65 bg-[#ffce00]/20 text-[#ffce00]'
+  if (upper.startsWith('CALL')) return 'border-[#00e701]/60 bg-[#00e701]/18 text-[#00e701]'
+  if (upper.startsWith('CHECK')) return 'border-[#1475e1]/65 bg-[#1475e1]/20 text-[#7cc4ff]'
+  return 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+}
+
 function CrispPokerCard({
   card,
   hidden = false,
@@ -108,7 +118,10 @@ function CrispPokerCard({
   const red = card.suit === 'hearts' || card.suit === 'diamonds'
   const symbol = SUIT_SYMBOL[card.suit]
   const toneClass = red ? 'text-[#dc2626]' : 'text-[#0f172a]'
-  const dims = size === 'sm' ? 'h-[58px] w-[42px] rounded-[6px] p-1' : 'h-[98px] w-[70px] rounded-[9px] p-1.5 sm:h-[108px] sm:w-[76px]'
+  const dims =
+    size === 'sm'
+      ? 'h-[58px] w-[42px] rounded-[6px] p-1'
+      : 'h-[98px] w-[70px] rounded-[9px] p-1.5 sm:h-[108px] sm:w-[76px]'
 
   if (hidden) {
     return (
@@ -123,9 +136,13 @@ function CrispPokerCard({
 
   return (
     <motion.div
-      initial={turbo ? { opacity: 0, scale: 0.94 } : { opacity: 0, y: -14, scale: 0.88 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={turbo ? { duration: 0.08 } : { type: 'spring', stiffness: 280, damping: 22, delay: index * 0.05 }}
+      initial={turbo ? { opacity: 0, scale: 0.94 } : { opacity: 0, y: -16, rotateY: -78, scale: 0.88 }}
+      animate={{ opacity: 1, y: 0, rotateY: 0, scale: 1 }}
+      transition={
+        turbo
+          ? { duration: 0.08 }
+          : { type: 'spring', stiffness: 260, damping: 20, delay: index * 0.09 }
+      }
       aria-label={`${displayRank} of ${card.suit}`}
       className={`relative flex shrink-0 select-none flex-col justify-between overflow-hidden border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] to-[#f4f7fa] shadow-[0_10px_20px_rgba(0,0,0,0.42),inset_0_1px_0_#ffffff] ${dims} ${toneClass}`}
     >
@@ -138,7 +155,11 @@ function CrispPokerCard({
         </span>
       </div>
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <span className={size === 'sm' ? 'text-[18px] leading-none opacity-90' : 'text-[30px] leading-none opacity-95 sm:text-[34px]'}>
+        <span
+          className={
+            size === 'sm' ? 'text-[18px] leading-none opacity-90' : 'text-[30px] leading-none opacity-95 sm:text-[34px]'
+          }
+        >
           {symbol}
         </span>
       </div>
@@ -164,7 +185,7 @@ function CardRow({
   turbo?: boolean
 }) {
   return (
-    <div className="flex justify-center gap-1.5">
+    <div className="flex justify-center gap-1.5 [perspective:900px]">
       {cards.map((card, i) => (
         <CrispPokerCard
           key={`${card.rank}-${card.suit}-${i}`}
@@ -201,6 +222,7 @@ export function PokerGame() {
   const [raiseAmount, setRaiseAmount] = useState(20)
   const [heroTurn, setHeroTurn] = useState(false)
   const [heroWonShowdown, setHeroWonShowdown] = useState(false)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [message, setMessage] = useState('Place a practice blind stake to deal 6-Max Hold’em')
   const [results, setResults] = useState<BetResult[]>([])
 
@@ -210,9 +232,18 @@ export function PokerGame() {
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
 
-  useEffect(() => () => {
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-  }, [])
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    },
+    [],
+  )
 
   const roundActive = street !== 'idle' && street !== 'showdown'
   const strengthBadge = useMemo(() => describePokerStrength(hero, community), [hero, community])
@@ -220,6 +251,7 @@ export function PokerGame() {
 
   const dealNewHand = (blindStake: number) => {
     if (roundActive || !placeStake(blindStake, 'poker')) return
+    setBigWin(null)
     if (timerRef.current !== null) window.clearTimeout(timerRef.current)
 
     const freshDeck = makeDeck()
@@ -228,7 +260,7 @@ export function PokerGame() {
       ...profile,
       cards: [freshDeck.shift()!, freshDeck.shift()!],
       folded: false,
-      lastAction: idx === 0 ? `SB ${round2(blindStake / 2)}` : idx === 1 ? `BB ${blindStake}` : 'In Hand',
+      lastAction: idx === 0 ? `SB ${round2(blindStake / 2)}` : idx === 1 ? `BB ${blindStake}` : 'CALL',
       stack: 500,
       handName: undefined,
       isWinner: false,
@@ -286,7 +318,7 @@ export function PokerGame() {
             const match = evaluatedBots.find((eb) => eb.id === b.id)
             return {
               ...b,
-              handName: b.folded ? 'Folded' : match?.solved.name,
+              handName: b.folded ? 'FOLD' : match?.solved.name,
               isWinner: winningBotIds.has(b.id),
             }
           }),
@@ -303,13 +335,18 @@ export function PokerGame() {
       creditReturn(heroPayout, 'poker', { street: 'showdown', hand: heroHandName })
     }
 
+    const mult = committed > 0 ? round2(heroPayout / committed) : 0
+    if (heroWinFlag && mult >= 5) {
+      setBigWin({ amount: heroPayout, multiplier: mult })
+    }
+
     const result: BetResult = {
       id: `poker-${Date.now()}`,
       game: 'poker',
       stake: committed,
       payout: heroPayout,
       net: round2(heroPayout - committed),
-      multiplier: committed > 0 ? round2(heroPayout / committed) : 0,
+      multiplier: mult,
       won: heroPayout > committed,
       createdAt: Date.now(),
       meta: { hand: heroHandName, folded: heroFolded, mode },
@@ -363,13 +400,18 @@ export function PokerGame() {
         const r = nextFloat(`poker:bot:${bot.id}:${street}:${Date.now()}`)
         const foldChance = action === 'raise' ? 0.34 : 0.16
         if (r < foldChance) {
-          return { ...bot, folded: true, lastAction: 'Fold' }
+          return { ...bot, folded: true, lastAction: 'FOLD' }
+        }
+        if (r > 0.88 && extraStake > 0) {
+          const raiseVal = round2(extraStake * 1.5)
+          botAddedPot += raiseVal
+          return { ...bot, lastAction: `RAISE ${raiseVal}` }
         }
         const botCall = extraStake > 0 ? extraStake : 0
         botAddedPot += botCall
         return {
           ...bot,
-          lastAction: botCall > 0 ? `Call ${botCall}` : 'Check',
+          lastAction: botCall > 0 ? `CALL ${botCall}` : 'CHECK',
         }
       })
 
@@ -380,13 +422,17 @@ export function PokerGame() {
       if (updatedBots.every((b) => b.folded)) {
         const winPot = round2(nextPot * 0.96)
         creditReturn(winPot, 'poker', { reason: 'all-bots-folded', street })
+        const mult = nextCommitted > 0 ? round2(winPot / nextCommitted) : 0
+        if (mult >= 5) {
+          setBigWin({ amount: winPot, multiplier: mult })
+        }
         const result: BetResult = {
           id: `poker-${Date.now()}`,
           game: 'poker',
           stake: nextCommitted,
           payout: winPot,
           net: round2(winPot - nextCommitted),
-          multiplier: nextCommitted > 0 ? round2(winPot / nextCommitted) : 0,
+          multiplier: mult,
           won: true,
           createdAt: Date.now(),
           meta: { reason: 'all-bots-folded', street },
@@ -460,7 +506,6 @@ export function PokerGame() {
         ))}
       </div>
 
-      {/* Quick Street Actions inside BetDock */}
       <div className="grid grid-cols-2 gap-1.5">
         <button
           type="button"
@@ -502,7 +547,6 @@ export function PokerGame() {
       turboMode={turboMode}
     >
       <div className="space-y-3">
-        {/* Sleek Dark-Slate Stake Felt */}
         <div className="relative flex min-h-[480px] flex-col justify-between gap-4 overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_50%_32%,var(--bg-surface)_0%,var(--bg-canvas)_74%)] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_50px_rgba(0,0,0,0.45)] sm:p-5">
           {/* Top Status & Street Progress Bar */}
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
@@ -523,53 +567,73 @@ export function PokerGame() {
             </div>
           </div>
 
-          {/* 5 Opponent Seats Around Top Arc */}
+          {/* 5 Opponent Seats with Crisp Color-Coded Action Badges */}
           <div className="relative z-10 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
-            {bots.map((bot, idx) => (
-              <div
-                key={bot.id}
-                className={`relative flex flex-col items-center rounded-2xl border p-2 text-center transition ${
-                  bot.isWinner
-                    ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 shadow-[0_0_20px_rgba(255,206,0,0.28)]'
-                    : bot.folded
-                      ? 'border-[var(--border)]/40 bg-[var(--bg-panel)]/40 opacity-55'
-                      : 'border-[var(--border)] bg-[var(--bg-panel)]/85'
-                }`}
-              >
-                {dealerSeat === idx && (
-                  <motion.span
-                    layoutId="poker-dealer-button"
-                    className="absolute -right-1.5 -top-1.5 grid h-6 w-6 place-items-center rounded-full border-2 border-[var(--bg-canvas)] bg-[var(--accent-gold)] text-[10px] font-black text-[#171204] shadow-md"
-                    title="Dealer Button"
-                  >
-                    D
-                  </motion.span>
-                )}
-                <img
-                  src={bot.avatar}
-                  alt={`${bot.name} avatar`}
-                  className="h-10 w-10 rounded-full border-2 border-[var(--border)] object-cover shadow-md"
-                  draggable={false}
-                />
-                <p className="mt-1 text-xs font-extrabold text-[var(--text-primary)]">{bot.name}</p>
-                <span className="mt-0.5 rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text-secondary)]">
-                  {bot.handName ?? bot.lastAction}
-                </span>
-                {bot.cards.length > 0 && !bot.folded && (
-                  <div className="mt-1.5">
-                    <CardRow cards={bot.cards} hidden={street !== 'showdown'} size="sm" turbo={turboMode} />
-                  </div>
-                )}
-              </div>
-            ))}
+            {bots.map((bot, idx) => {
+              const badgeText = bot.handName ?? bot.lastAction
+              return (
+                <div
+                  key={bot.id}
+                  className={`relative flex flex-col items-center rounded-2xl border p-2 text-center transition ${
+                    bot.isWinner
+                      ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 shadow-[0_0_20px_rgba(255,206,0,0.28)]'
+                      : bot.folded
+                        ? 'border-[var(--border)]/40 bg-[var(--bg-panel)]/40 opacity-55'
+                        : 'border-[var(--border)] bg-[var(--bg-panel)]/85'
+                  }`}
+                >
+                  {dealerSeat === idx && (
+                    <motion.span
+                      layoutId="poker-dealer-button"
+                      className="absolute -right-1.5 -top-1.5 grid h-6 w-6 place-items-center rounded-full border-2 border-[var(--bg-canvas)] bg-[var(--accent-gold)] text-[10px] font-black text-[#171204] shadow-md"
+                      title="Dealer Button"
+                    >
+                      D
+                    </motion.span>
+                  )}
+                  <img
+                    src={bot.avatar}
+                    alt={`${bot.name} avatar`}
+                    className="h-10 w-10 rounded-full border-2 border-[var(--border)] object-cover shadow-md"
+                    draggable={false}
+                  />
+                  <p className="mt-1 text-xs font-extrabold text-[var(--text-primary)]">{bot.name}</p>
+                  <AnimatePresence mode="wait">
+                    <motion.span
+                      key={badgeText}
+                      initial={{ scale: 0.82, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${botActionBadgeTone(badgeText)}`}
+                    >
+                      {badgeText}
+                    </motion.span>
+                  </AnimatePresence>
+                  {bot.cards.length > 0 && !bot.folded && (
+                    <div className="mt-1.5">
+                      <CardRow cards={bot.cards} hidden={street !== 'showdown'} size="sm" turbo={turboMode} />
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </div>
 
-          {/* Center Board + Pot Stack */}
+          {/* Center Board + Animated Street Pot Counter */}
           <div className="relative z-10 mx-auto w-full max-w-2xl rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/80 p-4 shadow-[inset_0_2px_18px_rgba(0,0,0,0.35)]">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                Pot <strong className="ml-1 text-sm font-black text-[var(--accent-gold)] tabular-nums">{formatCredits(pot)}</strong>
-              </span>
+              <motion.span
+                key={pot}
+                initial={{ scale: 1.15 }}
+                animate={{ scale: 1 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 18 }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#ffce00]/45 bg-[#ffce00]/12 px-3 py-1 font-bold uppercase tracking-wider text-[var(--text-secondary)]"
+              >
+                <span>Pot</span>
+                <strong className="text-sm font-black text-[var(--accent-gold)] tabular-nums">
+                  {formatCredits(pot)}
+                </strong>
+              </motion.span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 px-3 py-1 text-[11px] font-extrabold text-[var(--accent-primary)]">
                 <Sparkles className="h-3 w-3" />
                 {strengthBadge}
@@ -694,6 +758,13 @@ export function PokerGame() {
           </div>
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }
