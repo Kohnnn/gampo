@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Flame, ShieldCheck, Swords, Trophy } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
-import { nextInt } from '../../core/rng'
+import { nextFloat } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier, oddsWinChance } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
 
@@ -126,15 +128,24 @@ export function RpsGame() {
 
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const oddsMode = oddsModeStore((state) => state.mode)
 
-  const multiplier = useMemo(() => Math.min(8, Number((1.8 + streak * 0.35).toFixed(2))), [streak])
+  const multiplier = useMemo(
+    () => oddsPayoutMultiplier(Math.min(8, Number((1.8 + streak * 0.35).toFixed(2))), 0.98, oddsMode),
+    [oddsMode, streak],
+  )
 
   const onPlay = useCallback(
     (stake: number): { profit: number; won: boolean } | null => {
       if (!placeStake(stake, GAME)) return null
       setBigWin(null)
       lastStakeRef.current = stake
-      const enemy = CHOICES[nextInt('rps:opponent', CHOICES.length)]
+      const winThreshold = oddsWinChance(1 / 3, oddsMode)
+      const tieThreshold = Math.min(0.95, winThreshold + 1 / 3)
+      const roll = nextFloat('rps:opponent')
+      const losingEnemy = BEATS[choice]
+      const winningEnemy = CHOICES.find((c) => BEATS[c] === choice) ?? 'rock'
+      const enemy: Choice = roll < winThreshold ? losingEnemy : roll < tieThreshold ? choice : winningEnemy
       const nextRound = round + 1
       setOpponent(enemy)
       setRound(nextRound)
@@ -153,7 +164,7 @@ export function RpsGame() {
       setStreak(nextStreak)
       setOutcome(nextOutcome)
       setLastPayout(payout)
-      if (won && multiplier >= 5) {
+      if (won && multiplier >= getBigWinThreshold('rps')) {
         setBigWin({ amount: payout, multiplier })
         playSound('bigwin')
       } else {
@@ -174,7 +185,7 @@ export function RpsGame() {
       setResults((items) => [result, ...items].slice(0, 8))
       return { profit: net, won }
     },
-    [choice, creditReturn, multiplier, placeStake, round, streak],
+    [choice, creditReturn, multiplier, oddsMode, placeStake, round, streak],
   )
 
   const handleAutoTick = useCallback(async () => {
@@ -382,6 +393,8 @@ export function RpsGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="rps"
+        gameTitle="Rock Paper Scissors"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

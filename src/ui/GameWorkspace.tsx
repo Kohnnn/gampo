@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   BarChart3,
   Info,
@@ -7,6 +8,7 @@ import {
   Minimize2,
   Music,
   ShieldCheck,
+  Sparkles,
   Star,
   Volume2,
   VolumeX,
@@ -14,13 +16,112 @@ import {
   Zap,
 } from 'lucide-react'
 import { getGame } from '../core/catalog'
+import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../core/oddsModeStore'
 import { walletStore, type AppSkin } from '../core/walletStore'
 import { audioEngine, bgmEngine, playSound } from '../core/audio'
-import type { BetResult, GameSlug } from '../core/types'
+import type { BetResult, GameSlug, LedgerEntry } from '../core/types'
 import { BetDock } from './BetDock'
 import { FairnessModal } from './FairnessModal'
 import { LiveBetsTable } from './LiveBetsTable'
 import { LiveStatsModal } from './LiveStatsModal'
+
+interface SettledGameRound {
+  id: string
+  won: boolean
+  multiplier: number
+  payout: number
+  stake: number
+}
+
+interface HypeReaction {
+  id: string
+  label: string
+  accentHex: string
+}
+
+function deriveGameRounds(
+  history: readonly LedgerEntry[],
+  slug: GameSlug,
+  activeRound?: boolean,
+): SettledGameRound[] {
+  const rounds: SettledGameRound[] = []
+  let pending: { id: string; stake: number } | null = null
+
+  for (const entry of history) {
+    if (entry.game !== slug) continue
+    if (entry.kind === 'stake') {
+      if (pending) {
+        rounds.push({
+          id: pending.id,
+          won: false,
+          multiplier: 0,
+          payout: 0,
+          stake: pending.stake,
+        })
+      }
+      pending = { id: entry.id, stake: Math.abs(entry.amount) }
+    } else if (entry.kind === 'return') {
+      const stake = pending?.stake ?? 0
+      const payout = entry.amount
+      const metaMult = Number(entry.meta?.multiplier)
+      const multiplier =
+        Number.isFinite(metaMult) && metaMult > 0
+          ? metaMult
+          : stake > 0
+            ? payout / stake
+            : 0
+      const won = payout > 0 && (stake === 0 || payout >= stake)
+      rounds.push({
+        id: entry.id,
+        won,
+        multiplier,
+        payout,
+        stake,
+      })
+      pending = null
+    }
+  }
+
+  if (pending && !activeRound) {
+    rounds.push({
+      id: pending.id,
+      won: false,
+      multiplier: 0,
+      payout: 0,
+      stake: pending.stake,
+    })
+  }
+
+  return rounds
+}
+
+function pickHypeReaction(
+  round: SettledGameRound,
+  streak: number,
+  roundIndex: number,
+): HypeReaction | null {
+  if (!round.won) return null
+  if (round.multiplier >= 10) {
+    return { id: round.id, label: 'MEGA HIT!', accentHex: '#f5c451' }
+  }
+  if (round.multiplier >= 5) {
+    return {
+      id: round.id,
+      label: roundIndex % 2 === 0 ? 'MEGA HIT!' : 'CRUSHING IT!',
+      accentHex: '#f5c451',
+    }
+  }
+  if (streak >= 4) {
+    return { id: round.id, label: 'ON FIRE!', accentHex: '#fb923c' }
+  }
+  if (streak === 3) {
+    return { id: round.id, label: 'CRUSHING IT!', accentHex: '#00e701' }
+  }
+  if (streak >= 2) {
+    return { id: round.id, label: 'HOT HAND!', accentHex: '#00e701' }
+  }
+  return null
+}
 
 export interface GameWorkspaceProps {
   game: GameSlug
@@ -68,6 +169,12 @@ export function GameWorkspace({
   const storeTurboMode = walletStore((s) => s.turboMode)
   const toggleTurboMode = walletStore((s) => s.toggleTurboMode)
   const storeSkin = walletStore((s) => s.skin)
+  const history = walletStore((s) => s.history)
+  const reducedMotion = walletStore((s) => s.reducedMotion)
+
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(info.rtpPct, oddsMode)
 
   const effectiveTurbo = turboModeProp ?? storeTurboMode
   const activeSkin = skinProp ?? storeSkin
@@ -76,7 +183,69 @@ export function GameWorkspace({
   const [infoOpen, setInfoOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [theater, setTheater] = useState(false)
+  const [hypeChip, setHypeChip] = useState<HypeReaction | null>(null)
   const infoPopoverRef = useRef<HTMLDivElement>(null)
+  const lastReactedRoundRef = useRef<{ slug: GameSlug; id: string; seeded: boolean }>({
+    slug: info.slug,
+    id: '',
+    seeded: false,
+  })
+  const hypeTimerRef = useRef<number | null>(null)
+
+  const { settledRounds, winStreak } = useMemo(() => {
+    const rounds = deriveGameRounds(history, info.slug, activeRound)
+    let streak = 0
+    for (let i = rounds.length - 1; i >= 0; i -= 1) {
+      if (rounds[i].won) streak += 1
+      else break
+    }
+    return { settledRounds: rounds, winStreak: streak }
+  }, [history, info.slug, activeRound])
+
+  useEffect(() => {
+    const latest = settledRounds.length > 0 ? settledRounds[settledRounds.length - 1] : null
+
+    if (!lastReactedRoundRef.current.seeded || lastReactedRoundRef.current.slug !== info.slug) {
+      const switchedSlug = lastReactedRoundRef.current.slug !== info.slug
+      lastReactedRoundRef.current = {
+        slug: info.slug,
+        id: latest?.id ?? '',
+        seeded: true,
+      }
+      if (switchedSlug) {
+        setHypeChip(null)
+        if (hypeTimerRef.current !== null) {
+          window.clearTimeout(hypeTimerRef.current)
+          hypeTimerRef.current = null
+        }
+      }
+      return
+    }
+
+    if (!latest || latest.id === lastReactedRoundRef.current.id) return
+    lastReactedRoundRef.current.id = latest.id
+
+    const nextReaction = pickHypeReaction(latest, winStreak, settledRounds.length)
+    if (!nextReaction) return
+
+    setHypeChip(nextReaction)
+    if (hypeTimerRef.current !== null) {
+      window.clearTimeout(hypeTimerRef.current)
+    }
+    hypeTimerRef.current = window.setTimeout(() => {
+      setHypeChip(null)
+      hypeTimerRef.current = null
+    }, 2400)
+  }, [settledRounds, winStreak, info.slug])
+
+  useEffect(() => {
+    return () => {
+      if (hypeTimerRef.current !== null) {
+        window.clearTimeout(hypeTimerRef.current)
+        hypeTimerRef.current = null
+      }
+    }
+  }, [])
 
   useEffect(() => {
     bgmEngine.setGameTheme(info.slug, 'idle')
@@ -176,8 +345,8 @@ export function GameWorkspace({
 
           {/* Slim 48px Utility Bar directly attached to bottom of game frame */}
           <div className="relative flex min-h-[48px] flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1.5 sm:px-4">
-            {/* Left: Pure V1 Script GamPo Wordmark + Game Title + subtle RTP pill */}
-            <div className="flex min-w-0 items-center gap-2.5">
+            {/* Left: Pure V1 Script GamPo Wordmark + Game Title + Live Boosted RTP + Win-Streak + Studio Hype Chip */}
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <Link
                 to="/"
                 title="Back to Lobby"
@@ -193,9 +362,57 @@ export function GameWorkspace({
                 {info.title}
               </h1>
 
-              <span className="shrink-0 rounded-md border border-[var(--accent-primary)]/25 bg-[var(--accent-primary)]/10 px-2 py-0.5 text-[10px] font-bold text-[var(--accent-primary)] tabular-nums">
-                {info.rtpPct.toFixed(1)}% RTP
+              <span
+                title={`Practice Odds: ${oddsCfg.label} (Base ${info.rtpPct.toFixed(1)}% → Effective ${effectiveRtpPct.toFixed(1)}% RTP)`}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-bold tabular-nums"
+                style={{
+                  borderColor: `${oddsCfg.accentHex}45`,
+                  backgroundColor: `${oddsCfg.accentHex}16`,
+                  color: oddsCfg.accentHex,
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full shadow-[0_0_6px_currentColor]"
+                  style={{ backgroundColor: oddsCfg.accentHex, color: oddsCfg.accentHex }}
+                />
+                {effectiveRtpPct.toFixed(1)}% RTP · {oddsCfg.shortLabel}
               </span>
+
+              {winStreak >= 2 && (
+                <span
+                  aria-live="polite"
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider tabular-nums ${
+                    winStreak >= 4
+                      ? 'border-orange-400/60 bg-gradient-to-r from-orange-500/25 via-amber-400/20 to-rose-500/25 text-amber-200 shadow-[0_0_12px_rgba(251,146,60,0.32)]'
+                      : 'border-amber-400/45 bg-amber-500/16 text-amber-300'
+                  }`}
+                >
+                  🔥 {winStreak}× STREAK
+                </span>
+              )}
+
+              <AnimatePresence mode="wait">
+                {hypeChip && (
+                  <motion.span
+                    key={hypeChip.id}
+                    aria-live="polite"
+                    initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.84, y: 4 }}
+                    animate={reducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
+                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9, y: -4 }}
+                    transition={{ duration: reducedMotion ? 0.08 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.12em] shadow-sm"
+                    style={{
+                      borderColor: `${hypeChip.accentHex}70`,
+                      backgroundColor: `${hypeChip.accentHex}22`,
+                      color: hypeChip.accentHex,
+                    }}
+                  >
+                    <Sparkles className="h-3 w-3 shrink-0" />
+                    {hypeChip.label}
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </div>
 
             {/* Right: Instant/Turbo, Sound, Theater Wide, Live Stats, Pin, Info Popover, Fairness Shield */}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { GameWorkspace } from '../../ui/GameWorkspace'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { PixiCrashCanvas, type CrashPopBadge } from '../../engines/curve/PixiCrashCanvas'
 import { formatMultiplier, round2 } from '../../core/format'
 import { nextRange, nextRoll } from '../../core/rng'
@@ -52,6 +53,7 @@ export function CrashGame() {
   const [roundStake, setRoundStake] = useState(0)
   const [secondRoundStake, setSecondRoundStake] = useState(0)
   const [results, setResults] = useState<BetResult[]>([])
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [historyPills, setHistoryPills] = useState<CrashPill[]>([])
   const [feed, setFeed] = useState<FeedEntry[]>([])
   const [popBadges, setPopBadges] = useState<CrashPopBadge[]>([])
@@ -170,6 +172,10 @@ export function CrashGame() {
     })
     setResults((current) => [...wins, ...current].slice(0, 10))
     setHistoryPills((current) => [{ id: `pill-${now}`, value: crashAt }, ...current].slice(0, 14))
+    if (exitMultiplier >= getBigWinThreshold('crash')) {
+      setBigWin({ amount: round2(totalPayout), multiplier: exitMultiplier })
+      playSound('bigwin')
+    }
 
     const resolve = autoResolveRef.current
     if (resolve) {
@@ -431,6 +437,15 @@ export function CrashGame() {
           </div>
         )}
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        gameSlug="crash"
+        gameTitle="Crash"
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

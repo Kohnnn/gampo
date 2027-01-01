@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Flame, Shuffle, Sparkles } from 'lucide-react'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { PixiGridBackdrop, type PixiGridBackdropHandle } from '../../engines/grid'
 import { nextInt, shuffle } from '../../core/rng'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
@@ -201,6 +202,7 @@ export function MinesGame() {
   const oddsMode = oddsModeStore((state) => state.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtp = oddsBoostedRtp(0.97, oddsMode)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
 
   const [bombCount, setBombCount] = useState<number>(3)
   const [inRound, setInRound] = useState(false)
@@ -266,7 +268,12 @@ export function MinesGame() {
     const payout = round2(roundStake * effectiveMultiplier)
     const collectedProfit = round2(payout - roundStake)
     creditReturn(payout, 'mines', { picks: picksOverride, mines: bombCount, multiplier: effectiveMultiplier })
-    playSound('cashout')
+    if (effectiveMultiplier >= getBigWinThreshold('mines')) {
+      setBigWin({ amount: payout, multiplier: effectiveMultiplier })
+      playSound('bigwin')
+    } else {
+      playSound('cashout')
+    }
     backdropRef.current?.triggerBurst(0.5, 0.5, '#00e701', 'win')
     finish(payout, true, { picks: picksOverride, mines: bombCount, multiplier: effectiveMultiplier })
     setWinBanner({
@@ -650,6 +657,15 @@ export function MinesGame() {
           </AnimatePresence>
         </motion.div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        gameSlug="mines"
+        gameTitle="Mines"
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

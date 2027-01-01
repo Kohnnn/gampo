@@ -6,6 +6,8 @@ import { PixiGridBackdrop, type PixiGridBackdropHandle } from '../../engines/gri
 import { nextInt } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import type { BetResult } from '../../core/types'
 
@@ -77,7 +79,7 @@ const TIER_BANNER_LABEL: Record<DiamondTier, string> = {
   'No Match': 'No Match',
 }
 
-export function evaluateDiamondHand(hand: readonly number[]): DiamondHandEvaluation {
+export function evaluateDiamondHand(hand: readonly number[], oddsMode: OddsMode = 'strict'): DiamondHandEvaluation {
   if (hand.length !== 5) {
     return { tier: 'No Match', multiplier: 0, matchedValues: [], matchedIndices: [] }
   }
@@ -105,9 +107,12 @@ export function evaluateDiamondHand(hand: readonly number[]): DiamondHandEvaluat
     if (matchedSet.has(value)) matchedIndices.push(index)
   })
 
+  const baseMult = TIER_MULTIPLIERS[tier]
+  const multiplier = baseMult > 0 ? oddsPayoutMultiplier(baseMult, 0.97, oddsMode) : 0
+
   return {
     tier,
-    multiplier: TIER_MULTIPLIERS[tier],
+    multiplier,
     matchedValues,
     matchedIndices,
   }
@@ -186,6 +191,7 @@ export function DiamondsGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
   const [hand, setHand] = useState<number[]>([])
   const [drawId, setDrawId] = useState(0)
   const [roundStake, setRoundStake] = useState(0)
@@ -201,7 +207,15 @@ export function DiamondsGame() {
     return () => window.clearTimeout(timer)
   }, [bigWin])
 
-  const evaluation = useMemo(() => evaluateDiamondHand(hand), [hand])
+  const evaluation = useMemo(() => evaluateDiamondHand(hand, oddsMode), [hand, oddsMode])
+  const effectivePaytable = useMemo(
+    () =>
+      DIAMOND_PAYTABLE.map((row) => ({
+        ...row,
+        multiplier: oddsPayoutMultiplier(row.multiplier, 0.97, oddsMode),
+      })),
+    [oddsMode],
+  )
   const matchedIndexSet = useMemo(() => new Set(evaluation.matchedIndices), [evaluation.matchedIndices])
   const lastPayout = round2(roundStake * evaluation.multiplier)
 
@@ -219,7 +233,7 @@ export function DiamondsGame() {
       setBigWin(null)
       lastStakeRef.current = stake
       const nextHand = Array.from({ length: 5 }, () => nextInt('diamonds:gem', DIAMOND_GEMS.length))
-      const nextEval = evaluateDiamondHand(nextHand)
+      const nextEval = evaluateDiamondHand(nextHand, oddsMode)
       const payout = round2(stake * nextEval.multiplier)
       const net = round2(payout - stake)
       const profitable = payout >= stake
@@ -231,7 +245,8 @@ export function DiamondsGame() {
       setDrawId((current) => current + 1)
       setHotStreak((prev) => (profitable ? prev + 1 : 0))
 
-      if (nextEval.multiplier >= 5) {
+      const bigWinThreshold = getBigWinThreshold('diamonds')
+      if (nextEval.multiplier >= bigWinThreshold) {
         setBigWin({ amount: payout, multiplier: nextEval.multiplier })
       }
 
@@ -250,10 +265,10 @@ export function DiamondsGame() {
         },
       }
       setResults((current) => [result, ...current].slice(0, 8))
-      playSound(nextEval.multiplier >= 5 ? 'bigwin' : payout > 0 ? 'win' : 'lose')
+      playSound(nextEval.multiplier >= bigWinThreshold ? 'bigwin' : payout > 0 ? 'win' : 'lose')
       return { profit: net, won: profitable }
     },
-    [creditReturn, placeStake],
+    [creditReturn, oddsMode, placeStake],
   )
 
   const handleAutoTick = useCallback(async () => {
@@ -267,7 +282,7 @@ export function DiamondsGame() {
       onPlay={(stake) => drawHand(stake)}
       supportsAuto
       onAutoTick={handleAutoTick}
-      expectedMultiplier={50}
+      expectedMultiplier={effectivePaytable[0]?.multiplier ?? 50}
       results={results}
       betDockChildren={
         <div className="space-y-2">
@@ -275,7 +290,7 @@ export function DiamondsGame() {
             Combination Ladder
           </p>
           <div className="space-y-1 text-xs">
-            {DIAMOND_PAYTABLE.map((row) => {
+            {effectivePaytable.map((row) => {
               const active = hand.length === 5 && evaluation.tier === row.tier
               return (
                 <div
@@ -442,7 +457,7 @@ export function DiamondsGame() {
 
         {/* Live 6-Tier Combination Ladder */}
         <div className="relative z-10 grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {DIAMOND_PAYTABLE.map((row) => {
+          {effectivePaytable.map((row) => {
             const isWinningTier = hand.length === 5 && evaluation.tier === row.tier
             return (
               <div
@@ -496,6 +511,8 @@ export function DiamondsGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="diamonds"
+        gameTitle="Diamonds"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

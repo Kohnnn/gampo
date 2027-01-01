@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeftRight, Flame, Percent, Shield, TrendingDown, TrendingUp, X } from 'lucide-react'
-import { GameWorkspace } from '../../ui/GameWorkspace'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { round2 } from '../../core/format'
 import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
@@ -118,6 +119,7 @@ export function DiceGame() {
   const [roll, setRoll] = useState<number | null>(null)
   const [rollSeq, setRollSeq] = useState(0)
   const [lastWon, setLastWon] = useState<boolean | null>(null)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [winStreak, setWinStreak] = useState(0)
   const [profitHistory, setProfitHistory] = useState<number[]>([0])
   const [results, setResults] = useState<BetResult[]>([])
@@ -176,7 +178,12 @@ export function DiceGame() {
 
       if (won) {
         creditReturn(payout, 'dice', { direction, threshold, roll: generated })
-        playSound(multiplier >= 5 ? 'bigwin' : 'win')
+        if (multiplier >= getBigWinThreshold('dice')) {
+          setBigWin({ amount: payout, multiplier })
+          playSound('bigwin')
+        } else {
+          playSound('win')
+        }
       } else {
         playSound('lose')
       }
@@ -593,6 +600,15 @@ export function DiceGame() {
           </div>
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        gameSlug="dice"
+        gameTitle="Dice"
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

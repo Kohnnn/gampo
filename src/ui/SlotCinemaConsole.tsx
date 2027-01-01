@@ -24,6 +24,7 @@ import {
 import { audioEngine, bgmEngine, playSound } from '../core/audio'
 import { computeHuntSummary, useBonusHuntStore } from '../core/bonusHuntStore'
 import { formatCredits, round2 } from '../core/format'
+import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../core/oddsModeStore'
 import { useWalletStore } from '../core/walletStore'
 import {
   STANDALONE_SLOT_IDS,
@@ -155,6 +156,8 @@ export function SlotCinemaConsole({
   const queuedBonuses = useBonusHuntStore((s) => s.queuedBonuses)
   const collectMode = useBonusHuntStore((s) => s.collectMode)
   const huntSummary = useMemo(() => computeHuntSummary(queuedBonuses), [queuedBonuses])
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
 
   const [autoOpen, setAutoOpen] = useState(false)
   const [switcherOpen, setSwitcherOpen] = useState(false)
@@ -831,9 +834,21 @@ export function SlotCinemaConsole({
           >
             <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
               <div>
-                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-sky-300">
-                  Studio Arcade
-                </p>
+                <div className="flex items-center gap-2">
+                  <p className="text-[10px] font-black uppercase tracking-[0.2em] text-sky-300">
+                    Studio Arcade
+                  </p>
+                  <span
+                    className="rounded-full border px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wider"
+                    style={{
+                      borderColor: `${oddsCfg.accentHex}66`,
+                      background: `${oddsCfg.accentHex}1c`,
+                      color: oddsCfg.accentHex,
+                    }}
+                  >
+                    {oddsCfg.shortLabel} Odds
+                  </span>
+                </div>
                 <h2 className="text-base font-black text-white">All 21 Slots</h2>
               </div>
               <button
@@ -863,6 +878,7 @@ export function SlotCinemaConsole({
               {filteredSlots.map((id) => {
                 const tpl = slotTemplates[id]
                 const active = id === currentSlotId
+                const liveRtpPct = oddsBoostedRtp(tpl.nominalRtpPct, oddsMode)
                 return (
                   <button
                     key={id}
@@ -889,9 +905,24 @@ export function SlotCinemaConsole({
                           Max {tpl.maxWin}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-[11px] text-slate-400">
-                        {tpl.mechanicBadge} · {tpl.volatility} · {tpl.nominalRtpPct.toFixed(1)}% RTP
-                      </p>
+                      <div className="mt-0.5 flex items-center justify-between gap-1.5">
+                        <p className="truncate text-[11px] text-slate-400 tabular-nums">
+                          {tpl.mechanicBadge} · {tpl.volatility} ·{' '}
+                          <span className="font-bold" style={{ color: oddsCfg.accentHex }}>
+                            {liveRtpPct.toFixed(1)}% RTP
+                          </span>
+                        </p>
+                        <span
+                          className="shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider"
+                          style={{
+                            borderColor: `${oddsCfg.accentHex}55`,
+                            background: `${oddsCfg.accentHex}18`,
+                            color: oddsCfg.accentHex,
+                          }}
+                        >
+                          {oddsCfg.shortLabel}
+                        </span>
+                      </div>
                     </div>
                   </button>
                 )

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Flame, Percent, Rocket, TrendingDown, TrendingUp, X } from 'lucide-react'
-import { GameWorkspace } from '../../ui/GameWorkspace'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { formatMultiplier, round2 } from '../../core/format'
 import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
@@ -137,6 +138,7 @@ export function LimboGame() {
   const oddsMode = oddsModeStore((state) => state.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtp = oddsBoostedRtp(HOUSE_EDGE_FACTOR, oddsMode)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
 
   const [target, setTarget] = useState(2)
   const [displayValue, setDisplayValue] = useState(1.0)
@@ -207,7 +209,12 @@ export function LimboGame() {
 
         if (won) {
           creditReturn(payout, 'limbo', { target, chance, roll: receipt.roll })
-          playSound(target >= 10 ? 'bigwin' : 'win')
+          if (target >= getBigWinThreshold('limbo')) {
+            setBigWin({ amount: payout, multiplier: target })
+            playSound('bigwin')
+          } else {
+            playSound('win')
+          }
         } else {
           playSound('lose')
         }
@@ -692,6 +699,15 @@ export function LimboGame() {
           </div>
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        gameSlug="limbo"
+        gameTitle="Limbo"
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

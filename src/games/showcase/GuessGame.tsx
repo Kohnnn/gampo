@@ -4,6 +4,8 @@ import { Crosshair, Flame, Snowflake, Target } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextInt } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
 
@@ -92,11 +94,13 @@ export function GuessGame() {
 
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const effectiveRtp = oddsBoostedRtp(0.97, oddsMode)
 
   const probability = 1 / range
   const multiplier = useMemo(
-    () => Math.round((Math.max(1.05, Math.min(80, 0.96 / probability)) + Number.EPSILON) * 100) / 100,
-    [probability],
+    () => Math.round((Math.max(1.05, Math.min(80, effectiveRtp / probability)) + Number.EPSILON) * 100) / 100,
+    [effectiveRtp, probability],
   )
 
   const guessPct = range > 1 ? ((guess - 1) / (range - 1)) * 100 : 0
@@ -121,7 +125,7 @@ export function GuessGame() {
             ? `Hidden target was ${hidden} — ${hidden - guess} higher than your pin`
             : `Hidden target was ${hidden} — ${guess - hidden} lower than your pin`,
       )
-      if (won && multiplier >= 5) {
+      if (won && multiplier >= getBigWinThreshold('guess')) {
         setBigWin({ amount: payout, multiplier })
         playSound('bigwin')
       } else {
@@ -389,6 +393,8 @@ export function GuessGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="guess"
+        gameTitle="Guess"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

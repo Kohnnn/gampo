@@ -6,6 +6,8 @@ import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier, oddsWinChance } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
@@ -38,6 +40,9 @@ export function CoinFlipGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const stepMultiplier = oddsPayoutMultiplier(1.85, 0.98, oddsMode)
+  const effectiveWinChance = oddsWinChance(0.5, oddsMode)
 
   useEffect(() => {
     if (!bigWin) return undefined
@@ -46,13 +51,14 @@ export function CoinFlipGame() {
   }, [bigWin])
 
   const flip = useCallback(() => {
-    const nextFace: CoinFace = nextFloat('coinflip:outcome') >= 0.5 ? 'heads' : 'tails'
+    const wonFlip = nextFloat('coinflip:outcome') < effectiveWinChance
+    const nextFace: CoinFace = wonFlip ? choice : choice === 'heads' ? 'tails' : 'heads'
     setFace(nextFace)
     setLanded(false)
     setSpinning(true)
     setRoundKey((value) => value + 1)
     playSound('flip')
-  }, [])
+  }, [choice, effectiveWinChance])
 
   const startRound = useCallback(
     (amount: number, isAuto: boolean) => {
@@ -123,7 +129,7 @@ export function CoinFlipGame() {
       }
 
       const nextStreak = streak + 1
-      const nextMultiplier = Number((multiplier * 1.85).toFixed(2))
+      const nextMultiplier = Number((multiplier * stepMultiplier).toFixed(2))
       setStreak(nextStreak)
       setMultiplier(nextMultiplier)
       playSound('win')
@@ -156,7 +162,7 @@ export function CoinFlipGame() {
         resolve({ profit: net, won: true })
       }
     },
-    [choice, creditReturn, multiplier, stake, streak],
+    [choice, creditReturn, multiplier, stake, stepMultiplier, streak],
   )
 
   const cashOut = useCallback(() => {
@@ -181,7 +187,7 @@ export function CoinFlipGame() {
     setResults((current) => [result, ...current].slice(0, 10))
     setActive(false)
     setLanded(false)
-    if (multiplier >= 5) {
+    if (multiplier >= getBigWinThreshold('coinflip')) {
       setBigWin({ amount: payout, multiplier })
       playSound('bigwin')
     } else {
@@ -199,7 +205,7 @@ export function CoinFlipGame() {
       onAutoTick={onAutoTick}
       activeRound={active}
       onCashOut={canCashOut ? cashOut : undefined}
-      expectedMultiplier={active ? round2(multiplier * 1.85) : 1.85}
+      expectedMultiplier={active ? round2(multiplier * stepMultiplier) : stepMultiplier}
       results={results}
       betDockChildren={
         <div className="space-y-2">
@@ -242,7 +248,7 @@ export function CoinFlipGame() {
       <div className="mx-auto max-w-3xl space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-1 text-xs font-black text-[var(--accent-gold)] tabular-nums">
-            {active ? `${multiplier.toFixed(2)}× · ${streak} Streak` : `Side: ${choice.toUpperCase()} · 1.85×`}
+            {active ? `${multiplier.toFixed(2)}× · ${streak} Streak` : `Side: ${choice.toUpperCase()} · ${stepMultiplier.toFixed(2)}×`}
           </span>
 
           <div
@@ -270,11 +276,11 @@ export function CoinFlipGame() {
             <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-[var(--accent-gold)]">
               <Flame className="h-3.5 w-3.5" /> Streak Multiplier Ladder
             </span>
-            <span className="font-bold text-[var(--text-muted)] tabular-nums">1.85× per consecutive hit</span>
+            <span className="font-bold text-[var(--text-muted)] tabular-nums">{stepMultiplier.toFixed(2)}× per consecutive hit</span>
           </div>
           <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
             {STREAK_RUNGS.map((rung) => {
-              const rungMult = Number(Math.pow(1.85, rung).toFixed(2))
+              const rungMult = Number(Math.pow(stepMultiplier, rung).toFixed(2))
               const hit = streak >= rung
               const nextUp = active && streak + 1 === rung
               return (
@@ -329,6 +335,8 @@ export function CoinFlipGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="coinflip"
+        gameTitle="Coinflip"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

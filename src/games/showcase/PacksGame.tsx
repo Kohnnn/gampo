@@ -5,6 +5,8 @@ import confetti from 'canvas-confetti'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextFloat, nextInt, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
@@ -93,8 +95,10 @@ const RARITY_META: Record<
 
 const RARITY_KEYS: CardRarity[] = ['common', 'rare', 'epic', 'legendary', 'mythic']
 
-function drawCardRarity(kind: PackKind, index: number): CardRarity {
-  const boost = kind === 'mythic' ? 1.35 : kind === 'rare' ? 1.15 : 1
+function drawCardRarity(kind: PackKind, index: number, oddsMode: OddsMode = 'strict'): CardRarity {
+  const baseBoost = kind === 'mythic' ? 1.35 : kind === 'rare' ? 1.15 : 1
+  const modeLift = oddsMode === 'lucky' ? 1.25 : oddsMode === 'balanced' ? 1.1 : 1
+  const boost = baseBoost * modeLift
   const weights = RARITY_KEYS.map((r) => (r === 'common' ? RARITY_META[r].weight / boost : RARITY_META[r].weight * boost))
   const total = weights.reduce((sum, w) => sum + w, 0)
   let cursor = nextFloat(`packs:${kind}:rarity:${index}:${Date.now()}`) * total
@@ -254,6 +258,7 @@ export function PacksGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
 
   const [kind, setKind] = useState<PackKind>('rare')
   const [packSize, setPackSize] = useState<PackSize>(5)
@@ -286,7 +291,7 @@ export function PacksGame() {
       }
       const hasHigh = finalCards.some((c) => c.rarity === 'legendary' || c.rarity === 'mythic')
       playSound(hasHigh || totalMult >= 2.5 ? 'bigwin' : won ? 'win' : 'drop')
-      if (totalMult >= 5) {
+      if (totalMult >= getBigWinThreshold('packs')) {
         setBigWin({ amount: payout, multiplier: totalMult })
       } else if (hasHigh || totalMult >= 2) {
         confetti({ particleCount: 95, spread: 75, origin: { y: 0.56 } })
@@ -324,14 +329,14 @@ export function PacksGame() {
 
       const scaleFactor = packSize === 3 ? 1.55 : 1
       const generated: FoilCard[] = Array.from({ length: packSize }, (_, idx) => {
-        const rarity = drawCardRarity(kind, idx)
+        const rarity = drawCardRarity(kind, idx, oddsMode)
         const names = PACK_CONFIG[kind].pool[rarity]
         const name = names[nextInt(`packs:name:${idx}:${Date.now()}`, names.length)]
         return {
           id: `card-${Date.now()}-${idx}`,
           name,
           rarity,
-          multiplier: round2(RARITY_META[rarity].mult * scaleFactor),
+          multiplier: oddsPayoutMultiplier(round2(RARITY_META[rarity].mult * scaleFactor), 0.96, oddsMode),
           revealed: instantReveal,
         }
       })
@@ -351,7 +356,7 @@ export function PacksGame() {
       }, 480)
       return { profit: 0, won: false }
     },
-    [finalizePack, kind, packSize, phase, placeStake],
+    [finalizePack, kind, oddsMode, packSize, phase, placeStake],
   )
 
   const handlePlay = useCallback(
@@ -405,7 +410,7 @@ export function PacksGame() {
       supportsAuto
       onAutoTick={handleAutoTick}
       activeRound={isRoundBusy}
-      expectedMultiplier={pack.expectedMult}
+      expectedMultiplier={oddsPayoutMultiplier(pack.expectedMult, 0.96, oddsMode)}
       results={results}
       betDockChildren={
         <div className="space-y-3">
@@ -649,6 +654,8 @@ export function PacksGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="packs"
+        gameTitle="Packs"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

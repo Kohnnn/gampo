@@ -35,6 +35,7 @@ import {
 } from '../core/oddsModeStore'
 import { audioEngine, playSound } from '../core/audio'
 import type { LedgerEntry } from '../core/types'
+import { LiveMissionPill } from './LiveMissionPill'
 
 export interface HeaderProps {
   onFairness?: () => void
@@ -429,15 +430,11 @@ export function Header({
           </div>
         </div>
 
-        {/* Right: Instant Game Search, Audio, ChatDock Toggle, VIP, Fairness, Settings */}
-        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+        {/* Right: Instant Game Search, Audio, Live Quest Pill, Odds Mode, ChatDock Toggle, VIP, Fairness, Settings */}
+        <div className="flex shrink-0 items-center gap-1 2xl:gap-1.5">
           {/* Instant game search */}
           <div ref={searchContainerRef} className="relative">
-            <div
-              className={`items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1.5 transition focus-within:border-[var(--accent-secondary)] ${
-                chatOpen ? 'hidden xl:flex' : 'hidden lg:flex'
-              }`}
-            >
+            <div className="hidden items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1.5 transition focus-within:border-[var(--accent-secondary)] 2xl:flex">
               <Search className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
               <input
                 ref={searchInputRef}
@@ -451,7 +448,7 @@ export function Header({
                 onKeyDown={handleSearchKeyDown}
                 placeholder="Search games…"
                 aria-label="Search games"
-                className="w-32 bg-transparent text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] 2xl:w-44"
+                className="w-32 bg-transparent text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] 2xl:w-36"
               />
               {query ? (
                 <button
@@ -477,9 +474,7 @@ export function Header({
               }}
               aria-label="Search games"
               title="Search games (Ctrl+K)"
-              className={`h-9 w-9 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] ${
-                chatOpen ? 'grid xl:hidden' : 'grid lg:hidden'
-              }`}
+              className="grid h-9 w-9 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] 2xl:hidden"
             >
               <Search className="h-4 w-4" />
             </button>
@@ -490,7 +485,7 @@ export function Header({
                 aria-label="Game search results"
                 className="absolute right-0 top-12 z-50 w-[min(360px,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-[0_18px_44px_rgba(0,0,0,0.55)]"
               >
-                <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2.5 lg:hidden">
+                <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2.5 2xl:hidden">
                   <Search className="h-4 w-4 text-[var(--text-muted)]" />
                   <input
                     autoFocus
@@ -567,6 +562,9 @@ export function Header({
           >
             {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
+
+          {/* Live Quest Tracker / 1-Click Mission Claim Pill */}
+          <LiveMissionPill className={chatOpen ? 'hidden xl:flex' : 'hidden md:flex'} />
 
           {/* 3-Mode Practice Odds Quick-Switch Pill */}
           <div ref={oddsContainerRef} className="relative">
@@ -706,7 +704,7 @@ export function Header({
             to="/vip"
             title={`VIP Club · ${activeVipTier.name} Level ${level}`}
             className={`items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-bold capitalize text-[var(--text-primary)] transition hover:border-[var(--accent-gold)]/50 hover:bg-[var(--bg-surface-hover)] ${
-              chatOpen ? 'hidden xl:inline-flex' : 'hidden md:inline-flex'
+              chatOpen ? 'hidden 2xl:inline-flex' : 'hidden xl:inline-flex'
             }`}
           >
             <Crown className="h-3.5 w-3.5" style={{ color: activeVipTier.accent }} />

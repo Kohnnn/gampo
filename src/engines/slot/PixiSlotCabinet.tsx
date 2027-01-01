@@ -1,8 +1,11 @@
 import { Application, Assets, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { Award, Crown, Flame, Gem, Info, Sparkles, Trophy, Zap } from 'lucide-react'
+import { Award, Crown, Flame, Gem, Gift, Info, Sparkles, Trophy, Zap } from 'lucide-react'
 import { playSound } from '../../core/audio'
 import { classifyWinTier, type WinTierSpec } from '../../core/bigWinThresholds'
+import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
+import { progressionStore } from '../../core/progressionStore'
+import { walletStore } from '../../core/walletStore'
 import {
   getSlotTemplate,
   type SlotAtmosphere,
@@ -587,6 +590,46 @@ const MASCOT_IDLE_SPARKS: ReadonlyArray<{ leftPct: number; bottomPct: number; si
       durationSec: Number((2.4 + (idx % 3) * 0.65).toFixed(2)),
     }
   })
+
+const MASCOT_HYPE_CALLOUTS: Partial<Record<SlotSignatureMechanic, readonly string[]>> = {
+  'duel-vs': ["LET'S RIDE!", 'LOCKED & LOADED!', 'DRAW AT DAWN!'],
+  'orb-accumulator': ['FEEL THE THUNDER!', 'FORTUNE FAVORS US!', 'OLYMPUS RISES!'],
+  'hold-and-win': ['VAULT READY!', 'LOCKED & LOADED!', 'CRACK THE SAFE!'],
+  'katana-xsplit': ['LOCKED & LOADED!', 'RAZOR SHARP!', 'FORTUNE FAVORS US!'],
+  'book-expand': ['FORTUNE FAVORS US!', 'TURN THE PAGE!', 'ANCIENT POWER!'],
+  'collector-trail': ["LET'S RIDE!", 'BIG CATCH AHEAD!', 'FORTUNE FAVORS US!'],
+  'megaways-tracker': ["LET'S RIDE!", 'MAX WAYS READY!', 'FORTUNE FAVORS US!'],
+  'xnudge-express': ["LET'S RIDE!", 'FULL STEAM AHEAD!', 'LOCKED & LOADED!'],
+  'thunder-sync': ['FEEL THE THUNDER!', 'SYNCED & READY!', 'LOCKED & LOADED!'],
+  'charge-meter': ['FEEL THE THUNDER!', 'LOCKED & LOADED!', 'MAX CHARGE!'],
+  'multiplier-spots': ['FORTUNE FAVORS US!', 'SWEET STREAK!', "LET'S RIDE!"],
+  'roaming-lanterns': ['FORTUNE FAVORS US!', 'SPIRITS ALIGNED!', 'GLOW BRIGHT!'],
+  'sandstorm-chain': ['FORTUNE FAVORS US!', 'SANDS SHIFTING!', 'VAULT READY!'],
+  'vegas-wheel': ["LET'S RIDE!", 'SPIN FOR GOLD!', 'FORTUNE FAVORS US!'],
+}
+
+const DEFAULT_MASCOT_HYPE_CALLOUTS: readonly string[] = [
+  "LET'S RIDE!",
+  'FEEL THE THUNDER!',
+  'LOCKED & LOADED!',
+  'VAULT READY!',
+  'FORTUNE FAVORS US!',
+]
+
+function getMascotHypeCallout(mechanic: SlotSignatureMechanic, tapIndex: number): string {
+  const pool = MASCOT_HYPE_CALLOUTS[mechanic] ?? DEFAULT_MASCOT_HYPE_CALLOUTS
+  return pool[Math.abs(tapIndex) % pool.length] ?? "LET'S RIDE!"
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '')
+  const num = Number.parseInt(clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean, 16)
+  if (!Number.isFinite(num)) return `rgba(255, 212, 59, ${alpha})`
+  const r = (num >> 16) & 255
+  const g = (num >> 8) & 255
+  const b = num & 255
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
 
 function getMascotCelebrateCallout(mechanic: SlotSignatureMechanic): string {
   return MASCOT_CELEBRATE_CALLOUTS[mechanic] ?? 'JACKPOT!'
@@ -2164,6 +2207,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const [mascotFailed, setMascotFailed] = useState(false)
   const [mascotMood, setMascotMood] = useState<MascotMood>('idle')
   const [mascotAttacking, setMascotAttacking] = useState(false)
+  const [mascotHypeCallout, setMascotHypeCallout] = useState<string | null>(null)
+  const [mascotHypeTick, setMascotHypeTick] = useState(0)
+  const [mascotHypeActive, setMascotHypeActive] = useState(false)
   const [calloutStamp, setCalloutStamp] = useState<CalloutStampState | null>(null)
   const [hudTelemetry, setHudTelemetry] = useState<CinemaHudTelemetry>(() => defaultTelemetryForTemplate(template))
   const [celebration, setCelebration] = useState<WinCelebrationState | null>(null)
@@ -2171,8 +2217,20 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const [celebrationSkipped, setCelebrationSkipped] = useState(false)
   const [celebrationTierPulse, setCelebrationTierPulse] = useState(0)
 
+  const reducedMotion = walletStore((s) => s.reducedMotion)
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
+  const liveRtpPct = oddsBoostedRtp(template.nominalRtpPct, oddsMode)
+
   const mascotResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mascotAttackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mascotHypeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mascotHypeFlexTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mascotHypeCountRef = useRef(0)
+  const mascotCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const mascotRigStateRef = useRef<MascotChoreographyState>('idle')
+  const mascotAccentHexRef = useRef<string>(template.atmosphere.accentHex)
+  const mascotBurstRef = useRef<{ id: number; startedAt: number } | null>(null)
   const calloutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const celebrationAutoHideRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -2246,6 +2304,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     setHudTelemetry(defaultTelemetryForTemplate(template))
     setCelebration(null)
     setMascotMood('idle')
+    setMascotHypeCallout(null)
+    setMascotHypeActive(false)
+    mascotBurstRef.current = null
     clearAttackAndCallout()
   }, [backdropUrl, clearAttackAndCallout, template])
 
@@ -2260,10 +2321,39 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     return () => {
       if (mascotResetTimerRef.current) clearTimeout(mascotResetTimerRef.current)
       if (mascotAttackTimerRef.current) clearTimeout(mascotAttackTimerRef.current)
+      if (mascotHypeTimerRef.current) clearTimeout(mascotHypeTimerRef.current)
+      if (mascotHypeFlexTimerRef.current) clearTimeout(mascotHypeFlexTimerRef.current)
       if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current)
       if (celebrationAutoHideRef.current) clearTimeout(celebrationAutoHideRef.current)
     }
   }, [])
+
+  const handleMascotHypeTap = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation()
+      const tapIdx = mascotHypeCountRef.current
+      mascotHypeCountRef.current += 1
+      const callout = getMascotHypeCallout(template.signatureMechanic, tapIdx)
+      setMascotHypeCallout(callout)
+      setMascotHypeTick((t) => t + 1)
+      setMascotHypeActive(true)
+      mascotBurstRef.current = { id: tapIdx + 1, startedAt: performance.now() }
+      playSound('chip', { rate: 1.06 + (tapIdx % 3) * 0.08 })
+
+      if (mascotHypeFlexTimerRef.current) clearTimeout(mascotHypeFlexTimerRef.current)
+      mascotHypeFlexTimerRef.current = setTimeout(() => {
+        mascotHypeFlexTimerRef.current = null
+        setMascotHypeActive(false)
+      }, 620)
+
+      if (mascotHypeTimerRef.current) clearTimeout(mascotHypeTimerRef.current)
+      mascotHypeTimerRef.current = setTimeout(() => {
+        mascotHypeTimerRef.current = null
+        setMascotHypeCallout(null)
+      }, 1750)
+    },
+    [template.signatureMechanic],
+  )
 
   // Keep refs synced for instant Spacebar/click skip during Beat 4 celebration
   useEffect(() => {
@@ -5780,6 +5870,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               : 15,
       )
     : null
+  const celebrationTargetTierSpec: WinTierSpec | null = celebration
+    ? classifyWinTier(celebration.ratio)
+    : null
+  const celebrationChestSpec: WinTierSpec | null =
+    celebration && !celebration.isReplay && celebrationTargetTierSpec && celebrationTargetTierSpec.bonusGcDrop > 0
+      ? celebrationTargetTierSpec
+      : null
   const DisplayMedallionIcon =
     displayTierId === 'epic'
       ? Flame
@@ -5794,6 +5891,250 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const accentHex = template.atmosphere.accentHex
 
   const mascotRigState: MascotChoreographyState = mascotAttacking ? 'attack' : mascotMood
+  mascotRigStateRef.current = mascotRigState
+  mascotAccentHexRef.current = accentHex
+
+  // 60fps Deterministic HTML5 <canvas> Mascot Aura & VFX Layer (skips RAF cleanly when reducedMotion is true)
+  useEffect(() => {
+    const canvas = mascotCanvasRef.current
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return undefined
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    if (!cinemaMode || mascotFailed || reducedMotion || prefersReduced) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      return undefined
+    }
+
+    let rafId = 0
+    let width = 0
+    let height = 0
+
+    const syncCanvasSize = () => {
+      const rect = canvas.getBoundingClientRect()
+      const nextW = Math.max(1, Math.floor(rect.width))
+      const nextH = Math.max(1, Math.floor(rect.height))
+      if (nextW === width && nextH === height) return
+      width = nextW
+      height = nextH
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      canvas.width = Math.max(1, Math.floor(width * dpr))
+      canvas.height = Math.max(1, Math.floor(height * dpr))
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+
+    syncCanvasSize()
+    window.addEventListener('resize', syncCanvasSize)
+
+    const drawVfx = (now: number) => {
+      syncCanvasSize()
+      ctx.clearRect(0, 0, width, height)
+
+      const t = now * 0.001
+      const state = mascotRigStateRef.current
+      const accent = mascotAccentHexRef.current
+      const cx = width * 0.52
+      const cy = height * 0.58
+
+      if (state === 'celebrate') {
+        // Dramatic Golden Victory Spotlight Stage Cone descending from top-center
+        const coneGrad = ctx.createLinearGradient(cx, 0, cx, height * 0.96)
+        coneGrad.addColorStop(0, 'rgba(255, 243, 191, 0.42)')
+        coneGrad.addColorStop(0.5, 'rgba(255, 212, 59, 0.24)')
+        coneGrad.addColorStop(1, 'rgba(245, 159, 0, 0.02)')
+        ctx.save()
+        ctx.beginPath()
+        ctx.moveTo(cx - width * 0.12, 0)
+        ctx.lineTo(cx + width * 0.12, 0)
+        ctx.lineTo(cx + width * 0.48, height * 0.96)
+        ctx.lineTo(cx - width * 0.48, height * 0.96)
+        ctx.closePath()
+        ctx.fillStyle = coneGrad
+        ctx.fill()
+        ctx.restore()
+
+        // Rising spinning golden coin sparkles
+        for (let i = 0; i < 18; i += 1) {
+          const u1 = deterministicUnit(i * 17.3 + 3.1)
+          const u2 = deterministicUnit(i * 29.7 + 9.4)
+          const life = (t * (0.48 + u1 * 0.45) + u2) % 1
+          const px = cx + (u1 - 0.5) * width * 0.78 + Math.sin(t * 3.1 + i * 1.4) * 10
+          const py = height * (0.94 - life * 0.86)
+          const alpha = Math.sin(life * Math.PI) * 0.92
+          const r = 2.6 + (i % 3) * 1.35
+          const spinX = Math.max(0.24, Math.abs(Math.cos(t * (5.2 + u2 * 3.4) + i)))
+
+          ctx.save()
+          ctx.globalAlpha = alpha
+          ctx.translate(px, py)
+          if (i % 3 === 0) {
+            // 4-point golden star sparkle
+            ctx.fillStyle = '#fff9db'
+            ctx.beginPath()
+            ctx.moveTo(0, -r * 1.5)
+            ctx.lineTo(r * 0.42, -r * 0.42)
+            ctx.lineTo(r * 1.5, 0)
+            ctx.lineTo(r * 0.42, r * 0.42)
+            ctx.lineTo(0, r * 1.5)
+            ctx.lineTo(-r * 0.42, r * 0.42)
+            ctx.lineTo(-r * 1.5, 0)
+            ctx.lineTo(-r * 0.42, -r * 0.42)
+            ctx.closePath()
+            ctx.fill()
+          } else {
+            ctx.scale(spinX, 1)
+            ctx.beginPath()
+            ctx.arc(0, 0, r, 0, Math.PI * 2)
+            ctx.fillStyle = '#ffd43b'
+            ctx.fill()
+            ctx.lineWidth = 0.9
+            ctx.strokeStyle = '#fff9db'
+            ctx.stroke()
+          }
+          ctx.restore()
+        }
+      } else if (state === 'tease' || state === 'attack') {
+        // Intensified charging energy rings
+        const isAttack = state === 'attack'
+        const ringCount = isAttack ? 3 : 2
+        for (let rIdx = 0; rIdx < ringCount; rIdx += 1) {
+          const cycle = (t * (isAttack ? 2.1 : 1.35) + rIdx / ringCount) % 1
+          const radius = (isAttack ? 22 : 26) + (1 - cycle) * Math.min(width, height) * 0.34
+          const alpha = Math.sin(cycle * Math.PI) * (isAttack ? 0.78 : 0.56)
+          ctx.save()
+          ctx.beginPath()
+          ctx.arc(cx, cy, radius, 0, Math.PI * 2)
+          ctx.lineWidth = isAttack ? 2.6 : 1.8
+          ctx.strokeStyle = rIdx % 2 === 0 ? hexToRgba(accent, alpha) : `rgba(255, 212, 59, ${alpha})`
+          ctx.stroke()
+          ctx.restore()
+        }
+
+        // Rapid inward spark streams rushing toward hero core
+        const streamCount = isAttack ? 22 : 16
+        for (let i = 0; i < streamCount; i += 1) {
+          const angle = (i / streamCount) * Math.PI * 2 + Math.sin(t * 1.4 + i) * 0.14
+          const speed = isAttack ? 2.4 : 1.55
+          const progress = (t * speed + deterministicUnit(i * 13.7)) % 1
+          const maxDist = Math.min(width, height) * 0.48
+          const headDist = maxDist * (1 - progress)
+          const tailDist = Math.min(maxDist, headDist + (isAttack ? 22 : 14))
+          const alpha = Math.sin(progress * Math.PI) * (isAttack ? 0.95 : 0.74)
+
+          ctx.save()
+          ctx.beginPath()
+          ctx.moveTo(cx + Math.cos(angle) * tailDist, cy + Math.sin(angle) * tailDist)
+          ctx.lineTo(cx + Math.cos(angle) * headDist, cy + Math.sin(angle) * headDist)
+          ctx.lineWidth = isAttack ? 2.2 : 1.5
+          ctx.lineCap = 'round'
+          ctx.strokeStyle = i % 3 === 0 ? `rgba(255, 243, 191, ${alpha})` : hexToRgba(accent, alpha)
+          ctx.stroke()
+          ctx.restore()
+        }
+      } else {
+        // Idle (or subtle near-miss): rising theme-colored glowing embers + orbiting magic rune particles
+        const emberColor = state === 'near-miss' ? '#f87171' : accent
+        for (let i = 0; i < 14; i += 1) {
+          const u1 = deterministicUnit(i * 11.9 + 1.7)
+          const u2 = deterministicUnit(i * 23.3 + 5.1)
+          const life = (t * (0.24 + u1 * 0.22) + u2) % 1
+          const px = width * (0.14 + u1 * 0.74) + Math.sin(t * 1.8 + i * 1.9) * 8
+          const py = height * (0.94 - life * 0.78)
+          const alpha = Math.sin(life * Math.PI) * 0.72
+          const radius = 1.6 + (i % 3) * 0.95
+
+          ctx.save()
+          ctx.beginPath()
+          ctx.arc(px, py, radius * 2.1, 0, Math.PI * 2)
+          ctx.fillStyle = hexToRgba(emberColor, alpha * 0.26)
+          ctx.fill()
+          ctx.beginPath()
+          ctx.arc(px, py, radius, 0, Math.PI * 2)
+          ctx.fillStyle = i % 4 === 0 ? `rgba(255, 243, 191, ${alpha})` : hexToRgba(emberColor, alpha)
+          ctx.fill()
+          ctx.restore()
+        }
+
+        // Orbiting magic rune diamond glints
+        const rx = Math.min(width * 0.36, 74)
+        const ry = Math.min(height * 0.14, 34)
+        for (let i = 0; i < 8; i += 1) {
+          const theta = t * (0.72 + (i % 2) * 0.26) + (i / 8) * Math.PI * 2
+          const ox = cx + Math.cos(theta) * rx
+          const oy = cy - height * 0.04 + Math.sin(theta) * ry + Math.sin(i * 2.3) * 18
+          const pulse = 0.42 + 0.48 * Math.sin(t * 2.8 + i * 1.3)
+          const sz = 2.4 + (i % 2) * 1.2
+
+          ctx.save()
+          ctx.translate(ox, oy)
+          ctx.rotate(t * 1.2 + i)
+          ctx.beginPath()
+          ctx.moveTo(0, -sz)
+          ctx.lineTo(sz * 0.75, 0)
+          ctx.lineTo(0, sz)
+          ctx.lineTo(-sz * 0.75, 0)
+          ctx.closePath()
+          ctx.fillStyle = i % 2 === 0 ? hexToRgba(emberColor, pulse) : `rgba(255, 243, 191, ${pulse * 0.85})`
+          ctx.fill()
+          ctx.restore()
+        }
+      }
+
+      // Instant deterministic radial spark burst on Hero Mascot tap!
+      const burst = mascotBurstRef.current
+      if (burst) {
+        const elapsed = (now - burst.startedAt) * 0.001
+        if (elapsed >= 0 && elapsed < 0.72) {
+          const u = elapsed / 0.72
+          const easeOut = 1 - Math.pow(1 - u, 2.4)
+          const fade = Math.max(0, 1 - u)
+
+          // Crisp expanding tap shockwave ring
+          ctx.save()
+          ctx.beginPath()
+          ctx.arc(cx, cy, 14 + easeOut * Math.min(width, height) * 0.42, 0, Math.PI * 2)
+          ctx.lineWidth = 2.5 * fade + 0.6
+          ctx.strokeStyle = `rgba(255, 243, 191, ${fade * 0.85})`
+          ctx.stroke()
+          ctx.restore()
+
+          // 20 deterministic radial spark streaks
+          for (let i = 0; i < 20; i += 1) {
+            const angle = (i / 20) * Math.PI * 2 + (burst.id % 5) * 0.19
+            const reach = (0.28 + deterministicUnit(i * 19.1 + burst.id) * 0.24) * Math.min(width, height)
+            const dist = 10 + easeOut * reach
+            const tail = Math.max(6, dist - 14 * fade)
+            ctx.save()
+            ctx.beginPath()
+            ctx.moveTo(cx + Math.cos(angle) * tail, cy + Math.sin(angle) * tail)
+            ctx.lineTo(cx + Math.cos(angle) * dist, cy + Math.sin(angle) * dist)
+            ctx.lineWidth = 2.2 * fade + 0.7
+            ctx.lineCap = 'round'
+            ctx.strokeStyle = i % 2 === 0 ? `rgba(255, 212, 59, ${fade})` : hexToRgba(accent, fade)
+            ctx.stroke()
+            ctx.restore()
+          }
+        } else if (elapsed >= 0.72) {
+          mascotBurstRef.current = null
+        }
+      }
+
+      rafId = window.requestAnimationFrame(drawVfx)
+    }
+
+    rafId = window.requestAnimationFrame(drawVfx)
+    return () => {
+      window.cancelAnimationFrame(rafId)
+      window.removeEventListener('resize', syncCanvasSize)
+      ctx.clearRect(0, 0, width, height)
+    }
+  }, [cinemaMode, mascotFailed, reducedMotion])
+
   const mascotRigClass =
     mascotRigState === 'attack'
       ? 'gampo-mascot-attack'
@@ -5805,11 +6146,12 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             ? 'gampo-mascot-nearmiss'
             : 'gampo-mascot-idle'
   const mascotBubbleText =
-    mascotRigState === 'celebrate'
+    mascotHypeCallout ??
+    (mascotRigState === 'celebrate'
       ? getMascotCelebrateCallout(template.signatureMechanic)
       : mascotRigState === 'near-miss'
         ? 'SO CLOSE!'
-        : null
+        : null)
 
   const renderLeftWingMechanicTower = () => {
     const sig = template.signatureMechanic
@@ -6197,6 +6539,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           0%, 100% { transform: translateY(0px); }
           50% { transform: translateY(-9px); }
         }
+        @keyframes gampoMascotHypeFlex {
+          0% { transform: scale(1) translateY(0px) rotate(0deg); }
+          22% { transform: scale(1.11, 0.93) translateY(-10px) rotate(-2.5deg); }
+          48% { transform: scale(0.96, 1.07) translateY(-14px) rotate(2deg); }
+          74% { transform: scale(1.04) translateY(-4px) rotate(-1deg); }
+          100% { transform: scale(1) translateY(0px) rotate(0deg); }
+        }
         @keyframes gampoBonusPulse {
           0%, 100% { opacity: 0.72; }
           50% { opacity: 1; }
@@ -6358,8 +6707,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             <div className="text-[9px] font-black uppercase tracking-wider text-slate-300">
               MAX WIN · <span style={{ color: accentHex }}>{template.maxWin}</span>
             </div>
-            <div className="text-[8.5px] font-medium text-slate-400">
-              RTP {template.nominalRtpPct.toFixed(1)}% · Practice GC
+            <div className="text-[8.5px] font-semibold text-slate-300 tabular-nums">
+              <span style={{ color: oddsCfg.accentHex }}>
+                {liveRtpPct.toFixed(1)}% RTP · {oddsCfg.shortLabel.toUpperCase()}
+              </span>{' '}
+              · Practice GC
             </div>
           </div>
         </div>
@@ -6371,6 +6723,12 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           data-mascot-state={mascotRigState}
           className="pointer-events-none absolute inset-y-0 right-0 z-[15] hidden w-[21%] max-w-[240px] min-w-[140px] items-end justify-center pb-2 pr-2 md:flex"
         >
+          {/* 60fps Deterministic HTML5 Canvas Mascot Aura & VFX Layer */}
+          <canvas
+            ref={mascotCanvasRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[5] h-full w-full"
+          />
           {/* Theme-tinted Ambient / Charging / Celebratory Halo Ring behind Mascot */}
           <div
             aria-hidden="true"
@@ -6465,22 +6823,22 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             />
           )}
 
-          {/* Floating Mascot Callout Speech Bubble (Celebrate mechanic callout or Near-Miss "SO CLOSE!") */}
+          {/* Floating Mascot Callout Speech Bubble (Hype tap, Celebrate mechanic callout, or Near-Miss "SO CLOSE!") */}
           {mascotBubbleText && (
             <div
-              key={`${mascotRigState}-${mascotBubbleText}`}
+              key={`${mascotRigState}-${mascotHypeTick}-${mascotBubbleText}`}
               className="gampo-callout-pop absolute right-3 top-[10%] z-20 max-w-[175px]"
             >
               <div
                 className="relative rounded-2xl border-2 px-3 py-1.5 text-center shadow-2xl backdrop-blur-md"
                 style={{
-                  borderColor: mascotRigState === 'near-miss' ? '#f87171' : '#ffd43b',
+                  borderColor: !mascotHypeCallout && mascotRigState === 'near-miss' ? '#f87171' : '#ffd43b',
                   background:
-                    mascotRigState === 'near-miss'
+                    !mascotHypeCallout && mascotRigState === 'near-miss'
                       ? 'linear-gradient(150deg, rgba(35, 10, 14, 0.94) 0%, rgba(15, 23, 42, 0.92) 100%)'
                       : `linear-gradient(150deg, rgba(18, 12, 4, 0.94) 0%, ${accentHex}38 100%)`,
                   boxShadow:
-                    mascotRigState === 'near-miss'
+                    !mascotHypeCallout && mascotRigState === 'near-miss'
                       ? '0 0 20px rgba(248, 113, 113, 0.48)'
                       : `0 0 24px ${accentHex}75, 0 6px 18px rgba(0, 0, 0, 0.6)`,
                 }}
@@ -6488,7 +6846,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 <span
                   className="block text-[11px] font-black uppercase italic tracking-[0.12em]"
                   style={{
-                    color: mascotRigState === 'near-miss' ? '#fecaca' : '#fff3bf',
+                    color: !mascotHypeCallout && mascotRigState === 'near-miss' ? '#fecaca' : '#fff3bf',
                   }}
                 >
                   {mascotBubbleText}
@@ -6497,65 +6855,84 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                   aria-hidden="true"
                   className="absolute -bottom-1.5 right-7 h-3 w-3 rotate-45 border-b-2 border-r-2"
                   style={{
-                    borderColor: mascotRigState === 'near-miss' ? '#f87171' : '#ffd43b',
-                    background: mascotRigState === 'near-miss' ? 'rgba(24, 15, 24, 0.94)' : 'rgba(18, 12, 4, 0.94)',
+                    borderColor: !mascotHypeCallout && mascotRigState === 'near-miss' ? '#f87171' : '#ffd43b',
+                    background:
+                      !mascotHypeCallout && mascotRigState === 'near-miss'
+                        ? 'rgba(24, 15, 24, 0.94)'
+                        : 'rgba(18, 12, 4, 0.94)',
                   }}
                 />
               </div>
             </div>
           )}
 
-          {/* 5-State Mascot Rig Wrapper */}
-          <div className={`relative flex h-[86%] w-full items-end justify-center ${mascotRigClass}`}>
-            {/* 2 Translucent Offset Motion-Blur Afterimage Layers during Attack Lunge */}
-            {mascotRigState === 'attack' && (
-              <>
-                <img
-                  src={mascotUrl}
-                  alt=""
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 m-auto max-h-full max-w-full object-contain object-bottom"
-                  style={{
-                    opacity: 0.24,
-                    transform: 'translate3d(20px, 2px, 0) scale(0.97)',
-                    filter: `blur(2px) drop-shadow(0 0 18px ${accentHex}) saturate(1.4)`,
-                  }}
-                />
-                <img
-                  src={mascotUrl}
-                  alt=""
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 m-auto max-h-full max-w-full object-contain object-bottom"
-                  style={{
-                    opacity: 0.42,
-                    transform: 'translate3d(10px, 1px, 0) scale(0.99)',
-                    filter: `blur(1px) drop-shadow(0 0 22px ${accentHex}) brightness(1.15)`,
-                  }}
-                />
-              </>
-            )}
+          {/* Interactive 5-State Mascot Rig Button */}
+          <button
+            type="button"
+            aria-label="Hype Hero Mascot"
+            title="Tap hero for hype!"
+            onClick={handleMascotHypeTap}
+            className={`pointer-events-auto relative z-10 flex h-[86%] w-full cursor-pointer items-end justify-center rounded-2xl border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 ${mascotRigClass}`}
+          >
+            <div
+              key={mascotHypeActive ? `hype-flex-${mascotHypeTick}` : 'hype-rest'}
+              className="relative flex h-full w-full items-end justify-center"
+              style={
+                mascotHypeActive && !reducedMotion
+                  ? { animation: 'gampoMascotHypeFlex 600ms cubic-bezier(0.22, 1.28, 0.36, 1) forwards' }
+                  : undefined
+              }
+            >
+              {/* 2 Translucent Offset Motion-Blur Afterimage Layers during Attack Lunge */}
+              {mascotRigState === 'attack' && (
+                <>
+                  <img
+                    src={mascotUrl}
+                    alt=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 m-auto max-h-full max-w-full object-contain object-bottom"
+                    style={{
+                      opacity: 0.24,
+                      transform: 'translate3d(20px, 2px, 0) scale(0.97)',
+                      filter: `blur(2px) drop-shadow(0 0 18px ${accentHex}) saturate(1.4)`,
+                    }}
+                  />
+                  <img
+                    src={mascotUrl}
+                    alt=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 m-auto max-h-full max-w-full object-contain object-bottom"
+                    style={{
+                      opacity: 0.42,
+                      transform: 'translate3d(10px, 1px, 0) scale(0.99)',
+                      filter: `blur(1px) drop-shadow(0 0 22px ${accentHex}) brightness(1.15)`,
+                    }}
+                  />
+                </>
+              )}
 
-            <img
-              src={mascotUrl}
-              alt={`${template.title} hero mascot`}
-              onError={() => setMascotFailed(true)}
-              className="relative z-10 max-h-full max-w-full object-contain object-bottom transition-[filter] duration-200"
-              style={{
-                filter:
-                  mascotRigState === 'attack'
-                    ? `drop-shadow(0 0 32px ${accentHex}) drop-shadow(-10px 0 22px ${accentHex}) brightness(1.22)`
-                    : mascotRigState === 'tease'
-                      ? `drop-shadow(0 0 24px rgba(255, 212, 59, 0.95)) drop-shadow(0 0 12px ${accentHex}) brightness(1.14)`
-                      : mascotRigState === 'celebrate'
-                        ? `drop-shadow(0 0 28px rgba(255, 212, 59, 0.88)) drop-shadow(0 0 16px ${accentHex}) brightness(1.16)`
-                        : mascotRigState === 'near-miss'
-                          ? 'drop-shadow(0 0 16px rgba(248, 113, 113, 0.65)) saturate(0.9)'
-                          : isBonusMode
-                            ? `drop-shadow(0 0 18px ${accentHex}cc) drop-shadow(0 12px 18px rgba(0,0,0,0.72))`
-                            : 'drop-shadow(0 14px 20px rgba(0,0,0,0.78))',
-              }}
-            />
-          </div>
+              <img
+                src={mascotUrl}
+                alt={`${template.title} hero mascot`}
+                onError={() => setMascotFailed(true)}
+                className="relative z-10 max-h-full max-w-full object-contain object-bottom transition-[filter] duration-200"
+                style={{
+                  filter:
+                    mascotRigState === 'attack'
+                      ? `drop-shadow(0 0 32px ${accentHex}) drop-shadow(-10px 0 22px ${accentHex}) brightness(1.22)`
+                      : mascotRigState === 'tease'
+                        ? `drop-shadow(0 0 24px rgba(255, 212, 59, 0.95)) drop-shadow(0 0 12px ${accentHex}) brightness(1.14)`
+                        : mascotRigState === 'celebrate' || mascotHypeActive
+                          ? `drop-shadow(0 0 28px rgba(255, 212, 59, 0.88)) drop-shadow(0 0 16px ${accentHex}) brightness(1.16)`
+                          : mascotRigState === 'near-miss'
+                            ? 'drop-shadow(0 0 16px rgba(248, 113, 113, 0.65)) saturate(0.9)'
+                            : isBonusMode
+                              ? `drop-shadow(0 0 18px ${accentHex}cc) drop-shadow(0 12px 18px rgba(0,0,0,0.72))`
+                              : 'drop-shadow(0 14px 20px rgba(0,0,0,0.78))',
+                }}
+              />
+            </div>
+          </button>
         </div>
       )}
 
@@ -6705,6 +7082,39 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                   </>
                 )}
               </div>
+            )}
+
+            {/* Interactive Bonus Reward Chest Button inside Beat 4 Celebration (MEGA / SUPER / EPIC >= 35x) */}
+            {celebrationChestSpec && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  playSound('caseOpen')
+                  progressionStore.getState().openChestModal({
+                    id: `slot-chest-${celebration.roundKey}`,
+                    title: `${celebrationChestSpec.label} Bonus Chest`,
+                    subtitle: `${template.title} · ${celebration.ratio.toFixed(2)}× (${formatGc(celebration.targetAmount)})`,
+                    tierLabel: `${celebrationChestSpec.label} CHEST`,
+                    accentHex: celebrationChestSpec.accentHex,
+                    gcReward: celebrationChestSpec.bonusGcDrop,
+                    vipXpReward: celebrationChestSpec.bonusVipXp,
+                    relicTitle: celebrationChestSpec.relicTitle,
+                  })
+                  setCelebration(null)
+                }}
+                className="mt-2.5 inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-black uppercase tracking-[0.11em] text-slate-950 shadow-xl transition hover:scale-[1.03] hover:brightness-110 active:scale-[0.98]"
+                style={{
+                  borderColor: '#fff3bf',
+                  background: `linear-gradient(135deg, #fff3bf 0%, ${celebrationChestSpec.accentHex} 55%, ${celebrationChestSpec.secondaryHex} 100%)`,
+                  boxShadow: `0 0 26px ${celebrationChestSpec.accentHex}80, inset 0 1px 0 rgba(255,255,255,0.65)`,
+                }}
+              >
+                <Gift className="h-4 w-4 shrink-0" />
+                <span>
+                  🎁 OPEN BONUS REWARD CHEST (+{celebrationChestSpec.bonusGcDrop.toLocaleString('en-US')} GC)
+                </span>
+              </button>
             )}
 
             <div className="mt-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-300/80">

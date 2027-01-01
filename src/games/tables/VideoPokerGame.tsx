@@ -5,6 +5,8 @@ import confetti from 'canvas-confetti'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import {
@@ -87,6 +89,7 @@ function buildDeck(): VideoPokerCard[] {
 
 export function evaluateVideoPokerHand(
   cards: ReadonlyArray<Pick<VideoPokerCard, 'rank' | 'suit'> & { value?: number }>,
+  oddsMode: OddsMode = 'strict',
 ): VideoPokerEvaluation {
   if (cards.length !== 5) {
     return { tier: 'No Pair', multiplier: 0 }
@@ -111,34 +114,36 @@ export function evaluateVideoPokerHand(
   const isRegularStraight = uniqueVals.length === 5 && uniqueVals[4] - uniqueVals[0] === 4
   const isStraight = isRegularStraight || isWheelStraight
 
+  const scale = (mult: number) => oddsPayoutMultiplier(mult, 0.98, oddsMode)
+
   if (isStraight && isFlush && uniqueVals[0] === 10 && uniqueVals[4] === 14) {
-    return { tier: 'Royal Flush', multiplier: 250 }
+    return { tier: 'Royal Flush', multiplier: scale(250) }
   }
   if (isStraight && isFlush) {
-    return { tier: 'Straight Flush', multiplier: 50 }
+    return { tier: 'Straight Flush', multiplier: scale(50) }
   }
   if (groups[0] === 4) {
-    return { tier: 'Four of a Kind', multiplier: 25 }
+    return { tier: 'Four of a Kind', multiplier: scale(25) }
   }
   if (groups[0] === 3 && groups[1] === 2) {
-    return { tier: 'Full House', multiplier: 9 }
+    return { tier: 'Full House', multiplier: scale(9) }
   }
   if (isFlush) {
-    return { tier: 'Flush', multiplier: 6 }
+    return { tier: 'Flush', multiplier: scale(6) }
   }
   if (isStraight) {
-    return { tier: 'Straight', multiplier: 4 }
+    return { tier: 'Straight', multiplier: scale(4) }
   }
   if (groups[0] === 3) {
-    return { tier: 'Three of a Kind', multiplier: 3 }
+    return { tier: 'Three of a Kind', multiplier: scale(3) }
   }
   if (groups[0] === 2 && groups[1] === 2) {
-    return { tier: 'Two Pair', multiplier: 2 }
+    return { tier: 'Two Pair', multiplier: scale(2) }
   }
   if (groups[0] === 2) {
     const hasHighPair = Array.from(counts.entries()).some(([val, count]) => count === 2 && val >= 11)
     if (hasHighPair) {
-      return { tier: 'Jacks or Better', multiplier: 1 }
+      return { tier: 'Jacks or Better', multiplier: scale(1) }
     }
   }
 
@@ -163,6 +168,7 @@ export function VideoPokerGame() {
   const turboMode = useWalletStore((s) => s.turboMode)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
+  const oddsMode = oddsModeStore((s) => s.mode)
 
   useEffect(() => {
     if (!bigWin) return undefined
@@ -176,7 +182,15 @@ export function VideoPokerGame() {
     return () => window.clearTimeout(timer)
   }, [jackpotBanner])
 
-  const currentEvaluation = useMemo(() => evaluateVideoPokerHand(cards), [cards])
+  const currentEvaluation = useMemo(() => evaluateVideoPokerHand(cards, oddsMode), [cards, oddsMode])
+  const effectivePaytable = useMemo(
+    () =>
+      VIDEO_POKER_PAYTABLE.map((row) => ({
+        ...row,
+        multiplier: oddsPayoutMultiplier(row.multiplier, 0.98, oddsMode),
+      })),
+    [oddsMode],
+  )
   const optimalHold = useMemo(() => getVideoPokerOptimalHold(cards), [cards])
   const optimalSet = useMemo(() => new Set(optimalHold.holdIndices), [optimalHold.holdIndices])
   const activeWinningTier = phase === 'settled' && currentEvaluation.multiplier > 0 ? currentEvaluation.tier : null
@@ -230,7 +244,7 @@ export function VideoPokerGame() {
       return replacement ?? card
     })
 
-    const evaluation = evaluateVideoPokerHand(nextHand)
+    const evaluation = evaluateVideoPokerHand(nextHand, oddsMode)
     const payout = round2(stake * evaluation.multiplier)
     if (payout > 0) {
       creditReturn(payout, 'videopoker', {
@@ -261,7 +275,8 @@ export function VideoPokerGame() {
       })
     }
 
-    if (evaluation.multiplier >= 5) {
+    const bigWinThreshold = getBigWinThreshold('videopoker')
+    if (evaluation.multiplier >= bigWinThreshold) {
       setBigWin({ amount: payout, multiplier: evaluation.multiplier })
     }
 
@@ -277,7 +292,7 @@ export function VideoPokerGame() {
       meta: { hand: evaluation.tier, heldCount: held.filter(Boolean).length },
     }
     setResults((current) => [result, ...current].slice(0, 10))
-    playSound(evaluation.multiplier >= 9 ? 'bigwin' : evaluation.multiplier > 0 ? 'win' : 'lose')
+    playSound(evaluation.multiplier >= bigWinThreshold ? 'bigwin' : evaluation.multiplier > 0 ? 'win' : 'lose')
   }
 
   const heldCount = held.filter(Boolean).length
@@ -426,7 +441,7 @@ export function VideoPokerGame() {
         {/* Illuminated Interactive 9-Tier Vegas Paytable Ladder */}
         <div className="relative z-10 w-full max-w-3xl rounded-xl border border-cyan-400/25 bg-[#081226]/90 p-3 shadow-[inset_0_0_24px_rgba(14,165,233,0.12)]">
           <div className="grid grid-cols-3 gap-1.5">
-            {VIDEO_POKER_PAYTABLE.map((row) => {
+            {effectivePaytable.map((row) => {
               const isWinner = activeWinningTier === row.tier
               const isCurrentHint = previewHoldingTier === row.tier
               const isRoyal = row.tier === 'Royal Flush'
@@ -636,6 +651,8 @@ export function VideoPokerGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="videopoker"
+        gameTitle="Video Poker"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

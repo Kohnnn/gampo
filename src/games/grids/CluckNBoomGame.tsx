@@ -5,6 +5,8 @@ import type { BetResult } from '../../core/types'
 import { nextInt, shuffle } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 
@@ -83,14 +85,14 @@ function makeTiles(total: number): CluckTile[] {
   }))
 }
 
-function cluckMultiplier(picks: number, totalTiles: number, c4Count: number): number {
+function cluckMultiplier(picks: number, totalTiles: number, c4Count: number, rtp = 0.97): number {
   if (picks <= 0) return 1
   let survival = 1
   for (let i = 0; i < picks; i += 1) {
     survival *= (totalTiles - c4Count - i) / (totalTiles - i)
   }
   if (survival <= 0) return 1
-  return round2(Math.min(1000, 0.97 / survival))
+  return round2(Math.min(1000, rtp / survival))
 }
 
 function TacticalChickenSvg({ dimmed }: { dimmed?: boolean }) {
@@ -190,6 +192,8 @@ export function CluckNBoomGame() {
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
   const turboMode = useWalletStore((s) => s.turboMode)
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const effectiveRtp = oddsBoostedRtp(0.97, oddsMode)
 
   const [gridSize, setGridSize] = useState<GridSize>(5)
   const [c4Count, setC4Count] = useState<number>(3)
@@ -207,12 +211,12 @@ export function CluckNBoomGame() {
   const safeTotal = totalTiles - c4Count
 
   const currentMultiplier = useMemo(
-    () => cluckMultiplier(picks, totalTiles, c4Count),
-    [picks, totalTiles, c4Count],
+    () => cluckMultiplier(picks, totalTiles, c4Count, effectiveRtp),
+    [picks, totalTiles, c4Count, effectiveRtp],
   )
   const nextMultiplier = useMemo(
-    () => (picks < safeTotal ? cluckMultiplier(picks + 1, totalTiles, c4Count) : currentMultiplier),
-    [picks, safeTotal, totalTiles, c4Count, currentMultiplier],
+    () => (picks < safeTotal ? cluckMultiplier(picks + 1, totalTiles, c4Count, effectiveRtp) : currentMultiplier),
+    [picks, safeTotal, totalTiles, c4Count, effectiveRtp, currentMultiplier],
   )
   const liveReturn = round2(roundStake * currentMultiplier)
   const canCashOut = inRound && picks > 0
@@ -224,10 +228,10 @@ export function CluckNBoomGame() {
     for (let i = 0; i < count; i += 1) {
       const step = startStep + i
       if (step > safeTotal) break
-      items.push({ step, mult: cluckMultiplier(step, totalTiles, c4Count) })
+      items.push({ step, mult: cluckMultiplier(step, totalTiles, c4Count, effectiveRtp) })
     }
     return items
-  }, [picks, safeTotal, totalTiles, c4Count])
+  }, [picks, safeTotal, totalTiles, c4Count, effectiveRtp])
 
   const handleGridChange = (nextSize: GridSize) => {
     if (inRound) return
@@ -275,7 +279,7 @@ export function CluckNBoomGame() {
 
   const cashOut = (picksOverride = picks) => {
     if (!inRound || picksOverride <= 0) return
-    const mult = cluckMultiplier(picksOverride, totalTiles, c4Count)
+    const mult = cluckMultiplier(picksOverride, totalTiles, c4Count, effectiveRtp)
     const payout = round2(roundStake * mult)
     creditReturn(payout, 'clucknboom', {
       gridSize,
@@ -299,7 +303,7 @@ export function CluckNBoomGame() {
     setInRound(false)
     setC4Set(new Set())
     setStatusMessage(`Extracted ${picksOverride} tactical chickens at ${formatMultiplier(mult)} (+${formatCredits(payout)})!`)
-    if (mult >= 3) {
+    if (mult >= getBigWinThreshold('clucknboom')) {
       setBigWin({ amount: payout, multiplier: mult })
       playSound('bigwin')
     } else {
@@ -343,7 +347,7 @@ export function CluckNBoomGame() {
       ),
     )
     setPicks(nextPicks)
-    const mult = cluckMultiplier(nextPicks, totalTiles, c4Count)
+    const mult = cluckMultiplier(nextPicks, totalTiles, c4Count, effectiveRtp)
     setStatusMessage(
       `Safe chicken rescued (${nextPicks}/${safeTotal}) · Live return ${formatCredits(round2(roundStake * mult))}`,
     )
@@ -375,7 +379,7 @@ export function CluckNBoomGame() {
       activeRound={inRound}
       onCashOut={canCashOut ? () => cashOut() : undefined}
       supportsAuto={false}
-      expectedMultiplier={inRound ? nextMultiplier : cluckMultiplier(1, totalTiles, c4Count)}
+      expectedMultiplier={inRound ? nextMultiplier : cluckMultiplier(1, totalTiles, c4Count, effectiveRtp)}
       results={results}
       betDockChildren={
         <div className="space-y-3">
@@ -658,6 +662,8 @@ export function CluckNBoomGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="clucknboom"
+        gameTitle="Cluck 'N' Boom"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

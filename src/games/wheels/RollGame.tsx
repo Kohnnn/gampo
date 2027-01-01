@@ -11,6 +11,7 @@ import {
   oddsPayoutMultiplier,
 } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 
 // 15-tile horizontal roulette order
@@ -348,7 +349,7 @@ export function RollGame() {
         setBigWin({ amount: totalReturn, multiplier: effectiveMultiplier })
         playSound('slotJackpot')
         playSound('slotCoinShower', { volumeScale: 0.85 })
-      } else if (won && (effectiveMultiplier >= 5 || pocket === 0 || (bait && wageredLanes.bait > 0))) {
+      } else if (won && (effectiveMultiplier >= getBigWinThreshold('roll') || pocket === 0 || (bait && wageredLanes.bait > 0))) {
         setBigWin({ amount: totalReturn, multiplier: effectiveMultiplier })
         playSound('slotCoinShower')
       } else if (won) {
@@ -943,6 +944,8 @@ export function RollGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="roll"
+        gameTitle="Roll"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

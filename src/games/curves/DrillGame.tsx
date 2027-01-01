@@ -4,6 +4,7 @@ import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { OdometerDisplay, PixiRunnerCanvas } from '../../engines/curve'
 import { nextRange, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -99,7 +100,7 @@ export function DrillGame() {
         )
         setCashoutFlash(true)
         setActive(false)
-        if (multiplier >= 5) {
+        if (multiplier >= getBigWinThreshold('drill')) {
           setBigWin({ amount: payout, multiplier: round2(multiplier) })
           playSound('bigwin')
         } else {
@@ -493,6 +494,8 @@ export function DrillGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="drill"
+        gameTitle="Drill"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

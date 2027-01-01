@@ -6,6 +6,8 @@ import type { BetResult } from '../../core/types'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier, oddsWinChance } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { LaneBoard, type Lane } from '../../engines/grid'
@@ -57,7 +59,10 @@ export function ChickenCrossGame() {
   const turboMode = useWalletStore((state) => state.turboMode)
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const oddsMode = oddsModeStore((state) => state.mode)
   const config = SETTINGS[difficulty]
+  const effectiveSafeChance = oddsWinChance(1 - config.hazard, oddsMode)
+  const effectiveHazard = Math.max(0.01, round2(1 - effectiveSafeChance))
 
   useEffect(() => {
     if (!bigWin) return undefined
@@ -65,7 +70,10 @@ export function ChickenCrossGame() {
     return () => window.clearTimeout(timer)
   }, [bigWin])
 
-  const laneMultipliers = useMemo(() => config.multipliers, [config.multipliers])
+  const laneMultipliers = useMemo(
+    () => config.multipliers.map((mult) => oddsPayoutMultiplier(mult, 0.97, oddsMode)),
+    [config.multipliers, oddsMode],
+  )
 
   const highwayLanes = useMemo<Lane[]>(
     () =>
@@ -112,7 +120,7 @@ export function ChickenCrossGame() {
     setActive(false)
     if (won && payout > 0) {
       setWinBanner({ multiplier: finalMult, payout: round2(payout), profit: round2(payout - stake) })
-      if (finalMult >= 5) {
+      if (finalMult >= getBigWinThreshold('chickencross')) {
         setBigWin({ amount: round2(payout), multiplier: finalMult })
       } else if (finalMult >= 2) {
         confetti({ particleCount: 70, spread: 68, origin: { y: 0.58 } })
@@ -138,7 +146,7 @@ export function ChickenCrossGame() {
   const hop = () => {
     if (!active) return
     const nextLane = laneIndex + 1
-    const hazard = nextFloat(`chickencross:${difficulty}:${nextLane}:${Date.now()}`) < config.hazard
+    const hazard = nextFloat(`chickencross:${difficulty}:${nextLane}:${Date.now()}`) < effectiveHazard
     playSound('tick', { step: nextLane + 1 })
     if (hazard) {
       playSound('explode')
@@ -169,8 +177,8 @@ export function ChickenCrossGame() {
 
   const nextMult = laneMultipliers[Math.min(TOTAL_LANES - 1, laneIndex + 1)]
   const canCashOut = active && laneIndex >= 0
-  const safePct = Math.round((1 - config.hazard) * 100)
-  const hazardPct = Math.round(config.hazard * 100)
+  const safePct = Math.round((1 - effectiveHazard) * 100)
+  const hazardPct = Math.round(effectiveHazard * 100)
   const liveCollectPayout = round2(stake * multiplier)
 
   return (
@@ -407,6 +415,8 @@ export function ChickenCrossGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="chickencross"
+        gameTitle="Chicken Cross"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

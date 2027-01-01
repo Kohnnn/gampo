@@ -8,7 +8,8 @@ import {
   type PlinkoRisk,
   type PlinkoRows,
 } from '../../engines/showcase/PixiPlinkoBoard'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
@@ -71,6 +72,7 @@ export function PlinkoGame() {
   const oddsMode = oddsModeStore((state) => state.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(97, oddsMode)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
 
   const multipliers = useMemo(
     () => getPlinkoMultipliers(rows, risk).map((m) => oddsPayoutMultiplier(m, 0.97, oddsMode)),
@@ -179,7 +181,8 @@ export function PlinkoGame() {
       const edgeDist = Math.abs(payload.bucket - (totalBuckets - 1) / 2)
       const bucketStep = Math.min(8, Math.round(edgeDist))
       playSound('plinkoBucket', { step: bucketStep })
-      if (payload.multiplier >= 10) {
+      if (payload.multiplier >= getBigWinThreshold('plinko')) {
+        setBigWin({ amount: payout, multiplier: payload.multiplier })
         playSound('bigwin')
       } else if (payload.multiplier >= 2) {
         playSound('win')
@@ -395,6 +398,15 @@ export function PlinkoGame() {
           </div>
         )}
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        gameSlug="plinko"
+        gameTitle="Plinko"
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

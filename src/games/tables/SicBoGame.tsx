@@ -5,6 +5,8 @@ import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { ChipStack, DiceDome } from '../../engines/table'
 import { nextInt } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
@@ -133,6 +135,12 @@ export function SicBoGame() {
   const turboMode = useWalletStore((s) => s.turboMode)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
+  const oddsMode = oddsModeStore((s) => s.mode)
+
+  const scaleMult = useCallback(
+    (base: number) => oddsPayoutMultiplier(base, 0.97, oddsMode),
+    [oddsMode],
+  )
 
   useEffect(() => {
     if (!bigWin) return undefined
@@ -140,7 +148,11 @@ export function SicBoGame() {
     return () => window.clearTimeout(timer)
   }, [bigWin])
 
-  const selectedBet = ALL_BETS.find((bet) => bet.id === selectedId) ?? OUTSIDE_BETS[0]
+  const baseSelectedBet = ALL_BETS.find((bet) => bet.id === selectedId) ?? OUTSIDE_BETS[0]
+  const selectedBet = useMemo(
+    () => ({ ...baseSelectedBet, multiplier: scaleMult(baseSelectedBet.multiplier) }),
+    [baseSelectedBet, scaleMult],
+  )
   const currentTotal = dice[0] + dice[1] + dice[2]
   const isTriple = dice[0] === dice[1] && dice[1] === dice[2]
 
@@ -190,7 +202,7 @@ export function SicBoGame() {
         setMessage(
           `${selectedBet.label} hits on ${values.join('-')} (Total ${total}) · ${formatCredits(payout)} practice payout`,
         )
-        if (selectedBet.multiplier >= 5) {
+        if (selectedBet.multiplier >= getBigWinThreshold('sicbo')) {
           setBigWin({ amount: payout, multiplier: selectedBet.multiplier })
           playSound('bigwin')
         } else {
@@ -289,7 +301,7 @@ export function SicBoGame() {
                 }`}
               >
                 <span>{bet.label}</span>
-                <strong className="text-amber-300">{bet.multiplier}×</strong>
+                <strong className="text-amber-300">{scaleMult(bet.multiplier)}×</strong>
               </button>
             ))}
           </div>
@@ -487,7 +499,7 @@ export function SicBoGame() {
                             : 'bg-black/40 text-amber-300'
                       }`}
                     >
-                      {bet.multiplier}×
+                      {scaleMult(bet.multiplier)}×
                     </span>
                   </motion.button>
                 )
@@ -526,7 +538,7 @@ export function SicBoGame() {
                     {active && <ActiveGoldChip />}
                     <span className="text-sm font-black leading-none tabular-nums">{bet.targetTotal}</span>
                     <span className="mt-1 text-[10px] font-bold text-amber-300 tabular-nums">
-                      {bet.multiplier}×
+                      {scaleMult(bet.multiplier)}×
                     </span>
                   </motion.button>
                 )
@@ -540,6 +552,8 @@ export function SicBoGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="sicbo"
+        gameTitle="Sic Bo"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

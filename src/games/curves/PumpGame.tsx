@@ -5,6 +5,7 @@ import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { OdometerDisplay, PixiPressureGauge } from '../../engines/curve'
 import { nextRange, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -82,7 +83,7 @@ export function PumpGame() {
         )
         setCashoutFlash(true)
         setCollectedBadge({ payout, multiplier: finalMult })
-        if (finalMult >= 5) {
+        if (finalMult >= getBigWinThreshold('pump')) {
           setBigWin({ amount: payout, multiplier: finalMult })
           playSound('bigwin')
         } else {
@@ -335,6 +336,8 @@ export function PumpGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="pump"
+        gameTitle="Pump"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

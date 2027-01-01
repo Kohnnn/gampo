@@ -11,7 +11,13 @@ import {
   oddsWinChance,
 } from '../oddsModeStore'
 import { readStorage } from '../../utils/storage.js'
-import { evaluateSlot, spinSlot, type SlotGrid } from '../../engines/slot/slotMath'
+import {
+  createSlotGrid,
+  evaluateSlot,
+  getEffectiveSlotRtp,
+  spinSlot,
+  type SlotGrid,
+} from '../../engines/slot/slotMath'
 import { SLOT_TEMPLATES } from '../../engines/slot/slotTemplates'
 import { rotateSeeds } from '../rng'
 
@@ -233,5 +239,90 @@ describe('core/oddsModeStore', () => {
       luckyScatters += spinSlot('vault-rush', 10, { oddsMode: 'lucky' }).scatterCount
     }
     expect(luckyScatters).toBeGreaterThan(strictScatters)
+  })
+
+  it('computes getEffectiveSlotRtp across all 3 modes with strict RTP caps preserved', () => {
+    expect(getEffectiveSlotRtp(96.2, 'strict')).toBe(96.2)
+    expect(getEffectiveSlotRtp(99.1, 'strict')).toBe(99.1)
+
+    expect(getEffectiveSlotRtp(95.0, 'balanced')).toBeCloseTo(96.9, 2)
+    expect(getEffectiveSlotRtp(97.5, 'balanced')).toBe(98.8)
+
+    expect(getEffectiveSlotRtp(93.0, 'lucky')).toBeCloseTo(98.58, 2)
+    expect(getEffectiveSlotRtp(96.2, 'lucky')).toBe(99.8)
+    expect(getEffectiveSlotRtp(99.0, 'lucky')).toBe(99.8)
+
+    // Delegates to active store mode when mode is omitted
+    oddsModeStore.getState().setMode('balanced')
+    expect(getEffectiveSlotRtp(96.0)).toBeCloseTo(97.92, 2)
+    oddsModeStore.getState().setMode('lucky')
+    expect(getEffectiveSlotRtp(96.0)).toBe(99.8)
+  })
+
+  it('applies deterministic Lucky anti-dry-streak pity uplift at drySpinStreak >= 6', () => {
+    const template = SLOT_TEMPLATES['vault-rush']
+    const premiumIds = new Set(
+      template.symbols
+        .filter(
+          (s) =>
+            s.kind === 'wild' ||
+            (s.kind === 'regular' &&
+              (s.id.endsWith('-hero') ||
+                s.id.endsWith('-mid1') ||
+                s.id.endsWith('-mid2') ||
+                (s.payouts[5] ?? 0) >= 8)),
+        )
+        .map((s) => s.id),
+    )
+
+    // Stub crypto.getRandomValues deterministically so rotateSeeds resets to the exact same serverSeed + nonce
+    const originalCrypto = globalThis.crypto
+    vi.stubGlobal('crypto', {
+      getRandomValues<T extends ArrayBufferView>(arr: T): T {
+        const view = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength)
+        for (let i = 0; i < view.length; i += 1) view[i] = (i * 37 + 11) & 0xff
+        return arr
+      },
+    })
+
+    try {
+      // Determinism check: identical seed + identical drySpinStreak produces byte-identical grid
+      rotateSeeds('pity-determinism-seed')
+      const runA = createSlotGrid('vault-rush', { oddsMode: 'lucky', drySpinStreak: 6 })
+      rotateSeeds('pity-determinism-seed')
+      const runB = createSlotGrid('vault-rush', { oddsMode: 'lucky', drySpinStreak: 6 })
+      expect(runA.symbols).toEqual(runB.symbols)
+
+      // Strict mode ignores drySpinStreak completely
+      rotateSeeds('pity-strict-seed')
+      const strict0 = createSlotGrid('vault-rush', { oddsMode: 'strict', drySpinStreak: 0 })
+      rotateSeeds('pity-strict-seed')
+      const strict6 = createSlotGrid('vault-rush', { oddsMode: 'strict', drySpinStreak: 6 })
+      expect(strict6.symbols).toEqual(strict0.symbols)
+
+      // Lucky with drySpinStreak: 6 raises wild + premium symbol frequency over strict & non-pity
+      const countPremiums = (mode: 'lucky' | 'strict', drySpinStreak: number) => {
+        rotateSeeds('pity-frequency-seed')
+        let count = 0
+        for (let i = 0; i < 250; i += 1) {
+          const receipt = createSlotGrid('vault-rush', { oddsMode: mode, drySpinStreak })
+          for (const col of receipt.symbols) {
+            for (const id of col) {
+              if (premiumIds.has(id)) count += 1
+            }
+          }
+        }
+        return count
+      }
+
+      const strictCount = countPremiums('strict', 6)
+      const luckyBaseCount = countPremiums('lucky', 0)
+      const luckyPityCount = countPremiums('lucky', 6)
+
+      expect(luckyPityCount).toBeGreaterThan(strictCount)
+      expect(luckyPityCount).toBeGreaterThan(luckyBaseCount)
+    } finally {
+      vi.stubGlobal('crypto', originalCrypto)
+    }
   })
 })

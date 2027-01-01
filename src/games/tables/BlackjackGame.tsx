@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Brain, ChevronsUp, Hand, PlusCircle, Shield, Sparkles, Split } from 'lucide-react'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
@@ -294,6 +295,7 @@ export function BlackjackGame() {
   const oddsMode = oddsModeStore((s) => s.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(98.5, oddsMode)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
 
   useEffect(() => () => {
     if (bjTimerRef.current !== null) window.clearTimeout(bjTimerRef.current)
@@ -367,6 +369,9 @@ export function BlackjackGame() {
       setResults((old) => [result, ...old].slice(0, 10))
 
       const hasBJ = settledHands.some((h) => h.outcome === 'blackjack')
+      if (result.multiplier >= getBigWinThreshold('blackjack') && combinedPayout > totalWager) {
+        setBigWin({ amount: combinedPayout, multiplier: result.multiplier })
+      }
       if (hasBJ) {
         setBjCelebrationKey((k) => k + 1)
         setMessage(`Blackjack 3:2 · Returned ${formatCredits(combinedPayout)}`)
@@ -997,6 +1002,15 @@ export function BlackjackGame() {
           </div>
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        gameSlug="blackjack"
+        gameTitle="Blackjack"
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

@@ -18,6 +18,8 @@ import {
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
@@ -60,18 +62,19 @@ const ARCANE_PARTICLES = [
   { left: '86%', top: '52%', size: 4, delay: 1.1, duration: 3.7 },
 ] as const
 
-function payoutMultiplier(radiantCount: number, spread: 3 | 5): number {
+function payoutMultiplier(radiantCount: number, spread: 3 | 5, oddsMode: OddsMode = 'strict'): number {
+  let base = 0
   if (spread === 3) {
-    if (radiantCount >= 3) return 8
-    if (radiantCount === 2) return 4
-    if (radiantCount === 1) return 2
-    return 0
+    if (radiantCount >= 3) base = 8
+    else if (radiantCount === 2) base = 4
+    else if (radiantCount === 1) base = 2
+  } else {
+    if (radiantCount >= 4) base = 10
+    else if (radiantCount === 3) base = 5
+    else if (radiantCount === 2) base = 3
+    else if (radiantCount === 1) base = 1.4
   }
-  if (radiantCount >= 4) return 10
-  if (radiantCount === 3) return 5
-  if (radiantCount === 2) return 3
-  if (radiantCount === 1) return 1.4
-  return 0
+  return base > 0 ? oddsPayoutMultiplier(base, 0.965, oddsMode) : 0
 }
 
 export function TarotGame() {
@@ -95,13 +98,14 @@ export function TarotGame() {
   const turboMode = useWalletStore((s) => s.turboMode)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
+  const oddsMode = oddsModeStore((s) => s.mode)
 
   const settleSpread = (spreadCards: ArcanaCard[], currentStake: number, spreadSize: 3 | 5) => {
     if (settledRef.current) return
     settledRef.current = true
     setRoundActive(false)
     const radiantHits = spreadCards.filter((card) => card.radiant).length
-    const mult = payoutMultiplier(radiantHits, spreadSize)
+    const mult = payoutMultiplier(radiantHits, spreadSize, oddsMode)
     const payout = round2(currentStake * mult)
     if (payout > 0) {
       creditReturn(payout, GAME, { radiantHits, spread: spreadSize, multiplier: mult })
@@ -127,7 +131,7 @@ export function TarotGame() {
         ...items,
       ].slice(0, 8),
     )
-    if (mult >= 5) {
+    if (mult >= getBigWinThreshold('tarot')) {
       setBigWin({ amount: payout, multiplier: mult })
       playSound('bigwin')
     } else {
@@ -181,10 +185,8 @@ export function TarotGame() {
 
   const expectedMult =
     radiantRevealed > 0
-      ? Math.max(payoutMultiplier(radiantRevealed, count), count === 3 ? 2 : 1.4)
-      : count === 3
-        ? 2
-        : 3
+      ? Math.max(payoutMultiplier(radiantRevealed, count, oddsMode), payoutMultiplier(1, count, oddsMode))
+      : payoutMultiplier(count === 3 ? 1 : 2, count, oddsMode)
 
   const displaySlots: Array<ArcanaCard | null> =
     cards.length > 0 ? cards : Array.from({ length: count }, () => null)
@@ -437,14 +439,14 @@ export function TarotGame() {
         <div className="relative z-10 grid w-full max-w-2xl grid-cols-3 gap-2.5 text-center text-xs">
           {(count === 3
             ? [
-                { hits: 1, label: '1 Radiant', mult: '2.0×', match: radiantRevealed === 1 },
-                { hits: 2, label: '2 Radiant', mult: '4.0×', match: radiantRevealed === 2 },
-                { hits: 3, label: '3 Radiant', mult: '8.0×', match: radiantRevealed >= 3 },
+                { hits: 1, label: '1 Radiant', mult: `${payoutMultiplier(1, 3, oddsMode).toFixed(2)}×`, match: radiantRevealed === 1 },
+                { hits: 2, label: '2 Radiant', mult: `${payoutMultiplier(2, 3, oddsMode).toFixed(2)}×`, match: radiantRevealed === 2 },
+                { hits: 3, label: '3 Radiant', mult: `${payoutMultiplier(3, 3, oddsMode).toFixed(2)}×`, match: radiantRevealed >= 3 },
               ]
             : [
-                { hits: 1, label: '1 Radiant', mult: '1.4×', match: radiantRevealed === 1 },
-                { hits: 2, label: '2 Radiant', mult: '3.0×', match: radiantRevealed === 2 },
-                { hits: 3, label: '3+ Radiant', mult: '5.0× – 10×', match: radiantRevealed >= 3 },
+                { hits: 1, label: '1 Radiant', mult: `${payoutMultiplier(1, 5, oddsMode).toFixed(2)}×`, match: radiantRevealed === 1 },
+                { hits: 2, label: '2 Radiant', mult: `${payoutMultiplier(2, 5, oddsMode).toFixed(2)}×`, match: radiantRevealed === 2 },
+                { hits: 3, label: '3+ Radiant', mult: `${payoutMultiplier(3, 5, oddsMode).toFixed(1)}× – ${payoutMultiplier(4, 5, oddsMode).toFixed(1)}×`, match: radiantRevealed >= 3 },
               ]
           ).map((tier) => (
             <div
@@ -468,6 +470,8 @@ export function TarotGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="tarot"
+        gameTitle="Tarot"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

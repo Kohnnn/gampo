@@ -12,7 +12,8 @@ import {
   oddsModeStore,
   oddsPayoutMultiplier,
 } from '../../core/oddsModeStore'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import {
   EUROPEAN_ROULETTE_NUMBERS,
   PixiRouletteWheel,
@@ -194,6 +195,7 @@ export function RouletteGame() {
   const oddsMode = oddsModeStore((state) => state.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(97.3, oddsMode)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
 
   const totalStake = useMemo(
     () => Object.values(bets).reduce<number>((sum, amount) => sum + (amount ?? 0), 0),
@@ -375,8 +377,14 @@ export function RouletteGame() {
         }
       })
       creditReturn(payout, 'roulette', { number, nonce: receipt?.nonce })
+      const roundMultiplier = stake > 0 ? round2(payout / stake) : 0
       if (payout > 0) {
-        playSound(payout >= stake * 10 ? 'bigwin' : 'win')
+        if (roundMultiplier >= getBigWinThreshold('roulette')) {
+          setBigWin({ amount: payout, multiplier: roundMultiplier })
+          playSound('bigwin')
+        } else {
+          playSound('win')
+        }
         setMessage(`Result ${number} · Returned ${formatCredits(payout)}`)
       } else {
         playSound('lose')
@@ -932,6 +940,15 @@ export function RouletteGame() {
           </div>
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        gameSlug="roulette"
+        gameTitle="Roulette"
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

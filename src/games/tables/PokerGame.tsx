@@ -19,6 +19,8 @@ import {
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextFloat, shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
@@ -490,6 +492,8 @@ export function PokerGame() {
   const turboMode = useWalletStore((s) => s.turboMode)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const effectivePotRtp = oddsBoostedRtp(0.96, oddsMode)
 
   useEffect(() => {
     let active = true
@@ -767,7 +771,7 @@ export function PokerGame() {
 
         if (heroIsWinner) {
           heroWinFlag = true
-          heroPayout = round2((finalPot * 0.96) / Math.max(1, totalWinners))
+          heroPayout = round2((finalPot * effectivePotRtp) / Math.max(1, totalWinners))
         }
 
         setBots(
@@ -793,7 +797,7 @@ export function PokerGame() {
     }
 
     const mult = committed > 0 ? round2(heroPayout / committed) : 0
-    if (heroWinFlag && mult >= 5) {
+    if (heroWinFlag && mult >= getBigWinThreshold('poker')) {
       setBigWin({ amount: heroPayout, multiplier: mult })
     }
 
@@ -914,10 +918,10 @@ export function PokerGame() {
       setBots(updatedBots)
 
       if (updatedBots.every((b) => b.folded)) {
-        const winPot = round2(nextPot * 0.96)
+        const winPot = round2(nextPot * effectivePotRtp)
         creditReturn(winPot, 'poker', { reason: 'all-bots-folded', street })
         const mult = nextCommitted > 0 ? round2(winPot / nextCommitted) : 0
-        if (mult >= 5) {
+        if (mult >= getBigWinThreshold('poker')) {
           setBigWin({ amount: winPot, multiplier: mult })
         }
         const result: BetResult = {
@@ -2875,6 +2879,8 @@ export function PokerGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="poker"
+        gameTitle="Poker"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Target } from 'lucide-react'
 import confetti from 'canvas-confetti'
@@ -6,6 +6,8 @@ import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { PixiDartboard } from '../../engines/showcase'
 import { nextFloat } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier, oddsWinChance } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
@@ -29,6 +31,17 @@ export function DartsGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
+
+  const effectiveTiers = useMemo(
+    () =>
+      tiers.map((item) => ({
+        ...item,
+        multiplier: oddsPayoutMultiplier(item.multiplier, 0.96, oddsMode),
+        chance: oddsWinChance(item.chance, oddsMode),
+      })),
+    [oddsMode],
+  )
 
   const [tierId, setTierId] = useState<(typeof tiers)[number]['id']>('med')
   const [throwing, setThrowing] = useState(false)
@@ -47,7 +60,7 @@ export function DartsGame() {
 
   const lastStakeRef = useRef(10)
   const timerRef = useRef<number | null>(null)
-  const tier = tiers.find((item) => item.id === tierId) ?? tiers[1]
+  const tier = effectiveTiers.find((item) => item.id === tierId) ?? effectiveTiers[1]
 
   useEffect(() => {
     return () => {
@@ -79,7 +92,7 @@ export function DartsGame() {
           setHit(success ? tier.multiplier : 0)
           setLastPayout(payout)
           playSound(success ? (tier.id === 'expert' || tier.id === 'hard' ? 'bigwin' : 'win') : 'lose')
-          if (success && tier.multiplier >= 5) {
+          if (success && tier.multiplier >= getBigWinThreshold('darts')) {
             setBigWin({ amount: payout, multiplier: tier.multiplier })
           } else if (success && tier.multiplier >= 4) {
             confetti({ particleCount: 80, spread: 70, origin: { y: 0.55 } })
@@ -128,7 +141,7 @@ export function DartsGame() {
         <div className="space-y-2">
           <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">Target Ring Difficulty</span>
           <div className="grid grid-cols-2 gap-1.5">
-            {tiers.map((item) => (
+            {effectiveTiers.map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -180,7 +193,7 @@ export function DartsGame() {
 
         {/* Difficulty Tier Selector Cards */}
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-          {tiers.map((item) => (
+          {effectiveTiers.map((item) => (
             <button
               type="button"
               key={item.id}
@@ -253,6 +266,8 @@ export function DartsGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="darts"
+        gameTitle="Darts"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

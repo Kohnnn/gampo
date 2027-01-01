@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { Award, Check, Copy, Crown, Flame, Gem, Sparkles, Trophy, X } from 'lucide-react'
+import { Award, Check, Copy, Crown, Flame, Gem, Gift, Sparkles, Trophy, X } from 'lucide-react'
 import { playSound } from '../core/audio'
 import {
   WIN_TIER_SPECS,
@@ -220,6 +220,7 @@ export function BigWinOverlay({
 
   const openSeqRef = useRef(0)
   const recordedKeyRef = useRef<string | null>(null)
+  const activeRoundKeyRef = useRef<string>('')
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const wasOpenRef = useRef(false)
 
@@ -283,6 +284,7 @@ export function BigWinOverlay({
       const effectiveKey =
         roundKey ||
         `win-${gameSlug ?? 'gampo'}-${Math.round(safeAmount * 100)}-${Math.round(effectiveMultiplier * 100)}-${openSeqRef.current}`
+      activeRoundKeyRef.current = effectiveKey
       let bannerData = {
         bonusGc: targetSpec.bonusGcDrop,
         bonusVipXp: targetSpec.bonusVipXp,
@@ -574,6 +576,50 @@ export function BigWinOverlay({
     }
   }, [])
 
+  const handleOpenBonusChest = useCallback(
+    (event: React.MouseEvent) => {
+      event.stopPropagation()
+      if (targetSpec.tier !== 'mega' && targetSpec.tier !== 'super' && targetSpec.tier !== 'epic') {
+        return
+      }
+      const chestId = `bigwin-chest-${activeRoundKeyRef.current || roundKey || openSeqRef.current}`
+      const title = `${targetSpec.label} Bonus Chest`
+      const subtitle = `${gameTitle || 'GamPo Arena'} · ${effectiveMultiplier.toFixed(2)}× (${formatCredits(safeAmount)})`
+      const gcReward = milestoneBanner?.bonusGc ?? targetSpec.bonusGcDrop
+      const vipXpReward = milestoneBanner?.bonusVipXp ?? targetSpec.bonusVipXp
+      const relicTitle = milestoneBanner?.relicTitle ?? targetSpec.relicTitle
+
+      playSound('caseOpen')
+      progressionStore.getState().openChestModal({
+        id: chestId,
+        title,
+        subtitle,
+        tierLabel: `${targetSpec.label} CHEST`,
+        accentHex: targetSpec.accentHex,
+        gcReward,
+        vipXpReward,
+        relicTitle,
+      })
+      dismiss()
+    },
+    [
+      dismiss,
+      effectiveMultiplier,
+      gameTitle,
+      milestoneBanner?.bonusGc,
+      milestoneBanner?.bonusVipXp,
+      milestoneBanner?.relicTitle,
+      roundKey,
+      safeAmount,
+      targetSpec.accentHex,
+      targetSpec.bonusGcDrop,
+      targetSpec.bonusVipXp,
+      targetSpec.label,
+      targetSpec.relicTitle,
+      targetSpec.tier,
+    ],
+  )
+
   const handleCopyHitCard = useCallback(
     (event: React.MouseEvent) => {
       event.stopPropagation()
@@ -782,6 +828,26 @@ export function BigWinOverlay({
                       </span>
                     )}
                   </div>
+                  {(targetSpec.tier === 'mega' ||
+                    targetSpec.tier === 'super' ||
+                    targetSpec.tier === 'epic') && (
+                    <button
+                      type="button"
+                      onClick={handleOpenBonusChest}
+                      className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-black uppercase tracking-[0.12em] text-slate-950 shadow-lg transition hover:scale-[1.02] hover:brightness-110 active:scale-[0.98]"
+                      style={{
+                        borderColor: '#fff3bf',
+                        background: `linear-gradient(135deg, #fff3bf 0%, ${targetSpec.accentHex} 55%, ${targetSpec.secondaryHex} 100%)`,
+                        boxShadow: `0 0 24px ${targetSpec.accentHex}75, inset 0 1px 0 rgba(255,255,255,0.65)`,
+                      }}
+                    >
+                      <Gift className="h-4 w-4 shrink-0" />
+                      <span>
+                        OPEN BONUS REWARD CHEST (+
+                        {(milestoneBanner.bonusGc || targetSpec.bonusGcDrop).toLocaleString('en-US')} GC)
+                      </span>
+                    </button>
+                  )}
                 </div>
               )}
 

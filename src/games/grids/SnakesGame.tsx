@@ -6,6 +6,8 @@ import type { BetResult } from '../../core/types'
 import { nextFloat, nextInt, nextRoll, shuffle } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { LaneBoard, type Lane } from '../../engines/grid'
@@ -34,14 +36,19 @@ export function SnakesGame() {
   const balance = useWalletStore((state) => state.balance)
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const effectiveMultipliers = useMemo(
+    () => MULTIPLIERS.map((value, idx) => (idx === 0 ? 1 : oddsPayoutMultiplier(value, 0.965, oddsMode))),
+    [oddsMode],
+  )
 
   const lanes = useMemo<Lane[]>(
     () =>
-      MULTIPLIERS.map((value, index) => ({
+      effectiveMultipliers.map((value, index) => ({
         label:
           index === 0
             ? 'Start · 1.00×'
-            : index === MULTIPLIERS.length - 1
+            : index === effectiveMultipliers.length - 1
               ? `Nest · ${value}×`
               : viperTiles.has(index)
                 ? `Viper ${index}`
@@ -57,7 +64,7 @@ export function SnakesGame() {
                 : 'locked',
         color: viperTiles.has(index) ? 0xed4163 : index === position ? 0xffce00 : 0x00e701,
       })),
-    [position, viperTiles],
+    [effectiveMultipliers, position, viperTiles],
   )
 
   const finish = (payout: number, won: boolean, text: string) => {
@@ -79,7 +86,7 @@ export function SnakesGame() {
     if (won && payout > 0) {
       setWinBurst(`+${formatCredits(round2(payout))}`)
       const mult = round2(payout / Math.max(0.01, stake))
-      if (mult >= 5) {
+      if (mult >= getBigWinThreshold('snakes')) {
         setBigWin({ amount: round2(payout), multiplier: mult })
       } else {
         confetti({ particleCount: 75, spread: 70, origin: { y: 0.58 } })
@@ -97,12 +104,13 @@ export function SnakesGame() {
     setPosition(0)
     setMultiplier(1)
     setWinBurst(null)
+    const viperCount = oddsMode === 'lucky' ? 2 : 3
     setViperTiles(
       new Set(
         shuffle(
           'snakes:vipers',
           Array.from({ length: MULTIPLIERS.length - 2 }, (_, index) => index + 1),
-        ).slice(0, 3),
+        ).slice(0, viperCount),
       ),
     )
     setDice(null)
@@ -126,7 +134,7 @@ export function SnakesGame() {
       finish(0, false, 'A viper tile ended the practice run. Start another path when ready.')
       return
     }
-    const nextMultiplier = MULTIPLIERS[nextPosition]
+    const nextMultiplier = effectiveMultipliers[nextPosition]
     setPosition(nextPosition)
     setMultiplier(nextMultiplier)
     if (nextPosition === MULTIPLIERS.length - 1) {
@@ -155,7 +163,7 @@ export function SnakesGame() {
       activeRound={active}
       onCashOut={position > 0 ? cashOut : undefined}
       supportsAuto={false}
-      expectedMultiplier={MULTIPLIERS[Math.min(MULTIPLIERS.length - 1, position + 1)]}
+      expectedMultiplier={effectiveMultipliers[Math.min(effectiveMultipliers.length - 1, position + 1)]}
       results={results}
       betDockChildren={
         <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
@@ -195,7 +203,7 @@ export function SnakesGame() {
 
         {/* Step Progress Multiplier Strip */}
         <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
-          {MULTIPLIERS.map((m, idx) => {
+          {effectiveMultipliers.map((m, idx) => {
             const isHere = idx === position
             const isViper = viperTiles.has(idx)
             const passed = idx < position
@@ -269,6 +277,8 @@ export function SnakesGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="snakes"
+        gameTitle="Snakes"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

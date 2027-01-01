@@ -32,6 +32,7 @@ import {
   type RolledSkinDrop,
 } from '../../core/csEconomy'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 
 type RadarMode = 'under' | 'over'
 type CatalogFilter = 'all' | '1.5x' | '2x' | '5x' | '10x' | 'knives' | 'covert' | 'gems'
@@ -431,7 +432,9 @@ export function UpgraderGame() {
             sold: false,
           })
 
-          setBigWin({ amount: targetSkin.valueGc, multiplier: computedMult })
+          if (computedMult >= getBigWinThreshold('upgrader') || targetSkin.isRare) {
+            setBigWin({ amount: targetSkin.valueGc, multiplier: computedMult })
+          }
           playSound('upgraderHit')
           if (targetSkin.isRare) {
             playSound('caseKnife', { volumeScale: 0.8 })
@@ -1108,6 +1111,8 @@ export function UpgraderGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="upgrader"
+        gameTitle="Upgrader"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

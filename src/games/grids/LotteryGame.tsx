@@ -6,17 +6,19 @@ import type { BetResult } from '../../core/types'
 import { nextRoll, shuffle } from '../../core/rng'
 import { formatCredits, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { GridTileBoard, type GridTile, type GridTileKind } from '../../engines/grid'
 
 const NUMBERS = Array.from({ length: 49 }, (_, index) => index + 1)
-const TIERS = [
-  ['6 matches', '25.00×'],
-  ['5 matches', '5.00×'],
-  ['4 matches', '2.00×'],
-  ['3 matches', '1.00×'],
-  ['Bonus only', '1.50×'],
+const BASE_TIERS: ReadonlyArray<[string, number]> = [
+  ['6 matches', 25],
+  ['5 matches', 5],
+  ['4 matches', 2],
+  ['3 matches', 1],
+  ['Bonus only', 1.5],
 ]
 
 function readDockStake(fallback: number): number {
@@ -50,6 +52,11 @@ export function LotteryGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const tiers = useMemo(
+    () => BASE_TIERS.map(([label, mult]) => [label, `${oddsPayoutMultiplier(mult, 0.95, oddsMode).toFixed(2)}×`] as const),
+    [oddsMode],
+  )
   const lastStakeRef = useRef(10)
   const autoResolveRef = useRef<((res: { profit: number; won: boolean }) => void) | null>(null)
   const activeTicketRef = useRef<{ ticket: number[]; bonus: number | null }>({ ticket: [], bonus: null })
@@ -81,14 +88,16 @@ export function LotteryGame() {
       const currentBonus = activeTicketRef.current.bonus ?? bonus
       const matches = currentTicket.filter((number) => drawnMain.includes(number)).length
       const bonusHit = currentBonus !== null && currentBonus === winningBonus
-      const multiplier =
+      const baseMultiplier =
         matches >= 6 ? 25 : matches === 5 ? 5 : matches === 4 ? 2 : matches === 3 ? 1 : bonusHit ? 1.5 : 0
+      const multiplier = baseMultiplier > 0 ? oddsPayoutMultiplier(baseMultiplier, 0.95, oddsMode) : 0
       const payout = round2(stake * multiplier)
       const net = round2(payout - stake)
+      const bigWinThreshold = getBigWinThreshold('lottery')
       if (payout > 0) {
         creditReturn(payout, 'lottery', { matches, bonusHit, multiplier })
         setWinBurst(`${matches} Match${matches === 1 ? '' : 'es'}${bonusHit ? ' + Bonus' : ''} · +${formatCredits(payout)}`)
-        if (multiplier >= 5) {
+        if (multiplier >= bigWinThreshold) {
           setBigWin({ amount: payout, multiplier })
         } else {
           confetti({ particleCount: 90, spread: 75, origin: { y: 0.55 } })
@@ -116,14 +125,14 @@ export function LotteryGame() {
           ? `${matches} matches${bonusHit ? ' plus the bonus ball' : ''}! ${formatCredits(payout)} returned.`
           : 'Draw complete. Build a new ticket for the next practice draw.',
       )
-      playSound(payout > 0 ? (multiplier >= 5 ? 'bigwin' : 'win') : 'lose')
+      playSound(payout > 0 ? (multiplier >= bigWinThreshold ? 'bigwin' : 'win') : 'lose')
       const resolve = autoResolveRef.current
       if (resolve) {
         autoResolveRef.current = null
         resolve({ profit: net, won: payout >= stake })
       }
     },
-    [bonus, creditReturn, stake, ticket],
+    [bonus, creditReturn, oddsMode, stake, ticket],
   )
 
   useEffect(() => {
@@ -215,7 +224,7 @@ export function LotteryGame() {
       activeRound={active}
       supportsAuto
       onAutoTick={handleAutoTick}
-      expectedMultiplier={25}
+      expectedMultiplier={oddsPayoutMultiplier(25, 0.95, oddsMode)}
       results={results}
       betDockChildren={
         <div className="space-y-2.5">
@@ -325,7 +334,7 @@ export function LotteryGame() {
         </AnimatePresence>
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          {TIERS.map(([label, value]) => (
+          {tiers.map(([label, value]) => (
             <div key={label} className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-2 text-center">
               <p className="text-[10px] font-semibold text-[var(--text-muted)]">{label}</p>
               <p className="mt-0.5 text-sm font-black text-[var(--accent-primary)] tabular-nums">{value}</p>
@@ -340,6 +349,8 @@ export function LotteryGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="lottery"
+        gameTitle="Lottery"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

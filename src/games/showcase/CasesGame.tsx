@@ -33,6 +33,7 @@ import {
 } from 'lucide-react'
 import confetti from 'canvas-confetti'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { SkinInspectModal } from '../../ui/SkinInspectModal'
 import { CaseArt, PixiCaseReel, type CaseReelItem } from '../../engines/showcase'
 import { resolveCaseImageUrl } from '../../engines/showcase/PixiCaseReel'
@@ -1742,7 +1743,7 @@ export function CasesGame() {
       if (hasKnife || hasHighRarity || mult >= 1.8) {
         confetti({ particleCount: hasKnife ? 130 : 80, spread: 75, origin: { y: 0.55 } })
       }
-      if (hasKnife || mult >= 2.5) {
+      if (hasKnife || mult >= getBigWinThreshold('cases')) {
         setBigWinBanner({ amount: totalReturn, multiplier: mult })
       }
 
@@ -1966,7 +1967,7 @@ export function CasesGame() {
             })
           }
           playSound(resolution.humanPayout >= totalEntry ? 'bigwin' : 'win')
-          if (resolution.humanPayout >= totalEntry) {
+          if (mult >= getBigWinThreshold('cases')) {
             setBigWinBanner({ amount: resolution.humanPayout, multiplier: mult })
           }
         } else if (resolution.humanWon && resolution.humanPayout > 0) {
@@ -1984,7 +1985,9 @@ export function CasesGame() {
           }
           playSound('bigwin')
           confetti({ particleCount: 120, spread: 80, origin: { y: 0.52 } })
-          setBigWinBanner({ amount: resolution.humanPayout, multiplier: mult })
+          if (mult >= getBigWinThreshold('cases') || resolution.potDrops.some((d) => d.rarity === 'extraordinary' || /★/.test(d.label ?? ''))) {
+            setBigWinBanner({ amount: resolution.humanPayout, multiplier: mult })
+          }
         } else {
           recordContainerOpen(totalEntry, humanDrops)
           playSound('lose')
@@ -2209,7 +2212,7 @@ export function CasesGame() {
       if (won || forgedRolled.isRare) {
         confetti({ particleCount: forgedRolled.isRare ? 130 : 95, spread: 78, origin: { y: 0.55 } })
       }
-      if (forgedRolled.isRare || won) {
+      if (forgedRolled.isRare || mult >= getBigWinThreshold('cases')) {
         setBigWinBanner({ amount: forgedRolled.valueGc, multiplier: mult })
       }
 
@@ -5214,6 +5217,8 @@ export function CasesGame() {
           open
           amount={bigWinBanner.amount}
           multiplier={bigWinBanner.multiplier}
+          gameSlug="cases"
+          gameTitle="Cases"
           onClose={() => setBigWinBanner(null)}
         />
       )}

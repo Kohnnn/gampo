@@ -5,6 +5,7 @@ import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { PixiPrizeWheel, type PrizeWheelSegment } from '../../engines/wheel'
 import { nextRoll } from '../../core/rng'
 import { round2 } from '../../core/format'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { playSound } from '../../core/audio'
 import {
   getOddsModeConfig,
@@ -172,7 +173,7 @@ export function WheelGame() {
     setShockwaveKey((k) => k + 1)
 
     if (payout > 0) {
-      if (multiplier >= 5) {
+      if (multiplier >= getBigWinThreshold('wheel')) {
         setBigWin({ amount: payout, multiplier })
         playSound('bigwin')
       } else {
@@ -409,6 +410,8 @@ export function WheelGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="wheel"
+        gameTitle="Prize Wheel"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

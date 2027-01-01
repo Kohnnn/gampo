@@ -4,6 +4,8 @@ import { ArrowDown, ArrowUp, Coins, Flame, SkipForward } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextInt } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult, GameSlug } from '../../core/types'
@@ -50,9 +52,9 @@ function drawCard(scope: string): HiloCard {
   }
 }
 
-function stepMultiplierFor(prob: number): number {
+function stepMultiplierFor(prob: number, rtp = 0.97): number {
   const safeProb = Math.max(1 / 13, Math.min(1, prob))
-  const raw = Math.max(1.04, Math.min(12.87, 0.97 / safeProb))
+  const raw = Math.max(1.04, Math.min(12.87, rtp / safeProb))
   return Math.round((raw + Number.EPSILON) * 100) / 100
 }
 
@@ -137,6 +139,8 @@ export function HiloGame() {
   const turboMode = useWalletStore((s) => s.turboMode)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const effectiveRtp = oddsBoostedRtp(0.97, oddsMode)
 
   const odds = useMemo(() => {
     const isAce = current.value === 1
@@ -155,12 +159,12 @@ export function HiloGame() {
       higherProb,
       higherSharePct,
       lowerSharePct,
-      lowerMult: stepMultiplierFor(lowerProb),
-      higherMult: stepMultiplierFor(higherProb),
+      lowerMult: stepMultiplierFor(lowerProb, effectiveRtp),
+      higherMult: stepMultiplierFor(higherProb, effectiveRtp),
       lowerLabel: isAce ? 'Same (A)' : 'Lower',
       higherLabel: isKing ? 'Same (K)' : 'Higher',
     }
-  }, [current.value])
+  }, [current.value, effectiveRtp])
 
   // Animated Streak Multiplier Ladder (shows past steps + current + projected next steps)
   const streakLadder = useMemo(() => {
@@ -296,7 +300,7 @@ export function HiloGame() {
         ...items,
       ].slice(0, 10),
     )
-    if (multiplier >= 5) {
+    if (multiplier >= getBigWinThreshold('hilo')) {
       setBigWin({ amount: payout, multiplier })
       playSound('bigwin')
     } else {
@@ -588,6 +592,8 @@ export function HiloGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="hilo"
+        gameTitle="Hi-Lo"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

@@ -6,15 +6,17 @@ import { PixiCoinFlip, type CoinFace } from '../../engines/showcase'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsBoostedRtp, oddsModeStore, oddsWinChance } from '../../core/oddsModeStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
 
 const LADDER_STEPS = [1, 2, 3, 4, 5, 6, 7, 8] as const
 
-function streakMultiplier(wins: number): number {
+function streakMultiplier(wins: number, rtp = 0.98): number {
   if (wins <= 0) return 1
-  return round2(0.98 * Math.pow(2, wins))
+  return round2(rtp * Math.pow(2, wins))
 }
 
 function readDockStake(fallback: number): number {
@@ -28,6 +30,9 @@ export function FlipGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const effectiveRtp = oddsBoostedRtp(0.98, oddsMode)
+  const effectiveWinChance = oddsWinChance(0.5, oddsMode)
 
   const [choice, setChoice] = useState<CoinFace>('heads')
   const [face, setFace] = useState<CoinFace>('heads')
@@ -52,19 +57,23 @@ export function FlipGame() {
     return () => window.clearTimeout(timer)
   }, [bigWin])
 
-  const currentMultiplier = useMemo(() => streakMultiplier(streak), [streak])
-  const nextMultiplier = useMemo(() => streakMultiplier(streak + 1), [streak])
-  const expectedMult = active ? nextMultiplier : streakMultiplier(1)
+  const currentMultiplier = useMemo(() => streakMultiplier(streak, effectiveRtp), [effectiveRtp, streak])
+  const nextMultiplier = useMemo(() => streakMultiplier(streak + 1, effectiveRtp), [effectiveRtp, streak])
+  const expectedMult = active ? nextMultiplier : streakMultiplier(1, effectiveRtp)
 
-  const triggerFlip = useCallback((pickedFace: CoinFace) => {
-    activeChoiceRef.current = pickedFace
-    const nextOutcome: CoinFace = nextFloat(`flip:toss:${Date.now()}`) >= 0.5 ? 'heads' : 'tails'
-    setFace(nextOutcome)
-    setLanded(false)
-    setSpinning(true)
-    setRoundKey((k) => k + 1)
-    playSound('flip')
-  }, [])
+  const triggerFlip = useCallback(
+    (pickedFace: CoinFace) => {
+      activeChoiceRef.current = pickedFace
+      const wonToss = nextFloat(`flip:toss:${Date.now()}`) < effectiveWinChance
+      const nextOutcome: CoinFace = wonToss ? pickedFace : pickedFace === 'heads' ? 'tails' : 'heads'
+      setFace(nextOutcome)
+      setLanded(false)
+      setSpinning(true)
+      setRoundKey((k) => k + 1)
+      playSound('flip')
+    },
+    [effectiveWinChance],
+  )
 
   const startRound = useCallback(
     (amount: number, isAuto: boolean) => {
@@ -138,7 +147,7 @@ export function FlipGame() {
       }
 
       const nextStreak = streak + 1
-      const mult = streakMultiplier(nextStreak)
+      const mult = streakMultiplier(nextStreak, effectiveRtp)
       setStreak(nextStreak)
       playSound(nextStreak >= 3 ? 'bigwin' : 'win')
 
@@ -170,7 +179,7 @@ export function FlipGame() {
         resolve({ profit: net, won: true })
       }
     },
-    [creditReturn, stake, streak],
+    [creditReturn, effectiveRtp, stake, streak],
   )
 
   const cashOut = useCallback(() => {
@@ -196,7 +205,7 @@ export function FlipGame() {
     setActive(false)
     setLanded(false)
     setStreak(0)
-    if (currentMultiplier >= 5) {
+    if (currentMultiplier >= getBigWinThreshold('flip')) {
       setBigWin({ amount: payout, multiplier: currentMultiplier })
       playSound('bigwin')
     } else {
@@ -280,12 +289,12 @@ export function FlipGame() {
               <Flame className="h-3.5 w-3.5" /> Streak Multiplier Ladder
             </span>
             <span className="font-bold text-[var(--text-secondary)] tabular-nums">
-              {streak > 0 ? `Streak ${streak} · ${formatMultiplier(currentMultiplier)}` : 'Next Win: 1.96×'}
+              {streak > 0 ? `Streak ${streak} · ${formatMultiplier(currentMultiplier)}` : `Next Win: ${formatMultiplier(streakMultiplier(1, effectiveRtp))}`}
             </span>
           </div>
           <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
             {LADDER_STEPS.map((step) => {
-              const mult = streakMultiplier(step)
+              const mult = streakMultiplier(step, effectiveRtp)
               const reached = streak >= step
               const isNext = active && streak + 1 === step
               return (
@@ -399,6 +408,8 @@ export function FlipGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="flip"
+        gameTitle="Flip"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

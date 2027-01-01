@@ -3,6 +3,7 @@ import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { PixiRunnerCanvas, OdometerDisplay } from '../../engines/curve'
 import { nextRange, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -88,7 +89,7 @@ export function DinoGame() {
         )
         setRunning(false)
         setCashoutFlash(true)
-        if (finalMult >= 5) {
+        if (finalMult >= getBigWinThreshold('dino')) {
           setBigWin({ amount: payout, multiplier: finalMult })
           playSound('bigwin')
         } else {
@@ -290,6 +291,8 @@ export function DinoGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="dino"
+        gameTitle="Dino"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

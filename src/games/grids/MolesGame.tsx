@@ -6,6 +6,8 @@ import type { BetResult } from '../../core/types'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier, oddsWinChance } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { GridTileBoard, type GridTile, type GridTileKind } from '../../engines/grid'
@@ -33,6 +35,12 @@ export function MolesGame() {
   const balance = useWalletStore((state) => state.balance)
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const oddsMode = oddsModeStore((state) => state.mode)
+  const streakLadder = useMemo(
+    () => STREAK_LADDER.map((m) => oddsPayoutMultiplier(m, 0.96, oddsMode)),
+    [oddsMode],
+  )
+  const effectiveBombChance = Math.max(0.05, round2(1 - oddsWinChance(1 - 0.24, oddsMode)))
   const revealedCount = useMemo(() => cells.filter((cell) => cell.revealed).length, [cells])
 
   const finish = (payout: number, won: boolean, text: string) => {
@@ -53,7 +61,7 @@ export function MolesGame() {
     if (won && payout > 0) {
       setWinBurst(`+${formatCredits(round2(payout))}`)
       const mult = round2(payout / Math.max(0.01, stake))
-      if (mult >= 5) {
+      if (mult >= getBigWinThreshold('moles')) {
         setBigWin({ amount: round2(payout), multiplier: mult })
       } else {
         confetti({ particleCount: 70, spread: 68, origin: { y: 0.58 } })
@@ -79,7 +87,7 @@ export function MolesGame() {
 
   const reveal = (index: number) => {
     if (!active || cells[index]?.revealed) return
-    const bomb = nextFloat(`moles:bomb:${index}:${revealedCount}`) < 0.24
+    const bomb = nextFloat(`moles:bomb:${index}:${revealedCount}`) < effectiveBombChance
     const kind: GridTileKind = bomb ? 'bomb' : 'gem'
     const nextCells: GridTile[] = cells.map((cell, cellIndex): GridTile =>
       cellIndex === index ? { ...cell, revealed: true, kind, label: bomb ? 'BOMB' : 'GEM' } : cell,
@@ -92,7 +100,7 @@ export function MolesGame() {
     }
     playSound('win')
     const nextHits = hits + 1
-    const nextMultiplier = round2(1 + nextHits * 0.32)
+    const nextMultiplier = streakLadder[Math.min(streakLadder.length - 1, nextHits - 1)] ?? round2(1 + nextHits * 0.32)
     setHits(nextHits)
     setMultiplier(nextMultiplier)
     if (nextHits >= 6 || nextCells.every((cell) => cell.revealed)) {
@@ -120,7 +128,7 @@ export function MolesGame() {
       activeRound={active}
       onCashOut={hits > 0 ? cashOut : undefined}
       supportsAuto={false}
-      expectedMultiplier={STREAK_LADDER[Math.min(STREAK_LADDER.length - 1, hits)]}
+      expectedMultiplier={streakLadder[Math.min(streakLadder.length - 1, hits)]}
       results={results}
       betDockChildren={
         <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
@@ -160,7 +168,7 @@ export function MolesGame() {
 
         {/* 6-Hit Multiplier Badges */}
         <div className="grid grid-cols-6 gap-1.5">
-          {STREAK_LADDER.map((mult, idx) => {
+          {streakLadder.map((mult, idx) => {
             const reached = idx < hits
             const next = active && idx === hits
             return (
@@ -215,6 +223,8 @@ export function MolesGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="moles"
+        gameTitle="Moles"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

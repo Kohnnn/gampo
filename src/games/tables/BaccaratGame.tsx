@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Eye, Sparkles } from 'lucide-react'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
@@ -253,6 +254,7 @@ export function BaccaratGame() {
   const oddsMode = oddsModeStore((state) => state.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(98.5, oddsMode)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
 
   const activeSpec = BET_SPECS.find((spec) => spec.type === selection) ?? BET_SPECS[1]
   const effectiveSpecMult = oddsPayoutMultiplier(activeSpec.multiplier, 0.985, oddsMode)
@@ -331,6 +333,9 @@ export function BaccaratGame() {
 
       const finalize = () => {
         if (payout > 0) creditReturn(payout, 'baccarat', { selection, outcome, natural })
+        if (payout > safeStake && multiplier >= getBigWinThreshold('baccarat')) {
+          setBigWin({ amount: payout, multiplier })
+        }
 
         coupSeqRef.current += 1
         const coupNumber = coupSeqRef.current
@@ -1002,6 +1007,15 @@ export function BaccaratGame() {
           </div>
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        gameSlug="baccarat"
+        gameTitle="Baccarat"
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

@@ -5,6 +5,8 @@ import type { BetResult } from '../../core/types'
 import { nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { PixiSlideRibbon, type PixiSlideRibbonHandle, type SlideRibbonTile } from '../../engines/wheel'
@@ -59,6 +61,7 @@ export function SlideGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
   const [target, setTarget] = useState(2)
   const [round, setRound] = useState<ActiveRound | null>(null)
   const [settled, setSettled] = useState<{ won: boolean; multiplier: number } | null>(null)
@@ -92,7 +95,8 @@ export function SlideGame() {
       pendingRef.current = null
       clearCompletionTimer()
       const won = active.sampledMultiplier >= active.target
-      const payout = won ? round2(active.stake * active.target) : 0
+      const effectiveTarget = oddsPayoutMultiplier(active.target, 0.97, oddsMode)
+      const payout = won ? round2(active.stake * effectiveTarget) : 0
       const net = round2(payout - active.stake)
       creditReturn(payout, 'slide', {
         target: active.target,
@@ -106,7 +110,7 @@ export function SlideGame() {
         stake: active.stake,
         payout,
         net,
-        multiplier: won ? active.target : 0,
+        multiplier: won ? effectiveTarget : 0,
         won,
         nonce: active.receipt.nonce,
         roll: active.receipt.roll,
@@ -119,8 +123,8 @@ export function SlideGame() {
       setShockwaveKey((k) => k + 1)
       setRound(null)
       playSound('slotWheelLand')
-      if (won && active.target >= 5) {
-        setBigWin({ amount: payout, multiplier: active.target })
+      if (won && effectiveTarget >= getBigWinThreshold('slide')) {
+        setBigWin({ amount: payout, multiplier: effectiveTarget })
         playSound('bigwin')
       } else {
         playSound(won ? 'win' : 'lose')
@@ -132,7 +136,7 @@ export function SlideGame() {
         resolver({ profit: net, won })
       }
     },
-    [creditReturn],
+    [creditReturn, oddsMode],
   )
 
   useEffect(() => () => clearCompletionTimer(), [])
@@ -195,7 +199,7 @@ export function SlideGame() {
       supportsAuto
       onAutoTick={handleAutoTick}
       activeRound={Boolean(round)}
-      expectedMultiplier={target}
+      expectedMultiplier={oddsPayoutMultiplier(target, 0.97, oddsMode)}
       results={results}
       betDockChildren={
         <div className="space-y-2.5">
@@ -387,6 +391,8 @@ export function SlideGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="slide"
+        gameTitle="Slide"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

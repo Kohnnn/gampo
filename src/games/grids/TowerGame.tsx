@@ -6,6 +6,8 @@ import { TowerBoard, type TowerFloor, type TowerTileState } from '../../engines/
 import { shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import type { BetResult } from '../../core/types'
 
@@ -127,11 +129,11 @@ function playEscalatingChime(floorIndex: number, muted: boolean, volume: number)
   }
 }
 
-function buildRows(mode: TowerMode): TowerRow[] {
+function buildRows(mode: TowerMode, oddsMode: OddsMode = 'strict'): TowerRow[] {
   const cfg = MODES[mode]
   return cfg.multipliers.map((mult, idx) => ({
     floor: idx + 1,
-    multiplier: mult,
+    multiplier: oddsPayoutMultiplier(mult, 0.97, oddsMode),
     tiles: Array.from({ length: cfg.tiles }, () => 'hidden' as TowerTileState),
   }))
 }
@@ -150,12 +152,13 @@ export function TowerGame() {
   const turboMode = useWalletStore((state) => state.turboMode)
   const soundMuted = useWalletStore((state) => state.soundMuted)
   const volume = useWalletStore((state) => state.volume)
+  const oddsMode = oddsModeStore((state) => state.mode)
 
   const [mode, setMode] = useState<TowerMode>('easy')
   const [inRound, setInRound] = useState(false)
   const [activeFloor, setActiveFloor] = useState(0)
   const [roundStake, setRoundStake] = useState(0)
-  const [rows, setRows] = useState<TowerRow[]>(() => buildRows('easy'))
+  const [rows, setRows] = useState<TowerRow[]>(() => buildRows('easy', oddsMode))
   const [hazards, setHazards] = useState<Set<number>[]>([])
   const [collapseCount, setCollapseCount] = useState(0)
   const [collapsed, setCollapsed] = useState(false)
@@ -176,9 +179,13 @@ export function TowerGame() {
   }, [collapsed])
 
   const config = MODES[mode]
-  const multiplier = activeFloor > 0 ? config.multipliers[Math.min(activeFloor - 1, TOTAL_FLOORS - 1)] : 1
-  const nextMultiplier = config.multipliers[Math.min(activeFloor, TOTAL_FLOORS - 1)]
-  const summitMultiplier = config.multipliers[TOTAL_FLOORS - 1]
+  const effectiveMultipliers = useMemo(
+    () => config.multipliers.map((m) => oddsPayoutMultiplier(m, 0.97, oddsMode)),
+    [config.multipliers, oddsMode],
+  )
+  const multiplier = activeFloor > 0 ? effectiveMultipliers[Math.min(activeFloor - 1, TOTAL_FLOORS - 1)] : 1
+  const nextMultiplier = effectiveMultipliers[Math.min(activeFloor, TOTAL_FLOORS - 1)]
+  const summitMultiplier = effectiveMultipliers[TOTAL_FLOORS - 1]
   const profit = round2(roundStake * (multiplier - 1))
   const canCashOut = inRound && activeFloor > 0
   const ascentPct = Math.round((activeFloor / TOTAL_FLOORS) * 100)
@@ -187,7 +194,7 @@ export function TowerGame() {
     if (inRound) return
     setMode(nextMode)
     setActiveFloor(0)
-    setRows(buildRows(nextMode))
+    setRows(buildRows(nextMode, oddsMode))
     setHazards([])
     setWinBanner(null)
     setBigWin(null)
@@ -211,7 +218,7 @@ export function TowerGame() {
     setHazards(generatedHazards)
     setRoundStake(stake)
     setActiveFloor(0)
-    setRows(buildRows(mode))
+    setRows(buildRows(mode, oddsMode))
     setWinBanner(null)
     setInRound(true)
     playSound('deal')
@@ -231,7 +238,7 @@ export function TowerGame() {
       meta,
     }
     setResults((current) => [result, ...current].slice(0, 10))
-    if (won && mult >= 5) {
+    if (won && mult >= getBigWinThreshold('tower')) {
       setBigWin({ amount: payout, multiplier: mult })
     }
   }
@@ -285,7 +292,7 @@ export function TowerGame() {
     playSound('win')
 
     if (nextFloor >= TOTAL_FLOORS) {
-      const topMultiplier = config.multipliers[TOTAL_FLOORS - 1]
+      const topMultiplier = effectiveMultipliers[TOTAL_FLOORS - 1]
       const payout = round2(roundStake * topMultiplier)
       creditReturn(payout, 'tower', { mode, floor: TOTAL_FLOORS, complete: true, multiplier: topMultiplier })
       settle(payout, true, { mode, floor: TOTAL_FLOORS, complete: true, multiplier: topMultiplier })
@@ -327,14 +334,14 @@ export function TowerGame() {
               : 'locked'
         return {
           label: `Floor ${row.floor}`,
-          multiplier: row.multiplier,
+          multiplier: effectiveMultipliers[idx] ?? row.multiplier,
           status,
           disabled: !inRound || idx !== activeFloor,
           tiles: row.tiles,
           pickedTile: row.pickedTile,
         }
       }),
-    [activeFloor, inRound, rows],
+    [activeFloor, effectiveMultipliers, inRound, rows],
   )
 
   return (
@@ -544,7 +551,7 @@ export function TowerGame() {
               Ascent
             </div>
             <div className="flex flex-1 flex-col-reverse justify-between gap-1">
-              {config.multipliers.map((mult, idx) => {
+              {effectiveMultipliers.map((mult, idx) => {
                 const isCurrent = inRound && idx === activeFloor
                 const isReached = idx < activeFloor
                 return (
@@ -580,6 +587,8 @@ export function TowerGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="tower"
+        gameTitle="Tower"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

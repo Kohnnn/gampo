@@ -153,6 +153,7 @@ export function MissionAchievementToast() {
   const claimTrackedMission = progressionStore((s) => s.claimTrackedMission)
   const pushProgressionToast = progressionStore((s) => s.pushProgressionToast)
   const dismissProgressionToast = progressionStore((s) => s.dismissProgressionToast)
+  const openChestModal = progressionStore((s) => s.openChestModal)
 
   const initializedRef = useRef(false)
   const seenReadyRef = useRef<Set<string>>(new Set())
@@ -226,9 +227,30 @@ export function MissionAchievementToast() {
 
   const handleClaimMission = (toast: ProgressionToast) => {
     if (!toast.missionTrack || !toast.missionId || !toast.rewardGc) return
-    const res = claimTrackedMission(toast.missionTrack, toast.missionId, toast.rewardGc, Date.now())
+    const now = Date.now()
+    const res = claimTrackedMission(toast.missionTrack, toast.missionId, toast.rewardGc, now)
     if (res.ok) {
       playSound('chip')
+      if (toast.rewardGc >= 400) {
+        const mission = ALL_MISSIONS.find(
+          (m) => m.track === toast.missionTrack && m.id === toast.missionId,
+        )
+        const tierLabel =
+          toast.missionTrack === 'lifetime'
+            ? 'LIFETIME QUEST CHEST'
+            : toast.missionTrack === 'weekly'
+              ? 'WEEKLY QUEST CHEST'
+              : 'DAILY QUEST CHEST'
+        openChestModal({
+          id: `toast-mission-${toast.missionTrack}-${toast.missionId}-${now}`,
+          title: toast.title,
+          subtitle:
+            mission?.description ?? 'Mid-game quest completed! Virtual practice GC reward unlocked.',
+          tierLabel,
+          accentHex: toast.accentHex || '#f5c451',
+          gcReward: res.amountGc,
+        })
+      }
     }
     dismissProgressionToast(toast.id)
   }

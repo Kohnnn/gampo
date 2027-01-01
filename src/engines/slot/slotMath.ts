@@ -2,6 +2,7 @@ import { nextFloat, nextInt, nextRoll, shuffle } from '../../core/rng'
 import {
   getActiveOddsMode,
   getOddsModeConfig,
+  oddsBoostedRtp,
   oddsSlotWeightModifiers,
   type OddsMode,
 } from '../../core/oddsModeStore'
@@ -158,6 +159,11 @@ export interface SpinSlotOptions {
   previousRoamingWilds?: RoamingWild[]
   bookSpecialSymbolId?: string
   oddsMode?: OddsMode
+  drySpinStreak?: number
+}
+
+export function getEffectiveSlotRtp(nominalRtpPct: number, mode?: OddsMode): number {
+  return oddsBoostedRtp(nominalRtpPct, mode)
 }
 
 export interface EvaluateSlotOptions {
@@ -324,11 +330,13 @@ function highestJackpotFromCoins(coins: readonly HoldAndWinCoin[], stake: number
 function effectiveSymbolWeight(
   symbol: SlotSymbolDefinition,
   mode: OddsMode,
+  pityActive = false,
 ): number {
   if (mode === 'strict') return symbol.weight
   const mods = oddsSlotWeightModifiers(mode)
+  const pityBoost = pityActive && mode === 'lucky' ? 1.35 : 1
   if (symbol.kind === 'scatter') return symbol.weight * mods.scatterBoost
-  if (symbol.kind === 'wild') return symbol.weight * mods.wildBoost
+  if (symbol.kind === 'wild') return symbol.weight * mods.wildBoost * pityBoost
   if (symbol.kind === 'bonus') {
     return symbol.weight * (1 + (mods.scatterBoost - 1) * 0.5)
   }
@@ -339,7 +347,7 @@ function effectiveSymbolWeight(
       symbol.id.endsWith('-mid2') ||
       (symbol.payouts[5] ?? 0) >= 8)
   ) {
-    return symbol.weight * mods.highPayBoost
+    return symbol.weight * mods.highPayBoost * pityBoost
   }
   return symbol.weight
 }
@@ -348,14 +356,15 @@ function weightedSymbol(
   template: SlotTemplate,
   roll: number,
   mode: OddsMode = 'strict',
+  pityActive = false,
 ): SlotSymbolDefinition {
   const total = template.symbols.reduce(
-    (sum, symbol) => sum + effectiveSymbolWeight(symbol, mode),
+    (sum, symbol) => sum + effectiveSymbolWeight(symbol, mode, pityActive),
     0,
   )
   let cursor = Math.min(0.999999999, Math.max(0, roll)) * total
   for (const symbol of template.symbols) {
-    cursor -= effectiveSymbolWeight(symbol, mode)
+    cursor -= effectiveSymbolWeight(symbol, mode, pityActive)
     if (cursor <= 0) return symbol
   }
   return template.symbols[template.symbols.length - 1]
@@ -376,10 +385,11 @@ function rollTopTrackerRow(
   template: SlotTemplate,
   scopePrefix: string,
   mode: OddsMode = 'strict',
+  pityActive = false,
 ): string[] {
   return Array.from({ length: 4 }, (_, idx) => {
     const r = nextRoll(`${scopePrefix}:${idx}`).roll
-    return weightedSymbol(template, r, mode).id
+    return weightedSymbol(template, r, mode, pityActive).id
   })
 }
 
@@ -559,13 +569,14 @@ export function rollHoldAndWinRespin(
 export function createSlotGrid(templateId: SlotTemplateId | string, options?: SpinSlotOptions): SlotRollReceipt {
   const template = getSlotTemplate(templateId)
   const mode: OddsMode = options?.oddsMode ?? getActiveOddsMode()
+  const pityActive = mode === 'lucky' && (options?.drySpinStreak ?? 0) >= 6
   const reelHeights = rollReelHeights(template)
   let firstFairness: FairnessReceipt | undefined
   const symbols: string[][] = Array.from({ length: template.reels }, (_, column) => (
     Array.from({ length: template.rows }, (_, row) => {
       const fairness = nextRoll(`slot:${template.id}:${column}:${row}`)
       firstFairness ??= fairness
-      return weightedSymbol(template, fairness.roll, mode).id
+      return weightedSymbol(template, fairness.roll, mode, pityActive).id
     })
   ))
 
@@ -576,7 +587,7 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
   // Top tracker row for Megaways Tracker titles
   const topTrackerRow =
     template.signatureMechanic === 'megaways-tracker'
-      ? rollTopTrackerRow(template, `slot:${template.id}:top-tracker`, mode)
+      ? rollTopTrackerRow(template, `slot:${template.id}:top-tracker`, mode, pityActive)
       : undefined
 
   // Deterministic gentle scatter nudge for Lucky / Balanced practice modes (applied prior to reel sync)
@@ -599,8 +610,8 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
     if (openScatterCols.length > 0 && scatterTotal < 3) {
       const nudgeChance =
         scatterTotal === 2
-          ? (mode === 'lucky' ? 0.24 : 0.11)
-          : (mode === 'lucky' ? 0.05 : 0.02)
+          ? (mode === 'lucky' ? (pityActive ? 0.34 : 0.24) : 0.11)
+          : (mode === 'lucky' ? (pityActive ? 0.1 : 0.05) : 0.02)
       if (nextFloat(`slot:${template.id}:odds-scatter-nudge:${mode}`) < nudgeChance) {
         const pickColIdx = nextInt(`slot:${template.id}:odds-scatter-col:${mode}`, openScatterCols.length)
         const targetCol = openScatterCols[pickColIdx]

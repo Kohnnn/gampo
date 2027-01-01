@@ -4,6 +4,8 @@ import type { BetResult, FairnessReceipt } from '../../core/types'
 import { nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 
@@ -157,6 +159,8 @@ export function DiceDuelsGame() {
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
   const turboMode = useWalletStore((s) => s.turboMode)
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const effectiveRtp = oddsBoostedRtp(0.98, oddsMode)
 
   const [format, setFormat] = useState<ArenaFormat>(2)
   const [seats, setSeats] = useState<DuelSeat[]>(() => buildSeats(2))
@@ -173,7 +177,7 @@ export function DiceDuelsGame() {
   const rollingRef = useRef(false)
   const lastStakeRef = useRef(10)
 
-  const potMultiplier = useMemo(() => round2(format * 0.98), [format])
+  const potMultiplier = useMemo(() => round2(format * effectiveRtp), [effectiveRtp, format])
 
   const cleanupTimers = useCallback(() => {
     if (rafRef.current !== null) {
@@ -300,7 +304,7 @@ export function DiceDuelsGame() {
         const winnerSeat = finalSeats.find((s) => s.id === winnerId) ?? finalSeats[0]
         const playerSeat = finalSeats.find((s) => s.isPlayer) ?? finalSeats[0]
         const playerWon = winnerSeat.isPlayer
-        const pot = round2(stake * arenaFormat * 0.98)
+        const pot = round2(stake * arenaFormat * effectiveRtp)
         const payout = playerWon ? pot : 0
         const net = round2(payout - stake)
         const mult = playerWon ? round2(pot / Math.max(0.01, stake)) : 0
@@ -350,7 +354,7 @@ export function DiceDuelsGame() {
         }
         setResults((prev) => [result, ...prev].slice(0, 14))
 
-        if (playerWon && mult >= 2.5) {
+        if (playerWon && mult >= getBigWinThreshold('diceduels')) {
           setBigWin({ amount: payout, multiplier: mult })
           playSound('bigwin')
         } else if (playerWon) {
@@ -365,7 +369,7 @@ export function DiceDuelsGame() {
 
       rafRef.current = window.requestAnimationFrame(tick)
     },
-    [creditReturn, turboMode],
+    [creditReturn, effectiveRtp, turboMode],
   )
 
   const startDuel = useCallback(
@@ -393,7 +397,7 @@ export function DiceDuelsGame() {
     [format, placeStake, runDuelWave],
   )
 
-  const displayedPot = round2(activeStake * format * 0.98)
+  const displayedPot = round2(activeStake * format * effectiveRtp)
 
   return (
     <GameWorkspace
@@ -684,6 +688,8 @@ export function DiceDuelsGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="diceduels"
+        gameTitle="Dice Duels"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

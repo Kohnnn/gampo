@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Flame, RotateCcw, Shuffle, Sparkles, X } from 'lucide-react'
 import confetti from 'canvas-confetti'
-import { GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
 import { shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { playSound } from '../../core/audio'
@@ -34,7 +36,7 @@ function hypergeometricProb(picked: number, hits: number): number {
   return (combinations(picked, hits) * combinations(40 - picked, 10 - hits)) / combinations(40, 10)
 }
 
-function payoutFor(risk: KenoRisk, picked: number, matches: number): number {
+function payoutFor(risk: KenoRisk, picked: number, matches: number, oddsMode: OddsMode = 'strict'): number {
   if (picked <= 0 || matches <= 0) return 0
   const prob = hypergeometricProb(picked, matches)
   if (prob <= 0) return 0
@@ -53,12 +55,13 @@ function payoutFor(risk: KenoRisk, picked: number, matches: number): number {
             : 1
           : Math.min(picked, picked >= 5 ? 3 : 2)
   if (matches < riskFloor) {
-    return risk === 'low' && matches === 1 ? 0.5 : 0
+    return risk === 'low' && matches === 1 ? oddsPayoutMultiplier(0.5, 0.95, oddsMode) : 0
   }
   const raw =
     Math.pow(1 / prob, riskExponent) *
     (risk === 'low' ? 0.65 : risk === 'classic' ? 0.68 : risk === 'medium' ? 0.64 : 0.62)
-  return round2(Math.min(1000, Math.max(risk === 'low' ? 0.5 : 1, raw)))
+  const base = round2(Math.min(1000, Math.max(risk === 'low' ? 0.5 : 1, raw)))
+  return oddsPayoutMultiplier(base, 0.95, oddsMode)
 }
 
 function readDockStake(game: string, fallback: number): number {
@@ -95,6 +98,7 @@ export function KenoGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
 
   const [selected, setSelected] = useState<number[]>([])
   const [risk, setRisk] = useState<KenoRisk>('classic')
@@ -104,6 +108,7 @@ export function KenoGame() {
   const [roundStake, setRoundStake] = useState(0)
   const [hoveredTier, setHoveredTier] = useState<number | null>(null)
   const [winBanner, setWinBanner] = useState<{ payout: number; multiplier: number; matches: number } | null>(null)
+  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
   const lastStakeRef = useRef(10)
@@ -118,7 +123,7 @@ export function KenoGame() {
     () => selected.filter((num) => drawnSet.has(num)).length,
     [drawnSet, selected],
   )
-  const liveMultiplier = matches > 0 ? payoutFor(risk, selected.length, matches) : 0
+  const liveMultiplier = matches > 0 ? payoutFor(risk, selected.length, matches, oddsMode) : 0
 
   useEffect(() => {
     if (!inRound || drawIndex >= 10) return undefined
@@ -132,14 +137,15 @@ export function KenoGame() {
         if (next >= 10) {
           const finalBalls = balls.slice(0, 10)
           const finalMatches = picks.filter((number) => finalBalls.includes(number)).length
-          const finalMultiplier = payoutFor(risk, picks.length || 1, finalMatches)
+          const finalMultiplier = payoutFor(risk, picks.length || 1, finalMatches, oddsMode)
           const payout = round2(roundStake * finalMultiplier)
           const net = round2(payout - roundStake)
 
           if (payout > 0) {
             creditReturn(payout, 'keno', { risk, picked: picks.length, matches: finalMatches })
             setWinBanner({ payout, multiplier: finalMultiplier, matches: finalMatches })
-            if (finalMultiplier >= 5) {
+            if (finalMultiplier >= getBigWinThreshold('keno')) {
+              setBigWin({ amount: payout, multiplier: finalMultiplier })
               playSound('bigwin')
               confetti({ particleCount: 70, spread: 65, origin: { y: 0.6 } })
             } else {
@@ -174,7 +180,7 @@ export function KenoGame() {
       })
     }, turboMode ? 40 : 145)
     return () => window.clearInterval(timer)
-  }, [balls, creditReturn, drawIndex, inRound, risk, roundStake, selected, results.length, turboMode])
+  }, [balls, creditReturn, drawIndex, inRound, oddsMode, risk, roundStake, selected, results.length, turboMode])
 
   const toggleNumber = (num: number) => {
     if (inRound) return
@@ -262,15 +268,15 @@ export function KenoGame() {
     if (count === 0) return []
     return Array.from({ length: count + 1 }, (_, hits) => ({
       hits,
-      mult: payoutFor(risk, count, hits),
+      mult: payoutFor(risk, count, hits, oddsMode),
       probPct: hypergeometricProb(count, hits) * 100,
     }))
-  }, [risk, selected.length])
+  }, [oddsMode, risk, selected.length])
 
   const expectedMultiplier =
     payoutLadder.length > 0
       ? Math.max(...payoutLadder.map((t) => t.mult), 1)
-      : payoutFor(risk, 5, 5)
+      : payoutFor(risk, 5, 5, oddsMode)
 
   const hitRatioPct = selected.length > 0 ? Math.min(100, Math.round((matches / selected.length) * 100)) : 0
 
@@ -608,6 +614,15 @@ export function KenoGame() {
           )}
         </div>
       </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        gameSlug="keno"
+        gameTitle="Keno"
+        onClose={() => setBigWin(null)}
+      />
     </GameWorkspace>
   )
 }

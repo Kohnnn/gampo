@@ -31,6 +31,7 @@ import {
   type RecordedReplay,
 } from '../../core/bonusHuntStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { progressionStore } from '../../core/progressionStore'
 import { nextInt, verifyRoll } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
@@ -165,7 +166,8 @@ export function TomeOfLifeGame() {
   const sequenceRef = useRef(0)
   const chargedRef = useRef(false)
   const freeSpinRef = useRef(false)
-  const paidSpinPendingRef = useRef<SpinSlotOptions | null>(null)
+  const paidSpinPendingRef = useRef<(SpinSlotOptions & { drySpinStreak?: number }) | null>(null)
+  const drySpinStreakRef = useRef(0)
   const freeSpinTimerRef = useRef<number | null>(null)
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -195,6 +197,9 @@ export function TomeOfLifeGame() {
   const [stake, setStake] = useState(10)
   const [lastWin, setLastWin] = useState(0)
   const [winPulseKey, setWinPulseKey] = useState(0)
+  const [winStreak, setWinStreak] = useState(0)
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const oddsCfg = getOddsModeConfig(oddsMode)
   const [instantMode, setInstantMode] = useState(false)
   const [ante, setAnte] = useState(false)
   const [spinning, setSpinning] = useState(false)
@@ -235,6 +240,7 @@ export function TomeOfLifeGame() {
   }, [speed])
 
   const template = useMemo(() => getSlotTemplate(TEMPLATE_ID), [])
+  const liveRtpPct = oddsBoostedRtp(template.nominalRtpPct, oddsMode)
 
   const stopAutoSpin = useCallback((reason?: string) => {
     if (autoTimerRef.current) {
@@ -597,6 +603,7 @@ export function TomeOfLifeGame() {
       featureTier: tierId,
       guaranteedScatters: tier?.guaranteedScatters ?? 0,
       persistentMultiplier: startMult,
+      drySpinStreak: drySpinStreakRef.current,
     }
     chargedRef.current = true
     freeSpinRef.current = false
@@ -718,6 +725,22 @@ export function TomeOfLifeGame() {
     peakMultRef.current = Math.max(peakMultRef.current, result.effectiveMultiplier)
     if (!bestSpinEvalRef.current || payout >= bestSpinEvalRef.current.totalPayout) {
       bestSpinEvalRef.current = result
+    }
+
+    const triggeredBonus = result.freeSpinsAwarded > 0 || Boolean(result.bonusTriggered)
+    if (!isFreeRound) {
+      if (payout <= 0 && !triggeredBonus) {
+        drySpinStreakRef.current += 1
+      } else {
+        drySpinStreakRef.current = 0
+      }
+    } else {
+      drySpinStreakRef.current = 0
+    }
+    if (payout > 0) {
+      setWinStreak((s) => s + 1)
+    } else if (!triggeredBonus) {
+      setWinStreak(0)
     }
 
     if (payout > 0) {
@@ -941,12 +964,28 @@ export function TomeOfLifeGame() {
             <span className="rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-gold)]">
               Max {template.maxWin}
             </span>
-            <span className="hidden rounded-md border border-[var(--accent-primary)]/25 bg-[var(--accent-primary)]/10 px-2 py-0.5 text-[10px] font-bold text-[var(--accent-primary)] tabular-nums sm:inline">
-              {template.nominalRtpPct.toFixed(1)}% RTP
+            <span
+              className="hidden rounded-md border px-2 py-0.5 text-[10px] font-bold tabular-nums sm:inline"
+              style={{
+                borderColor: `${oddsCfg.accentHex}55`,
+                background: `${oddsCfg.accentHex}18`,
+                color: oddsCfg.accentHex,
+              }}
+            >
+              {liveRtpPct.toFixed(1)}% RTP · {oddsCfg.shortLabel}
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {winStreak >= 2 && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full border border-orange-400/65 bg-gradient-to-r from-orange-500/25 via-amber-500/20 to-rose-500/25 px-2.5 py-1 text-[11px] font-black text-amber-200 shadow-[0_0_16px_rgba(251,146,60,0.35)] tabular-nums"
+                aria-label={`${winStreak} winning spin streak`}
+              >
+                🔥 {winStreak}× STREAK
+              </span>
+            )}
+
             {collectMode && (
               <button
                 type="button"
@@ -1480,7 +1519,11 @@ export function TomeOfLifeGame() {
                 </p>
                 <h3 className="mt-1 text-xl font-black text-[var(--text-primary)]">{template.title}</h3>
                 <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                  {template.mechanicBadge} · {template.nominalRtpPct.toFixed(1)}% Nominal RTP · {template.volatility} Volatility · Max {template.maxWin}
+                  {template.mechanicBadge} ·{' '}
+                  <span className="font-bold tabular-nums" style={{ color: oddsCfg.accentHex }}>
+                    {liveRtpPct.toFixed(1)}% RTP · {oddsCfg.shortLabel}
+                  </span>{' '}
+                  · {template.volatility} Volatility · Max {template.maxWin}
                 </p>
               </div>
               <button

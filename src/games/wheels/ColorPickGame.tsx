@@ -4,6 +4,8 @@ import { Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import type { BetResult } from '../../core/types'
@@ -50,6 +52,7 @@ export function ColorPickGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const oddsMode = oddsModeStore((state) => state.mode)
 
   const [predicted, setPredicted] = useState<ColorChoice>('Emerald')
   const [spinning, setSpinning] = useState(false)
@@ -77,7 +80,15 @@ export function ColorPickGame() {
     }
   }, [])
 
-  const currentChoice = useMemo(() => COLORS[predicted], [predicted])
+  const effectiveMultiplier = useCallback(
+    (choice: ColorChoice) => oddsPayoutMultiplier(COLORS[choice].multiplier, 0.96, oddsMode),
+    [oddsMode],
+  )
+
+  const currentChoice = useMemo(
+    () => ({ ...COLORS[predicted], multiplier: effectiveMultiplier(predicted) }),
+    [effectiveMultiplier, predicted],
+  )
 
   const startSpin = useCallback(
     (stake: number) => {
@@ -89,7 +100,7 @@ export function ColorPickGame() {
       const landedIdx = Math.min(PATTERN.length - 1, Math.floor(receipt.roll * PATTERN.length))
       const landedColor = PATTERN[landedIdx]
       const won = landedColor === predicted
-      const mult = COLORS[landedColor].multiplier
+      const mult = effectiveMultiplier(landedColor)
       const payout = won ? round2(stake * mult) : 0
       const net = round2(payout - stake)
 
@@ -122,8 +133,9 @@ export function ColorPickGame() {
         setHistory((prev) => [landedColor, ...prev].slice(0, 14))
         if (won && payout > 0) {
           creditReturn(payout, 'color', { color: landedColor, multiplier: mult, nonce: receipt.nonce })
-          playSound(mult >= 5 ? 'bigwin' : 'win')
-          if (mult >= 5) {
+          const bigWinThreshold = getBigWinThreshold('color')
+          playSound(mult >= bigWinThreshold ? 'bigwin' : 'win')
+          if (mult >= bigWinThreshold) {
             setBigWin({ amount: payout, multiplier: mult })
           }
         } else {
@@ -155,7 +167,7 @@ export function ColorPickGame() {
 
       return true
     },
-    [creditReturn, placeStake, predicted, spinning, turboMode],
+    [creditReturn, effectiveMultiplier, placeStake, predicted, spinning, turboMode],
   )
 
   const handlePlay = useCallback(
@@ -212,7 +224,7 @@ export function ColorPickGame() {
                   }
                 >
                   <span>{choice}</span>
-                  <span style={{ color: cfg.hex }}>{cfg.multiplier}×</span>
+                  <span style={{ color: cfg.hex }}>{effectiveMultiplier(choice)}×</span>
                 </button>
               )
             })}
@@ -324,7 +336,7 @@ export function ColorPickGame() {
                     className="rounded-md px-2 py-0.5 text-xs font-black text-slate-950"
                     style={{ backgroundColor: cfg.hex }}
                   >
-                    {cfg.multiplier}×
+                    {effectiveMultiplier(choice)}×
                   </span>
                 </div>
                 <p className="mt-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
@@ -364,6 +376,8 @@ export function ColorPickGame() {
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
         multiplier={bigWin?.multiplier}
+        gameSlug="color"
+        gameTitle="Color Pick"
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>
