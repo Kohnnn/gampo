@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react'
 import { playSound } from '../core/audio'
+import { triggerHaptic } from '../core/haptics'
 import { formatCredits, round2 } from '../core/format'
 import type { CaseDrop } from '../core/types'
 import { useWalletStore } from '../core/walletStore'
@@ -84,6 +85,7 @@ const MINI_FLOAT_BANDS = [
 ] as const
 
 export default function InventoryPage() {
+  const navigate = useNavigate()
   const caseInventory = useWalletStore((s) => s.caseInventory)
   const casesOpenedCount = useWalletStore((s) => s.casesOpenedCount)
   const totalCaseSpentGc = useWalletStore((s) => s.totalCaseSpentGc)
@@ -349,6 +351,7 @@ export default function InventoryPage() {
     const result = bulkSellDrops(ids)
     if (result.soldCount > 0) {
       playSound('cashout')
+      triggerHaptic('cashout')
       showBanner(
         `Sold ${result.soldCount} ${label} item${result.soldCount === 1 ? '' : 's'} for +${formatCredits(result.totalGc)}`,
         'success',
@@ -365,6 +368,7 @@ export default function InventoryPage() {
       return
     }
     playSound('click')
+    triggerHaptic('tap')
     setSelectedIds((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
@@ -399,43 +403,77 @@ export default function InventoryPage() {
     { id: 'favorites', label: 'Favorites' },
   ]
 
+  const rarityChips: ReadonlyArray<{ id: RarityFilter; label: string; color: string }> = [
+    { id: 'all', label: 'All Rarities', color: '#00e701' },
+    { id: 'rare', label: '★ Rare', color: '#e4ae39' },
+    { id: 'covert', label: 'Covert', color: '#eb4b4b' },
+    { id: 'classified', label: 'Classified', color: '#d32ce6' },
+    { id: 'restricted', label: 'Restricted', color: '#8847ff' },
+    { id: 'milSpec', label: 'Mil-Spec', color: '#4b69ff' },
+    { id: 'industrialConsumer', label: 'Ind / Con', color: '#5e98d9' },
+    { id: 'stickers', label: 'Stickers', color: '#38bdf8' },
+  ]
+
+  const selectedEntries = useMemo(
+    () => enrichedInventory.filter((e) => selectedIds.has(e.drop.id)),
+    [enrichedInventory, selectedIds],
+  )
+  const firstSelectedDrop = selectedEntries[0]?.drop ?? null
+  const upgradeableSelectedIds = useMemo(
+    () =>
+      selectedEntries
+        .filter((e) => !e.info.locked && !e.info.isSticker)
+        .map((e) => e.drop.id),
+    [selectedEntries],
+  )
+
+  const handleSendSelectedToUpgrader = () => {
+    if (upgradeableSelectedIds.length === 0) {
+      showBanner('Select at least one unlocked weapon/knife skin to send to Upgrader.', 'info')
+      return
+    }
+    playSound('click')
+    triggerHaptic('tap')
+    navigate('/upgrader', { state: { selectedDropIds: upgradeableSelectedIds } })
+  }
+
   const totalInventoryCount = enrichedInventory.length
 
   return (
-    <main className="mx-auto w-full max-w-[1440px] space-y-5 px-4 py-6 text-[var(--text-primary)] sm:px-6">
+    <main className="mx-auto w-full min-w-0 max-w-[1440px] space-y-3 overflow-x-clip px-2.5 py-3 text-[var(--text-primary)] sm:space-y-5 sm:px-6 sm:py-6">
       {/* Page Header */}
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-primary)]/30 bg-[var(--accent-primary)]/10 px-3 py-1 text-[11px] font-extrabold tracking-wider text-[var(--accent-primary)] uppercase">
+      <header className="flex flex-col gap-2.5 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-primary)]/30 bg-[var(--accent-primary)]/10 px-2.5 py-0.5 text-[10px] font-extrabold tracking-wider text-[var(--accent-primary)] uppercase sm:gap-2 sm:px-3 sm:py-1 sm:text-[11px]">
             <Package className="h-3.5 w-3.5" />
             GamPo CS2 Stash Hub
           </div>
-          <h1 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">
+          <h1 className="mt-1.5 text-xl font-black tracking-tight sm:mt-2 sm:text-3xl">
             CS2 Inventory &amp; Skin Vault
           </h1>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          <p className="mt-0.5 hidden text-sm text-[var(--text-secondary)] sm:block">
             Inspect floats, pattern seeds, Doppler phases, craft 4-slot stickers, and manage Buff163 GC valuations.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <Link
             to="/cases"
-            className="gampo-cta-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold"
+            className="gampo-cta-primary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold sm:px-4 sm:py-2"
           >
             <Box className="h-3.5 w-3.5" />
             Open Containers
           </Link>
           <Link
             to="/cases?tab=trade"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-2 text-xs font-bold text-[var(--text-primary)] transition hover:border-violet-400/50 hover:bg-[var(--bg-surface)]"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs font-bold text-[var(--text-primary)] transition hover:border-violet-400/50 hover:bg-[var(--bg-surface)] sm:px-3.5 sm:py-2"
           >
             <Repeat className="h-3.5 w-3.5 text-violet-300" />
             Trade-Up
           </Link>
           <Link
             to="/upgrader"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-2 text-xs font-bold text-[var(--text-primary)] transition hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-surface)]"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs font-bold text-[var(--text-primary)] transition hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-surface)] sm:px-3.5 sm:py-2"
           >
             <ArrowUpRight className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
             Upgrader
@@ -443,48 +481,48 @@ export default function InventoryPage() {
         </div>
       </header>
 
-      {/* Stash Analytics Header: 5 KPI Cards */}
-      <section aria-label="Stash analytics" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      {/* Stash Analytics Header: 5 KPI Cards (compact 2-col on < sm phones) */}
+      <section aria-label="Stash analytics" className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-5">
         {/* 1. Total Stash Value */}
-        <div className="gampo-glass flex flex-col justify-between rounded-xl border border-[var(--border)] p-4">
-          <div className="flex items-center justify-between text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
-            <span>Total Stash Value</span>
-            <Coins className="h-4 w-4 text-[var(--accent-primary)]" />
+        <div className="gampo-glass flex min-w-0 flex-col justify-between rounded-xl border border-[var(--border)] p-2.5 sm:p-4">
+          <div className="flex items-center justify-between text-[10px] font-bold tracking-wider text-[var(--text-muted)] uppercase sm:text-[11px]">
+            <span className="truncate">Total Stash</span>
+            <Coins className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)] sm:h-4 sm:w-4" />
           </div>
-          <div className="mt-2.5 text-2xl font-black text-[var(--accent-primary)] tabular-nums">
+          <div className="mt-1.5 truncate text-lg font-black text-[var(--accent-primary)] tabular-nums sm:mt-2.5 sm:text-2xl">
             {formatCredits(analytics.totalStashValue)}
           </div>
-          <p className="mt-1 text-xs text-[var(--text-secondary)] tabular-nums">
+          <p className="mt-0.5 truncate text-[11px] text-[var(--text-secondary)] tabular-nums sm:mt-1 sm:text-xs">
             {totalInventoryCount.toLocaleString('en-US')} item{totalInventoryCount === 1 ? '' : 's'}
             {analytics.lockedCount > 0 ? ` · ${analytics.lockedCount} locked` : ''}
           </p>
         </div>
 
         {/* 2. Lifetime Net P&L */}
-        <div className="gampo-glass flex flex-col justify-between rounded-xl border border-[var(--border)] p-4">
-          <div className="flex items-center justify-between text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
-            <span>Lifetime Net P&amp;L</span>
+        <div className="gampo-glass flex min-w-0 flex-col justify-between rounded-xl border border-[var(--border)] p-2.5 sm:p-4">
+          <div className="flex items-center justify-between text-[10px] font-bold tracking-wider text-[var(--text-muted)] uppercase sm:text-[11px]">
+            <span className="truncate">Net P&amp;L</span>
             {analytics.netPnl >= 0 ? (
-              <TrendingUp className="h-4 w-4 text-[var(--accent-primary)]" />
+              <TrendingUp className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)] sm:h-4 sm:w-4" />
             ) : (
-              <TrendingDown className="h-4 w-4 text-[var(--accent-danger)]" />
+              <TrendingDown className="h-3.5 w-3.5 shrink-0 text-[var(--accent-danger)] sm:h-4 sm:w-4" />
             )}
           </div>
           <div
-            className={`mt-2.5 text-2xl font-black tabular-nums ${
+            className={`mt-1.5 truncate text-lg font-black tabular-nums sm:mt-2.5 sm:text-2xl ${
               analytics.netPnl >= 0 ? 'text-[var(--accent-primary)]' : 'text-[var(--accent-danger)]'
             }`}
           >
             {analytics.netPnl >= 0 ? '+' : ''}
             {formatCredits(analytics.netPnl)}
           </div>
-          <p className="mt-1 truncate text-xs text-[var(--text-secondary)] tabular-nums">
+          <p className="mt-0.5 truncate text-[11px] text-[var(--text-secondary)] tabular-nums sm:mt-1 sm:text-xs">
             Ret {formatCredits(totalCaseReturnGc)} · Spent {formatCredits(totalCaseSpentGc)}
           </p>
         </div>
 
         {/* 3. Containers Opened */}
-        <div className="gampo-glass flex flex-col justify-between rounded-xl border border-[var(--border)] p-4">
+        <div className="gampo-glass hidden min-w-0 flex-col justify-between rounded-xl border border-[var(--border)] p-2.5 sm:flex sm:p-4">
           <div className="flex items-center justify-between text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
             <span>Containers Opened</span>
             <Box className="h-4 w-4 text-sky-400" />
@@ -498,7 +536,7 @@ export default function InventoryPage() {
         </div>
 
         {/* 4. Rare Pulls */}
-        <div className="gampo-glass flex flex-col justify-between rounded-xl border border-[var(--border)] p-4">
+        <div className="gampo-glass hidden min-w-0 flex-col justify-between rounded-xl border border-[var(--border)] p-4 sm:flex">
           <div className="flex items-center justify-between text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
             <span>Rare Pulls</span>
             <Sparkles className="h-4 w-4 text-[#e4ae39]" />
@@ -531,7 +569,7 @@ export default function InventoryPage() {
               playSound('click')
               setInspectedDrop(analytics.bestPullEntry!.drop)
             }}
-            className="gampo-glass group relative flex flex-col justify-between overflow-hidden rounded-xl border border-[#e4ae39]/40 p-4 text-left transition hover:border-[#e4ae39] hover:shadow-[0_0_24px_rgba(228,174,57,0.2)]"
+            className="gampo-glass group relative col-span-2 flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-[#e4ae39]/40 p-3 text-left transition hover:border-[#e4ae39] hover:shadow-[0_0_24px_rgba(228,174,57,0.2)] sm:col-span-2 sm:p-4 lg:col-span-1"
             style={{
               background: `radial-gradient(ellipse at 85% 20%, ${analytics.bestPullEntry.info.color}28, transparent 65%), linear-gradient(180deg, #171e28 0%, #151b23 100%)`,
             }}
@@ -581,7 +619,7 @@ export default function InventoryPage() {
             </div>
           </button>
         ) : (
-          <div className="gampo-glass flex flex-col justify-between rounded-xl border border-[var(--border)] p-4">
+          <div className="gampo-glass hidden flex-col justify-between rounded-xl border border-[var(--border)] p-4 sm:flex">
             <div className="flex items-center justify-between text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
               <span>Best Pull Ever</span>
               <Trophy className="h-4 w-4 text-[var(--text-muted)]" />
@@ -659,18 +697,18 @@ export default function InventoryPage() {
         </div>
       </section>
 
-      {/* Filter, Search & Sort Toolbar */}
-      <section className="gampo-glass space-y-3 rounded-xl border border-[var(--border)] p-4">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+      {/* Filter, Search & Sort Toolbar (compact Search + Rarity chips on < md phones) */}
+      <section className="gampo-glass space-y-2.5 rounded-xl border border-[var(--border)] p-2.5 sm:space-y-3 sm:p-4">
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
           {/* Search Input */}
-          <label className="relative flex flex-1 items-center">
+          <label className="relative flex min-w-0 flex-1 items-center">
             <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--text-muted)]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search skin, weapon, Doppler phase, Blue Gem, or container…"
-              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-input)] py-2 pl-9 pr-9 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+              placeholder="Search skin, weapon, Doppler, Blue Gem…"
+              className="w-full min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg-input)] py-2 pl-9 pr-9 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
             />
             {searchQuery && (
               <button
@@ -684,9 +722,9 @@ export default function InventoryPage() {
             )}
           </label>
 
-          {/* Rarity Filter Select */}
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-xs">
+          {/* Rarity Filter Select (md+) + Sort Dropdown */}
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <label className="hidden items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-xs md:inline-flex">
               <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--text-muted)]" />
               <select
                 aria-label="Filter by rarity"
@@ -706,13 +744,13 @@ export default function InventoryPage() {
             </label>
 
             {/* Sort Dropdown */}
-            <label className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-xs">
-              <span className="text-[11px] font-semibold text-[var(--text-muted)]">Sort:</span>
+            <label className="inline-flex min-w-0 flex-1 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-input)] px-2.5 py-2 text-xs sm:flex-initial sm:gap-2 sm:px-3">
+              <span className="shrink-0 text-[11px] font-semibold text-[var(--text-muted)]">Sort:</span>
               <select
                 aria-label="Sort inventory"
                 value={sortBy}
                 onChange={(event) => setSortBy(event.target.value as SortOption)}
-                className="bg-transparent text-xs font-semibold text-[var(--text-primary)] focus:outline-none"
+                className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-[var(--text-primary)] focus:outline-none"
               >
                 <option value="value-desc" className="bg-[#151b23]">Value (High → Low)</option>
                 <option value="value-asc" className="bg-[#151b23]">Value (Low → High)</option>
@@ -721,11 +759,64 @@ export default function InventoryPage() {
                 <option value="newest" className="bg-[#151b23]">Newest First</option>
               </select>
             </label>
+
+            {/* Quick Mobile Select Mode Toggle right beside Sort */}
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                triggerHaptic('tap')
+                setSelectMode((prev) => {
+                  if (prev) setSelectedIds(new Set())
+                  return !prev
+                })
+              }}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-extrabold transition md:hidden ${
+                selectMode
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/16 text-[var(--accent-primary)]'
+                  : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {selectMode ? <CheckSquare className="h-3.5 w-3.5" /> : <Square className="h-3.5 w-3.5" />}
+              <span>{selectMode ? `Done (${selectedIds.size})` : 'Select'}</span>
+            </button>
           </div>
         </div>
 
+        {/* Compact Top Rarity Filter Chips (1-tap horizontal strip on < md phones) */}
+        <div
+          aria-label="Filter by rarity chips"
+          className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 md:hidden"
+        >
+          {rarityChips.map((chip) => {
+            const active = rarityFilter === chip.id
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  triggerHaptic('tap')
+                  setRarityFilter(chip.id)
+                }}
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  active
+                    ? 'border-[var(--accent-primary)]/80 bg-[var(--accent-primary)]/16 text-white'
+                    : 'border-[var(--border)] bg-[var(--bg-surface)]/80 text-[var(--text-secondary)]'
+                }`}
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: chip.color }}
+                />
+                <span>{chip.label}</span>
+              </button>
+            )
+          })}
+        </div>
+
         {/* Type Filter Pills */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 md:flex-wrap md:overflow-visible">
           {typePills.map((pill) => {
             const active = typeFilter === pill.id
             const count = analytics.typeCounts[pill.id]
@@ -735,9 +826,10 @@ export default function InventoryPage() {
                 type="button"
                 onClick={() => {
                   playSound('click')
+                  triggerHaptic('tap')
                   setTypeFilter(pill.id)
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-bold transition sm:px-3 sm:py-1.5 sm:text-xs ${
                   active
                     ? 'border-[var(--accent-primary)]/70 bg-[var(--accent-primary)]/16 text-[var(--accent-primary)]'
                     : 'border-[var(--border)] bg-[var(--bg-surface)]/70 text-[var(--text-secondary)] hover:border-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -760,7 +852,7 @@ export default function InventoryPage() {
       </section>
 
       {/* Smart Bulk Cleanup Bar */}
-      <section className="gampo-glass space-y-2.5 rounded-xl border border-[var(--border)] p-4">
+      <section className="gampo-glass space-y-2 rounded-xl border border-[var(--border)] p-2.5 sm:space-y-2.5 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-extrabold tracking-wider text-[var(--text-secondary)] uppercase">
@@ -989,7 +1081,7 @@ export default function InventoryPage() {
       ) : (
         <section
           aria-label="CS2 inventory items"
-          className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+          className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-4 xl:grid-cols-5"
         >
           {filteredItems.map(({ drop, info }) => {
             const isSelected = selectedIds.has(drop.id)
@@ -1022,7 +1114,7 @@ export default function InventoryPage() {
                     }
                   }
                 }}
-                className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border bg-[#111720] transition-all duration-200 hover:-translate-y-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                className={`group relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border bg-[#111720] transition-all duration-200 hover:-translate-y-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                   isSelected
                     ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/55 shadow-[0_0_24px_rgba(0,231,1,0.2)]'
                     : 'border-[var(--border)] hover:border-white/25 hover:shadow-[0_14px_28px_rgba(0,0,0,0.5)]'
@@ -1265,6 +1357,90 @@ export default function InventoryPage() {
             )
           })}
         </section>
+      )}
+
+      {/* Sticky Bottom Mobile Selection Action Bar (< md phones, clears MobileNav cleanly with 0px overflow) */}
+      {totalInventoryCount > 0 && (
+        <div
+          data-mobile-thumb-bar="inventory-selection"
+          className="sticky bottom-[60px] z-30 flex flex-col gap-1.5 rounded-2xl border border-[var(--accent-primary)]/45 bg-[#0c141d]/96 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.68)] backdrop-blur-md md:hidden"
+        >
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                triggerHaptic('tap')
+                if (!selectMode) {
+                  setSelectMode(true)
+                } else if (selectedIds.size > 0) {
+                  setSelectedIds(new Set())
+                } else {
+                  selectAllVisibleUnlocked()
+                }
+              }}
+              className="inline-flex min-w-0 items-center gap-1.5 font-extrabold text-[var(--text-secondary)]"
+            >
+              {selectMode ? (
+                <CheckSquare className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
+              ) : (
+                <Square className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+              )}
+              <span className="truncate">
+                {selectedIds.size > 0
+                  ? `${selectedIds.size} selected · Clear`
+                  : selectMode
+                    ? 'Tap skins or Select Visible'
+                    : 'Tap to Multi-Select'}
+              </span>
+            </button>
+            <span className="shrink-0 font-mono text-[11px] font-black text-[var(--accent-primary)] tabular-nums">
+              +{formatCredits(bulkTargets.selected.totalGc)}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,0.75fr)_minmax(0,1fr)] gap-1.5">
+            <button
+              type="button"
+              disabled={bulkTargets.selected.count === 0}
+              onClick={() => {
+                executeBulkSell(bulkTargets.selected.ids, 'selected')
+                setSelectedIds(new Set())
+              }}
+              className="gampo-cta-primary inline-flex min-h-[40px] min-w-0 items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-black tabular-nums active:scale-[0.98]"
+            >
+              <Coins className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                Sell Selected (+{formatCredits(bulkTargets.selected.totalGc)})
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!firstSelectedDrop}
+              onClick={() => {
+                if (!firstSelectedDrop) return
+                playSound('click')
+                triggerHaptic('tap')
+                setInspectedDrop(firstSelectedDrop)
+              }}
+              className="inline-flex min-h-[40px] min-w-0 items-center justify-center gap-1 rounded-xl border border-sky-400/50 bg-sky-500/15 px-2 py-1.5 text-[11px] font-extrabold text-sky-200 transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Eye className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Inspect</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={upgradeableSelectedIds.length === 0}
+              onClick={handleSendSelectedToUpgrader}
+              className="inline-flex min-h-[40px] min-w-0 items-center justify-center gap-1 rounded-xl border border-fuchsia-400/50 bg-fuchsia-500/15 px-2 py-1.5 text-[11px] font-extrabold text-fuchsia-200 transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Send to Upgrader</span>
+            </button>
+          </div>
+        </div>
       )}
 
       {/* CS2 Item Inspector & 4-Slot Sticker Craft Modal */}

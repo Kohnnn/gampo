@@ -363,12 +363,12 @@ export function GameWorkspace({
       className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]"
     >
       <main
-        className={`mx-auto px-3 py-3 transition-[max-width] duration-200 sm:px-5 sm:py-4 lg:px-6 ${
+        className={`mx-auto px-2 py-1.5 transition-[max-width] duration-200 sm:px-5 sm:py-4 lg:px-6 ${
           theater || hideBetDock ? 'max-w-[1440px]' : 'max-w-[1280px]'
         } ${theater ? '!max-w-none' : ''}`}
       >
         {/* Single Unified Flush-Welded Split-Card Cinema Stage Cabinet */}
-        <div className="gampo-glass relative overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-[0_20px_54px_rgba(0,0,0,0.62)] ring-1 ring-white/[0.05]">
+        <div className="gampo-glass relative overflow-x-clip rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-[0_20px_54px_rgba(0,0,0,0.62)] ring-1 ring-white/[0.05] lg:overflow-hidden">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[2px]"
@@ -377,9 +377,9 @@ export function GameWorkspace({
             }}
           />
           <div className="flex flex-col lg:flex-row">
-            {/* Left 300px Flush BetDock Column (Stage-First order-2 on mobile/tablet, left order-1 on desktop) */}
+            {/* Left 300px Flush BetDock Column (Stage-First order-2 & sticky thumb-dock on mobile, left order-1 on desktop) */}
             {!hideBetDock && (
-              <div className="order-2 w-full lg:order-1 lg:flex lg:w-[300px] lg:shrink-0">
+              <div className="order-2 sticky bottom-0 z-30 w-full md:static md:z-auto lg:order-1 lg:flex lg:w-[300px] lg:shrink-0">
                 <BetDock
                   game={game}
                   onPlay={onPlay}
@@ -404,9 +404,13 @@ export function GameWorkspace({
             {/* Right Huge Centered Dark Stage Canvas (Stage-First order-1 on mobile/tablet, right order-2 on desktop) */}
             <section
               aria-label={`${info.title} stage`}
-              className={`relative order-1 flex min-w-0 flex-1 items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_top,var(--bg-stage-glow),transparent_58%),var(--bg-canvas)] transition-[min-height] duration-200 lg:order-2 ${
-                hideBetDock ? 'p-2 sm:p-3.5 lg:p-4' : 'p-3.5 sm:p-5'
-              } ${theater ? 'min-h-[650px]' : 'min-h-[540px]'}`}
+              className={`relative order-1 flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-t-xl bg-[radial-gradient(circle_at_top,var(--bg-stage-glow),transparent_58%),var(--bg-canvas)] transition-[min-height] duration-200 lg:order-2 lg:rounded-none ${
+                hideBetDock ? 'p-1.5 sm:p-3.5 lg:p-4' : 'p-2 sm:p-5'
+              } ${
+                theater
+                  ? 'min-h-[260px] sm:min-h-[400px] lg:min-h-[650px]'
+                  : 'min-h-[235px] sm:min-h-[360px] lg:min-h-[540px]'
+              }`}
             >
               <div className="w-full">{children}</div>
               <GameFeatureSplash
@@ -421,17 +425,17 @@ export function GameWorkspace({
             </section>
           </div>
 
-          {/* Slim 48px Utility Bar directly attached to bottom of game frame */}
-          <div className="relative flex min-h-[48px] flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1.5 sm:px-4">
+          {/* Slim 48px Utility Bar directly attached to bottom of game frame (compact on < md below sticky thumb dock) */}
+          <div className="relative flex min-h-[40px] flex-wrap items-center justify-between gap-1.5 rounded-b-xl border-t border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1 md:min-h-[48px] md:gap-2 md:px-4 md:py-1.5 lg:rounded-none">
             {/* Left: Pure V1 Script GamPo Wordmark + Game Title + Live Boosted RTP + Win-Streak + Studio Hype Chip */}
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 md:gap-2">
               <Link
                 to="/"
                 title="Back to Lobby"
                 aria-label="Back to GamPo Lobby"
                 className="inline-flex shrink-0 items-center rounded-md py-0.5 transition hover:opacity-90"
               >
-                <span className="gampo-wordmark text-[22px]">GamPo</span>
+                <span className="gampo-wordmark text-[18px] md:text-[22px]">GamPo</span>
               </Link>
 
               <span className="h-4 w-px shrink-0 bg-[var(--border)]" aria-hidden="true" />

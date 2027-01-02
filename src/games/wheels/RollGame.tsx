@@ -4,6 +4,7 @@ import type { BetResult, FairnessReceipt } from '../../core/types'
 import { nextRange, nextRoll } from '../../core/rng'
 import { formatCredits, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -232,14 +233,29 @@ export function RollGame() {
     }
   }, [])
 
-  // Position reel cleanly on initial pocket 0
+  // Position reel cleanly on initial pocket 0 and keep centered on viewport resize
   useEffect(() => {
-    const vpWidth = viewportRef.current?.clientWidth ?? 680
+    const centerCurrentPocket = () => {
+      if (spinningRef.current) return
+      const vpWidth = viewportRef.current?.clientWidth ?? 680
+      const centeredOffset =
+        activePocketIndexRef.current * TILE_PITCH + TILE_WIDTH / 2 - vpWidth / 2
+      applyTransform(centeredOffset)
+    }
+
     const initialIndex = ROLL_ORDER.length * 2 // pocket 0 in cycle 2
     activePocketIndexRef.current = initialIndex
-    const centeredOffset = initialIndex * TILE_PITCH + TILE_WIDTH / 2 - vpWidth / 2
-    applyTransform(centeredOffset)
+    centerCurrentPocket()
+
+    const vpEl = viewportRef.current
+    const observer =
+      typeof ResizeObserver !== 'undefined' && vpEl
+        ? new ResizeObserver(() => centerCurrentPocket())
+        : null
+    if (observer && vpEl) observer.observe(vpEl)
+
     return () => {
+      observer?.disconnect()
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current)
       }
@@ -250,6 +266,7 @@ export function RollGame() {
     (lane: RollLane, delta: number) => {
       if (spinningRef.current) return
       playSound('chip')
+      triggerHaptic('tap')
       setDefaultLane(lane)
       setLaneStakes((prev) => {
         const currentTotal = prev.red + prev.green + prev.black + prev.bait
@@ -357,11 +374,14 @@ export function RollGame() {
         setBigWin({ amount: totalReturn, multiplier: effectiveMultiplier })
         playSound('slotJackpot')
         playSound('slotCoinShower', { volumeScale: 0.85 })
+        triggerHaptic('bigWin')
       } else if (won && (effectiveMultiplier >= getBigWinThreshold('roll') || pocket === 0 || (bait && wageredLanes.bait > 0))) {
         setBigWin({ amount: totalReturn, multiplier: effectiveMultiplier })
         playSound('slotCoinShower')
+        triggerHaptic('bigWin')
       } else if (won) {
         playSound('win')
+        triggerHaptic('win')
       } else {
         playSound('lose')
       }
@@ -397,6 +417,7 @@ export function RollGame() {
       spinningRef.current = true
       setSpinning(true)
       playSound('spin')
+      triggerHaptic('spinKick')
 
       const receipt = nextRoll('roll')
       const outcomeSlot = Math.min(ROLL_ORDER.length - 1, Math.floor(receipt.roll * ROLL_ORDER.length))
@@ -576,27 +597,27 @@ export function RollGame() {
         </div>
       }
     >
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+      <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-2.5 overflow-x-clip sm:gap-4">
         {/* Top Telemetry Bar: Last 100 Rolls + Distribution + Triple-Green Streak */}
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-3 shadow-lg">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-2 shadow-lg sm:p-3">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 pb-2 sm:gap-2 sm:pb-2.5">
+            <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold sm:gap-2 sm:text-[11px]">
               <span className="uppercase tracking-wider text-[var(--text-muted)]">
                 Last 100 ({distribution.count})
               </span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#de4c41]/15 px-2 py-0.5 text-[#ff766b] tabular-nums">
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#de4c41]/15 px-1.5 py-0.5 text-[#ff766b] tabular-nums sm:px-2">
                 <span className="h-2 w-2 rounded-full bg-[#de4c41]" />
                 Red {distribution.red}%
               </span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#26303d] px-2 py-0.5 text-[#cbd5e1] tabular-nums">
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#26303d] px-1.5 py-0.5 text-[#cbd5e1] tabular-nums sm:px-2">
                 <span className="h-2 w-2 rounded-full bg-[#64748b]" />
                 Black {distribution.black}%
               </span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#00e701]/15 px-2 py-0.5 text-[#00e701] tabular-nums">
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#00e701]/15 px-1.5 py-0.5 text-[#00e701] tabular-nums sm:px-2">
                 <span className="h-2 w-2 rounded-full bg-[#00e701]" />
                 Green {distribution.green}%
               </span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#f5a623]/15 px-2 py-0.5 text-[#f5a623] tabular-nums">
+              <span className="hidden items-center gap-1 rounded-md bg-[#f5a623]/15 px-2 py-0.5 text-[#f5a623] tabular-nums sm:inline-flex">
                 <span className="h-2 w-2 rounded-full bg-[#f5a623]" />
                 Bait {distribution.bait}%
               </span>
@@ -604,7 +625,7 @@ export function RollGame() {
 
             {/* Triple-Green Streak Tracker */}
             <div
-              className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[10px] font-extrabold sm:gap-2 sm:px-2.5 sm:py-1 sm:text-[11px] ${
                 greenStreak >= 3
                   ? 'border-[#00e701] bg-[#00e701]/20 text-[#00e701]'
                   : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
@@ -612,14 +633,14 @@ export function RollGame() {
               title={`Triple-Green Streak tracker · Best streak: ${bestGreenStreak}`}
             >
               <Flame
-                className={`h-3.5 w-3.5 ${greenStreak > 0 ? 'text-[#00e701]' : 'text-[var(--text-muted)]'}`}
+                className={`h-3 w-3 sm:h-3.5 sm:w-3.5 ${greenStreak > 0 ? 'text-[#00e701]' : 'text-[var(--text-muted)]'}`}
               />
               <span>3× Green</span>
               <span className="flex items-center gap-1">
                 {[0, 1, 2].map((slot) => (
                   <span
                     key={slot}
-                    className={`h-2.5 w-2.5 rounded-full transition ${
+                    className={`h-2 w-2 rounded-full transition sm:h-2.5 sm:w-2.5 ${
                       greenStreak > slot
                         ? 'bg-[#00e701] shadow-[0_0_8px_#00e701]'
                         : 'bg-[var(--bg-surface-hover)]'
@@ -636,7 +657,7 @@ export function RollGame() {
           {/* Scrolling Last-100 Colored Pill Tape */}
           <div
             aria-label="Last 100 rolls tape"
-            className="no-scrollbar flex min-h-[34px] items-center gap-1.5 overflow-x-auto border-t border-[var(--border)]/60 pt-2.5"
+            className="no-scrollbar flex min-h-[30px] items-center gap-1 overflow-x-auto border-t border-[var(--border)]/60 pt-2 sm:min-h-[34px] sm:gap-1.5 sm:pt-2.5"
           >
             {history.length === 0 ? (
               <span className="text-xs font-medium text-[var(--text-muted)]">
@@ -671,7 +692,7 @@ export function RollGame() {
         {/* Green 0 (14x) & Gold Bait (7x) Drought / Streak Radar Bar */}
         <div
           aria-label="Green 0 and Gold Bait drought and streak radar"
-          className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-2.5 shadow-md"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-2 shadow-md sm:gap-2.5 sm:px-3.5 sm:py-2.5"
         >
           <div className="flex flex-wrap items-center gap-2">
             <div
@@ -741,11 +762,11 @@ export function RollGame() {
           </div>
         </div>
 
-        {/* 15-Tile Horizontal GPU Reel Stage */}
-        <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[#0a0e13] py-6 shadow-[inset_0_8px_30px_rgba(0,0,0,0.75)]">
+        {/* 15-Tile Horizontal GPU Reel Stage (tightened on < md phones with 0px horizontal overflow) */}
+        <div className="relative w-full overflow-hidden rounded-2xl border border-[var(--border)] bg-[#0a0e13] py-3.5 shadow-[inset_0_8px_30px_rgba(0,0,0,0.75)] sm:py-6">
           {/* Edge fade vignettes */}
-          <div className="pointer-events-none absolute inset-y-0 left-0 z-20 w-24 bg-gradient-to-r from-[#0a0e13] via-[#0a0e13]/85 to-transparent" />
-          <div className="pointer-events-none absolute inset-y-0 right-0 z-20 w-24 bg-gradient-to-l from-[#0a0e13] via-[#0a0e13]/85 to-transparent" />
+          <div className="pointer-events-none absolute inset-y-0 left-0 z-20 w-10 bg-gradient-to-r from-[#0a0e13] via-[#0a0e13]/85 to-transparent sm:w-24" />
+          <div className="pointer-events-none absolute inset-y-0 right-0 z-20 w-10 bg-gradient-to-l from-[#0a0e13] via-[#0a0e13]/85 to-transparent sm:w-24" />
 
           {/* Center Vertical Laser Needle */}
           <div
@@ -771,8 +792,8 @@ export function RollGame() {
                 return (
                   <div
                     key={`${idx}-${pocket}`}
-                    style={{ width: `${TILE_WIDTH}px`, height: '86px' }}
-                    className={`relative flex shrink-0 flex-col items-center justify-center rounded-xl border-2 select-none transition-shadow ${
+                    style={{ width: `${TILE_WIDTH}px` }}
+                    className={`relative flex h-[72px] shrink-0 flex-col items-center justify-center rounded-xl border-2 select-none transition-shadow sm:h-[86px] ${
                       color === 'green'
                         ? 'border-[#00e701] bg-gradient-to-b from-[#00e701] to-[#009e3d] text-[#041d08] shadow-[inset_0_2px_0_rgba(255,255,255,0.45),0_0_22px_rgba(0,231,1,0.35)]'
                         : color === 'red'
@@ -804,8 +825,108 @@ export function RollGame() {
           </div>
         </div>
 
+        {/* Compact Sticky Bottom Mobile Quick-Bet Thumb Dock (< md): Red 2× | Green 14× | Black 2× */}
+        <div
+          data-mobile-thumb-bar="roll-quick-bet"
+          className="sticky bottom-0 z-30 flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[#0c141d]/96 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+        >
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1">
+              {QUICK_CHIPS.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  disabled={spinning}
+                  onClick={() => {
+                    playSound('click')
+                    triggerHaptic('tap')
+                    setSelectedChip(chip)
+                  }}
+                  className={`rounded-lg border px-2 py-1 text-[10px] font-black tabular-nums transition ${
+                    selectedChip === chip
+                      ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  +{chip}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5">
+              {totalBoardStake > 0 && (
+                <button
+                  type="button"
+                  disabled={spinning}
+                  onClick={clearLanes}
+                  aria-label="Clear board stakes"
+                  className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[#de4c41]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={spinning}
+                onClick={() => spinReel(selectedChip)}
+                className="gampo-cta-primary min-h-[30px] rounded-lg px-3 py-1 text-[11px] font-black uppercase tracking-wider active:scale-[0.98]"
+              >
+                {spinning
+                  ? 'Rolling…'
+                  : totalBoardStake > 0
+                    ? `Spin · ${formatCredits(totalBoardStake)}`
+                    : `Spin +${selectedChip}`}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                {
+                  id: 'red' as const,
+                  label: 'Red',
+                  mult: `${oddsPayoutMultiplier(2, 0.9333, oddsMode)}×`,
+                  cls: 'border-[#de4c41]/70 bg-gradient-to-b from-[#e6554a] to-[#b53228] text-white',
+                },
+                {
+                  id: 'green' as const,
+                  label: 'Green',
+                  mult: `${oddsPayoutMultiplier(14, 0.9333, oddsMode)}×`,
+                  cls: 'border-[#00e701] bg-gradient-to-b from-[#00e701] to-[#009e3d] text-[#041d08]',
+                },
+                {
+                  id: 'black' as const,
+                  label: 'Black',
+                  mult: `${oddsPayoutMultiplier(2, 0.9333, oddsMode)}×`,
+                  cls: 'border-[#475569] bg-gradient-to-b from-[#293443] to-[#171e27] text-slate-100',
+                },
+              ] as const
+            ).map((btn) => {
+              const staked = laneStakes[btn.id]
+              return (
+                <button
+                  key={btn.id}
+                  type="button"
+                  disabled={spinning}
+                  onClick={() => addLaneStake(btn.id, selectedChip)}
+                  className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl border px-1.5 py-1 text-center transition active:scale-[0.97] disabled:opacity-45 ${btn.cls} ${
+                    staked > 0 ? 'ring-2 ring-white/80' : ''
+                  }`}
+                >
+                  <span className="text-xs font-black leading-tight">
+                    {btn.label} {btn.mult}
+                  </span>
+                  <span className="text-[9px] font-extrabold opacity-90 tabular-nums">
+                    {staked > 0 ? formatCredits(staked) : `+${selectedChip} GC`}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
         {/* Status / Outcome Strip + Quick Spin Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
           <div className="flex items-center gap-2.5 text-xs font-bold">
             {spinning ? (
               <span className="inline-flex items-center gap-1.5 text-[#00e701]">
@@ -874,8 +995,8 @@ export function RollGame() {
           </div>
         </div>
 
-        {/* 4-Column Multi-Lane Betting Board */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {/* 4-Column Multi-Lane Betting Board (2×2 on phones, 4-col on xl) */}
+        <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
           {LANES.map((lane) => {
             const staked = laneStakes[lane.id]
             const potentialReturn = round2(staked * lane.multiplier)
@@ -884,7 +1005,7 @@ export function RollGame() {
             return (
               <div
                 key={lane.id}
-                className={`flex flex-col justify-between rounded-xl border p-3.5 transition ${lane.borderClass} ${lane.bgClass} ${
+                className={`flex min-w-0 flex-col justify-between rounded-xl border p-2.5 transition sm:p-3.5 ${lane.borderClass} ${lane.bgClass} ${
                   hitLast ? 'ring-2 ring-[#00e701] shadow-[0_0_24px_rgba(0,231,1,0.22)]' : ''
                 }`}
               >

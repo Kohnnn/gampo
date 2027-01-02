@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import {
   ArrowLeftRight,
   Check,
@@ -17,6 +17,7 @@ import type { BetResult, CaseDrop } from '../../core/types'
 import { nextRange, nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import {
@@ -111,6 +112,7 @@ function phaseBadgeStyle(phase?: string): string {
 }
 
 export function UpgraderGame() {
+  const location = useLocation()
   const balance = useWalletStore((s) => s.balance)
   const caseInventory = useWalletStore((s) => s.caseInventory)
   const placeStake = useWalletStore((s) => s.placeStake)
@@ -129,6 +131,7 @@ export function UpgraderGame() {
   const [gcStake, setGcStake] = useState<number>(25)
   const [targetSkin, setTargetSkin] = useState<ArmorySkinEntry | null>(null)
   const [mode, setMode] = useState<RadarMode>('under')
+  const [mobilePickerTab, setMobilePickerTab] = useState<'mine' | 'target'>('target')
 
   const [searchQuery, setSearchQuery] = useState('')
   const [activeFilter, setActiveFilter] = useState<CatalogFilter>('all')
@@ -151,6 +154,26 @@ export function UpgraderGame() {
   const rafRef = useRef<number | null>(null)
   const spinningRef = useRef(false)
   const currentAngleRef = useRef(0)
+
+  // Hydrate skin selection if routed from Inventory or Cases ("Send to Upgrader")
+  useEffect(() => {
+    const navState = location.state as
+      | { selectedDropId?: string; selectedDropIds?: string[] }
+      | null
+    if (!navState) return
+    const incoming = [
+      ...(typeof navState.selectedDropId === 'string' ? [navState.selectedDropId] : []),
+      ...(Array.isArray(navState.selectedDropIds) ? navState.selectedDropIds : []),
+    ]
+    if (!incoming.length) return
+    const validIds = new Set(caseInventory.map((d) => d.id))
+    const matched = incoming.filter((id) => validIds.has(id))
+    if (matched.length > 0) {
+      setSelectedDropIds(new Set(matched))
+      setGcStake(0)
+      setMobilePickerTab('target')
+    }
+  }, [location.state, caseInventory])
 
   // Hydrate real CS2 Buff163 catalog lazily
   useEffect(() => {
@@ -258,6 +281,7 @@ export function UpgraderGame() {
   const toggleDropSelection = (id: string) => {
     if (spinningRef.current) return
     playSound('click')
+    triggerHaptic('tap')
     setSelectedDropIds((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
@@ -351,6 +375,7 @@ export function UpgraderGame() {
       spinningRef.current = true
       setSpinning(true)
       playSound('caseOpen')
+      triggerHaptic('spinKick')
 
       const targetDeg = (rolledVal / 100) * 360
       const startDeg = currentAngleRef.current % 360
@@ -442,6 +467,9 @@ export function UpgraderGame() {
 
           if (computedMult >= getBigWinThreshold('upgrader') || targetSkin.isRare) {
             setBigWin({ amount: targetSkin.valueGc, multiplier: computedMult })
+            triggerHaptic('bigWin')
+          } else {
+            triggerHaptic('win')
           }
           playSound('upgraderHit')
           if (targetSkin.isRare) {
@@ -454,6 +482,7 @@ export function UpgraderGame() {
             winChance: computedChance,
           })
           playSound('upgraderMiss')
+          triggerHaptic('mineBoom')
         }
 
         const betResult: BetResult = {
@@ -587,10 +616,74 @@ export function UpgraderGame() {
         </div>
       }
     >
-      {/* 3-Column Target-Skin Radar Layout */}
-      <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-[minmax(0,0.95fr)_minmax(240px,1.05fr)_minmax(0,1.2fr)]">
+      {/* 3-Column Target-Skin Radar Layout (Wheel order-1 on < xl mobile + sticky Spin thumb bar + 2-col picker tabs) */}
+      <div className="grid w-full min-w-0 grid-cols-1 gap-2.5 overflow-x-clip sm:gap-3 xl:grid-cols-[minmax(0,0.95fr)_minmax(240px,1.05fr)_minmax(0,1.2fr)]">
+        {/* Compact 2-Column Picker Tabs (< xl only): My Skins | Target Skins */}
+        <div
+          role="tablist"
+          aria-label="Upgrader skin pickers"
+          className="order-3 grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-1 xl:hidden"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePickerTab === 'mine'}
+            onClick={() => {
+              playSound('click')
+              triggerHaptic('tap')
+              setMobilePickerTab('mine')
+            }}
+            className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-black transition ${
+              mobilePickerTab === 'mine'
+                ? 'bg-[#00e701] text-[#04180b] shadow-sm'
+                : 'text-[var(--text-secondary)] hover:text-white'
+            }`}
+          >
+            <span>My Skins</span>
+            <span
+              className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-black tabular-nums ${
+                mobilePickerTab === 'mine'
+                  ? 'bg-black/20 text-[#04180b]'
+                  : 'bg-white/10 text-[var(--text-muted)]'
+              }`}
+            >
+              {caseInventory.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePickerTab === 'target'}
+            onClick={() => {
+              playSound('click')
+              triggerHaptic('tap')
+              setMobilePickerTab('target')
+            }}
+            className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-black transition ${
+              mobilePickerTab === 'target'
+                ? 'bg-[#00e701] text-[#04180b] shadow-sm'
+                : 'text-[var(--text-secondary)] hover:text-white'
+            }`}
+          >
+            <span>Target Skins</span>
+            <span
+              className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-black tabular-nums ${
+                mobilePickerTab === 'target'
+                  ? 'bg-black/20 text-[#04180b]'
+                  : 'bg-white/10 text-[var(--text-muted)]'
+              }`}
+            >
+              {filteredCatalog.length}
+            </span>
+          </button>
+        </div>
+
         {/* LEFT PANEL: Armory Skins Selection + GC Balance Slider */}
-        <section className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5">
+        <section
+          className={`order-4 min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3 sm:p-3.5 xl:order-1 ${
+            mobilePickerTab === 'mine' ? 'flex' : 'hidden xl:flex'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
             <div>
               <h2 className="text-xs font-black uppercase tracking-wider text-white">
@@ -734,9 +827,9 @@ export function UpgraderGame() {
           </div>
         </section>
 
-        {/* CENTER STAGE: Precision 360° Neon Circular Radar Dial */}
+        {/* CENTER STAGE: Precision 360° Neon Circular Radar Dial (order-1 on < xl mobile!) */}
         <section
-          className={`flex min-w-0 flex-col items-center justify-between overflow-hidden rounded-2xl border p-3.5 transition-colors duration-300 ${
+          className={`order-1 flex min-w-0 flex-col items-center justify-between overflow-hidden rounded-2xl border p-2.5 transition-colors duration-300 sm:p-3.5 xl:order-2 ${
             lastOutcome && !spinning
               ? lastOutcome.won
                 ? 'border-[#00e701]/70 bg-[radial-gradient(circle_at_50%_40%,rgba(0,231,1,0.16),#0d1117_70%)]'
@@ -751,24 +844,27 @@ export function UpgraderGame() {
               disabled={spinning}
               onClick={() => {
                 playSound('click')
+                triggerHaptic('tap')
                 setMode((prev) => (prev === 'under' ? 'over' : 'under'))
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs font-extrabold text-white transition hover:border-[#00e701]/60"
+              className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[11px] font-extrabold text-white transition hover:border-[#00e701]/60 sm:px-3 sm:text-xs"
             >
-              <ArrowLeftRight className="h-3.5 w-3.5 text-[#00e701]" />
-              {mode === 'under' ? `Roll Under ${winChance.toFixed(2)}` : `Roll Over ${(100 - winChance).toFixed(2)}`}
+              <ArrowLeftRight className="h-3.5 w-3.5 shrink-0 text-[#00e701]" />
+              <span className="truncate">
+                {mode === 'under' ? `Roll Under ${winChance.toFixed(2)}` : `Roll Over ${(100 - winChance).toFixed(2)}`}
+              </span>
             </button>
 
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1.5 text-right">
-              <span className="text-[10px] font-bold text-[var(--text-muted)]">Multiplier </span>
+            <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-right sm:px-3">
+              <span className="text-[10px] font-bold text-[var(--text-muted)]">Mult </span>
               <strong className="text-xs font-black text-[#f5a623] tabular-nums">
                 {upgradeMultiplier > 0 ? formatMultiplier(upgradeMultiplier) : '—'}
               </strong>
             </div>
           </div>
 
-          {/* 360° Neon Circular Radar Dial SVG */}
-          <div className="relative my-2 flex h-[248px] w-[248px] items-center justify-center">
+          {/* 360° Neon Circular Radar Dial SVG (compact 208px on phones so wheel + spin CTA fit above the fold!) */}
+          <div className="relative my-1.5 flex h-[204px] w-[204px] items-center justify-center sm:my-2 sm:h-[248px] sm:w-[248px]">
             <svg viewBox="0 0 280 280" className="h-full w-full overflow-visible" aria-label="Upgrader radar dial">
               <defs>
                 <filter id="radar-glow" x="-25%" y="-25%" width="150%" height="150%">
@@ -896,7 +992,7 @@ export function UpgraderGame() {
               type="button"
               disabled={!canUpgrade}
               onClick={() => runUpgrade()}
-              className="stake-cta-primary flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black"
+              className="gampo-cta-primary hidden w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black md:flex"
             >
               <Crosshair className="h-4 w-4" />
               {spinning
@@ -969,8 +1065,50 @@ export function UpgraderGame() {
           </div>
         </section>
 
+        {/* Sticky Bottom Mobile Spin Upgrade Thumb Bar (< md) */}
+        <div
+          data-mobile-thumb-bar="upgrader-spin"
+          className="order-2 sticky bottom-0 z-30 flex flex-col gap-1.5 rounded-2xl border border-[var(--border)] bg-[#0c141d]/96 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+        >
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="truncate text-[var(--text-muted)]">
+              In{' '}
+              <strong className="font-black text-white tabular-nums">
+                {formatCredits(totalInputValue)}
+              </strong>{' '}
+              →{' '}
+              <strong className="font-black text-[#00e701] tabular-nums">
+                {targetSkin ? formatCredits(targetSkin.valueGc) : '—'}
+              </strong>
+            </span>
+            <span className="shrink-0 font-mono text-[11px] font-black text-[#f5a623] tabular-nums">
+              {upgradeMultiplier > 0 ? formatMultiplier(upgradeMultiplier) : '—'}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            disabled={!canUpgrade}
+            onClick={() => runUpgrade()}
+            className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-black active:scale-[0.98]"
+          >
+            <Crosshair className="h-4 w-4 shrink-0" />
+            <span className="truncate">
+              {spinning
+                ? 'Spinning Radar…'
+                : targetValue <= totalInputValue * 1.05 && targetSkin
+                  ? 'Pick Higher-Value Target'
+                  : `Spin Upgrade (${winChance.toFixed(1)}%)`}
+            </span>
+          </button>
+        </div>
+
         {/* RIGHT PANEL: Real-Priced Buff163 CS2 Target Skin Catalog */}
-        <section className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5">
+        <section
+          className={`order-5 min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3 sm:p-3.5 xl:order-3 ${
+            mobilePickerTab === 'target' ? 'flex' : 'hidden xl:flex'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
             <div>
               <h2 className="text-xs font-black uppercase tracking-wider text-white">
@@ -1054,6 +1192,7 @@ export function UpgraderGame() {
                         disabled={spinning}
                         onClick={() => {
                           playSound('click')
+                          triggerHaptic('tap')
                           setTargetSkin(skin)
                         }}
                         className={`group flex flex-col justify-between rounded-xl border p-2 text-left transition ${

@@ -49,8 +49,12 @@ import {
   getHandsUntilNextLevel,
   getNextBlindLevel,
   getTournamentPushFoldAdvice,
+  loadSngCareerStats,
   postBlindsAndAntes,
+  recordSngFinish,
+  saveSngCareerStats,
   stepNextAiTurn,
+  type SngCareerStats,
   type TournamentActionKind,
   type TournamentState,
   type TournamentTier,
@@ -623,6 +627,7 @@ export function PokerGame() {
 
   // --- Mode 5: 6-Max Sit & Go Practice Championship Tournament State ---
   const [tournament, setTournament] = useState<TournamentState | null>(null)
+  const [sngCareer, setSngCareer] = useState<SngCareerStats>(() => loadSngCareerStats())
   const [sngRaiseTo, setSngRaiseTo] = useState<number>(200)
   const [sngPodiumOpen, setSngPodiumOpen] = useState(false)
   const [sngScheduleOpen, setSngScheduleOpen] = useState(false)
@@ -1368,6 +1373,11 @@ export function PokerGame() {
       },
     }
     setResults((old) => [result, ...old].slice(0, 10))
+    setSngCareer((prev) => {
+      const next = recordSngFinish(prev, finishRank, prizeGc)
+      saveSngCareerStats(next)
+      return next
+    })
     setSngPodiumOpen(true)
 
     if (finishRank === 1 && prizeGc > 0) {
@@ -2915,6 +2925,62 @@ export function PokerGame() {
                 aria-label="6-Max Sit and Go Practice Championship Lobby"
                 className="space-y-3.5"
               >
+                {/* SNG Career Trophy Strip */}
+                <div
+                  aria-label="SNG Career Stats Strip"
+                  className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#ffce00]/40 bg-gradient-to-r from-[#13222e] via-[#0e1b26] to-[#13222e] p-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.34)] sm:grid-cols-5 sm:gap-2 sm:p-3"
+                >
+                  <div className="min-w-0 rounded-xl border border-white/10 bg-[var(--bg-canvas)]/80 px-2.5 py-2 tabular-nums">
+                    <p className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Played
+                    </p>
+                    <p className="truncate text-sm font-black text-white sm:text-base">
+                      {sngCareer.sngPlayed}
+                    </p>
+                  </div>
+                  <div className="min-w-0 rounded-xl border border-[#ffce00]/35 bg-[#ffce00]/10 px-2.5 py-2 tabular-nums">
+                    <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-[#ffd54f]">
+                      <Trophy className="h-3 w-3 shrink-0" />
+                      Titles
+                    </p>
+                    <p className="truncate text-sm font-black text-[#ffd54f] sm:text-base">
+                      {sngCareer.sngTitles}
+                    </p>
+                  </div>
+                  <div className="min-w-0 rounded-xl border border-[#00e701]/35 bg-[#00e701]/10 px-2.5 py-2 tabular-nums">
+                    <p className="text-[9px] font-bold uppercase tracking-wider text-[#5eff60]">
+                      ITM %
+                    </p>
+                    <p className="truncate text-sm font-black text-[#5eff60] sm:text-base">
+                      {sngCareer.sngPlayed > 0
+                        ? `${Math.round((sngCareer.sngItmCount / sngCareer.sngPlayed) * 100)}%`
+                        : '0%'}
+                    </p>
+                  </div>
+                  <div className="min-w-0 rounded-xl border border-white/10 bg-[var(--bg-canvas)]/80 px-2.5 py-2 tabular-nums">
+                    <p className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Prize GC
+                    </p>
+                    <p className="truncate text-sm font-black text-white sm:text-base">
+                      {formatCredits(sngCareer.sngTotalPrizeGc)}
+                    </p>
+                  </div>
+                  <div className="col-span-2 min-w-0 rounded-xl border border-amber-400/35 bg-amber-500/10 px-2.5 py-2 tabular-nums sm:col-span-1">
+                    <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-amber-300">
+                      <Flame className="h-3 w-3 shrink-0" />
+                      Best Streak
+                    </p>
+                    <p className="truncate text-sm font-black text-amber-200 sm:text-base">
+                      {sngCareer.sngBestStreak}
+                      {sngCareer.sngCurrentStreak > 0 && (
+                        <span className="ml-1.5 text-[10px] font-bold text-[#5eff60]">
+                          (Now {sngCareer.sngCurrentStreak})
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                </div>
+
                 {/* Championship Hero Header */}
                 <div className="relative overflow-hidden rounded-2xl border border-[#ffce00]/45 bg-gradient-to-br from-[#102431] via-[#0c1a25] to-[#08131c] p-4 shadow-[0_14px_38px_rgba(0,0,0,0.42)] sm:p-5">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -3156,7 +3222,7 @@ export function PokerGame() {
                 className="space-y-3"
               >
                 {/* TOP CHAMPIONSHIP HUD BAR */}
-                <div className="space-y-2.5 rounded-2xl border border-[#ffce00]/40 bg-[var(--bg-panel)]/95 p-2.5 shadow-[0_12px_30px_rgba(0,0,0,0.38)] sm:p-3">
+                <div className="min-w-0 space-y-2 rounded-2xl border border-[#ffce00]/40 bg-[var(--bg-panel)]/95 p-2 shadow-[0_12px_30px_rgba(0,0,0,0.38)] sm:space-y-2.5 sm:p-3">
                   {/* Row 1: Dealer Host + Blind Level + Progress + Players Left + ICM + Leave */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Live2DTableHost
@@ -3164,7 +3230,7 @@ export function PokerGame() {
                       mood={sngHostMood}
                       callout={sngHostCallout}
                       compact
-                      className="w-full sm:w-auto sm:max-w-[245px]"
+                      className="hidden sm:block sm:w-auto sm:max-w-[245px]"
                     />
 
                     {/* Key Championship Metric Pills */}
@@ -3570,7 +3636,7 @@ export function PokerGame() {
                       )}
 
                       <div
-                        className={`relative flex flex-wrap items-center justify-center gap-3 rounded-2xl border-2 px-3.5 py-2 backdrop-blur-md transition sm:gap-5 sm:px-5 sm:py-3 ${
+                        className={`relative flex max-w-full min-w-0 flex-wrap items-center justify-center gap-2.5 rounded-2xl border-2 px-2.5 py-2 backdrop-blur-md transition sm:gap-5 sm:px-5 sm:py-3 ${
                           sngHeroSeat.eliminated
                             ? 'border-[#ed4163]/65 bg-[#200c14]/90 opacity-80'
                             : sngHeroSeat.isWinner
@@ -3662,7 +3728,7 @@ export function PokerGame() {
                 </div>
 
                 {/* STICKY BOTTOM BETTING TRAY ON MOBILE (360px/390px) · STATIC ON DESKTOP */}
-                <div className="sticky bottom-0 z-20 space-y-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/95 p-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] shadow-[0_14px_34px_rgba(0,0,0,0.48)] backdrop-blur-md sm:p-3 lg:static">
+                <div className="sticky bottom-0 z-30 min-w-0 space-y-2 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/96 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_14px_34px_rgba(0,0,0,0.48)] backdrop-blur-md sm:border sm:p-3 lg:static">
                   {tournament.heroFinished ? (
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-xs font-black text-white">
@@ -3720,12 +3786,12 @@ export function PokerGame() {
                   ) : (
                     <>
                       {/* Primary 3 Action Buttons */}
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid min-w-0 grid-cols-3 gap-1.5 sm:gap-2">
                         <button
                           type="button"
                           disabled={!sngHeroTurn || sngToCall === 0}
                           onClick={() => handleTournamentHeroAction('fold')}
-                          className="min-h-[44px] rounded-xl border border-[#ed4163]/75 bg-[#ed4163]/20 px-2 py-2 text-xs font-black uppercase tracking-wider text-[#ff9bb0] transition hover:bg-[#ed4163] hover:text-white active:scale-[0.98] disabled:opacity-35 sm:text-sm"
+                          className="min-h-[44px] min-w-0 truncate rounded-xl border border-[#ed4163]/75 bg-[#ed4163]/20 px-1.5 py-2 text-[11px] font-black uppercase tracking-wider text-[#ff9bb0] transition hover:bg-[#ed4163] hover:text-white active:scale-[0.98] disabled:opacity-35 sm:px-2 sm:text-sm"
                         >
                           Fold
                         </button>
@@ -3735,7 +3801,7 @@ export function PokerGame() {
                           onClick={() =>
                             handleTournamentHeroAction(sngToCall > 0 ? 'call' : 'check')
                           }
-                          className={`min-h-[44px] rounded-xl px-2 py-2 text-xs font-black uppercase tracking-wider shadow-[0_4px_14px_rgba(20,117,225,0.32)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-35 sm:text-sm ${
+                          className={`min-h-[44px] min-w-0 truncate rounded-xl px-1.5 py-2 text-[11px] font-black uppercase tracking-wider shadow-[0_4px_14px_rgba(20,117,225,0.32)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-35 sm:px-2 sm:text-sm ${
                             sngToCall > 0 && sngToCall >= sngHeroSeat.chips
                               ? 'bg-[#ffce00] text-[#171204]'
                               : 'bg-[#1475e1] text-white'
@@ -3756,7 +3822,7 @@ export function PokerGame() {
                               clampedSngRaiseTo,
                             )
                           }
-                          className={`min-h-[44px] rounded-xl px-2 py-2 text-xs font-black uppercase tracking-wider transition hover:brightness-110 active:scale-[0.98] disabled:opacity-35 sm:text-sm ${
+                          className={`min-h-[44px] min-w-0 truncate rounded-xl px-1.5 py-2 text-[11px] font-black uppercase tracking-wider transition hover:brightness-110 active:scale-[0.98] disabled:opacity-35 sm:px-2 sm:text-sm ${
                             clampedSngRaiseTo >= sngMaxTotalBet
                               ? 'bg-gradient-to-r from-[#ffce00] to-[#f59e0b] text-[#171204] shadow-[0_4px_18px_rgba(255,206,0,0.38)]'
                               : 'bg-[#00e701] text-[#051a08] shadow-[0_4px_16px_rgba(0,231,1,0.32)]'
@@ -3998,10 +4064,10 @@ export function PokerGame() {
                                   type="button"
                                   disabled={balance < tournament.tier.entryCommitGc}
                                   onClick={() => startTournamentSng(tournament.tier)}
-                                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#00e701] px-4 py-2 text-xs font-black uppercase tracking-wider text-[#04180a] transition hover:brightness-110 disabled:opacity-40"
+                                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#00e701] px-4 py-2 text-xs font-black uppercase tracking-wider text-[#04180a] shadow-[0_6px_20px_rgba(0,231,1,0.3)] transition hover:brightness-110 disabled:opacity-40"
                                 >
-                                  <RotateCcw className="h-4 w-4" />
-                                  Commit Again ({formatCredits(tournament.tier.entryCommitGc)})
+                                  <RotateCcw className="h-4 w-4 shrink-0" />
+                                  <span>Play Again (Same Tier)</span>
                                 </button>
                                 <button
                                   type="button"

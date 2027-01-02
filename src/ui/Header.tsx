@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
+  ArrowLeft,
   ArrowRight,
+  BookOpen,
   Check,
   ChevronDown,
   Command,
@@ -23,7 +25,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react'
-import { GAME_CATALOG, getGame } from '../core/catalog'
+import { GAME_CATALOG, findGameByRoute, getGame } from '../core/catalog'
 import { formatCredits } from '../core/format'
 import { STARTING_BALANCE, walletStore, type AppSkin } from '../core/walletStore'
 import {
@@ -48,6 +50,8 @@ import {
 import { audioEngine, playSound } from '../core/audio'
 import { triggerHaptic, useHapticsStore } from '../core/haptics'
 import { useStreamHypeStore } from '../core/streamHypeStore'
+import { MOBILE_BROWSE_OPEN_EVENT } from './MobileBrowseSheet'
+import { isMobileGameRoute } from './MobileNav'
 import type { LedgerEntry } from '../core/types'
 
 export interface HeaderProps {
@@ -453,9 +457,143 @@ export function Header({
 
   const recentLedger = useMemo(() => [...history].reverse().slice(0, 10), [history])
 
+  const isGameRoute = isMobileGameRoute(location.pathname)
+  const activeGameTitle = useMemo(() => {
+    const matched = findGameByRoute(location.pathname)
+    if (matched) return matched.title
+    if (location.pathname === '/tome-of-life') return 'Tome of Life'
+    if (location.pathname.startsWith('/slots/')) return 'Slots'
+    return 'GamPo'
+  }, [location.pathname])
+
+  const handleMobileBack = () => {
+    playSound('click')
+    triggerHaptic('tap')
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      navigate(-1)
+    } else {
+      navigate('/')
+    }
+  }
+
+  const handleOpenMobileBrowse = () => {
+    playSound('click')
+    triggerHaptic('tap')
+    document.dispatchEvent(new CustomEvent(MOBILE_BROWSE_OPEN_EVENT))
+  }
+
+  const handleOpenGuide = () => {
+    playSound('click')
+    triggerHaptic('tap')
+    document.dispatchEvent(new CustomEvent('gampo:open-guide', { detail: { tab: 'guide' } }))
+  }
+
   return (
     <>
-      <header className="sticky top-0 z-30 flex h-16 max-w-full items-center justify-between gap-1 border-b border-[var(--border)] bg-[var(--bg-panel)]/95 px-2 shadow-[0_4px_20px_rgba(0,0,0,0.32)] backdrop-blur-md sm:gap-2 sm:px-4">
+      <header
+        className={`sticky top-0 z-30 max-w-full border-b border-[var(--border)] bg-[var(--bg-panel)]/95 shadow-[0_4px_20px_rgba(0,0,0,0.32)] backdrop-blur-md ${
+          isGameRoute ? 'h-11 md:h-16' : 'h-16'
+        }`}
+      >
+        {/* Sleek 44px In-Game Mobile Mini-Header (< md on playable game routes) */}
+        {isGameRoute && (
+          <div className="flex h-full w-full items-center justify-between gap-1.5 px-2 md:hidden">
+            {/* Left: Back + Active Game Switcher Pill */}
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              <button
+                type="button"
+                onClick={handleMobileBack}
+                aria-label="Go back"
+                title="Back"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] active:scale-95"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenMobileBrowse}
+                aria-label={`Switch game from ${activeGameTitle}`}
+                title="Quick switch game"
+                className="inline-flex h-8 min-w-0 max-w-full items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-xs font-extrabold text-[var(--text-primary)] transition active:scale-[0.98]"
+              >
+                <span className="truncate">{activeGameTitle}</span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+              </button>
+            </div>
+
+            {/* Right: Guide Icon + Compact Balance GC + Refill + */}
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={handleOpenGuide}
+                aria-label="Open game guide"
+                title="Game Guide"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition hover:text-[var(--accent-primary)] active:scale-95"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+              </button>
+
+              <div
+                className={`inline-flex items-stretch overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] shadow-inner transition ${
+                  flash === 'up'
+                    ? 'balance-flash-up border-[var(--accent-primary)]'
+                    : flash === 'down'
+                      ? 'balance-flash-down border-[var(--accent-danger)]'
+                      : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSound('click')
+                    setWalletNotice('')
+                    setWalletOpen(true)
+                  }}
+                  aria-label={`Practice balance ${formatCredits(balance)}. Open practice credits modal.`}
+                  className="flex min-w-0 items-center gap-1 px-2 py-1 text-left transition hover:bg-[var(--bg-panel)]"
+                >
+                  <span
+                    className={`whitespace-nowrap tabular-nums text-[11px] font-bold tracking-tight transition-colors ${
+                      flash === 'up'
+                        ? 'text-[var(--accent-primary)]'
+                        : flash === 'down'
+                          ? 'text-[var(--accent-danger)]'
+                          : 'text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {Math.abs(displayBalance) >= 10_000
+                      ? formatCompactGc(displayBalance, false)
+                      : displayBalance.toLocaleString('en-US', {
+                          minimumFractionDigits: 0,
+                          maximumFractionDigits: 0,
+                        })}
+                  </span>
+                  <GcCoinBadge />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSound('click')
+                    setWalletNotice('')
+                    setWalletOpen(true)
+                  }}
+                  aria-label="Grant practice credits"
+                  title="Practice Credits & Refill"
+                  className="gampo-gradient-btn flex shrink-0 items-center justify-center bg-[var(--accent-secondary)] px-2 py-1 text-xs font-extrabold text-[var(--accent-primary-ink)] transition active:scale-[0.97]"
+                >
+                  <Plus className="h-3.5 w-3.5 stroke-[2.8]" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Full Header (md+ everywhere, and < md on Lobby / Hub routes) */}
+        <div
+          className={`h-full w-full items-center justify-between gap-1 px-2 sm:gap-2 sm:px-4 ${
+            isGameRoute ? 'hidden md:flex' : 'flex'
+          }`}
+        >
         {/* Left: Sidebar Toggle + GamPo Script Wordmark */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           {onToggleSidebar && (
@@ -1047,6 +1185,7 @@ export function Header({
           >
             <Settings className="h-4 w-4" />
           </Link>
+        </div>
         </div>
       </header>
 

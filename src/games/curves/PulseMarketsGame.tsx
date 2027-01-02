@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import {
@@ -216,6 +217,7 @@ export function PulseMarketsGame() {
   const [spaceSide, setSpaceSide] = useState<PulseBinarySide>('YES')
   const [rolloverEnabled, setRolloverEnabled] = useState<boolean>(false)
   const [hoverSideBet, setHoverSideBet] = useState<'BULLSEYE' | 'BREAKOUT' | null>(null)
+  const [mobileParlayOpen, setMobileParlayOpen] = useState<boolean>(false)
 
   // Live round state (mirrored to refs for 60fps canvas & deterministic timer callbacks)
   const initialAssetMeta = LIVE_ASSET_MAP.BTC
@@ -615,6 +617,7 @@ export function PulseMarketsGame() {
 
     if (heldParlays.length > 0 && heldTickets.length === 0) {
       if (parlayTotalPnl > 0) {
+        triggerHaptic('win')
         const bigWinThreshold = getBigWinThreshold('pulse-markets')
         if (parlayMaxWin.mult >= bigWinThreshold || parlayMaxWin.mult >= 4) {
           playSound('bigwin')
@@ -691,6 +694,7 @@ export function PulseMarketsGame() {
       const spec = LIVE_ASSET_MAP[currentAssetId]
 
       if (settlement.totalPnl > 0) {
+        triggerHaptic('win')
         if (hitLightningBoost) {
           playSound('thunder', { volumeScale: 0.9 })
           playSound('slotCoinShower', { volumeScale: 0.8 })
@@ -1144,6 +1148,7 @@ export function PulseMarketsGame() {
     const nextParlays = [newParlay, ...parlaysRef.current]
     parlaysRef.current = nextParlays
     setActiveParlays(nextParlays)
+    triggerHaptic('spinKick')
     playSound('chip', { rate: 1.18 })
     showBanner(
       'gold',
@@ -1252,6 +1257,7 @@ export function PulseMarketsGame() {
       ticketsRef.current = nextList
       setActiveTickets(nextList)
 
+      triggerHaptic('spinKick')
       playSound('chip', { rate: kind === 'YES' ? 1.06 : kind === 'NO' ? 0.96 : 1.15 })
 
       // Also echo player's own order onto the live crowd tape!
@@ -1314,6 +1320,7 @@ export function PulseMarketsGame() {
       })
 
       if (quote.pnl > 0) {
+        triggerHaptic('win')
         playSound('cashout')
         if (quote.effectiveMultiplier >= 1.8) {
           playSound('slotCoinShower', { volumeScale: 0.65 })
@@ -1329,6 +1336,7 @@ export function PulseMarketsGame() {
           })
         }
       } else {
+        triggerHaptic('cashout')
         playSound('click')
       }
 
@@ -2123,9 +2131,42 @@ export function PulseMarketsGame() {
       results={results}
       turboMode={turboMode}
     >
-      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-2.5">
-        {/* TOP MARKET COMMAND BAR */}
-        <div className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-2.5 shadow-inner">
+      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-2 lg:gap-2.5">
+        {/* MOBILE (< lg) COMPACT HORIZONTAL ASSET CHIPS STRIP */}
+        <div
+          role="tablist"
+          aria-label="Mobile live prediction markets"
+          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:hidden"
+        >
+          {LIVE_ASSETS.map((item) => {
+            const selected = item.id === assetId
+            const locked = hasOpenPositions && !selected
+            return (
+              <button
+                key={`mob-pm-${item.id}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                disabled={locked}
+                onClick={() => handleSelectAsset(item.id)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-black transition disabled:opacity-45 ${
+                  selected
+                    ? 'border-[#00e701]/80 bg-[#00e701]/14 text-white shadow-[0_0_12px_rgba(0,231,1,0.16)]'
+                    : 'border-[var(--border)] bg-[var(--bg-panel)] text-slate-300'
+                }`}
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: item.accentHex }}
+                />
+                <span>{item.shortLabel}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* DESKTOP (lg+) TOP MARKET COMMAND BAR */}
+        <div className="hidden flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-2.5 shadow-inner lg:flex">
           {/* Row 1: Unified LIVE HYBRID Badge + Prediction Windows + Live Anchor Status */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
@@ -2357,7 +2398,7 @@ export function PulseMarketsGame() {
               {/* Live HTML5 Canvas Chart */}
               <div
                 ref={canvasWrapRef}
-                className="relative h-[265px] w-full select-none sm:h-[320px] lg:h-[330px] 2xl:h-[380px]"
+                className="relative h-[34dvh] min-h-[195px] w-full select-none sm:h-[320px] lg:h-[330px] 2xl:h-[380px]"
               >
                 <canvas
                   ref={canvasRef}
@@ -2750,8 +2791,8 @@ export function PulseMarketsGame() {
             </div>
           </div>
 
-          {/* RIGHT COLUMN: ORDER TICKET + SIDE-BETS + STREAK PARLAY */}
-          <div className="flex min-w-0 flex-col gap-2.5">
+          {/* RIGHT COLUMN: DESKTOP ORDER TICKET + SIDE-BETS + STREAK PARLAY (100% intact on lg+) */}
+          <div className="hidden min-w-0 flex-col gap-2.5 lg:flex">
             {/* 1. BINARY SHARE ORDER TICKET */}
             <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3 shadow-xl">
               {/* Stake Input + Adaptive Chips */}
@@ -3222,6 +3263,220 @@ export function PulseMarketsGame() {
                 </span>
               </div>
             </div>
+          </div>
+        </div>
+
+        {/* MOBILE (< lg) STICKY BOTTOM DUAL THUMB TRIGGER BAR + EXPANDABLE PARLAY/SIDE-BETS */}
+        <div
+          aria-label="Mobile quick prediction market bar"
+          className="sticky bottom-0 z-30 mt-1 w-full min-w-0 space-y-2 rounded-t-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/96 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-12px_30px_rgba(0,0,0,0.5)] backdrop-blur-md lg:hidden"
+        >
+          <AnimatePresence>
+            {mobileParlayOpen && (
+              <motion.div
+                initial={reducedMotion ? { opacity: 1 } : { opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                className="max-h-[48dvh] space-y-2.5 overflow-y-auto border-b border-[var(--border)] pb-2.5"
+              >
+                {/* Stake & Window Row */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-slate-300">Stake &amp; Window</span>
+                    <span className="font-mono text-[10.5px] font-bold text-slate-300 tabular-nums">
+                      Bal {formatCredits(balance)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={1}
+                      step="any"
+                      aria-label="Mobile prediction stake in GC"
+                      value={stakeInput}
+                      onChange={(e) => setStakeInput(e.target.value)}
+                      className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-xs font-black text-white outline-none"
+                    />
+                    {quickStakes.map((chip) => (
+                      <button
+                        key={`mob-pm-s-${chip.label}`}
+                        type="button"
+                        onClick={() => {
+                          playSound('chip', { volumeScale: 0.45 })
+                          setStakeInput(String(chip.amount))
+                        }}
+                        className="shrink-0 rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 font-mono text-[10px] font-black text-slate-200"
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {PULSE_WINDOWS.map((win) => (
+                      <button
+                        key={`mob-pm-w-${win.id}`}
+                        type="button"
+                        onClick={() => handleSelectWindow(win.id)}
+                        className={`rounded-lg border py-1 text-[10px] font-black uppercase ${
+                          windowId === win.id
+                            ? 'border-amber-400/70 bg-amber-400/20 text-amber-200'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-400'
+                        }`}
+                      >
+                        {win.id}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Casino Side-Bets: Bullseye & Breakout */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!canBuy}
+                    onClick={() => handleBuyTicket('BULLSEYE')}
+                    className="flex items-center justify-between rounded-xl border border-cyan-400/45 bg-cyan-950/40 px-2.5 py-2 text-left text-[11px] font-black text-cyan-100 disabled:opacity-45"
+                  >
+                    <span>🎯 Bullseye</span>
+                    <span className="font-mono text-amber-300">
+                      {formatMultiplier(sideBetQuotes.bullseyeMultiplier)}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canBuy}
+                    onClick={() => handleBuyTicket('BREAKOUT')}
+                    className="flex items-center justify-between rounded-xl border border-fuchsia-400/45 bg-fuchsia-950/40 px-2.5 py-2 text-left text-[11px] font-black text-fuchsia-100 disabled:opacity-45"
+                  >
+                    <span>🚀 Breakout</span>
+                    <span className="font-mono text-amber-300">
+                      {formatMultiplier(sideBetQuotes.breakoutMultiplier)}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Multi-Asset Parlay Slip */}
+                <div className="space-y-1.5 rounded-xl border border-amber-400/35 bg-[#09111f] p-2">
+                  <div className="flex items-center justify-between text-[10.5px] font-black text-amber-200">
+                    <span>⚡ Multi-Asset Parlay ({parlaySelections.length}/{PARLAY_MAX_LEGS})</span>
+                    <button
+                      type="button"
+                      onClick={applyMomentumParlayPreset}
+                      className="rounded border border-amber-400/45 bg-amber-400/15 px-1.5 py-0.5 text-[9.5px] text-amber-200"
+                    >
+                      3-Leg Auto
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {LIVE_ASSETS.map((item) => {
+                      const sel = parlaySelections.find((s) => s.assetId === item.id)
+                      return (
+                        <div
+                          key={`mob-pl-${item.id}`}
+                          className="flex items-center justify-between gap-1 rounded-lg border border-white/10 bg-[var(--bg-canvas)] px-1.5 py-1"
+                        >
+                          <span className="truncate text-[9.5px] font-black text-white">{item.id}</span>
+                          <div className="flex gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => toggleParlayLeg(item.id, 'YES')}
+                              className={`rounded px-1 py-0.5 text-[8.5px] font-black ${
+                                sel?.side === 'YES' ? 'bg-[#00e701] text-slate-950' : 'bg-white/10 text-slate-300'
+                              }`}
+                            >
+                              Y
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleParlayLeg(item.id, 'NO')}
+                              className={`rounded px-1 py-0.5 text-[8.5px] font-black ${
+                                sel?.side === 'NO' ? 'bg-rose-500 text-white' : 'bg-white/10 text-slate-300'
+                              }`}
+                            >
+                              N
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canBuy || !parlayQuote.valid}
+                    onClick={handlePlaceParlay}
+                    className="flex w-full items-center justify-center gap-1 rounded-lg bg-amber-400 py-1.5 text-[11px] font-black uppercase text-slate-950 disabled:opacity-40"
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    <span>
+                      {parlayQuote.valid
+                        ? `Lock ${parlayQuote.legCount}L Parlay · ${formatMultiplier(parlayQuote.combinedMultiplier)}`
+                        : 'Pick 2–4 Assets'}
+                    </span>
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Compact Stake & Window Pill + ⚡ Parlay / Side-Bets Toggle */}
+          <div className="flex items-center justify-between gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                setMobileParlayOpen((v) => !v)
+              }}
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/90 px-2.5 py-1.5 text-left"
+            >
+              <span className="truncate font-mono text-[11px] font-black text-white tabular-nums">
+                {formatCredits(parsedStake)} · {windowId}
+              </span>
+              <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9.5px] font-black text-amber-200 tabular-nums">
+                {roundPhase === 'settled' ? '00:00' : formatMarketClock(remainingSec)}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              aria-expanded={mobileParlayOpen}
+              onClick={() => {
+                playSound('click')
+                setMobileParlayOpen((v) => !v)
+              }}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-black transition ${
+                mobileParlayOpen
+                  ? 'border-amber-400/80 bg-amber-400/20 text-amber-200'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-amber-200'
+              }`}
+            >
+              <span>⚡ Parlay / Side-Bets</span>
+            </button>
+          </div>
+
+          {/* Giant Dual Thumb Triggers: YES ↑ & NO ↓ */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={!canBuy}
+              onClick={() => handleBuyTicket('YES')}
+              className="flex min-h-[48px] min-w-0 items-center justify-between gap-1 rounded-xl border border-[#00e701]/70 bg-gradient-to-b from-[#00e701] to-[#00c74d] px-3 py-2 text-[#041d08] shadow-[0_6px_20px_rgba(0,231,1,0.28)] active:scale-[0.98] disabled:opacity-45"
+            >
+              <span className="truncate text-sm font-black">YES ↑</span>
+              <span className="shrink-0 rounded bg-black/15 px-1.5 py-0.5 font-mono text-[11px] font-black tabular-nums">
+                {pricing.yesCents}¢ · {formatMultiplier(pricing.yesMultiplier)}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={!canBuy}
+              onClick={() => handleBuyTicket('NO')}
+              className="flex min-h-[48px] min-w-0 items-center justify-between gap-1 rounded-xl border border-rose-400/70 bg-gradient-to-b from-[#fb7185] to-[#e11d48] px-3 py-2 text-white shadow-[0_6px_20px_rgba(244,63,94,0.3)] active:scale-[0.98] disabled:opacity-45"
+            >
+              <span className="truncate text-sm font-black">NO ↓</span>
+              <span className="shrink-0 rounded bg-black/20 px-1.5 py-0.5 font-mono text-[11px] font-black tabular-nums">
+                {pricing.noCents}¢ · {formatMultiplier(pricing.noMultiplier)}
+              </span>
+            </button>
           </div>
         </div>
       </div>

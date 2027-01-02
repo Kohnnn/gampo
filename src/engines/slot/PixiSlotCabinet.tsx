@@ -68,6 +68,7 @@ export interface PixiSlotCabinetProps {
   /** Optional active unique mechanic event docked cleanly inside the left side-panel below the mechanic HUD card. */
   activeUniqueEvent?: SlotUniqueEvent | null
   onSpinComplete?: (result: SlotEvaluation) => void
+  onRequestSpin?: () => void
   onWinCountUp?: (currentGc: number) => void
   onMilestoneWin?: (info: {
     roundKey: string
@@ -4672,6 +4673,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   freeSpinLevelProgress = null,
   activeUniqueEvent = null,
   onSpinComplete,
+  onRequestSpin,
   onWinCountUp,
   onMilestoneWin,
   onOpenFeatureBuy,
@@ -4686,7 +4688,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const queuedSpinRef = useRef<QueuedSpin | null>(null)
   const spinRef = useRef<SpinState | null>(null)
   const onCompleteRef = useRef(onSpinComplete)
+  const onRequestSpinRef = useRef(onRequestSpin)
   const onWinCountUpRef = useRef(onWinCountUp)
+  const touchGestureRef = useRef<{ x: number; y: number; ts: number } | null>(null)
+  const lastTouchActionTsRef = useRef(0)
+  onRequestSpinRef.current = onRequestSpin
   const onMilestoneWinRef = useRef(onMilestoneWin)
   const reportedMilestoneKeysRef = useRef<Set<string>>(new Set())
   const prevBonusModeRef = useRef(false)
@@ -5421,6 +5427,49 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     playSound('slotSlam')
     triggerHaptic('slamStop')
   }, [pushMascotMood, skipOrDismissCelebration])
+
+  const handleCanvasTouchStart = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
+    const touch = event.touches[0]
+    if (!touch) return
+    touchGestureRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      ts: Date.now(),
+    }
+  }, [])
+
+  const handleCanvasTouchEnd = useCallback(
+    (event: React.TouchEvent<HTMLDivElement>) => {
+      const start = touchGestureRef.current
+      touchGestureRef.current = null
+      if (!start) return
+      const touch = event.changedTouches[0]
+      if (!touch) return
+
+      const dx = touch.clientX - start.x
+      const dy = touch.clientY - start.y
+      const move = Math.hypot(dx, dy)
+      const duration = Date.now() - start.ts
+
+      if (spinRef.current) {
+        // Quick tap on spinning reels -> instant slam stop
+        if (duration < 220 && move < 12) {
+          lastTouchActionTsRef.current = Date.now()
+          slamStopInternal()
+          triggerHaptic('slamStop')
+        }
+        return
+      }
+
+      // Swipe down when idle -> trigger spin
+      if (!celebrationRef.current && dy >= 44 && Math.abs(dy) > Math.abs(dx) * 1.4) {
+        lastTouchActionTsRef.current = Date.now()
+        triggerHaptic('spinKick')
+        onRequestSpinRef.current?.()
+      }
+    },
+    [slamStopInternal],
+  )
 
   useImperativeHandle(
     ref,
@@ -9164,8 +9213,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const isMobilePortrait = cinemaModeRef.current && width < 640
       const topTrackerSpace = hasTopTracker ? 38 : 0
       const topReserve = (isWidescreenCinema ? 68 : isMobilePortrait ? 64 : 56) + topTrackerSpace
-      // On narrow mobile portraits, reserve bottom corner space so the compact Live2D cameo (w-24 h-28) NEVER obscures any reel cell
-      const bottomReserve = isMobilePortrait ? 116 : 34
+      // Compact mobile Live2D badge now docks neatly in the slim top pill, freeing bottom height for ~35% larger reels
+      const bottomReserve = isMobilePortrait ? 22 : 34
       const availW = isWidescreenCinema
         ? Math.round(width * 0.58)
         : isMobilePortrait
@@ -9192,7 +9241,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       frameH = Math.round(pad * 2 + template.rows * cellH + (template.rows - 1) * gap)
       frameX = Math.round((width - frameW) / 2)
       frameY = isMobilePortrait
-        ? Math.round(topReserve + Math.max(0, (availH - frameH) * 0.25))
+        ? Math.round(topReserve + Math.max(0, (availH - frameH) * 0.45))
         : Math.round(topReserve + Math.max(0, (availH - frameH) / 2))
       plaqueY = hasTopTracker ? Math.max(18, frameY - 56) : Math.max(20, frameY - 22)
 
@@ -11951,6 +12000,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       <div
         ref={hostRef}
         aria-label={ariaLabel}
+        onTouchStart={handleCanvasTouchStart}
+        onTouchEnd={handleCanvasTouchEnd}
+        onClick={(e) => {
+          if (Date.now() - lastTouchActionTsRef.current < 400) {
+            e.stopPropagation()
+          }
+        }}
         style={{
           position: 'absolute',
           inset: 0,
@@ -11959,10 +12015,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           zIndex: 10,
           opacity: texturesReady ? 1 : 0,
           transition: 'opacity 180ms ease-out',
+          touchAction: 'manipulation',
         }}
       />
 
-      {/* MOBILE COMPACT SLIM TOP PILL (< 768px): Feature Buy + Active Twist (replaces bulky desktop left wing) */}
+      {/* MOBILE COMPACT SLIM TOP PILL (< 768px): Feature Buy + Active Twist + Integrated Compact Live2D Badge (zero reel overlap) */}
       {cinemaMode && (
         <div
           data-mobile-top-pill="true"
@@ -12003,63 +12060,62 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             )}
           </div>
 
-          {onOpenRules && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onOpenRules()
-              }}
-              aria-label={`Open ${template.title} paytable and rules`}
-              className="pointer-events-auto grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/15 bg-slate-950/80 text-slate-200 backdrop-blur-md"
-            >
-              <Info className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      )}
+          <div className="flex shrink-0 items-center gap-1">
+            {onOpenRules && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onOpenRules()
+                }}
+                aria-label={`Open ${template.title} paytable and rules`}
+                className="pointer-events-auto grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/15 bg-slate-950/80 text-slate-200 backdrop-blur-md"
+              >
+                <Info className="h-3.5 w-3.5" />
+              </button>
+            )}
 
-      {/* MOBILE COMPACT LIVE2D HERO CORNER CAMEO (< 768px): single active mascot mount when !isDesktopViewport */}
-      {cinemaMode && !isDesktopViewport && !mascotFailed && (
-        <div
-          data-mobile-mascot-cameo="true"
-          data-mascot-state={mascotRigState}
-          className="pointer-events-none absolute bottom-1 right-1 z-[15] flex h-28 w-24 items-end justify-center md:hidden"
-        >
-          <div
-            aria-hidden="true"
-            className="absolute bottom-1 h-20 w-20 rounded-full blur-xl"
-            style={{
-              background:
-                mascotRigState === 'celebrate'
-                  ? 'radial-gradient(circle, rgba(255,212,59,0.68) 0%, transparent 72%)'
-                  : `radial-gradient(circle, ${accentHex}55 0%, transparent 72%)`,
-            }}
-          />
-          <button
-            type="button"
-            aria-label="Hype Hero Mascot"
-            title="Tap hero for hype!"
-            onClick={handleMascotHypeTap}
-            className="pointer-events-auto relative z-10 h-full w-full cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-none"
-          >
-            <PixiLive2DMascot
-              src={mascotUrl}
-              winPoseAsset={mascotWinUrl}
-              alt={`${template.title} hero mascot`}
-              mood={mascotLiveMood}
-              streakLevel={mascotStreakLevel}
-              accentHex={accentHex}
-              secondaryHex={mascotSecondaryHex}
-              lookTargetX={mascotLook.x}
-              lookTargetY={mascotLook.y}
-              hypePulseSeq={mascotHypeTick}
-              reducedMotion={reducedMotion}
-              compactCameo
-              onError={() => setMascotFailed(true)}
-              className="h-full w-full"
-            />
-          </button>
+            {/* Sleek Compact Top Character Badge (< 768px): single active Live2D mount with tap-to-hype */}
+            {!isDesktopViewport && !mascotFailed && (
+              <div
+                data-mobile-mascot-cameo="true"
+                data-mascot-state={mascotRigState}
+                className="pointer-events-auto relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border bg-slate-950/88 shadow-lg backdrop-blur-md"
+                style={{
+                  borderColor: mascotRigState === 'celebrate' ? '#fde047' : `${accentHex}aa`,
+                  boxShadow:
+                    mascotRigState === 'celebrate'
+                      ? '0 0 14px rgba(255,212,59,0.68)'
+                      : `0 0 12px ${accentHex}44`,
+                }}
+              >
+                <button
+                  type="button"
+                  aria-label="Hype Hero Mascot"
+                  title="Tap hero for hype!"
+                  onClick={handleMascotHypeTap}
+                  className="relative z-10 h-full w-full cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-none"
+                >
+                  <PixiLive2DMascot
+                    src={mascotUrl}
+                    winPoseAsset={mascotWinUrl}
+                    alt={`${template.title} hero mascot`}
+                    mood={mascotLiveMood}
+                    streakLevel={mascotStreakLevel}
+                    accentHex={accentHex}
+                    secondaryHex={mascotSecondaryHex}
+                    lookTargetX={mascotLook.x}
+                    lookTargetY={mascotLook.y}
+                    hypePulseSeq={mascotHypeTick}
+                    reducedMotion={reducedMotion}
+                    compactCameo
+                    onError={() => setMascotFailed(true)}
+                    className="h-full w-full"
+                  />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

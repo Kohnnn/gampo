@@ -5,10 +5,10 @@ import {
   ArrowRight,
   Flame,
   Gem,
+  Heart,
   Play,
   Search,
   Sparkles,
-  Star,
   WandSparkles,
   X,
   Zap,
@@ -36,12 +36,13 @@ type SignatureFilterId =
   | 'all'
   | 'anime-slots'
   | 'hold-and-win'
+  | 'megaways'
+  | 'cluster'
   | 'duel-vs'
   | 'multiplier-orbs'
   | 'xsplit-xnudge'
   | 'fisherman-trail'
   | 'book-expanding'
-  | 'megaways'
   | 'sticky-spots'
   | 'charge-meter'
 
@@ -144,14 +145,33 @@ const SIGNATURE_FILTERS: ReadonlyArray<{
   { id: 'all', label: 'All' },
   { id: 'anime-slots', label: 'Anime Slots', slugs: ['celestial-princess', 'moonlight-trinity'] },
   { id: 'hold-and-win', label: 'Hold & Win', mechanics: ['hold-and-win'] },
+  { id: 'megaways', label: 'Megaways', mechanics: ['megaways-tracker'] },
+  {
+    id: 'cluster',
+    label: 'Cluster',
+    mechanics: ['multiplier-spots', 'orb-accumulator', 'sandstorm-chain'],
+    slugs: ['celestial-princess', 'moonlight-trinity'],
+  },
   { id: 'duel-vs', label: 'Duel/VS', mechanics: ['duel-vs', 'thunder-sync'] },
   { id: 'multiplier-orbs', label: 'Multiplier Orbs', mechanics: ['orb-accumulator'], slugs: ['celestial-princess'] },
   { id: 'xsplit-xnudge', label: 'xSplit/xNudge', mechanics: ['katana-xsplit', 'xnudge-express'] },
   { id: 'fisherman-trail', label: 'Fisherman Trail', mechanics: ['collector-trail'] },
   { id: 'book-expanding', label: 'Book Expanding', mechanics: ['book-expand'] },
-  { id: 'megaways', label: 'Megaways', mechanics: ['megaways-tracker'] },
   { id: 'sticky-spots', label: 'Sticky Spots', mechanics: ['multiplier-spots', 'roaming-lanterns'] },
   { id: 'charge-meter', label: 'Charge Meter', mechanics: ['charge-meter', 'sandstorm-chain'], slugs: ['moonlight-trinity'] },
+]
+
+const MOBILE_MECHANIC_CHIPS: ReadonlyArray<{
+  id: SignatureFilterId
+  label: string
+}> = [
+  { id: 'all', label: 'All' },
+  { id: 'anime-slots', label: 'Anime' },
+  { id: 'hold-and-win', label: 'Hold & Win' },
+  { id: 'megaways', label: 'Megaways' },
+  { id: 'cluster', label: 'Cluster' },
+  { id: 'duel-vs', label: 'Duel VS' },
+  { id: 'xsplit-xnudge', label: 'xSplit' },
 ]
 
 const VOLATILITY_FILTERS: ReadonlyArray<{
@@ -338,14 +358,14 @@ function SlotCabinetCard({
           />
 
           {/* Top-left Sleek Foil Badge (NEW or Signature Mechanic) */}
-          <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex items-start gap-1.5 pr-7">
+          <div className="pointer-events-none absolute inset-x-1.5 top-1.5 z-10 flex items-start gap-1 pr-6 sm:inset-x-2 sm:top-2 sm:gap-1.5 sm:pr-7">
             {isNew ? (
-              <span className="inline-flex shrink-0 items-center rounded-full border border-emerald-200/60 bg-gradient-to-r from-[#00e701] to-[#10b981] px-2 py-0.5 text-[9px] font-black tracking-[0.14em] text-[#031b08] uppercase shadow-[0_0_12px_rgba(0,231,1,0.48)]">
+              <span className="inline-flex shrink-0 items-center rounded-full border border-emerald-200/60 bg-gradient-to-r from-[#00e701] to-[#10b981] px-1.5 py-[2px] text-[8.5px] font-black leading-none tracking-[0.1em] text-[#031b08] uppercase shadow-[0_0_12px_rgba(0,231,1,0.48)] sm:px-2 sm:py-0.5 sm:text-[9px] sm:tracking-[0.14em]">
                 NEW
               </span>
             ) : (
               <span
-                className="max-w-full truncate rounded-md border px-1.5 py-0.5 text-[9px] font-black tracking-wider uppercase shadow-sm backdrop-blur-md"
+                className="max-w-full truncate rounded-md border px-1 py-[2px] text-[8px] font-black leading-none tracking-tight uppercase shadow-sm backdrop-blur-md sm:px-1.5 sm:py-0.5 sm:text-[9px] sm:tracking-wider"
                 style={{
                   borderColor: `${accentHex}75`,
                   backgroundColor: 'rgba(10, 17, 26, 0.84)',
@@ -358,35 +378,36 @@ function SlotCabinetCard({
           </div>
 
           {/* Hover-only centered frosted-emerald PLAY pill */}
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/0 transition-colors duration-200 group-hover:bg-black/32">
+          <div className="pointer-events-none absolute inset-0 z-10 hidden items-center justify-center bg-black/0 transition-colors duration-200 group-hover:bg-black/32 sm:flex">
             <span className="inline-flex translate-y-2 scale-95 items-center gap-1.5 rounded-full border border-emerald-300/65 bg-[linear-gradient(135deg,rgba(0,231,1,0.28),rgba(16,185,129,0.22))] px-3.5 py-1.5 text-[11px] font-black tracking-[0.14em] text-white uppercase opacity-0 shadow-[0_8px_24px_rgba(0,231,1,0.34),inset_0_1px_0_rgba(255,255,255,0.3)] backdrop-blur-md transition-all duration-200 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100">
               <Play className="h-3 w-3 fill-[var(--accent-primary)] text-[var(--accent-primary)]" />
               PLAY
             </span>
           </div>
 
-          {/* Top-right Favorite/Pin Star */}
+          {/* Top-right 1-tap Favorite Heart */}
           <button
             type="button"
             aria-label={starred ? `Remove ${game.title} from favorites and pins` : `Favorite and pin ${game.title}`}
             title={starred ? 'Remove favorite & pin' : 'Favorite & pin to sidebar'}
             onClick={handleToggleStar}
-            className={`absolute right-2 top-2 z-20 grid h-7 w-7 place-items-center rounded-lg border backdrop-blur-md transition duration-200 ${
+            className={`absolute right-1.5 top-1.5 z-20 grid h-6 w-6 place-items-center rounded-full border backdrop-blur-md transition duration-200 active:scale-90 sm:right-2 sm:top-2 sm:h-7 sm:w-7 sm:rounded-lg ${
               starred
-                ? 'border-[var(--accent-gold)]/75 bg-black/75 text-[var(--accent-gold)] opacity-100 shadow-[0_0_12px_rgba(245,166,35,0.3)]'
-                : 'border-white/20 bg-black/60 text-white/80 opacity-0 hover:border-[var(--accent-gold)]/65 hover:text-[var(--accent-gold)] group-hover:opacity-100 focus:opacity-100'
+                ? 'border-rose-400/80 bg-black/80 text-rose-400 opacity-100 shadow-[0_0_12px_rgba(251,113,133,0.38)]'
+                : 'border-white/20 bg-black/55 text-white/80 opacity-100 hover:border-rose-400/70 hover:text-rose-300 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100'
             }`}
           >
-            <Star className={`h-3.5 w-3.5 ${starred ? 'fill-current' : ''}`} />
+            <Heart className={`h-3 w-3 sm:h-3.5 sm:w-3.5 ${starred ? 'fill-current' : ''}`} />
           </button>
 
           {/* Bottom metallic Max Win foil pill + RTP pill */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/92 via-black/48 to-transparent px-2 pb-2 pt-8">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/94 via-black/52 to-transparent px-1.5 pb-1.5 pt-6 sm:px-2 sm:pb-2 sm:pt-8">
             <div className="flex items-center justify-between gap-1">
-              <span className="rounded-full border border-amber-300/35 bg-[linear-gradient(135deg,rgba(12,17,26,0.88),rgba(28,36,48,0.78))] px-2 py-0.5 text-[9.5px] font-black tracking-wide text-amber-200 uppercase shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xs tabular-nums">
-                MAX {maxWin}
+              <span className="truncate rounded-full border border-amber-300/35 bg-[linear-gradient(135deg,rgba(12,17,26,0.88),rgba(28,36,48,0.78))] px-1.5 py-[1px] text-[8.5px] font-black tracking-tight text-amber-200 uppercase shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xs tabular-nums sm:px-2 sm:py-0.5 sm:text-[9.5px] sm:tracking-wide">
+                <span className="hidden sm:inline">MAX&nbsp;</span>
+                {maxWin}
               </span>
-              <span className="rounded-full border border-emerald-400/25 bg-black/70 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-300 tabular-nums backdrop-blur-xs">
+              <span className="shrink-0 rounded-full border border-emerald-400/25 bg-black/75 px-1 py-[1px] text-[8px] font-bold text-emerald-300 tabular-nums backdrop-blur-xs sm:px-1.5 sm:py-0.5 sm:text-[9.5px]">
                 {game.rtpPct.toFixed(1)}%
               </span>
             </div>
@@ -394,18 +415,23 @@ function SlotCabinetCard({
         </div>
 
         {/* Rich Cabinet Metadata Footer */}
-        <div className="flex flex-1 flex-col justify-between gap-1.5 px-2.5 py-2.5">
+        <div className="flex flex-1 flex-col justify-between gap-1 px-1.5 py-1.5 sm:gap-1.5 sm:px-2.5 sm:py-2.5">
           <div className="min-w-0">
-            <h3 className="truncate text-[13px] font-extrabold leading-tight text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent-primary)]">
+            <h3 className="line-clamp-2 text-[11px] font-extrabold leading-[1.2] text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent-primary)] sm:line-clamp-1 sm:truncate sm:text-[13px] sm:leading-tight">
               {game.title}
             </h3>
-            <p className="mt-0.5 truncate text-[10px] font-medium text-[var(--text-muted)]">
+            <p className="mt-0.5 hidden truncate text-[10px] font-medium text-[var(--text-muted)] sm:block">
               {template?.mechanicLabel ?? game.mechanicLabel ?? game.subtitle}
             </p>
           </div>
-          <div className="flex items-center justify-between gap-1.5 border-t border-[var(--border)]/60 pt-1.5">
-            <VolatilityLightningMeter volatility={volatility} />
-            <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-[var(--text-muted)] tabular-nums">
+          <div className="flex items-center justify-between gap-1 border-t border-[var(--border)]/60 pt-1 sm:gap-1.5 sm:pt-1.5">
+            <span className="sm:hidden">
+              <VolatilityMiniBolts volatility={volatility} />
+            </span>
+            <span className="hidden sm:inline-flex">
+              <VolatilityLightningMeter volatility={volatility} />
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-0.5 text-[9px] font-semibold text-[var(--text-muted)] tabular-nums sm:gap-1 sm:text-[10px]">
               <span className="relative flex h-1.5 w-1.5 items-center justify-center" aria-hidden="true">
                 {!reducedMotion && (
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--accent-primary)] opacity-45" />
@@ -556,12 +582,13 @@ export function SlotsLobbyPage() {
       all: allSlots.length,
       'anime-slots': 0,
       'hold-and-win': 0,
+      megaways: 0,
+      cluster: 0,
       'duel-vs': 0,
       'multiplier-orbs': 0,
       'xsplit-xnudge': 0,
       'fisherman-trail': 0,
       'book-expanding': 0,
-      megaways: 0,
       'sticky-spots': 0,
       'charge-meter': 0,
     }
@@ -659,9 +686,144 @@ export function SlotsLobbyPage() {
     query.trim() !== '' ||
     sortBy !== 'popular'
 
+  const handleCycleMobileSort = () => {
+    playSound('click')
+    const order: SlotSortId[] = ['popular', 'max-win', 'volatility', 'alpha']
+    const idx = order.indexOf(sortBy)
+    const next = order[(idx + 1) % order.length]
+    setSortBy(next)
+  }
+
+  const mobileSortLabel =
+    sortBy === 'max-win'
+      ? 'Max×'
+      : sortBy === 'volatility'
+        ? 'Volt'
+        : sortBy === 'alpha'
+          ? 'A–Z'
+          : 'Hot'
+
   return (
-    <main className="min-h-screen overflow-x-clip bg-[var(--bg-canvas)] px-4 py-6 text-[var(--text-primary)] sm:px-6 lg:px-8">
+    <main className="min-h-screen overflow-x-clip bg-[var(--bg-canvas)] px-2.5 py-2.5 text-[var(--text-primary)] sm:px-6 md:py-6 lg:px-8">
       <div className="mx-auto max-w-[1440px]">
+        {/* ================= MOBILE (< md) COMPACT SLOTS HEADER ================= */}
+        <header className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[radial-gradient(circle_at_88%_18%,var(--card-hover-glow),transparent_52%),var(--bg-panel)] px-3 py-2.5 md:hidden">
+          <div className="flex min-w-0 items-center gap-2">
+            <Link
+              to="/"
+              aria-label="Back to Lobby"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] active:scale-95"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold)]" />
+                <h1 className="truncate text-base font-black tracking-tight text-[var(--text-primary)]">
+                  Slots Portal
+                </h1>
+              </div>
+              <p className="truncate text-[10px] font-semibold text-[var(--text-muted)] tabular-nums">
+                {allSlots.length} Virtual GC Cabinets
+              </p>
+            </div>
+          </div>
+
+          <Link
+            to="/bonus-battles"
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-400/14 px-2.5 py-1.5 text-[11px] font-extrabold text-amber-200 active:scale-95"
+          >
+            <span>Battles</span>
+            <ArrowRight className="h-3 w-3" />
+          </Link>
+        </header>
+
+        {/* ================= MOBILE (< md) STICKY SEARCH & MECHANIC RAIL ================= */}
+        <section
+          aria-label="Mobile slot search and mechanic filters"
+          className="sticky top-14 z-20 -mx-2.5 mt-1.5 border-b border-[var(--border)]/50 bg-[var(--bg-canvas)]/95 px-2.5 py-2 backdrop-blur-md md:hidden"
+        >
+          <div className="flex items-center gap-1.5">
+            <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 focus-within:border-[var(--accent-primary)]/70">
+              <Search className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search slots, anime, mechanics…"
+                aria-label="Search slots or mechanics"
+                className="min-w-0 flex-1 bg-transparent text-xs font-medium text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Clear mobile slot search"
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </label>
+
+            <button
+              type="button"
+              onClick={handleCycleMobileSort}
+              aria-label={`Sort slots: ${mobileSortLabel}. Tap to switch.`}
+              className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 text-[11px] font-extrabold text-[var(--text-secondary)] active:scale-95"
+            >
+              <Flame className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+              <span>{mobileSortLabel}</span>
+            </button>
+          </div>
+
+          <div
+            className="no-scrollbar mt-1.5 flex items-center gap-1.5 overflow-x-auto"
+            role="tablist"
+            aria-label="Filter slots by mechanic"
+          >
+            {MOBILE_MECHANIC_CHIPS.map((chip) => {
+              const active = signatureFilter === chip.id
+              const isAnimePill = chip.id === 'anime-slots'
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    playSound('click')
+                    setSignatureFilter(chip.id)
+                  }}
+                  className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-extrabold transition active:scale-95 ${
+                    isAnimePill
+                      ? active
+                        ? 'border-fuchsia-300/75 bg-gradient-to-r from-fuchsia-500 to-purple-500 text-white shadow-[0_0_12px_rgba(217,70,239,0.35)]'
+                        : 'border-fuchsia-400/35 bg-fuchsia-500/12 text-fuchsia-200'
+                      : active
+                        ? 'border-[var(--accent-primary)]/70 bg-[var(--accent-primary)] text-[var(--accent-primary-ink)] shadow-[0_0_12px_rgba(0,231,1,0.28)]'
+                        : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <span>{chip.label}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-black leading-none tabular-nums ${
+                      active
+                        ? isAnimePill
+                          ? 'bg-black/25 text-white'
+                          : 'bg-black/20 text-[var(--accent-primary-ink)]'
+                        : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {signatureCounts[chip.id]}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+
+        {/* ================= DESKTOP (md+) RICH SLOTS PORTAL HEADER & FILTERS ================= */}
+        <div className="hidden md:block">
         <Link
           to="/"
           className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs font-bold text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
@@ -879,11 +1041,12 @@ export function SlotsLobbyPage() {
             )}
           </div>
         </div>
+        </div>
 
         {/* Rich Slot Cabinet Portrait Grid */}
-        <div className="mt-6 grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+        <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4 md:mt-6 md:gap-3.5 lg:grid-cols-5">
           {filtered.map((record, index) => (
-            <SlotCabinetCard key={record.game.slug} record={record} eager={index < 6} />
+            <SlotCabinetCard key={record.game.slug} record={record} eager={index < 9} />
           ))}
         </div>
 

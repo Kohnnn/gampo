@@ -12,6 +12,7 @@ import {
   Flame,
   History,
   Layers,
+  Play,
   Radio,
   RefreshCw,
   Search,
@@ -39,10 +40,12 @@ import {
   parlayBoostPercent,
   quoteSlip,
   settleTicket,
+  simulateMatchHighlights,
   stepLiveSim,
   system2ComboCount,
   useSportsbookStore,
   type LiveFixtureSimState,
+  type MatchHighlightSimulation,
   type OddsPolicyEvaluation,
   type SlipPick,
   type SportsbookTicket,
@@ -319,22 +322,102 @@ function MatchCenterDrawer({
   fixture,
   sim,
   selectedIds,
+  openFixtureTickets,
   onClose,
   onToggleSelection,
   onAddSgp,
+  onSettleFixtureTickets,
 }: {
   fixture: SportsFixture
   sim: LiveFixtureSimState
   selectedIds: ReadonlySet<string>
+  openFixtureTickets: readonly SportsbookTicket[]
   onClose: () => void
   onToggleSelection: (fixture: SportsFixture, sel: MarketSelection) => void
   onAddSgp: (pick: SlipPick) => void
+  onSettleFixtureTickets: (fixtureId: string) => { settledCount: number; totalPayout: number }
 }) {
   const [sgpSelectedIds, setSgpSelectedIds] = useState<string[]>([])
+  const [kickoffSim, setKickoffSim] = useState<MatchHighlightSimulation | null>(null)
+  const [kickoffBeatIdx, setKickoffBeatIdx] = useState<number>(-1)
+  const [kickoffRunning, setKickoffRunning] = useState(false)
+  const [scoreFlash, setScoreFlash] = useState<'home' | 'away' | null>(null)
+  const [matchSettleResult, setMatchSettleResult] = useState<{
+    settledCount: number
+    totalPayout: number
+  } | null>(null)
+  const kickoffTimersRef = useRef<number[]>([])
+
+  const clearKickoffTimers = useCallback(() => {
+    for (const id of kickoffTimersRef.current) {
+      window.clearTimeout(id)
+    }
+    kickoffTimersRef.current = []
+  }, [])
 
   useEffect(() => {
     setSgpSelectedIds([])
-  }, [fixture.id])
+    clearKickoffTimers()
+    setKickoffSim(null)
+    setKickoffBeatIdx(-1)
+    setKickoffRunning(false)
+    setScoreFlash(null)
+    setMatchSettleResult(null)
+    return () => clearKickoffTimers()
+  }, [fixture.id, clearKickoffTimers])
+
+  const startKickoffSimulation = () => {
+    clearKickoffTimers()
+    const simulation = simulateMatchHighlights(fixture)
+    setKickoffSim(simulation)
+    setKickoffBeatIdx(0)
+    setKickoffRunning(true)
+    setMatchSettleResult(null)
+    playSound('click')
+    triggerHaptic('spinKick')
+
+    const beatIntervalMs = 1000 // 8 beats × ~1s = crisp ~8-second live theater simulation
+    simulation.beats.forEach((beat, idx) => {
+      const timerId = window.setTimeout(() => {
+        setKickoffBeatIdx(idx)
+        if (beat.scored && (beat.attackerSide === 'home' || beat.attackerSide === 'away')) {
+          setScoreFlash(beat.attackerSide)
+          playSound('win')
+          triggerHaptic('win')
+          const flashOffId = window.setTimeout(() => setScoreFlash(null), 650)
+          kickoffTimersRef.current.push(flashOffId)
+        } else if (beat.highlightTone === 'whistle') {
+          setKickoffRunning(false)
+          playSound('cashout')
+          triggerHaptic('cashout')
+        } else if (beat.highlightTone === 'chance') {
+          playSound('tick')
+        }
+      }, idx * beatIntervalMs)
+      kickoffTimersRef.current.push(timerId)
+    })
+  }
+
+  const activeKickoffBeat =
+    kickoffSim && kickoffBeatIdx >= 0
+      ? kickoffSim.beats[Math.min(kickoffBeatIdx, kickoffSim.beats.length - 1)]
+      : null
+
+  const theaterSim: LiveFixtureSimState = activeKickoffBeat
+    ? {
+        ...sim,
+        homeScore: activeKickoffBeat.homeScore,
+        awayScore: activeKickoffBeat.awayScore,
+        clockDisplay: activeKickoffBeat.minute,
+        ballX: activeKickoffBeat.ballX,
+        ballY: activeKickoffBeat.ballY,
+        attackingSide: activeKickoffBeat.attackerSide,
+        playByPlay: activeKickoffBeat.eventLabel,
+        progress: (activeKickoffBeat.beatIndex + 1) / 8,
+      }
+    : sim
+
+  const kickoffFinished = Boolean(kickoffSim && kickoffBeatIdx >= 7 && !kickoffRunning)
 
   const sgpSelectedProps = useMemo(
     () => fixture.markets.sgpProps.filter((p) => sgpSelectedIds.includes(p.id)),
@@ -414,30 +497,166 @@ function MatchCenterDrawer({
           <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[#1c2430]/70 px-3.5 py-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <TeamAvatar name={fixture.homeTeam} logo={fixture.homeLogo} />
-              <span className="truncate text-sm font-bold text-white">{fixture.homeTeam}</span>
+              <span
+                className={`truncate text-sm font-bold transition-colors ${
+                  scoreFlash === 'home' ? 'text-[#00e701]' : 'text-white'
+                }`}
+              >
+                {fixture.homeTeam}
+              </span>
             </div>
             <div className="shrink-0 text-center">
-              {fixture.status === 'live' ? (
-                <div className="font-mono text-lg font-black tabular-nums text-[#00e701]">
-                  {sim.homeScore} – {sim.awayScore}
-                </div>
+              {fixture.status === 'live' || activeKickoffBeat ? (
+                <motion.div
+                  key={`${theaterSim.homeScore}-${theaterSim.awayScore}`}
+                  initial={activeKickoffBeat?.scored ? { scale: 1.24 } : false}
+                  animate={{ scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 18 }}
+                  className={`rounded-lg px-2 py-0.5 font-mono text-lg font-black tabular-nums ${
+                    scoreFlash
+                      ? 'bg-[#00e701]/20 text-[#00e701] shadow-[0_0_16px_rgba(0,231,1,0.35)]'
+                      : 'text-[#00e701]'
+                  }`}
+                >
+                  {theaterSim.homeScore} – {theaterSim.awayScore}
+                </motion.div>
               ) : (
                 <div className="rounded-md bg-[#0d1117] px-2 py-0.5 text-xs font-extrabold text-[var(--text-secondary)]">
                   VS
                 </div>
               )}
               <div className="mt-0.5 text-[10px] font-bold text-[var(--text-muted)]">
-                {fixture.isEstimatedOdds ? 'GamPo Est.' : fixture.bookmakerTitle}
+                {activeKickoffBeat
+                  ? kickoffFinished
+                    ? 'FINAL WHISTLE · SIM'
+                    : `SIM BEAT ${activeKickoffBeat.beatIndex + 1}/8 · ${activeKickoffBeat.minute}`
+                  : fixture.isEstimatedOdds
+                    ? 'GamPo Est.'
+                    : fixture.bookmakerTitle}
               </div>
             </div>
             <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-              <span className="truncate text-right text-sm font-bold text-white">{fixture.awayTeam}</span>
+              <span
+                className={`truncate text-right text-sm font-bold transition-colors ${
+                  scoreFlash === 'away' ? 'text-[#00e701]' : 'text-white'
+                }`}
+              >
+                {fixture.awayTeam}
+              </span>
               <TeamAvatar name={fixture.awayTeam} logo={fixture.awayLogo} />
             </div>
           </div>
 
           {/* Animated Live Radar */}
-          <LiveArenaRadar fixture={fixture} sim={sim} />
+          <LiveArenaRadar fixture={fixture} sim={theaterSim} />
+
+          {/* Instant Virtual Kickoff Theater Controls + 8-Beat Reel + Match Ticket Settlement */}
+          <div className="space-y-2.5 rounded-xl border border-[#00e701]/30 bg-gradient-to-b from-[#0f1f18] to-[#0d1117] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-wider text-[#00e701]">
+                  Instant Virtual Kickoff Theater · Strict ~96% Odds
+                </p>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Watch an 8-beat sport-aware play-by-play simulation to the final whistle.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={startKickoffSimulation}
+                className="gampo-gradient-btn inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-black uppercase tracking-wide"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                <span>{kickoffRunning ? 'Restart Sim' : kickoffSim ? '▶ Replay Match Finish' : '▶ Simulate Match Finish'}</span>
+              </button>
+            </div>
+
+            {kickoffSim && kickoffBeatIdx >= 0 && (
+              <div className="space-y-2 border-t border-white/10 pt-2.5">
+                {/* 8-Beat Progress Strip */}
+                <div className="grid grid-cols-8 gap-1">
+                  {kickoffSim.beats.map((beat, idx) => {
+                    const reached = idx <= kickoffBeatIdx
+                    const isCurrent = idx === kickoffBeatIdx
+                    return (
+                      <div
+                        key={beat.beatIndex}
+                        className={`h-1.5 rounded-full transition-all duration-300 ${
+                          isCurrent
+                            ? 'bg-[#00e701] shadow-[0_0_8px_#00e701]'
+                            : reached
+                              ? beat.scored
+                                ? 'bg-amber-400'
+                                : 'bg-[#00e701]/65'
+                              : 'bg-[#1c2430]'
+                        }`}
+                      />
+                    )
+                  })}
+                </div>
+
+                {/* Live Highlight Reel Feed */}
+                <div className="max-h-36 space-y-1.5 overflow-y-auto pr-0.5">
+                  {kickoffSim.beats
+                    .slice(0, kickoffBeatIdx + 1)
+                    .reverse()
+                    .map((beat) => (
+                      <div
+                        key={beat.beatIndex}
+                        className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                          beat.highlightTone === 'whistle'
+                            ? 'border-amber-400/60 bg-amber-500/15 font-black text-amber-100'
+                            : beat.scored
+                              ? 'border-[#00e701]/55 bg-[#00e701]/14 font-bold text-[#d8ffe0]'
+                              : 'border-[var(--border)] bg-[#151b23]/90 text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="shrink-0 rounded bg-black/40 px-1.5 py-0.5 font-mono text-[10px] font-black text-white">
+                            {beat.minute}
+                          </span>
+                          <span className="truncate">{beat.eventLabel}</span>
+                        </div>
+                        <span className="shrink-0 font-mono text-[10px] font-black tabular-nums text-white">
+                          {beat.homeScore}–{beat.awayScore}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {/* Instant Settle Open Tickets on This Match CTA */}
+            {openFixtureTickets.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+                <span className="text-[11px] font-bold text-amber-200">
+                  You hold {openFixtureTickets.length} open{' '}
+                  {openFixtureTickets.length === 1 ? 'ticket' : 'tickets'} on this match
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const summary = onSettleFixtureTickets(fixture.id)
+                    setMatchSettleResult(summary)
+                  }}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#00e701]/65 bg-[#00e701]/18 px-3 py-1.5 text-xs font-black text-[#86efac] transition hover:bg-[#00e701]/28"
+                >
+                  <FastForward className="h-3.5 w-3.5 text-[#00e701]" />
+                  <span>Settle Open Tickets on This Match ({openFixtureTickets.length})</span>
+                </button>
+              </div>
+            )}
+
+            {matchSettleResult && (
+              <div className="rounded-lg border border-[#00e701]/45 bg-[#00e701]/12 px-3 py-2 text-xs font-bold text-[#9effa0]">
+                Settled {matchSettleResult.settledCount}{' '}
+                {matchSettleResult.settledCount === 1 ? 'ticket' : 'tickets'} on this match ·{' '}
+                {matchSettleResult.totalPayout > 0
+                  ? `Credited ${formatCredits(matchSettleResult.totalPayout)} practice payout!`
+                  : 'No winning return on this draw.'}
+              </div>
+            )}
+          </div>
 
           {/* Main Markets Quick Grid */}
           <div className="space-y-3">
@@ -1027,6 +1246,46 @@ export default function SportsbookPage() {
     }
     markTicketSettled(ticket.id, res.ticket)
   }
+
+  const handleSettleOpenForFixture = useCallback(
+    (fixtureId: string): { settledCount: number; totalPayout: number } => {
+      const matching = openTickets.filter((t) => t.legs.some((l) => l.fixtureId === fixtureId))
+      if (matching.length === 0) return { settledCount: 0, totalPayout: 0 }
+
+      let totalPayout = 0
+      for (const ticket of matching) {
+        const res = settleTicket(ticket)
+        if (res.ticket.payout > 0) {
+          totalPayout = round2(totalPayout + res.ticket.payout)
+          creditReturn(res.ticket.payout, 'guess', {
+            sportsbook: true,
+            mode: ticket.mode,
+            legs: ticket.legs.length,
+            multiplier: round2(res.ticket.payout / Math.max(1, ticket.stake)),
+          })
+        }
+        markTicketSettled(ticket.id, res.ticket)
+      }
+
+      if (totalPayout > 0) {
+        playSound('win')
+        triggerHaptic('win')
+        setNotice({
+          text: `Settled ${matching.length} ticket(s) on match · Credited ${formatCredits(totalPayout)}!`,
+          tone: 'win',
+        })
+      } else {
+        playSound('lose')
+        triggerHaptic('tap')
+        setNotice({
+          text: `Settled ${matching.length} ticket(s) on match · No winning return this draw.`,
+          tone: 'neutral',
+        })
+      }
+      return { settledCount: matching.length, totalPayout }
+    },
+    [creditReturn, markTicketSettled, openTickets],
+  )
 
   const handleSettleAllOpen = () => {
     if (openTickets.length === 0) return
@@ -2220,9 +2479,13 @@ export default function SportsbookPage() {
             fixture={matchCenterFixture}
             sim={liveSims[matchCenterFixture.id] ?? createInitialLiveSim(matchCenterFixture)}
             selectedIds={selectedSelectionIds}
+            openFixtureTickets={openTickets.filter((t) =>
+              t.legs.some((l) => l.fixtureId === matchCenterFixture.id),
+            )}
             onClose={() => setMatchCenterId(null)}
             onToggleSelection={handleToggleSelection}
             onAddSgp={handleAddSgp}
+            onSettleFixtureTickets={handleSettleOpenForFixture}
           />
         )}
       </AnimatePresence>

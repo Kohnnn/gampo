@@ -131,6 +131,11 @@ body,
   transition: background-color 200ms ease, color 200ms ease;
 }
 
+html,
+body {
+  overscroll-behavior-y: contain;
+}
+
 body {
   min-width: 320px;
   overflow-x: hidden;
@@ -141,8 +146,18 @@ body {
 }
 
 button,
-a {
+a,
+[role="button"] {
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
 }
 
 .tabular-nums {

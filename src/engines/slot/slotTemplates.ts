@@ -702,6 +702,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Fisherman Collector',
     signatureMechanic: 'collector-trail',
     expandedWildAsset: '/assets/games/slots/mascots/river-catcher-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/river-catcher-win.webp',
     mascotName: 'Marina',
     mascotTitle: 'Emerald River Angler',
     mascotDialogue: [
@@ -745,6 +746,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Sticky Wild Re-Spins',
     signatureMechanic: 'xnudge-express',
     expandedWildAsset: '/assets/games/slots/mascots/dust-rail-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/dust-rail-win.webp',
     mascotName: 'Vesper',
     mascotTitle: 'Steampunk Rail Engineer',
     mascotDialogue: [
@@ -829,6 +831,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     signatureMechanic: 'charge-meter',
     engineStyle: 'slasher-5x4',
     expandedWildAsset: '/assets/games/slots/mascots/bassline-bonus-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/bassline-bonus-win.webp',
     mascotName: 'Nova',
     mascotTitle: 'Neon Cyber-Idol DJ',
     mascotDialogue: [
@@ -870,6 +873,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Book Scatter Expand',
     signatureMechanic: 'book-expand',
     expandedWildAsset: '/assets/games/slots/mascots/scarab-spin-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/scarab-spin-win.webp',
     mascotName: 'Neferu',
     mascotTitle: 'Golden Nile Empress',
     mascotDialogue: [
@@ -910,6 +914,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Classic Bar Respins',
     signatureMechanic: 'vegas-wheel',
     expandedWildAsset: '/assets/games/slots/mascots/bars-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/bars-win.webp',
     mascotName: 'Celeste',
     mascotTitle: 'Velvet Vegas Showgirl',
     mascotDialogue: [
@@ -1077,6 +1082,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Money Collector',
     signatureMechanic: 'collector-trail',
     expandedWildAsset: '/assets/games/slots/mascots/bass-bayou-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/bass-bayou-win.webp',
     mascotName: 'Savannah',
     mascotTitle: 'Lantern Bayou Siren',
     mascotDialogue: [
@@ -1122,6 +1128,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Tumble Cascade',
     signatureMechanic: 'sandstorm-chain',
     expandedWildAsset: '/assets/games/slots/mascots/mummy-cascade-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/mummy-cascade-win.webp',
     mascotName: 'Ankhara',
     mascotTitle: 'Sun-Tomb Desert Princess',
     mascotDialogue: [
@@ -1208,6 +1215,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     signatureMechanic: 'megaways-tracker',
     engineStyle: 'megaways-6r',
     expandedWildAsset: '/assets/games/slots/mascots/mansion-megaways-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/mansion-megaways-win.webp',
     mascotName: 'Carmilla',
     mascotTitle: 'Velvet Vampire Countess',
     mascotDialogue: [
@@ -1335,6 +1343,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     signatureMechanic: 'multiplier-spots',
     engineStyle: 'fortune-3x3',
     expandedWildAsset: '/assets/games/slots/mascots/coop-cluck-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/coop-cluck-win.webp',
     mascotName: 'Sunny',
     mascotTitle: 'Golden Harvest Farmhand',
     mascotDialogue: [
@@ -1415,6 +1424,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Forge Multiplier Tumble',
     signatureMechanic: 'charge-meter',
     expandedWildAsset: '/assets/games/slots/mascots/forge-anvil-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/forge-anvil-win.webp',
     mascotName: 'Ember',
     mascotTitle: 'Masterwork Forge Smith',
     mascotDialogue: [
@@ -1499,6 +1509,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Chapter Wild Expand',
     signatureMechanic: 'book-expand',
     expandedWildAsset: '/assets/games/slots/mascots/tome-of-life-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/tome-of-life-win.webp',
     mascotName: 'Lyra',
     mascotTitle: 'Arcane Starlight Enchantress',
     mascotDialogue: [

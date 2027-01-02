@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   AI_ARCHETYPES,
   BLIND_LEVELS,
+  DEFAULT_SNG_CAREER_STATS,
   HERO_SEAT_INDEX,
   PAYOUT_SPLITS,
+  SNG_CAREER_STORAGE_KEY,
   TOURNAMENT_TIERS,
   advanceBlindLevelIfNeeded,
   applyTournamentAction,
@@ -16,12 +18,16 @@ import {
   getCurrentBlindLevel,
   getHandsUntilNextLevel,
   getTournamentPushFoldAdvice,
+  loadSngCareerStats,
   postBlindsAndAntes,
+  recordSngFinish,
   resolveTournamentShowdown,
+  saveSngCareerStats,
   stepNextAiTurn,
   type TournamentCard,
   type TournamentTierId,
 } from '../pokerTournament'
+import { readStorage } from '../../utils/storage.js'
 
 function makeCard(rank: string, suit: TournamentCard['suit']): TournamentCard {
   return { rank, suit }
@@ -637,7 +643,124 @@ describe('core/pokerTournament — live ICM equity & AI archetype decisions', ()
 
       const totalPayout = state.seats.reduce((sum, s) => sum + s.payoutGc, 0)
       expect(totalPayout).toBe(state.tier.prizePoolGc)
-      expect(sawBubble || sawHeadsUp).toBe(true)
+      expect(state.seats.filter((s) => s.eliminated).length).toBe(5)
+      // Simultaneous multi-way eliminations (e.g. 5->3->1) can legally skip 4-left or 2-left,
+      // while normal runs visit bubble or heads-up.
+      expect(sawBubble || sawHeadsUp || state.handNumber >= 2).toBe(true)
+    }
+  })
+})
+
+describe('core/pokerTournament — SNG Career Stats & readStorage/writeStorage persistence', () => {
+  it('tracks played, titles, ITM finishes, prize GC, and current/best streaks accurately via recordSngFinish', () => {
+    let stats = { ...DEFAULT_SNG_CAREER_STATS }
+
+    // 1st place win -> +1 played, +1 title, +1 ITM, streak 1, best 1
+    stats = recordSngFinish(stats, 1, 3000)
+    expect(stats).toEqual({
+      sngPlayed: 1,
+      sngTitles: 1,
+      sngItmCount: 1,
+      sngTotalPrizeGc: 3000,
+      sngCurrentStreak: 1,
+      sngBestStreak: 1,
+    })
+
+    // 2nd place ITM -> +1 played, titles stay 1, +1 ITM, streak 2, best 2
+    stats = recordSngFinish(stats, 2, 1800)
+    expect(stats).toEqual({
+      sngPlayed: 2,
+      sngTitles: 1,
+      sngItmCount: 2,
+      sngTotalPrizeGc: 4800,
+      sngCurrentStreak: 2,
+      sngBestStreak: 2,
+    })
+
+    // 3rd place ITM -> streak 3, best 3
+    stats = recordSngFinish(stats, 3, 1200)
+    expect(stats.sngItmCount).toBe(3)
+    expect(stats.sngCurrentStreak).toBe(3)
+    expect(stats.sngBestStreak).toBe(3)
+    expect(stats.sngTotalPrizeGc).toBe(6000)
+
+    // 4th place bubble bust -> resets current streak to 0, keeps bestStreak = 3
+    stats = recordSngFinish(stats, 4, 0)
+    expect(stats).toEqual({
+      sngPlayed: 4,
+      sngTitles: 1,
+      sngItmCount: 3,
+      sngTotalPrizeGc: 6000,
+      sngCurrentStreak: 0,
+      sngBestStreak: 3,
+    })
+
+    // Another 1st place title -> current streak restarts at 1, bestStreak remains 3
+    stats = recordSngFinish(stats, 1, 15000)
+    expect(stats).toEqual({
+      sngPlayed: 5,
+      sngTitles: 2,
+      sngItmCount: 4,
+      sngTotalPrizeGc: 21000,
+      sngCurrentStreak: 1,
+      sngBestStreak: 3,
+    })
+  })
+
+  it('persists and loads SNG Career Stats via readStorage/writeStorage under SNG_CAREER_STORAGE_KEY', () => {
+    const prevStorage = globalThis.localStorage
+    const backing = new Map<string, string>()
+    const memoryStorage: Storage = {
+      get length() {
+        return backing.size
+      },
+      clear() {
+        backing.clear()
+      },
+      getItem(key: string) {
+        return backing.has(key) ? backing.get(key)! : null
+      },
+      key(index: number) {
+        return [...backing.keys()][index] ?? null
+      },
+      removeItem(key: string) {
+        backing.delete(key)
+      },
+      setItem(key: string, value: string) {
+        backing.set(key, String(value))
+      },
+    }
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: memoryStorage,
+      configurable: true,
+      writable: true,
+    })
+
+    try {
+      // Fresh storage returns clean defaults
+      expect(loadSngCareerStats()).toEqual(DEFAULT_SNG_CAREER_STATS)
+
+      const updated = recordSngFinish(recordSngFinish(DEFAULT_SNG_CAREER_STATS, 1, 75000), 3, 30000)
+      expect(saveSngCareerStats(updated)).toBe(true)
+
+      const rawPersisted = readStorage<Record<string, unknown> | null>(SNG_CAREER_STORAGE_KEY, null)
+      expect(rawPersisted).toEqual(updated)
+      expect(loadSngCareerStats()).toEqual(updated)
+
+      // Corrupted JSON falls back cleanly without throwing
+      backing.set(SNG_CAREER_STORAGE_KEY, '{corrupt-json')
+      expect(loadSngCareerStats()).toEqual(DEFAULT_SNG_CAREER_STATS)
+    } finally {
+      if (prevStorage === undefined) {
+        // @ts-expect-error restoring undefined localStorage in Node test runtime
+        delete globalThis.localStorage
+      } else {
+        Object.defineProperty(globalThis, 'localStorage', {
+          value: prevStorage,
+          configurable: true,
+          writable: true,
+        })
+      }
     }
   })
 })

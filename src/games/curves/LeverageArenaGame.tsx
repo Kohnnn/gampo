@@ -12,6 +12,7 @@ import {
   LineChart,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Target,
   Timer,
@@ -37,6 +38,7 @@ import {
 } from '../../core/liveMarketFeed'
 import { getFairnessState, nextRoll, verifyRoll } from '../../core/rng'
 import { bgmEngine, playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { useWalletStore, walletStore } from '../../core/walletStore'
@@ -476,6 +478,7 @@ export function LeverageArenaGame() {
   const [showEma, setShowEma] = useState<boolean>(true)
   const [showFloorTape, setShowFloorTape] = useState<boolean>(true)
   const [quickCloseOnSpace, setQuickCloseOnSpace] = useState<boolean>(true)
+  const [mobileControlsOpen, setMobileControlsOpen] = useState<boolean>(false)
 
   const [positions, setPositions] = useState<ActivePosition[]>([])
   const [livePrice, setLivePrice] = useState<number>(LIVE_ASSET_MAP.BTC.fallbackBasePrice)
@@ -688,6 +691,7 @@ export function LeverageArenaGame() {
           const hitSubdetail = `Entry ${formatQuotePrice(activePos.entryPrice, spec.decimals, showPrefix)} → Exit ${formatQuotePrice(exitPrice, spec.decimals, showPrefix)}`
 
           if (wonProfit) {
+            triggerHaptic('win')
             if (remainingOpen > 0) {
               if (finalMult >= 1.5 || roiPct >= 50 || isTpOrTrail) {
                 setBigWin({
@@ -725,6 +729,7 @@ export function LeverageArenaGame() {
               playSound('cashout')
             }
           } else {
+            triggerHaptic('cashout')
             playSound('click')
           }
 
@@ -1915,7 +1920,11 @@ export function LeverageArenaGame() {
     [balance],
   )
 
-  const openPosition = useCallback(() => {
+  const openPosition = useCallback((overrideDirection?: TradeDirection) => {
+    const activeDirection: TradeDirection = overrideDirection ?? direction
+    if (overrideDirection && overrideDirection !== direction) {
+      setDirection(overrideDirection)
+    }
     const liveBalance = walletStore.getState().balance
     const safeMargin = round2(Math.min(liveBalance, Math.max(1, margin)))
     if (safeMargin <= 0 || safeMargin > liveBalance || !placeStake(safeMargin, GAME_SLUG)) {
@@ -1931,9 +1940,9 @@ export function LeverageArenaGame() {
     const receipt = nextRoll('leverage-arena')
     const entry = priceRef.current
     const liqMove = (1 - houseEdge) / leverage
-    const liqPrice = direction === 'LONG' ? entry * (1 - liqMove) : entry * (1 + liqMove)
-    const tpPrice = computeTakeProfitPrice(entry, direction, leverage, houseEdge, takeProfitPct)
-    const slPrice = computeStopLossPrice(entry, direction, leverage, houseEdge, stopLossPct)
+    const liqPrice = activeDirection === 'LONG' ? entry * (1 - liqMove) : entry * (1 + liqMove)
+    const tpPrice = computeTakeProfitPrice(entry, activeDirection, leverage, houseEdge, takeProfitPct)
+    const slPrice = computeStopLossPrice(entry, activeDirection, leverage, houseEdge, stopLossPct)
 
     const usedSlots = new Set(positionsRef.current.map((p) => p.slotNumber))
     let slotNumber = 1
@@ -1947,7 +1956,7 @@ export function LeverageArenaGame() {
       slotNumber,
       assetId,
       feedMode: 'hybrid',
-      direction,
+      direction: activeDirection,
       margin: safeMargin,
       leverage,
       entryPrice: entry,
@@ -1980,6 +1989,7 @@ export function LeverageArenaGame() {
       clientSeed: receipt.clientSeed.slice(0, 12),
       nonce: receipt.nonce,
     }))
+    triggerHaptic('spinKick')
     playSound('tick')
   }, [
     assetId,
@@ -2096,6 +2106,7 @@ export function LeverageArenaGame() {
         clientSeed: receipt.clientSeed.slice(0, 12),
         nonce: receipt.nonce,
       }))
+      triggerHaptic('spinKick')
       playSound('flip')
       const spec = LIVE_ASSET_MAP[target.assetId]
       showBanner(
@@ -2125,6 +2136,7 @@ export function LeverageArenaGame() {
 
     if (snapshot.length > 1) {
       const combinedMult = combinedMargin > 0 ? round2(combinedReturn / combinedMargin) : 0
+      triggerHaptic(combinedPnl > 0 ? 'win' : 'cashout')
       playSound(combinedPnl > 0 ? 'cashout' : 'click')
       burstRef.current = {
         kind: 'closed',
@@ -2205,9 +2217,42 @@ export function LeverageArenaGame() {
       results={results}
       turboMode={turboMode}
     >
-      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-2.5">
-        {/* Top Live Hybrid Status + Responsive 6-Asset Bar (Zero Clipping 360px -> 1920px) */}
-        <div className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 shadow-inner">
+      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-2 lg:gap-2.5">
+        {/* Mobile (< lg) Compact Horizontal Asset Chips Strip */}
+        <div
+          role="tablist"
+          aria-label="Mobile live hybrid market assets"
+          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:hidden"
+        >
+          {LIVE_ASSETS.map((item) => {
+            const selected = item.id === assetId
+            const lockedByPos = positions.length > 0 && !selected
+            return (
+              <button
+                key={`mob-asset-${item.id}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                disabled={lockedByPos}
+                onClick={() => handleAssetSelect(item.id)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-black transition disabled:opacity-45 ${
+                  selected
+                    ? 'border-[var(--accent-primary)]/80 bg-[var(--accent-primary)]/16 text-white shadow-[0_0_12px_rgba(0,231,1,0.18)]'
+                    : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+                }`}
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: item.accentHex }}
+                />
+                <span>{item.shortLabel}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Desktop (lg+) Top Live Hybrid Status + Responsive 6-Asset Bar */}
+        <div className="hidden flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 shadow-inner lg:flex">
           {/* Row 1: Unified LIVE HYBRID Glowing Badge + Live Anchor Label + Practice GC Pill */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
@@ -2279,10 +2324,10 @@ export function LeverageArenaGame() {
 
         {/* Main Split Layout: Stage-First Canvas (Right on Desktop) + Pro Trading Cockpit (Left on Desktop) */}
         <div className="grid min-w-0 gap-3 lg:grid-cols-[324px_minmax(0,1fr)] lg:items-start">
-          {/* LEFT: Trading Cockpit (order-2 on mobile so live chart stays stage-first!) */}
+          {/* LEFT: Desktop Trading Cockpit (100% intact on lg+; mobile uses Sticky Dual Thumb Trigger Bar + Controls Drawer) */}
           <section
             aria-label="Practice leverage trading cockpit"
-            className="order-2 flex min-w-0 flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-3 shadow-[0_14px_34px_rgba(0,0,0,0.4)] lg:order-1"
+            className="hidden min-w-0 flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-3 shadow-[0_14px_34px_rgba(0,0,0,0.4)] lg:order-1 lg:flex"
           >
             {/* Direction Toggle: LONG ▲ / SHORT ▼ */}
             <div>
@@ -2689,7 +2734,7 @@ export function LeverageArenaGame() {
                 type="button"
                 disabled={!canOpenMore}
                 whileTap={reducedMotion ? undefined : { scale: 0.98 }}
-                onClick={openPosition}
+                onClick={() => openPosition()}
                 className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black tracking-wide transition disabled:cursor-not-allowed disabled:opacity-45 ${
                   direction === 'LONG'
                     ? 'bg-gradient-to-b from-[#00e701] to-[#00c74d] text-[#041d08] shadow-[0_6px_24px_rgba(0,231,1,0.32)] hover:brightness-110'
@@ -2765,9 +2810,9 @@ export function LeverageArenaGame() {
           </section>
 
           {/* RIGHT: Live 60fps Canvas Price Arena + Multi-Position Strip + Closed Trade Tape */}
-          <div className="order-1 flex min-w-0 flex-col gap-2.5 lg:order-2">
+          <div className="order-1 flex min-w-0 flex-col gap-2 lg:order-2 lg:gap-2.5">
             {/* Price Ticker & Chart Display Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2">
+            <div className="order-1 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2">
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                 <div className="flex items-center gap-1.5">
                   <span className="text-sm font-black tracking-tight text-white">
@@ -2903,7 +2948,7 @@ export function LeverageArenaGame() {
             </div>
 
             {/* Live Casino Floor Crowd Sentiment Bar (LONG % vs SHORT % · Active Floor Traders) */}
-            <div className="flex flex-col gap-1.5 rounded-xl border border-[var(--border)] bg-[#0b131d]/90 px-3 py-2">
+            <div className="order-4 flex flex-col gap-1.5 rounded-xl border border-[var(--border)] bg-[#0b131d]/90 px-3 py-2 lg:order-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-black uppercase tracking-wider tabular-nums">
                 <div className="flex items-center gap-2">
                   <span className="inline-flex items-center gap-1 text-[#86efac]">
@@ -2934,6 +2979,7 @@ export function LeverageArenaGame() {
             </div>
 
             {/* Multi-Position Active Trades Strip (Unlimited Simultaneous Long/Short Positions) */}
+            <div className="order-3 min-w-0">
             <AnimatePresence>
               {positionSnapshots.length > 0 && (
                 <motion.div
@@ -3120,12 +3166,13 @@ export function LeverageArenaGame() {
                 </motion.div>
               )}
             </AnimatePresence>
+            </div>
 
             {/* 60fps Live HTML5 Canvas Chart Frame */}
-            <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[#090e14] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_18px_40px_rgba(0,0,0,0.45)]">
+            <div className="order-2 relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[#090e14] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_18px_40px_rgba(0,0,0,0.45)] lg:order-4">
               <div
                 ref={canvasHostRef}
-                className="relative h-[265px] w-full sm:h-[320px] lg:h-[335px] 2xl:h-[390px]"
+                className="relative h-[34dvh] min-h-[195px] w-full sm:h-[320px] lg:h-[335px] 2xl:h-[390px]"
               >
                 <canvas
                   ref={canvasRef}
@@ -3185,7 +3232,7 @@ export function LeverageArenaGame() {
             </div>
 
             {/* Closed Trade Tape + Feed / Provable Seed Verification Bar */}
-            <div className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3">
+            <div className="order-5 flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-black uppercase tracking-wider text-[var(--text-secondary)]">
                   Recent Practice Trade Tape
@@ -3254,6 +3301,295 @@ export function LeverageArenaGame() {
                 )}
               </div>
             </div>
+          </div>
+        </div>
+
+        {/* MOBILE (< lg) STICKY BOTTOM DUAL THUMB TRIGGER BAR + EXPANDABLE CONTROLS */}
+        <div
+          aria-label="Mobile quick leverage trade bar"
+          className="sticky bottom-0 z-30 mt-1 w-full min-w-0 space-y-2 rounded-t-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/96 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-12px_30px_rgba(0,0,0,0.5)] backdrop-blur-md lg:hidden"
+        >
+          <AnimatePresence>
+            {mobileControlsOpen && (
+              <motion.div
+                initial={reducedMotion ? { opacity: 1 } : { opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                className="max-h-[46dvh] space-y-2.5 overflow-y-auto border-b border-[var(--border)] pb-2.5"
+              >
+                {/* Margin Input + Quick Chips */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-[var(--text-secondary)]">Margin (GC)</span>
+                    <span className="font-mono text-[10.5px] font-bold text-slate-300 tabular-nums">
+                      Bal {formatCompactCredits(balance)}
+                    </span>
+                  </div>
+                  <div className="flex items-center overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-input)]">
+                    <input
+                      type="number"
+                      min={1}
+                      max={Math.max(1, balance)}
+                      step="any"
+                      aria-label="Mobile practice margin in GC"
+                      value={margin}
+                      onChange={(e) => changeMargin(Number(e.target.value))}
+                      className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-xs font-extrabold text-white outline-none tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSound('chip')
+                        changeMargin(Math.max(1, round2(safeMargin / 2)))
+                      }}
+                      className="border-l border-[var(--border)] px-2.5 py-1.5 text-[11px] font-bold text-slate-300"
+                    >
+                      ½
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSound('chip')
+                        changeMargin(round2(safeMargin * 2))
+                      }}
+                      className="border-l border-[var(--border)] px-2.5 py-1.5 text-[11px] font-bold text-slate-300"
+                    >
+                      2×
+                    </button>
+                  </div>
+                  <div className={`grid gap-1 ${quickMargins.length >= 6 ? 'grid-cols-6' : 'grid-cols-5'}`}>
+                    {quickMargins.map((chip) => (
+                      <button
+                        key={`mob-m-${chip.label}`}
+                        type="button"
+                        disabled={chip.amount > balance}
+                        onClick={() => {
+                          playSound('chip')
+                          changeMargin(chip.amount)
+                        }}
+                        className={`min-w-0 truncate rounded-md border py-1 text-[10px] font-black tabular-nums ${
+                          Math.abs(safeMargin - chip.amount) < 0.01
+                            ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)]'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-300'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Leverage Slider + Stops */}
+                <div className="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-[var(--text-secondary)]">Leverage</span>
+                    <span className="font-mono text-xs font-black text-[#86efac] tabular-nums">
+                      {leverage}×
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Mobile leverage slider"
+                    min={0}
+                    max={LEVERAGE_STOPS.length - 1}
+                    step={1}
+                    value={leverageIndex}
+                    onChange={(e) => {
+                      playSound('click')
+                      setLeverageIndex(Number(e.target.value))
+                    }}
+                    className="w-full accent-[#00e701]"
+                  />
+                  <div className="grid grid-cols-7 gap-1">
+                    {LEVERAGE_STOPS.map((stop, idx) => (
+                      <button
+                        key={`mob-lev-${stop}`}
+                        type="button"
+                        onClick={() => {
+                          playSound('click')
+                          setLeverageIndex(idx)
+                        }}
+                        className={`min-w-0 truncate rounded border py-1 text-[9.5px] font-black tabular-nums ${
+                          idx === leverageIndex
+                            ? 'border-[#00e701] bg-[#00e701]/20 text-[#86efac]'
+                            : 'border-[var(--border)] bg-[var(--bg-panel)] text-slate-400'
+                        }`}
+                      >
+                        {stop === 1000 ? '1K×' : `${stop}×`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* TP & SL Presets */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-bold text-[#86efac]">Auto TP</span>
+                    <div className="grid grid-cols-5 gap-0.5">
+                      {TP_PRESETS.map((preset) => (
+                        <button
+                          key={`mob-tp-${preset ?? 'off'}`}
+                          type="button"
+                          onClick={() => {
+                            playSound('click')
+                            setTakeProfitPct(preset)
+                          }}
+                          className={`min-w-0 truncate rounded border py-1 text-[9px] font-black ${
+                            takeProfitPct === preset
+                              ? 'border-[#00e701] bg-[#00e701]/20 text-[#86efac]'
+                              : 'border-[var(--border)] bg-[var(--bg-input)] text-slate-400'
+                          }`}
+                        >
+                          {preset === null ? 'Off' : `${preset}`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-bold text-amber-300">Auto SL</span>
+                    <div className="grid grid-cols-4 gap-0.5">
+                      {SL_PRESETS.map((preset) => (
+                        <button
+                          key={`mob-sl-${preset ?? 'off'}`}
+                          type="button"
+                          onClick={() => {
+                            playSound('click')
+                            setStopLossPct(preset)
+                          }}
+                          className={`min-w-0 truncate rounded border py-1 text-[9px] font-black ${
+                            stopLossPct === preset
+                              ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                              : 'border-[var(--border)] bg-[var(--bg-input)] text-slate-400'
+                          }`}
+                        >
+                          {preset === null ? 'Off' : `-${preset}`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Trailing TP + Blitz Timer */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={trailingTpEnabled}
+                    onClick={() => {
+                      playSound('click')
+                      setTrailingTpEnabled((prev) => !prev)
+                    }}
+                    className={`rounded-lg border px-2.5 py-1 text-[10px] font-black uppercase ${
+                      trailingTpEnabled
+                        ? 'border-cyan-300 bg-cyan-500/20 text-cyan-100'
+                        : 'border-[var(--border)] bg-[var(--bg-input)] text-slate-400'
+                    }`}
+                  >
+                    Trailing TP: {trailingTpEnabled ? 'ON' : 'OFF'}
+                  </button>
+
+                  <div className="flex items-center gap-1">
+                    {BLITZ_TIMER_PRESETS.map((preset) => (
+                      <button
+                        key={`mob-blitz-${preset.label}`}
+                        type="button"
+                        onClick={() => {
+                          playSound('click')
+                          setBlitzTimerSec(preset.sec)
+                        }}
+                        className={`rounded-md border px-1.5 py-1 text-[9.5px] font-black ${
+                          blitzTimerSec === preset.sec
+                            ? 'border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-200'
+                            : 'border-[var(--border)] bg-[var(--bg-input)] text-slate-400'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Compact Margin & Leverage Pill + Controls Toggle */}
+          <div className="flex items-center justify-between gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                setMobileControlsOpen((v) => !v)
+              }}
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/90 px-2.5 py-1.5 text-left"
+            >
+              <span className="truncate font-mono text-[11px] font-black text-white tabular-nums">
+                {formatCompactCredits(safeMargin)} · {leverage}×
+              </span>
+              {blitzTimerSec !== null && (
+                <span className="shrink-0 rounded bg-fuchsia-500/20 px-1 py-0.5 text-[9px] font-black text-fuchsia-200">
+                  {blitzTimerSec === 60 ? '1m' : `${blitzTimerSec}s`}
+                </span>
+              )}
+              {trailingTpEnabled && (
+                <span className="shrink-0 rounded bg-cyan-500/20 px-1 py-0.5 text-[9px] font-black text-cyan-200">
+                  TRAIL
+                </span>
+              )}
+            </button>
+
+            {positions.length > 0 && (
+              <button
+                type="button"
+                onClick={closeAllPositions}
+                className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-[10.5px] font-black tabular-nums ${
+                  aggregateStats.totalPnl >= 0
+                    ? 'border-[#00e701]/65 bg-[#00e701]/16 text-[#86efac]'
+                    : 'border-amber-400/65 bg-amber-500/16 text-amber-200'
+                }`}
+              >
+                Close ({positions.length})
+              </button>
+            )}
+
+            <button
+              type="button"
+              aria-expanded={mobileControlsOpen}
+              onClick={() => {
+                playSound('click')
+                setMobileControlsOpen((v) => !v)
+              }}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-black transition ${
+                mobileControlsOpen
+                  ? 'border-[#00e701]/70 bg-[#00e701]/16 text-[#86efac]'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-200'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>⚙ Controls</span>
+            </button>
+          </div>
+
+          {/* Giant Dual Thumb Triggers: LONG ↑ & SHORT ↓ */}
+          <div className="grid grid-cols-2 gap-2">
+            <motion.button
+              type="button"
+              disabled={!canOpenMore}
+              whileTap={reducedMotion ? undefined : { scale: 0.97 }}
+              onClick={() => openPosition('LONG')}
+              className="flex min-h-[48px] min-w-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#00e701] to-[#00c74d] px-3 py-2 text-sm font-black tracking-wide text-[#041d08] shadow-[0_6px_20px_rgba(0,231,1,0.3)] active:brightness-110 disabled:opacity-45"
+            >
+              <TrendingUp className="h-4 w-4 shrink-0" />
+              <span className="truncate">LONG ↑</span>
+            </motion.button>
+            <motion.button
+              type="button"
+              disabled={!canOpenMore}
+              whileTap={reducedMotion ? undefined : { scale: 0.97 }}
+              onClick={() => openPosition('SHORT')}
+              className="flex min-h-[48px] min-w-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#fb7185] to-[#e11d48] px-3 py-2 text-sm font-black tracking-wide text-white shadow-[0_6px_20px_rgba(244,63,94,0.32)] active:brightness-110 disabled:opacity-45"
+            >
+              <TrendingDown className="h-4 w-4 shrink-0" />
+              <span className="truncate">SHORT ↓</span>
+            </motion.button>
           </div>
         </div>
       </div>

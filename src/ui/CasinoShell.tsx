@@ -5,7 +5,8 @@ import { applySkinToDocument, walletStore, type AppSkin } from '../core/walletSt
 import { Header } from './Header'
 import { Sidebar } from './Sidebar'
 import { LiveFloorDrawer } from './LiveFloorDrawer'
-import { MobileNav } from './MobileNav'
+import { MobileBrowseSheet } from './MobileBrowseSheet'
+import { MobileNav, isMobileGameRoute } from './MobileNav'
 import { ToastRail } from './ToastRail'
 import { FairnessModal } from './FairnessModal'
 import { MissionAchievementToast } from './MissionAchievementToast'
@@ -47,6 +48,7 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
   const navigate = useNavigate()
   const location = useLocation()
   const activeSkin = skinProp ?? storeSkin
+  const isGameRoute = isMobileGameRoute(location.pathname)
 
   const [prefs, setPrefs] = useState<ShellPrefs>(loadShellPrefs)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
@@ -100,7 +102,7 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
           onCloseMobile={() => setMobileSidebarOpen(false)}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col pb-20 md:pb-0">
+        <div className={`flex min-w-0 flex-1 flex-col ${isGameRoute ? 'pb-0' : 'pb-20 md:pb-0'}`}>
           <Header
             onFairness={() => setFairnessOpen(true)}
             onToggleSidebar={handleToggleSidebar}
@@ -113,7 +115,9 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
           <div className="min-w-0 flex-1">
             {(recentlyPlayed.length > 0 || favorites.length > 0) && (
               <div
-                className="mx-auto flex max-w-[1440px] items-center gap-2 overflow-x-auto border-b border-[var(--border)]/50 bg-[var(--bg-panel)]/60 px-3 py-2 sm:px-5"
+                className={`mx-auto max-w-[1440px] items-center gap-2 overflow-x-auto border-b border-[var(--border)]/50 bg-[var(--bg-panel)]/60 px-3 py-2 sm:px-5 ${
+                  isGameRoute ? 'hidden md:flex' : 'flex'
+                }`}
                 aria-label="Recently played and favorite games"
               >
                 <span className="shrink-0 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
@@ -175,6 +179,7 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
       </div>
 
       <MobileNav />
+      <MobileBrowseSheet />
       <StreamHypeOverlay liveDrawerOpen={prefs.chatOpen} />
       <ToastRail />
       <MissionAchievementToast />

@@ -10,6 +10,7 @@
  * - Wraps `calculateIcm` from `./pokerGto` for live Malmuth-Harville ICM GC-EV
  */
 
+import { readStorage, writeStorage } from '../utils/storage.js'
 import { round2 } from './format'
 import { calculateIcm, canonicalizeHand, type PokerPosition } from './pokerGto'
 import { nextFloat, shuffle } from './rng'
@@ -2347,4 +2348,87 @@ export function getTournamentPushFoldAdvice(state: TournamentState): TournamentC
     heroBb,
     handCode,
   }
+}
+
+// ---------------------------------------------------------------------------
+// 11. Persisted 6-Max SNG Career Stats (via readStorage / writeStorage)
+// ---------------------------------------------------------------------------
+
+export const SNG_CAREER_STORAGE_KEY = 'gampo_v2_poker_sng_career'
+
+export interface SngCareerStats {
+  sngPlayed: number
+  sngTitles: number
+  sngItmCount: number
+  sngTotalPrizeGc: number
+  sngCurrentStreak: number
+  sngBestStreak: number
+}
+
+export const DEFAULT_SNG_CAREER_STATS: Readonly<SngCareerStats> = {
+  sngPlayed: 0,
+  sngTitles: 0,
+  sngItmCount: 0,
+  sngTotalPrizeGc: 0,
+  sngCurrentStreak: 0,
+  sngBestStreak: 0,
+}
+
+function sanitizeCareerStats(raw: Partial<SngCareerStats> | null | undefined): SngCareerStats {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_SNG_CAREER_STATS }
+  }
+  const toCount = (v: unknown) => {
+    const n = Number(v)
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+  }
+  const toGc = (v: unknown) => {
+    const n = Number(v)
+    return Number.isFinite(n) && n > 0 ? round2(n) : 0
+  }
+  const sngPlayed = toCount(raw.sngPlayed)
+  const sngTitles = Math.min(sngPlayed, toCount(raw.sngTitles))
+  const sngItmCount = Math.min(sngPlayed, Math.max(sngTitles, toCount(raw.sngItmCount)))
+  const sngTotalPrizeGc = toGc(raw.sngTotalPrizeGc)
+  const sngCurrentStreak = Math.min(sngItmCount, toCount(raw.sngCurrentStreak))
+  const sngBestStreak = Math.max(sngCurrentStreak, Math.min(sngItmCount, toCount(raw.sngBestStreak)))
+  return {
+    sngPlayed,
+    sngTitles,
+    sngItmCount,
+    sngTotalPrizeGc,
+    sngCurrentStreak,
+    sngBestStreak,
+  }
+}
+
+export function recordSngFinish(
+  stats: SngCareerStats,
+  finishRank: number,
+  prizeGc: number,
+): SngCareerStats {
+  const base = sanitizeCareerStats(stats)
+  const rank = Number.isFinite(finishRank) ? Math.max(1, Math.floor(finishRank)) : TOTAL_SEATS
+  const safePrize = Number.isFinite(prizeGc) && prizeGc > 0 ? round2(prizeGc) : 0
+  const isTitle = rank === 1
+  const isItm = rank >= 1 && rank <= 3
+  const nextCurrentStreak = isItm ? base.sngCurrentStreak + 1 : 0
+
+  return {
+    sngPlayed: base.sngPlayed + 1,
+    sngTitles: base.sngTitles + (isTitle ? 1 : 0),
+    sngItmCount: base.sngItmCount + (isItm ? 1 : 0),
+    sngTotalPrizeGc: round2(base.sngTotalPrizeGc + safePrize),
+    sngCurrentStreak: nextCurrentStreak,
+    sngBestStreak: Math.max(base.sngBestStreak, nextCurrentStreak),
+  }
+}
+
+export function loadSngCareerStats(): SngCareerStats {
+  const stored = readStorage<Partial<SngCareerStats> | null>(SNG_CAREER_STORAGE_KEY, null)
+  return sanitizeCareerStats(stored)
+}
+
+export function saveSngCareerStats(stats: SngCareerStats): boolean {
+  return writeStorage(SNG_CAREER_STORAGE_KEY, sanitizeCareerStats(stats))
 }

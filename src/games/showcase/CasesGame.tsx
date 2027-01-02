@@ -46,6 +46,7 @@ import { CaseArt, PixiCaseReel, type CaseReelItem } from '../../engines/showcase
 import { resolveCaseImageUrl } from '../../engines/showcase/PixiCaseReel'
 import { nextFloat } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { formatCredits, round2 } from '../../core/format'
 import {
   getOddsModeConfig,
@@ -1940,6 +1941,7 @@ export function CasesGame() {
     setSpinNonce((n) => n + 1)
     setSpinning(true)
     playSound('caseOpen')
+    triggerHaptic('spinKick')
 
     // Trigger dramatic Gold Knife/Glove or Covert Slow-Mo Near-Miss Tension Glow as reel decelerates
     const caseHasGold = targetCase.items.some((it) => it.isRare || /★/.test(it.name))
@@ -1958,6 +1960,14 @@ export function CasesGame() {
             : 'none'
 
     const spinMs = quick ? 480 : 2350
+    // Decelerating tactile reel-pass tick haptics synced to reel sweep
+    const tickFractions = quick ? [0.25, 0.55, 0.82] : [0.14, 0.28, 0.44, 0.62, 0.78, 0.91]
+    tickFractions.forEach((frac) => {
+      scheduleTimer(() => {
+        triggerHaptic('tap')
+      }, Math.round(spinMs * frac))
+    })
+
     if (tensionLevel !== 'none') {
       scheduleTimer(() => {
         setNearMissTension(tensionLevel)
@@ -1975,10 +1985,16 @@ export function CasesGame() {
 
       const totalReturn = round2(picks.reduce((sum, p) => sum + p.rolled.valueGc, 0))
       const hasKnife = picks.some((p) => p.rolled.isRare || /★/.test(p.rolled.name))
+      const hasCovert = picks.some((p) => rarityTier(p.rolled.rarity) >= 6)
       const hasHighRarity = picks.some((p) => rarityTier(p.rolled.rarity) >= 5)
       const mult = totalCost > 0 ? round2(totalReturn / totalCost) : 0
 
       playSound(hasKnife ? 'caseKnife' : hasHighRarity || mult >= 2 ? 'caseRare' : 'drop')
+      if (hasKnife || hasCovert || mult >= getBigWinThreshold('cases')) {
+        triggerHaptic('bigWin')
+      } else if (hasHighRarity || totalReturn >= totalCost) {
+        triggerHaptic('win')
+      }
       if (hasKnife || hasHighRarity || mult >= 1.8) {
         confetti({ particleCount: hasKnife ? 130 : 80, spread: 75, origin: { y: 0.55 } })
       }
@@ -2283,6 +2299,9 @@ export function CasesGame() {
             })
           }
           playSound(resolution.humanPayout >= totalEntry ? 'bigwin' : 'win')
+          triggerHaptic(
+            mult >= getBigWinThreshold('cases') ? 'bigWin' : 'win',
+          )
           if (mult >= getBigWinThreshold('cases')) {
             setBigWinBanner({ amount: resolution.humanPayout, multiplier: mult })
           }
@@ -2299,7 +2318,18 @@ export function CasesGame() {
               pot: resolution.totalPot,
             })
           }
+          const hasGoldOrCovertPot = resolution.potDrops.some(
+            (d) =>
+              d.rarity === 'extraordinary' ||
+              rarityTier(d.rarity) >= 6 ||
+              /★/.test(d.label ?? ''),
+          )
           playSound('bigwin')
+          triggerHaptic(
+            mult >= getBigWinThreshold('cases') || hasGoldOrCovertPot
+              ? 'bigWin'
+              : 'win',
+          )
           confetti({ particleCount: 120, spread: 80, origin: { y: 0.52 } })
           if (mult >= getBigWinThreshold('cases') || resolution.potDrops.some((d) => d.rarity === 'extraordinary' || /★/.test(d.label ?? ''))) {
             setBigWinBanner({ amount: resolution.humanPayout, multiplier: mult })
@@ -2371,8 +2401,15 @@ export function CasesGame() {
       setBattleLaneReels(picks.map((p) => ({ items: p.laneItems, index: p.index })))
       setBattleSpinKey((k) => k + 1)
       playSound('caseOpen')
+      triggerHaptic('spinKick')
 
       const spinDuration = quick ? 480 : 1900
+      const battleTickFractions = quick ? [0.3, 0.72] : [0.18, 0.4, 0.64, 0.85]
+      battleTickFractions.forEach((frac) => {
+        scheduleTimer(() => {
+          triggerHaptic('tap')
+        }, Math.round(spinDuration * frac))
+      })
       scheduleTimer(() => {
         const updatedSeats: CaseBattleV2Seat[] = runningSeats.map((seat, seatIdx) => {
           const newDrop = picks[seatIdx].drop
@@ -2385,8 +2422,16 @@ export function CasesGame() {
           }
         })
         setBattleSeats(updatedSeats)
+        const anyGoldOrCovert = picks.some(
+          (p) => p.rolled.isRare || rarityTier(p.rolled.rarity) >= 6 || /★/.test(p.rolled.name),
+        )
         const anyRare = picks.some((p) => p.rolled.isRare || rarityTier(p.rolled.rarity) >= 5)
         playSound(anyRare ? 'caseRare' : 'drop')
+        if (anyGoldOrCovert) {
+          triggerHaptic('bigWin')
+        } else if (anyRare) {
+          triggerHaptic('win')
+        }
 
         if (roundIdx + 1 < queueSnapshot.length) {
           scheduleTimer(() => runRound(roundIdx + 1, updatedSeats), quick ? 260 : 560)
@@ -2504,6 +2549,7 @@ export function CasesGame() {
     setTradeForging(true)
     setTradeReveal(null)
     playSound('caseOpen')
+    triggerHaptic('spinKick')
 
     scheduleTimer(() => {
       const exec = executeTradeUpContract(
@@ -2525,6 +2571,11 @@ export function CasesGame() {
       const mult = inputTotalGc > 0 ? round2(forgedRolled.valueGc / inputTotalGc) : 1
       const won = forgedRolled.valueGc >= inputTotalGc
       playSound(forgedRolled.isRare ? 'caseKnife' : won ? 'caseRare' : 'drop')
+      if (forgedRolled.isRare || rarityTier(forgedRolled.rarity) >= 6 || mult >= getBigWinThreshold('cases')) {
+        triggerHaptic('bigWin')
+      } else if (won) {
+        triggerHaptic('win')
+      }
       if (won || forgedRolled.isRare) {
         confetti({ particleCount: forgedRolled.isRare ? 130 : 95, spread: 78, origin: { y: 0.55 } })
       }
@@ -2690,9 +2741,9 @@ export function CasesGame() {
     )
 
     return (
-      <div className="space-y-4">
-        {/* Compact 5-Category Pill Switcher */}
-        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#2f4553] bg-[#0b1822] p-2">
+      <div className="space-y-3 md:space-y-4">
+        {/* Compact 5-Category Pill Switcher (single-row scroll strip on < md phones) */}
+        <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto rounded-2xl border border-[#2f4553] bg-[#0b1822] p-1.5 md:flex-wrap md:p-2">
           {VALID_CATS.map((cat) => {
             const meta = CATEGORY_META[cat]
             const count = containersBundle[cat]?.length ?? 0
@@ -2705,15 +2756,16 @@ export function CasesGame() {
                 onClick={() => {
                   setUnboxCategory(cat)
                   playSound('click')
+                  triggerHaptic('tap')
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black transition ${
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-[11px] font-black transition md:px-3 md:text-xs ${
                   active
                     ? 'border-[#00e701] bg-[#00e701]/18 text-white shadow-[0_0_16px_rgba(0,231,1,0.16)]'
                     : 'border-transparent bg-[#10212e] text-slate-300 hover:border-[#2f4553] hover:text-white'
                 }`}
               >
                 <span
-                  className="h-2 w-2 rounded-full"
+                  className="h-2 w-2 shrink-0 rounded-full"
                   style={{ backgroundColor: meta.accent }}
                 />
                 <span>{meta.label}</span>
@@ -3015,86 +3067,115 @@ export function CasesGame() {
           </div>
         )}
 
-        {/* Active Container Unbox Theater */}
+        {/* Active Container Unbox Theater (compact & unobstructed on < md phones) */}
         {activeCase && (
-          <div className="rounded-2xl border border-[#2f4553] bg-[radial-gradient(ellipse_at_top,rgba(0,231,1,0.08),transparent_60%),#0e1d29] p-4 shadow-xl">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex items-center gap-3.5">
-                <SkinThumb
-                  src={activeCase.image}
-                  alt={activeCase.name}
-                  rarity={unboxCategory === 'custom' ? 'legendary' : 'rare'}
-                  accentHex={catMeta.accent}
-                  size={74}
-                />
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="truncate text-lg font-black tracking-tight text-white">
-                      {activeCase.name}
-                    </h2>
-                    <span
-                      className="rounded-md px-2 py-0.5 text-[10px] font-black uppercase tracking-wider"
-                      style={{
-                        backgroundColor: `${catMeta.accent}22`,
-                        color: catMeta.accent,
-                        border: `1px solid ${catMeta.accent}66`,
-                      }}
-                    >
-                      {unboxCategory === 'custom'
-                        ? `${oddsBoostedRtp(activeCase.rtpPct ?? evStats.rtpPct, oddsMode).toFixed(1)}% RTP`
-                        : catMeta.badge}
-                    </span>
-                    <span
-                      className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider"
-                      style={{
-                        borderColor: `${oddsCfg.accentHex}55`,
-                        backgroundColor: `${oddsCfg.accentHex}1a`,
-                        color: oddsCfg.accentHex,
-                      }}
-                    >
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ backgroundColor: oddsCfg.accentHex }}
-                      />
-                      {oddsCfg.shortLabel} Odds
-                    </span>
+          <div className="rounded-2xl border border-[#2f4553] bg-[radial-gradient(ellipse_at_top,rgba(0,231,1,0.08),transparent_60%),#0e1d29] p-2.5 shadow-xl sm:p-3.5 md:p-4">
+            <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex min-w-0 items-center justify-between gap-2.5 sm:gap-3.5">
+                <div className="flex min-w-0 items-center gap-2.5 sm:gap-3.5">
+                  <div className="shrink-0 md:hidden">
+                    <SkinThumb
+                      src={activeCase.image}
+                      alt={activeCase.name}
+                      rarity={unboxCategory === 'custom' ? 'legendary' : 'rare'}
+                      accentHex={catMeta.accent}
+                      size={46}
+                    />
                   </div>
-                  <p className="mt-1 text-xs text-slate-400">
-                    {unboxCategory === 'custom' ? (
-                      <>
-                        Calibrated EV:{' '}
-                        <span className="font-bold text-slate-200">
-                          {formatCredits(activeCase.evGc ?? evStats.evGc)}
-                        </span>{' '}
-                        · {activeCase.items.length} Buff163 finishes
-                      </>
-                    ) : unboxCategory === 'cases' ? (
-                      <>
-                        Buff163 Ref: Crate {formatCredits(activeCase.casePriceGc ?? 0)} + Key{' '}
-                        {formatCredits(activeCase.keyPriceGc ?? 2.5)} · {activeCase.items.length}{' '}
-                        finishes
-                      </>
-                    ) : unboxCategory === 'capsules' ? (
-                      <>
-                        Sticker Capsule · No key required · {activeCase.items.length} stickers · EV{' '}
-                        <span className="font-bold text-slate-200">
-                          {formatCredits(evStats.evGc)}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        Buff163 Ref {catMeta.label} · No key required · {activeCase.items.length}{' '}
-                        skins · EV{' '}
-                        <span className="font-bold text-slate-200">
-                          {formatCredits(evStats.evGc)}
-                        </span>
-                      </>
-                    )}
-                  </p>
+                  <div className="hidden shrink-0 md:block">
+                    <SkinThumb
+                      src={activeCase.image}
+                      alt={activeCase.name}
+                      rarity={unboxCategory === 'custom' ? 'legendary' : 'rare'}
+                      accentHex={catMeta.accent}
+                      size={74}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
+                      <h2 className="truncate text-sm font-black tracking-tight text-white sm:text-base md:text-lg">
+                        {activeCase.name}
+                      </h2>
+                      <span
+                        className="rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider md:px-2 md:text-[10px]"
+                        style={{
+                          backgroundColor: `${catMeta.accent}22`,
+                          color: catMeta.accent,
+                          border: `1px solid ${catMeta.accent}66`,
+                        }}
+                      >
+                        {unboxCategory === 'custom'
+                          ? `${oddsBoostedRtp(activeCase.rtpPct ?? evStats.rtpPct, oddsMode).toFixed(1)}% RTP`
+                          : catMeta.badge}
+                      </span>
+                      <span
+                        className="hidden items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider sm:inline-flex"
+                        style={{
+                          borderColor: `${oddsCfg.accentHex}55`,
+                          backgroundColor: `${oddsCfg.accentHex}1a`,
+                          color: oddsCfg.accentHex,
+                        }}
+                      >
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: oddsCfg.accentHex }}
+                        />
+                        {oddsCfg.shortLabel} Odds
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[11px] text-slate-400 md:mt-1 md:whitespace-normal md:text-xs">
+                      {unboxCategory === 'custom' ? (
+                        <>
+                          Calibrated EV:{' '}
+                          <span className="font-bold text-slate-200">
+                            {formatCredits(activeCase.evGc ?? evStats.evGc)}
+                          </span>{' '}
+                          · {activeCase.items.length} Buff163 finishes
+                        </>
+                      ) : unboxCategory === 'cases' ? (
+                        <>
+                          Buff163 Ref: Crate {formatCredits(activeCase.casePriceGc ?? 0)} + Key{' '}
+                          {formatCredits(activeCase.keyPriceGc ?? 2.5)} · {activeCase.items.length}{' '}
+                          finishes
+                        </>
+                      ) : unboxCategory === 'capsules' ? (
+                        <>
+                          Sticker Capsule · No key required · {activeCase.items.length} stickers · EV{' '}
+                          <span className="font-bold text-slate-200">
+                            {formatCredits(evStats.evGc)}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          Buff163 Ref {catMeta.label} · No key required · {activeCase.items.length}{' '}
+                          skins · EV{' '}
+                          <span className="font-bold text-slate-200">
+                            {formatCredits(evStats.evGc)}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                  </div>
                 </div>
+
+                {/* Mobile compact Odds trigger button */}
+                <button
+                  type="button"
+                  aria-label="Inspect case odds and floats"
+                  onClick={() => {
+                    setInspectorCase(activeCase)
+                    playSound('click')
+                    triggerHaptic('tap')
+                  }}
+                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border border-[#2f4553] bg-[#132534] px-2.5 text-[11px] font-bold text-slate-200 transition hover:border-sky-400/50 hover:text-white md:hidden"
+                >
+                  <Eye className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Odds</span>
+                </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              {/* Desktop / Tablet Action Cluster (md+; mobile uses pinned sticky bottom thumb bar) */}
+              <div className="hidden flex-wrap items-center gap-2 md:flex">
                 <div
                   className="inline-flex rounded-xl border border-[#2f4553] bg-[#09151f] p-1"
                   role="group"
@@ -3108,6 +3189,7 @@ export function CasesGame() {
                       onClick={() => {
                         setUnboxLanes(n)
                         playSound('click')
+                        triggerHaptic('tap')
                       }}
                       className={`rounded-lg px-2.5 py-1.5 text-xs font-black transition ${
                         unboxLanes === n
@@ -3146,7 +3228,7 @@ export function CasesGame() {
 
             {/* Synchronized GPU Reels (1x to 4x lanes) with Gold/Covert Near-Miss Slow-Mo Tension Glow */}
             <div
-              className={`relative mt-4 rounded-2xl p-[2px] transition-all duration-300 ${
+              className={`relative mt-2.5 rounded-2xl p-[2px] transition-all duration-300 md:mt-4 ${
                 nearMissTension === 'gold'
                   ? 'animate-pulse bg-gradient-to-r from-[#ffce00] via-[#ff3b9a] via-[#38bdf8] to-[#ffce00] shadow-[0_0_38px_rgba(255,206,0,0.55),0_0_18px_rgba(236,72,153,0.35)]'
                   : nearMissTension === 'covert'
@@ -3185,7 +3267,7 @@ export function CasesGame() {
               )}
 
               <div
-                className={`grid gap-2.5 rounded-[14px] ${
+                className={`grid gap-1.5 rounded-[14px] md:gap-2.5 ${
                   nearMissTension !== 'none' ? 'bg-[#09151f]/95 p-1' : ''
                 } ${unboxLanes >= 3 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}
               >
@@ -3205,6 +3287,54 @@ export function CasesGame() {
                     />
                   )
                 })}
+              </div>
+            </div>
+
+            {/* Sticky Bottom Mobile Thumb Bar (< md): Quick Lane Count (1×|2×|3×|4×) + Open Case CTA */}
+            <div
+              data-mobile-thumb-bar="cases-unbox"
+              className="sticky bottom-0 z-30 -mx-2.5 mt-2.5 flex flex-col gap-2 border-t border-[#2f4553]/90 bg-[#09151f]/96 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.55)] backdrop-blur-md md:hidden"
+            >
+              <div className="flex items-center gap-2">
+                <div
+                  className="grid shrink-0 grid-cols-4 gap-1 rounded-xl border border-[#2f4553] bg-[#0e1d29] p-1"
+                  role="group"
+                  aria-label="Mobile quick lane count"
+                >
+                  {([1, 2, 3, 4] as const).map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      disabled={spinning}
+                      onClick={() => {
+                        setUnboxLanes(n)
+                        playSound('click')
+                        triggerHaptic('tap')
+                      }}
+                      className={`min-h-[36px] min-w-[32px] rounded-lg px-2 text-xs font-black transition ${
+                        unboxLanes === n
+                          ? 'bg-[#00e701] text-[#05180c] shadow-sm'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {n}×
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={spinning || battleActive || !canAfford}
+                  onClick={() => handleUnboxCase(activeCase)}
+                  className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#00e701] px-3 py-2 text-xs font-black uppercase tracking-wider text-[#04180b] shadow-[0_0_20px_rgba(0,231,1,0.3)] transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Package className="h-4 w-4 shrink-0" />
+                  <span className="truncate">
+                    {spinning
+                      ? 'Unboxing…'
+                      : `Open Case · ${formatCredits(totalCost)}`}
+                  </span>
+                </button>
               </div>
             </div>
 
@@ -3866,7 +3996,13 @@ export function CasesGame() {
             })()}
           </div>
         )}
-        <div className="space-y-4 rounded-2xl border border-[#2f4553] bg-[#0e1d29] p-3.5 sm:p-4">
+        {/* Mobile Battle Layout: keep active multi-lane battle spinner stage on top (< md) */}
+        <div className="flex flex-col gap-3 md:gap-4">
+        <div
+          className={`space-y-3 rounded-2xl border border-[#2f4553] bg-[#0e1d29] p-3 sm:p-4 ${
+            battleSeats.length > 0 ? 'order-2 md:order-1' : 'order-1'
+          }`}
+        >
           <div className="flex flex-wrap items-start justify-between gap-2.5">
             <div>
               <h2 className="flex flex-wrap items-center gap-2 text-base font-black text-white">
@@ -4348,9 +4484,9 @@ export function CasesGame() {
           )}
         </AnimatePresence>
 
-        {/* Active Battle Arena / Synchronized Multi-Lane Reels */}
+        {/* Active Battle Arena / Synchronized Multi-Lane Reels (order-1 on < md so spinner stays on top!) */}
         {battleSeats.length > 0 && (
-          <div className="space-y-3">
+          <div className="order-1 space-y-3 md:order-2">
             {/* Arena Header: Live ROUND X / N Progress Tracker + Crazy Mode Banner + Pot */}
             <div
               className={`space-y-2.5 rounded-xl border px-3.5 py-3 text-xs sm:px-4 ${
@@ -4786,6 +4922,70 @@ export function CasesGame() {
             )}
           </div>
         )}
+
+        {/* Sticky Bottom Mobile Battle Thumb Bar (< md): Quick Format + Start Battle CTA */}
+        <div
+          data-mobile-thumb-bar="cases-battle"
+          className="order-3 sticky bottom-0 z-30 -mx-1 flex flex-col gap-2 rounded-2xl border border-[#2f4553]/90 bg-[#09151f]/96 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+        >
+          <div className="flex items-center justify-between gap-1.5">
+            <div
+              className="grid flex-1 grid-cols-4 gap-1 rounded-xl border border-[#2f4553] bg-[#0e1d29] p-1"
+              role="group"
+              aria-label="Mobile quick battle format"
+            >
+              {(
+                [
+                  { id: '1v1', label: '1v1' },
+                  { id: '1v1v1', label: '3W' },
+                  { id: '1v1v1v1', label: '4W' },
+                  { id: '2v2', label: '2v2' },
+                ] as const
+              ).map((fmt) => (
+                <button
+                  key={fmt.id}
+                  type="button"
+                  disabled={battleActive}
+                  onClick={() => {
+                    setBattleFormat(fmt.id)
+                    playSound('click')
+                    triggerHaptic('tap')
+                  }}
+                  className={`min-h-[32px] rounded-lg px-1.5 text-[11px] font-black transition ${
+                    battleFormat === fmt.id
+                      ? 'bg-[#00e701] text-[#04180b]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {fmt.label}
+                </button>
+              ))}
+            </div>
+            <span className="shrink-0 rounded-lg border border-[#2f4553] bg-[#0e1d29] px-2 py-1.5 font-mono text-[10px] font-black text-cyan-200 tabular-nums">
+              {battleQueue.length}/{MAX_BATTLE_QUEUE}Q
+            </span>
+          </div>
+
+          <button
+            type="button"
+            disabled={
+              battleActive ||
+              spinning ||
+              battleQueue.length === 0 ||
+              balance < battleTotalEntry
+            }
+            onClick={() => startBattleV2()}
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#00e701] px-4 py-2 text-xs font-black uppercase tracking-wider text-[#04180b] shadow-[0_0_20px_rgba(0,231,1,0.3)] transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Swords className="h-4 w-4 shrink-0" />
+            <span className="truncate">
+              {battleActive
+                ? `ROUND ${battleRoundIndex} / ${battleQueue.length}`
+                : `Start Battle · ${formatCredits(battleTotalEntry)}`}
+            </span>
+          </button>
+        </div>
+        </div>
       </div>
     )
   }
@@ -6173,10 +6373,10 @@ export function CasesGame() {
       activeRound={spinning || battleActive || tradeForging}
       betDockChildren={betDockChildren}
     >
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-2.5 overflow-x-clip md:space-y-4">
         {/* Top Utility Strip + Crisp Open CS2 Inventory CTA */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#2f4553]/80 bg-[#0b1822] px-3.5 py-2">
-          <div className="flex flex-wrap items-center gap-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#2f4553]/80 bg-[#0b1822] px-2.5 py-1.5 md:px-3.5 md:py-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] md:gap-3 md:text-xs">
             <span className="font-black tracking-tight text-white">
               GamPo CS2 Simulator
             </span>
@@ -6195,19 +6395,20 @@ export function CasesGame() {
 
           <Link
             to="/inventory"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/55 bg-sky-500/15 px-3 py-1.5 text-xs font-black text-sky-200 transition hover:bg-sky-500/25 hover:text-white"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-sky-400/55 bg-sky-500/15 px-2.5 py-1 text-[11px] font-black text-sky-200 transition hover:bg-sky-500/25 hover:text-white md:px-3 md:py-1.5 md:text-xs"
           >
             <Briefcase className="h-3.5 w-3.5" />
-            Open CS2 Inventory ({inventory.length})
+            <span className="sm:hidden">Vault ({inventory.length})</span>
+            <span className="hidden sm:inline">Open CS2 Inventory ({inventory.length})</span>
             <ArrowUpRight className="h-3.5 w-3.5" />
           </Link>
         </div>
 
-        {/* Clean 6-Tab Workspace Bar (zero ellipsis truncation at 1440px) */}
+        {/* Clean 6-Tab Workspace Bar (compact 3×2 on phones, 6-across at lg+) */}
         <div
           role="tablist"
           aria-label="CS2 Cases Hub navigation"
-          className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#2f4553] bg-[#0b1822] p-1.5 sm:grid-cols-3 lg:grid-cols-6"
+          className="grid grid-cols-3 gap-1 rounded-2xl border border-[#2f4553] bg-[#0b1822] p-1 sm:gap-1.5 sm:p-1.5 lg:grid-cols-6"
         >
           {workspaceTabs.map((t) => {
             const Icon = t.icon
@@ -6221,17 +6422,18 @@ export function CasesGame() {
                 onClick={() => {
                   setTab(t.id)
                   playSound('click')
+                  triggerHaptic('tap')
                 }}
-                className={`flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 py-2 text-xs font-black transition ${
+                className={`flex min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl px-1.5 py-1.5 text-[11px] font-black transition sm:gap-1.5 sm:px-2 sm:py-2 sm:text-xs ${
                   active
                     ? 'bg-[#00e701] text-[#04180b] shadow-[0_0_16px_rgba(0,231,1,0.22)]'
                     : 'text-slate-300 hover:bg-white/5 hover:text-white'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span>{t.label}</span>
+                <span className="truncate">{t.label}</span>
                 <span
-                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-black ${
+                  className={`hidden rounded px-1.5 py-0.5 font-mono text-[10px] font-black sm:inline ${
                     active ? 'bg-black/20 text-[#04180b]' : 'bg-white/10 text-slate-300'
                   }`}
                 >

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { readStorage, writeStorage } from '../utils/storage.js'
 import { round2 } from './format'
-import { nextFloat } from './rng'
+import { nextFloat, verifyRoll } from './rng'
 import { hashFnv1a, type MarketKind, type MarketSelection, type SportCategory, type SportsFixture } from './sportsbookFeed'
 
 // ============================================================================
@@ -876,6 +876,337 @@ export function stepLiveSim(
     playByPlay,
     momentumBars,
     quotes,
+  }
+}
+
+// ============================================================================
+// Deterministic 8-Beat Instant Virtual Kickoff Highlight Simulator (~96% Odds)
+// ============================================================================
+
+export type HighlightTone = 'neutral' | 'chance' | 'score' | 'whistle'
+export type MatchWinnerSide = 'home' | 'away' | 'draw'
+
+export interface MatchHighlightBeat {
+  beatIndex: number
+  minute: string
+  period: string
+  eventLabel: string
+  homeScore: number
+  awayScore: number
+  attackerSide: 'home' | 'away' | 'neutral'
+  highlightTone: HighlightTone
+  scored: boolean
+  ballX: number
+  ballY: number
+}
+
+export interface MatchHighlightSimulation {
+  fixtureId: string
+  sport: SportCategory
+  seed: string
+  beats: MatchHighlightBeat[]
+  finalHomeScore: number
+  finalAwayScore: number
+  winnerSide: MatchWinnerSide
+  calibratedProbs: {
+    home: number
+    draw: number
+    away: number
+  }
+  strictExpectedRtp: number
+}
+
+interface SportSimTemplate {
+  clocks: readonly [string, string, string, string, string, string, string, string]
+  scoreUnitChoices: readonly number[]
+  baseTotalEvents: number
+  scoreVerb: (team: string, delta: number) => string
+  chanceVerb: (team: string) => string
+  neutralVerb: string
+}
+
+const SPORT_SIM_TEMPLATES: Readonly<Record<SportCategory, SportSimTemplate>> = {
+  Soccer: {
+    clocks: ["12'", "27'", "41'", "54'", "68'", "79'", "87'", "90+3' FT"],
+    scoreUnitChoices: [1],
+    baseTotalEvents: 3,
+    scoreVerb: (team) => `GOAL! ${team} rifles a low finish inside the far post!`,
+    chanceVerb: (team) => `${team} rattles the crossbar from the edge of the box`,
+    neutralVerb: 'Intense midfield duel as both sides press high',
+  },
+  Basketball: {
+    clocks: ['Q1 06:12', 'Q1 00:38', 'Q2 04:15', 'HALF', 'Q3 05:24', 'Q4 06:40', 'Q4 01:08', 'FINAL'],
+    scoreUnitChoices: [8, 11, 14, 17],
+    baseTotalEvents: 7,
+    scoreVerb: (team, delta) => `${team} erupts on a +${delta} pts run with deep threes!`,
+    chanceVerb: (team) => `${team} locks down the paint and forces a shot-clock violation`,
+    neutralVerb: 'Fast-paced back-and-forth possessions across half-court',
+  },
+  Football: {
+    clocks: ['Q1 08:20', 'Q1 01:12', 'Q2 06:04', 'HALF', 'Q3 07:35', 'Q4 08:50', 'Q4 01:42', 'FINAL'],
+    scoreUnitChoices: [3, 7, 7],
+    baseTotalEvents: 5,
+    scoreVerb: (team, delta) =>
+      delta >= 7
+        ? `TOUCHDOWN! ${team} connects on a 32-yard strike into the end zone (+${delta})!`
+        : `FIELD GOAL! ${team} splits the uprights from 47 yards (+${delta})!`,
+    chanceVerb: (team) => `${team} drives into the red zone with a crisp play-action gain`,
+    neutralVerb: 'Defensive trenches hold firm near midfield',
+  },
+  Hockey: {
+    clocks: ['P1 12:40', 'P1 03:18', 'P2 14:10', 'P2 04:22', 'P3 15:05', 'P3 08:14', 'P3 01:02', 'FINAL'],
+    scoreUnitChoices: [1],
+    baseTotalEvents: 5,
+    scoreVerb: (team) => `LIGHT THE LAMP! ${team} buries a top-shelf one-timer!`,
+    chanceVerb: (team) => `${team} rings iron on a blistering power-play slapshot`,
+    neutralVerb: 'Physical board battle keeps the puck pinned in the neutral zone',
+  },
+  Baseball: {
+    clocks: ['Top 2nd', 'Bot 3rd', 'Top 5th', 'Bot 6th', 'Top 7th', 'Bot 8th', 'Top 9th', 'FINAL'],
+    scoreUnitChoices: [1, 1, 2],
+    baseTotalEvents: 5,
+    scoreVerb: (team, delta) =>
+      delta >= 2
+        ? `HOME RUN! ${team} launches a ${delta}-run blast into the bleachers!`
+        : `RBI DOUBLE! ${team} plates a clutch run down the chalk line!`,
+    chanceVerb: (team) => `${team} puts runners on the corners with one away`,
+    neutralVerb: 'Pitcher paints the black with a sharp 97 mph fastball',
+  },
+  Esports: {
+    clocks: ['R4', 'R8', 'R12', 'R15', 'R19', 'R22', 'R25', 'GG FINAL'],
+    scoreUnitChoices: [1, 2, 2],
+    baseTotalEvents: 7,
+    scoreVerb: (team, delta) => `${team} locks in ${delta === 1 ? 'a clutch round' : `${delta} straight rounds`} with clean utility!`,
+    chanceVerb: (team) => `${team} steals map control in a tense 2v2 post-plant`,
+    neutralVerb: 'Economy reset forces a disciplined tactical save round',
+  },
+  Tennis: {
+    clocks: ['S1 · G3', 'S1 · G6', 'S1 · TB', 'S2 · G2', 'S2 · G5', 'S2 · G9', 'Match Pt', 'FINAL'],
+    scoreUnitChoices: [1, 2],
+    baseTotalEvents: 7,
+    scoreVerb: (team, delta) => `${team} breaks serve and surges ahead (+${delta} games)!`,
+    chanceVerb: (team) => `${team} saves break point with an ace down the T`,
+    neutralVerb: '21-shot baseline rally keeps the crowd breathless',
+  },
+  MMA: {
+    clocks: ['R1 03:25', 'R1 00:45', 'R2 03:50', 'R2 01:10', 'R3 04:15', 'R3 02:20', 'R3 00:18', 'OFFICIAL'],
+    scoreUnitChoices: [1, 2],
+    baseTotalEvents: 6,
+    scoreVerb: (team) => `${team} lands a clean combination and controls center octagon!`,
+    chanceVerb: (team) => `${team} threatens a tight choke in the clinch`,
+    neutralVerb: 'Measured striking exchanges at range in center cage',
+  },
+  Motorsport: {
+    clocks: ['Lap 8', 'Lap 17', 'Lap 26', 'Lap 35', 'Lap 44', 'Lap 52', 'Final Lap', 'CHECKERED'],
+    scoreUnitChoices: [1, 2],
+    baseTotalEvents: 6,
+    scoreVerb: (team) => `${team} nails the undercut and clocks a purple sector!`,
+    chanceVerb: (team) => `${team} dives into Turn 1 under DRS within 0.3s`,
+    neutralVerb: 'Clean air tire management through the high-speed chicane',
+  },
+}
+
+/**
+ * Deterministically simulate an 8-beat sport-aware play-by-play highlight reel
+ * calibrated cleanly to Strict ~96% odds using src/core/rng.ts (ZERO Math.random).
+ */
+export function simulateMatchHighlights(
+  fixture: SportsFixture,
+  seed?: string | number,
+): MatchHighlightSimulation {
+  const resolvedSeed =
+    seed !== undefined && seed !== null && String(seed).length > 0
+      ? String(seed)
+      : `auto-${Math.floor(nextFloat(`sportsbook:highlights:${fixture.id}`) * 1_000_000_000)}`
+
+  const drawUnit = (step: number, scope: string): number =>
+    verifyRoll(resolvedSeed, fixture.id, step, `sb-highlight:${scope}`)
+
+  const homeSel = fixture.markets.moneyline.find((m) => m.side === 'home')
+  const awaySel = fixture.markets.moneyline.find((m) => m.side === 'away')
+  const drawSel = fixture.markets.moneyline.find((m) => m.side === 'draw')
+
+  const homeOdds = clamp(homeSel?.odds ?? 1.91, 1.03, 50)
+  const awayOdds = clamp(awaySel?.odds ?? 1.91, 1.03, 50)
+  const drawOdds = drawSel ? clamp(drawSel.odds, 1.05, 50) : null
+
+  // Strict ~96% odds-calibrated probability distribution
+  const rawHome = clamp(STRICT_SPORTSBOOK_RTP / homeOdds, 0.02, 0.95)
+  const rawAway = clamp(STRICT_SPORTSBOOK_RTP / awayOdds, 0.02, 0.95)
+  const rawDraw = drawOdds !== null ? clamp(STRICT_SPORTSBOOK_RTP / drawOdds, 0.02, 0.95) : 0
+  const rawSum = rawHome + rawAway + rawDraw
+
+  const pHome = rawHome / rawSum
+  const pDraw = rawDraw / rawSum
+  const pAway = rawAway / rawSum
+
+  // Effective Strict RTP reflected by the fixture's calibrated odds
+  const strictExpectedRtp = round2(Math.min(STRICT_SPORTSBOOK_RTP, pHome * homeOdds) * 10000) / 10000
+
+  const winnerRoll = drawUnit(0, 'winner')
+  const winnerSide: MatchWinnerSide =
+    winnerRoll < pHome ? 'home' : winnerRoll < pHome + pDraw ? 'draw' : 'away'
+
+  const tpl = SPORT_SIM_TEMPLATES[fixture.sport] ?? SPORT_SIM_TEMPLATES.Soccer
+  const startHome = fixture.status === 'live' ? Math.max(0, Math.floor(fixture.homeScore)) : 0
+  const startAway = fixture.status === 'live' ? Math.max(0, Math.floor(fixture.awayScore)) : 0
+
+  let curHome = startHome
+  let curAway = startAway
+
+  const pickUnit = (step: number): number => {
+    const u = drawUnit(step, 'unit')
+    const idx = Math.floor(u * tpl.scoreUnitChoices.length)
+    return tpl.scoreUnitChoices[idx] ?? 1
+  }
+
+  // Generate 7 live action beats (indices 0..6) with monotonic scores
+  const beats: MatchHighlightBeat[] = []
+  const scoreChancePerBeat = clamp(tpl.baseTotalEvents / 7, 0.35, 0.95)
+
+  for (let i = 0; i < 7; i += 1) {
+    const clock = tpl.clocks[i]
+    const actionRoll = drawUnit(10 + i, 'action')
+    const sideRoll = drawUnit(20 + i, 'side')
+
+    // Lean scoring events toward the calibrated winnerSide while keeping realistic drama
+    const homeBias =
+      winnerSide === 'home' ? 0.68 : winnerSide === 'away' ? 0.32 : 0.5
+
+    let scored = actionRoll < scoreChancePerBeat
+    let attackerSide: 'home' | 'away' | 'neutral' =
+      sideRoll < homeBias ? 'home' : 'away'
+
+    // On beat 5 or 6, guarantee final scoreboard aligns cleanly with winnerSide
+    if (i === 6) {
+      if (winnerSide === 'home' && curHome <= curAway) {
+        scored = true
+        attackerSide = 'home'
+      } else if (winnerSide === 'away' && curAway <= curHome) {
+        scored = true
+        attackerSide = 'away'
+      } else if (winnerSide === 'draw' && curHome !== curAway) {
+        scored = true
+        attackerSide = curHome < curAway ? 'home' : 'away'
+      }
+    }
+
+    if (scored) {
+      let delta = pickUnit(30 + i)
+      if (i === 6) {
+        if (winnerSide === 'home' && curHome + delta <= curAway) {
+          delta = curAway - curHome + Math.max(1, tpl.scoreUnitChoices[0] ?? 1)
+        } else if (winnerSide === 'away' && curAway + delta <= curHome) {
+          delta = curHome - curAway + Math.max(1, tpl.scoreUnitChoices[0] ?? 1)
+        } else if (winnerSide === 'draw') {
+          if (curHome < curAway) {
+            attackerSide = 'home'
+            delta = curAway - curHome
+          } else if (curAway < curHome) {
+            attackerSide = 'away'
+            delta = curHome - curAway
+          } else {
+            // Already tied in a draw outcome -> turn into a tense late chance!
+            scored = false
+          }
+        }
+      }
+
+      // If draw outcome and scoring on beat 5 would create a huge gap for non-1-unit sports, keep close
+      if (scored && winnerSide === 'draw' && i < 6 && Math.abs(curHome - curAway) >= delta) {
+        attackerSide = curHome < curAway ? 'home' : 'away'
+      }
+
+      if (scored) {
+        if (attackerSide === 'home') curHome += delta
+        else curAway += delta
+
+        const teamName = attackerSide === 'home' ? fixture.homeTeam : fixture.awayTeam
+        beats.push({
+          beatIndex: i,
+          minute: clock,
+          period: clock,
+          eventLabel: tpl.scoreVerb(teamName, delta),
+          homeScore: curHome,
+          awayScore: curAway,
+          attackerSide,
+          highlightTone: 'score',
+          scored: true,
+          ballX: attackerSide === 'home' ? 84 + Math.floor(drawUnit(40 + i, 'bx') * 10) : 6 + Math.floor(drawUnit(40 + i, 'bx') * 10),
+          ballY: 32 + Math.floor(drawUnit(50 + i, 'by') * 36),
+        })
+        continue
+      }
+    }
+
+    const isChance = actionRoll < Math.min(0.92, scoreChancePerBeat + 0.3)
+    const teamName = attackerSide === 'home' ? fixture.homeTeam : fixture.awayTeam
+    beats.push({
+      beatIndex: i,
+      minute: clock,
+      period: clock,
+      eventLabel: isChance ? tpl.chanceVerb(teamName) : tpl.neutralVerb,
+      homeScore: curHome,
+      awayScore: curAway,
+      attackerSide: isChance ? attackerSide : 'neutral',
+      highlightTone: isChance ? 'chance' : 'neutral',
+      scored: false,
+      ballX: isChance
+        ? attackerSide === 'home'
+          ? 64 + Math.floor(drawUnit(40 + i, 'bx') * 18)
+          : 18 + Math.floor(drawUnit(40 + i, 'bx') * 18)
+        : 44 + Math.floor(drawUnit(40 + i, 'bx') * 12),
+      ballY: 20 + Math.floor(drawUnit(50 + i, 'by') * 60),
+    })
+  }
+
+  // Final safeguard before whistle beat (beat 7) so final scores ALWAYS match winnerSide monotonically
+  if (winnerSide === 'home' && curHome <= curAway) {
+    curHome = curAway + (tpl.scoreUnitChoices[0] ?? 1)
+  } else if (winnerSide === 'away' && curAway <= curHome) {
+    curAway = curHome + (tpl.scoreUnitChoices[0] ?? 1)
+  } else if (winnerSide === 'draw' && curHome !== curAway) {
+    const eq = Math.max(curHome, curAway)
+    curHome = eq
+    curAway = eq
+  }
+
+  const finalClock = tpl.clocks[7]
+  const whistleSummary =
+    winnerSide === 'home'
+      ? `FULL TIME! ${fixture.homeTeam} takes it ${curHome}–${curAway}!`
+      : winnerSide === 'away'
+        ? `FULL TIME! ${fixture.awayTeam} seals the win ${curHome}–${curAway}!`
+        : `FULL TIME! All square at ${curHome}–${curAway}!`
+
+  beats.push({
+    beatIndex: 7,
+    minute: finalClock,
+    period: finalClock,
+    eventLabel: whistleSummary,
+    homeScore: curHome,
+    awayScore: curAway,
+    attackerSide: winnerSide === 'draw' ? 'neutral' : winnerSide,
+    highlightTone: 'whistle',
+    scored: false,
+    ballX: 50,
+    ballY: 50,
+  })
+
+  return {
+    fixtureId: fixture.id,
+    sport: fixture.sport,
+    seed: resolvedSeed,
+    beats,
+    finalHomeScore: curHome,
+    finalAwayScore: curAway,
+    winnerSide,
+    calibratedProbs: {
+      home: round2(pHome * 10000) / 10000,
+      draw: round2(pDraw * 10000) / 10000,
+      away: round2(pAway * 10000) / 10000,
+    },
+    strictExpectedRtp,
   }
 }
 

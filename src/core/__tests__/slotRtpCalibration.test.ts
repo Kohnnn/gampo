@@ -13,17 +13,11 @@ import {
 const PUBLIC_DIR = resolve(process.cwd(), 'public')
 const ALL_SLOT_IDS: readonly SlotTemplateId[] = [...STANDALONE_SLOT_IDS, 'tome-of-life']
 
-const FLAGSHIP_MASCOT_WIN_ASSETS: ReadonlyArray<[SlotTemplateId, string]> = [
-  ['miko-spirit', '/assets/games/slots/mascots/miko-spirit-win.webp'],
-  ['gates-ascent', '/assets/games/slots/mascots/gates-ascent-win.webp'],
-  ['ghostblade-strike', '/assets/games/slots/mascots/ghostblade-strike-win.webp'],
-  ['iron-fist', '/assets/games/slots/mascots/iron-fist-win.webp'],
-  ['storm-banner', '/assets/games/slots/mascots/storm-banner-win.webp'],
-  ['wanted-revelation', '/assets/games/slots/mascots/wanted-revelation-win.webp'],
-  ['gummy-drops', '/assets/games/slots/mascots/gummy-drops-win.webp'],
-  ['phoenix-megaways', '/assets/games/slots/mascots/phoenix-megaways-win.webp'],
-  ['blue-samurai', '/assets/games/slots/mascots/blue-samurai-win.webp'],
-  ['vault-rush', '/assets/games/slots/mascots/vault-rush-win.webp'],
+const ANIME_HEROINE_WIN_ASSETS: readonly string[] = [
+  '/assets/games/slots/mascots/celestial-princess-win.webp',
+  '/assets/games/slots/mascots/trinity-ruby-win.webp',
+  '/assets/games/slots/mascots/trinity-sapphire-win.webp',
+  '/assets/games/slots/mascots/trinity-amethyst-win.webp',
 ]
 
 function stubDeterministicCrypto() {
@@ -70,11 +64,17 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 21 s
     expect(freshStore.getActiveOddsMode()).toBe('strict')
   })
 
-  it('wires all 10 flagship mascotWinAsset paths cleanly in SLOT_TEMPLATES and verifies files exist on disk', () => {
-    for (const [slotId, expectedAsset] of FLAGSHIP_MASCOT_WIN_ASSETS) {
+  it('wires all 21 SLOT_TEMPLATES mascotWinAsset paths plus 4 anime heroines (25/25 parity) and verifies every file exists on disk', () => {
+    expect(ALL_SLOT_IDS).toHaveLength(21)
+    for (const slotId of ALL_SLOT_IDS) {
+      const expectedAsset = `/assets/games/slots/mascots/${slotId}-win.webp`
       expect(SLOT_TEMPLATES[slotId].mascotWinAsset).toBe(expectedAsset)
       const diskPath = resolve(PUBLIC_DIR, expectedAsset.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing mascotWinAsset on disk for ${slotId}: ${expectedAsset}`).toBe(true)
+    }
+    for (const heroineAsset of ANIME_HEROINE_WIN_ASSETS) {
+      const diskPath = resolve(PUBLIC_DIR, heroineAsset.replace(/^\//, ''))
+      expect(existsSync(diskPath), `Missing anime heroine win pose on disk: ${heroineAsset}`).toBe(true)
     }
   })
 

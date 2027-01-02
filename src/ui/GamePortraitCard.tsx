@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { Play, Star, Zap } from 'lucide-react'
+import { Heart, Play, Zap } from 'lucide-react'
 import { catalogBySlug, type CatalogEntry, type CatalogVolatility } from '../core/catalog'
 import { SLOT_TEMPLATES, type SlotTemplateId } from '../engines/slot/slotTemplates'
 import { walletStore } from '../core/walletStore'
@@ -279,14 +279,15 @@ export function GamePortraitCard({ game, eager = false }: GamePortraitCardProps)
 
           {/* Top-left sleek foil badge (single uncluttered pill: NEW or MAX WIN) */}
           {(isNew || maxWin) && (
-            <div className="pointer-events-none absolute left-2 top-2 z-10 max-w-[calc(100%-3rem)]">
+            <div className="pointer-events-none absolute left-1.5 top-1.5 z-10 max-w-[calc(100%-2.25rem)] sm:left-2 sm:top-2 sm:max-w-[calc(100%-3rem)]">
               {isNew ? (
-                <span className="inline-flex items-center rounded-full border border-emerald-200/60 bg-gradient-to-r from-[#00e701] to-[#10b981] px-2 py-0.5 text-[9px] font-black tracking-[0.14em] text-[#031b08] uppercase shadow-[0_0_14px_rgba(0,231,1,0.48)]">
+                <span className="inline-flex items-center rounded-full border border-emerald-200/60 bg-gradient-to-r from-[#00e701] to-[#10b981] px-1.5 py-[2px] text-[9px] font-black leading-none tracking-[0.1em] text-[#031b08] uppercase shadow-[0_0_12px_rgba(0,231,1,0.48)] sm:px-2 sm:py-0.5 sm:tracking-[0.14em]">
                   NEW
                 </span>
               ) : (
-                <span className="inline-flex max-w-full truncate items-center rounded-full border border-amber-300/35 bg-[linear-gradient(135deg,rgba(10,15,24,0.86),rgba(28,36,48,0.78))] px-2 py-0.5 text-[9px] font-black tracking-wider text-amber-200 uppercase shadow-[0_2px_10px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-md tabular-nums">
-                  MAX {maxWin}
+                <span className="inline-flex max-w-full truncate items-center rounded-full border border-amber-300/35 bg-[linear-gradient(135deg,rgba(10,15,24,0.88),rgba(28,36,48,0.8))] px-1.5 py-[2px] text-[9px] font-black leading-none tracking-tight text-amber-200 uppercase shadow-[0_2px_10px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-md tabular-nums sm:px-2 sm:py-0.5 sm:tracking-wider">
+                  <span className="hidden sm:inline">MAX&nbsp;</span>
+                  {maxWin}
                 </span>
               )}
             </div>
@@ -294,53 +295,57 @@ export function GamePortraitCard({ game, eager = false }: GamePortraitCardProps)
 
           {/* Cohesive GamPo bottom title lockup for Originals & Showcases */}
           {isOriginal && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/92 via-black/52 to-transparent px-3 pb-2.5 pt-10">
-              <span className="block text-[9px] font-extrabold tracking-[0.18em] text-white/75 uppercase">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/94 via-black/58 to-transparent px-1.5 pb-1.5 pt-6 sm:px-3 sm:pb-2.5 sm:pt-10">
+              <span className="block truncate text-[7px] font-extrabold tracking-[0.12em] text-white/75 uppercase sm:text-[9px] sm:tracking-[0.18em]">
                 {stampLabel}
               </span>
-              <span className="mt-0.5 block truncate text-[16px] font-black tracking-tight text-white uppercase leading-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+              <span className="mt-0.5 line-clamp-2 text-[11px] font-black leading-[1.15] tracking-tight text-white uppercase drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] sm:line-clamp-1 sm:truncate sm:text-[16px] sm:leading-tight">
                 {game.title}
               </span>
             </div>
           )}
 
           {/* Hover-only centered frosted-emerald PLAY pill overlay */}
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/0 transition-colors duration-200 group-hover:bg-black/32">
+          <div className="pointer-events-none absolute inset-0 z-10 hidden items-center justify-center bg-black/0 transition-colors duration-200 group-hover:bg-black/32 sm:flex">
             <span className="inline-flex translate-y-2 scale-95 items-center gap-1.5 rounded-full border border-emerald-300/65 bg-[linear-gradient(135deg,rgba(0,231,1,0.28),rgba(16,185,129,0.22))] px-3.5 py-1.5 text-[11px] font-black tracking-[0.14em] text-white uppercase opacity-0 shadow-[0_8px_24px_rgba(0,231,1,0.34),inset_0_1px_0_rgba(255,255,255,0.3)] backdrop-blur-md transition-all duration-200 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100">
               <Play className="h-3 w-3 fill-[var(--accent-primary)] text-[var(--accent-primary)]" />
               PLAY
             </span>
           </div>
 
-          {/* Top-right Favorite/Pin star toggle */}
+          {/* Top-right 1-tap Favorite heart toggle */}
           <button
             type="button"
             aria-label={starred ? `Remove ${game.title} from favorites and pins` : `Favorite and pin ${game.title}`}
             title={starred ? 'Remove favorite & pin' : 'Favorite & pin to sidebar'}
             onClick={handleToggleStar}
-            className={`absolute right-2 top-2 z-20 grid h-7 w-7 place-items-center rounded-lg border backdrop-blur-md transition duration-200 ${
+            className={`absolute right-1.5 top-1.5 z-20 grid h-6 w-6 place-items-center rounded-full border backdrop-blur-md transition duration-200 active:scale-90 sm:right-2 sm:top-2 sm:h-7 sm:w-7 sm:rounded-lg ${
               starred
-                ? 'border-[var(--accent-gold)]/75 bg-black/75 text-[var(--accent-gold)] opacity-100 shadow-[0_0_12px_rgba(245,166,35,0.3)]'
-                : 'border-white/20 bg-black/60 text-white/80 opacity-0 hover:border-[var(--accent-gold)]/65 hover:text-[var(--accent-gold)] group-hover:opacity-100 focus:opacity-100'
+                ? 'border-rose-400/80 bg-black/80 text-rose-400 opacity-100 shadow-[0_0_12px_rgba(251,113,133,0.38)]'
+                : 'border-white/20 bg-black/55 text-white/80 opacity-100 hover:border-rose-400/70 hover:text-rose-300 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100'
             }`}
           >
-            <Star className={`h-3.5 w-3.5 ${starred ? 'fill-current' : ''}`} />
+            <Heart className={`h-3 w-3 sm:h-3.5 sm:w-3.5 ${starred ? 'fill-current' : ''}`} />
           </button>
         </div>
 
         {/* Sleek minimal 2-row studio footer directly below the artwork */}
-        <div className="mt-2 px-0.5">
-          {/* Row 1: Game Title + compact Volatility Mini-Bolts */}
-          <div className="flex items-center justify-between gap-1.5">
-            <h3 className="min-w-0 flex-1 truncate text-[12.5px] font-bold leading-tight text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent-primary)]">
+        <div className="mt-1.5 px-0.5 sm:mt-2">
+          {/* Row 1: Game Title (1–2 lines on compact 3-col mobile) + Volatility Mini-Bolts on sm+ */}
+          <div className="flex items-start justify-between gap-1 sm:items-center sm:gap-1.5">
+            <h3 className="min-w-0 flex-1 line-clamp-2 text-[11px] font-bold leading-[1.2] text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent-primary)] sm:line-clamp-1 sm:truncate sm:text-[12.5px] sm:leading-tight">
               {game.title}
             </h3>
-            {volatility && <VolatilityMiniBolts volatility={volatility} />}
+            {volatility && (
+              <span className="hidden shrink-0 sm:inline-flex">
+                <VolatilityMiniBolts volatility={volatility} />
+              </span>
+            )}
           </div>
 
           {/* Row 2: Live emerald pulse dot + simulated playing count + subtle RTP pill */}
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)] tabular-nums">
-            <span className="relative flex h-2 w-2 shrink-0 items-center justify-center" aria-hidden="true">
+          <div className="mt-0.5 flex items-center gap-1 text-[9.5px] font-medium text-[var(--text-muted)] tabular-nums sm:mt-1 sm:gap-1.5 sm:text-[11px]">
+            <span className="relative flex h-1.5 w-1.5 shrink-0 items-center justify-center sm:h-2 sm:w-2" aria-hidden="true">
               {!reducedMotion && (
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--accent-primary)] opacity-45" />
               )}
@@ -349,8 +354,8 @@ export function GamePortraitCard({ game, eager = false }: GamePortraitCardProps)
             <span className="font-semibold text-[var(--text-secondary)]">
               {playingCount.toLocaleString('en-US')}
             </span>
-            <span className="truncate">playing</span>
-            <span className="ml-auto shrink-0 rounded border border-white/[0.07] bg-[var(--bg-surface)]/90 px-1.5 py-0.5 text-[10px] font-bold leading-none text-emerald-300/90 tabular-nums">
+            <span className="hidden truncate sm:inline">playing</span>
+            <span className="ml-auto shrink-0 rounded border border-white/[0.07] bg-[var(--bg-surface)]/90 px-1 py-[1px] text-[8.5px] font-bold leading-none text-emerald-300/90 tabular-nums sm:px-1.5 sm:py-0.5 sm:text-[10px]">
               {game.rtpPct.toFixed(1)}%
             </span>
           </div>

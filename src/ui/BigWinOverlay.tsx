@@ -136,17 +136,28 @@ const THEATRICAL_CREST_ORDER: readonly TheatricalCrestTier[] = [
 ]
 const MAX_WIN_MULTIPLIER_THRESHOLD = 500
 
-// Known flagship slot mascots that ship dedicated celebratory `-win.webp` artwork
+// All 25 slot mascots that ship dedicated celebratory `-win.webp` artwork (100% 25/25 parity)
 const KNOWN_WIN_POSE_MASCOT_SLUGS = new Set<string>([
+  'bars',
+  'bass-bayou',
+  'bassline-bonus',
   'blue-samurai',
   'celestial-princess',
+  'coop-cluck',
+  'dust-rail',
+  'forge-anvil',
   'gates-ascent',
   'ghostblade-strike',
   'gummy-drops',
   'iron-fist',
+  'mansion-megaways',
   'miko-spirit',
+  'mummy-cascade',
   'phoenix-megaways',
+  'river-catcher',
+  'scarab-spin',
   'storm-banner',
+  'tome-of-life',
   'trinity-amethyst',
   'trinity-ruby',
   'trinity-sapphire',

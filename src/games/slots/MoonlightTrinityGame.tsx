@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { PointerEvent as ReactPointerEvent, TouchEvent as ReactTouchEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import confetti from 'canvas-confetti'
 import {
@@ -9,9 +9,11 @@ import {
   Heart,
   HelpCircle,
   Infinity as InfinityIcon,
+  Minus,
   Moon,
   Pause,
   Play,
+  Plus,
   ShieldCheck,
   Sparkles,
   Square,
@@ -2197,6 +2199,30 @@ export function MoonlightTrinityGame() {
           ? 'warm'
           : 'none'
 
+  const gridSwipeStartRef = useRef<{ x: number; y: number } | null>(null)
+  const handleGridTouchStart = useCallback((event: ReactTouchEvent<HTMLDivElement>) => {
+    const touch = event.touches[0]
+    if (!touch) return
+    gridSwipeStartRef.current = { x: touch.clientX, y: touch.clientY }
+  }, [])
+  const handleGridTouchEnd = useCallback(
+    (event: ReactTouchEvent<HTMLDivElement>) => {
+      const start = gridSwipeStartRef.current
+      gridSwipeStartRef.current = null
+      if (!start) return
+      const touch = event.changedTouches[0]
+      if (!touch) return
+      const dx = touch.clientX - start.x
+      const dy = touch.clientY - start.y
+      if (dy >= 44 && Math.abs(dy) > Math.abs(dx) * 1.4 && !spinning && !fsActive && !pendingBonus && stake <= balance) {
+        triggerHaptic('spinKick')
+        autoStopRef.current = false
+        void executeBaseSpin()
+      }
+    },
+    [balance, executeBaseSpin, fsActive, pendingBonus, spinning, stake],
+  )
+
   // Live2D Heroine Mood Choreography & Trinity Streak Tier (0..3)
   const live2dMood: PixiLive2DMascotProps['mood'] = spellBanner
     ? 'attack'
@@ -2218,10 +2244,10 @@ export function MoonlightTrinityGame() {
   return (
     <GameWorkspace game={GAME_SLUG} hideBetDock results={results}>
       <div
-        className="relative w-full max-w-full overflow-x-clip overflow-hidden rounded-2xl border border-purple-300/35 bg-[radial-gradient(ellipse_at_80%_10%,rgba(168,85,247,0.3),transparent_48%),radial-gradient(ellipse_at_20%_15%,rgba(56,189,248,0.22),transparent_46%),linear-gradient(180deg,#090d24_0%,#17113a_48%,#241242_80%,#0d0c24_100%)] p-2 shadow-[0_0_52px_rgba(168,85,247,0.22)] sm:p-2.5 lg:p-3"
+        className="relative w-full max-w-full overflow-x-clip rounded-2xl border border-purple-300/35 bg-[radial-gradient(ellipse_at_80%_10%,rgba(168,85,247,0.3),transparent_48%),radial-gradient(ellipse_at_20%_15%,rgba(56,189,248,0.22),transparent_46%),linear-gradient(180deg,#090d24_0%,#17113a_48%,#241242_80%,#0d0c24_100%)] p-1.5 shadow-[0_0_52px_rgba(168,85,247,0.22)] sm:p-2.5 lg:p-3"
       >
         {/* Full Moon Halo & Enchanted Starfield Backdrop */}
-        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl" aria-hidden="true">
           <div
             className="absolute -right-12 -top-12 h-56 w-56 rounded-full opacity-35 blur-2xl transition-colors duration-500"
             style={{ backgroundColor: currentHeroineSpec.accent }}
@@ -2244,9 +2270,9 @@ export function MoonlightTrinityGame() {
           ))}
         </div>
 
-        <div className="relative z-10 flex flex-col gap-2">
-          {/* Top Header Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-purple-300/30 bg-slate-950/65 px-2.5 py-1.5 backdrop-blur-md">
+        <div className="relative z-10 flex flex-col gap-1.5 lg:gap-2">
+          {/* Top Header Bar (Desktop lg+; mobile collapses into single-row HUD strip below) */}
+          <div className="hidden flex-wrap items-center justify-between gap-1.5 rounded-xl border border-purple-300/30 bg-slate-950/65 px-2.5 py-1.5 backdrop-blur-md lg:flex">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-purple-300/50 bg-gradient-to-r from-rose-500/25 via-sky-500/25 to-purple-500/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-100">
                 <Moon className="h-3 w-3 text-amber-300" />
@@ -2330,74 +2356,88 @@ export function MoonlightTrinityGame() {
             </div>
           </div>
 
-          {/* Mobile Compact Active Heroine Strip (< lg) with Real Compact WebGL Live2D Cameo */}
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-purple-300/35 bg-slate-950/75 px-2.5 py-1.5 lg:hidden">
-            <div className="flex min-w-0 items-center gap-2">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={currentHeroineSpec.id}
-                  initial={reducedMotion ? { opacity: 1 } : { opacity: 0, x: 10, scale: 0.94 }}
-                  animate={{ opacity: 1, x: 0, scale: 1 }}
-                  exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: -10, scale: 0.94 }}
-                  transition={{ duration: 0.24 }}
-                  className="relative h-16 w-14 shrink-0"
-                >
-                  <button
-                    type="button"
-                    onClick={handleHeroineHypeTap}
-                    aria-label={`Tap ${currentHeroineSpec.name} for hype`}
-                    title={`Tap ${currentHeroineSpec.name} for moonlight hype!`}
-                    className="relative h-full w-full cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
-                  >
-                    {!isDesktopStage && (
-                      <PixiLive2DMascot
-                        src={currentHeroineSpec.artUrl}
-                        winPoseAsset={currentHeroineSpec.winArtUrl}
-                        alt={`${currentHeroineSpec.name} anime heroine`}
-                        mood={live2dMood}
-                        streakLevel={live2dStreakLevel}
-                        accentHex={currentHeroineSpec.accent}
-                        secondaryHex={currentHeroineSpec.secondary}
-                        lookTargetX={mascotLook.x}
-                        lookTargetY={mascotLook.y}
-                        hypePulseSeq={hypePulseSeq}
-                        reducedMotion={reducedMotion}
-                        compactCameo
-                        className="h-full w-full"
-                      />
-                    )}
-                  </button>
-                </motion.div>
-              </AnimatePresence>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className="block truncate text-[9.5px] font-black uppercase tracking-wider"
-                    style={{ color: currentHeroineSpec.accent }}
-                  >
-                    {currentHeroineSpec.name} · {currentHeroineSpec.spellName}
-                  </span>
-                  {hypeToast && (
-                    <span className="shrink-0 rounded-full bg-amber-300/20 px-1.5 py-[1px] text-[8px] font-black uppercase tracking-wider text-yellow-200">
-                      HYPE!
-                    </span>
-                  )}
-                </div>
-                <p className="truncate text-[11px] font-bold text-white">{heroineCallout}</p>
+          {/* Mobile Ultra-Compact Single-Row HUD Strip (< lg): Compact Live2D Cameo + Mult + Meter + Return GC */}
+          <div
+            data-mobile-single-hud="true"
+            className="flex items-center justify-between gap-1.5 rounded-xl border border-purple-300/40 bg-slate-950/88 px-2 py-1 shadow-md backdrop-blur-md lg:hidden"
+          >
+            <button
+              type="button"
+              onClick={handleHeroineHypeTap}
+              aria-label={`Tap ${currentHeroineSpec.name} for hype`}
+              title={`Tap ${currentHeroineSpec.name} for moonlight hype!`}
+              className="relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-full border bg-slate-950/75 p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
+              style={{ borderColor: `${currentHeroineSpec.accent}aa` }}
+            >
+              {!isDesktopStage && (
+                <PixiLive2DMascot
+                  src={currentHeroineSpec.artUrl}
+                  winPoseAsset={currentHeroineSpec.winArtUrl}
+                  alt={`${currentHeroineSpec.name} anime heroine`}
+                  mood={live2dMood}
+                  streakLevel={live2dStreakLevel}
+                  accentHex={currentHeroineSpec.accent}
+                  secondaryHex={currentHeroineSpec.secondary}
+                  lookTargetX={mascotLook.x}
+                  lookTargetY={mascotLook.y}
+                  hypePulseSeq={hypePulseSeq}
+                  reducedMotion={reducedMotion}
+                  compactCameo
+                  className="h-full w-full"
+                />
+              )}
+            </button>
+
+            <div className="grid min-w-0 flex-1 grid-cols-3 items-center gap-1 text-center">
+              <div className="rounded-lg border border-amber-300/45 bg-indigo-950/85 px-1.5 py-0.5">
+                <span className="block text-[7.5px] font-black uppercase tracking-wider text-amber-300 leading-tight">
+                  Mult
+                </span>
+                <span className="block text-xs font-black text-white tabular-nums leading-tight">
+                  {cascadeMult}×
+                </span>
+              </div>
+              <div className="rounded-lg border border-purple-300/40 bg-indigo-950/85 px-1.5 py-0.5">
+                <span className="block text-[7.5px] font-black uppercase tracking-wider text-purple-200 leading-tight">
+                  {fsActive ? 'Free Spins' : 'Meter'}
+                </span>
+                <span className="block truncate text-xs font-black text-amber-200 tabular-nums leading-tight">
+                  {fsActive ? `${fsSpinsLeft}/${fsTotalSpinsAwarded}` : trinitySpinActive ? '3/3 ★' : `${trinityMeter}/3`}
+                </span>
+              </div>
+              <div className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-1.5 py-0.5">
+                <span className="block text-[7.5px] font-black uppercase tracking-wider text-emerald-200 leading-tight">
+                  Return GC
+                </span>
+                <span className="block truncate text-xs font-black text-emerald-200 tabular-nums leading-tight">
+                  {fsActive
+                    ? formatCompactGc(fsTotalWonGc)
+                    : spinning && spinWonGc > 0
+                      ? formatCompactGc(spinWonGc)
+                      : formatCompactGc(lastReturnGc)}
+                </span>
               </div>
             </div>
-            <div className="shrink-0 rounded-lg border border-amber-300/50 bg-indigo-950/90 px-2.5 py-1 text-right">
-              <span className="block text-[8.5px] font-black uppercase text-amber-300">Cascade</span>
-              <span className="text-sm font-black text-white tabular-nums">{cascadeMult}×</span>
-            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                setPaytableOpen(true)
+              }}
+              aria-label="Open Moonlight Trinity paytable"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-purple-300/35 bg-purple-500/15 text-purple-100"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+            </button>
           </div>
 
           {/* Main Theater: Left 3-Segment Trinity Meter + Center 5×5 Gravity Grid + Right Swapping 3-Heroine Stage */}
           <div className="grid grid-cols-1 items-start gap-2 lg:grid-cols-[minmax(0,1fr)_260px] xl:grid-cols-[minmax(0,1fr)_290px]">
             {/* LEFT/CENTER: 5×5 Crystal Gravity Grid + Cascade Mult + Trinity Meter */}
             <div className="min-w-0 flex flex-col gap-1.5">
-              {/* Top HUD Bar: Cascade Multiplier (1×→20×), 3-Segment Trinity Meter, Grid Remaining / Free Spins */}
-              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-purple-300/35 bg-slate-950/75 px-2.5 py-1.5">
+              {/* Top HUD Bar (Desktop lg+): Cascade Multiplier (1×→20×), 3-Segment Trinity Meter, Grid Remaining / Free Spins */}
+              <div className="hidden flex-wrap items-center justify-between gap-1.5 rounded-xl border border-purple-300/35 bg-slate-950/75 px-2.5 py-1.5 lg:flex">
                 {/* Escalating Cascade Multiplier Badge */}
                 <motion.div
                   key={cascadeMult}
@@ -2504,19 +2544,15 @@ export function MoonlightTrinityGame() {
                 )}
               </div>
 
-              {/* 5×5 Moonlit Crystal Grid Container (Strict 100dvh laptop fit) */}
+              {/* 5×5 Moonlit Crystal Grid Container (Strict 100dvh mobile portrait & laptop fit) */}
               <div
                 ref={gridStageRef}
                 onPointerMove={handleGridPointerMove}
                 onPointerLeave={handleGridPointerLeave}
-                className={`relative mx-auto w-full max-w-[460px] lg:max-w-[min(450px,calc(100dvh-330px))] overflow-hidden rounded-2xl border-2 bg-[radial-gradient(circle_at_50%_45%,rgba(168,85,247,0.16),transparent_68%),linear-gradient(180deg,rgba(10,14,38,0.94)_0%,rgba(22,12,48,0.96)_100%)] p-1.5 transition-all duration-300 sm:p-2 ${
-                  nearClearLevel === 'hot'
-                    ? 'ring-2 ring-cyan-300/80 shadow-[inset_0_0_38px_rgba(250,204,21,0.28),0_0_38px_rgba(250,204,21,0.48),0_0_26px_rgba(56,189,248,0.45)]'
-                    : nearClearLevel === 'warm'
-                      ? 'ring-1 ring-amber-300/65 shadow-[inset_0_0_28px_rgba(250,204,21,0.2),0_0_28px_rgba(250,204,21,0.34)]'
-                      : 'shadow-[0_14px_40px_rgba(0,0,0,0.6)]'
-                }`}
+                onTouchStart={handleGridTouchStart}
+                onTouchEnd={handleGridTouchEnd}
                 style={{
+                  touchAction: 'manipulation',
                   borderColor:
                     nearClearLevel === 'hot'
                       ? '#fde047'
@@ -2524,6 +2560,13 @@ export function MoonlightTrinityGame() {
                         ? '#fbbf24'
                         : `${currentHeroineSpec.accent}88`,
                 }}
+                className={`relative mx-auto w-full max-w-[min(100%,calc((100dvh-245px)*1.08))] lg:max-w-[min(450px,calc(100dvh-330px))] overflow-hidden rounded-2xl border-2 bg-[radial-gradient(circle_at_50%_45%,rgba(168,85,247,0.16),transparent_68%),linear-gradient(180deg,rgba(10,14,38,0.94)_0%,rgba(22,12,48,0.96)_100%)] p-1.5 transition-all duration-300 sm:p-2 ${
+                  nearClearLevel === 'hot'
+                    ? 'ring-2 ring-cyan-300/80 shadow-[inset_0_0_38px_rgba(250,204,21,0.28),0_0_38px_rgba(250,204,21,0.48),0_0_26px_rgba(56,189,248,0.45)]'
+                    : nearClearLevel === 'warm'
+                      ? 'ring-1 ring-amber-300/65 shadow-[inset_0_0_28px_rgba(250,204,21,0.2),0_0_28px_rgba(250,204,21,0.34)]'
+                      : 'shadow-[0_14px_40px_rgba(0,0,0,0.6)]'
+                }`}
               >
                 {/* Smooth Near-Clear Anticipation Glow during Tumbles */}
                 <AnimatePresence>
@@ -3234,50 +3277,120 @@ export function MoonlightTrinityGame() {
             </aside>
           </div>
 
-          {/* Mobile Feature Buy + Heroine Switcher Strip (< lg) */}
-          <div className="flex flex-wrap items-center justify-between gap-2 lg:hidden">
-            <div className="flex items-center gap-1">
-              {HEROINE_ORDER.map((hid) => {
-                const spec = HEROINES[hid]
-                const isActive = (fsActive ? fsHeroine : activeHeroine) === hid
-                return (
-                  <button
-                    key={hid}
-                    type="button"
-                    disabled={spinning || fsActive || Boolean(pendingBonus)}
-                    onClick={() => {
-                      playSound('click')
-                      heroineIdxRef.current = HEROINE_ORDER.indexOf(hid)
-                      setActiveHeroine(hid)
-                      setHeroineCallout(spec.idleLine)
-                    }}
-                    className={`rounded-lg border px-2.5 py-1.5 text-[10.5px] font-black transition ${
-                      isActive ? 'bg-slate-950/90 text-white' : 'border-white/15 bg-white/5 text-slate-400'
-                    }`}
-                    style={{ borderColor: isActive ? spec.accent : undefined }}
-                  >
-                    {spec.name}
-                  </button>
-                )
-              })}
+          {/* Mobile Sticky Bottom Thumb Bar (< lg): Stake −/+ | Giant SPIN | Turbo | Buy */}
+          <div
+            data-mobile-thumb-bar="true"
+            className="sticky bottom-0 z-30 -mx-1.5 flex items-center justify-between gap-1.5 rounded-t-2xl border-t border-purple-300/40 bg-slate-950/95 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.55)] backdrop-blur-md lg:hidden"
+          >
+            {/* Stake −/+ Stepper */}
+            <div className="flex shrink-0 items-center gap-1 rounded-xl border border-white/15 bg-slate-900/90 p-1">
+              <button
+                type="button"
+                disabled={spinning || fsActive || Boolean(pendingBonus) || stake <= 1}
+                onClick={() => {
+                  playSound('chip')
+                  setStake((s) => Math.max(1, round2(s / 2)))
+                }}
+                aria-label="Decrease stake"
+                className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-slate-100 active:scale-95 disabled:opacity-40"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <div className="min-w-[46px] text-center">
+                <span className="block text-[7.5px] font-black uppercase tracking-wider text-slate-400 leading-none">
+                  Stake
+                </span>
+                <span className="block text-[11px] font-black text-amber-200 tabular-nums leading-tight">
+                  {formatCompactGc(stake)}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={spinning || fsActive || Boolean(pendingBonus)}
+                onClick={() => {
+                  playSound('chip')
+                  setStake((s) => Math.min(Math.max(10, Math.floor(balance)), round2(s * 2)))
+                }}
+                aria-label="Increase stake"
+                className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-slate-100 active:scale-95 disabled:opacity-40"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
             </div>
 
+            {/* Giant Mobile SPIN CTA */}
             <button
               type="button"
-              disabled={spinning || fsActive || Boolean(pendingBonus)}
+              disabled={spinning || fsActive || Boolean(pendingBonus) || stake > balance}
               onClick={() => {
-                playSound('click')
-                setFeatureBuyOpen(true)
+                triggerHaptic('spinKick')
+                autoStopRef.current = false
+                void executeBaseSpin()
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/65 bg-gradient-to-r from-rose-600/85 via-purple-600/85 to-sky-600/80 px-3 py-1.5 text-[11px] font-black text-white disabled:opacity-45"
+              aria-label={
+                spinning || fsActive || pendingBonus
+                  ? pendingBonus
+                    ? 'Choose heroine above'
+                    : fsActive
+                      ? `Free Spins ${fsSpinsLeft} left`
+                      : 'Dropping grid'
+                  : `Spin ${formatCompactGc(stake)}`
+              }
+              className="inline-flex h-12 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-[#fb7185] via-[#c084fc] to-[#38bdf8] px-3 text-sm font-black text-slate-950 shadow-[0_0_22px_rgba(192,132,252,0.52)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
             >
-              <Sparkles className="h-3.5 w-3.5 text-amber-200" />
-              Feature Buy ({formatCompactGc(trinityBoostCost)}+)
+              {spinning || fsActive || pendingBonus ? (
+                <>
+                  <Pause className="h-4 w-4 shrink-0" />
+                  <span className="truncate">
+                    {pendingBonus ? 'Choose' : fsActive ? `FS ${fsSpinsLeft}` : 'Spin...'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-4 w-4 shrink-0 fill-current" />
+                  <span>SPIN</span>
+                </>
+              )}
             </button>
+
+            {/* Turbo + Feature Buy Quick Pills */}
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  toggleTurboMode()
+                }}
+                aria-pressed={turboMode}
+                aria-label={turboMode ? 'Disable turbo mode' : 'Enable turbo mode'}
+                className={`flex h-11 w-11 flex-col items-center justify-center rounded-xl border text-[9px] font-black uppercase transition active:scale-95 ${
+                  turboMode
+                    ? 'border-amber-300 bg-amber-400/25 text-amber-200'
+                    : 'border-white/15 bg-white/5 text-slate-300'
+                }`}
+              >
+                <Zap className={`h-3.5 w-3.5 ${turboMode ? 'fill-current' : ''}`} />
+                <span>Turbo</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={spinning || fsActive || Boolean(pendingBonus)}
+                onClick={() => {
+                  playSound('click')
+                  setFeatureBuyOpen(true)
+                }}
+                aria-label="Open Moonlight Feature Buy"
+                className="flex h-11 w-11 flex-col items-center justify-center rounded-xl border border-amber-300/65 bg-gradient-to-b from-rose-600/85 via-purple-600/85 to-sky-600/80 text-[9px] font-black uppercase text-white active:scale-95 disabled:opacity-45"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-amber-200" />
+                <span>Buy</span>
+              </button>
+            </div>
           </div>
 
-          {/* Unified Bottom Betting Console (Adaptive High-Roller Stakes + Auto-Spin + Primary SPIN CTA) */}
-          <div className="flex flex-col gap-1.5 rounded-2xl border border-purple-300/30 bg-slate-950/75 p-2 backdrop-blur-md sm:p-2.5">
+          {/* Unified Desktop Bottom Betting Console (lg+) */}
+          <div className="hidden flex-col gap-1.5 rounded-2xl border border-purple-300/30 bg-slate-950/75 p-2 backdrop-blur-md sm:p-2.5 lg:flex">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <div className="flex items-center gap-1 rounded-xl border border-white/15 bg-slate-900/90 px-2 py-1">

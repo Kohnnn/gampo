@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { PointerEvent as ReactPointerEvent, TouchEvent as ReactTouchEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import confetti from 'canvas-confetti'
 import {
@@ -8,8 +8,10 @@ import {
   Flame,
   HelpCircle,
   Infinity as InfinityIcon,
+  Minus,
   Pause,
   Play,
+  Plus,
   ShieldCheck,
   Sparkles,
   Square,
@@ -2295,6 +2297,30 @@ export function CelestialPrincessGame() {
           ? 1
           : 0
 
+  const gridSwipeStartRef = useRef<{ x: number; y: number } | null>(null)
+  const handleGridTouchStart = useCallback((event: ReactTouchEvent<HTMLDivElement>) => {
+    const touch = event.touches[0]
+    if (!touch) return
+    gridSwipeStartRef.current = { x: touch.clientX, y: touch.clientY }
+  }, [])
+  const handleGridTouchEnd = useCallback(
+    (event: ReactTouchEvent<HTMLDivElement>) => {
+      const start = gridSwipeStartRef.current
+      gridSwipeStartRef.current = null
+      if (!start) return
+      const touch = event.changedTouches[0]
+      if (!touch) return
+      const dx = touch.clientX - start.x
+      const dy = touch.clientY - start.y
+      if (dy >= 44 && Math.abs(dy) > Math.abs(dx) * 1.4 && !spinning && !fsActive && effectiveSpinCost <= balance) {
+        triggerHaptic('spinKick')
+        autoStopRef.current = false
+        void executeSingleSpin()
+      }
+    },
+    [balance, effectiveSpinCost, executeSingleSpin, fsActive, spinning],
+  )
+
   const live2dMood: PixiLive2DMascotProps['mood'] =
     flyingBeams.length > 0 || princessAttackActive
       ? 'attack'
@@ -2317,14 +2343,15 @@ export function CelestialPrincessGame() {
 
   return (
     <GameWorkspace game={GAME_SLUG} hideBetDock results={results}>
-      <div className="relative w-full max-w-full overflow-x-clip overflow-hidden rounded-2xl border border-amber-300/35 bg-[radial-gradient(ellipse_at_78%_14%,rgba(251,146,60,0.34),transparent_48%),radial-gradient(ellipse_at_22%_12%,rgba(244,114,182,0.28),transparent_48%),linear-gradient(180deg,#1a1142_0%,#2b1756_42%,#481f5a_72%,#171336_100%)] p-2 shadow-[0_0_50px_rgba(244,114,182,0.2)] sm:p-2.5 lg:p-3">
+      <div className="relative w-full max-w-full overflow-x-clip rounded-2xl border border-amber-300/35 bg-[radial-gradient(ellipse_at_78%_14%,rgba(251,146,60,0.34),transparent_48%),radial-gradient(ellipse_at_22%_12%,rgba(244,114,182,0.28),transparent_48%),linear-gradient(180deg,#1a1142_0%,#2b1756_42%,#481f5a_72%,#171336_100%)] p-1.5 shadow-[0_0_50px_rgba(244,114,182,0.2)] sm:p-2.5 lg:p-3">
         {/* Dreamy Twilight Cloud Castle SVG Backdrop */}
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 1200 520"
-          preserveAspectRatio="none"
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-55"
-        >
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 1200 520"
+            preserveAspectRatio="none"
+            className="h-full w-full opacity-55"
+          >
           <defs>
             <linearGradient id="cp-cloud-glow" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#fde68a" stopOpacity="0.45" />
@@ -2355,7 +2382,8 @@ export function CelestialPrincessGame() {
             fill="#1e1b4b"
             opacity="0.45"
           />
-        </svg>
+          </svg>
+        </div>
 
         {/* Drifting Starlight Bokeh */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
@@ -2381,10 +2409,10 @@ export function CelestialPrincessGame() {
           ))}
         </div>
 
-        {/* Main Content Stack (Strict 100dvh above-the-fold laptop fit) */}
-        <div className="relative z-10 flex flex-col gap-2">
-          {/* Top Celestial Header Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-amber-300/30 bg-slate-950/60 px-2.5 py-1.5 backdrop-blur-md">
+        {/* Main Content Stack (Strict 100dvh above-the-fold laptop & mobile portrait fit) */}
+        <div className="relative z-10 flex flex-col gap-1.5 lg:gap-2">
+          {/* Top Celestial Header Bar (Desktop lg+; mobile collapses into single-row HUD strip below) */}
+          <div className="hidden flex-wrap items-center justify-between gap-1.5 rounded-xl border border-amber-300/30 bg-slate-950/60 px-2.5 py-1.5 backdrop-blur-md lg:flex">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-gradient-to-r from-amber-500/25 to-rose-500/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-200">
                 <Crown className="h-3 w-3 text-amber-300" />
@@ -2464,60 +2492,79 @@ export function CelestialPrincessGame() {
             </div>
           </div>
 
-          {/* Mobile Compact Princess Header (Visible < lg so iPhone 390px gets full Live2D mascot magic with 0px overflow) */}
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-300/30 bg-gradient-to-r from-indigo-950/75 via-purple-950/75 to-rose-950/70 px-2.5 py-1.5 lg:hidden">
-            <div className="flex min-w-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={handlePrincessHypeTap}
-                aria-label="Tap Starlight Princess for hype"
-                title="Tap Princess for Starlight Hype!"
-                className="relative h-16 w-14 shrink-0 cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
-              >
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-1 rounded-full bg-gradient-to-tr from-rose-500/45 via-amber-300/45 to-sky-400/45 blur-md"
+          {/* Mobile Ultra-Compact Single-Row HUD Strip (< lg): Compact Live2D Cameo + Mult + Tumble + Return GC */}
+          <div
+            data-mobile-single-hud="true"
+            className="flex items-center justify-between gap-1.5 rounded-xl border border-rose-300/35 bg-gradient-to-r from-indigo-950/88 via-purple-950/88 to-rose-950/85 px-2 py-1 shadow-md backdrop-blur-md lg:hidden"
+          >
+            <button
+              type="button"
+              onClick={handlePrincessHypeTap}
+              aria-label="Tap Starlight Princess for hype"
+              title="Tap Princess for Starlight Hype!"
+              className="relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-full border border-amber-300/60 bg-slate-950/70 p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
+            >
+              {!isDesktopStage && (
+                <PixiLive2DMascot
+                  src={PRINCESS_ART_URL}
+                  winPoseAsset={PRINCESS_WIN_ART_URL}
+                  alt="Celestial Princess heroine"
+                  mood={live2dMood}
+                  streakLevel={live2dStreakLevel}
+                  accentHex="#f472b6"
+                  secondaryHex="#fde047"
+                  lookTargetX={mascotLook.x}
+                  lookTargetY={mascotLook.y}
+                  hypePulseSeq={hypePulseSeq}
+                  reducedMotion={reducedMotion}
+                  compactCameo
+                  className="relative z-10 h-full w-full"
                 />
-                {!isDesktopStage && (
-                  <PixiLive2DMascot
-                    src={PRINCESS_ART_URL}
-                    winPoseAsset={PRINCESS_WIN_ART_URL}
-                    alt="Celestial Princess heroine"
-                    mood={live2dMood}
-                    streakLevel={live2dStreakLevel}
-                    accentHex="#f472b6"
-                    secondaryHex="#fde047"
-                    lookTargetX={mascotLook.x}
-                    lookTargetY={mascotLook.y}
-                    hypePulseSeq={hypePulseSeq}
-                    reducedMotion={reducedMotion}
-                    compactCameo
-                    className="relative z-10 h-full w-full"
-                  />
-                )}
-              </button>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="block text-[9px] font-black uppercase tracking-widest text-amber-300">
-                    Starlight Princess
-                  </span>
-                  {hypeToast && (
-                    <span className="rounded-full bg-amber-300/20 px-1.5 py-[1px] text-[8px] font-black uppercase tracking-wider text-yellow-200">
-                      HYPE!
-                    </span>
-                  )}
-                </div>
-                <p className="truncate text-[11px] font-extrabold text-white">{princessCallout}</p>
+              )}
+            </button>
+
+            <div className="grid min-w-0 flex-1 grid-cols-3 items-center gap-1 text-center">
+              <div className="rounded-lg border border-amber-300/45 bg-slate-950/80 px-1.5 py-0.5">
+                <span className="block text-[7.5px] font-black uppercase tracking-wider text-amber-300 leading-tight">
+                  {fsActive ? 'Sticky' : 'Mult'}
+                </span>
+                <span className="block text-xs font-black text-yellow-200 tabular-nums leading-tight">
+                  {hasActiveMult ? `${displayMultOrbValue}×` : '1×'}
+                </span>
+              </div>
+              <div className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5">
+                <span className="block text-[7.5px] font-black uppercase tracking-wider text-sky-200 leading-tight">
+                  {fsActive ? 'Free Spins' : 'Tumble'}
+                </span>
+                <span className="block truncate text-xs font-black text-white tabular-nums leading-tight">
+                  {fsActive ? `${fsSpinsLeft} Left` : tumbleStep > 0 ? `×${tumbleStep}` : 'Ready'}
+                </span>
+              </div>
+              <div className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-1.5 py-0.5">
+                <span className="block text-[7.5px] font-black uppercase tracking-wider text-emerald-200 leading-tight">
+                  Return GC
+                </span>
+                <span className="block truncate text-xs font-black text-emerald-200 tabular-nums leading-tight">
+                  {fsActive
+                    ? formatCompactGc(fsTotalWonGc)
+                    : cascadeBaseGc > 0 && spinning
+                      ? formatCompactGc(cascadeBaseGc)
+                      : formatCompactGc(lastReturnGc)}
+                </span>
               </div>
             </div>
-            <div className="shrink-0 rounded-lg border border-amber-300/50 bg-slate-950/80 px-2.5 py-1 text-right">
-              <span className="block text-[8.5px] font-black uppercase tracking-wider text-amber-300">
-                {fsActive ? 'Sticky Mult' : 'Total Mult'}
-              </span>
-              <span className="text-sm font-black text-yellow-200 tabular-nums">
-                {hasActiveMult ? `${displayMultOrbValue}×` : '1×'}
-              </span>
-            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                setPaytableOpen(true)
+              }}
+              aria-label="Open Celestial Princess paytable"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-amber-300/35 bg-amber-500/15 text-amber-100"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+            </button>
           </div>
 
           {/* Core Theater: Left 6×5 Crystal Cascade Grid + Right Live Floating Anime Princess Stage */}
@@ -2706,8 +2753,8 @@ export function CelestialPrincessGame() {
                 </AnimatePresence>
               </div>
 
-              {/* Top Multiplier Orb & Free Spins Status Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-amber-300/40 bg-gradient-to-r from-indigo-950/85 via-purple-950/85 to-indigo-950/85 px-2.5 py-1.5 shadow-inner">
+              {/* Top Multiplier Orb & Free Spins Status Bar (Desktop lg+) */}
+              <div className="hidden flex-wrap items-center justify-between gap-1.5 rounded-xl border border-amber-300/40 bg-gradient-to-r from-indigo-950/85 via-purple-950/85 to-indigo-950/85 px-2.5 py-1.5 shadow-inner lg:flex">
                 {/* Cascade / Tumble Counter */}
                 <div className="flex items-center gap-2">
                   <div className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1">
@@ -2805,6 +2852,9 @@ export function CelestialPrincessGame() {
                 ref={boardStageRef}
                 onPointerMove={handleBoardPointerMove}
                 onPointerLeave={handleBoardPointerLeave}
+                onTouchStart={handleGridTouchStart}
+                onTouchEnd={handleGridTouchEnd}
+                style={{ touchAction: 'manipulation' }}
                 className={`relative overflow-hidden rounded-2xl border-2 bg-[radial-gradient(circle_at_50%_0%,rgba(56,189,248,0.18),transparent_62%),linear-gradient(180deg,rgba(15,23,58,0.92)_0%,rgba(24,16,58,0.96)_100%)] p-1.5 transition-all duration-300 sm:p-2.5 ${
                   scatterTeaseLevel === 'hot'
                     ? 'border-amber-200 ring-2 ring-cyan-300/75 shadow-[inset_0_0_40px_rgba(250,204,21,0.3),0_0_38px_rgba(250,204,21,0.48),0_0_24px_rgba(56,189,248,0.45)]'
@@ -2840,9 +2890,9 @@ export function CelestialPrincessGame() {
                     </motion.div>
                   )}
                 </AnimatePresence>
-                {/* 6 Columns × 5 Rows Fluid Responsive Grid (Strict 100dvh laptop fit) */}
+                {/* 6 Columns × 5 Rows Fluid Responsive Grid (Strict 100dvh mobile portrait & laptop fit) */}
                 <div
-                  className="mx-auto grid w-full grid-cols-6 gap-1 sm:gap-1.5 lg:max-w-[min(560px,calc((100dvh-335px)*1.18))]"
+                  className="mx-auto grid w-full max-w-[min(100%,calc((100dvh-245px)*1.08))] grid-cols-6 gap-1 sm:gap-1.5 lg:max-w-[min(560px,calc((100dvh-335px)*1.18))]"
                   role="grid"
                   aria-label="Celestial Princess 1000 6 by 5 scatter-pay cascade grid"
                 >
@@ -3084,8 +3134,8 @@ export function CelestialPrincessGame() {
                 </AnimatePresence>
               </div>
 
-              {/* Tumble Win Feed Strip */}
-              <div className="flex min-h-[38px] flex-wrap items-center gap-1.5 rounded-xl border border-indigo-300/25 bg-slate-950/60 px-2.5 py-1.5">
+              {/* Tumble Win Feed Strip (Desktop lg+) */}
+              <div className="hidden min-h-[38px] flex-wrap items-center gap-1.5 rounded-xl border border-indigo-300/25 bg-slate-950/60 px-2.5 py-1.5 lg:flex">
                 <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
                   <Star className="h-3 w-3 fill-current" />
                   Tumble Feed:
@@ -3355,47 +3405,116 @@ export function CelestialPrincessGame() {
             </aside>
           </div>
 
-          {/* Mobile Ante Bet & Feature Buy Row (Visible < lg) */}
-          <div className="grid grid-cols-2 gap-2 lg:hidden">
+          {/* Mobile Sticky Bottom Thumb Bar (< lg): Stake −/+ | Giant SPIN | Turbo | Buy */}
+          <div
+            data-mobile-thumb-bar="true"
+            className="sticky bottom-0 z-30 -mx-1.5 flex items-center justify-between gap-1.5 rounded-t-2xl border-t border-amber-300/40 bg-slate-950/95 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.55)] backdrop-blur-md lg:hidden"
+          >
+            {/* Stake −/+ Stepper */}
+            <div className="flex shrink-0 items-center gap-1 rounded-xl border border-white/15 bg-slate-900/90 p-1">
+              <button
+                type="button"
+                disabled={spinning || fsActive || stake <= 1}
+                onClick={() => {
+                  playSound('chip')
+                  setStake((s) => Math.max(1, round2(s / 2)))
+                }}
+                aria-label="Decrease stake"
+                className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-slate-100 active:scale-95 disabled:opacity-40"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <div className="min-w-[46px] text-center">
+                <span className="block text-[7.5px] font-black uppercase tracking-wider text-slate-400 leading-none">
+                  Stake
+                </span>
+                <span className="block text-[11px] font-black text-amber-200 tabular-nums leading-tight">
+                  {formatCompactGc(stake)}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={spinning || fsActive}
+                onClick={() => {
+                  playSound('chip')
+                  setStake((s) => Math.min(Math.max(10, Math.floor(balance)), round2(s * 2)))
+                }}
+                aria-label="Increase stake"
+                className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-slate-100 active:scale-95 disabled:opacity-40"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {/* Giant Mobile SPIN CTA */}
             <button
               type="button"
-              disabled={spinning || fsActive}
+              disabled={spinning || fsActive || effectiveSpinCost > balance}
               onClick={() => {
-                playSound('click')
-                setAnteBet((v) => !v)
+                triggerHaptic('spinKick')
+                autoStopRef.current = false
+                void executeSingleSpin()
               }}
-              aria-pressed={anteBet}
-              className={`flex flex-col justify-center rounded-xl border px-2.5 py-2 text-left transition disabled:opacity-45 ${
-                anteBet
-                  ? 'border-amber-300 bg-amber-500/25 text-amber-100'
-                  : 'border-white/15 bg-slate-950/65 text-slate-200'
-              }`}
+              aria-label={
+                spinning || fsActive
+                  ? fsActive
+                    ? `Free Spins ${fsSpinsLeft} left`
+                    : 'Cascading'
+                  : `Spin ${formatCompactGc(effectiveSpinCost)}`
+              }
+              className="inline-flex h-12 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-[#fde047] via-[#fb7185] to-[#c084fc] px-3 text-sm font-black text-slate-950 shadow-[0_0_22px_rgba(251,113,133,0.5)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
             >
-              <span className="flex items-center justify-between text-[10.5px] font-black uppercase">
-                <span>Ante 1.25×</span>
-                <span className={anteBet ? 'text-amber-300' : 'text-slate-400'}>
-                  {anteBet ? 'ON' : 'OFF'}
-                </span>
-              </span>
-              <span className="text-[9.5px] font-semibold text-slate-300">2× Free Spins Chance</span>
+              {spinning || fsActive ? (
+                <>
+                  <Pause className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{fsActive ? `FS ${fsSpinsLeft}` : 'Spin...'}</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-4 w-4 shrink-0 fill-current" />
+                  <span>SPIN</span>
+                </>
+              )}
             </button>
 
-            <button
-              type="button"
-              disabled={spinning || fsActive}
-              onClick={() => {
-                playSound('click')
-                setFeatureBuyOpen(true)
-              }}
-              className="flex flex-col justify-center rounded-xl border border-amber-300/70 bg-gradient-to-r from-rose-600/85 via-fuchsia-600/80 to-amber-500/85 px-2.5 py-2 text-left text-white disabled:opacity-45"
-            >
-              <span className="text-[10px] font-black uppercase text-amber-100">Feature Buy (3 Tiers)</span>
-              <span className="text-xs font-black tabular-nums">From {formatCompactGc(anteSpinCost)}</span>
-            </button>
+            {/* Turbo + Feature Buy Quick Pills */}
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  toggleTurboMode()
+                }}
+                aria-pressed={turboMode}
+                aria-label={turboMode ? 'Disable turbo mode' : 'Enable turbo mode'}
+                className={`flex h-11 w-11 flex-col items-center justify-center rounded-xl border text-[9px] font-black uppercase transition active:scale-95 ${
+                  turboMode
+                    ? 'border-amber-300 bg-amber-400/25 text-amber-200'
+                    : 'border-white/15 bg-white/5 text-slate-300'
+                }`}
+              >
+                <Zap className={`h-3.5 w-3.5 ${turboMode ? 'fill-current' : ''}`} />
+                <span>Turbo</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={spinning || fsActive}
+                onClick={() => {
+                  playSound('click')
+                  setFeatureBuyOpen(true)
+                }}
+                aria-label="Open Celestial Feature Buy"
+                className="flex h-11 w-11 flex-col items-center justify-center rounded-xl border border-amber-300/70 bg-gradient-to-b from-rose-600/85 via-fuchsia-600/80 to-amber-500/85 text-[9px] font-black uppercase text-white active:scale-95 disabled:opacity-45"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-yellow-200" />
+                <span>Buy</span>
+              </button>
+            </div>
           </div>
 
-          {/* Unified Bottom Betting Console (Adaptive High-Roller Stakes + Auto-Spin + Primary SPIN CTA) */}
-          <div className="flex flex-col gap-1.5 rounded-2xl border border-amber-300/30 bg-slate-950/75 p-2 backdrop-blur-md sm:p-2.5">
+          {/* Unified Desktop Bottom Betting Console (lg+) */}
+          <div className="hidden flex-col gap-1.5 rounded-2xl border border-amber-300/30 bg-slate-950/75 p-2 backdrop-blur-md sm:p-2.5 lg:flex">
             <div className="flex flex-wrap items-center justify-between gap-2">
               {/* Stake Controls + Adaptive High-Roller Quick Stakes */}
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">

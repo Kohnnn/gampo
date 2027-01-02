@@ -237,6 +237,8 @@ export function SlotCinemaConsole({
   const autoPopoverRef = useRef<HTMLDivElement>(null)
   const autoMobilePopoverRef = useRef<HTMLDivElement>(null)
   const slamRingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const spinLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const spinLongPressTriggeredRef = useRef(false)
 
   const musicEnabled = bgmEnabled || mixSnapshot.musicEnabled
   const musicActive = musicEnabled && !soundMuted
@@ -254,6 +256,7 @@ export function SlotCinemaConsole({
   useEffect(() => () => {
     stopAmbientTheme()
     if (slamRingTimerRef.current) clearTimeout(slamRingTimerRef.current)
+    if (spinLongPressTimerRef.current) clearTimeout(spinLongPressTimerRef.current)
   }, [])
 
   useEffect(() => {
@@ -397,6 +400,10 @@ export function SlotCinemaConsole({
   const freeSpinDenom = Math.max(freeSpinsTotal, freeSpinsRemaining)
 
   const handlePrimarySpinClick = () => {
+    if (spinLongPressTriggeredRef.current) {
+      spinLongPressTriggeredRef.current = false
+      return
+    }
     if (spinning && !isHoldAndWin) {
       triggerHaptic('slamStop')
       setSlamRingFlash(true)
@@ -410,6 +417,33 @@ export function SlotCinemaConsole({
     }
     triggerHaptic('tap')
     onSpin()
+  }
+
+  const clearSpinLongPress = () => {
+    if (spinLongPressTimerRef.current) {
+      clearTimeout(spinLongPressTimerRef.current)
+      spinLongPressTimerRef.current = null
+    }
+  }
+
+  const handleMobileSpinPointerDown = () => {
+    clearSpinLongPress()
+    spinLongPressTriggeredRef.current = false
+    spinLongPressTimerRef.current = setTimeout(() => {
+      spinLongPressTimerRef.current = null
+      spinLongPressTriggeredRef.current = true
+      triggerHaptic('teasePulse')
+      playSound('click')
+      if (autoActive) {
+        onStopAuto()
+      } else if (speed === 'normal') {
+        onSelectSpeed('turbo')
+      } else if (!spinning && !isFreeSpins && !isHoldAndWin) {
+        onStartAuto(autoConfig)
+      } else {
+        onSelectSpeed('normal')
+      }
+    }, 450)
   }
 
   const handleCycleMobileSpeed = () => {
@@ -584,7 +618,7 @@ export function SlotCinemaConsole({
   return (
     <>
       <div
-        className="relative overflow-x-clip border-t border-white/12 bg-gradient-to-b from-[#111829] via-[#0a0f1c] to-[#060912] px-2 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] text-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:px-3 sm:py-1.5 sm:pb-1.5"
+        className="sticky bottom-0 z-30 overflow-x-clip border-t border-white/12 bg-[var(--bg-panel)]/95 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-md sm:px-3 sm:py-1.5 sm:pb-1.5 md:static md:z-auto md:bg-gradient-to-b md:from-[#111829] md:via-[#0a0f1c] md:to-[#060912]"
         aria-label="Slot cinema control console"
       >
         <style>{`
@@ -601,7 +635,7 @@ export function SlotCinemaConsole({
         <div
           ref={autoMobilePopoverRef}
           data-mobile-thumb-deck="true"
-          className="flex flex-col gap-2 sm:hidden"
+          className="flex flex-col gap-1.5 sm:hidden"
         >
           {/* Compact utility micro-strip (keeps 100% of secondary features accessible on phones) */}
           <div className="flex min-w-0 items-center justify-between gap-1">
@@ -958,6 +992,11 @@ export function SlotCinemaConsole({
               <button
                 type="button"
                 data-testid="slot-spin-btn-mobile"
+                onPointerDown={handleMobileSpinPointerDown}
+                onPointerUp={clearSpinLongPress}
+                onPointerCancel={clearSpinLongPress}
+                onPointerLeave={clearSpinLongPress}
+                onContextMenu={(e) => e.preventDefault()}
                 onClick={handlePrimarySpinClick}
                 aria-label={
                   isHoldAndWin

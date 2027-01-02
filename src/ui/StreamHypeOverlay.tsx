@@ -161,7 +161,7 @@ export function StreamHypeOverlay({ liveDrawerOpen = false }: StreamHypeOverlayP
       {/* Top-Right Non-Blocking Broadcast HUD + Compact Reactive Crowd Chat Ticker (never overlaps Spin or mobile Bet Slip) */}
       <aside
         aria-label="Stream broadcast HUD"
-        className={`pointer-events-none fixed top-[60px] z-30 flex max-w-[calc(100vw-1.25rem)] flex-col-reverse items-end gap-2 transition-[right] duration-200 md:top-[64px] ${rightOffsetClass}`}
+        className={`pointer-events-none fixed top-[60px] z-30 hidden max-w-[calc(100vw-1.25rem)] flex-col-reverse items-end gap-2 transition-[right] duration-200 md:top-[64px] md:flex ${rightOffsetClass}`}
       >
         {/* Reactive Live Crowd Chat Ticker (compact fading feed, 1-click collapsible) */}
         <AnimatePresence>

@@ -11,6 +11,7 @@ import {
   parlayBoostPercent,
   quoteSlip,
   settleTicket,
+  simulateMatchHighlights,
   SPORTSBOOK_STORAGE_KEY,
   stepLiveSim,
   STRICT_SPORTSBOOK_RTP,
@@ -624,5 +625,85 @@ describe('core/sportsbookEngine — Math, Tickets, Cashout & Strict ~96% RTP Cal
         })
       }
     }
+  })
+})
+
+describe('core/sportsbookEngine — simulateMatchHighlights (8-beat Kickoff Sim)', () => {
+  it('is 100% deterministic for the same (fixture, seed) and produces 8 monotonic sport-aware beats', () => {
+    const feed = normalizeFreeFeedPayload(buildRealisticFreeFeedPayload(), { nowMs: FIXED_NOW })
+    const nbaFixture = feed.fixtures.find((f) => f.sport === 'Basketball')!
+    const soccerFixture = feed.fixtures.find((f) => f.sport === 'Soccer' && f.status !== 'live')!
+
+    const runA = simulateMatchHighlights(soccerFixture, 'kickoff-seed-42')
+    const runB = simulateMatchHighlights(soccerFixture, 'kickoff-seed-42')
+    expect(runA).toEqual(runB)
+    expect(runA.beats).toHaveLength(8)
+    expect(runA.beats[7].highlightTone).toBe('whistle')
+    expect(runA.beats[7].homeScore).toBe(runA.finalHomeScore)
+    expect(runA.beats[7].awayScore).toBe(runA.finalAwayScore)
+
+    // Verify strict monotonicity across all 8 beats for both Soccer (starting 0-0) and live NBA (starting 72-68)
+    for (const fixture of [soccerFixture, nbaFixture]) {
+      const sim = simulateMatchHighlights(fixture, 'mono-check-77')
+      expect(sim.beats).toHaveLength(8)
+
+      let prevHome = fixture.status === 'live' ? fixture.homeScore : 0
+      let prevAway = fixture.status === 'live' ? fixture.awayScore : 0
+      for (const beat of sim.beats) {
+        expect(beat.homeScore).toBeGreaterThanOrEqual(prevHome)
+        expect(beat.awayScore).toBeGreaterThanOrEqual(prevAway)
+        expect(beat.minute.length).toBeGreaterThan(0)
+        expect(beat.eventLabel.length).toBeGreaterThan(0)
+        prevHome = beat.homeScore
+        prevAway = beat.awayScore
+      }
+
+      if (sim.winnerSide === 'home') {
+        expect(sim.finalHomeScore).toBeGreaterThan(sim.finalAwayScore)
+      } else if (sim.winnerSide === 'away') {
+        expect(sim.finalAwayScore).toBeGreaterThan(sim.finalHomeScore)
+      } else {
+        expect(sim.finalHomeScore).toBe(sim.finalAwayScore)
+      }
+    }
+  })
+
+  it('calibrates simulated winners cleanly to Strict ~96% odds across 2,000 deterministic seeds', () => {
+    const feed = normalizeFreeFeedPayload(buildRealisticFreeFeedPayload(), { nowMs: FIXED_NOW })
+    // Real Madrid vs Arsenal: Home 1.95, Draw 3.60, Away 3.90 (bookmaker overround ~4.7%)
+    const soccerFixture = feed.fixtures.find((f) => f.homeTeam === 'Real Madrid')!
+    const homeOdds = soccerFixture.markets.moneyline.find((m) => m.side === 'home')!.odds
+    const drawOdds = soccerFixture.markets.moneyline.find((m) => m.side === 'draw')!.odds
+    const awayOdds = soccerFixture.markets.moneyline.find((m) => m.side === 'away')!.odds
+
+    const sample = simulateMatchHighlights(soccerFixture, 'cal-probe')
+    expect(sample.calibratedProbs.home + sample.calibratedProbs.draw + sample.calibratedProbs.away).toBeCloseTo(1, 3)
+    expect(sample.strictExpectedRtp).toBeLessThanOrEqual(STRICT_SPORTSBOOK_RTP + 0.001)
+    expect(sample.strictExpectedRtp).toBeGreaterThan(0.92)
+
+    const trials = 2000
+    let homeWins = 0
+    let draws = 0
+    let awayWins = 0
+    for (let i = 0; i < trials; i += 1) {
+      const res = simulateMatchHighlights(soccerFixture, `strict-mc-${i}`)
+      if (res.winnerSide === 'home') homeWins += 1
+      else if (res.winnerSide === 'draw') draws += 1
+      else awayWins += 1
+    }
+
+    // Favorite (1.95) wins strictly more often than underdog (3.90)
+    expect(homeWins).toBeGreaterThan(awayWins)
+
+    // Empirical RTP on each moneyline outcome aligns cleanly around ~95-96% Strict calibration
+    const homeEmpiricalRtp = (homeWins / trials) * homeOdds
+    const drawEmpiricalRtp = (draws / trials) * drawOdds
+    const awayEmpiricalRtp = (awayWins / trials) * awayOdds
+    expect(homeEmpiricalRtp).toBeGreaterThan(0.88)
+    expect(homeEmpiricalRtp).toBeLessThan(1.03)
+    expect(drawEmpiricalRtp).toBeGreaterThan(0.86)
+    expect(drawEmpiricalRtp).toBeLessThan(1.05)
+    expect(awayEmpiricalRtp).toBeGreaterThan(0.86)
+    expect(awayEmpiricalRtp).toBeLessThan(1.05)
   })
 })

@@ -2552,9 +2552,9 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   return (
     <div className="min-h-screen overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <main className="mx-auto max-w-[1440px] px-2.5 py-1.5 sm:px-4 sm:py-2 lg:px-5">
-        {/* Top Cinema Breadcrumb & Slot Header Bar (Single clean sleek row) */}
+        {/* Top Cinema Breadcrumb & Slot Header Bar (Desktop >= md; mobile uses M1 44px mini-header) */}
         <header
-          className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border bg-[var(--bg-panel)]/90 px-3 py-1.5 shadow-lg backdrop-blur-md"
+          className="mb-1.5 hidden flex-wrap items-center justify-between gap-1.5 rounded-2xl border bg-[var(--bg-panel)]/90 px-3 py-1.5 shadow-lg backdrop-blur-md md:flex"
           style={{ borderColor: `${template.atmosphere.accentHex}38` }}
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -2718,7 +2718,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         <section
           ref={cinemaRef}
           aria-label={`${template.title} 16:9 cinema stage`}
-          className={`overflow-hidden rounded-2xl border bg-[#060912] shadow-2xl ${
+          className={`overflow-x-clip rounded-2xl border bg-[#060912] shadow-2xl ${
             isFullscreen ? 'flex h-screen flex-col justify-between rounded-none border-0' : ''
           }`}
           style={{
@@ -2736,10 +2736,10 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                 cabinetRef.current?.slamStop()
               }
             }}
-            className={`relative w-full overflow-hidden bg-[#060912] ${
+            className={`relative w-full overflow-hidden rounded-t-2xl bg-[#060912] ${
               isFullscreen
-                ? 'flex-1'
-                : 'h-[min(calc(100dvh-310px),440px)] min-h-[320px] sm:h-[min(calc(100dvh-260px),480px)] md:h-[min(calc(100dvh-225px),560px)] md:min-h-[340px]'
+                ? 'flex-1 rounded-none'
+                : 'h-[min(calc(100dvh-195px),490px)] min-h-[290px] md:h-[min(calc(100dvh-225px),560px)] md:min-h-[340px]'
             } ${busy && !preBonusOffer ? 'cursor-pointer' : ''}`}
           >
             <PixiSlotCabinet
@@ -2764,6 +2764,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               orbHistory={orbHistory}
               roamingWilds={roamingWilds}
               onSpinComplete={handleSpinComplete}
+              onRequestSpin={handlePrimarySpin}
               onWinCountUp={(val) => setLastWin(round2(val))}
               onMilestoneWin={({ roundKey, multiplier, payoutGc }) => {
                 if (replayModeRef.current) return

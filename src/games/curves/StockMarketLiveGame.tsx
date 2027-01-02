@@ -15,6 +15,7 @@ import {
   Radio,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Square,
   Timer,
   TrendingDown,
@@ -27,6 +28,7 @@ import {
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { getGame } from '../../core/catalog'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
@@ -490,6 +492,7 @@ export function StockMarketLiveGame() {
   )
   const [bigWin, setBigWin] = useState<StockBigWinState | null>(null)
   const [selectedCandle, setSelectedCandle] = useState<FinishedCandle | null>(null)
+  const [mobileControlsOpen, setMobileControlsOpen] = useState<boolean>(false)
 
   const quickStakes = useMemo(() => getAdaptiveQuickStakes(balance), [balance])
   const activeTickerMeta = getStockTickerMeta(tickerId)
@@ -897,6 +900,7 @@ export function StockMarketLiveGame() {
         `${windowLabel} Live Hybrid ${tickerMeta.pairLabel} Candle #${roundNumber} · Open ${formatTickerQuote(anim.openPrice, chosenTickerId)} · Riding ${activeDirection === 'UP' ? 'UP ▲' : 'DOWN ▼'}…`,
       )
       // NYSE Opening Brass Bell chime
+      triggerHaptic('spinKick')
       playSound('bankerRing', { rate: 1.08, volumeScale: 0.78 })
 
       settleTimerRef.current = window.setTimeout(() => {
@@ -997,6 +1001,7 @@ export function StockMarketLiveGame() {
           }
 
           if (net > 0) {
+            triggerHaptic('win')
             if (mult >= 1.55) {
               setBigWin({
                 amount: finalReturn,
@@ -1119,6 +1124,7 @@ export function StockMarketLiveGame() {
             })
           }
 
+          triggerHaptic('win')
           playSound(Math.abs(finalPct) >= 48 || nextStreak >= 3 ? 'bigwin' : 'win')
           setHostMood(Math.abs(finalPct) >= 48 || nextStreak >= 3 ? 'bigwin' : 'win')
           setHostCallout(
@@ -1230,6 +1236,16 @@ export function StockMarketLiveGame() {
     startCandleRound('instant', amount)
   }, [placeStake, roundPhase, stakeInput, startCandleRound])
 
+  const handleQuickDirectionTrade = useCallback(
+    (targetDir: MarketDirection) => {
+      if (roundPhase === 'live') return
+      directionRef.current = targetDir
+      setDirection(targetDir)
+      handleInstantTrade()
+    },
+    [handleInstantTrade, roundPhase],
+  )
+
   // Cash Out Portfolio back into walletStore anytime between rounds
   const handleCollectPortfolio = useCallback(() => {
     if (roundPhase === 'live') return
@@ -1270,6 +1286,7 @@ export function StockMarketLiveGame() {
       commission,
       multiplier: mult,
     })
+    triggerHaptic(netDelta > 0 ? 'win' : 'cashout')
 
     pushSessionPnlDelta(netDelta)
 
@@ -1803,9 +1820,50 @@ export function StockMarketLiveGame() {
       results={results}
       turboMode={false}
     >
-      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-2.5">
-        {/* TOP WALL STREET CONTROL BAR: Unified LIVE HYBRID Badge + Round Window + 5 Live Tickers */}
-        <div className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 shadow-inner">
+      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-2 lg:gap-2.5">
+        {/* MOBILE (< lg) COMPACT HORIZONTAL ASSET CHIPS STRIP */}
+        <div
+          role="tablist"
+          aria-label="Mobile Stock Market Live hybrid tickers"
+          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:hidden"
+        >
+          {STOCK_LIVE_TICKERS.map((id) => {
+            const meta = getStockTickerMeta(id)
+            const selected = tickerId === id
+            const isIndex = id === 'GAMPO-100'
+            return (
+              <button
+                key={`mob-sm-${id}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                disabled={isLive}
+                onClick={() => {
+                  playSound('click')
+                  setTickerId(id)
+                  setRoundOpenPrice(null)
+                  setRoundRawDeltaPct(0)
+                }}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-black transition disabled:opacity-45 ${
+                  selected
+                    ? isIndex
+                      ? 'border-cyan-400/80 bg-cyan-500/18 text-cyan-100'
+                      : 'border-[#10e87b]/80 bg-[#10e87b]/16 text-white'
+                    : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+                }`}
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: meta.accentHex }}
+                />
+                <span>{isIndex ? 'GAMPO-100' : id}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* DESKTOP (lg+) TOP WALL STREET CONTROL BAR */}
+        <div className="hidden flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 shadow-inner lg:flex">
           {/* Row 1: Unified LIVE HYBRID Glowing Badge + Live Anchor Chip + Fast Round Window */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
@@ -1907,8 +1965,8 @@ export function StockMarketLiveGame() {
           </div>
         </div>
 
-        {/* TOP WALL STREET BROADCAST STUDIO RIBBON: Elena Floor Anchor + Live Streak Pill + Crowd Sentiment */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#22d3ee]/25 bg-gradient-to-r from-[#09131e] via-[#0d1929] to-[#09131e] p-2 shadow-[0_14px_34px_rgba(0,0,0,0.45)]">
+        {/* TOP WALL STREET BROADCAST STUDIO RIBBON (Desktop above chart; hidden on < lg so chart is FIRST on top!) */}
+        <div className="hidden flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#22d3ee]/25 bg-gradient-to-r from-[#09131e] via-[#0d1929] to-[#09131e] p-2 shadow-[0_14px_34px_rgba(0,0,0,0.45)] lg:flex">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <div className="flex w-full flex-col gap-0.5 sm:w-auto">
               <div className="flex items-center gap-1.5 px-1 text-[9.5px] font-black uppercase tracking-[0.16em] text-cyan-300">
@@ -2004,10 +2062,10 @@ export function StockMarketLiveGame() {
 
         {/* MAIN ARENA SPLIT: Stage-First Canvas Right (order-1 mobile), Trading Portfolio Cockpit Left (order-2 mobile) */}
         <div className="grid min-w-0 gap-3 lg:grid-cols-[326px_minmax(0,1fr)] lg:items-start">
-          {/* LEFT: COMPOUNDING PORTFOLIO & 1-CLICK TRADING COCKPIT */}
+          {/* LEFT: DESKTOP COMPOUNDING PORTFOLIO & 1-CLICK TRADING COCKPIT (100% intact on lg+) */}
           <section
             aria-label="Stock Market Live trading cockpit"
-            className="order-2 flex min-w-0 flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-3 shadow-[0_14px_34px_rgba(0,0,0,0.42)] lg:order-1"
+            className="hidden min-w-0 flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-3 shadow-[0_14px_34px_rgba(0,0,0,0.42)] lg:order-1 lg:flex"
           >
             {/* COMPOUNDING MODE TOGGLE: COMPOUND PORTFOLIO vs SINGLE ROUND */}
             <div className="space-y-1">
@@ -2509,7 +2567,7 @@ export function StockMarketLiveGame() {
               {/* 60fps Canvas 2D Stage */}
               <div
                 ref={canvasHostRef}
-                className="relative h-[250px] w-full min-w-0 sm:h-[300px] lg:h-[310px] 2xl:h-[365px]"
+                className="relative h-[34dvh] min-h-[195px] w-full min-w-0 sm:h-[300px] lg:h-[310px] 2xl:h-[365px]"
               >
                 <canvas
                   ref={canvasRef}
@@ -2743,6 +2801,277 @@ export function StockMarketLiveGame() {
               </div>
             </div>
           </div>
+        </div>
+
+        {/* MOBILE (< lg) STICKY BOTTOM DUAL THUMB TRIGGER BAR + EXPANDABLE CONTROLS */}
+        <div
+          aria-label="Mobile Stock Market Live trade bar"
+          className="sticky bottom-0 z-30 mt-1 w-full min-w-0 space-y-2 rounded-t-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/96 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-12px_30px_rgba(0,0,0,0.5)] backdrop-blur-md lg:hidden"
+        >
+          <AnimatePresence>
+            {mobileControlsOpen && (
+              <motion.div
+                initial={reducedMotion ? { opacity: 1 } : { opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                className="max-h-[46dvh] space-y-2.5 overflow-y-auto border-b border-[var(--border)] pb-2.5"
+              >
+                {/* Compound vs Single Mode */}
+                <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-1">
+                  <button
+                    type="button"
+                    disabled={isLive}
+                    onClick={() => {
+                      playSound('click')
+                      setPlayStyle('compound')
+                    }}
+                    className={`rounded-lg py-1.5 text-[10px] font-black uppercase ${
+                      playStyle === 'compound'
+                        ? 'bg-[#fde047]/20 text-[#fef08a]'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    Compound Portfolio
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isLive}
+                    onClick={() => {
+                      playSound('click')
+                      setPlayStyle('single')
+                    }}
+                    className={`rounded-lg py-1.5 text-[10px] font-black uppercase ${
+                      playStyle === 'single'
+                        ? 'bg-cyan-500/20 text-cyan-200'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    Single Round
+                  </button>
+                </div>
+
+                {/* Stake Input + Quick Chips */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-slate-300">Practice Stake (GC)</span>
+                    <span className="font-mono text-[10.5px] font-bold text-slate-300 tabular-nums">
+                      Bal {formatCompactGc(balance)}
+                    </span>
+                  </div>
+                  <div className="flex items-center overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-input)]">
+                    <input
+                      type="number"
+                      min={1}
+                      max={Math.max(1, balance)}
+                      step="any"
+                      disabled={isLive}
+                      aria-label="Mobile stock practice stake"
+                      value={stakeInput}
+                      onChange={(e) => changeStake(Number(e.target.value))}
+                      className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-xs font-extrabold text-white outline-none tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      disabled={isLive}
+                      onClick={() => {
+                        playSound('chip')
+                        changeStake(Math.max(1, round2(safeStake / 2)))
+                      }}
+                      className="border-l border-[var(--border)] px-2.5 py-1.5 text-[11px] font-bold text-slate-300"
+                    >
+                      ½
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isLive}
+                      onClick={() => {
+                        playSound('chip')
+                        changeStake(round2(safeStake * 2))
+                      }}
+                      className="border-l border-[var(--border)] px-2.5 py-1.5 text-[11px] font-bold text-slate-300"
+                    >
+                      2×
+                    </button>
+                  </div>
+                  <div className={`grid gap-1 ${quickStakes.length >= 6 ? 'grid-cols-6' : 'grid-cols-4'}`}>
+                    {quickStakes.map((chip) => (
+                      <button
+                        key={`mob-sm-s-${chip.label}`}
+                        type="button"
+                        disabled={isLive || chip.amount > balance}
+                        onClick={() => {
+                          playSound('chip')
+                          changeStake(chip.amount)
+                        }}
+                        className={`min-w-0 truncate rounded-md border py-1 text-[10px] font-black tabular-nums ${
+                          Math.abs(safeStake - chip.amount) < 0.01
+                            ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)]'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-300'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Round Window Presets + Auto-Ride */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
+                    {LIVE_ROUND_WINDOWS.map((win) => (
+                      <button
+                        key={`mob-sm-w-${win.label}`}
+                        type="button"
+                        disabled={isLive}
+                        onClick={() => {
+                          playSound('click')
+                          setLiveRoundWindowSec(win.sec)
+                        }}
+                        className={`rounded-md border px-2 py-1 font-mono text-[10px] font-black ${
+                          liveRoundWindowSec === win.sec
+                            ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-400'
+                        }`}
+                      >
+                        {win.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!hasPortfolio && !autoRide}
+                    onClick={handleToggleAutoRide}
+                    className={`rounded-lg border px-2.5 py-1 text-[10px] font-black uppercase disabled:opacity-40 ${
+                      autoRide
+                        ? 'border-[#fb5672] bg-[#fb5672]/20 text-[#fda4af]'
+                        : 'border-cyan-400/45 bg-cyan-500/12 text-cyan-200'
+                    }`}
+                  >
+                    {autoRide ? 'Stop Auto' : 'Auto-Ride'}
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Compact Stake & Window Pill + Controls Toggle */}
+          <div className="flex items-center justify-between gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                setMobileControlsOpen((v) => !v)
+              }}
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/90 px-2.5 py-1.5 text-left"
+            >
+              <span className="truncate font-mono text-[11px] font-black text-white tabular-nums">
+                {hasPortfolio
+                  ? `Port ${formatCompactGc(portfolioValue)}`
+                  : formatCompactGc(safeStake)}{' '}
+                · {activeWindowLabel}
+              </span>
+              {hasPortfolio && (
+                <span
+                  className={`shrink-0 rounded px-1 py-0.5 font-mono text-[9.5px] font-black tabular-nums ${
+                    portfolioPnl >= 0
+                      ? 'bg-[#10e87b]/18 text-[#6ee7b7]'
+                      : 'bg-[#fb5672]/18 text-[#fda4af]'
+                  }`}
+                >
+                  {portfolioRoiPct >= 0 ? '+' : ''}
+                  {portfolioRoiPct.toFixed(0)}%
+                </span>
+              )}
+            </button>
+
+            {hasPortfolio && !isLive && (
+              <button
+                type="button"
+                onClick={handleSwitchDirection}
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-cyan-400/50 bg-cyan-500/14 px-2 py-1.5 text-[10.5px] font-black text-cyan-200"
+              >
+                <ArrowLeftRight className="h-3 w-3" />
+                <span>{direction === 'UP' ? 'BULL' : 'BEAR'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              aria-expanded={mobileControlsOpen}
+              onClick={() => {
+                playSound('click')
+                setMobileControlsOpen((v) => !v)
+              }}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-black transition ${
+                mobileControlsOpen
+                  ? 'border-[#10e87b]/70 bg-[#10e87b]/16 text-[#6ee7b7]'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-200'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>⚙ Controls</span>
+            </button>
+          </div>
+
+          {/* Giant Dual Thumb Triggers: UP / BULL ↑ & DOWN / BEAR ↓ (or Cash Out Portfolio when active!) */}
+          {hasPortfolio && playStyle === 'compound' ? (
+            <div className="grid grid-cols-2 gap-2">
+              <motion.button
+                type="button"
+                disabled={isLive}
+                whileTap={reducedMotion ? undefined : { scale: 0.97 }}
+                onClick={handleCollectPortfolio}
+                className="flex min-h-[48px] min-w-0 items-center justify-center gap-1.5 rounded-xl border border-[#fde047]/85 bg-gradient-to-b from-[#fef08a] via-[#f59e0b] to-[#b45309] px-2.5 py-2 text-xs font-black uppercase tracking-wide text-[#1a1102] shadow-[0_6px_20px_rgba(245,158,11,0.38)] disabled:opacity-45"
+              >
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span className="truncate">
+                  Cash Out {formatCompactGc(collectPreview.netCollect)}
+                </span>
+              </motion.button>
+              <motion.button
+                type="button"
+                disabled={isLive}
+                whileTap={reducedMotion ? undefined : { scale: 0.97 }}
+                onClick={() => startCandleRound('portfolio')}
+                className={`flex min-h-[48px] min-w-0 items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-black uppercase tracking-wide disabled:opacity-45 ${
+                  direction === 'UP'
+                    ? 'bg-gradient-to-b from-[#10e87b] to-[#059669] text-[#031d10] shadow-[0_6px_20px_rgba(16,232,123,0.32)]'
+                    : 'bg-gradient-to-b from-[#fb5672] to-[#be123c] text-white shadow-[0_6px_20px_rgba(251,86,114,0.32)]'
+                }`}
+              >
+                <Play className="h-4 w-4 shrink-0 fill-current" />
+                <span className="truncate">
+                  {isLive
+                    ? `${roundRemainingSec.toFixed(1)}s…`
+                    : `Ride ${direction === 'UP' ? 'BULL ↑' : 'BEAR ↓'}`}
+                </span>
+              </motion.button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <motion.button
+                type="button"
+                disabled={isLive || balance < 1}
+                whileTap={reducedMotion ? undefined : { scale: 0.97 }}
+                onClick={() => handleQuickDirectionTrade('UP')}
+                className="flex min-h-[48px] min-w-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#10e87b] to-[#059669] px-3 py-2 text-sm font-black tracking-wide text-[#031d10] shadow-[0_6px_20px_rgba(16,232,123,0.32)] disabled:opacity-45"
+              >
+                <TrendingUp className="h-4 w-4 shrink-0" />
+                <span className="truncate">{isLive ? `${roundRemainingSec.toFixed(1)}s…` : 'UP / BULL ↑'}</span>
+              </motion.button>
+              <motion.button
+                type="button"
+                disabled={isLive || balance < 1}
+                whileTap={reducedMotion ? undefined : { scale: 0.97 }}
+                onClick={() => handleQuickDirectionTrade('DOWN')}
+                className="flex min-h-[48px] min-w-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#fb5672] to-[#be123c] px-3 py-2 text-sm font-black tracking-wide text-white shadow-[0_6px_20px_rgba(251,86,114,0.32)] disabled:opacity-45"
+              >
+                <TrendingDown className="h-4 w-4 shrink-0" />
+                <span className="truncate">{isLive ? `${roundRemainingSec.toFixed(1)}s…` : 'DOWN / BEAR ↓'}</span>
+              </motion.button>
+            </div>
+          )}
         </div>
       </div>
 
