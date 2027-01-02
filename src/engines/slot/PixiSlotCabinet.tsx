@@ -12022,17 +12022,20 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     }
 
     if (sig === 'roaming-lanterns') {
+      const isFrost = template.id === 'valkyrie-frost'
       return (
         <div className="space-y-1.5 text-center">
-          <div className="text-[10px] font-black uppercase tracking-wider text-pink-200">LANTERNS</div>
+          <div className={`text-[10px] font-black uppercase tracking-wider ${isFrost ? 'text-cyan-200' : 'text-pink-200'}`}>
+            {isFrost ? 'FROST WILDS' : 'LANTERNS'}
+          </div>
           <div className="grid grid-cols-2 gap-1.5">
-            <div className="rounded-lg border border-pink-400/25 bg-slate-950/65 px-1.5 py-1">
+            <div className={`rounded-lg border ${isFrost ? 'border-cyan-400/25' : 'border-pink-400/25'} bg-slate-950/65 px-1.5 py-1`}>
               <div className="text-[9px] text-slate-400">Active</div>
               <div className="text-sm font-black text-white">{liveLanternCount}</div>
             </div>
-            <div className="rounded-lg border border-pink-400/25 bg-slate-950/65 px-1.5 py-1">
+            <div className={`rounded-lg border ${isFrost ? 'border-cyan-400/25' : 'border-pink-400/25'} bg-slate-950/65 px-1.5 py-1`}>
               <div className="text-[9px] text-slate-400">Peak</div>
-              <div className="text-sm font-black text-pink-300">{liveLanternPeak}×</div>
+              <div className={`text-sm font-black ${isFrost ? 'text-cyan-300' : 'text-pink-300'}`}>{liveLanternPeak}×</div>
             </div>
           </div>
         </div>
