@@ -283,18 +283,20 @@ export function SnakesGame() {
           </motion.div>
         </div>
 
-        <AnimatePresence>
-          {winBurst && (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0 }}
-              className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-xl border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 px-4 py-2 text-xs font-black text-[var(--accent-primary)]"
-            >
-              <Sparkles className="h-4 w-4" /> Crystal Path Won · {winBurst}
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <div className="flex h-9 items-center justify-center overflow-hidden">
+          <AnimatePresence>
+            {winBurst && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0 }}
+                className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-xl border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 px-4 py-1.5 text-xs font-black text-[var(--accent-primary)]"
+              >
+                <Sparkles className="h-4 w-4" /> Crystal Path Won · {winBurst}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
 
         <p className="text-center text-xs font-semibold text-[var(--text-secondary)]" aria-live="polite">
           {message}

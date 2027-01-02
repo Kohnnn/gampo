@@ -295,7 +295,7 @@ export function DiceGame() {
       <div className="mx-auto flex w-full max-w-3xl flex-col justify-between gap-5 py-1">
         {/* Telemetry Header: Hot-Streak Flame Counter + Live Session Profit Sparkline + Recent Rolls */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:min-w-[276px]">
             {/* Hot-Streak Flame Counter */}
             <motion.div
               key={`dice-streak-${winStreak}`}
@@ -414,76 +414,80 @@ export function DiceGame() {
           {/* 3D Brushed-Chrome & Obsidian Telemetry Track Housing */}
           <div className="relative rounded-full border-2 border-slate-300/30 bg-gradient-to-b from-[#334659] via-[#1c2c3c] to-[#0f1a24] p-[7px] shadow-[0_14px_34px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.32),inset_0_-2px_6px_rgba(0,0,0,0.65)]">
             <div className="relative rounded-full border border-black/50 bg-[#09151e] p-2.5 shadow-[inset_0_4px_12px_rgba(0,0,0,0.75)]">
-              {/* Spring-Animated Metallic Hexagonal Rolling Indicator Badge */}
+              {/* Spring-Animated Metallic Hexagonal Rolling Indicator Badge (GPU transform for 0 CLS) */}
               {roll !== null && (
-                <motion.div
-                  initial={false}
-                  animate={{ left: `${cubeLeftPct}%` }}
-                  transition={
-                    turboMode
-                      ? { duration: 0.06 }
-                      : { type: 'spring', stiffness: 310, damping: 24, mass: 0.85 }
-                  }
-                  className="pointer-events-none absolute -top-[82px] z-30 -translate-x-1/2"
-                >
+                <div className="pointer-events-none absolute inset-x-0 -top-[82px] z-30">
                   <motion.div
-                    key={`cube-pulse-${rollSeq}`}
-                    initial={turboMode ? { scale: 1 } : { scale: 0.74, y: 8 }}
-                    animate={{ scale: 1, y: 0 }}
+                    initial={false}
+                    animate={{ x: `${cubeLeftPct}%` }}
                     transition={
                       turboMode
-                        ? { duration: 0.04 }
-                        : { type: 'spring', stiffness: 460, damping: 19 }
+                        ? { duration: 0.06 }
+                        : { type: 'spring', stiffness: 310, damping: 24, mass: 0.85 }
                     }
-                    className="relative flex flex-col items-center"
+                    className="w-full"
                   >
-                    <div
-                      className={`relative grid h-[62px] w-[72px] place-items-center transition-colors duration-150 ${
-                        lastWon
-                          ? 'drop-shadow-[0_0_22px_rgba(0,231,1,0.62)]'
-                          : 'drop-shadow-[0_0_20px_rgba(237,65,99,0.58)]'
-                      }`}
-                    >
-                      <svg
-                        viewBox="0 0 88 76"
-                        className="absolute inset-0 h-full w-full"
-                        aria-hidden="true"
+                    <div className="inline-block -translate-x-1/2">
+                      <motion.div
+                        key={`cube-pulse-${rollSeq}`}
+                        initial={turboMode ? { scale: 1 } : { scale: 0.74, y: 8 }}
+                        animate={{ scale: 1, y: 0 }}
+                        transition={
+                          turboMode
+                            ? { duration: 0.04 }
+                            : { type: 'spring', stiffness: 460, damping: 19 }
+                        }
+                        className="relative flex flex-col items-center"
                       >
-                        <defs>
-                          <linearGradient id="dice-badge-chrome" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor={lastWon ? '#1b4332' : '#4a1829'} />
-                            <stop offset="100%" stopColor={lastWon ? '#0b1f18' : '#220b13'} />
-                          </linearGradient>
-                        </defs>
-                        <polygon
-                          points="44,3 83,21 83,55 44,73 5,55 5,21"
-                          fill="url(#dice-badge-chrome)"
-                          stroke={lastWon ? '#00e701' : '#ed4163'}
-                          strokeWidth="3.5"
-                          strokeLinejoin="round"
+                        <div
+                          className={`relative grid h-[62px] w-[72px] place-items-center transition-colors duration-150 ${
+                            lastWon
+                              ? 'drop-shadow-[0_0_22px_rgba(0,231,1,0.62)]'
+                              : 'drop-shadow-[0_0_20px_rgba(237,65,99,0.58)]'
+                          }`}
+                        >
+                          <svg
+                            viewBox="0 0 88 76"
+                            className="absolute inset-0 h-full w-full"
+                            aria-hidden="true"
+                          >
+                            <defs>
+                              <linearGradient id="dice-badge-chrome" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor={lastWon ? '#1b4332' : '#4a1829'} />
+                                <stop offset="100%" stopColor={lastWon ? '#0b1f18' : '#220b13'} />
+                              </linearGradient>
+                            </defs>
+                            <polygon
+                              points="44,3 83,21 83,55 44,73 5,55 5,21"
+                              fill="url(#dice-badge-chrome)"
+                              stroke={lastWon ? '#00e701' : '#ed4163'}
+                              strokeWidth="3.5"
+                              strokeLinejoin="round"
+                            />
+                            <polygon
+                              points="44,8 78,24 78,52 44,68 10,52 10,24"
+                              fill="none"
+                              stroke={lastWon ? 'rgba(167,243,208,0.45)' : 'rgba(253,164,175,0.42)'}
+                              strokeWidth="1.2"
+                            />
+                          </svg>
+                          <span
+                            className={`relative z-10 text-[14px] font-black tracking-tight tabular-nums ${
+                              lastWon ? 'text-[#7dff7e]' : 'text-[#ff8aa1]'
+                            }`}
+                          >
+                            {roll.toFixed(2)}
+                          </span>
+                        </div>
+                        <span
+                          className={`-mt-1 h-3 w-1 rounded-full ${
+                            lastWon ? 'bg-[#00e701] shadow-[0_0_8px_#00e701]' : 'bg-[#ed4163] shadow-[0_0_8px_#ed4163]'
+                          }`}
                         />
-                        <polygon
-                          points="44,8 78,24 78,52 44,68 10,52 10,24"
-                          fill="none"
-                          stroke={lastWon ? 'rgba(167,243,208,0.45)' : 'rgba(253,164,175,0.42)'}
-                          strokeWidth="1.2"
-                        />
-                      </svg>
-                      <span
-                        className={`relative z-10 text-[14px] font-black tracking-tight tabular-nums ${
-                          lastWon ? 'text-[#7dff7e]' : 'text-[#ff8aa1]'
-                        }`}
-                      >
-                        {roll.toFixed(2)}
-                      </span>
+                      </motion.div>
                     </div>
-                    <span
-                      className={`-mt-1 h-3 w-1 rounded-full ${
-                        lastWon ? 'bg-[#00e701] shadow-[0_0_8px_#00e701]' : 'bg-[#ed4163] shadow-[0_0_8px_#ed4163]'
-                      }`}
-                    />
                   </motion.div>
-                </motion.div>
+                </div>
               )}
 
               {/* Dual Crimson Loss / Neon-Green Win Telemetry LED Track */}

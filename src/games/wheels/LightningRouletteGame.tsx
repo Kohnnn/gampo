@@ -1903,18 +1903,18 @@ export function LightningRouletteGame() {
                       ))}
                     </div>
 
-                    {/* Settled Scratch Outcome Callout */}
-                    <AnimatePresence>
-                      {scratchCard.settled && (
-                        <motion.div
-                          initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 8 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 ${
-                            scratchCard.payout > 0
-                              ? 'border-[#00e701]/70 bg-[#072615]/92 text-[#dcfce7] shadow-[0_0_24px_rgba(0,231,1,0.25)]'
-                              : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
-                          }`}
-                        >
+                    {/* Settled Scratch Outcome Callout (permanently reserved slot for 0px shift) */}
+                    <div
+                      className={`flex min-h-[54px] flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 transition-colors ${
+                        scratchCard.settled
+                          ? scratchCard.payout > 0
+                            ? 'border-[#00e701]/70 bg-[#072615]/92 text-[#dcfce7] shadow-[0_0_24px_rgba(0,231,1,0.25)]'
+                            : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+                          : 'border-white/10 bg-black/30 text-slate-300'
+                      }`}
+                    >
+                      {scratchCard.settled ? (
+                        <>
                           <div className="flex items-center gap-2">
                             <Sparkles
                               className={`h-4 w-4 ${
@@ -1935,9 +1935,21 @@ export function LightningRouletteGame() {
                           >
                             Scratch Again ({selectedTier.cost} GC)
                           </button>
-                        </motion.div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-2">
+                            <Sparkles className="h-4 w-4 text-amber-300/75" />
+                            <span className="text-xs font-bold text-slate-300">
+                              Reveal 3 matching multipliers to win
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-black text-amber-300 tabular-nums">
+                            {revealedCount} / 9 Revealed
+                          </span>
+                        </>
                       )}
-                    </AnimatePresence>
+                    </div>
 
                     <div className="flex items-center justify-between text-[10px] font-semibold text-[var(--text-muted)]">
                       <span className="inline-flex items-center gap-1">

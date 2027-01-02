@@ -372,16 +372,15 @@ export function VideoPokerGame() {
             </span>
           </button>
 
-          {coachEnabled && phase === 'holding' && (
-            <button
-              type="button"
-              onClick={applyOptimalHold}
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-400/15 py-2 text-xs font-black uppercase tracking-wider text-amber-300 transition hover:bg-amber-400/25"
-            >
-              <Wand2 className="h-3.5 w-3.5" />
-              Apply Optimal Hold
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={!coachEnabled || phase !== 'holding'}
+            onClick={applyOptimalHold}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-400/15 py-2 text-xs font-black uppercase tracking-wider text-amber-300 transition hover:bg-amber-400/25 disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            <Wand2 className="h-3.5 w-3.5" />
+            Apply Optimal Hold
+          </button>
 
           <button
             type="button"
@@ -427,7 +426,7 @@ export function VideoPokerGame() {
             </button>
           </div>
 
-          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+          <div className="no-scrollbar flex min-h-[24px] items-center gap-1.5 overflow-x-auto">
             {results.slice(0, 6).map((item) => (
               <span
                 key={item.id}
@@ -443,14 +442,14 @@ export function VideoPokerGame() {
           </div>
         </div>
 
-        {/* Celebratory Royal Flush / Four-of-a-Kind Neon Burst Banner */}
+        {/* Celebratory Royal Flush / Four-of-a-Kind Neon Burst Banner (floating out-of-flow) */}
         <AnimatePresence>
           {jackpotBanner && (
             <motion.div
               initial={{ opacity: 0, scale: 0.82, y: -8 }}
               animate={{ opacity: 1, scale: [0.96, 1.04, 1], y: 0 }}
               exit={{ opacity: 0, scale: 0.9 }}
-              className="relative z-20 flex items-center gap-2 rounded-xl border-2 border-amber-300 bg-gradient-to-r from-amber-500/30 via-yellow-300/35 to-amber-500/30 px-5 py-2 text-sm font-black tracking-[0.22em] text-amber-100 shadow-[0_0_32px_rgba(251,191,36,0.6)]"
+              className="pointer-events-none absolute left-1/2 top-14 z-30 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-xl border-2 border-amber-300 bg-gradient-to-r from-amber-950/92 via-amber-800/92 to-amber-950/92 px-5 py-2 text-sm font-black tracking-[0.22em] text-amber-100 shadow-[0_0_32px_rgba(251,191,36,0.6)] backdrop-blur-md"
             >
               <Sparkles className="h-4 w-4 text-amber-300" />
               <span>{jackpotBanner}</span>
@@ -461,10 +460,10 @@ export function VideoPokerGame() {
 
         {/* Illuminated Interactive 9-Tier Vegas Paytable Ladder with Live Made-Hand Row Highlight */}
         <div className="relative z-10 w-full max-w-3xl rounded-xl border border-cyan-400/25 bg-[#081226]/90 p-3 shadow-[inset_0_0_24px_rgba(14,165,233,0.12)]">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-black uppercase tracking-[0.16em]">
-            <span className="text-cyan-300/85">Live 9/6 Paytable</span>
+          <div className="mb-2 flex h-6 flex-nowrap items-center justify-between gap-2 overflow-hidden text-[10px] font-black uppercase tracking-[0.16em]">
+            <span className="shrink-0 text-cyan-300/85">Live 9/6 Paytable</span>
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 tabular-nums transition ${
+              className={`inline-flex min-w-0 items-center gap-1.5 truncate rounded-full border px-2.5 py-0.5 tabular-nums transition ${
                 activeWinningTier
                   ? 'border-[#00e701] bg-[#00e701]/20 text-[#00e701] shadow-[0_0_16px_rgba(0,231,1,0.4)]'
                   : previewHoldingTier
@@ -686,60 +685,76 @@ export function VideoPokerGame() {
           })}
         </div>
 
-        {/* Optimal Hold Coach Rationale Bar */}
+        {/* Optimal Hold Coach Rationale Bar (fixed height while coachEnabled so Deal/Draw causes 0px shift) */}
         <AnimatePresence>
-          {coachEnabled && phase === 'holding' && (
+          {coachEnabled && (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 6 }}
-              className="relative z-10 flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-400/40 bg-emerald-950/45 px-4 py-2.5 text-xs backdrop-blur-sm"
+              className="relative z-10 flex h-[112px] w-full max-w-3xl flex-col justify-between gap-2 overflow-hidden rounded-xl border border-emerald-400/40 bg-emerald-950/45 px-4 py-2.5 text-xs backdrop-blur-sm sm:h-[82px] sm:flex-row sm:items-start sm:justify-between"
             >
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 font-black uppercase tracking-wider text-emerald-300">
-                    <GraduationCap className="h-3.5 w-3.5" />
-                    Optimal Play: {optimalHold.handCategory}
+              {phase === 'holding' ? (
+                <>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-nowrap items-center gap-2 overflow-hidden">
+                      <span className="inline-flex min-w-0 items-center gap-1 truncate font-black uppercase tracking-wider text-emerald-300">
+                        <GraduationCap className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">Optimal: {optimalHold.handCategory}</span>
+                      </span>
+                      <span className="shrink-0 rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-black text-amber-300 tabular-nums">
+                        {optimalHold.expectedReturnHint}
+                      </span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-emerald-100/85">
+                      {optimalHold.rationale}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={applyOptimalHold}
+                    disabled={matchesOptimal}
+                    className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[11px] font-black uppercase tracking-wider transition ${
+                      matchesOptimal
+                        ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-300'
+                        : 'bg-amber-400 text-[#1c1202] shadow-[0_0_16px_rgba(251,191,36,0.4)] hover:brightness-110'
+                    }`}
+                  >
+                    <Wand2 className="h-3.5 w-3.5" />
+                    {matchesOptimal ? 'Optimal Locked' : 'Apply Optimal Hold'}
+                  </button>
+                </>
+              ) : (
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 truncate font-bold text-emerald-200/80">
+                    <GraduationCap className="h-4 w-4 shrink-0 text-emerald-300" />
+                    <span className="truncate">Deal a hand for live 9/6 optimal hold analysis</span>
                   </span>
-                  <span className="rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-black text-amber-300 tabular-nums">
-                    {optimalHold.expectedReturnHint}
+                  <span className="shrink-0 text-[10px] font-black uppercase tracking-wider text-emerald-300/70">
+                    Coach Armed
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-emerald-100/85">
-                  {optimalHold.rationale}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={applyOptimalHold}
-                disabled={matchesOptimal}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-[11px] font-black uppercase tracking-wider transition ${
-                  matchesOptimal
-                    ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-300'
-                    : 'bg-amber-400 text-[#1c1202] shadow-[0_0_16px_rgba(251,191,36,0.4)] hover:brightness-110'
-                }`}
-              >
-                <Wand2 className="h-3.5 w-3.5" />
-                {matchesOptimal ? 'Optimal Locked' : 'Apply Optimal Hold'}
-              </button>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
 
         {/* Bottom Draw CTA + Status Pill */}
-        <div className="relative z-10 flex flex-col items-center gap-2.5">
+        <div className="relative z-10 flex w-full flex-col items-center gap-2.5">
           <button
             type="button"
             disabled={phase !== 'holding'}
             onClick={drawCards}
-            className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-primary)] px-8 py-3 text-sm font-black uppercase tracking-wider text-[var(--accent-primary-ink)] shadow-[0_0_24px_rgba(0,231,1,0.38)] transition hover:brightness-110 disabled:opacity-35"
+            className="inline-flex min-w-[230px] items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-6 py-3 text-sm font-black uppercase tracking-wider text-[var(--accent-primary-ink)] shadow-[0_0_24px_rgba(0,231,1,0.38)] transition hover:brightness-110 disabled:opacity-35"
           >
-            <RefreshCw className="h-4 w-4" />
-            Draw {phase === 'holding' ? `(${5 - heldCount} ${5 - heldCount === 1 ? 'card' : 'cards'})` : ''}
+            <RefreshCw className="h-4 w-4 shrink-0" />
+            <span className="tabular-nums">
+              Draw {phase === 'holding' ? `(${5 - heldCount} ${5 - heldCount === 1 ? 'card' : 'cards'})` : ''}
+            </span>
           </button>
 
           <span
-            className={`rounded-full border px-4 py-1 text-xs font-bold ${
+            className={`w-full max-w-md truncate rounded-full border px-4 py-1 text-center text-xs font-bold ${
               phase === 'settled' && currentEvaluation.multiplier > 0
                 ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
                 : phase === 'settled'

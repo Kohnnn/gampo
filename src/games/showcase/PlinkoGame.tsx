@@ -445,7 +445,7 @@ export function PlinkoGame() {
       </div>
 
       {/* Multi-Ball Rapid Barrage Selector (1 | 5 | 10 Balls) */}
-      <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-2.5 space-y-2">
+      <div className="relative space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-2.5">
         <div className="flex items-center justify-between text-[11px]">
           <span className="inline-flex items-center gap-1 font-bold text-[var(--text-secondary)]">
             <Zap className="h-3.5 w-3.5 text-amber-300" />
@@ -511,7 +511,10 @@ export function PlinkoGame() {
         </div>
 
         {barrageAlert && (
-          <p role="alert" className="text-[10.5px] font-bold text-rose-300">
+          <p
+            role="alert"
+            className="pointer-events-none absolute -top-7 right-0 z-20 whitespace-nowrap rounded-md border border-rose-500/60 bg-[#2a0914]/95 px-2.5 py-0.5 text-[10.5px] font-bold text-rose-200 shadow-lg"
+          >
             {barrageAlert}
           </p>
         )}
@@ -646,7 +649,7 @@ export function PlinkoGame() {
           aria-label="Bucket heat trail hit counters"
           className="w-full min-w-0 max-w-full rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/85 px-2.5 py-2"
         >
-          <div className="mb-1.5 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="mb-1.5 flex min-h-[16px] items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
             <span className="inline-flex items-center gap-1">
               <Flame className="h-3 w-3 text-amber-400" />
               <span>Bucket Heat-Trail</span>

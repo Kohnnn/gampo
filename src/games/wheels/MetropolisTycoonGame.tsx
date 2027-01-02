@@ -2532,29 +2532,41 @@ export function MetropolisTycoonGame() {
                     </div>
                   </div>
 
-                  {/* Active Card Popout (Chance / Community Vault / Jail) */}
-                  <AnimatePresence>
-                    {bonusBoard.activeCard && (
-                      <motion.div
-                        key={bonusBoard.activeCard.title + bonusBoard.rollsUsed}
-                        initial={{ opacity: 0, scale: 0.94 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.94 }}
-                        className={`rounded-xl border p-2.5 text-xs ${
-                          bonusBoard.activeCard.tone === 'rose'
-                            ? 'border-rose-400/60 bg-rose-950/60 text-rose-100'
-                            : bonusBoard.activeCard.tone === 'emerald'
-                              ? 'border-emerald-400/60 bg-emerald-950/60 text-emerald-100'
-                              : 'border-amber-400/60 bg-amber-950/55 text-amber-100'
-                        }`}
-                      >
-                        <strong className="block text-[10px] font-black uppercase tracking-wider">
-                          {bonusBoard.activeCard.title}
-                        </strong>
-                        <p className="mt-0.5 font-semibold">{bonusBoard.activeCard.body}</p>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                  {/* Active Card Popout (fixed reserved slot so Chance/Vault cards never shift legend) */}
+                  <div className="flex min-h-[58px] items-center">
+                    <AnimatePresence mode="wait">
+                      {bonusBoard.activeCard ? (
+                        <motion.div
+                          key={bonusBoard.activeCard.title + bonusBoard.rollsUsed}
+                          initial={{ opacity: 0, scale: 0.96 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.96 }}
+                          className={`w-full rounded-xl border p-2.5 text-xs ${
+                            bonusBoard.activeCard.tone === 'rose'
+                              ? 'border-rose-400/60 bg-rose-950/60 text-rose-100'
+                              : bonusBoard.activeCard.tone === 'emerald'
+                                ? 'border-emerald-400/60 bg-emerald-950/60 text-emerald-100'
+                                : 'border-amber-400/60 bg-amber-950/55 text-amber-100'
+                          }`}
+                        >
+                          <strong className="block text-[10px] font-black uppercase tracking-wider">
+                            {bonusBoard.activeCard.title}
+                          </strong>
+                          <p className="mt-0.5 font-semibold">{bonusBoard.activeCard.body}</p>
+                        </motion.div>
+                      ) : (
+                        <motion.div
+                          key="idle-board-card"
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                          className="w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-center text-[11px] font-semibold text-slate-400"
+                        >
+                          Land on Chance or Vault to draw a bonus card
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
 
                   {/* Board Legend */}
                   <div className="grid grid-cols-3 gap-1.5 text-center text-[10px] font-bold">
@@ -2676,8 +2688,8 @@ export function MetropolisTycoonGame() {
                   </AnimatePresence>
                 </div>
 
-                {/* Rolling Win Odometer Payout Banner + Live Studio Status Bar */}
-                <div className="w-full space-y-1.5">
+                {/* Rolling Win Odometer Payout Banner (floating out-of-flow) + Live Studio Status Bar */}
+                <div className="relative w-full">
                   <AnimatePresence>
                     {phase === 'settled' && lastPayout !== null && lastPayout > 0 && (
                       <motion.div
@@ -2685,7 +2697,7 @@ export function MetropolisTycoonGame() {
                         initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 6, scale: 0.96 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0 }}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/60 bg-gradient-to-r from-emerald-500/20 via-amber-400/15 to-emerald-500/20 px-3 py-1.5 shadow-[0_0_22px_rgba(16,185,129,0.28)]"
+                        className="pointer-events-none absolute inset-x-0 bottom-[calc(100%+6px)] z-30 flex items-center justify-between gap-2 rounded-xl border border-emerald-400/60 bg-slate-950/92 px-3 py-1.5 shadow-[0_0_22px_rgba(16,185,129,0.35)] backdrop-blur-md"
                       >
                         <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.14em] text-emerald-200">
                           <Trophy className="h-3.5 w-3.5 text-amber-300" />

@@ -333,25 +333,28 @@ export function CasinoWarGame() {
               {tieSideMult}×
             </span>
           </label>
-          {phase === 'tie' && (
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                disabled={!canAffordWar}
-                onClick={goToWar}
-                className="rounded-lg bg-gradient-to-r from-orange-500 via-amber-400 to-rose-500 py-2 text-xs font-black text-[#1a0d02] transition hover:brightness-110 disabled:opacity-40"
-              >
-                Go to War
-              </button>
-              <button
-                type="button"
-                onClick={surrenderTie}
-                className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] py-2 text-xs font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)]"
-              >
-                Surrender
-              </button>
-            </div>
-          )}
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              disabled={phase !== 'tie' || !canAffordWar}
+              onClick={goToWar}
+              className={`rounded-lg py-2 text-xs font-black transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                phase === 'tie'
+                  ? 'bg-gradient-to-r from-orange-500 via-amber-400 to-rose-500 text-[#1a0d02] hover:brightness-110'
+                  : 'border border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+              }`}
+            >
+              Go to War
+            </button>
+            <button
+              type="button"
+              disabled={phase !== 'tie'}
+              onClick={surrenderTie}
+              className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] py-2 text-xs font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Surrender
+            </button>
+          </div>
         </div>
       }
     >
@@ -379,7 +382,7 @@ export function CasinoWarGame() {
             </span>
 
             <span
-              className={`rounded-full border px-3.5 py-1 text-xs font-bold ${
+              className={`max-w-full truncate rounded-full border px-3.5 py-1 text-xs font-bold ${
                 tone === 'win'
                   ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-300'
                   : tone === 'lose'
@@ -393,7 +396,7 @@ export function CasinoWarGame() {
             </span>
           </div>
 
-          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+          <div className="no-scrollbar flex min-h-[24px] items-center gap-1.5 overflow-x-auto">
             {results.slice(0, 7).map((item) => (
               <span
                 key={item.id}
@@ -409,7 +412,7 @@ export function CasinoWarGame() {
           </div>
         </div>
 
-        {/* Flaming "GO TO WAR" Tie-Breaker Clash Banner */}
+        {/* Flaming "GO TO WAR" Tie-Breaker Clash Banner (floating out-of-flow so cards never shift) */}
         <AnimatePresence>
           {phase === 'tie' && (
             <motion.div
@@ -417,7 +420,7 @@ export function CasinoWarGame() {
               animate={{ opacity: 1, scale: [0.97, 1.03, 1] }}
               exit={{ opacity: 0, scale: 0.85 }}
               transition={{ duration: 0.3 }}
-              className="relative z-20 flex items-center gap-3 rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-rose-600/85 via-orange-500/90 to-amber-500/85 px-6 py-2.5 text-white shadow-[0_0_40px_rgba(249,115,22,0.7)]"
+              className="pointer-events-none absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-rose-600/90 via-orange-500/95 to-amber-500/90 px-6 py-2.5 text-white shadow-[0_0_40px_rgba(249,115,22,0.7)]"
             >
               <Flame className="h-5 w-5 animate-pulse text-yellow-200" />
               <span className="text-sm font-black uppercase tracking-[0.26em] drop-shadow">

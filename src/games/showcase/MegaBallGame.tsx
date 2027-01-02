@@ -1629,8 +1629,8 @@ export function MegaBallGame() {
               </AnimatePresence>
             </div>
 
-            {/* Rolling Win Odometer Payout Banner + Live Studio Status Pill */}
-            <div className="w-full space-y-1.5">
+            {/* Rolling Win Odometer Payout Banner (floating out-of-flow) + Live Studio Status Pill */}
+            <div className="relative w-full">
               <AnimatePresence>
                 {phase === 'settled' && lastReturnGc !== null && lastReturnGc > 0 && (
                   <motion.div
@@ -1638,7 +1638,7 @@ export function MegaBallGame() {
                     initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 6, scale: 0.96 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0 }}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/60 bg-gradient-to-r from-emerald-500/20 via-cyan-400/15 to-amber-400/20 px-3 py-1.5 shadow-[0_0_22px_rgba(16,185,129,0.28)]"
+                    className="pointer-events-none absolute inset-x-0 bottom-[calc(100%+6px)] z-30 flex items-center justify-between gap-2 rounded-xl border border-emerald-400/60 bg-slate-950/92 px-3 py-1.5 shadow-[0_0_22px_rgba(16,185,129,0.35)] backdrop-blur-md"
                   >
                     <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.14em] text-emerald-200">
                       <Trophy className="h-3.5 w-3.5 text-amber-300" />
@@ -2128,27 +2128,33 @@ export function MegaBallGame() {
                     </span>
                   </div>
 
-                  {/* Exact Needed Ball Pills when 1 Away! */}
-                  {ev.oneAwayNumbers.length > 0 && phase !== 'settled' && (
-                    <div className="flex flex-wrap items-center gap-1">
-                      <span className="text-[9px] font-black uppercase tracking-wider text-amber-300">
-                        Need:
+                  {/* Exact Needed Ball Pills when 1 Away (fixed height so cards never jump mid-draw) */}
+                  <div className="flex h-[20px] items-center gap-1 overflow-hidden">
+                    {ev.oneAwayNumbers.length > 0 && phase !== 'settled' ? (
+                      <>
+                        <span className="shrink-0 text-[9px] font-black uppercase tracking-wider text-amber-300">
+                          Need:
+                        </span>
+                        {ev.oneAwayNumbers.slice(0, 4).map((needNum) => (
+                          <span
+                            key={needNum}
+                            className="inline-flex shrink-0 items-center rounded-full border border-amber-300/80 bg-amber-400/20 px-1.5 py-0.5 text-[9.5px] font-black leading-none text-amber-200 tabular-nums"
+                          >
+                            #{needNum}
+                          </span>
+                        ))}
+                        {ev.oneAwayNumbers.length > 4 && (
+                          <span className="shrink-0 text-[9px] font-black text-amber-300">
+                            +{ev.oneAwayNumbers.length - 4}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-[9px] font-semibold text-slate-500/80">
+                        {phase === 'settled' ? 'Card settled' : '5×5 Card'}
                       </span>
-                      {ev.oneAwayNumbers.slice(0, 4).map((needNum) => (
-                        <span
-                          key={needNum}
-                          className="inline-flex items-center rounded-full border border-amber-300/80 bg-amber-400/20 px-1.5 py-0.5 text-[9.5px] font-black text-amber-200 tabular-nums"
-                        >
-                          #{needNum}
-                        </span>
-                      ))}
-                      {ev.oneAwayNumbers.length > 4 && (
-                        <span className="text-[9px] font-black text-amber-300">
-                          +{ev.oneAwayNumbers.length - 4}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                    )}
+                  </div>
 
                   {/* 5×5 Bingo Numbers Grid */}
                   <div className="grid grid-cols-5 gap-1">

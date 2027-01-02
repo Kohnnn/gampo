@@ -329,18 +329,20 @@ export function LotteryGame() {
           {drawing && <span className="text-xs font-bold text-[var(--accent-primary)]">Ball {revealedCount}/7</span>}
         </div>
 
-        <AnimatePresence>
-          {winBurst && !drawing && (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.92 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0 }}
-              className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-xl border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 px-4 py-2 text-xs font-black text-[var(--accent-primary)]"
-            >
-              <Sparkles className="h-4 w-4" /> {winBurst}
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <div className="flex h-9 items-center justify-center overflow-hidden">
+          <AnimatePresence>
+            {winBurst && !drawing && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.92 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0 }}
+                className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-xl border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 px-4 py-1.5 text-xs font-black text-[var(--accent-primary)]"
+              >
+                <Sparkles className="h-4 w-4" /> {winBurst}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {tiers.map(([label, value]) => (

@@ -237,7 +237,7 @@ export function StreamHypeOverlay({ liveDrawerOpen = false }: StreamHypeOverlayP
                 onClick={handleToggleMinimize}
                 aria-label="Expand Stream HUD"
                 title="Expand Stream Broadcast HUD"
-                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-emerald-400/40 bg-[#0d1117]/92 px-2.5 text-[11px] font-black text-[var(--text-primary)] shadow-[0_8px_24px_rgba(0,0,0,0.48)] backdrop-blur-md transition hover:border-emerald-400/75"
+                className="inline-flex h-8 min-w-[138px] items-center justify-between gap-1.5 rounded-full border border-emerald-400/40 bg-[#0d1117]/92 px-2.5 text-[11px] font-black text-[var(--text-primary)] shadow-[0_8px_24px_rgba(0,0,0,0.48)] backdrop-blur-md transition hover:border-emerald-400/75"
               >
                 <span className="relative flex h-2 w-2 shrink-0">
                   {!reducedMotion && (

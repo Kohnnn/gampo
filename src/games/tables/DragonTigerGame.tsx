@@ -1363,29 +1363,31 @@ export function DragonTigerGame() {
                   </span>
                 </motion.div>
 
-                <AnimatePresence mode="wait">
-                  {lastPayoutDelta && !dealing && (
-                    <motion.div
-                      key={`payout-${dealSeq}`}
-                      initial={{ opacity: 0, y: 6, scale: 0.9 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0 }}
-                      className={`rounded-full border px-3 py-1 text-center text-[11px] font-black tabular-nums shadow-lg ${
-                        lastPayoutDelta.net > 0
-                          ? 'border-[#34d399] bg-[#052e20]/95 text-[#6ee7b7]'
+                <div className="flex h-7 items-center justify-center">
+                  <AnimatePresence mode="wait">
+                    {lastPayoutDelta && !dealing && (
+                      <motion.div
+                        key={`payout-${dealSeq}`}
+                        initial={{ opacity: 0, y: 6, scale: 0.9 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0 }}
+                        className={`whitespace-nowrap rounded-full border px-3 py-0.5 text-center text-[11px] font-black tabular-nums shadow-lg ${
+                          lastPayoutDelta.net > 0
+                            ? 'border-[#34d399] bg-[#052e20]/95 text-[#6ee7b7]'
+                            : lastPayoutDelta.halfBack
+                              ? 'border-[#f59e0b] bg-[#361c05]/95 text-[#fde68a]'
+                              : 'border-[#fb7185]/60 bg-[#2d0a14]/95 text-[#fda4af]'
+                        }`}
+                      >
+                        {lastPayoutDelta.net > 0
+                          ? `+${formatCompactGc(lastPayoutDelta.net)}`
                           : lastPayoutDelta.halfBack
-                            ? 'border-[#f59e0b] bg-[#361c05]/95 text-[#fde68a]'
-                            : 'border-[#fb7185]/60 bg-[#2d0a14]/95 text-[#fda4af]'
-                      }`}
-                    >
-                      {lastPayoutDelta.net > 0
-                        ? `+${formatCompactGc(lastPayoutDelta.net)}`
-                        : lastPayoutDelta.halfBack
-                          ? `½ BACK · ${formatCompactGc(lastPayoutDelta.totalReturn)}`
-                          : formatCompactGc(lastPayoutDelta.net)}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                            ? `½ BACK · ${formatCompactGc(lastPayoutDelta.totalReturn)}`
+                            : formatCompactGc(lastPayoutDelta.net)}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
               </div>
 
               {/* TIGER PEDESTAL */}
