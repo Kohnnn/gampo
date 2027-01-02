@@ -45,6 +45,8 @@ const FLAGSHIP_VIGNETTE_SLUGS = [
   'gummy-drops',
   'dragons-fortune',
   'zeus-vs-hades',
+  'cyber-kitsune',
+  'valkyrie-frost',
   'tome-of-life',
 ] as const
 
@@ -56,11 +58,11 @@ const FORBIDDEN_BRAND_PATTERNS: ReadonlyArray<RegExp> = [
 ]
 
 describe('core/gameGuides', () => {
-  it('covers all 79 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
-    expect(GAME_CATALOG).toHaveLength(79)
+  it('covers all 83 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
+    expect(GAME_CATALOG).toHaveLength(83)
     const allGuides = getAllGameGuides()
-    expect(allGuides).toHaveLength(79)
-    expect(Object.keys(GAME_GUIDES)).toHaveLength(79)
+    expect(allGuides).toHaveLength(83)
+    expect(Object.keys(GAME_GUIDES)).toHaveLength(83)
 
     for (const entry of GAME_CATALOG) {
       const guide = getGameGuide(entry.slug)
@@ -103,9 +105,9 @@ describe('core/gameGuides', () => {
     }
   })
 
-  it('wires all 23 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
+  it('wires all 25 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
     const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
-    expect(templateIds).toHaveLength(23)
+    expect(templateIds).toHaveLength(25)
 
     for (const templateId of templateIds) {
       const lookupSlug = templateId === 'tome-of-life' ? 'tomeoflife' : templateId
@@ -196,9 +198,35 @@ describe('core/gameGuides', () => {
     expect(skyBlimp.pillars).toHaveLength(3)
     expect(skyBlimp.pillars[2].visualUrl).toBe('/assets/games/hosts/host-gameshow-win.webp')
     expect(skyBlimp.paytableRows.length).toBeGreaterThanOrEqual(4)
+
+    const kitsune = getGameGuide('cyber-kitsune')
+    expect(kitsune.pillars[0].visualUrl).toBe('/assets/games/slots/vignettes/cyber-kitsune-feature.webp')
+    expect(kitsune.pillars[2].visualUrl).toBe('/assets/games/slots/mascots/cyber-kitsune.webp')
+    expect(kitsune.pillars[2].isMascotPortrait).toBe(true)
+    expect(kitsune.maxWin).toBe('10,000×')
+
+    const valkyrie = getGameGuide('valkyrie-frost')
+    expect(valkyrie.pillars[0].visualUrl).toBe('/assets/games/slots/vignettes/valkyrie-frost-feature.webp')
+    expect(valkyrie.pillars[2].visualUrl).toBe('/assets/games/slots/mascots/valkyrie-frost.webp')
+    expect(valkyrie.pillars[2].isMascotPortrait).toBe(true)
+    expect(valkyrie.maxWin).toBe('12,500×')
+
+    const crapsLive = getGameGuide('craps-live')
+    expect(crapsLive.title).toBe('Craps Live Underground')
+    expect(crapsLive.maxWin).toBe('1,000×')
+    expect(crapsLive.studioSubtitle).toBe('GAMPO VIP TABLES')
+    expect(crapsLive.pillars[2].visualUrl).toBe('/assets/games/hosts/host-roulette-win.webp')
+    expect(crapsLive.paytableRows.length).toBeGreaterThanOrEqual(4)
+
+    const skinRoulette = getGameGuide('skin-roulette')
+    expect(skinRoulette.title).toBe('CS2 Skin Roulette X14')
+    expect(skinRoulette.maxWin).toBe('14×')
+    expect(skinRoulette.studioSubtitle).toBe('GAMPO ORIGINALS')
+    expect(skinRoulette.pillars[2].visualUrl).toBe('/assets/games/hosts/host-vault-win.webp')
+    expect(skinRoulette.paytableRows.length).toBeGreaterThanOrEqual(3)
   })
 
-  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 79 guides', () => {
+  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 83 guides', () => {
     const violations: string[] = []
 
     for (const guide of getAllGameGuides()) {

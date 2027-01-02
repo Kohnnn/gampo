@@ -7,6 +7,7 @@ import {
     AMBIENT_THEME_PRESETS,
     AUDIO_MANIFEST,
     AUDIO_MIX_STORAGE_KEY,
+    STUDIO_BGM_THEMES,
     audioEngine,
     bgmEngine,
     getAudioMixState,
@@ -16,16 +17,20 @@ import {
     pentatonicRateForStep,
     playSound,
     resolveAmbientTheme,
+    resolveGameBgmFolder,
+    resolveStudioBgmTheme,
     setBgmVolume,
     setMasterVolume,
     setMusicEnabled,
     setMusicVolume,
     setSfxVolume,
     startAmbientTheme,
+    startStudioBgmTheme,
     stopAmbientTheme,
     stopSound,
     type AmbientThemeId,
     type AudioEvent,
+    type StudioBgmThemeId,
 } from '../audio'
 import {
     HAPTICS_STORAGE_KEY,
@@ -902,6 +907,71 @@ describe('core/audio', () => {
         expect(() => stopAmbientTheme()).not.toThrow()
         expect(getAudioMixState().activeTheme).toBeNull()
         expect(() => stopSound()).not.toThrow()
+    })
+
+    it('provides 5 distinct procedural WebAudio studio BGM theme profiles and layered Foley cues (reelClack, tensionPulse, megaFanfare)', () => {
+        const { MockAudioContext, instances } = createMockAudioContextClass()
+        vi.stubGlobal('AudioContext', MockAudioContext)
+
+        setMusicVolume(0.5)
+        setMusicEnabled(true)
+
+        const studioIds: StudioBgmThemeId[] = [
+            'cyber-tokyo',
+            'mythic-olympus',
+            'macau-velvet',
+            'neon-showtime',
+            'western-frontier',
+        ]
+        const filterCutoffs = new Set<number>()
+        const keySignatures = new Set<string>()
+
+        for (const id of studioIds) {
+            const profile = STUDIO_BGM_THEMES[id]
+            expect(profile).toBeDefined()
+            expect(profile.id).toBe(id)
+            expect(profile.bpm).toBeGreaterThanOrEqual(80)
+            expect(profile.preset.filterHz).toBeGreaterThanOrEqual(420)
+            expect(profile.preset.filterHz).toBeLessThanOrEqual(680)
+            filterCutoffs.add(profile.preset.filterHz)
+            keySignatures.add(profile.keySignature)
+
+            const started = startStudioBgmTheme(id)
+            expect(started.id).toBe(id)
+            expect(getAudioMixState().activeTheme).toBe(id)
+            expect(resolveAmbientTheme(id)).toBe(id)
+        }
+
+        // All 5 profiles have distinct spectral cutoffs and musical keys
+        expect(filterCutoffs.size).toBe(5)
+        expect(keySignatures.size).toBe(5)
+
+        // Wave 12 slug routing to studio BGM themes & folders
+        expect(resolveStudioBgmTheme('cyber-kitsune').id).toBe('cyber-tokyo')
+        expect(resolveStudioBgmTheme('valkyrie-frost').id).toBe('mythic-olympus')
+        expect(resolveStudioBgmTheme('craps-live').id).toBe('macau-velvet')
+        expect(resolveStudioBgmTheme('skin-roulette').id).toBe('neon-showtime')
+        expect(resolveStudioBgmTheme('wanted-revelation').id).toBe('western-frontier')
+        expect(resolveGameBgmFolder('cyber-kitsune')).toBe('cyber')
+        expect(resolveGameBgmFolder('valkyrie-frost')).toBe('mythic')
+        expect(resolveGameBgmFolder('craps-live')).toBe('games/dice')
+        expect(resolveGameBgmFolder('skin-roulette')).toBe('games/roulette')
+
+        // Synthesize layered mechanical reelClack, tensionPulse riser, and megaFanfare brass fanfare
+        const ctx = instances[0]
+        const oscBefore = ctx.oscillators.length
+        const bufBefore = ctx.bufferSources.length
+
+        expect(() => playSound('reelClack', { step: 2 })).not.toThrow()
+        expect(() => playSound('tensionPulse', { rate: 1.25 })).not.toThrow()
+        expect(() => playSound('megaFanfare')).not.toThrow()
+
+        // Verify substantial multi-layered procedural oscillators + filtered noise bursts were spawned
+        expect(ctx.oscillators.length - oscBefore).toBeGreaterThanOrEqual(20)
+        expect(ctx.bufferSources.length - bufBefore).toBeGreaterThanOrEqual(3)
+
+        stopAmbientTheme()
+        expect(getAudioMixState().activeTheme).toBeNull()
     })
 })
 

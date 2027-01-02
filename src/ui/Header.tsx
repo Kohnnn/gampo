@@ -61,6 +61,7 @@ import { triggerHaptic, useHapticsStore } from '../core/haptics'
 import { getProfileAvatarById, useProfileStore } from '../core/profileStore'
 import { useStreamHypeStore } from '../core/streamHypeStore'
 import { MOBILE_BROWSE_OPEN_EVENT } from './MobileBrowseSheet'
+import { openHotkeyCheatsheet } from './HotkeyCheatsheetModal'
 import { isMobileGameRoute } from './MobileNav'
 import type { LedgerEntry } from '../core/types'
 
@@ -1345,6 +1346,23 @@ export function Header({
               ) : null}
             </button>
           )}
+
+          {/* Subtle Desktop Hotkey Cheat Sheet (?) Trigger */}
+          <button
+            type="button"
+            data-testid="hotkey-cheatsheet-btn"
+            onClick={() => {
+              playSound('click')
+              openHotkeyCheatsheet()
+            }}
+            aria-label="Open keyboard hotkey guide (?)"
+            title="Keyboard Hotkeys (?)"
+            className="hidden h-9 w-9 place-items-center rounded-lg border border-transparent text-[var(--text-secondary)] transition hover:border-white/15 hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] md:grid"
+          >
+            <span className="grid h-5 w-5 place-items-center rounded border border-current/45 font-mono text-[11px] font-black leading-none">
+              ?
+            </span>
+          </button>
 
           {/* Optional fairness button */}
           {onFairness && (

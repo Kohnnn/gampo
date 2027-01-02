@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { AlertTriangle, Coins, Footprints, ShieldCheck, Signpost, Sparkles } from 'lucide-react'
+import { AlertTriangle, Coins, Flame, Footprints, ShieldCheck, Signpost, Sparkles } from 'lucide-react'
 import confetti from 'canvas-confetti'
 import type { BetResult } from '../../core/types'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, oddsWinChance } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 
 function readDockStake(fallback: number): number {
   if (typeof document === 'undefined') return fallback
@@ -18,7 +20,6 @@ function readDockStake(fallback: number): number {
   const val = Number(el?.value)
   return Number.isFinite(val) && val > 0 ? val : fallback
 }
-import { LaneBoard, type Lane } from '../../engines/grid'
 
 type Difficulty = 'Easy' | 'Medium' | 'Hard' | 'Expert'
 
@@ -51,6 +52,64 @@ const SETTINGS: Record<Difficulty, { hazard: number; step: number; desc: string;
 
 const DIFFICULTY_LIST: readonly Difficulty[] = ['Easy', 'Medium', 'Hard', 'Expert']
 const TOTAL_LANES = 7
+const CUTIN_MASCOT_SRC = '/assets/games/hosts/host-gameshow-win.webp?v=2120'
+
+const CAR_PALETTES = [
+  { body: '#ef4444', trim: '#fca5a5', glow: '#f43f5e' },
+  { body: '#06b6d4', trim: '#a5f3fc', glow: '#22d3ee' },
+  { body: '#f59e0b', trim: '#fef08a', glow: '#fbbf24' },
+  { body: '#a855f7', trim: '#e9d5ff', glow: '#c084fc' },
+] as const
+
+function NeonTrafficCarSvg({ paletteIdx }: { paletteIdx: number }) {
+  const pal = CAR_PALETTES[paletteIdx % CAR_PALETTES.length]
+  return (
+    <svg viewBox="0 0 60 100" className="h-auto w-full max-w-[42px] select-none" aria-hidden="true">
+      {/* Headlight beams */}
+      <polygon points="14,94 6,100 24,100" fill="#fef08a" opacity="0.55" />
+      <polygon points="46,94 36,100 54,100" fill="#fef08a" opacity="0.55" />
+      {/* Tail light glow */}
+      <rect x="13" y="4" width="11" height="4" rx="2" fill={pal.glow} />
+      <rect x="36" y="4" width="11" height="4" rx="2" fill={pal.glow} />
+      {/* Chassis */}
+      <rect x="10" y="8" width="40" height="82" rx="12" fill={pal.body} stroke={pal.trim} strokeWidth="2" />
+      {/* Windshield & cabin */}
+      <rect x="15" y="25" width="30" height="44" rx="7" fill="#090d16" stroke={pal.trim} strokeOpacity="0.6" strokeWidth="1.2" />
+      {/* Hood racing stripe */}
+      <line x1="30" y1="69" x2="30" y2="87" stroke={pal.trim} strokeWidth="2.4" strokeLinecap="round" />
+      {/* Headlights */}
+      <rect x="14" y="86" width="9" height="4" rx="2" fill="#fef9c3" />
+      <rect x="37" y="86" width="9" height="4" rx="2" fill="#fef9c3" />
+    </svg>
+  )
+}
+
+function NeonChickenSvg({ busted }: { busted: boolean }) {
+  return (
+    <svg viewBox="0 0 64 64" className="h-auto w-full max-w-[46px] select-none" aria-hidden="true">
+      <circle cx="32" cy="34" r="24" fill={busted ? 'rgba(239,68,68,0.28)' : 'rgba(0,231,1,0.22)'} />
+      {/* Crest comb */}
+      <path d="M25 14 C27 7 33 8 34 14 C37 9 42 12 39 18 Z" fill="#f43f5e" />
+      {/* Sculpted golden-white runner body */}
+      <ellipse cx="32" cy="36" rx="16" ry="17" fill="#fef9c3" stroke="#fbbf24" strokeWidth="2.4" />
+      {/* Wing */}
+      <ellipse cx="23" cy="38" rx="6" ry="9" fill="#fde047" stroke="#f59e0b" strokeWidth="1.5" />
+      {/* Beak */}
+      <polygon points="45,30 56,34 45,38" fill="#f97316" stroke="#fef08a" strokeWidth="1.2" />
+      {/* Eye */}
+      {busted ? (
+        <path d="M35 25 L41 31 M41 25 L35 31" stroke="#ef4444" strokeWidth="2.5" strokeLinecap="round" />
+      ) : (
+        <>
+          <circle cx="38" cy="28" r="3" fill="#090d16" />
+          <circle cx="39" cy="27" r="1" fill="#ffffff" />
+        </>
+      )}
+      {/* Feet */}
+      <path d="M26 52 L24 58 M38 52 L40 58" stroke="#f59e0b" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  )
+}
 
 export function ChickenCrossGame() {
   const [stake, setStake] = useState(10)
@@ -62,6 +121,7 @@ export function ChickenCrossGame() {
   const [hopGlowKey, setHopGlowKey] = useState(0)
   const [winBanner, setWinBanner] = useState<{ multiplier: number; payout: number; profit: number } | null>(null)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
   const trackScrollRef = useRef<HTMLDivElement | null>(null)
@@ -82,7 +142,6 @@ export function ChickenCrossGame() {
     return () => window.clearTimeout(timer)
   }, [bigWin])
 
-  // Keep active lane smoothly centered inside the mobile horizontal scroll track
   useEffect(() => {
     const el = trackScrollRef.current
     if (!el || el.scrollWidth <= el.clientWidth + 4) return
@@ -97,25 +156,6 @@ export function ChickenCrossGame() {
     [config.multipliers, oddsMode],
   )
 
-  const highwayLanes = useMemo<Lane[]>(
-    () =>
-      laneMultipliers.map((mult, idx) => ({
-        label: idx === TOTAL_LANES - 1 ? 'Coop' : `Lane ${idx + 1}`,
-        multiplier: mult,
-        progress: idx <= laneIndex ? 1 : 0,
-        status:
-          bustLane === idx
-            ? 'hazard'
-            : idx <= laneIndex
-              ? 'safe'
-              : active && idx === laneIndex + 1
-                ? 'active'
-                : 'locked',
-      })),
-    [active, bustLane, laneIndex, laneMultipliers],
-  )
-
-  // Complete 7-lane glowing multiplier road markers
   const roadMarkers = useMemo(
     () =>
       laneMultipliers.map((mult, laneIdx) => ({
@@ -142,10 +182,25 @@ export function ChickenCrossGame() {
     setActive(false)
     if (won && payout > 0) {
       setWinBanner({ multiplier: finalMult, payout: round2(payout), profit: round2(payout - stake) })
+      if (finalMult >= 10) {
+        setCutIn({
+          id: `chicken-cutin-${Date.now()}`,
+          title: `HIGHWAY DASH ${formatMultiplier(finalMult)}`,
+          subtitle: `NEON FREEWAY CLEARED · +${formatCredits(round2(payout))}`,
+          badge: 'TURBO CROSSING',
+          mascotSrc: CUTIN_MASCOT_SRC,
+          accentHex: '#00e701',
+          secondaryHex: '#172554',
+        })
+      }
       if (finalMult >= getBigWinThreshold('chickencross')) {
         setBigWin({ amount: round2(payout), multiplier: finalMult })
+        triggerHaptic('bigWin')
       } else if (finalMult >= 2 && !reducedMotion) {
+        triggerHaptic('cashout')
         confetti({ particleCount: 70, spread: 68, origin: { y: 0.58 } })
+      } else {
+        triggerHaptic('cashout')
       }
     } else {
       setWinBanner(null)
@@ -156,6 +211,7 @@ export function ChickenCrossGame() {
     const safeStake = Math.max(1, Math.min(amount, balance))
     if (!placeStake(safeStake, 'chickencross')) return
     setBigWin(null)
+    setCutIn(null)
     setStake(safeStake)
     setLaneIndex(-1)
     setBustLane(null)
@@ -163,6 +219,7 @@ export function ChickenCrossGame() {
     setWinBanner(null)
     setActive(true)
     playSound('chip')
+    triggerHaptic('spinKick')
   }
 
   const hop = () => {
@@ -172,6 +229,7 @@ export function ChickenCrossGame() {
     playSound('tick', { step: nextLane + 1 })
     if (hazard) {
       playSound('explode')
+      triggerHaptic('mineBoom')
       setBustLane(nextLane)
       finish(0, false, 0)
       return
@@ -187,7 +245,8 @@ export function ChickenCrossGame() {
       finish(payout, true, nextMultiplier)
       return
     }
-    playSound('win')
+    playSound('win', { step: nextLane + 1 })
+    triggerHaptic('win')
   }
 
   const cashOut = () => {
@@ -252,6 +311,7 @@ export function ChickenCrossGame() {
                   disabled={active}
                   onClick={() => {
                     playSound('click')
+                    triggerHaptic('tap')
                     setDifficulty(item)
                     setLaneIndex(-1)
                     setBustLane(null)
@@ -290,7 +350,7 @@ export function ChickenCrossGame() {
         </div>
       }
     >
-      <div className="relative mx-auto flex w-full max-w-4xl flex-col gap-3.5 overflow-hidden rounded-2xl border border-amber-400/25 bg-[radial-gradient(ellipse_at_50%_10%,#172636_0%,#0b141e_70%)] p-3.5 shadow-[0_22px_54px_rgba(0,0,0,0.5)] sm:p-5">
+      <div className="relative mx-auto flex w-full max-w-4xl flex-col gap-3.5 overflow-x-clip rounded-3xl border border-amber-400/30 bg-[radial-gradient(ellipse_at_50%_0%,#1a293d_0%,#0b121c_65%,#070b12_100%)] p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.58)] sm:p-5">
         {/* Top Row: Safe-Lane vs Hazard Indicators + Recent Results Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -298,7 +358,7 @@ export function ChickenCrossGame() {
               key={multiplier}
               initial={reducedMotion ? false : { scale: 0.9 }}
               animate={{ scale: 1 }}
-              className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-primary)]/45 bg-[var(--accent-primary)]/12 px-3.5 py-1 text-xs font-black text-[var(--accent-primary)] tabular-nums"
+              className="inline-flex items-center gap-2 rounded-full border border-[#00e701]/45 bg-[#00e701]/12 px-3.5 py-1 text-xs font-black text-[#00e701] tabular-nums"
             >
               <span>{formatMultiplier(multiplier)}</span>
               <span className="opacity-50">·</span>
@@ -313,7 +373,7 @@ export function ChickenCrossGame() {
             </span>
             <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/40 bg-rose-500/12 px-2.5 py-1 text-[11px] font-extrabold text-rose-300 tabular-nums">
               <AlertTriangle className="h-3.5 w-3.5" />
-              Hazard {hazardPct}%
+              Traffic {hazardPct}%
             </span>
           </div>
 
@@ -333,15 +393,15 @@ export function ChickenCrossGame() {
           </div>
         </div>
 
-        {/* Glowing Multiplier Road Markers Strip (all 7 lanes, mobile-safe scroll) */}
-        <div className="rounded-xl border border-emerald-400/30 bg-[#08241b]/85 px-3 py-2.5 shadow-[inset_0_1px_0_rgba(16,185,129,0.2)]">
+        {/* Glowing Multiplier Road Markers Strip */}
+        <div className="rounded-2xl border border-amber-400/25 bg-[#081722]/90 px-3 py-2.5 shadow-[inset_0_1px_0_rgba(251,191,36,0.18)]">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.2em] text-emerald-300">
-              <Signpost className="h-3.5 w-3.5 text-amber-300" />
-              Multiplier Road Markers
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.2em] text-amber-200">
+              <Signpost className="h-3.5 w-3.5 text-[#00e701]" />
+              Neon Highway Multipliers
             </span>
             <span className="text-[10px] font-bold text-amber-200/85 tabular-nums">
-              {active ? `Active: Lane ${Math.min(TOTAL_LANES, laneIndex + 2)}` : `${difficulty} Route`}
+              {active ? `Target: Lane ${Math.min(TOTAL_LANES, laneIndex + 2)}` : `${difficulty} · 1.2× → 1,000× Scale`}
             </span>
           </div>
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -374,7 +434,7 @@ export function ChickenCrossGame() {
                           ? 'border-[#00e701] bg-[#00e701]/22 text-[#00e701] shadow-[0_0_14px_rgba(0,231,1,0.42)]'
                           : isNextTarget
                             ? 'cursor-pointer border-amber-300 bg-amber-400/22 text-amber-100 ring-1 ring-amber-300/70 shadow-[0_0_16px_rgba(251,191,36,0.45)] hover:brightness-110'
-                            : 'border-emerald-400/25 bg-black/35 text-emerald-100/75'
+                            : 'border-white/10 bg-black/35 text-slate-300/80'
                     }`}
                   >
                     <span className="text-[8px] font-black uppercase tracking-wider opacity-80">
@@ -387,7 +447,7 @@ export function ChickenCrossGame() {
                   {i < roadMarkers.length - 1 && (
                     <span
                       className={`text-[10px] font-black ${
-                        reached ? 'text-[#00e701]' : 'text-emerald-400/40'
+                        reached ? 'text-[#00e701]' : 'text-amber-400/35'
                       }`}
                     >
                       →
@@ -399,7 +459,7 @@ export function ChickenCrossGame() {
           </div>
         </div>
 
-        {/* Live Cashout Banner Shimmer when player has cleared >= 1 lane */}
+        {/* Live Cashout Banner Shimmer */}
         <AnimatePresence>
           {canCashOut && (
             <motion.button
@@ -429,12 +489,12 @@ export function ChickenCrossGame() {
           )}
         </AnimatePresence>
 
-        {/* Mobile-Safe Horizontal Scroll Lane Track with Active Lane Highlight + Animated Hop Glow */}
+        {/* Neon Multi-Lane Asphalt Highway Stage */}
         <div className="relative">
           <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold text-slate-400 sm:hidden">
             <span className="inline-flex items-center gap-1 text-amber-300">
               <Sparkles className="h-3 w-3" />
-              {active ? `Lane ${Math.min(TOTAL_LANES, laneIndex + 2)} highlighted` : 'Swipe lane track'}
+              {active ? `Lane ${Math.min(TOTAL_LANES, laneIndex + 2)} armed` : 'Swipe neon highway'}
             </span>
             <span className="tabular-nums">
               {Math.max(0, laneIndex + 1)}/{TOTAL_LANES} cleared
@@ -443,51 +503,165 @@ export function ChickenCrossGame() {
 
           <div
             ref={trackScrollRef}
-            className="no-scrollbar relative w-full overflow-x-auto rounded-2xl"
+            className="no-scrollbar relative w-full overflow-x-auto rounded-2xl border border-amber-400/25 bg-[#090d14]"
           >
-            <div className="relative min-w-[540px] sm:min-w-0">
-              {/* Active Target Lane Spotlight Column Highlight */}
-              {active && bustLane === null && laneIndex + 1 < TOTAL_LANES && (
-                <motion.div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-2.5 z-20 rounded-xl border-2 border-amber-300/85 bg-amber-400/[0.08] shadow-[inset_0_0_24px_rgba(251,191,36,0.22),0_0_22px_rgba(251,191,36,0.26)]"
-                  style={{
-                    width: `${100 / TOTAL_LANES}%`,
-                    left: `${((laneIndex + 1) / TOTAL_LANES) * 100}%`,
-                  }}
-                  animate={reducedMotion ? { opacity: 0.9 } : { opacity: [0.65, 1, 0.65] }}
-                  transition={reducedMotion ? { duration: 0 } : { duration: 1.35, repeat: Infinity, ease: 'easeInOut' }}
-                />
-              )}
-
-              {/* Animated Lane Hop Radial Emerald-Gold Glow Burst */}
+            <div className="relative grid min-w-[540px] grid-cols-7 overflow-hidden sm:min-w-0">
+              {/* Animated Hop Radial Fire Glow Burst */}
               <AnimatePresence>
                 {hopGlowKey > 0 && laneIndex >= 0 && bustLane === null && !reducedMotion && (
                   <motion.div
                     key={`hop-glow-${hopGlowKey}`}
                     aria-hidden="true"
-                    initial={{ opacity: 0.95, scale: 0.65 }}
-                    animate={{ opacity: 0, scale: 1.35 }}
+                    initial={{ opacity: 0.95, scale: 0.6 }}
+                    animate={{ opacity: 0, scale: 1.4 }}
                     exit={{ opacity: 0 }}
-                    transition={{ duration: turboMode ? 0.25 : 0.62, ease: 'easeOut' }}
-                    className="pointer-events-none absolute top-1/2 z-30 h-32 w-32 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(0,231,1,0.72)_0%,rgba(251,191,36,0.34)_45%,transparent_75%)] blur-md"
-                    style={{
-                      left: `${((laneIndex + 0.5) / TOTAL_LANES) * 100}%`,
-                    }}
+                    transition={{ duration: turboMode ? 0.25 : 0.6, ease: 'easeOut' }}
+                    className="pointer-events-none absolute top-1/2 z-30 h-32 w-32 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(0,231,1,0.75)_0%,rgba(251,191,36,0.38)_45%,transparent_75%)] blur-md"
+                    style={{ left: `${((laneIndex + 0.5) / TOTAL_LANES) * 100}%` }}
                   />
                 )}
               </AnimatePresence>
 
-              <LaneBoard
-                variant="highway"
-                lanes={highwayLanes}
-                active={active}
-                activeLane={laneIndex + 1}
-                characterLane={laneIndex}
-                bustLane={bustLane}
-                turbo={turboMode}
-                onLaneClick={() => hop()}
-              />
+              {laneMultipliers.map((mult, idx) => {
+                const isCleared = idx <= laneIndex && bustLane !== idx
+                const isCurrentRunner = idx === laneIndex && bustLane === null
+                const isBusted = bustLane === idx
+                const isNextTarget = active && idx === laneIndex + 1 && bustLane === null
+                const isUnclearedTraffic = !isCleared && !isBusted
+                const isCoop = idx === TOTAL_LANES - 1
+                const carDuration = turboMode ? 0.95 + (idx % 3) * 0.22 : 1.7 + (idx % 4) * 0.35
+
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={!isNextTarget}
+                    onClick={() => isNextTarget && hop()}
+                    aria-label={`${isCoop ? 'Coop' : `Lane ${idx + 1}`} ${mult.toFixed(2)}x`}
+                    className={`group relative flex h-[236px] flex-col items-center justify-between overflow-hidden border-r border-dashed border-amber-300/20 px-1.5 py-3 transition last:border-r-0 ${
+                      isBusted
+                        ? 'bg-gradient-to-b from-rose-950/90 via-[#2a0912] to-rose-950/90'
+                        : isNextTarget
+                          ? 'cursor-pointer bg-gradient-to-b from-amber-500/15 via-[#131d2d] to-amber-500/15 ring-2 ring-inset ring-amber-300/80'
+                          : isCleared
+                            ? 'bg-gradient-to-b from-emerald-950/55 via-[#0d1f1b] to-emerald-950/55'
+                            : 'bg-gradient-to-b from-[#0d131f] via-[#121a28] to-[#0a0f18]'
+                    }`}
+                  >
+                    {/* Animated asphalt dashed lane stripes */}
+                    <motion.div
+                      aria-hidden="true"
+                      animate={
+                        isUnclearedTraffic && !reducedMotion
+                          ? { backgroundPositionY: ['0px', '36px'] }
+                          : undefined
+                      }
+                      transition={{ duration: turboMode ? 0.35 : 0.7, repeat: Infinity, ease: 'linear' }}
+                      className="pointer-events-none absolute inset-y-0 left-1/2 w-[3px] -translate-x-1/2 opacity-30"
+                      style={{
+                        backgroundImage:
+                          'repeating-linear-gradient(to bottom, #fbbf24 0px, #fbbf24 12px, transparent 12px, transparent 36px)',
+                      }}
+                    />
+
+                    {/* Speeding Neon SVG Traffic Cars in Uncleared Lanes */}
+                    {isUnclearedTraffic && (
+                      <motion.div
+                        aria-hidden="true"
+                        animate={
+                          reducedMotion
+                            ? { y: idx % 2 === 0 ? -42 : 42 }
+                            : { y: [-115, 250] }
+                        }
+                        transition={
+                          reducedMotion
+                            ? { duration: 0 }
+                            : {
+                                duration: carDuration,
+                                repeat: Infinity,
+                                ease: 'linear',
+                                delay: (idx * 0.27) % 1.2,
+                              }
+                        }
+                        className="pointer-events-none absolute left-1/2 top-0 z-10 w-10 -translate-x-1/2 opacity-85"
+                      >
+                        <NeonTrafficCarSvg paletteIdx={idx} />
+                      </motion.div>
+                    )}
+
+                    {/* Top Lane Header Tag */}
+                    <span
+                      className={`relative z-20 rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider ${
+                        isNextTarget
+                          ? 'bg-amber-300 text-[#120d02]'
+                          : isCleared
+                            ? 'bg-[#00e701]/20 text-[#00e701]'
+                            : isCoop
+                              ? 'bg-amber-400/20 text-amber-200'
+                              : 'bg-black/50 text-slate-400'
+                      }`}
+                    >
+                      {isNextTarget ? 'HOP' : isCoop ? 'COOP' : `L${idx + 1}`}
+                    </span>
+
+                    {/* Center Glowing Golden Multiplier Manhole Cover + Runner / Fire Trail */}
+                    <div className="relative z-20 flex flex-col items-center justify-center">
+                      {isCurrentRunner || isBusted ? (
+                        <motion.div
+                          initial={reducedMotion ? false : { y: -12, scale: 0.85 }}
+                          animate={{ y: 0, scale: 1 }}
+                          transition={{ type: 'spring', stiffness: 420, damping: 20 }}
+                          className="mb-1 w-11"
+                        >
+                          <NeonChickenSvg busted={isBusted} />
+                        </motion.div>
+                      ) : isCleared ? (
+                        <motion.div
+                          animate={reducedMotion ? undefined : { scale: [0.95, 1.12, 0.95], opacity: [0.8, 1, 0.8] }}
+                          transition={{ duration: 0.9, repeat: Infinity }}
+                          className="mb-1 flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-t from-amber-500/35 via-[#00e701]/30 to-transparent shadow-[0_0_16px_rgba(0,231,1,0.45)]"
+                        >
+                          <Flame className="h-4 w-4 text-amber-300" />
+                        </motion.div>
+                      ) : (
+                        <div className="mb-1 h-8" />
+                      )}
+
+                      {/* Sculpted Golden Multiplier Manhole Cover */}
+                      <div
+                        className={`flex h-14 w-14 flex-col items-center justify-center rounded-full border-2 shadow-lg transition ${
+                          isBusted
+                            ? 'border-rose-400 bg-rose-950/90 text-rose-200 shadow-[0_0_20px_rgba(244,63,94,0.65)]'
+                            : isCleared
+                              ? 'border-[#00e701] bg-[#062a16]/95 text-[#00e701] shadow-[0_0_18px_rgba(0,231,1,0.5)]'
+                              : isNextTarget
+                                ? 'border-amber-300 bg-gradient-to-b from-amber-400/30 to-amber-950/90 text-amber-100 shadow-[0_0_22px_rgba(251,191,36,0.55)]'
+                                : 'border-amber-400/35 bg-[#121822]/90 text-amber-200/85'
+                        }`}
+                      >
+                        <span className="text-[11px] font-black tabular-nums">
+                          {mult.toFixed(mult >= 10 ? 1 : 2)}×
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Bottom Barrier / Safe Status Pill */}
+                    <span
+                      className={`relative z-20 rounded-full px-2 py-0.5 text-[9px] font-black uppercase ${
+                        isBusted
+                          ? 'bg-rose-500/30 text-rose-200'
+                          : isCleared
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : isNextTarget
+                              ? 'bg-amber-400/20 text-amber-200'
+                              : 'bg-black/40 text-slate-500'
+                      }`}
+                    >
+                      {isBusted ? 'HIT' : isCleared ? 'SAFE' : isNextTarget ? 'GO!' : 'LIVE'}
+                    </span>
+                  </button>
+                )
+              })}
             </div>
           </div>
 
@@ -542,6 +716,8 @@ export function ChickenCrossGame() {
           )}
         </div>
       </div>
+
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} reducedMotion={reducedMotion} />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

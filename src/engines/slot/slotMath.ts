@@ -535,6 +535,10 @@ function secondChanceRescueHeadline(templateId: SlotTemplateId): string {
       return 'NOVA ENCORE RESCUE!'
     case 'zeus-vs-hades':
       return 'OLYMPUS THUNDER RESCUE!'
+    case 'cyber-kitsune':
+      return 'KITSUNE NINE-TAIL RESCUE!'
+    case 'valkyrie-frost':
+      return 'VALKYRIE FROST RESCUE!'
     default:
       return 'MASCOT SECOND-CHANCE RESCUE!'
   }
@@ -811,13 +815,17 @@ function driftRoamingWilds(
     }
     const key = `${col}:${row}`
     const existingIdx = occupied.get(key)
-    const steppedMult = Math.min(10, prev.multiplier + (freeSpin ? 1 : 0))
+    const steppedMult =
+      template.id === 'valkyrie-frost'
+        ? Math.min(4, prev.multiplier + (freeSpin ? 1 : 0))
+        : Math.min(10, prev.multiplier + (freeSpin ? 1 : 0))
     if (existingIdx !== undefined) {
-      // Crossing lanterns fuse multiplicatively on miko-spirit (capped responsibly at 50x)
-      if (template.id === 'miko-spirit') {
+      // Crossing lanterns / glacial wilds fuse multiplicatively on miko-spirit & valkyrie-frost (capped responsibly)
+      if (template.id === 'miko-spirit' || template.id === 'valkyrie-frost') {
         const m1 = Math.max(2, drifted[existingIdx].multiplier)
         const m2 = Math.max(2, steppedMult)
-        const merged = Math.min(50, m1 * m2)
+        const cap = template.id === 'valkyrie-frost' ? 12 : 50
+        const merged = Math.min(cap, m1 * m2)
         drifted[existingIdx] = {
           ...drifted[existingIdx],
           multiplier: merged,
@@ -1184,6 +1192,33 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
   }
 
   // Free Spins elevated signature mechanic frequency (does NOT affect base-game Strict RTP)
+  if (options?.freeSpin && wildSym && template.id === 'cyber-kitsune') {
+    const kitsuneSlashChance = options.featureTier === 'super' ? 0.40 : 0.32
+    const hasWild = symbols.some((col) => col.includes(wildSym.id))
+    if (!hasWild && nextFloat(`slot:${template.id}:fs-kitsune-slash`) < kitsuneSlashChance) {
+      const pickCol = 1 + nextInt(`slot:${template.id}:fs-kitsune-col`, Math.max(1, template.reels - 2))
+      const activeH = Math.max(1, reelHeights[pickCol] ?? template.rows)
+      const pickRow = nextInt(`slot:${template.id}:fs-kitsune-row`, activeH)
+      if (symbols[pickCol][pickRow] !== scatterSym?.id) {
+        symbols[pickCol][pickRow] = wildSym.id
+      }
+    }
+  }
+
+  if (options?.freeSpin && wildSym && template.id === 'valkyrie-frost') {
+    const frostWalkChance = options.featureTier === 'super' ? 0.28 : 0.06
+    const activeRoaming = roamingWilds?.length ?? 0
+    if (activeRoaming === 0 && nextFloat(`slot:${template.id}:fs-frost-walk`) < frostWalkChance) {
+      const pickCol = 1 + nextInt(`slot:${template.id}:fs-frost-col`, Math.max(1, template.reels - 2))
+      const activeH = Math.max(1, reelHeights[pickCol] ?? template.rows)
+      const pickRow = nextInt(`slot:${template.id}:fs-frost-row`, activeH)
+      if (symbols[pickCol][pickRow] !== scatterSym?.id) {
+        symbols[pickCol][pickRow] = wildSym.id
+        roamingWilds = [{ col: pickCol, row: pickRow, multiplier: options.featureTier === 'super' ? 2 : 1 }]
+      }
+    }
+  }
+
   if (options?.freeSpin && wildSym && template.signatureMechanic === 'duel-vs') {
     const isZeusHades = template.id === 'zeus-vs-hades'
     const isHadesRealm = isZeusHades && options.realmMode === 'hades'
@@ -1557,7 +1592,9 @@ export function evaluateSlot(
         }
       }
     }
-    // Miko Spirit (lantern-merge-mult): during Free Spins, 2+ lanterns resonate multiplicatively
+    // Miko Spirit (lantern-merge-mult): during Free Spins, 2+ lanterns resonate multiplicatively.
+    // Valkyrie's Frost Throne (frost-walking-vault): fuse surplus walking wilds cleanly so standard
+    // Free Spins stay bounded to 1 persistent walking wild (2 on Super) without runaway full-wild boards.
     if (template.id === 'miko-spirit' && !lanternMerged && isFreeSpin && roamingWilds.length >= 2) {
       const m1 = Math.max(2, roamingWilds[0].multiplier)
       const m2 = Math.max(2, roamingWilds[1].multiplier)
@@ -1568,6 +1605,25 @@ export function evaluateSlot(
         m1,
         m2,
         merged,
+      }
+    } else if (template.id === 'valkyrie-frost' && isFreeSpin) {
+      const maxPersistent = isSuper ? 2 : 1
+      if (roamingWilds.length > maxPersistent) {
+        roamingWilds.sort((a, b) => b.multiplier - a.multiplier)
+        const m1 = Math.max(1, roamingWilds[0].multiplier)
+        const m2 = Math.max(1, roamingWilds[1].multiplier)
+        const fused = Math.min(isSuper ? 12 : 5, m1 + m2)
+        roamingWilds[0] = { ...roamingWilds[0], multiplier: fused }
+        if (!lanternMerged) {
+          lanternMerged = {
+            col: roamingWilds[0].col,
+            row: roamingWilds[0].row,
+            m1,
+            m2,
+            merged: fused,
+          }
+        }
+        roamingWilds = roamingWilds.slice(0, maxPersistent)
       }
     }
   }
@@ -1730,14 +1786,20 @@ export function evaluateSlot(
           const colLanterns = (roamingWilds ?? []).filter((w) => w.col === col)
           const lanternSum = colLanterns.reduce((sum, w) => sum + w.multiplier, 0)
           const mergedBoost = lanternMerged && lanternMerged.col === col ? lanternMerged.merged : 0
-          const lanternPool = isFreeSpin || isSuper ? DUEL_POOL_STANDARD : DUEL_POOL_KATANA_BASE
+          const lanternPool =
+            template.id === 'valkyrie-frost'
+              ? DUEL_POOL_KATANA_BASE
+              : isFreeSpin || isSuper
+                ? DUEL_POOL_STANDARD
+                : DUEL_POOL_KATANA_BASE
           const roll = nextRoll(`slot:${template.id}:duel-mult:${col}`).roll
           const lanternSkew = isSuper ? 3.2 : isFreeSpin ? 3.6 : 4.2
           const baseIdx = Math.min(
             lanternPool.length - 1,
             Math.floor(Math.pow(roll, lanternSkew) * lanternPool.length),
           )
-          const value = Math.min(50, Math.max(lanternPool[baseIdx], lanternSum, mergedBoost))
+          const maxColMult = template.id === 'valkyrie-frost' ? (isSuper ? 12 : 4) : 50
+          const value = Math.min(maxColMult, Math.max(lanternPool[baseIdx], lanternSum, mergedBoost))
           duelMultipliers.push({ column: col, value })
         } else {
           const pool = isFreeSpin || isSuper
@@ -1841,6 +1903,55 @@ export function evaluateSlot(
         detail: `Spirit lanterns fused ${lanternMerged.m1}× × ${lanternMerged.m2}× → ${lanternMerged.merged}×!`,
         bonusMultiplier: lanternMerged.merged,
         affectedCells: [[lanternMerged.col, lanternMerged.row]],
+        accentHex: template.atmosphere.accentHex,
+      }
+    }
+
+    // Cyber Kitsune (kitsune-nine-tail-slash): plasma cross-slash carves 2x-4x split cells + bounded additive tail surge
+    if (template.id === 'cyber-kitsune' && splitCells && splitCells.length > 0) {
+      const tailCount = Math.min(9, splitCells.length + (isFreeSpin ? 2 : 0))
+      const slashBoost = isSuper
+        ? Math.min(9, 3 + Math.floor(tailCount / 2))
+        : isFreeSpin
+          ? Math.min(6, 2 + Math.floor(tailCount / 3))
+          : 2
+      if (isFreeSpin || isSuper) {
+        uniqueBonusMult = Math.max(uniqueBonusMult, slashBoost)
+      }
+      uniqueEvent = {
+        twistId: 'kitsune-nine-tail-slash',
+        headline: `9-TAIL SLASH ${slashBoost}×!`,
+        detail: `Cyber Kitsune carved ${splitCells.length} plasma split cells (${tailCount}/9 tails charged)!`,
+        bonusMultiplier: slashBoost,
+        affectedCells: splitCells.map((sc) => [sc.col, sc.row]),
+        accentHex: template.atmosphere.accentHex,
+      }
+    }
+
+    // Valkyrie's Frost Throne (frost-walking-vault): glacial walking wilds fuse & fortify the Frost Vault
+    if (
+      template.id === 'valkyrie-frost' &&
+      (lanternMerged || (roamingWilds && roamingWilds.length > 0 && expandedWildReels.length > 0))
+    ) {
+      const vaultMult = lanternMerged
+        ? Math.min(isSuper ? 12 : 5, lanternMerged.merged)
+        : Math.min(
+            isSuper ? 12 : 5,
+            Math.max(
+              2,
+              (roamingWilds ?? []).reduce((sum, w) => sum + w.multiplier, 0),
+            ),
+          )
+      uniqueEvent = {
+        twistId: 'frost-walking-vault',
+        headline: `FROST VAULT ${vaultMult}×!`,
+        detail: lanternMerged
+          ? `Glacial Walking Wilds collided and fused ${lanternMerged.m1}× + ${lanternMerged.m2}× → ${vaultMult}×!`
+          : `${roamingWilds?.length ?? 1} Glacial Walking Wild${(roamingWilds?.length ?? 1) > 1 ? 's' : ''} fortified the Frost Throne Vault!`,
+        bonusMultiplier: vaultMult,
+        affectedCells: lanternMerged
+          ? [[lanternMerged.col, lanternMerged.row]]
+          : (roamingWilds ?? []).map((w) => [w.col, w.row]),
         accentHex: template.atmosphere.accentHex,
       }
     }

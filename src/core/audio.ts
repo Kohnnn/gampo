@@ -64,6 +64,9 @@ export type AudioEvent =
     | 'briefcaseOpen'
     | 'wheelLand'
     | 'jetTakeoff'
+    | 'reelClack'
+    | 'tensionPulse'
+    | 'megaFanfare'
 
 export type SoundName = AudioEvent
 
@@ -73,6 +76,13 @@ export type PlaySoundOptions = {
     volumeScale?: number
     pan?: number
 }
+
+export type StudioBgmThemeId =
+    | 'cyber-tokyo'
+    | 'mythic-olympus'
+    | 'macau-velvet'
+    | 'neon-showtime'
+    | 'western-frontier'
 
 export type AmbientThemeId =
     | 'olympus'
@@ -87,6 +97,7 @@ export type AmbientThemeId =
     | 'space'
     | 'spirit'
     | 'shrine'
+    | StudioBgmThemeId
 
 export type JukeboxMoodId = 'auto' | 'lounge' | 'arcade' | 'anime' | 'jazz' | 'silent'
 
@@ -234,6 +245,9 @@ export const AUDIO_MANIFEST: Record<AudioEvent, string> = {
     briefcaseOpen: '/audio/cases/open.wav',
     wheelLand: '/audio/slots/wheelLand.wav',
     jetTakeoff: '/audio/slots/orbFly.wav',
+    reelClack: '/audio/slots/reelStop.wav',
+    tensionPulse: '/audio/slots/anticipation.wav',
+    megaFanfare: '/audio/slots/jackpotFanfare.wav',
 }
 
 function clamp01(value: number): number {
@@ -328,6 +342,7 @@ const AUTO_DUCK_EVENTS: ReadonlySet<AudioEvent> = new Set<AudioEvent>([
     'slotBonusIntro',
     'caseKnife',
     'upgraderHit',
+    'megaFanfare',
 ])
 
 const LAYERED_FOLEY_EVENTS: ReadonlySet<AudioEvent> = new Set<AudioEvent>([
@@ -350,6 +365,9 @@ const LAYERED_FOLEY_EVENTS: ReadonlySet<AudioEvent> = new Set<AudioEvent>([
     'briefcaseOpen',
     'wheelLand',
     'jetTakeoff',
+    'reelClack',
+    'tensionPulse',
+    'megaFanfare',
 ])
 
 const lastTickTimestamp = new Map<AudioEvent, number>()
@@ -795,6 +813,9 @@ const FALLBACK_TONES: Record<AudioEvent, FallbackToneSpec> = {
     briefcaseOpen: { freq: 392, duration: 0.16, type: 'triangle', interval: 1.5 },
     wheelLand: { freq: 783.99, duration: 0.22, type: 'sine', interval: 1.5 },
     jetTakeoff: { freq: 293.66, duration: 0.34, type: 'triangle', interval: 2.0 },
+    reelClack: { freq: 220, duration: 0.085, type: 'triangle', interval: 1.5 },
+    tensionPulse: { freq: 58, duration: 0.28, type: 'sine', interval: 1.5 },
+    megaFanfare: { freq: 523.25, duration: 0.42, type: 'triangle', interval: 1.5 },
 }
 
 // ---------------------------------------------------------------------------
@@ -1690,6 +1711,158 @@ function playStudioSynth(
                 return
             }
 
+            case 'reelClack': {
+                // Layered mechanical reel-stop clack: cushioned steel drum thud + spring detent pawl + brass click
+                scheduleToneLayer(ctx, dest, {
+                    freq: 128 * safeRate,
+                    endFreq: 52,
+                    type: 'sine',
+                    start: now,
+                    duration: 0.085,
+                    peak: 0.22 * g,
+                    attack: 0.0015,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 460 * safeRate,
+                    endFreq: 195 * safeRate,
+                    type: 'triangle',
+                    start: now + 0.002,
+                    duration: 0.036,
+                    peak: 0.11 * g,
+                    attack: 0.0015,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'white',
+                    start: now,
+                    duration: 0.018,
+                    peak: 0.16 * g,
+                    filterType: 'bandpass',
+                    freq: 1850 * safeRate,
+                    endFreq: 920 * safeRate,
+                    q: 3.4,
+                    attack: 0.001,
+                    offset: 0.04,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now + 0.01,
+                    duration: 0.026,
+                    peak: 0.10 * g,
+                    filterType: 'bandpass',
+                    freq: 840 * safeRate,
+                    q: 2.2,
+                    attack: 0.002,
+                    offset: 0.16,
+                })
+                return
+            }
+
+            case 'tensionPulse': {
+                // Cinema tension-heartbeat riser: double-lub-dub sub pulse + escalating resonant breath + fifth shimmer
+                scheduleToneLayer(ctx, dest, {
+                    freq: 62 * safeRate,
+                    endFreq: 46,
+                    type: 'sine',
+                    start: now,
+                    duration: 0.115,
+                    peak: 0.22 * g,
+                    attack: 0.004,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 56 * safeRate,
+                    endFreq: 44,
+                    type: 'sine',
+                    start: now + 0.125,
+                    duration: 0.135,
+                    peak: 0.17 * g,
+                    attack: 0.004,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 220 * safeRate,
+                    endFreq: 261.63 * safeRate,
+                    type: 'triangle',
+                    start: now,
+                    duration: 0.28,
+                    peak: 0.075 * g,
+                    detune: -4,
+                    attack: 0.028,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 329.63 * safeRate,
+                    endFreq: 392.0 * safeRate,
+                    type: 'sine',
+                    start: now + 0.015,
+                    duration: 0.27,
+                    peak: 0.068 * g,
+                    detune: 4,
+                    attack: 0.032,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now,
+                    duration: 0.28,
+                    peak: 0.08 * g,
+                    filterType: 'bandpass',
+                    freq: 460 * safeRate,
+                    endFreq: 2200 * safeRate,
+                    q: 2.6,
+                    attack: 0.045,
+                    offset: 0.07,
+                })
+                return
+            }
+
+            case 'megaFanfare': {
+                // Grand multi-layered mega-win brass fanfare + soaring celesta arpeggio shimmer
+                const root = 261.63 * safeRate
+                const brassChord = [1, 1.25, 1.5, 1.875, 2.0, 2.25]
+                scheduleToneLayer(ctx, dest, {
+                    freq: root * 0.5,
+                    type: 'sine',
+                    start: now,
+                    duration: 0.44,
+                    peak: 0.15 * g,
+                    attack: 0.014,
+                })
+                for (let i = 0; i < brassChord.length; i += 1) {
+                    const t = now + i * 0.024
+                    const freq = root * brassChord[i]
+                    scheduleToneLayer(ctx, dest, {
+                        freq,
+                        type: 'triangle',
+                        start: t,
+                        duration: 0.38,
+                        peak: 0.064 * g,
+                        detune: -6,
+                        attack: 0.012,
+                    })
+                    scheduleToneLayer(ctx, dest, {
+                        freq,
+                        type: 'triangle',
+                        start: t,
+                        duration: 0.38,
+                        peak: 0.064 * g,
+                        detune: 6,
+                        attack: 0.012,
+                    })
+                }
+                const shimmerNotes = [1046.5, 1318.51, 1567.98, 2093.0]
+                for (let i = 0; i < shimmerNotes.length; i += 1) {
+                    scheduleFmBellLayer(ctx, dest, {
+                        freq: shimmerNotes[i] * safeRate,
+                        start: now + 0.045 + i * 0.032,
+                        duration: 0.26,
+                        peak: 0.056 * g,
+                        carrierType: 'sine',
+                        modRatio: 2.0,
+                        modIndex: 0.30,
+                        detune: i % 2 === 0 ? -3 : 3,
+                        attack: 0.003,
+                    })
+                }
+                return
+            }
+
             default: {
                 // Warm dual-detuned triangle/sine FM bell + gentle harmonic fifth/octave voice
                 const spec = FALLBACK_TONES[event]
@@ -1882,6 +2055,167 @@ export const AMBIENT_THEME_PRESETS: Readonly<Record<AmbientThemeId, AmbientTheme
         lfoDepthHz: 42,
         padGain: 0.072,
     },
+    // 5 Studio Procedural BGM Theme Profiles (v2.12.0 Audio Studio)
+    'cyber-tokyo': {
+        // Neon Neo-Tokyo pentatonic synth-shrine bed (F#m11: F#2, C#3, E3, B3)
+        frequencies: [92.5, 138.59, 164.81, 246.94],
+        waveforms: ['triangle', 'sine', 'triangle', 'sine'],
+        detunes: [-6, 5, -3, 7],
+        filterHz: 590,
+        filterQ: 1.18,
+        lfoHz: 0.18,
+        lfoDepthHz: 72,
+        padGain: 0.074,
+    },
+    'mythic-olympus': {
+        // Glacial & celestial fifths brass-choir bed (Gadd9: G2, D3, A3, B3)
+        frequencies: [98.0, 146.83, 220.0, 246.94],
+        waveforms: ['sine', 'triangle', 'sine', 'sine'],
+        detunes: [-5, 4, -4, 6],
+        filterHz: 530,
+        filterQ: 0.95,
+        lfoHz: 0.08,
+        lfoDepthHz: 60,
+        padGain: 0.075,
+    },
+    'macau-velvet': {
+        // Warm late-night high-roller velvet chord bed (Dbmaj9: Db2, Ab2, C3, Eb3)
+        frequencies: [69.3, 103.83, 130.81, 155.56],
+        waveforms: ['sine', 'triangle', 'sine', 'sine'],
+        detunes: [-4, 5, -3, 4],
+        filterHz: 495,
+        filterQ: 0.88,
+        lfoHz: 0.075,
+        lfoDepthHz: 46,
+        padGain: 0.074,
+    },
+    'neon-showtime': {
+        // Vibrant studio stage groove chord bed (Em9: E2, B2, F#3, G3)
+        frequencies: [82.41, 123.47, 185.0, 196.0],
+        waveforms: ['triangle', 'sine', 'triangle', 'sine'],
+        detunes: [-5, 6, -3, 5],
+        filterHz: 635,
+        filterQ: 1.12,
+        lfoHz: 0.21,
+        lfoDepthHz: 74,
+        padGain: 0.073,
+    },
+    'western-frontier': {
+        // Dusty saloon twilight drone bed (Am7sus4: A1, E2, G2, D3)
+        frequencies: [55.0, 82.41, 98.0, 146.83],
+        waveforms: ['triangle', 'sine', 'triangle', 'sine'],
+        detunes: [-6, 4, 5, -4],
+        filterHz: 455,
+        filterQ: 1.15,
+        lfoHz: 0.065,
+        lfoDepthHz: 38,
+        padGain: 0.075,
+    },
+}
+
+export interface StudioBgmThemeProfile {
+    id: StudioBgmThemeId
+    label: string
+    mood: string
+    bpm: number
+    keySignature: string
+    bgmFolder: string
+    preset: AmbientThemePreset
+}
+
+export const STUDIO_BGM_THEMES: Readonly<Record<StudioBgmThemeId, StudioBgmThemeProfile>> = {
+    'cyber-tokyo': {
+        id: 'cyber-tokyo',
+        label: 'Cyber Tokyo',
+        mood: 'Neo-Tokyo neon shrine & synthwave pulse',
+        bpm: 118,
+        keySignature: 'F# Minor',
+        bgmFolder: 'cyber',
+        preset: AMBIENT_THEME_PRESETS['cyber-tokyo'],
+    },
+    'mythic-olympus': {
+        id: 'mythic-olympus',
+        label: 'Mythic Olympus',
+        mood: 'Celestial summit & glacial citadel brass-choir',
+        bpm: 96,
+        keySignature: 'G Major 9',
+        bgmFolder: 'olympus',
+        preset: AMBIENT_THEME_PRESETS['mythic-olympus'],
+    },
+    'macau-velvet': {
+        id: 'macau-velvet',
+        label: 'Macau Velvet',
+        mood: 'Midnight VIP salon & warm Rhodes jazz',
+        bpm: 88,
+        keySignature: 'Db Major 9',
+        bgmFolder: 'games/baccarat',
+        preset: AMBIENT_THEME_PRESETS['macau-velvet'],
+    },
+    'neon-showtime': {
+        id: 'neon-showtime',
+        label: 'Neon Showtime',
+        mood: 'High-energy live studio wheel & tactical lights',
+        bpm: 124,
+        keySignature: 'E Minor 9',
+        bgmFolder: 'games/wheel',
+        preset: AMBIENT_THEME_PRESETS['neon-showtime'],
+    },
+    'western-frontier': {
+        id: 'western-frontier',
+        label: 'Western Frontier',
+        mood: 'High-noon desert canyon & saloon showdown',
+        bpm: 92,
+        keySignature: 'A Dorian',
+        bgmFolder: 'wanted',
+        preset: AMBIENT_THEME_PRESETS['western-frontier'],
+    },
+}
+
+const STUDIO_BGM_THEME_ALIASES: Readonly<Record<string, StudioBgmThemeId>> = {
+    'cyber-tokyo': 'cyber-tokyo',
+    'cyber-kitsune': 'cyber-tokyo',
+    cyberkitsune: 'cyber-tokyo',
+    kitsune: 'cyber-tokyo',
+    'blue-samurai': 'cyber-tokyo',
+    'ghostblade-strike': 'cyber-tokyo',
+    'mythic-olympus': 'mythic-olympus',
+    'valkyrie-frost': 'mythic-olympus',
+    valkyriefrost: 'mythic-olympus',
+    'frost-throne': 'mythic-olympus',
+    'zeus-vs-hades': 'mythic-olympus',
+    'gates-ascent': 'mythic-olympus',
+    'storm-banner': 'mythic-olympus',
+    'macau-velvet': 'macau-velvet',
+    'craps-live': 'macau-velvet',
+    craps: 'macau-velvet',
+    crapslive: 'macau-velvet',
+    'craps-underground': 'macau-velvet',
+    'bac-bo': 'macau-velvet',
+    baccarat: 'macau-velvet',
+    blackjack: 'macau-velvet',
+    'neon-showtime': 'neon-showtime',
+    'skin-roulette': 'neon-showtime',
+    skinroulette: 'neon-showtime',
+    'cs2-skin-roulette': 'neon-showtime',
+    'roulette-x14': 'neon-showtime',
+    'sky-blimp': 'neon-showtime',
+    'crazy-wheel': 'neon-showtime',
+    'funky-disco': 'neon-showtime',
+    'western-frontier': 'western-frontier',
+    'wanted-revelation': 'western-frontier',
+    'dust-rail': 'western-frontier',
+}
+
+export function resolveStudioBgmTheme(slugOrTheme: string): StudioBgmThemeProfile {
+    const key = String(slugOrTheme ?? '').trim().toLowerCase()
+    const id = STUDIO_BGM_THEME_ALIASES[key] ?? 'macau-velvet'
+    return STUDIO_BGM_THEMES[id]
+}
+
+export function startStudioBgmTheme(themeId: StudioBgmThemeId | string): StudioBgmThemeProfile {
+    const profile = resolveStudioBgmTheme(themeId)
+    startAmbientTheme(profile.id)
+    return profile
 }
 
 const AMBIENT_THEME_ALIASES: Readonly<Record<string, AmbientThemeId>> = {
@@ -1960,6 +2294,29 @@ const AMBIENT_THEME_ALIASES: Readonly<Record<string, AmbientThemeId>> = {
     pulsemarkets: 'space',
     'prediction-markets': 'space',
     'polymarket-5m': 'space',
+    // Wave 12 Audio Studio 5 Procedural BGM Profiles & Flagship Releases
+    'cyber-tokyo': 'cyber-tokyo',
+    'cyber-kitsune': 'cyber-tokyo',
+    cyberkitsune: 'cyber-tokyo',
+    kitsune: 'cyber-tokyo',
+    'mythic-olympus': 'mythic-olympus',
+    'valkyrie-frost': 'mythic-olympus',
+    valkyriefrost: 'mythic-olympus',
+    'frost-throne': 'mythic-olympus',
+    'zeus-vs-hades': 'mythic-olympus',
+    'macau-velvet': 'macau-velvet',
+    'craps-live': 'macau-velvet',
+    craps: 'macau-velvet',
+    crapslive: 'macau-velvet',
+    'craps-underground': 'macau-velvet',
+    'bac-bo': 'macau-velvet',
+    'neon-showtime': 'neon-showtime',
+    'skin-roulette': 'neon-showtime',
+    skinroulette: 'neon-showtime',
+    'cs2-skin-roulette': 'neon-showtime',
+    'roulette-x14': 'neon-showtime',
+    'sky-blimp': 'neon-showtime',
+    'western-frontier': 'western-frontier',
 }
 
 export function resolveAmbientTheme(themeId: string): AmbientThemeId {
@@ -2651,6 +3008,10 @@ export const SLOT_BGM_THEME_MAP: Readonly<Record<string, string>> = {
     'gummy-drops': 'gummy',
     'celestial-princess': 'olympus',
     'moonlight-trinity': 'spirit',
+    'dragons-fortune': 'phoenix',
+    'zeus-vs-hades': 'olympus',
+    'cyber-kitsune': 'cyber',
+    'valkyrie-frost': 'mythic',
     'tome-of-life': 'games/tomeoflife',
     tomeoflife: 'games/tomeoflife',
 }
@@ -2715,6 +3076,15 @@ export const GAME_BGM_FOLDER_MAP: Readonly<Record<string, string>> = {
     'dragon-tiger': 'games/baccarat',
     'stock-market-live': 'games/crash',
     'pulse-markets': 'games/crash',
+    // Wave 10–12 Flagship Releases
+    'dragons-fortune': 'phoenix',
+    'bac-bo': 'games/baccarat',
+    'zeus-vs-hades': 'olympus',
+    'sky-blimp': 'games/wheel',
+    'cyber-kitsune': 'cyber',
+    'valkyrie-frost': 'mythic',
+    'craps-live': 'games/dice',
+    'skin-roulette': 'games/roulette',
 }
 
 function sanitizeBgmFolder(skinFolder: string): string {

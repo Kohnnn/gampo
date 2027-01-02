@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Sparkles } from 'lucide-react'
+import { Crown, Flame, Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { PixiPrizeWheel, type PrizeWheelSegment } from '../../engines/wheel'
 import { nextRoll } from '../../core/rng'
-import { round2 } from '../../core/format'
+import { formatCredits, round2 } from '../../core/format'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { playSound } from '../../core/audio'
 import { triggerHaptic } from '../../core/haptics'
@@ -23,6 +24,7 @@ export type Risk = 'Low' | 'Medium' | 'High'
 export type SegmentCount = 10 | 20 | 30 | 40 | 50
 type Round = { stake: number; index: number; receiptRoll: number; nonce: number }
 
+const VAULT_CUTIN_MASCOT = '/assets/games/hosts/host-vault-win.webp?v=2120'
 const SEGMENT_COUNTS: readonly SegmentCount[] = [10, 20, 30, 40, 50]
 
 export const RISK_TABLE: Record<Risk, readonly number[]> = {
@@ -76,7 +78,7 @@ function readDockStake(game: string, fallback: number): number {
   return Number.isFinite(val) && val > 0 ? val : fallback
 }
 
-const BEZEL_STUDS = Array.from({ length: 12 }, (_, idx) => idx * 30)
+const BEZEL_RIVETS = Array.from({ length: 24 }, (_, idx) => idx * 15)
 
 export function WheelGame() {
   const [risk, setRisk] = useState<Risk>('Medium')
@@ -85,9 +87,12 @@ export function WheelGame() {
   const [spinning, setSpinning] = useState(false)
   const [lastReturn, setLastReturn] = useState<number | null>(null)
   const [lastMultiplier, setLastMultiplier] = useState<number | null>(null)
+  const [winStreak, setWinStreak] = useState(0)
+  const [bestStreak, setBestStreak] = useState(0)
   const [shockwaveKey, setShockwaveKey] = useState(0)
   const [shockwaveColor, setShockwaveColor] = useState('#00e701')
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
   const roundRef = useRef<Round | null>(null)
@@ -183,6 +188,29 @@ export function WheelGame() {
     setShockwaveColor(segmentColorFor(multiplier))
     setShockwaveKey((k) => k + 1)
 
+    if (payout >= round.stake) {
+      setWinStreak((prev) => {
+        const next = prev + 1
+        setBestStreak((best) => Math.max(best, next))
+        return next
+      })
+    } else {
+      setWinStreak(0)
+    }
+
+    if (multiplier >= 10) {
+      setCutIn({
+        id: `wheel-cutin-${Date.now()}-${round.nonce}`,
+        title: `${multiplier.toFixed(1)}× GOLDEN WHEEL!`,
+        subtitle: `${risk} Risk · +${formatCredits(payout)}`,
+        badge: 'CROWN SEGMENT',
+        mascotSrc: VAULT_CUTIN_MASCOT,
+        accentHex: '#fbbf24',
+        secondaryHex: '#be123c',
+        durationMs: 920,
+      })
+    }
+
     if (payout > 0) {
       if (multiplier >= getBigWinThreshold('wheel')) {
         setBigWin({ amount: payout, multiplier })
@@ -246,7 +274,7 @@ export function WheelGame() {
                   }}
                   className={`rounded-lg border px-2 py-2 text-xs font-extrabold transition ${
                     risk === value
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                      ? 'border-amber-400 bg-amber-400/18 text-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.2)]'
                       : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   } disabled:opacity-40`}
                 >
@@ -292,15 +320,32 @@ export function WheelGame() {
         </div>
       }
     >
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-        {/* Live Recent-Multiplier History Ribbon */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-500/30 bg-[#0d1924]/90 px-3.5 py-2 shadow-inner">
-          <div className="inline-flex items-center gap-2 text-xs">
-            <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-            <span className="font-semibold text-[var(--text-muted)]">Last Return</span>
-            <strong className="font-black text-[var(--accent-primary)] tabular-nums">
-              {lastReturn == null ? '—' : `${lastReturn.toFixed(2)} GC`}
-            </strong>
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 overflow-x-clip">
+        {/* Luxury Studio Header: Streak Counter + Last Return + Recent Multipliers */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-[linear-gradient(90deg,rgba(20,16,30,0.92)_0%,rgba(12,24,36,0.92)_50%,rgba(20,16,30,0.92)_100%)] px-3.5 py-2 shadow-inner">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.18em] text-amber-200">
+              <Crown className="h-3 w-3 text-amber-300" />
+              Gold Wheel
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-black tabular-nums transition ${
+                winStreak > 0
+                  ? 'border-amber-400/70 bg-amber-400/20 text-amber-300 shadow-[0_0_14px_rgba(251,191,36,0.3)]'
+                  : 'border-white/15 bg-black/35 text-slate-400'
+              }`}
+            >
+              <Flame className={`h-3 w-3 ${winStreak > 0 ? 'text-orange-400' : 'text-slate-500'}`} />
+              Streak: {winStreak}
+              {bestStreak > 1 && <span className="text-[10px] opacity-75">· Best {bestStreak}</span>}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              <span className="font-semibold text-[var(--text-muted)]">Last</span>
+              <strong className="font-black text-[var(--accent-primary)] tabular-nums">
+                {lastReturn == null ? '—' : `${lastReturn.toFixed(2)} GC`}
+              </strong>
+            </span>
           </div>
 
           <div
@@ -316,8 +361,8 @@ export function WheelGame() {
                   <span
                     key={item.id}
                     style={{
-                      borderColor: `${segColor}99`,
-                      backgroundColor: item.won ? `${segColor}26` : 'rgba(15,23,42,0.75)',
+                      borderColor: `${segColor}aa`,
+                      backgroundColor: item.won ? `${segColor}2b` : 'rgba(15,23,42,0.75)',
                       color: item.won ? '#ffffff' : '#94a3b8',
                     }}
                     className="shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums"
@@ -330,34 +375,83 @@ export function WheelGame() {
           </div>
         </div>
 
-        {/* Center Metallic-Bezel Wheel Stage with Brass Pointer Glow & Shockwave Ring */}
-        <div className="relative flex min-h-[420px] items-center justify-center overflow-hidden rounded-2xl border border-slate-400/30 bg-[radial-gradient(circle_at_center,rgba(251,191,36,0.08),transparent_56%),linear-gradient(180deg,#122230_0%,#09131c_100%)] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_22px_50px_rgba(0,0,0,0.55)]">
-          {/* High-Contrast Metallic Outer Bezel Ring */}
-          <div className="relative flex items-center justify-center rounded-full border-[5px] border-slate-400/60 bg-[conic-gradient(from_0deg,#334155,#94a3b8,#1e293b,#cbd5e1,#334155)] p-2.5 shadow-[0_0_45px_rgba(0,0,0,0.75),inset_0_2px_6px_rgba(255,255,255,0.4)]">
-            {/* Cardinal Metallic Bezel LED Studs */}
-            {BEZEL_STUDS.map((deg) => (
+        {/* Luxury Metallic Gold Bezel SVG Wheel Stage */}
+        <div className="relative flex min-h-[436px] items-center justify-center overflow-x-clip overflow-y-hidden rounded-2xl border-2 border-amber-400/40 bg-[radial-gradient(circle_at_center,rgba(251,191,36,0.14),transparent_56%),linear-gradient(180deg,#122030_0%,#081019_100%)] p-5 shadow-[inset_0_1px_0_rgba(253,230,138,0.28),0_24px_56px_rgba(0,0,0,0.62)]">
+          {/* Responsive Metallic Gold SVG Bezel Frame */}
+          <div className="relative flex items-center justify-center p-5">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 440 440"
+              className="pointer-events-none absolute inset-0 h-full w-full drop-shadow-[0_14px_34px_rgba(0,0,0,0.8)]"
+            >
+              <defs>
+                <linearGradient id="goldBezelRing" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#fef08a" />
+                  <stop offset="28%" stopColor="#d97706" />
+                  <stop offset="52%" stopColor="#fde68a" />
+                  <stop offset="76%" stopColor="#92400e" />
+                  <stop offset="100%" stopColor="#fbbf24" />
+                </linearGradient>
+                <linearGradient id="goldInnerLip" x1="100%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="#fffbeb" stopOpacity="0.9" />
+                  <stop offset="50%" stopColor="#b45309" stopOpacity="0.7" />
+                  <stop offset="100%" stopColor="#fde047" stopOpacity="0.9" />
+                </linearGradient>
+              </defs>
+              <circle cx="220" cy="220" r="214" fill="none" stroke="url(#goldBezelRing)" strokeWidth="11" />
+              <circle cx="220" cy="220" r="204" fill="none" stroke="url(#goldInnerLip)" strokeWidth="2.4" />
+              <circle cx="220" cy="220" r="218.5" fill="none" stroke="#fef9c3" strokeOpacity="0.45" strokeWidth="1" />
+              {BEZEL_RIVETS.map((deg) => {
+                const rad = ((deg - 90) * Math.PI) / 180
+                const cx = 220 + Math.cos(rad) * 213.5
+                const cy = 220 + Math.sin(rad) * 213.5
+                const isMajor = deg % 45 === 0
+                return (
+                  <circle
+                    key={deg}
+                    cx={cx}
+                    cy={cy}
+                    r={isMajor ? 3.5 : 2}
+                    fill={spinning ? '#fef08a' : isMajor ? '#fde68a' : '#f59e0b'}
+                    opacity={spinning ? 0.98 : isMajor ? 0.92 : 0.72}
+                  />
+                )
+              })}
+            </svg>
+
+            {/* Active 12-o'clock Gold Pointer Tick Glow */}
+            <motion.div
+              aria-hidden="true"
+              animate={
+                spinning
+                  ? { scale: [1, 1.12, 0.96, 1.1, 1], y: [0, 2, 0] }
+                  : lastMultiplier && lastMultiplier > 0
+                    ? { scale: [1, 1.08, 1] }
+                    : { scale: 1 }
+              }
+              transition={
+                spinning
+                  ? { duration: 0.24, repeat: Infinity, ease: 'easeInOut' }
+                  : { duration: 0.45 }
+              }
+              className="pointer-events-none absolute -top-1 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center"
+            >
               <span
-                key={deg}
-                aria-hidden="true"
-                style={{
-                  transform: `rotate(${deg}deg) translateY(-198px)`,
-                }}
-                className={`pointer-events-none absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity ${
+                className={`h-6 w-9 rounded-t-full border-2 border-yellow-100 bg-gradient-to-b from-yellow-200 via-amber-400 to-amber-700 transition-shadow ${
                   spinning
-                    ? 'animate-pulse bg-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.95)]'
-                    : 'bg-slate-200/80 shadow-[0_0_6px_rgba(255,255,255,0.5)]'
+                    ? 'shadow-[0_0_28px_rgba(253,224,71,0.98),0_0_48px_rgba(251,191,36,0.75)]'
+                    : 'shadow-[0_0_18px_rgba(251,191,36,0.75)]'
                 }`}
               />
-            ))}
-
-            {/* Crisp Brass Pointer Glow Crown at 12-o'clock */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-3.5 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center"
-            >
-              <span className="h-5 w-8 rounded-t-full border border-amber-200 bg-gradient-to-b from-amber-200 via-amber-400 to-amber-700 shadow-[0_0_22px_rgba(251,191,36,0.85)]" />
-              <span className="h-2 w-2 -mt-1 rotate-45 bg-amber-300 shadow-[0_0_14px_rgba(251,191,36,0.9)]" />
-            </div>
+              <span
+                className="-mt-1.5 h-3.5 w-3.5 rotate-45 border-b-2 border-r-2 border-yellow-100 bg-amber-300"
+                style={{
+                  boxShadow: spinning
+                    ? '0 0 22px rgba(253,224,71,1)'
+                    : `0 0 14px ${lastMultiplier && lastMultiplier > 0 ? shockwaveColor : 'rgba(251,191,36,0.85)'}`,
+                }}
+              />
+            </motion.div>
 
             {/* Landing Shockwave Ring */}
             <AnimatePresence>
@@ -365,17 +459,17 @@ export function WheelGame() {
                 <motion.div
                   key={shockwaveKey}
                   initial={{ scale: 0.72, opacity: 0.95 }}
-                  animate={{ scale: 1.16, opacity: 0 }}
+                  animate={{ scale: 1.15, opacity: 0 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.65, ease: 'easeOut' }}
                   aria-hidden="true"
-                  style={{ borderColor: shockwaveColor, boxShadow: `0 0 36px ${shockwaveColor}` }}
-                  className="pointer-events-none absolute inset-0 z-20 rounded-full border-4"
+                  style={{ borderColor: shockwaveColor, boxShadow: `0 0 38px ${shockwaveColor}` }}
+                  className="pointer-events-none absolute inset-4 z-20 rounded-full border-4"
                 />
               )}
             </AnimatePresence>
 
-            <div className="rounded-full bg-[#09121a] p-1 shadow-[inset_0_0_24px_rgba(0,0,0,0.85)]">
+            <div className="rounded-full bg-[#09121a] p-1 shadow-[inset_0_0_26px_rgba(0,0,0,0.88)]">
               <PixiPrizeWheel
                 segments={segments}
                 selectedIndex={selectedIndex}
@@ -390,34 +484,42 @@ export function WheelGame() {
           </div>
         </div>
 
-        {/* Color-Coded Bottom Multiplier Payout Legend Strip */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {/* Crisp Glowing Segment Legend Pills */}
+        <div className="flex flex-wrap items-center justify-center gap-2">
           {legendEntries.map((entry) => {
             const isLanded = !spinning && lastMultiplier === entry.mult
             return (
-              <div
+              <motion.div
                 key={entry.mult}
-                className={`relative overflow-hidden rounded-xl border bg-[var(--bg-panel)] px-3 py-2.5 text-center transition ${
-                  isLanded ? 'scale-[1.03] ring-2 ring-white/80' : 'border-[var(--border)]'
+                animate={isLanded ? { scale: [1, 1.07, 1.03] } : { scale: 1 }}
+                className={`relative flex min-w-[112px] flex-1 items-center justify-between gap-2 overflow-hidden rounded-full border px-3.5 py-2 transition ${
+                  isLanded ? 'bg-black/65 ring-2 ring-white/85' : 'border-white/12 bg-[var(--bg-panel)]/90'
                 }`}
-                style={isLanded ? { borderColor: entry.color, boxShadow: `0 0 22px ${entry.color}44` } : undefined}
+                style={{
+                  borderColor: isLanded ? entry.color : `${entry.color}66`,
+                  boxShadow: isLanded ? `0 0 24px ${entry.color}70` : `inset 0 0 14px ${entry.color}18`,
+                }}
               >
-                <span className="block text-sm font-black text-white tabular-nums">
-                  {entry.mult.toFixed(2)}×
+                <span className="inline-flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: entry.color, boxShadow: `0 0 10px ${entry.color}` }}
+                  />
+                  <span className="text-sm font-black text-white tabular-nums">
+                    {entry.mult.toFixed(2)}×
+                  </span>
                 </span>
-                <span className="block text-[10px] font-semibold text-[var(--text-muted)] tabular-nums">
-                  {entry.chancePct}% ({entry.count}/{segments.length})
+                <span className="text-[10px] font-bold text-slate-300 tabular-nums">
+                  {entry.chancePct}%
                 </span>
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-x-0 bottom-0 h-1.5"
-                  style={{ backgroundColor: entry.color }}
-                />
-              </div>
+              </motion.div>
             )
           })}
         </div>
       </div>
+
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

@@ -28,9 +28,9 @@ const PUBLIC_DIR = resolve(process.cwd(), 'public')
 describe('engines/slot/slotMath', () => {
   const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
 
-  it('registers all 22 standalone slot templates plus Tome of Life (23 total)', () => {
-    expect(STANDALONE_SLOT_IDS).toHaveLength(22)
-    expect(templateIds).toHaveLength(23)
+  it('registers all 24 standalone slot templates plus Tome of Life (25 total)', () => {
+    expect(STANDALONE_SLOT_IDS).toHaveLength(24)
+    expect(templateIds).toHaveLength(25)
     for (const id of STANDALONE_SLOT_IDS) {
       expect(SLOT_TEMPLATES[id]).toBeDefined()
     }
@@ -42,9 +42,11 @@ describe('engines/slot/slotMath', () => {
     expect(SLOT_TEMPLATES['zeus-vs-hades'].altMascotAsset).toBe(
       '/assets/games/slots/mascots/zeus-vs-hades-hades.webp',
     )
+    expect(SLOT_TEMPLATES['cyber-kitsune'].uniqueTwist).toBe('kitsune-nine-tail-slash')
+    expect(SLOT_TEMPLATES['valkyrie-frost'].uniqueTwist).toBe('frost-walking-vault')
   })
 
-  it('validates every symbol sprite URL across all 23 slot templates exists on disk with zero atlas strips', () => {
+  it('validates every symbol sprite URL across all 25 slot templates exists on disk with zero atlas strips', () => {
     const atlasStripPattern = /\/slot-rank-[^/]+(?<!-(?:A|K|Q|J|10))\.webp$/
     let totalSymbolsChecked = 0
 
@@ -59,7 +61,7 @@ describe('engines/slot/slotMath', () => {
       }
     }
 
-    expect(totalSymbolsChecked).toBe(23 * 12)
+    expect(totalSymbolsChecked).toBe(25 * 12)
   })
 
   it('maintains spin invariants across all 21 slot templates', () => {
@@ -427,6 +429,8 @@ describe('engines/slot/slotMath', () => {
       'mummy-cascade': ['sandstorm-chain', 'egypt-sandstone', 'sandstorm'],
       'dragons-fortune': ['hold-and-win', 'phoenix-flame', 'gold-dust'],
       'zeus-vs-hades': ['duel-vs', 'olympus-marble', 'lightning-rain'],
+      'cyber-kitsune': ['katana-xsplit', 'cyber-katana', 'neon-grid'],
+      'valkyrie-frost': ['roaming-lanterns', 'olympus-marble', 'snow-sparks'],
     }
 
     for (const id of templateIds) {
@@ -876,15 +880,49 @@ describe('engines/slot/slotMath', () => {
     expect(evalRes.uniqueEvent?.headline).toBe('SARCOPHAGUS RESCUE!')
   })
 
-  it('assigns 23 distinct uniqueTwist IDs, badges, and descriptions across all 23 templates', () => {
+  it('assigns 25 distinct uniqueTwist IDs, badges, and descriptions across all 25 templates', () => {
     const allTemplates = Object.values(SLOT_TEMPLATES)
-    expect(allTemplates).toHaveLength(23)
+    expect(allTemplates).toHaveLength(25)
     const uniqueTwists = new Set(allTemplates.map((t) => t.uniqueTwist))
-    expect(uniqueTwists.size).toBe(23)
+    expect(uniqueTwists.size).toBe(25)
     for (const tpl of allTemplates) {
       expect(tpl.uniqueTwistBadge.length).toBeGreaterThan(3)
       expect(tpl.uniqueTwistDesc.length).toBeGreaterThan(15)
     }
+  })
+
+  it('triggers Cyber Kitsune 9-Tail Plasma Slash and Valkyrie Frost Walking Vault with strict additive caps', () => {
+    // Cyber Kitsune: kitsune-nine-tail-slash
+    const kitsuneTpl = SLOT_TEMPLATES['cyber-kitsune']
+    const kAce = kitsuneTpl.symbols.find((s) => s.label === 'A')!
+    const kWild = kitsuneTpl.symbols.find((s) => s.kind === 'wild')!
+    const kTen = kitsuneTpl.symbols.find((s) => s.label === '10')!
+    const kGrid: SlotGrid = Array.from({ length: kitsuneTpl.reels }, (_, col) =>
+      Array.from({ length: kitsuneTpl.rows }, (_, row) => {
+        if (col === 1 && row === 1) return kWild.id
+        if (col === 2 && row === 1) return kWild.id
+        return row === 1 ? kAce.id : kTen.id
+      }),
+    )
+    const kEval = evaluateSlot('cyber-kitsune', kGrid, 10, undefined, { freeSpin: true })
+    expect(kEval.signatureMechanic).toBe('katana-xsplit')
+    expect(kEval.splitCells!.length).toBeGreaterThanOrEqual(3)
+    expect(kEval.uniqueEvent?.twistId).toBe('kitsune-nine-tail-slash')
+    expect(kEval.uniqueEvent?.headline).toMatch(/^9-TAIL SLASH /)
+    expect(kEval.effectiveMultiplier).toBeLessThanOrEqual(50)
+    expect(kEval.totalPayout).toBeLessThanOrEqual(10 * 10000)
+
+    // Valkyrie's Frost Throne: frost-walking-vault
+    const frostSpin = spinSlot('valkyrie-frost', 10, {
+      freeSpin: true,
+      featureTier: 'super',
+    })
+    expect(frostSpin.signatureMechanic).toBe('roaming-lanterns')
+    expect(frostSpin.roamingWilds!.length).toBeGreaterThanOrEqual(2)
+    expect(frostSpin.uniqueEvent?.twistId).toBe('frost-walking-vault')
+    expect(frostSpin.uniqueEvent?.headline).toMatch(/^FROST VAULT /)
+    expect(frostSpin.effectiveMultiplier).toBeLessThanOrEqual(100)
+    expect(frostSpin.totalPayout).toBeLessThanOrEqual(10 * 12500)
   })
 
   it('runs Zeus vs Hades dual-realm Olympus & Hades duels with sticky bonus support and additive caps', () => {

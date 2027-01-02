@@ -214,7 +214,7 @@ type VegasWheelStageState = {
   seed: string
 }
 
-const ASSET_CACHE_BUST = '?v=2110'
+const ASSET_CACHE_BUST = '?v=2120'
 const FS_LEVEL_MAX = SLOT_FS_LEVEL_MAX
 const FS_LEVEL_TARGET = SLOT_FS_LEVEL_TARGET
 const FS_LEVEL_EXTRA_SPINS = SLOT_FS_LEVEL_EXTRA_SPINS

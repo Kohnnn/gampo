@@ -771,7 +771,7 @@ function computeTeaseCols(template: SlotTemplate, result: SlotEvaluation): numbe
   }
   return Array.from(teaseSet).sort((a, b) => a - b)
 }
-const ASSET_CACHE_BUST = '?v=2110'
+const ASSET_CACHE_BUST = '?v=2120'
 const DUEL_FLIP_CYCLE = [2, 5, 10, 25, 3, 15, 50, 8] as const
 const MULTIPLIER_ORB_VALUES = [2, 5, 10, 25, 50] as const
 const VEGAS_WHEEL_WEDGES = [2, 3, 5, 8, 10, 15, 25] as const

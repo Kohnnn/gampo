@@ -16,6 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
@@ -26,6 +27,7 @@ import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult, GameSlug } from '../../core/types'
 
 const GAME: GameSlug = 'tarot'
+const VAULT_CUTIN_MASCOT = '/assets/games/hosts/host-vault-win.webp?v=2120'
 
 function readDockStake(fallback: number): number {
   if (typeof document === 'undefined') return fallback
@@ -38,37 +40,40 @@ interface ArcanaCard {
   name: string
   numeral: string
   epithet: string
+  tier: 'mythic' | 'radiant' | 'mystic'
   radiant: boolean
   icon: LucideIcon
 }
 
 const ARCANA_DECK: readonly ArcanaCard[] = [
-  { name: 'The Sun', numeral: 'XIX', epithet: 'Solar Crown', radiant: true, icon: Sun },
-  { name: 'The World', numeral: 'XXI', epithet: 'Cosmic Seal', radiant: true, icon: Globe },
-  { name: 'The Star', numeral: 'XVII', epithet: 'Celestial Guide', radiant: true, icon: Sparkles },
-  { name: 'Wheel of Fortune', numeral: 'X', epithet: 'Turning Fate', radiant: true, icon: Compass },
-  { name: 'The Moon', numeral: 'XVIII', epithet: 'Lunar Veil', radiant: false, icon: Moon },
-  { name: 'The Magician', numeral: 'I', epithet: 'Aether Craft', radiant: false, icon: Wand2 },
-  { name: 'The Empress', numeral: 'III', epithet: 'Gilded Bloom', radiant: false, icon: Crown },
-  { name: 'The Tower', numeral: 'XVI', epithet: 'Sudden Spark', radiant: false, icon: Flame },
-  { name: 'The Chariot', numeral: 'VII', epithet: 'Iron Vanguard', radiant: false, icon: Shield },
-  { name: 'Justice', numeral: 'XI', epithet: 'True Measure', radiant: false, icon: Scale },
-  { name: 'The Hermit', numeral: 'IX', epithet: 'Lantern Watch', radiant: false, icon: Eye },
-  { name: 'Strength', numeral: 'VIII', epithet: 'Quiet Resolve', radiant: false, icon: Gem },
+  { name: 'The Sun', numeral: 'XIX', epithet: 'Solar Crown', tier: 'mythic', radiant: true, icon: Sun },
+  { name: 'The World', numeral: 'XXI', epithet: 'Cosmic Seal', tier: 'mythic', radiant: true, icon: Globe },
+  { name: 'The Star', numeral: 'XVII', epithet: 'Celestial Guide', tier: 'radiant', radiant: true, icon: Sparkles },
+  { name: 'Wheel of Fortune', numeral: 'X', epithet: 'Turning Fate', tier: 'radiant', radiant: true, icon: Compass },
+  { name: 'The Moon', numeral: 'XVIII', epithet: 'Lunar Veil', tier: 'mystic', radiant: false, icon: Moon },
+  { name: 'The Magician', numeral: 'I', epithet: 'Aether Craft', tier: 'mystic', radiant: false, icon: Wand2 },
+  { name: 'The Empress', numeral: 'III', epithet: 'Gilded Bloom', tier: 'mystic', radiant: false, icon: Crown },
+  { name: 'The Tower', numeral: 'XVI', epithet: 'Sudden Spark', tier: 'mystic', radiant: false, icon: Flame },
+  { name: 'The Chariot', numeral: 'VII', epithet: 'Iron Vanguard', tier: 'mystic', radiant: false, icon: Shield },
+  { name: 'Justice', numeral: 'XI', epithet: 'True Measure', tier: 'mystic', radiant: false, icon: Scale },
+  { name: 'The Hermit', numeral: 'IX', epithet: 'Lantern Watch', tier: 'mystic', radiant: false, icon: Eye },
+  { name: 'Strength', numeral: 'VIII', epithet: 'Quiet Resolve', tier: 'mystic', radiant: false, icon: Gem },
 ]
 
 // Deterministic arcane shimmer particles
 const ARCANE_PARTICLES = [
-  { left: '9%', top: '18%', size: 4, delay: 0.1, duration: 3.4 },
-  { left: '21%', top: '76%', size: 3, delay: 0.9, duration: 4.1 },
+  { left: '8%', top: '18%', size: 4, delay: 0.1, duration: 3.4 },
+  { left: '20%', top: '76%', size: 3, delay: 0.9, duration: 4.1 },
   { left: '33%', top: '14%', size: 5, delay: 1.5, duration: 3.8 },
   { left: '47%', top: '84%', size: 3, delay: 0.4, duration: 4.5 },
   { left: '63%', top: '16%', size: 4, delay: 1.2, duration: 3.6 },
-  { left: '77%', top: '74%', size: 5, delay: 0.6, duration: 4.2 },
+  { left: '78%', top: '74%', size: 5, delay: 0.6, duration: 4.2 },
   { left: '89%', top: '24%', size: 3, delay: 1.8, duration: 3.9 },
-  { left: '14%', top: '48%', size: 3, delay: 2.1, duration: 4.4 },
+  { left: '13%', top: '48%', size: 3, delay: 2.1, duration: 4.4 },
   { left: '86%', top: '52%', size: 4, delay: 1.1, duration: 3.7 },
 ] as const
+
+const CONSTELLATION_DEGREES = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330] as const
 
 function payoutMultiplier(radiantCount: number, spread: 3 | 5, oddsMode: OddsMode = 'strict'): number {
   let base = 0
@@ -94,6 +99,7 @@ export function TarotGame() {
   const [roundId, setRoundId] = useState(0)
   const [message, setMessage] = useState('Choose a 3-card or 5-card cosmic spread and deal')
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
   useEffect(() => {
@@ -120,7 +126,7 @@ export function TarotGame() {
     }
     setMessage(
       mult > 0
-        ? `${radiantHits} Radiant Arcana revealed · ${mult.toFixed(1)}× (${formatCredits(payout)} practice payout)`
+        ? `${radiantHits} Radiant Arcana revealed · ${mult.toFixed(1)}× (${formatCredits(payout)} GC payout)`
         : 'No Radiant Arcana in this spread · draw again',
     )
     setResults((items) =>
@@ -139,6 +145,18 @@ export function TarotGame() {
         ...items,
       ].slice(0, 8),
     )
+    if (mult >= 10) {
+      setCutIn({
+        id: `tarot-cutin-${Date.now()}-${roundId}`,
+        title: `${mult.toFixed(1)}× MYTHIC ARCANA!`,
+        subtitle: `${radiantHits} Radiant Seals · +${formatCredits(payout)}`,
+        badge: 'CELESTIAL PULL',
+        mascotSrc: VAULT_CUTIN_MASCOT,
+        accentHex: '#fbbf24',
+        secondaryHex: '#4338ca',
+        durationMs: 920,
+      })
+    }
     if (mult >= getBigWinThreshold('tarot')) {
       setBigWin({ amount: payout, multiplier: mult })
       playSound('bigwin')
@@ -174,7 +192,7 @@ export function TarotGame() {
     } else {
       const remaining = nextRevealed.filter((flag) => !flag).length
       setMessage(
-        `${card.name} (${card.radiant ? 'Radiant!' : 'Mystic'}) · ${remaining} ${remaining === 1 ? 'card' : 'cards'} remaining`,
+        `${card.name} (${card.tier === 'mythic' ? 'Mythic Radiant!' : card.radiant ? 'Radiant!' : 'Mystic'}) · ${remaining} ${remaining === 1 ? 'card' : 'cards'} remaining`,
       )
     }
   }
@@ -251,36 +269,59 @@ export function TarotGame() {
         </div>
       }
     >
-      {/* Midnight-Indigo & Antique-Gold Cosmic Tarot Stage */}
-      <div className="relative flex min-h-[500px] w-full flex-col items-center justify-between gap-5 overflow-hidden rounded-2xl border-2 border-amber-400/35 bg-[radial-gradient(ellipse_at_50%_38%,#1e1b4b_0%,#0f1230_52%,#060818_100%)] p-5 shadow-[inset_0_0_60px_rgba(99,102,241,0.18),0_22px_54px_rgba(0,0,0,0.6)] sm:p-6">
-        {/* Glowing Rotating Constellation Ring */}
+      {/* Mystic Velvet Arcana Reading Table */}
+      <div className="relative flex min-h-[520px] w-full flex-col items-center justify-between gap-5 overflow-x-clip overflow-y-hidden rounded-2xl border-2 border-amber-400/45 bg-[radial-gradient(ellipse_at_50%_36%,#2e104d_0%,#170d33_46%,#0a071b_84%,#05040f_100%)] p-4 shadow-[inset_0_0_90px_rgba(168,85,247,0.18),inset_0_1px_0_rgba(253,230,138,0.35),0_24px_60px_rgba(0,0,0,0.68)] sm:p-6">
+        {/* Velvet Gold Filigree Table Trim Border */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2.5 rounded-xl border border-amber-300/20 shadow-[inset_0_0_28px_rgba(251,191,36,0.06)]"
+        />
+
+        {/* Responsive SVG Celestial Constellation Ring Backdrop */}
         <motion.svg
           aria-hidden="true"
-          viewBox="0 0 400 400"
+          viewBox="0 0 480 480"
           animate={{ rotate: 360 }}
-          transition={{ duration: 64, repeat: Infinity, ease: 'linear' }}
-          className="pointer-events-none absolute left-1/2 top-1/2 h-[390px] w-[390px] -translate-x-1/2 -translate-y-1/2 opacity-30"
+          transition={{ duration: 76, repeat: Infinity, ease: 'linear' }}
+          className="pointer-events-none absolute left-1/2 top-1/2 h-[min(430px,88vw)] w-[min(430px,88vw)] -translate-x-1/2 -translate-y-1/2 opacity-35"
         >
-          <circle cx="200" cy="200" r="182" fill="none" stroke="#f59e0b" strokeWidth="1" strokeDasharray="4 8" />
-          <circle cx="200" cy="200" r="154" fill="none" stroke="#818cf8" strokeWidth="1.2" strokeOpacity="0.6" />
-          <circle cx="200" cy="200" r="118" fill="none" stroke="#fbbf24" strokeWidth="0.8" strokeDasharray="2 6" />
+          <defs>
+            <radialGradient id="tarotCelestialHalo" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#fde68a" stopOpacity="0.24" />
+              <stop offset="55%" stopColor="#a855f7" stopOpacity="0.12" />
+              <stop offset="100%" stopColor="#09071a" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <circle cx="240" cy="240" r="228" fill="url(#tarotCelestialHalo)" />
+          <circle cx="240" cy="240" r="214" fill="none" stroke="#f59e0b" strokeWidth="1.2" strokeDasharray="3 7" />
+          <circle cx="240" cy="240" r="184" fill="none" stroke="#c084fc" strokeWidth="1.1" strokeOpacity="0.6" />
+          <circle cx="240" cy="240" r="144" fill="none" stroke="#fbbf24" strokeWidth="0.9" strokeDasharray="2 5" />
+          <circle cx="240" cy="240" r="96" fill="none" stroke="#e9d5ff" strokeWidth="0.7" strokeOpacity="0.4" />
           <polygon
-            points="200,24 238,162 376,200 238,238 200,376 162,238 24,200 162,162"
+            points="240,28 282,198 452,240 282,282 240,452 198,282 28,240 198,198"
             fill="none"
             stroke="#fbbf24"
+            strokeWidth="0.95"
+            strokeOpacity="0.52"
+          />
+          <polygon
+            points="240,66 362,118 414,240 362,362 240,414 118,362 66,240 118,118"
+            fill="none"
+            stroke="#a78bfa"
             strokeWidth="0.8"
             strokeOpacity="0.45"
           />
-          {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
+          {CONSTELLATION_DEGREES.map((deg) => {
             const rad = (deg * Math.PI) / 180
+            const outerX = 240 + Math.cos(rad) * 214
+            const outerY = 240 + Math.sin(rad) * 214
+            const innerX = 240 + Math.cos(rad) * 184
+            const innerY = 240 + Math.sin(rad) * 184
             return (
-              <circle
-                key={deg}
-                cx={200 + Math.cos(rad) * 182}
-                cy={200 + Math.sin(rad) * 182}
-                r="3"
-                fill="#fde68a"
-              />
+              <g key={deg}>
+                <line x1={innerX} y1={innerY} x2={outerX} y2={outerY} stroke="#fbbf24" strokeWidth="0.9" strokeOpacity="0.55" />
+                <circle cx={outerX} cy={outerY} r={deg % 90 === 0 ? 4 : 2.3} fill={deg % 90 === 0 ? '#fef08a' : '#d8b4fe'} />
+              </g>
             )
           })}
         </motion.svg>
@@ -290,21 +331,25 @@ export function TarotGame() {
           <motion.span
             key={idx}
             aria-hidden="true"
-            animate={{ opacity: [0.18, 0.9, 0.18], y: [0, -10, 0], scale: [0.85, 1.25, 0.85] }}
+            animate={{ opacity: [0.18, 0.92, 0.18], y: [0, -10, 0], scale: [0.85, 1.25, 0.85] }}
             transition={{ duration: p.duration, delay: p.delay, repeat: Infinity, ease: 'easeInOut' }}
             style={{ left: p.left, top: p.top, width: p.size, height: p.size }}
             className="pointer-events-none absolute rounded-full bg-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.9)]"
           />
         ))}
 
-        {/* Header telemetry + Recent Outcomes Strip */}
+        {/* Studio Table Crest + Telemetry + Recent Outcomes Strip */}
         <div className="relative z-10 flex w-full max-w-3xl flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-amber-400/35 bg-[#0c1029]/85 px-3.5 py-1 text-xs font-bold text-indigo-100">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-gradient-to-r from-amber-500/20 via-purple-900/70 to-amber-500/20 px-3 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.2)]">
+              <Sparkles className="h-3 w-3 text-amber-300" />
+              Velvet Arcana
+            </span>
+            <span className="rounded-full border border-amber-400/35 bg-[#120b29]/85 px-3.5 py-1 text-xs font-bold text-indigo-100">
               {message}
             </span>
             {cards.length > 0 && (
-              <span className="rounded-full border border-amber-400/50 bg-amber-400/15 px-3 py-1 text-xs font-bold text-amber-300 tabular-nums">
+              <span className="rounded-full border border-amber-400/55 bg-amber-400/18 px-3 py-1 text-xs font-black text-amber-300 tabular-nums">
                 {revealedCount}/{count} · {radiantRevealed} Radiant
               </span>
             )}
@@ -312,7 +357,7 @@ export function TarotGame() {
               <button
                 type="button"
                 onClick={revealAll}
-                className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-300 px-3 py-1 text-xs font-black text-[#171204] shadow-[0_0_16px_rgba(251,191,36,0.45)] transition hover:brightness-110"
+                className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-300 px-3 py-1 text-xs font-black text-[#171204] shadow-[0_0_18px_rgba(251,191,36,0.5)] transition hover:brightness-110"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 Reveal All
@@ -325,9 +370,11 @@ export function TarotGame() {
               <span
                 key={item.id}
                 className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                  item.won
-                    ? 'bg-amber-300 text-[#1a1102]'
-                    : 'border border-indigo-400/30 bg-indigo-950/70 text-indigo-200/80'
+                  item.multiplier >= 10
+                    ? 'border border-amber-200 bg-gradient-to-r from-amber-300 to-yellow-400 text-[#1a1102] shadow-[0_0_12px_rgba(251,191,36,0.6)]'
+                    : item.won
+                      ? 'bg-amber-300 text-[#1a1102]'
+                      : 'border border-purple-400/30 bg-purple-950/70 text-purple-200/80'
                 }`}
               >
                 {item.multiplier.toFixed(1)}×
@@ -336,11 +383,14 @@ export function TarotGame() {
           </div>
         </div>
 
-        {/* 3-Card / 5-Card Cosmic Tarot Spread */}
-        <div className="relative z-10 flex flex-wrap items-center justify-center gap-3.5 sm:gap-5">
+        {/* 3-Card / 5-Card Gold-Filigree Major Arcana Spread */}
+        <div className="card-3d-stage relative z-10 flex flex-wrap items-center justify-center gap-3.5 sm:gap-5">
           {displaySlots.map((card, index) => {
             const isFaceUp = Boolean(card && revealed[index])
             const Icon = card?.icon ?? Sparkles
+            const isMythic = card?.tier === 'mythic'
+            const isRadiant = Boolean(card?.radiant)
+
             return (
               <motion.button
                 key={`${roundId}-${index}`}
@@ -357,58 +407,86 @@ export function TarotGame() {
                 whileHover={roundActive && !isFaceUp ? { y: -10, scale: 1.04 } : undefined}
                 aria-label={
                   isFaceUp && card
-                    ? `${card.name} (${card.radiant ? 'Radiant' : 'Mystic'})`
+                    ? `${card.name} (${isMythic ? 'Mythic Radiant' : isRadiant ? 'Radiant' : 'Mystic'})`
                     : `Reveal Tarot Card ${index + 1}`
                 }
-                className="group relative h-52 w-32 [perspective:1100px] disabled:cursor-default sm:h-56 sm:w-36"
+                className="gampo-card-flip group relative h-52 w-32 [perspective:1200px] disabled:cursor-default sm:h-56 sm:w-36"
               >
-                {/* Rarity Aura Glow behind revealed cards */}
+                {/* Glowing Tier Aura Halo behind revealed Major Arcana cards */}
                 {isFaceUp && card && (
                   <motion.div
                     aria-hidden="true"
                     initial={{ opacity: 0, scale: 0.8 }}
-                    animate={{ opacity: [0.45, 0.85, 0.45], scale: [1, 1.07, 1] }}
-                    transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
-                    className={`pointer-events-none absolute -inset-2 rounded-3xl blur-md ${
-                      card.radiant
-                        ? 'bg-gradient-to-b from-amber-300/60 via-yellow-500/40 to-orange-500/40'
-                        : 'bg-gradient-to-b from-indigo-400/35 via-violet-500/25 to-indigo-900/20'
+                    animate={{ opacity: [0.5, 0.92, 0.5], scale: [1, 1.09, 1] }}
+                    transition={{ duration: isMythic ? 1.8 : 2.3, repeat: Infinity, ease: 'easeInOut' }}
+                    className={`pointer-events-none absolute -inset-2.5 rounded-3xl blur-md ${
+                      isMythic
+                        ? 'bg-gradient-to-b from-yellow-200/80 via-amber-400/65 to-orange-500/55'
+                        : isRadiant
+                          ? 'bg-gradient-to-b from-amber-300/65 via-yellow-500/45 to-amber-600/35'
+                          : 'bg-gradient-to-b from-violet-400/40 via-indigo-500/30 to-purple-950/20'
                     }`}
                   />
                 )}
 
                 <motion.div
-                  className="relative h-full w-full [transform-style:preserve-3d]"
+                  className={`gampo-card-flip relative h-full w-full [transform-style:preserve-3d] ${
+                    isFaceUp && isRadiant ? 'card-3d-win-glow rounded-2xl' : ''
+                  }`}
                   animate={{ rotateY: isFaceUp ? 0 : 180 }}
-                  transition={turboMode ? { duration: 0.12 } : { type: 'spring', stiffness: 200, damping: 21 }}
+                  transition={turboMode ? { duration: 0.14 } : { type: 'spring', stiffness: 210, damping: 20 }}
                 >
-                  {/* Front face: Antique-Gold Foil Arcana Card */}
+                  {/* Front face: Gold-Filigree Major Arcana Card */}
                   <div
-                    className={`absolute inset-0 flex flex-col items-center justify-between overflow-hidden rounded-2xl border-2 p-3 text-center shadow-[0_16px_36px_rgba(0,0,0,0.65)] [backface-visibility:hidden] ${
-                      card?.radiant
-                        ? 'border-amber-300 bg-[radial-gradient(circle_at_top,rgba(251,191,36,0.38),rgba(42,26,10,0.97)_68%)] shadow-[0_0_32px_rgba(251,191,36,0.5)]'
-                        : 'border-indigo-400/45 bg-[radial-gradient(circle_at_top,rgba(129,140,248,0.28),rgba(15,18,44,0.97)_70%)]'
+                    className={`absolute inset-0 flex flex-col items-center justify-between overflow-hidden rounded-2xl border-2 p-3 text-center shadow-[0_18px_40px_rgba(0,0,0,0.7)] [backface-visibility:hidden] ${
+                      isMythic
+                        ? 'border-yellow-200 bg-[radial-gradient(circle_at_top,rgba(253,224,71,0.44),rgba(54,28,8,0.97)_68%)] shadow-[0_0_36px_rgba(251,191,36,0.65)]'
+                        : isRadiant
+                          ? 'border-amber-300 bg-[radial-gradient(circle_at_top,rgba(251,191,36,0.36),rgba(42,24,12,0.97)_68%)] shadow-[0_0_28px_rgba(251,191,36,0.48)]'
+                          : 'border-violet-400/55 bg-[radial-gradient(circle_at_top,rgba(167,139,250,0.28),rgba(19,14,44,0.97)_70%)]'
                     }`}
                   >
-                    <div
+                    {/* Ornate Gold-Filigree SVG Frame */}
+                    <svg
                       aria-hidden="true"
-                      className={`pointer-events-none absolute inset-1.5 rounded-xl border ${
-                        card?.radiant ? 'border-amber-300/55' : 'border-indigo-300/20'
-                      }`}
-                    />
+                      viewBox="0 0 140 220"
+                      className="pointer-events-none absolute inset-0 h-full w-full"
+                    >
+                      <rect
+                        x="7"
+                        y="7"
+                        width="126"
+                        height="206"
+                        rx="11"
+                        fill="none"
+                        stroke={isRadiant ? '#fde68a' : '#a78bfa'}
+                        strokeOpacity={isRadiant ? '0.68' : '0.35'}
+                        strokeWidth="1.2"
+                      />
+                      <path
+                        d="M14 24 V14 H24 M116 14 H126 V24 M14 196 V206 H24 M116 206 H126 V196"
+                        fill="none"
+                        stroke={isRadiant ? '#fef08a' : '#c4b5fd'}
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+
                     <span
-                      className={`relative z-10 text-[10px] font-bold tracking-[0.28em] ${
-                        card?.radiant ? 'text-amber-300' : 'text-indigo-300/75'
+                      className={`relative z-10 text-[10px] font-black tracking-[0.28em] ${
+                        isRadiant ? 'text-amber-200' : 'text-violet-200/80'
                       }`}
                     >
                       {card?.numeral ?? '—'}
                     </span>
 
                     <div
-                      className={`relative z-10 flex h-14 w-14 items-center justify-center rounded-full border ${
-                        card?.radiant
-                          ? 'border-amber-300/80 bg-amber-400/20 text-amber-200 shadow-[0_0_24px_rgba(251,191,36,0.55)]'
-                          : 'border-indigo-300/35 bg-indigo-500/15 text-indigo-100'
+                      className={`relative z-10 flex h-14 w-14 items-center justify-center rounded-full border-2 ${
+                        isMythic
+                          ? 'border-yellow-200 bg-amber-300/25 text-yellow-100 shadow-[0_0_28px_rgba(253,224,71,0.72)]'
+                          : isRadiant
+                            ? 'border-amber-300/85 bg-amber-400/20 text-amber-200 shadow-[0_0_22px_rgba(251,191,36,0.52)]'
+                            : 'border-violet-300/40 bg-violet-500/15 text-violet-100'
                       }`}
                     >
                       <Icon className="h-7 w-7" />
@@ -417,36 +495,38 @@ export function TarotGame() {
                     <div className="relative z-10">
                       <p
                         className={`text-xs font-extrabold tracking-wide ${
-                          card?.radiant ? 'text-amber-200' : 'text-white'
+                          isRadiant ? 'text-amber-100' : 'text-white'
                         }`}
                       >
                         {card?.name ?? 'Arcana'}
                       </p>
-                      <p className="mt-0.5 text-[10px] text-indigo-200/75">{card?.epithet ?? ''}</p>
+                      <p className="mt-0.5 text-[10px] text-purple-200/75">{card?.epithet ?? ''}</p>
                     </div>
 
                     <span
                       className={`relative z-10 rounded-full px-2.5 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.18em] ${
-                        card?.radiant
-                          ? 'bg-gradient-to-r from-amber-300 to-yellow-400 text-[#1a1102]'
-                          : 'border border-indigo-300/30 bg-indigo-950/70 text-indigo-200'
+                        isMythic
+                          ? 'bg-gradient-to-r from-yellow-200 via-amber-300 to-yellow-400 text-[#1a1102] shadow-[0_0_12px_rgba(253,224,71,0.65)]'
+                          : isRadiant
+                            ? 'bg-gradient-to-r from-amber-300 to-yellow-400 text-[#1a1102]'
+                            : 'border border-violet-300/35 bg-violet-950/75 text-violet-200'
                       }`}
                     >
-                      {card?.radiant ? 'Radiant' : 'Mystic'}
+                      {isMythic ? 'Mythic' : isRadiant ? 'Radiant' : 'Mystic'}
                     </span>
                   </div>
 
-                  {/* Back face: Ornate Cosmic Tarot Back */}
-                  <div className="absolute inset-0 overflow-hidden rounded-2xl border-2 border-amber-400/75 bg-[#1b1235] shadow-[0_16px_34px_rgba(0,0,0,0.55)] [backface-visibility:hidden] [transform:rotateY(180deg)]">
+                  {/* Back face: Ornate Gold-Filigree Velvet Tarot Back */}
+                  <div className="absolute inset-0 overflow-hidden rounded-2xl border-2 border-amber-400/80 bg-[#1b1034] shadow-[0_16px_34px_rgba(0,0,0,0.6)] [backface-visibility:hidden] [transform:rotateY(180deg)]">
                     <img
                       src="/assets/games/cards/card-back-lux.webp"
                       alt="Tarot card back"
                       className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                       draggable={false}
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#09081b]/85 via-transparent to-[#09081b]/30" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#09061b]/88 via-transparent to-[#09061b]/35" />
                     <div className="absolute inset-x-2 bottom-2.5 flex justify-center">
-                      <span className="rounded-full border border-amber-400/60 bg-[#0c0d24]/90 px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.18em] text-amber-300">
+                      <span className="rounded-full border border-amber-300/70 bg-[#110a28]/92 px-2.5 py-0.5 text-[9px] font-black uppercase tracking-[0.18em] text-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.28)]">
                         {roundActive ? 'Tap to Flip' : `Arcana ${index + 1}`}
                       </span>
                     </div>
@@ -468,18 +548,18 @@ export function TarotGame() {
             : [
                 { hits: 1, label: '1 Radiant', mult: `${payoutMultiplier(1, 5, oddsMode).toFixed(2)}×`, match: radiantRevealed === 1 },
                 { hits: 2, label: '2 Radiant', mult: `${payoutMultiplier(2, 5, oddsMode).toFixed(2)}×`, match: radiantRevealed === 2 },
-                { hits: 3, label: '3+ Radiant', mult: `${payoutMultiplier(3, 5, oddsMode).toFixed(1)}× – ${payoutMultiplier(4, 5, oddsMode).toFixed(1)}×`, match: radiantRevealed >= 3 },
+                { hits: 3, label: '3–4+ Radiant', mult: `${payoutMultiplier(3, 5, oddsMode).toFixed(1)}× – ${payoutMultiplier(4, 5, oddsMode).toFixed(1)}×`, match: radiantRevealed >= 3 },
               ]
           ).map((tier) => (
             <div
               key={tier.hits}
               className={`rounded-xl border p-2.5 transition ${
                 tier.match
-                  ? 'border-amber-300 bg-amber-400/22 shadow-[0_0_20px_rgba(251,191,36,0.35)]'
-                  : 'border-amber-400/20 bg-[#0c1029]/75'
+                  ? 'border-amber-300 bg-amber-400/24 shadow-[0_0_24px_rgba(251,191,36,0.42)]'
+                  : 'border-amber-400/25 bg-[#120b29]/80'
               }`}
             >
-              <span className="block text-[10px] font-bold uppercase tracking-wider text-indigo-200/75">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-purple-200/80">
                 {tier.label}
               </span>
               <strong className="mt-0.5 block text-sm font-black text-amber-300">{tier.mult}</strong>
@@ -487,6 +567,8 @@ export function TarotGame() {
           ))}
         </div>
       </div>
+
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

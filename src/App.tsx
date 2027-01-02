@@ -1,6 +1,7 @@
 import { Suspense, lazy, type ComponentType } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { CasinoShell } from './ui/CasinoShell'
+import { HotkeyCheatsheetModal } from './ui/HotkeyCheatsheetModal'
 import type { StandaloneSlotId } from './engines/slot/slotTemplates'
 
 function lazyNamed<T extends Record<string, unknown>, K extends keyof T>(
@@ -45,6 +46,9 @@ const DragonTigerGame = lazy(() =>
 )
 const BacBoLiveGame = lazy(() =>
   import('./games/tables/BacBoLiveGame').then((m) => ({ default: m.BacBoLiveGame })),
+)
+const CrapsLiveGame = lazy(() =>
+  import('./games/tables/CrapsLiveGame').then((m) => ({ default: m.CrapsLiveGame })),
 )
 
 // 9 Wheel & Ribbon Games (PixiWheelEngine + 15-Tile Roll + Crazy Showdown + Lightning Roulette + Wave 6 Live Wheels)
@@ -130,6 +134,9 @@ const CrazyPachinkoGame = lazy(() =>
 const MegaBallGame = lazy(() =>
   import('./games/showcase/MegaBallGame').then((m) => ({ default: m.MegaBallGame })),
 )
+const SkinRouletteGame = lazy(() =>
+  import('./games/showcase/SkinRouletteGame').then((m) => ({ default: m.SkinRouletteGame })),
+)
 
 const STANDALONE_SLOT_ROUTES: ReadonlyArray<{ id: StandaloneSlotId; path: string }> = [
   { id: 'vault-rush', path: '/vault-rush' },
@@ -154,6 +161,8 @@ const STANDALONE_SLOT_ROUTES: ReadonlyArray<{ id: StandaloneSlotId; path: string
   { id: 'gummy-drops', path: '/gummy-drops' },
   { id: 'dragons-fortune', path: '/dragons-fortune' },
   { id: 'zeus-vs-hades', path: '/zeus-vs-hades' },
+  { id: 'cyber-kitsune' as StandaloneSlotId, path: '/cyber-kitsune' },
+  { id: 'valkyrie-frost' as StandaloneSlotId, path: '/valkyrie-frost' },
 ]
 
 const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
@@ -168,6 +177,8 @@ const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
   { path: '/dragon-fortune', target: '/dragons-fortune' },
   { path: '/zeusvshades', target: '/zeus-vs-hades' },
   { path: '/zeus-hades', target: '/zeus-vs-hades' },
+  { path: '/cyberkitsune', target: '/cyber-kitsune' },
+  { path: '/valkyriefrost', target: '/valkyrie-frost' },
 ]
 
 export default function App() {
@@ -198,6 +209,8 @@ export default function App() {
           <Route path="/bac-bo" element={<BacBoLiveGame />} />
           <Route path="/bacbo" element={<Navigate replace to="/bac-bo" />} />
           <Route path="/bac-bo-live" element={<Navigate replace to="/bac-bo" />} />
+          <Route path="/craps-live" element={<CrapsLiveGame />} />
+          <Route path="/craps" element={<Navigate replace to="/craps-live" />} />
 
           {/* 9 Wheel & Ribbon Games */}
           <Route path="/roulette" element={<RouletteGame />} />
@@ -301,6 +314,9 @@ export default function App() {
           <Route path="/mega-ball" element={<MegaBallGame />} />
           <Route path="/megaball" element={<Navigate replace to="/mega-ball" />} />
           <Route path="/mega-ball-100x" element={<Navigate replace to="/mega-ball" />} />
+          <Route path="/skin-roulette" element={<SkinRouletteGame />} />
+          <Route path="/cs2-roulette" element={<Navigate replace to="/skin-roulette" />} />
+          <Route path="/x14-roulette" element={<Navigate replace to="/skin-roulette" />} />
 
           {/* 12 Meta / Analytics / Utility Pages */}
           <Route path="/missions" element={<MissionsPage />} />
@@ -330,6 +346,7 @@ export default function App() {
           <Route path="*" element={<Navigate replace to="/" />} />
         </Routes>
       </Suspense>
+      <HotkeyCheatsheetModal />
     </CasinoShell>
   )
 }

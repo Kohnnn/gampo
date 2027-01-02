@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Flag, Flame, Shield, Swords } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
+import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { triggerHaptic } from '../../core/haptics'
@@ -11,6 +13,8 @@ import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
+
+const WAR_HOST_CUTIN = '/assets/games/hosts/host-blackjack-win.webp?v=2120'
 
 function readDockStake(fallback: number): number {
   if (typeof document === 'undefined') return fallback
@@ -51,6 +55,7 @@ function buildDeck(): WarCard[] {
   )
 }
 
+/** Sleek 3D gampo-card-flip reveal with luxury back-to-face flip & winning hand glow */
 function CrispWarCard({
   card,
   highlight,
@@ -68,38 +73,61 @@ function CrispWarCard({
   const ringClass =
     highlight === 'win'
       ? side === 'player'
-        ? 'ring-2 ring-emerald-400 shadow-[0_0_28px_rgba(16,185,129,0.5)]'
-        : 'ring-2 ring-rose-500 shadow-[0_0_28px_rgba(244,63,94,0.5)]'
+        ? 'card-3d-win-glow ring-2 ring-emerald-400 shadow-[0_0_30px_rgba(16,185,129,0.58)]'
+        : 'ring-2 ring-rose-500 shadow-[0_0_30px_rgba(244,63,94,0.58)]'
       : highlight === 'tie'
-        ? 'ring-2 ring-amber-400 shadow-[0_0_30px_rgba(251,191,36,0.55)]'
+        ? 'ring-2 ring-amber-300 shadow-[0_0_34px_rgba(251,191,36,0.68)]'
         : ''
 
   return (
-    <motion.div
-      initial={
-        turbo
-          ? { opacity: 0, scale: 0.94 }
-          : { opacity: 0, x: side === 'player' ? -30 : 30, y: -18, rotateY: side === 'player' ? -38 : 38, scale: 0.86 }
-      }
-      animate={{ opacity: 1, x: 0, y: 0, rotateY: 0, scale: 1 }}
-      transition={turbo ? { duration: 0.08 } : { type: 'spring', stiffness: 290, damping: 21 }}
-      aria-label={`${card.rank} of ${card.suit}`}
-      className={`relative flex h-[162px] w-[114px] shrink-0 select-none flex-col justify-between overflow-hidden rounded-[13px] border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] via-[#f8fafc] to-[#e9eef5] p-2.5 shadow-[0_20px_38px_rgba(0,0,0,0.56),inset_0_2px_0_#ffffff] sm:h-[184px] sm:w-[130px] sm:p-3 ${toneClass} ${ringClass}`}
-    >
-      <div className="flex flex-col items-start leading-none">
-        <span className="text-[22px] font-black tracking-tight sm:text-[25px]">{card.rank}</span>
-        <span className="mt-0.5 text-[16px] leading-none sm:text-[18px]">{symbol}</span>
-      </div>
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <span className="text-[54px] leading-none opacity-95 drop-shadow-[0_2px_4px_rgba(0,0,0,0.12)] sm:text-[62px]">
-          {symbol}
-        </span>
-      </div>
-      <div className="flex rotate-180 flex-col items-start self-end leading-none">
-        <span className="text-[22px] font-black tracking-tight sm:text-[25px]">{card.rank}</span>
-        <span className="mt-0.5 text-[16px] leading-none sm:text-[18px]">{symbol}</span>
-      </div>
-    </motion.div>
+    <div className="gampo-card-flip card-3d-stage relative h-[162px] w-[114px] shrink-0 [perspective:1100px] sm:h-[184px] sm:w-[130px]">
+      <motion.div
+        initial={
+          turbo
+            ? { opacity: 0.2, rotateY: 90, scale: 0.94 }
+            : { opacity: 0, x: side === 'player' ? -28 : 28, y: -18, rotateY: side === 'player' ? -168 : 168, scale: 0.88 }
+        }
+        animate={{ opacity: 1, x: 0, y: 0, rotateY: 0, scale: 1 }}
+        transition={turbo ? { duration: 0.14 } : { type: 'spring', stiffness: 250, damping: 21 }}
+        style={{ transformStyle: 'preserve-3d' }}
+        className="card-3d-deal relative h-full w-full [transform-style:preserve-3d]"
+      >
+        {/* Front Face */}
+        <div
+          aria-label={`${card.rank} of ${card.suit}`}
+          style={{ backfaceVisibility: 'hidden' }}
+          className={`absolute inset-0 flex select-none flex-col justify-between overflow-hidden rounded-[13px] border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] via-[#f8fafc] to-[#e9eef5] p-2.5 shadow-[0_20px_38px_rgba(0,0,0,0.58),inset_0_2px_0_#ffffff] sm:p-3 ${toneClass} ${ringClass}`}
+        >
+          <div className="flex flex-col items-start leading-none">
+            <span className="text-[22px] font-black tracking-tight sm:text-[25px]">{card.rank}</span>
+            <span className="mt-0.5 text-[16px] leading-none sm:text-[18px]">{symbol}</span>
+          </div>
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <span className="text-[54px] leading-none opacity-95 drop-shadow-[0_2px_4px_rgba(0,0,0,0.12)] sm:text-[62px]">
+              {symbol}
+            </span>
+          </div>
+          <div className="flex rotate-180 flex-col items-start self-end leading-none">
+            <span className="text-[22px] font-black tracking-tight sm:text-[25px]">{card.rank}</span>
+            <span className="mt-0.5 text-[16px] leading-none sm:text-[18px]">{symbol}</span>
+          </div>
+        </div>
+
+        {/* Luxury Back Face (visible mid-flip) */}
+        <div
+          aria-hidden="true"
+          style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
+          className="absolute inset-0 overflow-hidden rounded-[13px] border-2 border-amber-300/80 bg-[#140e24] shadow-[0_18px_34px_rgba(0,0,0,0.58)]"
+        >
+          <img
+            src="/assets/games/cards/card-back-lux.webp"
+            alt=""
+            className="h-full w-full object-cover"
+            draggable={false}
+          />
+        </div>
+      </motion.div>
+    </div>
   )
 }
 
@@ -118,8 +146,9 @@ export function CasinoWarGame() {
   const [bestStreak, setBestStreak] = useState(0)
   const [roundId, setRoundId] = useState(0)
   const [tone, setTone] = useState<OutcomeTone>('idle')
-  const [banner, setBanner] = useState('Place a practice bet to deal Player vs Dealer')
+  const [banner, setBanner] = useState('Place a bet to deal Player vs Dealer')
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
   const [dockStake, setDockStake] = useState(10)
   const [results, setResults] = useState<BetResult[]>([])
 
@@ -137,6 +166,30 @@ export function CasinoWarGame() {
   const winMult = oddsPayoutMultiplier(2, 0.972, oddsMode)
   const tieSideMult = oddsPayoutMultiplier(11, 0.972, oddsMode)
   const warWinMult = oddsPayoutMultiplier(3, 0.972, oddsMode)
+
+  const hostMood: TableHostMood =
+    phase === 'tie'
+      ? 'tension'
+      : tone === 'win'
+        ? warStreak >= 3
+          ? 'bigwin'
+          : 'win'
+        : tone === 'lose'
+          ? 'bust'
+          : 'idle'
+
+  const hostCallout =
+    phase === 'tie'
+      ? 'GO TO WAR!'
+      : tone === 'win'
+        ? warStreak >= 3
+          ? `${warStreak}× WAR STREAK!`
+          : 'PLAYER TAKES IT!'
+        : tone === 'lose'
+          ? 'DEALER HIGH CARD'
+          : tone === 'surrender'
+            ? 'HALF BACK SAVED'
+            : null
 
   const recordResult = (
     totalStake: number,
@@ -214,6 +267,18 @@ export function CasinoWarGame() {
     if (tieSideBet) {
       sideWin = round2(stake * tieSideMult)
       creditReturn(sideWin, 'war', { result: 'tie-side' })
+      if (tieSideMult >= 10) {
+        setCutIn({
+          id: `war-tieside-${Date.now()}`,
+          title: `${tieSideMult}× TIE CLASH HIT!`,
+          subtitle: `Matched ${playerCard.rank}s · +${formatCredits(sideWin)}`,
+          badge: 'WAR JACKPOT',
+          mascotSrc: WAR_HOST_CUTIN,
+          accentHex: '#fbbf24',
+          secondaryHex: '#9f1239',
+          durationMs: 900,
+        })
+      }
       if (tieSideMult >= getBigWinThreshold('war')) {
         setBigWin({ amount: sideWin, multiplier: tieSideMult })
       }
@@ -370,41 +435,45 @@ export function CasinoWarGame() {
       }
     >
       {/* Dramatic Emerald / Crimson Dueling Felt Stage */}
-      <div className="relative flex min-h-[480px] w-full flex-col items-center justify-between gap-5 overflow-hidden rounded-2xl border border-amber-400/30 bg-[linear-gradient(110deg,#062d20_0%,#0b1e24_46%,#18101c_54%,#3b0c19_100%)] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_22px_54px_rgba(0,0,0,0.55)] sm:p-6">
-        {/* Center Dueling Divider Seam */}
+      <div className="relative flex min-h-[490px] w-full flex-col items-center justify-between gap-4 overflow-x-clip overflow-y-hidden rounded-2xl border-2 border-amber-400/35 bg-[linear-gradient(110deg,#062d20_0%,#0b1e24_46%,#18101c_54%,#3b0c19_100%)] p-4 shadow-[inset_0_1px_0_rgba(253,230,138,0.18),0_22px_54px_rgba(0,0,0,0.58)] sm:p-6">
+        {/* Center Dueling Gold Divider Seam */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-gradient-to-b from-transparent via-amber-400/45 to-transparent"
+          className="pointer-events-none absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-gradient-to-b from-transparent via-amber-400/50 to-transparent"
         />
 
-        {/* Top Row: Live War Streak Counter + Status + Recent Strip */}
-        <div className="relative z-10 flex w-full flex-wrap items-center justify-between gap-2">
+        {/* Top Row: Compact Live2D Dealer Host (Vance) + Live War Streak Counter + Recent Strip */}
+        <div className="relative z-10 flex w-full flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-black tabular-nums ${
-                warStreak > 0
-                  ? 'border-amber-400/70 bg-amber-400/20 text-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.28)]'
-                  : 'border-white/15 bg-black/35 text-slate-300'
-              }`}
-            >
-              <Flame className={`h-3.5 w-3.5 ${warStreak > 0 ? 'text-orange-400' : 'text-slate-500'}`} />
-              War Streak: {warStreak}
-              {bestStreak > 1 && <span className="text-[10px] opacity-75">(Best {bestStreak})</span>}
-            </span>
-
-            <span
-              className={`max-w-full truncate rounded-full border px-3.5 py-1 text-xs font-bold ${
-                tone === 'win'
-                  ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-300'
-                  : tone === 'lose'
-                    ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
-                    : tone === 'tie'
-                      ? 'border-amber-400/80 bg-amber-500/25 text-amber-200'
-                      : 'border-white/15 bg-black/40 text-slate-200'
-              }`}
-            >
-              {banner}
-            </span>
+            <Live2DTableHost hostId="blackjack" mood={hostMood} callout={hostCallout} compact />
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-black tabular-nums ${
+                    warStreak > 0
+                      ? 'border-amber-400/70 bg-amber-400/20 text-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.28)]'
+                      : 'border-white/15 bg-black/35 text-slate-300'
+                  }`}
+                >
+                  <Flame className={`h-3.5 w-3.5 ${warStreak > 0 ? 'text-orange-400' : 'text-slate-500'}`} />
+                  War Streak: {warStreak}
+                  {bestStreak > 1 && <span className="text-[10px] opacity-75">(Best {bestStreak})</span>}
+                </span>
+              </div>
+              <span
+                className={`max-w-[300px] truncate rounded-full border px-3 py-0.5 text-[11px] font-bold sm:max-w-[360px] ${
+                  tone === 'win'
+                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-300'
+                    : tone === 'lose'
+                      ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
+                      : tone === 'tie'
+                        ? 'border-amber-400/80 bg-amber-500/25 text-amber-200'
+                        : 'border-white/15 bg-black/40 text-slate-200'
+                }`}
+              >
+                {banner}
+              </span>
+            </div>
           </div>
 
           <div className="no-scrollbar flex min-h-[24px] items-center gap-1.5 overflow-x-auto">
@@ -423,27 +492,27 @@ export function CasinoWarGame() {
           </div>
         </div>
 
-        {/* Flaming "GO TO WAR" Tie-Breaker Clash Banner (floating out-of-flow so cards never shift) */}
+        {/* Crisp "GO TO WAR!" Gold Clash Tension Banner (floating out-of-flow so cards never shift) */}
         <AnimatePresence>
           {phase === 'tie' && (
             <motion.div
               initial={{ opacity: 0, scale: 0.8 }}
-              animate={{ opacity: 1, scale: [0.97, 1.03, 1] }}
+              animate={{ opacity: 1, scale: [0.97, 1.04, 1] }}
               exit={{ opacity: 0, scale: 0.85 }}
               transition={{ duration: 0.3 }}
-              className="pointer-events-none absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-rose-600/90 via-orange-500/95 to-amber-500/90 px-6 py-2.5 text-white shadow-[0_0_40px_rgba(249,115,22,0.7)]"
+              className="pointer-events-none absolute left-1/2 top-20 z-30 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-2xl border-2 border-yellow-100 bg-gradient-to-r from-amber-500/95 via-yellow-300/95 to-orange-500/95 px-6 py-2.5 text-[#1b0b02] shadow-[0_0_46px_rgba(251,191,36,0.85),inset_0_2px_0_rgba(255,255,255,0.75)]"
             >
-              <Flame className="h-5 w-5 animate-pulse text-yellow-200" />
-              <span className="text-sm font-black uppercase tracking-[0.26em] drop-shadow">
-                GO TO WAR — TIE BREAKER!
+              <Flame className="h-5 w-5 animate-pulse text-rose-700" />
+              <span className="text-sm font-black uppercase tracking-[0.26em]">
+                GO TO WAR! — GOLD CLASH
               </span>
-              <Swords className="h-5 w-5 text-yellow-200" />
+              <Swords className="h-5 w-5 text-rose-700" />
             </motion.div>
           )}
         </AnimatePresence>
 
         {/* Center 3D Card Showdown */}
-        <div className="relative z-10 grid w-full max-w-2xl grid-cols-[1fr_auto_1fr] items-center gap-4 [perspective:1000px] sm:gap-8">
+        <div className="relative z-10 grid w-full max-w-2xl grid-cols-[1fr_auto_1fr] items-center gap-4 [perspective:1100px] sm:gap-8">
           <div className="flex flex-col items-center gap-3">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/55 bg-emerald-500/15 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-emerald-300">
               <Shield className="h-3.5 w-3.5" />
@@ -460,17 +529,17 @@ export function CasinoWarGame() {
 
           <div className="flex flex-col items-center gap-2">
             <motion.div
-              animate={phase === 'tie' ? { scale: [1, 1.14, 1], rotate: [0, -6, 6, 0] } : { scale: 1 }}
-              transition={phase === 'tie' ? { repeat: Infinity, duration: 1.1 } : undefined}
+              animate={phase === 'tie' ? { scale: [1, 1.15, 1], rotate: [0, -7, 7, 0] } : { scale: 1 }}
+              transition={phase === 'tie' ? { repeat: Infinity, duration: 1.0 } : undefined}
               className={`grid h-16 w-16 place-items-center rounded-full border-2 text-sm font-black tracking-widest shadow-2xl ${
                 phase === 'tie'
-                  ? 'border-amber-300 bg-gradient-to-br from-orange-500 to-rose-600 text-white shadow-[0_0_28px_rgba(249,115,22,0.75)]'
-                  : 'border-amber-400/45 bg-black/65 text-amber-200'
+                  ? 'border-yellow-100 bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white shadow-[0_0_32px_rgba(251,191,36,0.85)]'
+                  : 'border-amber-400/50 bg-black/65 text-amber-200'
               }`}
             >
               {phase === 'tie' ? <Swords className="h-6 w-6" /> : 'VS'}
             </motion.div>
-            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-200/70">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-200/75">
               2 → A
             </span>
           </div>
@@ -498,7 +567,7 @@ export function CasinoWarGame() {
                 type="button"
                 disabled={!canAffordWar}
                 onClick={goToWar}
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 via-amber-400 to-rose-500 px-6 py-2.5 text-xs font-black uppercase tracking-wider text-[#1a0d02] shadow-[0_0_26px_rgba(249,115,22,0.55)] transition hover:brightness-110 disabled:opacity-45"
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-500 px-6 py-2.5 text-xs font-black uppercase tracking-wider text-[#1a0d02] shadow-[0_0_28px_rgba(251,191,36,0.65)] transition hover:brightness-110 disabled:opacity-45"
               >
                 <Swords className="h-4 w-4" />
                 Go to War (+{formatCredits(pendingStake)})
@@ -576,6 +645,8 @@ export function CasinoWarGame() {
           </>
         )}
       </div>
+
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

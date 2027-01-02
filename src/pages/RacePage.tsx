@@ -1,19 +1,27 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
   Award,
   CheckCircle2,
   Crown,
+  Dices,
   Flag,
   Flame,
   Gift,
+  Layers3,
   Medal,
+  Minus,
+  Package,
   RotateCcw,
   Sparkles,
   Target,
   Timer,
   Trophy,
   Zap,
+  type LucideIcon,
 } from 'lucide-react'
 import { playSound } from '../core/audio'
 import { GAME_CATALOG, catalogBySlug } from '../core/catalog'
@@ -35,6 +43,239 @@ import type { GameSlug, LedgerEntry } from '../core/types'
 import { useWalletStore, walletStore } from '../core/walletStore'
 
 type RaceWindowMode = 'turbo' | 'hourly' | 'daily'
+
+type LiveCupBracketId =
+  | 'slots-championship'
+  | 'originals-sprint'
+  | 'tables-cup'
+  | 'cs2-wars'
+
+interface LiveCupBracketDef {
+  id: LiveCupBracketId
+  title: string
+  shortTitle: string
+  badge: string
+  subtitle: string
+  prizePoolGc: number
+  accent: string
+  icon: LucideIcon
+  playRoute: string
+  playLabel: string
+  top10BonusGc: number
+  top10Xp: number
+  top3BonusGc: number
+  top3Xp: number
+  rivals: readonly string[]
+}
+
+interface LiveCupStandingRow {
+  id: string
+  rank: number
+  name: string
+  roundsCount: number
+  wageredGc: number
+  peakMultiplier: number
+  score: number
+  rankDelta: number
+  prizeShareGc: number
+  isYou: boolean
+}
+
+const SLOTS_CUP_SLUGS: ReadonlySet<string> = new Set([
+  'cyber-kitsune',
+  'valkyrie-frost',
+  'zeus-vs-hades',
+  'dragons-fortune',
+  'celestial-princess',
+  'moonlight-trinity',
+  'bonus-battles',
+  'slots',
+  'tomeoflife',
+  'vault-rush',
+  'river-catcher',
+  'dust-rail',
+  'storm-banner',
+  'bassline-bonus',
+  'scarab-spin',
+  'bars',
+  'blue-samurai',
+  'wanted-revelation',
+  'gates-ascent',
+  'bass-bayou',
+  'mummy-cascade',
+  'phoenix-megaways',
+  'mansion-megaways',
+  'ghostblade-strike',
+  'iron-fist',
+  'coop-cluck',
+  'miko-spirit',
+  'forge-anvil',
+  'gummy-drops',
+])
+
+const TABLES_CUP_SLUGS: ReadonlySet<string> = new Set([
+  'blackjack',
+  'baccarat',
+  'bac-bo',
+  'craps-live',
+  'poker',
+  'videopoker',
+  'roulette',
+  'lightning-roulette',
+  'dragon-tiger',
+  'sicbo',
+  'war',
+])
+
+const CS2_WARS_SLUGS: ReadonlySet<string> = new Set([
+  'cases',
+  'upgrader',
+  'skin-roulette',
+  'roll',
+  'packs',
+  'clucknboom',
+  'diceduels',
+])
+
+const LIVE_CUP_BRACKETS: readonly LiveCupBracketDef[] = [
+  {
+    id: 'slots-championship',
+    title: 'Slots Championship',
+    shortTitle: 'Slots Cup',
+    badge: 'ALL 25+ SLOTS',
+    subtitle:
+      'Tracks wagered volume & peak multipliers across all 25+ slot cabinets — Cyber Kitsune, Valkyrie Frost, Zeus vs Hades, Anime Flagships & more.',
+    prizePoolGc: 250_000,
+    accent: '#f5c451',
+    icon: Layers3,
+    playRoute: '/slots-lobby',
+    playLabel: 'Spin Slots',
+    top10BonusGc: 2_500,
+    top10Xp: 150,
+    top3BonusGc: 10_000,
+    top3Xp: 500,
+    rivals: [
+      'Aurelia',
+      'KitsuneX',
+      'Valhalla',
+      'MidasSpin',
+      'Solaris',
+      'Riku',
+      'Nyxia',
+      'Kronos',
+      'Vesper',
+      'Kairo',
+      'Lyra',
+    ],
+  },
+  {
+    id: 'originals-sprint',
+    title: 'Originals Speed Sprint',
+    shortTitle: 'Originals Sprint',
+    badge: 'ORIGINALS & ARCADE',
+    subtitle:
+      'High-cadence sprint tracking every Originals & Arcade round — Crash, Mines, Plinko, Sky Blimp, Pulse Markets, Limbo & Aviator JetX.',
+    prizePoolGc: 150_000,
+    accent: '#00e701',
+    icon: Zap,
+    playRoute: '/originals',
+    playLabel: 'Play Originals',
+    top10BonusGc: 1_500,
+    top10Xp: 120,
+    top3BonusGc: 6_500,
+    top3Xp: 400,
+    rivals: [
+      'AeroJet',
+      'Pulse99',
+      'Veloce',
+      'Cipher',
+      'ApexRun',
+      'Stratos',
+      'NovaBit',
+      'Flux',
+      'Zephyr',
+      'Cobalt',
+      'Echo',
+    ],
+  },
+  {
+    id: 'tables-cup',
+    title: 'High-Roller Tables Cup',
+    shortTitle: 'Tables Cup',
+    badge: 'VIP FLOOR TABLES',
+    subtitle:
+      'Salon tournament tracking Blackjack, Baccarat, Bac Bo, Craps Live, Poker, Lightning Roulette & Dragon Tiger table volume and peak hits.',
+    prizePoolGc: 200_000,
+    accent: '#38bdf8',
+    icon: Dices,
+    playRoute: '/live',
+    playLabel: 'Join Live Tables',
+    top10BonusGc: 2_000,
+    top10Xp: 140,
+    top3BonusGc: 8_500,
+    top3Xp: 450,
+    rivals: [
+      'MonteCarlo',
+      'Sovereign',
+      'Vance',
+      'Renzo',
+      'Duchess',
+      'CroupierX',
+      'Sable',
+      'Orion',
+      'Velvet',
+      'Aegis',
+      'Juno',
+    ],
+  },
+  {
+    id: 'cs2-wars',
+    title: 'CS2 Unboxing Wars',
+    shortTitle: 'CS2 Wars',
+    badge: 'CASES · UPGRADER · SKIN ROULETTE',
+    subtitle:
+      'Armory clash tracking Cases, Skin Upgrader, Skin Roulette, CS2 Roll & Packs — surge up the ladder with golden unboxing multipliers.',
+    prizePoolGc: 180_000,
+    accent: '#c084fc',
+    icon: Package,
+    playRoute: '/cases',
+    playLabel: 'Open CS2 Arena',
+    top10BonusGc: 1_800,
+    top10Xp: 130,
+    top3BonusGc: 7_500,
+    top3Xp: 425,
+    rivals: [
+      'DragonLore',
+      'FadeKnife',
+      'S1mpleX',
+      'Doppler',
+      'CrimsonWeb',
+      'Asiimov',
+      'Howl',
+      'Karambit',
+      'CobaltCS',
+      'MikoCS',
+      'Rune',
+    ],
+  },
+] as const
+
+const CUP_PODIUM_SHARES = [0.35, 0.2, 0.12, 0.08, 0.06, 0.05, 0.04, 0.035, 0.035, 0.03] as const
+
+function matchesCupBracket(bracketId: LiveCupBracketId, slug: string): boolean {
+  const meta = catalogBySlug[slug]
+  if (bracketId === 'slots-championship') {
+    return meta?.category === 'slots' || SLOTS_CUP_SLUGS.has(slug)
+  }
+  if (bracketId === 'tables-cup') {
+    return meta?.category === 'tables' || TABLES_CUP_SLUGS.has(slug)
+  }
+  if (bracketId === 'cs2-wars') {
+    return CS2_WARS_SLUGS.has(slug)
+  }
+  // originals-sprint: all Originals & Arcade rounds
+  return meta?.category === 'originals' || meta?.category === 'arcade' || (!SLOTS_CUP_SLUGS.has(slug) && !TABLES_CUP_SLUGS.has(slug))
+}
 
 interface RaceCompetitor {
   id: string
@@ -443,9 +684,11 @@ export default function RacePage() {
   const unlockedRelics = useProgressionStore((s) => s.unlockedRelics)
 
   const [mode, setMode] = useState<RaceWindowMode>('turbo')
+  const [activeCupId, setActiveCupId] = useState<LiveCupBracketId>('slots-championship')
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [lastClaimBanner, setLastClaimBanner] = useState<string | null>(null)
   const [sprintClaimNotice, setSprintClaimNotice] = useState<string | null>(null)
+  const [cupClaimNotice, setCupClaimNotice] = useState<string | null>(null)
 
   const sprintRaceId = useSprintRaceStore((s) => s.raceId)
   const sprintStartedAt = useSprintRaceStore((s) => s.startedAt)
@@ -524,6 +767,164 @@ export default function RacePage() {
   )
 
   const allRounds = useMemo(() => parseRoundsForRace(history), [history])
+
+  const utcDayStartMs = useMemo(() => getUtcDayStartMs(nowMs), [nowMs])
+  const dailyElapsedRatio = useMemo(
+    () => Math.min(1, Math.max(0.05, (nowMs - utcDayStartMs) / (24 * ONE_HOUR_MS))),
+    [nowMs, utcDayStartMs],
+  )
+  const cupTickBucket = Math.floor(nowMs / 30_000)
+
+  const liveCupStandingsByBracket = useMemo(() => {
+    const scoreLadder = [18_500, 14_200, 10_800, 7_900, 5_600, 3_900, 2_600, 1_650, 950, 480, 180]
+    const multLadder = [245, 168, 118, 84, 58, 42, 29, 21, 14.5, 9.2, 4.8]
+    const paceCurve = 0.52 + 0.48 * Math.sqrt(dailyElapsedRatio)
+
+    const result: Record<
+      LiveCupBracketId,
+      {
+        standings: LiveCupStandingRow[]
+        playerRow: LiveCupStandingRow
+        nextAbove: LiveCupStandingRow | null
+        top10ThresholdScore: number
+        top3ThresholdScore: number
+      }
+    > = {} as Record<
+      LiveCupBracketId,
+      {
+        standings: LiveCupStandingRow[]
+        playerRow: LiveCupStandingRow
+        nextAbove: LiveCupStandingRow | null
+        top10ThresholdScore: number
+        top3ThresholdScore: number
+      }
+    >
+
+    for (const bracket of LIVE_CUP_BRACKETS) {
+      let roundsCount = 0
+      let wageredGc = 0
+      let peakMultiplier = 0
+
+      for (const round of allRounds) {
+        if (round.createdAt < utcDayStartMs) continue
+        if (!matchesCupBracket(bracket.id, String(round.game))) continue
+        roundsCount += 1
+        wageredGc = round2(wageredGc + round.stakeGc)
+        if (round.multiplier > peakMultiplier) {
+          peakMultiplier = round.multiplier
+        }
+      }
+
+      const playerScore = round2(wageredGc + peakMultiplier * 85 + roundsCount * 20)
+
+      const rivalRows: Omit<LiveCupStandingRow, 'rank' | 'prizeShareGc'>[] = bracket.rivals.map(
+        (name, idx) => {
+          const h = deterministicHashStr(`gampo-cup:${bracket.id}:${dayKey}:${name}:${idx}`)
+          const jitter = ((h % 21) - 10) / 100
+          const phase = ((h >>> 7) % 20) / 100
+          const rivalPace = Math.min(1, Math.max(0.45, paceCurve * (0.9 + phase)))
+          const score = round2(Math.max(120, scoreLadder[idx] * (1 + jitter) * rivalPace))
+          const peakMult = round2(Math.max(1.5, multLadder[idx] * (1 + jitter * 0.8)))
+          const rivalWagered = round2(Math.max(80, score * 0.72))
+          const rivalRounds = Math.max(8, Math.round(rivalWagered / 24) + (h % 14))
+          const tickHash = deterministicHashStr(
+            `gampo-cup-delta:${bracket.id}:${name}:${cupTickBucket}`,
+          )
+          const deltaCycle = tickHash % 7
+          const rankDelta = deltaCycle === 0 ? 2 : deltaCycle <= 2 ? 1 : deltaCycle === 6 ? -1 : 0
+
+          return {
+            id: `cup-${bracket.id}-${name.toLowerCase()}`,
+            name,
+            roundsCount: rivalRounds,
+            wageredGc: rivalWagered,
+            peakMultiplier: peakMult,
+            score,
+            rankDelta,
+            isYou: false,
+          }
+        },
+      )
+
+      const sortedRaw = [
+        ...rivalRows,
+        {
+          id: `cup-${bracket.id}-you`,
+          name: 'You',
+          roundsCount,
+          wageredGc,
+          peakMultiplier,
+          score: playerScore,
+          rankDelta: 0,
+          isYou: true,
+        },
+      ].sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score
+        return b.peakMultiplier - a.peakMultiplier
+      })
+
+      const standings: LiveCupStandingRow[] = sortedRaw.map((row, index) => {
+        const rank = index + 1
+        const share = index < CUP_PODIUM_SHARES.length ? CUP_PODIUM_SHARES[index] : 0
+        const prizeShareGc = Math.round(bracket.prizePoolGc * share)
+        return {
+          ...row,
+          rank,
+          rankDelta: row.isYou ? Math.max(0, 12 - rank) : row.rankDelta,
+          prizeShareGc,
+        }
+      })
+
+      const playerIdx = standings.findIndex((row) => row.isYou)
+      const playerRow = standings[playerIdx] ?? standings[standings.length - 1]
+      const nextAbove = playerIdx > 0 ? standings[playerIdx - 1] : null
+      const top10ThresholdScore = standings[9]?.score ?? 0
+      const top3ThresholdScore = standings[2]?.score ?? 0
+
+      result[bracket.id] = {
+        standings,
+        playerRow,
+        nextAbove,
+        top10ThresholdScore,
+        top3ThresholdScore,
+      }
+    }
+
+    return result
+  }, [allRounds, utcDayStartMs, dailyElapsedRatio, dayKey, cupTickBucket])
+
+  const activeCupBracket =
+    LIVE_CUP_BRACKETS.find((b) => b.id === activeCupId) ?? LIVE_CUP_BRACKETS[0]
+  const activeCupData = liveCupStandingsByBracket[activeCupBracket.id]
+
+  const handleClaimCupMilestone = (bracket: LiveCupBracketDef, tier: 'top10' | 'top3') => {
+    const standing = liveCupStandingsByBracket[bracket.id]
+    const requiredRank = tier === 'top3' ? 3 : 10
+    if (!standing || standing.playerRow.rank > requiredRank) {
+      playSound('click')
+      return
+    }
+    const rewardGc = tier === 'top3' ? bracket.top3BonusGc : bracket.top10BonusGc
+    const vipXp = tier === 'top3' ? bracket.top3Xp : bracket.top10Xp
+    const claimKey = `live-cup:${bracket.id}:${dayKey}:${tier}`
+    const label = `${bracket.title} ${tier === 'top3' ? 'Top 3 Podium' : 'Top 10 Breaker'} Bonus`
+
+    const claimed = walletStore.getState().claimMilestone(claimKey, rewardGc, label)
+    if (!claimed) {
+      playSound('click')
+      return
+    }
+
+    progressionStore.setState((state) => ({
+      totalRewardsClaimedGc: round2(state.totalRewardsClaimedGc + rewardGc),
+      bonusVipXp: state.bonusVipXp + vipXp,
+    }))
+    playSound('bigwin')
+    triggerHaptic('bigWin')
+    setCupClaimNotice(
+      `${label} claimed! +${formatCredits(rewardGc)} & +${vipXp} VIP XP credited.`,
+    )
+  }
 
   const allTimePeakMultiplier = useMemo(
     () => allRounds.reduce((max, r) => Math.max(max, r.multiplier), 0),
@@ -818,7 +1219,472 @@ export default function RacePage() {
   }).length
 
   return (
-    <main className="mx-auto w-full max-w-6xl space-y-6 overflow-x-hidden px-4 py-6 text-[var(--text-primary)] sm:px-6 lg:px-8">
+    <main className="mx-auto w-full max-w-6xl space-y-6 overflow-x-clip px-3 py-5 text-[var(--text-primary)] sm:px-6 sm:py-6 lg:px-8">
+      {/* 4-Bracket Multi-Category Live Casino Cups */}
+      <section
+        aria-label="4-Bracket Live Casino Cups"
+        className="relative overflow-hidden rounded-3xl border border-[#f5c451]/40 bg-[radial-gradient(ellipse_at_top_right,rgba(245,196,81,0.16),transparent_55%),radial-gradient(ellipse_at_bottom_left,rgba(0,231,1,0.1),transparent_52%),var(--bg-panel)] p-4 shadow-[0_24px_60px_rgba(0,0,0,0.48)] sm:p-6"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#f5c451]/50 bg-[#f5c451]/15 px-3 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-[#f5c451]">
+              <Trophy className="h-3.5 w-3.5" />
+              Live Casino Cups · 4 Brackets
+            </div>
+            <h1 className="mt-2 text-2xl font-black tracking-tight text-white sm:text-3xl">
+              780,000 GC Daily Multi-Bracket Cups
+            </h1>
+            <p className="mt-1 max-w-2xl text-xs leading-5 text-[var(--text-secondary)] sm:text-sm">
+              Compete simultaneously across 4 specialized floor cups powered by your live Virtual GC ledger. Break Top 10 or Top 3 in any bracket to claim instant milestone drops!
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="rounded-xl border border-white/10 bg-[var(--bg-canvas)]/90 px-3 py-2 text-right">
+              <span className="block text-[9px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Daily Reset
+              </span>
+              <span className="font-mono text-sm font-black text-[#f5c451] tabular-nums">
+                {dailyPreviewCountdown}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* 4-Bracket Selector Bar */}
+        <div
+          data-testid="live-cups-tabs"
+          role="tablist"
+          aria-label="Live Casino Cup Brackets"
+          className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          {LIVE_CUP_BRACKETS.map((bracket) => {
+            const Icon = bracket.icon
+            const active = activeCupBracket.id === bracket.id
+            const data = liveCupStandingsByBracket[bracket.id]
+            const top10ClaimKey = `live-cup:${bracket.id}:${dayKey}:top10`
+            const top3ClaimKey = `live-cup:${bracket.id}:${dayKey}:top3`
+            const hasReadyBonus =
+              (data.playerRow.rank <= 10 && !claimedMilestones.includes(top10ClaimKey)) ||
+              (data.playerRow.rank <= 3 && !claimedMilestones.includes(top3ClaimKey))
+
+            return (
+              <button
+                key={bracket.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`live-cup-tab-${bracket.id}`}
+                onClick={() => {
+                  playSound('click')
+                  setActiveCupId(bracket.id)
+                  setCupClaimNotice(null)
+                }}
+                className={`relative flex flex-col justify-between gap-2 rounded-2xl border p-3 text-left transition ${
+                  active
+                    ? 'bg-[var(--bg-canvas)] shadow-[0_0_24px_rgba(0,0,0,0.4)]'
+                    : 'border-[var(--border)] bg-[var(--bg-canvas)]/60 hover:border-white/25 hover:bg-[var(--bg-canvas)]/90'
+                }`}
+                style={
+                  active
+                    ? {
+                        borderColor: bracket.accent,
+                        boxShadow: `0 0 22px ${bracket.accent}28`,
+                      }
+                    : undefined
+                }
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border"
+                      style={{
+                        borderColor: `${bracket.accent}55`,
+                        backgroundColor: `${bracket.accent}18`,
+                        color: bracket.accent,
+                      }}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <span className="block truncate text-xs font-black text-white">
+                        {bracket.title}
+                      </span>
+                      <span
+                        className="block truncate font-mono text-[11px] font-black tabular-nums"
+                        style={{ color: bracket.accent }}
+                      >
+                        {bracket.prizePoolGc.toLocaleString('en-US')} GC Pool
+                      </span>
+                    </div>
+                  </div>
+                  {hasReadyBonus && (
+                    <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-[#00e701] shadow-[0_0_8px_#00e701]" />
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-2 text-[10px] tabular-nums">
+                  <span className="truncate font-bold text-[var(--text-muted)]">
+                    {data.playerRow.roundsCount} rounds today
+                  </span>
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-2 py-0.5 font-mono font-black ${
+                      data.playerRow.rank <= 3
+                        ? 'bg-[#f5c451]/20 text-[#f5c451]'
+                        : data.playerRow.rank <= 10
+                          ? 'bg-[#00e701]/20 text-[#00e701]'
+                          : 'bg-white/10 text-white/75'
+                    }`}
+                  >
+                    #{data.playerRow.rank}
+                    {data.playerRow.rankDelta > 0 && (
+                      <ArrowUp className="h-2.5 w-2.5 animate-bounce text-[#00e701]" />
+                    )}
+                  </span>
+                </div>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Active Bracket Banner + Milestone Bonus CTAs */}
+        <div className="mt-4 rounded-2xl border border-white/10 bg-[var(--bg-canvas)]/85 p-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider"
+                  style={{
+                    backgroundColor: `${activeCupBracket.accent}22`,
+                    color: activeCupBracket.accent,
+                  }}
+                >
+                  {activeCupBracket.badge}
+                </span>
+                <span className="font-mono text-xs font-black text-white tabular-nums">
+                  Pool: {formatCredits(activeCupBracket.prizePoolGc)}
+                </span>
+              </div>
+              <h2 className="mt-1.5 text-lg font-black text-white sm:text-xl">
+                {activeCupBracket.title}
+              </h2>
+              <p className="mt-0.5 text-xs leading-5 text-[var(--text-secondary)]">
+                {activeCupBracket.subtitle}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="rounded-xl border border-white/10 bg-[var(--bg-panel)] px-3 py-2 text-center">
+                <span className="block text-[9px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                  Your Rank
+                </span>
+                <span className="inline-flex items-center gap-1 font-mono text-base font-black text-white tabular-nums">
+                  #{activeCupData.playerRow.rank}
+                  {activeCupData.playerRow.rankDelta > 0 && (
+                    <span className="inline-flex items-center text-[11px] text-[#00e701]">
+                      <ArrowUp className="h-3.5 w-3.5 animate-bounce" />
+                      +{activeCupData.playerRow.rankDelta}
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-[var(--bg-panel)] px-3 py-2 text-center">
+                <span className="block text-[9px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                  Cup Score
+                </span>
+                <span className="font-mono text-base font-black text-[#00e701] tabular-nums">
+                  {activeCupData.playerRow.score.toLocaleString('en-US')}
+                </span>
+              </div>
+              <Link
+                to={activeCupBracket.playRoute}
+                onClick={() => playSound('click')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f5c451] to-amber-500 px-3.5 py-2.5 text-xs font-black text-[#090d14] shadow-[0_0_16px_rgba(245,196,81,0.28)] transition hover:brightness-110"
+              >
+                <span>{activeCupBracket.playLabel}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+
+          {cupClaimNotice && (
+            <div className="mt-3 flex items-center gap-2 rounded-xl border border-[#00e701]/45 bg-[#00e701]/12 px-3.5 py-2 text-xs font-bold text-[#00e701]">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>{cupClaimNotice}</span>
+            </div>
+          )}
+
+          {/* 1-Tap Claim Cup Milestone Bonus Cards (Top 10 & Top 3) */}
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {(
+              [
+                {
+                  tier: 'top10' as const,
+                  title: 'Top 10 Breaker Bonus',
+                  requiredRank: 10,
+                  rewardGc: activeCupBracket.top10BonusGc,
+                  xp: activeCupBracket.top10Xp,
+                  thresholdScore: activeCupData.top10ThresholdScore,
+                  accent: '#00e701',
+                },
+                {
+                  tier: 'top3' as const,
+                  title: 'Top 3 Podium Bonus',
+                  requiredRank: 3,
+                  rewardGc: activeCupBracket.top3BonusGc,
+                  xp: activeCupBracket.top3Xp,
+                  thresholdScore: activeCupData.top3ThresholdScore,
+                  accent: '#f5c451',
+                },
+              ] as const
+            ).map((milestone) => {
+              const claimKey = `live-cup:${activeCupBracket.id}:${dayKey}:${milestone.tier}`
+              const claimed = claimedMilestones.includes(claimKey)
+              const unlocked = activeCupData.playerRow.rank <= milestone.requiredRank
+              const scoreGap = Math.max(
+                0,
+                round2(milestone.thresholdScore - activeCupData.playerRow.score + 1),
+              )
+
+              return (
+                <div
+                  key={milestone.tier}
+                  className={`flex flex-col justify-between gap-3 rounded-2xl border p-3.5 sm:flex-row sm:items-center ${
+                    claimed
+                      ? 'border-emerald-500/35 bg-emerald-500/8'
+                      : unlocked
+                        ? 'border-[#00e701]/65 bg-[#00e701]/12 shadow-[0_0_20px_rgba(0,231,1,0.14)]'
+                        : 'border-white/10 bg-[var(--bg-panel)]/90'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider"
+                        style={{
+                          backgroundColor: `${milestone.accent}22`,
+                          color: milestone.accent,
+                        }}
+                      >
+                        RANK ≤ #{milestone.requiredRank}
+                      </span>
+                      <span className="font-mono text-[11px] font-black text-white tabular-nums">
+                        +{formatCredits(milestone.rewardGc)}
+                      </span>
+                      <span className="font-mono text-[10px] font-bold text-sky-300 tabular-nums">
+                        +{milestone.xp} XP
+                      </span>
+                    </div>
+                    <h3 className="mt-1 text-sm font-black text-white">{milestone.title}</h3>
+                    <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      {claimed
+                        ? 'Claimed for today — resets at 00:00 UTC.'
+                        : unlocked
+                          ? `Unlocked at #${activeCupData.playerRow.rank}! Tap to claim instantly.`
+                          : `Need ~${scoreGap.toLocaleString('en-US')} more pts in ${activeCupBracket.shortTitle} to unlock.`}
+                    </p>
+                  </div>
+
+                  <div className="shrink-0">
+                    {claimed ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="inline-flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3.5 py-2 text-xs font-black text-emerald-300 sm:w-auto"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Claimed Today
+                      </button>
+                    ) : unlocked ? (
+                      <button
+                        type="button"
+                        data-testid={`claim-cup-bonus-${milestone.tier}`}
+                        onClick={() => handleClaimCupMilestone(activeCupBracket, milestone.tier)}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#00e701] px-3.5 py-2 text-xs font-black uppercase tracking-wide text-[#04180b] shadow-[0_0_18px_rgba(0,231,1,0.3)] transition hover:brightness-110 sm:w-auto"
+                      >
+                        <Gift className="h-3.5 w-3.5" />
+                        Claim Cup Milestone Bonus
+                      </button>
+                    ) : (
+                      <Link
+                        to={activeCupBracket.playRoute}
+                        className="inline-flex w-full items-center justify-center gap-1 rounded-xl border border-white/15 bg-[var(--bg-canvas)] px-3 py-2 text-xs font-bold text-white/75 transition hover:border-[#f5c451]/50 hover:text-[#f5c451] sm:w-auto"
+                      >
+                        <span>Climb to #{milestone.requiredRank}</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          {/* Podium Trophy Medals (Gold / Silver / Bronze) */}
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {activeCupData.standings.slice(0, 3).map((row) => {
+              const medalStyle =
+                row.rank === 1
+                  ? {
+                      label: '#1 GOLD TROPHY',
+                      color: '#f5c451',
+                      border: 'border-[#f5c451]/60',
+                      bg: 'bg-[radial-gradient(ellipse_at_top,rgba(245,196,81,0.16),transparent_65%),var(--bg-panel)]',
+                    }
+                  : row.rank === 2
+                    ? {
+                        label: '#2 SILVER MEDAL',
+                        color: '#cbd5e1',
+                        border: 'border-slate-300/45',
+                        bg: 'bg-[radial-gradient(ellipse_at_top,rgba(203,213,225,0.12),transparent_65%),var(--bg-panel)]',
+                      }
+                    : {
+                        label: '#3 BRONZE MEDAL',
+                        color: '#d98a4e',
+                        border: 'border-amber-600/50',
+                        bg: 'bg-[radial-gradient(ellipse_at_top,rgba(217,138,78,0.14),transparent_65%),var(--bg-panel)]',
+                      }
+
+              return (
+                <article
+                  key={row.id}
+                  className={`rounded-2xl border p-3.5 ${medalStyle.border} ${medalStyle.bg} ${
+                    row.isYou ? 'ring-2 ring-[#00e701]' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black uppercase"
+                      style={{
+                        backgroundColor: `${medalStyle.color}22`,
+                        color: medalStyle.color,
+                      }}
+                    >
+                      {row.rank === 1 ? (
+                        <Trophy className="h-3 w-3" />
+                      ) : (
+                        <Medal className="h-3 w-3" />
+                      )}
+                      {medalStyle.label}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 font-mono text-[10px] font-black tabular-nums">
+                      {row.rankDelta > 0 ? (
+                        <span className="inline-flex items-center text-[#00e701]">
+                          <ArrowUp className="h-3 w-3 animate-bounce" />+{row.rankDelta}
+                        </span>
+                      ) : row.rankDelta < 0 ? (
+                        <span className="inline-flex items-center text-rose-400">
+                          <ArrowDown className="h-3 w-3" />
+                          {row.rankDelta}
+                        </span>
+                      ) : (
+                        <Minus className="h-3 w-3 text-white/35" />
+                      )}
+                    </span>
+                  </div>
+
+                  <div className="mt-2.5 flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className={`truncate text-base font-black ${
+                          row.isYou ? 'text-[#00e701]' : 'text-white'
+                        }`}
+                      >
+                        {row.name}
+                      </span>
+                      {row.isYou && (
+                        <span className="rounded bg-[#00e701] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#04180b]">
+                          YOU
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className="shrink-0 font-mono text-xs font-black tabular-nums"
+                      style={{ color: medalStyle.color }}
+                    >
+                      +{formatCompactGc(row.prizeShareGc)}
+                    </span>
+                  </div>
+
+                  <div className="mt-2 flex items-center justify-between gap-2 border-t border-white/5 pt-2 font-mono text-[11px] tabular-nums">
+                    <span className="font-bold text-white">
+                      {row.score.toLocaleString('en-US')} pts
+                    </span>
+                    <span className="text-[#f5c451]">
+                      Peak {row.peakMultiplier > 0 ? formatMultiplier(row.peakMultiplier) : '—'}
+                    </span>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+
+          {/* Compact Responsive Bracket Standings (#4–#12) */}
+          <div className="mt-4 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/85">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3.5 py-2.5 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+              <span>{activeCupBracket.title} Standings (#4 – #12)</span>
+              <span>Top 10 Share Pool · Animated Rank Climbs</span>
+            </div>
+            <div className="divide-y divide-[var(--border)]/50">
+              {activeCupData.standings.slice(3).map((row) => (
+                <div
+                  key={row.id}
+                  className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs transition ${
+                    row.isYou
+                      ? 'bg-[#00e701]/14 font-black text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-white/5'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="w-7 shrink-0 font-mono text-xs font-black text-[var(--text-muted)] tabular-nums">
+                      #{row.rank}
+                    </span>
+                    <span className="inline-flex w-8 shrink-0 items-center justify-center font-mono text-[10px] font-black tabular-nums">
+                      {row.rankDelta > 0 ? (
+                        <span className="inline-flex items-center text-[#00e701]">
+                          <ArrowUp className="h-3 w-3 animate-bounce" />
+                          {row.rankDelta}
+                        </span>
+                      ) : row.rankDelta < 0 ? (
+                        <span className="inline-flex items-center text-rose-400">
+                          <ArrowDown className="h-3 w-3" />
+                          {Math.abs(row.rankDelta)}
+                        </span>
+                      ) : (
+                        <Minus className="h-3 w-3 text-white/30" />
+                      )}
+                    </span>
+                    <span
+                      className={`truncate ${
+                        row.isYou ? 'text-[#00e701]' : 'font-bold text-white'
+                      }`}
+                    >
+                      {row.name}
+                    </span>
+                    {row.isYou && (
+                      <span className="rounded bg-[#00e701] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#04180b]">
+                        YOU
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-3 font-mono text-[11px] tabular-nums sm:gap-4">
+                    <span className="hidden text-[var(--text-muted)] sm:inline">
+                      Peak {row.peakMultiplier > 0 ? formatMultiplier(row.peakMultiplier) : '—'}
+                    </span>
+                    <span className="font-black text-white">
+                      {row.score.toLocaleString('en-US')} pts
+                    </span>
+                    <span className="w-16 text-right font-bold text-[#f5c451] sm:w-20">
+                      {row.prizeShareGc > 0 ? `+${formatCompactGc(row.prizeShareGc)}` : '—'}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Live 10-Minute AI Sprint Race (Synced with useSprintRaceStore) */}
       <section
         aria-label="Live 10-Minute AI Sprint Race"
@@ -1114,9 +1980,9 @@ export default function RacePage() {
               <Trophy className="h-3.5 w-3.5" />
               {modeCfg.badge}
             </div>
-            <h1 className="mt-3 text-2xl font-black tracking-tight sm:text-4xl">
+            <h2 className="mt-3 text-2xl font-black tracking-tight sm:text-4xl">
               {formatCredits(modeCfg.totalPoolGc)} Virtual Race Pool
-            </h1>
+            </h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
               {modeCfg.subtitle}
             </p>

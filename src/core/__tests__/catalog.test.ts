@@ -39,13 +39,13 @@ function collectSourceFiles(targetPath: string, excludeBasenames = new Set<strin
 }
 
 describe('core/catalog', () => {
-  it('contains all 79 unique catalog titles covering all 55 core GAME_SLUGS, all 22 standalone slots, Bac Bo Live, and Sky Blimp Live', () => {
-    expect(GAME_CATALOG).toHaveLength(79)
+  it('contains all 83 unique catalog titles covering all 55 core GAME_SLUGS, all 24 standalone slots, Bac Bo Live, Sky Blimp Live, Craps Live Underground, and CS2 Skin Roulette X14', () => {
+    expect(GAME_CATALOG).toHaveLength(83)
     expect(GAME_SLUGS).toHaveLength(55)
-    expect(STANDALONE_SLOT_IDS).toHaveLength(22)
+    expect(STANDALONE_SLOT_IDS).toHaveLength(24)
 
     const slugs = GAME_CATALOG.map((entry) => entry.slug)
-    expect(new Set(slugs).size).toBe(79)
+    expect(new Set(slugs).size).toBe(83)
 
     for (const coreSlug of GAME_SLUGS) {
       expect(catalogBySlug[coreSlug]).toBeDefined()
@@ -285,6 +285,79 @@ describe('core/catalog', () => {
     expect(skyBlimp.isNew).toBe(true)
     expect(skyBlimp.recommended).toBe(true)
     expect(findGameByRoute('/sky-blimp')?.slug).toBe('sky-blimp')
+
+    const wave12Expectations = [
+      {
+        slug: 'cyber-kitsune',
+        title: 'Cyber Kitsune 10,000×',
+        category: 'slots',
+        engine: 'slot',
+        cover: '/assets/games/covers/cyber-kitsune.png',
+        rtpPct: 96.4,
+        houseEdgePct: 3.6,
+        maxWin: '10,000×',
+        volatility: 'High',
+        ambientTheme: 'cyber-tokyo',
+        bgmFolder: 'cyber',
+      },
+      {
+        slug: 'valkyrie-frost',
+        title: "Valkyrie's Frost Throne",
+        category: 'slots',
+        engine: 'slot',
+        cover: '/assets/games/covers/valkyrie-frost.png',
+        rtpPct: 96.3,
+        houseEdgePct: 3.7,
+        maxWin: '12,500×',
+        volatility: 'Very High',
+        ambientTheme: 'mythic-olympus',
+        bgmFolder: 'mythic',
+      },
+      {
+        slug: 'craps-live',
+        title: 'Craps Live Underground',
+        category: 'tables',
+        engine: 'table',
+        cover: '/assets/games/covers/craps-live.png',
+        rtpPct: 98.6,
+        houseEdgePct: 1.4,
+        maxWin: '1,000×',
+        volatility: 'Medium',
+        ambientTheme: 'macau-velvet',
+        bgmFolder: 'games/dice',
+      },
+      {
+        slug: 'skin-roulette',
+        title: 'CS2 Skin Roulette X14',
+        category: 'originals',
+        engine: 'wheel',
+        cover: '/assets/games/covers/skin-roulette.png',
+        rtpPct: 93.3,
+        houseEdgePct: 6.7,
+        maxWin: '14×',
+        volatility: 'Medium',
+        ambientTheme: 'neon-showtime',
+        bgmFolder: 'games/roulette',
+      },
+    ] as const
+    for (const expected of wave12Expectations) {
+      const entry = catalogBySlug[expected.slug]
+      expect(entry).toBeDefined()
+      expect(entry.title).toBe(expected.title)
+      expect(entry.category).toBe(expected.category)
+      expect(entry.engine).toBe(expected.engine)
+      expect(entry.route).toBe(`/${expected.slug}`)
+      expect(entry.cover).toBe(expected.cover)
+      expect(entry.rtpPct).toBe(expected.rtpPct)
+      expect(entry.houseEdgePct).toBe(expected.houseEdgePct)
+      expect(entry.maxWin).toBe(expected.maxWin)
+      expect(entry.volatility).toBe(expected.volatility)
+      expect(entry.isNew).toBe(true)
+      expect(entry.recommended).toBe(true)
+      expect(findGameByRoute(`/${expected.slug}`)?.slug).toBe(expected.slug)
+      expect(resolveAmbientTheme(expected.slug)).toBe(expected.ambientTheme)
+      expect(resolveGameBgmFolder(expected.slug)).toBe(expected.bgmFolder)
+    }
   })
 
   it('has unique valid routes and resolves routes and aliases via findGameByRoute', () => {
@@ -322,11 +395,11 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies all 79 dedicated PNG covers in catalog.ts and all 23 widescreen slot backdrops exist on disk under public/', () => {
+  it('verifies all 83 dedicated PNG covers in catalog.ts and all 25 widescreen slot backdrops exist on disk under public/', () => {
     const dedicatedEntries = GAME_CATALOG.filter((entry) =>
       entry.cover.startsWith('/assets/games/covers/'),
     )
-    expect(dedicatedEntries).toHaveLength(79)
+    expect(dedicatedEntries).toHaveLength(83)
 
     for (const entry of dedicatedEntries) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
@@ -342,7 +415,7 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies every cover across all 79 catalog titles exists on disk under public/', () => {
+  it('verifies every cover across all 83 catalog titles exists on disk under public/', () => {
     for (const entry of GAME_CATALOG) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing cover for ${entry.slug}: ${entry.cover}`).toBe(true)

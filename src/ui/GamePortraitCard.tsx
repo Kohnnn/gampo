@@ -30,6 +30,12 @@ const FLAGSHIP_BOOST: Record<string, number> = {
   tower: 260,
   wheel: 245,
   // New flagship releases & spotlight slots
+  'cyber-kitsune': 810,
+  'valkyrie-frost': 795,
+  'craps-live': 785,
+  'skin-roulette': 780,
+  'zeus-vs-hades': 775,
+  'sky-blimp': 770,
   'dragons-fortune': 765,
   'bac-bo': 750,
   'pulse-markets': 740,
@@ -67,6 +73,12 @@ export function getSimulatedPlayers(slug: string): number {
 }
 
 const HIGH_VOL_FALLBACK: Partial<Record<string, CatalogVolatility>> = {
+  'cyber-kitsune': 'Very High',
+  'valkyrie-frost': 'Very High',
+  'zeus-vs-hades': 'Very High',
+  'sky-blimp': 'Very High',
+  'skin-roulette': 'High',
+  'craps-live': 'Medium',
   'leverage-arena': 'Very High',
   'crazy-wheel': 'High',
   'lightning-roulette': 'High',

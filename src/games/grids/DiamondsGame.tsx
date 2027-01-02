@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Flame, Sparkles } from 'lucide-react'
+import { Crown, Flame, Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { PixiGridBackdrop, type PixiGridBackdropHandle } from '../../engines/grid'
 import { nextInt } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
@@ -11,6 +12,8 @@ import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import type { BetResult } from '../../core/types'
+
+const VAULT_CUTIN_MASCOT = '/assets/games/hosts/host-vault-win.webp?v=2120'
 
 export interface DiamondGem {
   readonly id: number
@@ -119,24 +122,32 @@ export function evaluateDiamondHand(hand: readonly number[], oddsMode: OddsMode 
   }
 }
 
-/** Glossy 3D faceted SVG gem with radial sparkle burst rays */
-function FacetedGemSvg({ gem, matched }: { gem: DiamondGem; matched: boolean }) {
-  const gradId = `gem-facet-${gem.id}`
+const SPARKLE_BURST_OFFSETS = [
+  { x: -24, y: -22, delay: 0.02 },
+  { x: 26, y: -18, delay: 0.08 },
+  { x: -18, y: 14, delay: 0.14 },
+  { x: 20, y: 16, delay: 0.18 },
+] as const
+
+/** Glossy 3D faceted SVG jewel with custom cut silhouette & radial sparkle cascade */
+function FacetedGemSvg({ gem, matched, drawId, slotIndex }: { gem: DiamondGem; matched: boolean; drawId: number; slotIndex: number }) {
+  const gradId = `gem-facet-${gem.id}-${slotIndex}`
+  const specularId = `gem-spec-${gem.id}-${slotIndex}`
   return (
     <div className="relative flex items-center justify-center">
       {matched && (
         <motion.svg
           viewBox="0 0 120 120"
           aria-hidden="true"
-          animate={{ rotate: 360, scale: [0.92, 1.08, 0.92] }}
-          transition={{ rotate: { duration: 10, repeat: Infinity, ease: 'linear' }, scale: { duration: 1.8, repeat: Infinity } }}
-          className="pointer-events-none absolute h-28 w-28 opacity-75"
+          animate={{ rotate: 360, scale: [0.92, 1.1, 0.92] }}
+          transition={{ rotate: { duration: 10, repeat: Infinity, ease: 'linear' }, scale: { duration: 1.7, repeat: Infinity } }}
+          className="pointer-events-none absolute h-28 w-28 opacity-85"
         >
           {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
             <line
               key={deg}
               x1="60"
-              y1="14"
+              y1="12"
               x2="60"
               y2="34"
               stroke={gem.accent}
@@ -147,33 +158,58 @@ function FacetedGemSvg({ gem, matched }: { gem: DiamondGem; matched: boolean }) 
           ))}
         </motion.svg>
       )}
+      {/* Sparkle reveal cascade particles */}
+      {SPARKLE_BURST_OFFSETS.map((sp, idx) => (
+        <motion.span
+          key={`${drawId}-${slotIndex}-sp-${idx}`}
+          aria-hidden="true"
+          initial={{ opacity: 0, x: 0, y: 0, scale: 0.3 }}
+          animate={{
+            opacity: matched ? [0, 1, 0] : [0, 0.75, 0],
+            x: sp.x,
+            y: sp.y,
+            scale: matched ? [0.4, 1.35, 0.2] : [0.3, 0.95, 0.2],
+          }}
+          transition={{ duration: 0.65, delay: slotIndex * 0.05 + sp.delay, ease: 'easeOut' }}
+          style={{ backgroundColor: idx % 2 === 0 ? '#fef9c3' : gem.accent, boxShadow: `0 0 10px ${gem.accent}` }}
+          className="pointer-events-none absolute z-20 h-1.5 w-1.5 rotate-45"
+        />
+      ))}
       <svg
-        viewBox="0 0 80 80"
+        viewBox="0 0 84 84"
         fill="none"
-        className={`relative z-10 h-16 w-16 sm:h-20 sm:w-20 ${matched ? 'drop-shadow-[0_0_22px_currentColor]' : 'drop-shadow-[0_10px_14px_rgba(0,0,0,0.65)]'}`}
+        className={`relative z-10 h-16 w-16 sm:h-20 sm:w-20 ${matched ? 'drop-shadow-[0_0_24px_currentColor]' : 'drop-shadow-[0_12px_16px_rgba(0,0,0,0.72)]'}`}
         style={{ color: gem.accent }}
         aria-label={gem.name}
       >
         <defs>
           <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
-            <stop offset="35%" stopColor={gem.accent} stopOpacity="1" />
-            <stop offset="100%" stopColor="#0f172a" stopOpacity="0.9" />
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.98" />
+            <stop offset="32%" stopColor={gem.accent} stopOpacity="1" />
+            <stop offset="78%" stopColor={gem.accent} stopOpacity="0.72" />
+            <stop offset="100%" stopColor="#090d1a" stopOpacity="0.92" />
+          </linearGradient>
+          <linearGradient id={specularId} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.72" />
+            <stop offset="100%" stopColor="#ffffff" stopOpacity="0.04" />
           </linearGradient>
         </defs>
         <polygon
-          points="24,10 56,10 72,30 40,72 8,30"
+          points="24,10 60,10 76,32 42,76 8,32"
           fill={`url(#${gradId})`}
           stroke="#ffffff"
-          strokeOpacity="0.72"
+          strokeOpacity="0.82"
           strokeWidth="1.6"
           strokeLinejoin="round"
         />
-        <polygon points="24,10 56,10 58,28 22,28" fill="#ffffff" fillOpacity="0.38" />
-        <polygon points="8,30 22,28 40,72" fill="#000000" fillOpacity="0.22" />
-        <polygon points="72,30 58,28 40,72" fill="#000000" fillOpacity="0.36" />
-        <polygon points="22,28 58,28 40,72" fill={gem.accent} fillOpacity="0.48" />
-        <path d="M30 16 L32 22 L38 24 L32 26 L30 32 L28 26 L22 24 L28 22 Z" fill="#ffffff" fillOpacity="0.92" />
+        <polygon points="24,10 60,10 62,30 22,30" fill={`url(#${specularId})`} />
+        <polygon points="24,10 22,30 8,32" fill="#ffffff" fillOpacity="0.28" />
+        <polygon points="60,10 76,32 62,30" fill="#000000" fillOpacity="0.18" />
+        <polygon points="8,32 22,30 42,76" fill="#000000" fillOpacity="0.24" />
+        <polygon points="76,32 62,30 42,76" fill="#000000" fillOpacity="0.4" />
+        <polygon points="22,30 62,30 42,76" fill={gem.accent} fillOpacity="0.46" />
+        <polygon points="32,30 52,30 42,60" fill="#ffffff" fillOpacity="0.22" />
+        <path d="M31 15 L33 21 L39 23 L33 25 L31 31 L29 25 L23 23 L29 21 Z" fill="#ffffff" fillOpacity="0.96" />
       </svg>
     </div>
   )
@@ -198,6 +234,7 @@ export function DiamondsGame() {
   const [roundStake, setRoundStake] = useState(0)
   const [hotStreak, setHotStreak] = useState(0)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
   const backdropRef = useRef<PixiGridBackdropHandle>(null)
   const lastStakeRef = useRef(10)
@@ -245,6 +282,19 @@ export function DiamondsGame() {
       setRoundStake(stake)
       setDrawId((current) => current + 1)
       setHotStreak((prev) => (profitable ? prev + 1 : 0))
+
+      if (nextEval.multiplier >= 10) {
+        setCutIn({
+          id: `diamonds-cutin-${Date.now()}-${nextInt('diamonds:cutin', 9999)}`,
+          title: `${nextEval.multiplier}× 24K VAULT JACKPOT!`,
+          subtitle: `${nextEval.tier} · +${formatCredits(payout)}`,
+          badge: 'CROWN JEWELS',
+          mascotSrc: VAULT_CUTIN_MASCOT,
+          accentHex: '#fbbf24',
+          secondaryHex: '#0e7490',
+          durationMs: 920,
+        })
+      }
 
       const bigWinThreshold = getBigWinThreshold('diamonds')
       if (nextEval.multiplier >= bigWinThreshold) {
@@ -295,7 +345,7 @@ export function DiamondsGame() {
       results={results}
       betDockChildren={
         <div className="space-y-2">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-amber-300/80">
             Combination Ladder
           </p>
           <div className="space-y-1 text-xs">
@@ -306,7 +356,7 @@ export function DiamondsGame() {
                   key={row.tier}
                   className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 transition ${
                     active
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--text-primary)]'
+                      ? 'border-amber-300 bg-amber-400/20 text-white shadow-[0_0_16px_rgba(251,191,36,0.28)]'
                       : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)]'
                   }`}
                 >
@@ -321,22 +371,35 @@ export function DiamondsGame() {
         </div>
       }
     >
-      <div className="relative mx-auto w-full max-w-4xl space-y-5 overflow-hidden rounded-2xl border border-cyan-400/25 bg-[radial-gradient(ellipse_at_50%_20%,#1b2f45_0%,#0f1e2e_60%,#08111a_100%)] p-5 shadow-2xl">
-        <PixiGridBackdrop ref={backdropRef} className="pointer-events-none opacity-75" intensity={1.35} />
+      {/* 24K Vault Gem Showcase */}
+      <div className="relative mx-auto w-full max-w-4xl space-y-5 overflow-x-clip overflow-y-hidden rounded-2xl border-2 border-amber-400/40 bg-[radial-gradient(ellipse_at_50%_14%,rgba(251,191,36,0.16)_0%,rgba(20,30,48,0.96)_42%,#090e1a_100%)] p-4 shadow-[inset_0_1px_0_rgba(253,230,138,0.32),0_24px_60px_rgba(0,0,0,0.65)] sm:p-5">
+        <PixiGridBackdrop ref={backdropRef} className="pointer-events-none opacity-70" intensity={1.35} />
 
-        {/* Live Hand Rank Banner + Hot-Streak Pill + Recent Outcomes */}
+        {/* Vault Ceiling Spotlight Cone */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-[radial-gradient(ellipse_at_50%_0%,rgba(253,224,71,0.18)_0%,transparent_72%)]"
+        />
+
+        {/* Header: 24K Vault Crest + Live Hand Rank Banner + Hot-Streak Pill + Recent Outcomes */}
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/55 bg-gradient-to-r from-amber-500/20 via-yellow-400/15 to-amber-500/20 px-3 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.22)]">
+              <Crown className="h-3 w-3 text-amber-300" />
+              24K Vault Showcase
+            </span>
             <motion.div
               key={`${drawId}-${evaluation.tier}`}
               initial={{ scale: 0.94, opacity: 0.7 }}
               animate={{ scale: 1, opacity: 1 }}
               className={`inline-flex items-center gap-2.5 rounded-full border px-4 py-1.5 text-xs font-black ${
-                evaluation.multiplier >= 2
-                  ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701] shadow-[0_0_20px_rgba(0,231,1,0.28)]'
-                  : evaluation.multiplier > 0
-                    ? 'border-[#ffce00]/60 bg-[#ffce00]/15 text-[#ffce00]'
-                    : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
+                evaluation.multiplier >= 5
+                  ? 'border-amber-300 bg-amber-400/22 text-amber-200 shadow-[0_0_24px_rgba(251,191,36,0.42)]'
+                  : evaluation.multiplier >= 2
+                    ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701] shadow-[0_0_20px_rgba(0,231,1,0.28)]'
+                    : evaluation.multiplier > 0
+                      ? 'border-[#ffce00]/60 bg-[#ffce00]/15 text-[#ffce00]'
+                      : 'border-white/15 bg-black/40 text-[var(--text-primary)]'
               }`}
             >
               <span>{hand.length === 5 ? TIER_BANNER_LABEL[evaluation.tier] : 'Faceted Jewel Vault'}</span>
@@ -355,7 +418,7 @@ export function DiamondsGame() {
               }`}
             >
               <Flame className={`h-3.5 w-3.5 ${hotStreak > 0 ? 'text-orange-400' : 'text-slate-500'}`} />
-              Hot Streak: {hotStreak}
+              Streak: {hotStreak}
             </span>
           </div>
 
@@ -367,9 +430,11 @@ export function DiamondsGame() {
               <span
                 key={item.id}
                 className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                  item.won
-                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
-                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                  item.multiplier >= 10
+                    ? 'bg-gradient-to-r from-amber-300 to-yellow-400 text-[#1b1203] shadow-[0_0_12px_rgba(251,191,36,0.55)]'
+                    : item.won
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                      : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                 }`}
               >
                 {item.multiplier.toFixed(1)}×
@@ -378,8 +443,37 @@ export function DiamondsGame() {
           </div>
         </div>
 
-        {/* 5 Staggered 3D Faceted Jewel Pedestals with Sparkle Burst Rays */}
-        <div className="relative z-10 grid min-h-[260px] grid-cols-5 items-end gap-2.5 px-1 pb-2 pt-8 sm:gap-4">
+        {/* Glowing Combo Paytable Highlight Bar (5-of-a-Kind 50× Featured!) */}
+        <div className="relative z-10 grid grid-cols-3 gap-1.5 rounded-xl border border-amber-400/30 bg-[#0b101d]/85 p-2 shadow-inner sm:grid-cols-6">
+          {effectivePaytable.map((row) => {
+            const isHit = hand.length === 5 && evaluation.tier === row.tier
+            const isJackpot = row.tier === '5 of a Kind'
+            return (
+              <motion.div
+                key={`bar-${row.tier}`}
+                animate={isHit ? { scale: [1, 1.06, 1] } : { scale: 1 }}
+                transition={{ duration: 0.35 }}
+                className={`relative overflow-hidden rounded-lg border px-2 py-1.5 text-center transition ${
+                  isHit
+                    ? 'border-amber-300 bg-gradient-to-b from-amber-400/30 to-amber-600/15 shadow-[0_0_22px_rgba(251,191,36,0.48)]'
+                    : isJackpot
+                      ? 'border-amber-400/45 bg-amber-500/10'
+                      : 'border-white/10 bg-black/35'
+                }`}
+              >
+                <span className={`block truncate text-[9px] font-extrabold uppercase tracking-wider ${isHit || isJackpot ? 'text-amber-200' : 'text-slate-400'}`}>
+                  {row.displayLabel}
+                </span>
+                <strong className={`mt-0.5 block text-xs font-black tabular-nums ${isHit ? 'text-white' : isJackpot ? 'text-amber-300' : 'text-slate-200'}`}>
+                  {row.multiplier}×
+                </strong>
+              </motion.div>
+            )
+          })}
+        </div>
+
+        {/* 5 Staggered Plush Velvet Display Pedestals with 24K Gold Trim */}
+        <div className="relative z-10 grid min-h-[268px] grid-cols-5 items-end gap-2 px-1 pb-2 pt-8 sm:gap-4">
           {Array.from({ length: 5 }, (_, slotIndex) => {
             const gemValue = hand[slotIndex]
             const hasGem = gemValue !== undefined
@@ -399,20 +493,20 @@ export function DiamondsGame() {
                   <motion.div
                     key={`beam-${drawId}-${slotIndex}`}
                     initial={{ opacity: 0, scaleY: 0.2 }}
-                    animate={{ opacity: 0.9, scaleY: 1 }}
+                    animate={{ opacity: 0.92, scaleY: 1 }}
                     transition={{ duration: 0.35, ease: 'easeOut' }}
                     aria-hidden="true"
-                    className="pointer-events-none absolute bottom-12 h-48 w-16 origin-bottom rounded-t-full blur-md sm:w-20"
+                    className="pointer-events-none absolute bottom-12 h-52 w-16 origin-bottom rounded-t-full blur-md sm:w-20"
                     style={{
-                      background: `linear-gradient(180deg, transparent 0%, ${gem.accent}44 45%, ${gem.accent}bb 100%)`,
+                      background: `linear-gradient(180deg, transparent 0%, ${gem.accent}44 45%, ${gem.accent}cc 100%)`,
                     }}
                   />
                 )}
 
-                {/* Dropping Glossy Faceted 3D SVG Gem + Sparkle Burst Rays */}
+                {/* Dropping Glossy Faceted 3D SVG Gem + Sparkle Reveal Cascade */}
                 <motion.div
                   key={`${drawId}-${slotIndex}`}
-                  initial={hasGem ? { opacity: 0, y: -56, scale: 0.72 } : false}
+                  initial={hasGem ? { opacity: 0, y: -58, scale: 0.7 } : false}
                   animate={{
                     opacity: isDimmed ? 0.42 : 1,
                     y: isMatched ? -10 : 0,
@@ -422,41 +516,44 @@ export function DiamondsGame() {
                     type: 'spring',
                     stiffness: 320,
                     damping: 18,
-                    delay: hasGem && !turboMode ? slotIndex * 0.06 : 0,
+                    delay: hasGem && !turboMode ? slotIndex * 0.065 : 0,
                   }}
                   className="relative z-20 mb-2 flex h-20 items-center justify-center sm:h-24"
                 >
                   {gem ? (
-                    <FacetedGemSvg gem={gem} matched={isMatched} />
+                    <FacetedGemSvg gem={gem} matched={isMatched} drawId={drawId} slotIndex={slotIndex} />
                   ) : (
-                    <div className="h-14 w-14 rounded-2xl border border-dashed border-white/15 bg-[#0f212e]/70" />
+                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-dashed border-amber-300/25 bg-[#1a1026]/70">
+                      <Sparkles className="h-4 w-4 text-amber-300/35" />
+                    </div>
                   )}
                 </motion.div>
 
-                {/* Elevated 3D Faceted Jewel Pedestal */}
+                {/* Plush Royal Velvet & 24K Gold Display Pedestal */}
                 <div
-                  className="relative z-10 flex w-full flex-col items-center rounded-xl border bg-[linear-gradient(180deg,#304759_0%,#1c2e3d_52%,#111f2b_100%)] px-2 py-2.5 text-center shadow-[0_14px_26px_rgba(0,0,0,0.6),inset_0_2px_0_rgba(255,255,255,0.22)]"
+                  className="relative z-10 flex w-full flex-col items-center overflow-hidden rounded-xl border bg-[linear-gradient(180deg,#4c1229_0%,#2b0a1b_44%,#150814_100%)] px-2 py-2.5 text-center shadow-[0_16px_28px_rgba(0,0,0,0.68),inset_0_2px_0_rgba(253,224,71,0.34)]"
                   style={{
-                    borderColor: isMatched && gem ? gem.accent : 'rgba(255,255,255,0.12)',
+                    borderColor: isMatched && gem ? gem.accent : 'rgba(251,191,36,0.35)',
                     boxShadow:
                       isMatched && gem
-                        ? `0 0 26px ${gem.accent}60, inset 0 2px 0 rgba(255,255,255,0.32)`
+                        ? `0 0 28px ${gem.accent}68, inset 0 2px 0 rgba(255,255,255,0.38)`
                         : undefined,
                   }}
                 >
+                  {/* 24K Gold Cushion Lip */}
                   <span
                     aria-hidden="true"
                     className="mb-1.5 h-1.5 w-11 rounded-full"
                     style={{
-                      backgroundColor: isMatched && gem ? gem.accent : 'rgba(148,163,184,0.25)',
-                      boxShadow: isMatched && gem ? `0 0 10px ${gem.accent}` : undefined,
+                      backgroundColor: isMatched && gem ? gem.accent : 'rgba(251,191,36,0.45)',
+                      boxShadow: isMatched && gem ? `0 0 12px ${gem.accent}` : '0 0 6px rgba(251,191,36,0.35)',
                     }}
                   />
                   <span
                     className="truncate text-[10px] font-extrabold uppercase tracking-wider sm:text-[11px]"
-                    style={{ color: gem ? gem.accent : 'var(--text-muted)' }}
+                    style={{ color: gem ? gem.accent : 'rgba(253,230,138,0.65)' }}
                   >
-                    {gem ? gem.name : `Slot ${slotIndex + 1}`}
+                    {gem ? gem.name : `Vault ${slotIndex + 1}`}
                   </span>
                 </div>
               </div>
@@ -464,7 +561,7 @@ export function DiamondsGame() {
           })}
         </div>
 
-        {/* Live 6-Tier Combination Ladder */}
+        {/* Live 6-Tier Combination Detail Cards */}
         <div className="relative z-10 grid grid-cols-2 gap-2 sm:grid-cols-3">
           {effectivePaytable.map((row) => {
             const isWinningTier = hand.length === 5 && evaluation.tier === row.tier
@@ -473,8 +570,8 @@ export function DiamondsGame() {
                 key={row.tier}
                 className={`flex items-center justify-between rounded-xl border px-3 py-2 transition ${
                   isWinningTier
-                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/18 text-[var(--text-primary)] shadow-[0_0_20px_rgba(0,231,1,0.28)]'
-                    : 'border-[var(--border)] bg-[var(--bg-canvas)]/75 text-[var(--text-secondary)]'
+                    ? 'border-amber-300 bg-amber-400/20 text-white shadow-[0_0_22px_rgba(251,191,36,0.34)]'
+                    : 'border-amber-400/18 bg-[#0b101d]/80 text-[var(--text-secondary)]'
                 }`}
               >
                 <div>
@@ -484,7 +581,7 @@ export function DiamondsGame() {
                 <strong
                   className={`rounded-lg px-2 py-1 text-xs font-black tabular-nums ${
                     isWinningTier
-                      ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                      ? 'bg-gradient-to-r from-amber-300 to-yellow-400 text-[#1a1102]'
                       : 'bg-[var(--bg-surface)] text-[var(--accent-gold)]'
                   }`}
                 >
@@ -496,12 +593,12 @@ export function DiamondsGame() {
         </div>
 
         {/* Canonical 6-gem vault legend */}
-        <div className="relative z-10 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 px-3 py-2">
+        <div className="relative z-10 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-amber-400/20 bg-[#0b101d]/75 px-3 py-2">
           <Sparkles className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
           {DIAMOND_GEMS.map((gem) => (
             <div
               key={gem.id}
-              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1"
+              className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/40 px-2.5 py-1"
             >
               <span
                 aria-hidden="true"
@@ -515,6 +612,8 @@ export function DiamondsGame() {
           ))}
         </div>
       </div>
+
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

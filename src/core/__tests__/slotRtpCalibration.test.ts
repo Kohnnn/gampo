@@ -51,7 +51,7 @@ function stubDeterministicCrypto() {
   return () => vi.stubGlobal('crypto', originalCrypto)
 }
 
-describe('core/slotRtpCalibration (Strict commercial casino math across all 23 slots)', () => {
+describe('core/slotRtpCalibration (Strict commercial casino math across all 25 slots)', () => {
   it('defaults fresh oddsModeStore state to strict even when legacy lucky key exists', async () => {
     const map = new Map<string, string>([['gampo_v2_odds_mode', JSON.stringify('lucky')]])
     vi.stubGlobal('localStorage', {
@@ -81,10 +81,12 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 23 s
     expect(freshStore.getActiveOddsMode()).toBe('strict')
   })
 
-  it('wires all 23 SLOT_TEMPLATES mascotWinAsset paths plus 4 anime heroines (27/27 parity) and verifies every file exists on disk', () => {
-    expect(ALL_SLOT_IDS).toHaveLength(23)
+  it('wires all 25 SLOT_TEMPLATES mascotWinAsset paths plus 4 anime heroines (29/29 parity) and verifies every file exists on disk', () => {
+    expect(ALL_SLOT_IDS).toHaveLength(25)
     expect(ALL_SLOT_IDS).toContain('dragons-fortune')
     expect(ALL_SLOT_IDS).toContain('zeus-vs-hades')
+    expect(ALL_SLOT_IDS).toContain('cyber-kitsune')
+    expect(ALL_SLOT_IDS).toContain('valkyrie-frost')
     for (const slotId of ALL_SLOT_IDS) {
       const expectedAsset = `/assets/games/slots/mascots/${slotId}-win.webp`
       expect(SLOT_TEMPLATES[slotId].mascotWinAsset).toBe(expectedAsset)
@@ -97,7 +99,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 23 s
     }
   })
 
-  it('maintains authentic Strict base-game Monte Carlo RTP [0.45..0.82] and Hit Rate [0.15..0.40] across ALL 23 slots', () => {
+  it('maintains authentic Strict base-game Monte Carlo RTP [0.45..0.82] and Hit Rate [0.15..0.40] across ALL 25 slots', () => {
     const restoreCrypto = stubDeterministicCrypto()
     const spinsPerSlot = 1500
     const stake = 10
@@ -193,7 +195,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 23 s
     }
   }, 15_000)
 
-  it('strictly enforces hard template.maxWin cap even on extreme stacked super rolls across all 23 slots', () => {
+  it('strictly enforces hard template.maxWin cap even on extreme stacked super rolls across all 25 slots', () => {
     const restoreCrypto = stubDeterministicCrypto()
     try {
       for (const slotId of ALL_SLOT_IDS) {
@@ -239,6 +241,8 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 23 s
       'scarab-spin',
       'gates-ascent',
       'forge-anvil',
+      'cyber-kitsune',
+      'valkyrie-frost',
     ]
 
     const countFreshWildsAndScatters = (
@@ -602,7 +606,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 23 s
     }
   }, 20_000)
 
-  it('uses bumped ASSET_CACHE_BUST (?v=2100 or ?v=2110) with zero stale ?v=293 references across slot/host UI files', () => {
+  it('uses bumped ASSET_CACHE_BUST (?v=2100, ?v=2110, or ?v=2120) with zero stale ?v=293 references across slot/host UI files', () => {
     const root = process.cwd()
     const files = [
       'src/engines/slot/PixiSlotCabinet.tsx',
@@ -614,11 +618,11 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 23 s
       const src = readFileSync(resolve(root, relPath), 'utf8')
       expect(src, `Stale ?v=293 found in ${relPath}`).not.toContain('?v=293')
       expect(
-        src.includes('?v=2110') || src.includes('?v=2100'),
-        `Expected ?v=2100 or ?v=2110 cache-bust in ${relPath}`,
+        src.includes('?v=2120') || src.includes('?v=2110') || src.includes('?v=2100'),
+        `Expected ?v=2100, ?v=2110, or ?v=2120 cache-bust in ${relPath}`,
       ).toBe(true)
     }
     const overlaySrc = readFileSync(resolve(root, 'src/ui/BigWinOverlay.tsx'), 'utf8')
-    expect(overlaySrc).toContain('?v=2110')
+    expect(overlaySrc.includes('?v=2120') || overlaySrc.includes('?v=2110')).toBe(true)
   })
 })

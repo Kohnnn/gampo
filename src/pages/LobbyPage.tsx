@@ -63,6 +63,10 @@ type LobbyFilter =
 type LobbySort = 'popular' | 'max-win' | 'alpha'
 
 const RECOMMENDED_FLAGSHIP_SLUGS = [
+  'cyber-kitsune',
+  'valkyrie-frost',
+  'craps-live',
+  'skin-roulette',
   'zeus-vs-hades',
   'sky-blimp',
   'dragons-fortune',
@@ -86,6 +90,7 @@ const RECOMMENDED_FLAGSHIP_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const LIVE_GAME_SHOW_SLUGS = [
+  'craps-live',
   'sky-blimp',
   'bac-bo',
   'pulse-markets',
@@ -125,6 +130,7 @@ const TRADING_PREDICTION_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const CS2_ARENA_SLUGS = [
+  'skin-roulette',
   'roll',
   'upgrader',
   'cases',
@@ -149,6 +155,10 @@ const ANIME_SLOT_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const NEW_FLAGSHIP_SLUGS = [
+  'cyber-kitsune',
+  'valkyrie-frost',
+  'craps-live',
+  'skin-roulette',
   'zeus-vs-hades',
   'sky-blimp',
   'dragons-fortune',
@@ -260,9 +270,12 @@ function MobileCompactSpotlight() {
   }, [reducedMotion])
 
   const grandPool = computeMobileGrandPoolGc(nowMs, totalWagered)
-  const hotIndex = Math.floor(nowMs / 8000) % 4
-  const hotSlug = RECOMMENDED_FLAGSHIP_SLUGS[hotIndex] ?? 'celestial-princess'
-  const hotGame = catalogBySlug[hotSlug] ?? GAME_CATALOG[0]
+  const availableHotGames = RECOMMENDED_FLAGSHIP_SLUGS.map((slug) => catalogBySlug[slug]).filter(
+    Boolean,
+  )
+  const hotGame =
+    availableHotGames[Math.floor(nowMs / 8000) % Math.max(1, Math.min(4, availableHotGames.length))] ??
+    GAME_CATALOG[0]
 
   return (
     <section
@@ -522,6 +535,10 @@ interface BigHitEntry {
 }
 
 const SEEDED_BIG_HITS: readonly BigHitEntry[] = [
+  { id: 'seed-kitsune', slug: 'cyber-kitsune', player: 'Akira', multiplier: 420.0, payoutGc: 21_000, isPlayer: false, tag: 'CYBER 9-TAIL' },
+  { id: 'seed-valkyrie', slug: 'valkyrie-frost', player: 'Freya', multiplier: 360.0, payoutGc: 18_000, isPlayer: false, tag: 'FROST REELS' },
+  { id: 'seed-craps', slug: 'craps-live', player: 'Vance', multiplier: 30.0, payoutGc: 15_000, isPlayer: false, tag: 'HARDWAY 12' },
+  { id: 'seed-skinroulette', slug: 'skin-roulette', player: 'S1mpleX', multiplier: 14.0, payoutGc: 14_000, isPlayer: false, tag: 'GOLD KNIFE' },
   { id: 'seed-zeus', slug: 'zeus-vs-hades', player: 'Ares', multiplier: 500.0, payoutGc: 25_000, isPlayer: false, tag: '100× DUEL' },
   { id: 'seed-blimp', slug: 'sky-blimp', player: 'Aero', multiplier: 128.0, payoutGc: 12_800, isPlayer: false, tag: '12 RUNGS' },
   { id: 'seed-dragons', slug: 'dragons-fortune', player: 'Ryuko', multiplier: 888.0, payoutGc: 44_400, isPlayer: false, tag: 'GRAND PEARL' },
@@ -1113,25 +1130,37 @@ export function LobbyPage() {
 
   const csArena = useMemo(
     () =>
-      (['roll', 'upgrader', 'cases', 'clucknboom', 'diceduels'] as const)
+      (['skin-roulette', 'roll', 'upgrader', 'cases', 'packs', 'clucknboom', 'diceduels'] as const)
         .map((slug) => catalogBySlug[slug])
         .filter(Boolean),
     [],
   )
 
   const originals = useMemo(
-    () => GAME_CATALOG.filter((g) => g.category === 'originals'),
+    () =>
+      GAME_CATALOG.filter((g) => g.category === 'originals').sort(
+        (a, b) =>
+          (RECOMMENDED_FLAGSHIP_RANK.get(a.slug) ?? 999) -
+          (RECOMMENDED_FLAGSHIP_RANK.get(b.slug) ?? 999),
+      ),
     [],
   )
   const slots = useMemo(
     () =>
       GAME_CATALOG.filter((g) => g.category === 'slots' || g.slug === 'tomeoflife').sort(
-        (a, b) => (ANIME_SLOT_RANK.get(a.slug) ?? 999) - (ANIME_SLOT_RANK.get(b.slug) ?? 999),
+        (a, b) =>
+          (RECOMMENDED_FLAGSHIP_RANK.get(a.slug) ?? ANIME_SLOT_RANK.get(a.slug) ?? 999) -
+          (RECOMMENDED_FLAGSHIP_RANK.get(b.slug) ?? ANIME_SLOT_RANK.get(b.slug) ?? 999),
       ),
     [],
   )
   const tables = useMemo(
-    () => GAME_CATALOG.filter((g) => g.category === 'tables'),
+    () =>
+      GAME_CATALOG.filter((g) => g.category === 'tables').sort(
+        (a, b) =>
+          (RECOMMENDED_FLAGSHIP_RANK.get(a.slug) ?? 999) -
+          (RECOMMENDED_FLAGSHIP_RANK.get(b.slug) ?? 999),
+      ),
     [],
   )
   const arcade = useMemo(
@@ -1149,7 +1178,7 @@ export function LobbyPage() {
       'live-shows': liveGameShows.length,
       trading: TRADING_PREDICTION_SLUGS.length,
       originals: originals.length,
-      'cs2-arena': CS2_ARENA_SLUGS.length,
+      'cs2-arena': csArena.length,
       tables: tables.length,
       arcade: arcade.length,
     }),
@@ -1255,9 +1284,9 @@ export function LobbyPage() {
     if (filter === 'popular') return { title: 'Popular Right Now', subtitle: 'Ranked by active studio floor momentum', icon: Flame }
     if (filter === 'recommended') return { title: 'Recommended Slots & Flagships', subtitle: 'Curated showcase of GamPo standout titles', icon: Sparkles }
     if (filter === 'trading') return { title: 'Trading & Prediction', subtitle: 'Live tick charts, prediction markets & multiplier curves', icon: TrendingUp }
-    if (filter === 'cs2-arena') return { title: 'CS2 Arena', subtitle: 'Cases, skin upgrader, 15-tile roll & PvP dice duels', icon: Package }
-    if (filter === 'live-shows') return { title: 'Live Game Shows', subtitle: 'Studio wheels, Pachinko walls & interactive bonus stages', icon: Tv }
-    if (filter === 'slots') return { title: 'All Slot Cabinets', subtitle: 'Anime flagships, Slot Bonus Battles & 21 PixiJS templates', icon: Layers3 }
+    if (filter === 'cs2-arena') return { title: 'CS2 Arena', subtitle: 'Skin Roulette, cases, skin upgrader, 15-tile roll & PvP dice duels', icon: Package }
+    if (filter === 'live-shows') return { title: 'Live Game Shows', subtitle: 'Craps Live, Airship Ladders, studio wheels & interactive bonus stages', icon: Tv }
+    if (filter === 'slots') return { title: 'All Slot Cabinets', subtitle: 'Cyber Kitsune, Valkyrie Frost, Anime flagships, Bonus Battles & PixiJS slots', icon: Layers3 }
     if (filter === 'originals') return { title: 'GamPo Originals', subtitle: 'Provably fair probability labs & studio curves', icon: Dices }
     if (filter === 'tables') return { title: 'Live & Tables', subtitle: 'Classic floor card & wheel probability tables', icon: Crown }
     if (filter === 'arcade') return { title: 'Arcade Labs', subtitle: 'Skill-inspired physics boards & fast grid runs', icon: Gamepad2 }

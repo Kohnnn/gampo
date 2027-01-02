@@ -23,6 +23,8 @@ export const STANDALONE_SLOT_IDS = [
   'gummy-drops',
   'dragons-fortune',
   'zeus-vs-hades',
+  'cyber-kitsune',
+  'valkyrie-frost',
 ] as const
 
 export type StandaloneSlotId = (typeof STANDALONE_SLOT_IDS)[number]
@@ -156,6 +158,8 @@ export type SlotUniqueTwistId =
   | 'arcane-dual-chapter'
   | 'dragon-pearl-respin'
   | 'olympus-hades-realm'
+  | 'kitsune-nine-tail-slash'
+  | 'frost-walking-vault'
 
 export interface SlotUniqueEvent {
   twistId: SlotUniqueTwistId
@@ -314,6 +318,8 @@ const SLOT_BGM_THEMES: Record<SlotTemplateId, string> = {
   'gummy-drops': 'gummy',
   'dragons-fortune': 'phoenix',
   'zeus-vs-hades': 'olympus',
+  'cyber-kitsune': 'cyber',
+  'valkyrie-frost': 'mythic',
   'tome-of-life': 'mummy',
 }
 
@@ -340,6 +346,8 @@ const SLOT_MECHANIC_SHORT_BADGES: Record<SlotTemplateId, string> = {
   'gummy-drops': 'CANDY SPOTS',
   'dragons-fortune': 'HOLD & RESPIN',
   'zeus-vs-hades': 'VS REALM',
+  'cyber-kitsune': '9-TAIL SLASH',
+  'valkyrie-frost': 'FROST VAULT',
   'tome-of-life': 'BOOK EXPAND',
 }
 
@@ -366,6 +374,8 @@ const SLOT_ENGINE_STYLES: Record<SlotTemplateId, SlotEngineStyle> = {
   'gummy-drops': 'tumble-6x5',
   'dragons-fortune': 'fortune-3x3',
   'zeus-vs-hades': 'trinity-5x5',
+  'cyber-kitsune': 'slasher-5x4',
+  'valkyrie-frost': 'slasher-5x4',
   'tome-of-life': 'standard-5x3',
 }
 
@@ -487,6 +497,16 @@ const SLOT_UNIQUE_TWISTS: Record<
     id: 'olympus-hades-realm',
     badge: 'OLYMPUS VS HADES',
     desc: 'Toggle live between Olympus (higher duel cadence with balanced lightning multipliers) and Hades (extreme volcanic sticky wilds in Free Spins) — full-reel Zeus vs Hades clashes expand up to 100× toward 15,000×!',
+  },
+  'cyber-kitsune': {
+    id: 'kitsune-nine-tail-slash',
+    badge: '9-TAIL SLASH',
+    desc: 'Neon Kitsune wilds unleash a Nine-Tail Plasma Slash across the 5×4 Neo-Tokyo shrine, splitting overlapping cells into 2×–4× multipliers and igniting rising tail boosts up to 10,000×!',
+  },
+  'valkyrie-frost': {
+    id: 'frost-walking-vault',
+    badge: 'FROST WALKING VAULT',
+    desc: 'Glacial Valkyrie wilds glide across the 5×4 frozen citadel between spins, forging Frost Vault multipliers that fuse on collision and empower crystalline expansion sweeps up to 12,500×!',
   },
 }
 
@@ -1679,6 +1699,122 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     wildWeight: 0.8,
     premiumLabels: ['ZEUS', 'TRIDENT', 'CERBERUS'],
     atmosphere: { surface: 0x16243b, surfaceDeep: 0x090d1a, rim: 0x38bdf8, glow: 0xf97316, highlight: 0xfef08a, accentHex: '#38bdf8' },
+  }),
+  'cyber-kitsune': createTemplate({
+    id: 'cyber-kitsune',
+    title: 'Cyber Kitsune',
+    subtitle: 'Neon Tokyo 9-Tail Slash Expanding Wilds & Rising Multipliers',
+    mechanicFamily: 'expanding-wilds',
+    mechanicLabel: '9-Tail Slash Wilds',
+    signatureMechanic: 'katana-xsplit',
+    engineStyle: 'slasher-5x4',
+    mascotAsset: '/assets/games/slots/mascots/cyber-kitsune.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/cyber-kitsune-win.webp',
+    expandedWildAsset: '/assets/games/slots/mascots/cyber-kitsune-wild-splash.webp',
+    backdropAsset: '/assets/games/slots/backdrops/cyber-kitsune.webp',
+    featureVignetteAsset: '/assets/games/slots/vignettes/cyber-kitsune-feature.webp',
+    mascotName: 'Akari',
+    mascotTitle: 'Nine-Tail Cyber Shrine Spirit',
+    mascotDialogue: [
+      'Nine neon tails slice through the midnight shrine!',
+      'Plasma cross-slash — split cells lock up to 4×!',
+      'Shrine overclock online — watch the multipliers ignite!',
+      'Every blade arc sparks a 10,000× Tokyo surge!',
+    ],
+    mascotCelebrateCallout: 'Nine-Tail Plasma Slash! Neon Triumph!',
+    cabinetTheme: 'cyber-katana',
+    ambientParticle: 'neon-grid',
+    mechanicBadge: '9-TAIL PLASMA xSPLIT',
+    mechanicShortBadge: '9-TAIL SLASH',
+    bgmTheme: 'cyber',
+    mechanicDescription: 'Nine-Tail Kitsune wilds expand vertically and slash diagonally and horizontally across the 5×4 Neo-Tokyo shrine, splitting hit cells into 2×–4× multipliers with rising tail boosts up to 10,000×.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Shrine Overclock', subtitle: 'Elevated Kitsune wild & scatter frequency', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Nine-Tail Free Spins', subtitle: '3 scatters + Nine-Tail plasma xSplit slashes', costMultiplier: 85, guaranteedScatters: 3, badge: '85× BONUS' },
+      { id: 'super', label: 'Cyber Kitsune Overdrive', subtitle: '4 scatters + upgraded 4× double-slash shrine cells', costMultiplier: 225, guaranteedScatters: 4, startMultiplier: 2, badge: '225× SUPER' },
+    ],
+    volatility: 'High',
+    maxWin: '10,000×',
+    nominalRtpPct: 96.4,
+    directory: 'kitsune',
+    prefix: 'cyber-kitsune',
+    rankDirectory: 'cyber',
+    rankPrefix: 'blue-samurai',
+    symbolAssets: {
+      hero: '/assets/games/slots/kitsune/cyber-kitsune-hero.webp',
+      wild: '/assets/games/slots/kitsune/cyber-kitsune-hero.webp',
+      mid1: '/assets/games/slots/kitsune/cyber-kitsune-mid1.webp',
+      multiplier: '/assets/games/slots/kitsune/cyber-kitsune-mid1.webp',
+      mid2: '/assets/games/slots/kitsune/cyber-kitsune-mid2.webp',
+      scatter: '/assets/games/slots/kitsune/cyber-kitsune-bonus.webp',
+      bonus: '/assets/games/slots/kitsune/cyber-kitsune-bonus.webp',
+    },
+    reels: 5,
+    rows: 4,
+    freeSpinCount: 10,
+    duelMaxMultiplier: 25,
+    paytableScale: 1.28,
+    wildWeight: 0.95,
+    premiumLabels: ['KITSUNE', 'FOX MASK', 'CYBER FAN'],
+    atmosphere: { surface: 0x1c1228, surfaceDeep: 0x090612, rim: 0xf43f5e, glow: 0x22d3ee, highlight: 0xfde047, accentHex: '#f43f5e' },
+  }),
+  'valkyrie-frost': createTemplate({
+    id: 'valkyrie-frost',
+    title: "Valkyrie's Frost Throne",
+    subtitle: 'Glacial Walking Wilds & Frozen Vault Multiplier Forge',
+    mechanicFamily: 'expanding-wilds',
+    mechanicLabel: 'Frost Walking Vault',
+    signatureMechanic: 'roaming-lanterns',
+    engineStyle: 'slasher-5x4',
+    mascotAsset: '/assets/games/slots/mascots/valkyrie-frost.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/valkyrie-frost-win.webp',
+    expandedWildAsset: '/assets/games/slots/mascots/valkyrie-frost-wild-splash.webp',
+    backdropAsset: '/assets/games/slots/backdrops/valkyrie-frost.webp',
+    featureVignetteAsset: '/assets/games/slots/vignettes/valkyrie-frost-feature.webp',
+    mascotName: 'Sigrid',
+    mascotTitle: 'Sovereign of the Frost Throne',
+    mascotDialogue: [
+      'Glacial wilds march across the frozen citadel!',
+      'When two frost banners collide, vault multipliers fuse!',
+      'Winter steel sharpens every expanding wild column!',
+      'Claim the Frost Throne for a 12,500× glacial sweep!',
+    ],
+    mascotCelebrateCallout: 'Frost Throne Awakened! Glacial Sovereign!',
+    cabinetTheme: 'olympus-marble',
+    ambientParticle: 'snow-sparks',
+    mechanicBadge: 'FROST WALKING VAULT',
+    mechanicShortBadge: 'FROST VAULT',
+    bgmTheme: 'mythic',
+    mechanicDescription: 'Glacial Walking Wilds stride across frozen 5×4 columns between spins, charging Frost Vault multipliers that fuse on collision and empower crystalline expansion sweeps up to 12,500×.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Glacial Ante', subtitle: 'Elevated walking wild & scatter drop rate', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Frost Throne Free Spins', subtitle: '3 scatters + persistent Frost Walking Wilds', costMultiplier: 100, guaranteedScatters: 3, badge: '100× BONUS' },
+      { id: 'super', label: 'Sovereign Vault Super', subtitle: '4 scatters + 2 starting 2× Glacial Walking Wilds', costMultiplier: 240, guaranteedScatters: 4, startMultiplier: 2, badge: '240× SUPER' },
+    ],
+    volatility: 'Very High',
+    maxWin: '12,500×',
+    nominalRtpPct: 96.3,
+    directory: 'frost',
+    prefix: 'valkyrie-frost',
+    rankDirectory: 'mythic',
+    rankPrefix: 'storm-banner',
+    symbolAssets: {
+      hero: '/assets/games/slots/frost/valkyrie-frost-hero.webp',
+      wild: '/assets/games/slots/frost/valkyrie-frost-hero.webp',
+      mid1: '/assets/games/slots/frost/valkyrie-frost-mid1.webp',
+      multiplier: '/assets/games/slots/frost/valkyrie-frost-mid1.webp',
+      mid2: '/assets/games/slots/frost/valkyrie-frost-mid2.webp',
+      scatter: '/assets/games/slots/frost/valkyrie-frost-bonus.webp',
+      bonus: '/assets/games/slots/frost/valkyrie-frost-bonus.webp',
+    },
+    reels: 5,
+    rows: 4,
+    freeSpinCount: 10,
+    duelMaxMultiplier: 50,
+    paytableScale: 1.68,
+    wildWeight: 1.04,
+    premiumLabels: ['VALKYRIE', 'FROST SPEAR', 'ICE CROWN'],
+    atmosphere: { surface: 0x102236, surfaceDeep: 0x060d18, rim: 0x38bdf8, glow: 0x7dd3fc, highlight: 0xe0f2fe, accentHex: '#38bdf8' },
   }),
   'tome-of-life': createTemplate({
     id: 'tome-of-life',

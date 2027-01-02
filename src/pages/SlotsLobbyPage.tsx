@@ -59,6 +59,8 @@ type SlotSortId =
 const ANIME_SLOT_SLUGS = new Set(['celestial-princess', 'moonlight-trinity'])
 
 const HOT_SLOT_SLUGS = new Set([
+  'cyber-kitsune',
+  'valkyrie-frost',
   'zeus-vs-hades',
   'dragons-fortune',
   'celestial-princess',
@@ -73,6 +75,8 @@ const HOT_SLOT_SLUGS = new Set([
 ])
 
 const RECOMMENDED_SLOT_ORDER = [
+  'cyber-kitsune',
+  'valkyrie-frost',
   'zeus-vs-hades',
   'dragons-fortune',
   'celestial-princess',
@@ -112,6 +116,18 @@ const SPOTLIGHT_SLOT_DEFS: ReadonlyArray<{
   highlight: string
   ctaTone: 'anime' | 'emerald' | 'gold'
 }> = [
+  {
+    slug: 'cyber-kitsune',
+    eyebrow: 'NEW · 15,000× CYBER',
+    highlight: 'Neon Tokyo Kitsune wild spirit multipliers & turbo cyber cascades',
+    ctaTone: 'anime',
+  },
+  {
+    slug: 'valkyrie-frost',
+    eyebrow: 'NEW · 15,000× FROST',
+    highlight: 'Nordic Valkyrie frozen wild reels, shatter multipliers & Valhalla spins',
+    ctaTone: 'emerald',
+  },
   {
     slug: 'zeus-vs-hades',
     eyebrow: 'NEW · 15,000× DUEL',
@@ -545,7 +561,7 @@ function FeaturedStudioSpotlight({
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {items.map(({ def, record }) => {
           const { game, template } = record
           const accent = template?.atmosphere.accentHex ?? game.accent
@@ -908,7 +924,7 @@ export function SlotsLobbyPage() {
               Slots Lobby
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm text-[var(--text-secondary)]">
-              Explore all {allSlots.length} Virtual GC slot cabinets — including Zeus vs Hades, Dragon&apos;s Fortune, Anime Flagships, Slot Bonus Battles, and all signature PixiJS template slots.
+              Explore all {allSlots.length} Virtual GC slot cabinets — including Cyber Kitsune, Valkyrie Frost, Zeus vs Hades, Dragon&apos;s Fortune, Anime Flagships, Slot Bonus Battles, and all signature PixiJS template slots.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">

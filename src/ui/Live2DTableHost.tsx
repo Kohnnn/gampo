@@ -29,7 +29,7 @@ interface HostProfile {
   quips: readonly string[]
 }
 
-const ASSET_CACHE_BUST = '?v=2110'
+const ASSET_CACHE_BUST = '?v=2120'
 
 const HOST_PROFILES: Record<TableHostId, HostProfile> = {
   blackjack: {

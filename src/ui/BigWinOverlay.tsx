@@ -136,8 +136,8 @@ const THEATRICAL_CREST_ORDER: readonly TheatricalCrestTier[] = [
 ]
 const MAX_WIN_MULTIPLIER_THRESHOLD = 500
 
-// All 27 slot mascots that ship dedicated celebratory `-win.webp` artwork (100% 27/27 parity)
-const ASSET_CACHE_BUST = '?v=2110'
+// All 29 slot mascots that ship dedicated celebratory `-win.webp` artwork (100% 29/29 parity)
+const ASSET_CACHE_BUST = '?v=2120'
 const KNOWN_WIN_POSE_MASCOT_SLUGS = new Set<string>([
   'bars',
   'bass-bayou',
@@ -145,6 +145,7 @@ const KNOWN_WIN_POSE_MASCOT_SLUGS = new Set<string>([
   'blue-samurai',
   'celestial-princess',
   'coop-cluck',
+  'cyber-kitsune',
   'dragons-fortune',
   'dust-rail',
   'forge-anvil',
@@ -163,6 +164,7 @@ const KNOWN_WIN_POSE_MASCOT_SLUGS = new Set<string>([
   'trinity-amethyst',
   'trinity-ruby',
   'trinity-sapphire',
+  'valkyrie-frost',
   'vault-rush',
   'wanted-revelation',
   'zeus-vs-hades',
@@ -409,6 +411,10 @@ const VELVET_TABLE_SLUGS = new Set<string>([
   'casinowar',
   'casino-war',
   'tarot',
+  'craps-live',
+  'craps',
+  'crapslive',
+  'craps-underground',
 ])
 
 const CS2_TACTICAL_SLUGS = new Set<string>([
@@ -420,6 +426,10 @@ const CS2_TACTICAL_SLUGS = new Set<string>([
   'packs',
   'case-battles',
   'cs-cases',
+  'skin-roulette',
+  'skinroulette',
+  'cs2-skin-roulette',
+  'roulette-x14',
 ])
 
 function lookupSlotTemplate(slug: string): SlotTemplate | null {
@@ -572,6 +582,48 @@ export function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
       particleStyle: 'olympus-lightning',
     }
   }
+  if (slug === 'cyber-kitsune' || slug === 'cyberkitsune' || slug === 'kitsune') {
+    const tpl = SLOT_TEMPLATES['cyber-kitsune']
+    return {
+      id: 'anime-slot',
+      headerPill: 'NEO-TOKYO 9-TAIL SLASH',
+      showSubtitle: tpl.mechanicShortBadge,
+      badgeLabel: '9-TAIL SLASH',
+      ringGradient: 'linear-gradient(135deg, #ffe4e6 0%, #f43f5e 48%, #22d3ee 100%)',
+      cardBg:
+        'radial-gradient(ellipse at 50% 0%, rgba(244, 63, 94, 0.34) 0%, rgba(34, 211, 238, 0.14) 40%, rgba(14, 8, 28, 0.97) 72%)',
+      barGradient: 'linear-gradient(90deg, #f43f5e 0%, #ec4899 52%, #22d3ee 100%)',
+      sunbeamColor: '#f43f5e',
+      shockwaveColor: '#f43f5e',
+      secondaryShockwaveColor: '#22d3ee',
+      glowColor: 'rgba(244, 63, 94, 0.66)',
+      gemHex: '#f43f5e',
+      accentHex: '#f43f5e',
+      defaultMascotUrl: '/assets/games/slots/mascots/cyber-kitsune-win.webp',
+      particleStyle: 'anime-sparkles',
+    }
+  }
+  if (slug === 'valkyrie-frost' || slug === 'valkyriefrost' || slug === 'frost-throne') {
+    const tpl = SLOT_TEMPLATES['valkyrie-frost']
+    return {
+      id: 'anime-slot',
+      headerPill: "VALKYRIE'S FROST THRONE",
+      showSubtitle: tpl.mechanicShortBadge,
+      badgeLabel: 'FROST VAULT',
+      ringGradient: 'linear-gradient(135deg, #f0f9ff 0%, #38bdf8 48%, #818cf8 100%)',
+      cardBg:
+        'radial-gradient(ellipse at 50% 0%, rgba(56, 189, 248, 0.34) 0%, rgba(129, 140, 248, 0.14) 40%, rgba(8, 16, 32, 0.97) 72%)',
+      barGradient: 'linear-gradient(90deg, #0284c7 0%, #38bdf8 52%, #e0f2fe 100%)',
+      sunbeamColor: '#38bdf8',
+      shockwaveColor: '#38bdf8',
+      secondaryShockwaveColor: '#e0f2fe',
+      glowColor: 'rgba(56, 189, 248, 0.66)',
+      gemHex: '#38bdf8',
+      accentHex: '#38bdf8',
+      defaultMascotUrl: '/assets/games/slots/mascots/valkyrie-frost-win.webp',
+      particleStyle: 'anime-sparkles',
+    }
+  }
 
   // 4. Anime Slots (Celestial Princess, Moonlight Trinity, and all 21 SLOT_TEMPLATES + slots studio)
   if (slug === 'celestial-princess') {
@@ -660,10 +712,13 @@ export function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
 
   // 5. High-Roller Velvet VIP Tables
   if (VELVET_TABLE_SLUGS.has(slug)) {
+    const isCrapsLive =
+      slug === 'craps-live' || slug === 'craps' || slug === 'crapslive' || slug === 'craps-underground'
     return {
       id: 'velvet-table',
-      headerPill: 'HIGH-ROLLER VELVET SALON',
-      badgeLabel: 'VIP TABLE PAYOUT',
+      headerPill: isCrapsLive ? 'CRAPS LIVE UNDERGROUND' : 'HIGH-ROLLER VELVET SALON',
+      ...(isCrapsLive ? { showSubtitle: 'UNDERGROUND VIP CRAPS' } : {}),
+      badgeLabel: isCrapsLive ? 'HOT SHOOTER HIT' : 'VIP TABLE PAYOUT',
       ringGradient: 'linear-gradient(135deg, #fef08a 0%, #10b981 48%, #047857 100%)',
       cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(16, 185, 129, 0.30) 0%, rgba(6, 26, 20, 0.97) 66%)',
       barGradient: 'linear-gradient(90deg, #059669 0%, #34d399 55%, #fef08a 100%)',
@@ -673,16 +728,23 @@ export function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
       glowColor: 'rgba(16, 185, 129, 0.58)',
       gemHex: '#34d399',
       accentHex: '#34d399',
+      ...(isCrapsLive ? { defaultMascotUrl: '/assets/games/hosts/host-roulette-win.webp' } : {}),
       particleStyle: 'velvet-chips',
     }
   }
 
   // 6. CS2 Tactical Covert Unbox Spotlight
   if (CS2_TACTICAL_SLUGS.has(slug)) {
+    const isSkinRoulette =
+      slug === 'skin-roulette' ||
+      slug === 'skinroulette' ||
+      slug === 'cs2-skin-roulette' ||
+      slug === 'roulette-x14'
     return {
       id: 'cs2-tactical',
-      headerPill: 'COVERT UNBOX SPOTLIGHT',
-      badgeLabel: 'TACTICAL DROP',
+      headerPill: isSkinRoulette ? 'CS2 SKIN ROULETTE X14' : 'COVERT UNBOX SPOTLIGHT',
+      ...(isSkinRoulette ? { showSubtitle: '15-TILE X14 TACTICAL WHEEL' } : {}),
+      badgeLabel: isSkinRoulette ? 'X14 CROWN HIT' : 'TACTICAL DROP',
       ringGradient: 'linear-gradient(135deg, #fb7185 0%, #f59e0b 48%, #22d3ee 100%)',
       cardBg:
         'radial-gradient(ellipse at 50% 0%, rgba(244, 63, 94, 0.24) 0%, rgba(6, 182, 212, 0.16) 42%, rgba(7, 17, 25, 0.97) 72%)',
@@ -693,6 +755,7 @@ export function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
       glowColor: 'rgba(34, 211, 238, 0.58)',
       gemHex: '#22d3ee',
       accentHex: '#22d3ee',
+      ...(isSkinRoulette ? { defaultMascotUrl: '/assets/games/hosts/host-vault-win.webp' } : {}),
       particleStyle: 'tactical-shards',
     }
   }

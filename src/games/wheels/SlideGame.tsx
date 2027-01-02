@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Sparkles } from 'lucide-react'
+import { Flame, Sparkles, Zap } from 'lucide-react'
 import type { BetResult } from '../../core/types'
 import { nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
@@ -10,7 +10,10 @@ import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { PixiSlideRibbon, type PixiSlideRibbonHandle, type SlideRibbonTile } from '../../engines/wheel'
+
+const VAULT_CUTIN_MASCOT = '/assets/games/hosts/host-vault-win.webp?v=2120'
 
 const TILES: readonly SlideRibbonTile[] = [
   { label: '1.12×', multiplier: 1.12, color: '#475569' },
@@ -25,6 +28,14 @@ const TILES: readonly SlideRibbonTile[] = [
   { label: '100.0×', multiplier: 100, color: '#ffce00' },
 ]
 const TARGET_PRESETS = [1.1, 1.5, 2, 3, 5, 10, 25, 50, 100]
+
+const TIER_LEGEND = [
+  { mult: 2, label: '2×', tag: 'Neon Blue', color: '#1475e1' },
+  { mult: 5, label: '5×', tag: 'Emerald', color: '#10b981' },
+  { mult: 10, label: '10×', tag: 'Hyper Violet', color: '#a855f7' },
+  { mult: 50, label: '50×', tag: 'Crimson', color: '#ed4163' },
+  { mult: 100, label: '100×', tag: '24K Gold', color: '#ffce00' },
+] as const
 
 type ActiveRound = {
   stake: number
@@ -66,8 +77,10 @@ export function SlideGame() {
   const [target, setTarget] = useState(2)
   const [round, setRound] = useState<ActiveRound | null>(null)
   const [settled, setSettled] = useState<{ won: boolean; multiplier: number } | null>(null)
+  const [winStreak, setWinStreak] = useState(0)
   const [shockwaveKey, setShockwaveKey] = useState(0)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
 
   const ribbonRef = useRef<PixiSlideRibbonHandle | null>(null)
@@ -121,9 +134,22 @@ export function SlideGame() {
       }
       setResults((current) => [result, ...current].slice(0, 14))
       setSettled({ won, multiplier: active.sampledMultiplier })
+      setWinStreak((prev) => (won ? prev + 1 : 0))
       setShockwaveKey((k) => k + 1)
       setRound(null)
       playSound('slotWheelLand')
+      if (won && effectiveTarget >= 10) {
+        setCutIn({
+          id: `slide-cutin-${active.receipt.nonce}-${Date.now()}`,
+          title: `${effectiveTarget.toFixed(1)}× NEON SLIDE HIT!`,
+          subtitle: `Landed ${formatMultiplier(active.sampledMultiplier)} · +${formatCredits(payout)}`,
+          badge: 'OVERDRIVE LOCK',
+          mascotSrc: VAULT_CUTIN_MASCOT,
+          accentHex: badgeColorFor(effectiveTarget),
+          secondaryHex: '#0f172a',
+          durationMs: 920,
+        })
+      }
       if (won && effectiveTarget >= getBigWinThreshold('slide')) {
         setBigWin({ amount: payout, multiplier: effectiveTarget })
         playSound('bigwin')
@@ -253,34 +279,69 @@ export function SlideGame() {
         </div>
       }
     >
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
-        {/* Live Recent-Multiplier History Ribbon */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-500/30 bg-[#0d1924]/90 px-3.5 py-2 shadow-inner">
-          <div className="inline-flex items-center gap-2 text-xs">
-            <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-            <span className="font-semibold text-[var(--text-muted)]">Target</span>
-            <strong className="font-black text-[var(--accent-gold)] tabular-nums">
-              {formatMultiplier(target)}
-            </strong>
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 overflow-x-clip">
+        {/* Glowing Neon Ribbon Stage Header */}
+        <div className="relative overflow-hidden rounded-2xl border border-cyan-400/40 bg-[linear-gradient(100deg,rgba(10,18,34,0.96)_0%,rgba(24,14,48,0.94)_52%,rgba(10,18,34,0.96)_100%)] px-4 py-3 shadow-[0_0_28px_rgba(34,211,238,0.16),inset_0_1px_0_rgba(255,255,255,0.15)]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-300 to-transparent opacity-90"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-300/60 bg-cyan-400/15 px-3 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-cyan-200 shadow-[0_0_14px_rgba(34,211,238,0.3)]">
+                <Zap className="h-3 w-3 text-cyan-300" />
+                Neon Slide Stage
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-black tabular-nums ${
+                  winStreak > 0
+                    ? 'border-amber-400/70 bg-amber-400/20 text-amber-300 shadow-[0_0_14px_rgba(251,191,36,0.3)]'
+                    : 'border-white/15 bg-black/35 text-slate-400'
+                }`}
+              >
+                <Flame className={`h-3 w-3 ${winStreak > 0 ? 'text-orange-400' : 'text-slate-500'}`} />
+                Streak: {winStreak}
+              </span>
+            </div>
+
+            <div className="inline-flex items-center gap-2 text-xs">
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              <span className="font-semibold text-slate-300">Target</span>
+              <strong
+                className="rounded-lg border px-2.5 py-0.5 font-black tabular-nums"
+                style={{
+                  borderColor: `${badgeColorFor(target)}99`,
+                  backgroundColor: `${badgeColorFor(target)}22`,
+                  color: badgeColorFor(target),
+                }}
+              >
+                {formatMultiplier(target)}
+              </strong>
+            </div>
           </div>
 
+          {/* Streak History Pills */}
           <div
             aria-label="Recent slide outcomes"
-            className="no-scrollbar flex items-center gap-1.5 overflow-x-auto"
+            className="no-scrollbar mt-2.5 flex items-center gap-1.5 overflow-x-auto border-t border-white/10 pt-2"
           >
+            <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+              History
+            </span>
             {results.length === 0 ? (
               <span className="text-[11px] font-semibold text-slate-500">Launch ribbon to log outcomes</span>
             ) : (
-              results.slice(0, 10).map((item) => {
+              results.slice(0, 12).map((item) => {
                 const drawnMult = Number(item.meta?.sampledMultiplier ?? item.multiplier)
                 const accent = badgeColorFor(drawnMult)
                 return (
                   <span
                     key={item.id}
                     style={{
-                      borderColor: `${accent}99`,
-                      backgroundColor: item.won ? `${accent}28` : 'rgba(15,23,42,0.75)',
+                      borderColor: `${accent}aa`,
+                      backgroundColor: item.won ? `${accent}2e` : 'rgba(15,23,42,0.75)',
                       color: item.won ? '#ffffff' : '#94a3b8',
+                      boxShadow: item.won && drawnMult >= 10 ? `0 0 12px ${accent}55` : undefined,
                     }}
                     className="shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums"
                   >
@@ -292,8 +353,40 @@ export function SlideGame() {
           </div>
         </div>
 
+        {/* Crisp Multiplier Tier Legend (2× / 5× / 10× / 50× / 100×) */}
+        <div className="grid grid-cols-5 gap-1.5">
+          {TIER_LEGEND.map((tier) => {
+            const isSelected = target === tier.mult
+            const isLandedTier = Boolean(settled && settled.multiplier >= tier.mult)
+            return (
+              <button
+                key={tier.mult}
+                type="button"
+                disabled={Boolean(round)}
+                onClick={() => {
+                  playSound('click')
+                  setTarget(tier.mult)
+                }}
+                style={{
+                  borderColor: isSelected || isLandedTier ? tier.color : `${tier.color}48`,
+                  backgroundColor: isSelected ? `${tier.color}28` : 'rgba(11,20,30,0.85)',
+                  boxShadow: isSelected ? `0 0 18px ${tier.color}45` : undefined,
+                }}
+                className="flex flex-col items-center rounded-xl border px-2 py-2 text-center transition hover:brightness-115 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <span className="text-sm font-black tabular-nums" style={{ color: tier.color }}>
+                  {tier.label}
+                </span>
+                <span className="mt-0.5 truncate text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                  {tier.tag}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
         {/* High-Contrast Metallic Bezel Slide Ribbon Stage + Brass Pointer Glow + Shockwave Ring */}
-        <div className="relative overflow-hidden rounded-2xl border-[3px] border-slate-400/55 bg-[linear-gradient(180deg,#253647_0%,#0f1c28_18%,#09131c_82%,#253647_100%)] p-2.5 shadow-[0_22px_50px_rgba(0,0,0,0.6),inset_0_2px_4px_rgba(255,255,255,0.22)]">
+        <div className="relative overflow-hidden rounded-2xl border-[3px] border-amber-400/50 bg-[linear-gradient(180deg,#253647_0%,#0f1c28_18%,#09131c_82%,#253647_100%)] p-2.5 shadow-[0_22px_50px_rgba(0,0,0,0.62),inset_0_2px_4px_rgba(255,255,255,0.22)]">
           {/* Crisp Brass Center Pointer Glow Top & Bottom */}
           <div
             aria-hidden="true"
@@ -395,6 +488,8 @@ export function SlideGame() {
           )}
         </div>
       </div>
+
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
 
       <BigWinOverlay
         open={Boolean(bigWin)}
