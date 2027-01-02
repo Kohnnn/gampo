@@ -76,13 +76,13 @@ function loadInitialPrefs(): Required<PersistedStreamPrefs> {
   if (!stored || typeof stored !== 'object') {
     return {
       streamMode: true,
-      showCrowdChat: true,
+      showCrowdChat: false,
       showSessionHud: true,
     }
   }
   return {
     streamMode: typeof stored.streamMode === 'boolean' ? stored.streamMode : true,
-    showCrowdChat: typeof stored.showCrowdChat === 'boolean' ? stored.showCrowdChat : true,
+    showCrowdChat: typeof stored.showCrowdChat === 'boolean' ? stored.showCrowdChat : false,
     showSessionHud: typeof stored.showSessionHud === 'boolean' ? stored.showSessionHud : true,
   }
 }
@@ -255,7 +255,7 @@ export const streamHypeStore = create<StreamHypeState>((set, get) => ({
   streamMode: initialPrefs.streamMode,
   showCrowdChat: initialPrefs.showCrowdChat,
   showSessionHud: initialPrefs.showSessionHud,
-  hudMinimized: false,
+  hudMinimized: true,
   messages: createInitialMessages(),
   hypeLevel: 0,
   sessionStartBalance: walletStore.getState().balance,

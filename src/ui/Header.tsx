@@ -697,7 +697,7 @@ export function Header({
             aria-label={streamMode ? 'Disable LIVE Stream Broadcast Mode' : 'Enable LIVE Stream Broadcast Mode'}
             aria-pressed={streamMode}
             title={streamMode ? 'LIVE Stream Mode On — click to hide HUD & crowd chat' : 'Enable LIVE Stream Mode'}
-            className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-1.5 text-[11px] font-black tracking-wider uppercase transition sm:h-9 sm:px-2.5 ${
+            className={`hidden h-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-1.5 text-[11px] font-black tracking-wider uppercase transition sm:inline-flex sm:h-9 sm:px-2.5 ${
               streamMode
                 ? hypeLevel >= 2
                   ? 'border-amber-400/60 bg-amber-500/15 text-amber-200 shadow-[0_0_14px_rgba(245,196,81,0.25)]'
@@ -726,7 +726,7 @@ export function Header({
             aria-label={hapticsEnabled ? 'Disable phone vibration haptics' : 'Enable phone vibration haptics'}
             aria-pressed={hapticsEnabled}
             title={hapticsEnabled ? 'Haptics / Vibration On' : 'Haptics / Vibration Off'}
-            className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border transition sm:h-9 sm:w-9 ${
+            className={`hidden h-8 w-8 shrink-0 place-items-center rounded-lg border transition sm:grid sm:h-9 sm:w-9 ${
               hapticsEnabled
                 ? 'border-[var(--accent-primary)]/35 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/18'
                 : 'border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
