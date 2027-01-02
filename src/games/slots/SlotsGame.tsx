@@ -187,6 +187,194 @@ const VEGAS_INTERACTIVE_WEDGES = [
   { label: 'GRAND 500×', mult: 500, color: '#713f12', accent: '#fde047' },
 ] as const
 
+function VegasBonusWheelCanvas({
+  rotationDeg,
+  isSuper,
+  landedIndex,
+}: {
+  rotationDeg: number
+  isSuper: boolean
+  landedIndex: number | null
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const draw = () => {
+      const rect = canvas.getBoundingClientRect()
+      const cssSize = Math.max(160, Math.min(rect.width || 240, rect.height || 240))
+      const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2.5)
+      const px = Math.round(cssSize * dpr)
+      if (canvas.width !== px || canvas.height !== px) {
+        canvas.width = px
+        canvas.height = px
+      }
+
+      const scale = cssSize / 220
+      ctx.save()
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, cssSize, cssSize)
+      ctx.translate(cssSize * 0.5, cssSize * 0.5)
+      ctx.scale(scale, scale)
+
+      const count = VEGAS_INTERACTIVE_WEDGES.length
+      const stepRad = (Math.PI * 2) / count
+      const radius = 104
+
+      // Outer obsidian backing
+      ctx.beginPath()
+      ctx.arc(0, 0, radius + 3, 0, Math.PI * 2)
+      ctx.fillStyle = '#0d040b'
+      ctx.fill()
+
+      // Shaded chrome wedges with metallic gold dividers
+      for (let i = 0; i < count; i += 1) {
+        const wedge = VEGAS_INTERACTIVE_WEDGES[i]
+        const a0 = i * stepRad - Math.PI * 0.5
+        const a1 = (i + 1) * stepRad - Math.PI * 0.5
+        const midRad = (a0 + a1) * 0.5
+        const isWinner = landedIndex === i
+
+        // Wedge fill with radial luster
+        const gx = Math.cos(midRad) * radius * 0.55
+        const gy = Math.sin(midRad) * radius * 0.55
+        const wedgeGrad = ctx.createRadialGradient(gx * 0.35, gy * 0.35, 14, 0, 0, radius)
+        wedgeGrad.addColorStop(0, wedge.color)
+        wedgeGrad.addColorStop(0.75, wedge.color)
+        wedgeGrad.addColorStop(1, '#09030b')
+
+        ctx.beginPath()
+        ctx.moveTo(0, 0)
+        ctx.arc(0, 0, radius, a0, a1)
+        ctx.closePath()
+        ctx.fillStyle = wedgeGrad
+        ctx.fill()
+
+        // Inner accent rim glow
+        if (isWinner || wedge.mult >= 250) {
+          ctx.save()
+          ctx.beginPath()
+          ctx.moveTo(0, 0)
+          ctx.arc(0, 0, radius, a0, a1)
+          ctx.closePath()
+          ctx.fillStyle = wedge.accent
+          ctx.globalAlpha = isWinner ? 0.28 : 0.12
+          ctx.fill()
+          ctx.restore()
+        }
+
+        // Gold divider spoke
+        ctx.strokeStyle = isWinner ? '#fef08a' : '#ffd166'
+        ctx.lineWidth = isWinner ? 2.5 : 1.7
+        ctx.stroke()
+
+        // Crisp wedge label rotated radially
+        ctx.save()
+        ctx.rotate(midRad + Math.PI * 0.5)
+        ctx.font = `900 ${wedge.mult >= 500 ? '9.2' : '12.2'}px Inter, system-ui, -apple-system, sans-serif`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.lineWidth = 3
+        ctx.strokeStyle = 'rgba(10, 4, 14, 0.88)'
+        ctx.strokeText(wedge.label, 0, -68)
+        ctx.fillStyle = isWinner ? '#ffffff' : wedge.accent
+        ctx.shadowColor = wedge.accent
+        ctx.shadowBlur = isWinner ? 10 : 4
+        ctx.fillText(wedge.label, 0, -68)
+        ctx.restore()
+      }
+
+      // Outer metallic brass ring + 16 Vegas marquee peg rivets
+      ctx.beginPath()
+      ctx.arc(0, 0, radius, 0, Math.PI * 2)
+      ctx.strokeStyle = '#ffd166'
+      ctx.lineWidth = 2.6
+      ctx.stroke()
+
+      for (let p = 0; p < count * 2; p += 1) {
+        const pegAngle = (p * Math.PI) / count - Math.PI * 0.5
+        const pxPos = Math.cos(pegAngle) * (radius - 4.5)
+        const pyPos = Math.sin(pegAngle) * (radius - 4.5)
+        const isMain = p % 2 === 0
+        ctx.save()
+        ctx.beginPath()
+        ctx.arc(pxPos, pyPos, isMain ? 3.2 : 2.1, 0, Math.PI * 2)
+        ctx.fillStyle = isMain ? '#fef08a' : '#fbbf24'
+        ctx.shadowColor = '#fde047'
+        ctx.shadowBlur = isMain ? 6 : 3
+        ctx.fill()
+        ctx.restore()
+      }
+
+      // Center obsidian & gold medallion hub
+      const hubGrad = ctx.createRadialGradient(-7, -8, 4, 0, 0, 30)
+      hubGrad.addColorStop(0, isSuper ? '#422006' : '#2c0f24')
+      hubGrad.addColorStop(0.65, '#140710')
+      hubGrad.addColorStop(1, '#090207')
+
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(0, 0, 28, 0, Math.PI * 2)
+      ctx.fillStyle = hubGrad
+      ctx.fill()
+      ctx.strokeStyle = '#ffd166'
+      ctx.lineWidth = 3.2
+      ctx.shadowColor = 'rgba(255, 209, 102, 0.55)'
+      ctx.shadowBlur = 8
+      ctx.stroke()
+      ctx.restore()
+
+      // Inner gold filigree ring on hub
+      ctx.beginPath()
+      ctx.arc(0, 0, 23, 0, Math.PI * 2)
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.35)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+
+      // Hub typography
+      ctx.save()
+      ctx.font = '900 10px Inter, system-ui, -apple-system, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillStyle = '#fff3bf'
+      ctx.shadowColor = 'rgba(255, 209, 102, 0.65)'
+      ctx.shadowBlur = 6
+      ctx.fillText(isSuper ? 'VIP' : 'VEGAS', 0, isSuper ? -3.5 : 1)
+      if (isSuper) {
+        ctx.font = '800 6.8px Inter, system-ui, -apple-system, sans-serif'
+        ctx.fillStyle = '#fde047'
+        ctx.fillText('VEGAS', 0, 7)
+      }
+      ctx.restore()
+
+      ctx.restore()
+    }
+
+    draw()
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => draw()) : null
+    ro?.observe(canvas)
+    return () => {
+      ro?.disconnect()
+    }
+  }, [isSuper, landedIndex])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="block h-full w-full rounded-full"
+      style={{
+        transform: `rotate(${rotationDeg}deg)`,
+        willChange: 'transform',
+      }}
+    />
+  )
+}
+
 type DeadMansHandState = {
   phase: 'collect' | 'showdown'
   respinsLeft: number
@@ -3172,59 +3360,11 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                         transformStyle: 'preserve-3d',
                       }}
                     >
-                      <svg
-                        viewBox="-110 -110 220 220"
-                        className="h-full w-full"
-                        style={{
-                          transform: `rotate(${vegasWheel.rotationDeg}deg)`,
-                          willChange: 'transform',
-                        }}
-                      >
-                        {VEGAS_INTERACTIVE_WEDGES.map((wedge, i) => {
-                          const count = VEGAS_INTERACTIVE_WEDGES.length
-                          const a0 = ((i * 360) / count - 90) * (Math.PI / 180)
-                          const a1 = (((i + 1) * 360) / count - 90) * (Math.PI / 180)
-                          const x0 = Math.cos(a0) * 104
-                          const y0 = Math.sin(a0) * 104
-                          const x1 = Math.cos(a1) * 104
-                          const y1 = Math.sin(a1) * 104
-                          const midDeg = (i + 0.5) * (360 / count)
-                          return (
-                            <g key={wedge.label}>
-                              <path
-                                d={`M 0 0 L ${x0.toFixed(2)} ${y0.toFixed(2)} A 104 104 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z`}
-                                fill={wedge.color}
-                                stroke="#ffd166"
-                                strokeWidth="1.8"
-                              />
-                              <text
-                                x="0"
-                                y="-68"
-                                textAnchor="middle"
-                                dominantBaseline="middle"
-                                fill={wedge.accent}
-                                fontSize={wedge.mult >= 500 ? '9.5' : '12.5'}
-                                fontWeight="900"
-                                transform={`rotate(${midDeg})`}
-                              >
-                                {wedge.label}
-                              </text>
-                            </g>
-                          )
-                        })}
-                        <circle cx="0" cy="0" r="28" fill="#140710" stroke="#ffd166" strokeWidth="3.2" />
-                        <text
-                          x="0"
-                          y="1"
-                          textAnchor="middle"
-                          dominantBaseline="middle"
-                          fill="#fff3bf"
-                          fontSize="10"
-                          fontWeight="900"
-                        >
-                          VEGAS
-                        </text>
-                      </svg>
+                      <VegasBonusWheelCanvas
+                        rotationDeg={vegasWheel.rotationDeg}
+                        isSuper={vegasWheel.isSuper}
+                        landedIndex={vegasWheel.landedIndex}
+                      />
                     </div>
                   </div>
 

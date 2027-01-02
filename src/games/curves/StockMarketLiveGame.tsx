@@ -364,71 +364,159 @@ function buildSeedHistoryCandles(): FinishedCandle[] {
 }
 
 function SessionSparkline({ points }: { points: readonly number[] }) {
-  const width = 320
-  const height = 74
-  const padX = 8
-  const padY = 10
-
-  const series = points.length >= 2 ? points : [0, ...(points.length === 1 ? points : [0])]
-  const minVal = Math.min(0, ...series)
-  const maxVal = Math.max(0, ...series)
-  const span = Math.max(10, maxVal - minVal)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const series = useMemo(
+    () => (points.length >= 2 ? points : [0, ...(points.length === 1 ? points : [0])]),
+    [points],
+  )
   const latest = series[series.length - 1] ?? 0
-  const isPositive = latest >= 0
 
-  const toX = (idx: number) =>
-    padX + (idx / Math.max(1, series.length - 1)) * (width - padX * 2)
-  const toY = (v: number) =>
-    padY + (1 - (v - minVal) / span) * (height - padY * 2)
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
 
-  const zeroY = toY(0)
-  const linePath = series
-    .map((v, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(v).toFixed(1)}`)
-    .join(' ')
-  const areaPath = `${linePath} L ${toX(series.length - 1).toFixed(1)} ${zeroY.toFixed(1)} L ${toX(0).toFixed(1)} ${zeroY.toFixed(1)} Z`
+    const draw = () => {
+      const rect = canvas.getBoundingClientRect()
+      const width = Math.max(120, rect.width || 320)
+      const height = Math.max(40, rect.height || 74)
+      const padX = 10
+      const padY = 10
+      const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2)
 
-  const strokeHex = isPositive ? '#10e87b' : '#fb5672'
+      const targetW = Math.round(width * dpr)
+      const targetH = Math.round(height * dpr)
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW
+        canvas.height = targetH
+      }
+
+      ctx.save()
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, width, height)
+
+      const minVal = Math.min(0, ...series)
+      const maxVal = Math.max(0, ...series)
+      const span = Math.max(10, maxVal - minVal)
+      const isPositive = latest >= 0
+      const strokeHex = isPositive ? '#10e87b' : '#fb5672'
+      const rgb = isPositive ? '16, 232, 123' : '251, 86, 114'
+
+      const toX = (idx: number) =>
+        padX + (idx / Math.max(1, series.length - 1)) * (width - padX * 2)
+      const toY = (v: number) =>
+        padY + (1 - (v - minVal) / span) * (height - padY * 2)
+
+      const zeroY = toY(0)
+
+      // Dashed zero baseline
+      ctx.save()
+      ctx.beginPath()
+      ctx.setLineDash([4, 4])
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.38)'
+      ctx.lineWidth = 1
+      ctx.moveTo(padX, zeroY)
+      ctx.lineTo(width - padX, zeroY)
+      ctx.stroke()
+      ctx.restore()
+
+      // Area fill under neon curve
+      const areaGrad = ctx.createLinearGradient(0, padY, 0, height - padY)
+      areaGrad.addColorStop(0, `rgba(${rgb}, 0.36)`)
+      areaGrad.addColorStop(0.75, `rgba(${rgb}, 0.12)`)
+      areaGrad.addColorStop(1, `rgba(${rgb}, 0.02)`)
+
+      ctx.beginPath()
+      ctx.moveTo(toX(0), toY(series[0]))
+      for (let i = 1; i < series.length; i += 1) {
+        const prevX = toX(i - 1)
+        const prevY = toY(series[i - 1])
+        const currX = toX(i)
+        const currY = toY(series[i])
+        const midX = (prevX + currX) * 0.5
+        const midY = (prevY + currY) * 0.5
+        if (i === 1) {
+          ctx.lineTo(midX, midY)
+        } else {
+          ctx.quadraticCurveTo(prevX, prevY, midX, midY)
+        }
+      }
+      ctx.lineTo(toX(series.length - 1), toY(latest))
+      ctx.lineTo(toX(series.length - 1), zeroY)
+      ctx.lineTo(toX(0), zeroY)
+      ctx.closePath()
+      ctx.fillStyle = areaGrad
+      ctx.fill()
+
+      // Smooth glowing neon stroke
+      ctx.save()
+      ctx.beginPath()
+      ctx.moveTo(toX(0), toY(series[0]))
+      for (let i = 1; i < series.length; i += 1) {
+        const prevX = toX(i - 1)
+        const prevY = toY(series[i - 1])
+        const currX = toX(i)
+        const currY = toY(series[i])
+        const midX = (prevX + currX) * 0.5
+        const midY = (prevY + currY) * 0.5
+        if (i === 1) {
+          ctx.lineTo(midX, midY)
+        } else {
+          ctx.quadraticCurveTo(prevX, prevY, midX, midY)
+        }
+      }
+      ctx.lineTo(toX(series.length - 1), toY(latest))
+      ctx.strokeStyle = strokeHex
+      ctx.lineWidth = 2.2
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.shadowColor = strokeHex
+      ctx.shadowBlur = 8
+      ctx.stroke()
+      ctx.restore()
+
+      // Live glowing end-point beacon
+      const endX = toX(series.length - 1)
+      const endY = toY(latest)
+      const halo = ctx.createRadialGradient(endX, endY, 1, endX, endY, 9.5)
+      halo.addColorStop(0, `rgba(${rgb}, 0.65)`)
+      halo.addColorStop(1, `rgba(${rgb}, 0)`)
+      ctx.beginPath()
+      ctx.arc(endX, endY, 9.5, 0, Math.PI * 2)
+      ctx.fillStyle = halo
+      ctx.fill()
+
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(endX, endY, 3.8, 0, Math.PI * 2)
+      ctx.fillStyle = '#ffffff'
+      ctx.strokeStyle = strokeHex
+      ctx.lineWidth = 2.1
+      ctx.shadowColor = strokeHex
+      ctx.shadowBlur = 6
+      ctx.fill()
+      ctx.stroke()
+      ctx.restore()
+
+      ctx.restore()
+    }
+
+    draw()
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => draw()) : null
+    ro?.observe(canvas)
+    return () => {
+      ro?.disconnect()
+    }
+  }, [series, latest])
 
   return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      className="h-[74px] w-full overflow-visible"
+    <canvas
+      ref={canvasRef}
+      className="block h-[74px] w-full"
       role="img"
       aria-label={`Session P&L sparkline, current net ${formatCompactGc(latest)}`}
-    >
-      <defs>
-        <linearGradient id="sm-spark-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={strokeHex} stopOpacity="0.34" />
-          <stop offset="100%" stopColor={strokeHex} stopOpacity="0.02" />
-        </linearGradient>
-      </defs>
-      <line
-        x1={padX}
-        y1={zeroY}
-        x2={width - padX}
-        y2={zeroY}
-        stroke="rgba(148,163,184,0.35)"
-        strokeWidth="1"
-        strokeDasharray="4 4"
-      />
-      <path d={areaPath} fill="url(#sm-spark-fill)" />
-      <path
-        d={linePath}
-        fill="none"
-        stroke={strokeHex}
-        strokeWidth="2.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle
-        cx={toX(series.length - 1)}
-        cy={toY(latest)}
-        r="3.8"
-        fill="#ffffff"
-        stroke={strokeHex}
-        strokeWidth="2"
-      />
-    </svg>
+    />
   )
 }
 

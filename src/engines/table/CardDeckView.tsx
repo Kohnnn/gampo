@@ -71,35 +71,37 @@ function GoldFiligreeBack({ accent = 'emerald' }: { accent?: 'emerald' | 'crimso
       ? 'from-[#4a1020] via-[#300814] to-[#1d050c]'
       : 'from-[#163638] via-[#0d2428] to-[#08171b]'
   const innerBg = accent === 'crimson' ? 'bg-[#380b18]' : 'bg-[#102b2f]'
+  const crestBase = accent === 'crimson' ? 'bg-[#250710]/90' : 'bg-[#0b1a1f]/90'
 
   return (
     <span
       className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-[11px] border border-[#dfc070]/85 bg-gradient-to-br p-1.5 shadow-[0_14px_28px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,244,205,0.45)] ${bg}`}
     >
-      <span className={`relative flex h-full w-full items-center justify-center rounded-[7px] border border-[#dfc070]/50 ${innerBg}`}>
-        <svg viewBox="0 0 64 92" className="h-full w-full opacity-90" aria-hidden="true">
-          <defs>
-            <pattern id="gampo-card-lattice" width="10" height="10" patternUnits="userSpaceOnUse">
-              <path d="M5 0L10 5L5 10L0 5Z" fill="none" stroke="#e4c36d" strokeWidth="0.65" strokeOpacity="0.45" />
-            </pattern>
-          </defs>
-          <rect x="2" y="2" width="60" height="88" rx="4" fill="url(#gampo-card-lattice)" />
-          <path
-            d="M32 18L47 46L32 74L17 46Z"
-            fill="#0b1a1f"
-            fillOpacity="0.72"
-            stroke="#edd080"
-            strokeWidth="1.5"
-          />
-          <path
-            d="M32 28L41 46L32 64L23 46Z"
-            fill="#e4c36d"
-            fillOpacity="0.22"
-            stroke="#fae4a6"
-            strokeWidth="1"
-          />
-          <circle cx="32" cy="46" r="3.4" fill="#fae4a6" />
-        </svg>
+      <span
+        aria-hidden="true"
+        className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-[7px] border border-[#dfc070]/60 ${innerBg}`}
+        style={{
+          backgroundImage: [
+            'radial-gradient(circle at 50% 50%, rgba(250, 228, 166, 0.16) 0%, transparent 68%)',
+            'repeating-linear-gradient(45deg, rgba(228, 195, 109, 0.34) 0px, rgba(228, 195, 109, 0.34) 1px, transparent 1px, transparent 8px)',
+            'repeating-linear-gradient(-45deg, rgba(228, 195, 109, 0.34) 0px, rgba(228, 195, 109, 0.34) 1px, transparent 1px, transparent 8px)',
+          ].join(', '),
+        }}
+      >
+        {/* Inner micro-gilded hairline border */}
+        <span className="pointer-events-none absolute inset-[3px] rounded-[5px] border border-[#fae4a6]/30" />
+
+        {/* Subtle glossy corner sheen */}
+        <span className="pointer-events-none absolute inset-0 bg-[linear-gradient(135deg,rgba(255,248,220,0.14)_0%,transparent_45%,rgba(0,0,0,0.28)_100%)]" />
+
+        {/* Embossed metallic-gold center diamond crest */}
+        <span
+          className={`relative flex h-9 w-9 rotate-45 items-center justify-center rounded-[3px] border-[1.5px] border-[#edd080] shadow-[0_4px_14px_rgba(0,0,0,0.55),0_0_12px_rgba(237,208,128,0.28),inset_0_1px_0_rgba(255,248,220,0.45)] ${crestBase}`}
+        >
+          <span className="flex h-5 w-5 items-center justify-center rounded-[2px] border border-[#fae4a6]/90 bg-[linear-gradient(135deg,#fff5cc_0%,#e4c36d_48%,#9c7224_100%)] shadow-[inset_0_1px_1px_rgba(255,255,255,0.65)]">
+            <span className="h-2 w-2 rounded-full bg-[#fffbeb] shadow-[0_0_6px_rgba(255,251,235,0.95)]" />
+          </span>
+        </span>
       </span>
     </span>
   )

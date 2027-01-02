@@ -535,7 +535,7 @@ function drawNeonMoneyWheel(
 }
 
 // ---------------------------------------------------------------------------
-// Twin Neon Dice SVG Component
+// Twin Neon Dice Component
 // ---------------------------------------------------------------------------
 
 function NeonDie({
@@ -587,6 +587,835 @@ function NeonDie({
 }
 
 // ---------------------------------------------------------------------------
+// Next-Gen 60fps HTML5 Canvas 3D Isometric Neon-Cyber City Property Board
+// ---------------------------------------------------------------------------
+
+interface IsoTowerSpec {
+  gx: number
+  gy: number
+  w: number
+  h: number
+  accent: string
+  windowTint: string
+  tiers: number
+  hasSpire?: boolean
+}
+
+const CYBER_SKYLINE_TOWERS: readonly IsoTowerSpec[] = [
+  { gx: 2.0, gy: 1.75, w: 0.56, h: 1.9, accent: '#38bdf8', windowTint: '#7dd3fc', tiers: 2 },
+  { gx: 3.1, gy: 1.55, w: 0.62, h: 2.35, accent: '#ec4899', windowTint: '#f9a8d4', tiers: 2, hasSpire: true },
+  { gx: 4.15, gy: 1.85, w: 0.54, h: 1.75, accent: '#a855f7', windowTint: '#d8b4fe', tiers: 1 },
+  { gx: 1.65, gy: 2.9, w: 0.54, h: 1.65, accent: '#22d3ee', windowTint: '#a5f3fc', tiers: 1 },
+  { gx: 2.55, gy: 2.55, w: 0.66, h: 2.7, accent: '#06b6d4', windowTint: '#67e8f9', tiers: 2, hasSpire: true },
+  { gx: 3.55, gy: 2.5, w: 0.64, h: 2.5, accent: '#f43f5e', windowTint: '#fda4af', tiers: 2 },
+  { gx: 4.35, gy: 2.95, w: 0.52, h: 1.6, accent: '#f59e0b', windowTint: '#fde68a', tiers: 1 },
+  { gx: 3.0, gy: 3.0, w: 0.78, h: 3.45, accent: '#fde047', windowTint: '#67e8f9', tiers: 3, hasSpire: true },
+  { gx: 2.1, gy: 3.85, w: 0.56, h: 1.85, accent: '#a855f7', windowTint: '#e9d5ff', tiers: 2 },
+  { gx: 3.15, gy: 4.1, w: 0.6, h: 2.05, accent: '#22d3ee', windowTint: '#67e8f9', tiers: 2 },
+  { gx: 4.05, gy: 3.8, w: 0.54, h: 1.7, accent: '#ec4899', windowTint: '#fbcfe8', tiers: 1 },
+]
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '')
+  const val = Number.parseInt(clean, 16)
+  if (!Number.isFinite(val)) return `rgba(34, 211, 238, ${alpha})`
+  const r = (val >> 16) & 255
+  const g = (val >> 8) & 255
+  const b = val & 255
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+function drawIsoPrism(
+  ctx: CanvasRenderingContext2D,
+  project: (gx: number, gy: number, gz?: number) => { x: number; y: number },
+  gx: number,
+  gy: number,
+  halfSpan: number,
+  baseZ: number,
+  topZ: number,
+  topStyle: string | CanvasGradient,
+  leftStyle: string,
+  rightStyle: string,
+  strokeStyle?: string,
+  strokeWidth = 1,
+) {
+  const pBack = project(gx - halfSpan, gy - halfSpan, topZ)
+  const pRight = project(gx + halfSpan, gy - halfSpan, topZ)
+  const pFront = project(gx + halfSpan, gy + halfSpan, topZ)
+  const pLeft = project(gx - halfSpan, gy + halfSpan, topZ)
+
+  const bRight = project(gx + halfSpan, gy - halfSpan, baseZ)
+  const bFront = project(gx + halfSpan, gy + halfSpan, baseZ)
+  const bLeft = project(gx - halfSpan, gy + halfSpan, baseZ)
+
+  // Left-front wall (pLeft -> pFront -> bFront -> bLeft)
+  ctx.beginPath()
+  ctx.moveTo(pLeft.x, pLeft.y)
+  ctx.lineTo(pFront.x, pFront.y)
+  ctx.lineTo(bFront.x, bFront.y)
+  ctx.lineTo(bLeft.x, bLeft.y)
+  ctx.closePath()
+  ctx.fillStyle = leftStyle
+  ctx.fill()
+
+  // Right-front wall (pFront -> pRight -> bRight -> bFront)
+  ctx.beginPath()
+  ctx.moveTo(pFront.x, pFront.y)
+  ctx.lineTo(pRight.x, pRight.y)
+  ctx.lineTo(bRight.x, bRight.y)
+  ctx.lineTo(bFront.x, bFront.y)
+  ctx.closePath()
+  ctx.fillStyle = rightStyle
+  ctx.fill()
+
+  // Top face
+  ctx.beginPath()
+  ctx.moveTo(pBack.x, pBack.y)
+  ctx.lineTo(pRight.x, pRight.y)
+  ctx.lineTo(pFront.x, pFront.y)
+  ctx.lineTo(pLeft.x, pLeft.y)
+  ctx.closePath()
+  ctx.fillStyle = topStyle
+  ctx.fill()
+
+  if (strokeStyle) {
+    ctx.lineWidth = strokeWidth
+    ctx.strokeStyle = strokeStyle
+    ctx.stroke()
+  }
+
+  return { pBack, pRight, pFront, pLeft, bFront }
+}
+
+function IsometricNeonCityBoardCanvas({
+  board,
+  reducedMotion,
+}: {
+  board: NeonBoardState
+  reducedMotion: boolean
+}) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const boardRef = useRef<NeonBoardState>(board)
+  const reducedMotionRef = useRef<boolean>(reducedMotion)
+  boardRef.current = board
+  reducedMotionRef.current = reducedMotion
+
+  const pawnAnimRef = useRef<{
+    fromPos: number
+    toPos: number
+    startMs: number
+    durationMs: number
+    lastLandMs: number
+    lastLandPos: number
+  }>({
+    fromPos: board.pawnPos,
+    toPos: board.pawnPos,
+    startMs: 0,
+    durationMs: 180,
+    lastLandMs: -9999,
+    lastLandPos: board.pawnPos,
+  })
+
+  useEffect(() => {
+    const anim = pawnAnimRef.current
+    if (anim.toPos !== board.pawnPos) {
+      const now = performance.now()
+      anim.fromPos = anim.toPos
+      anim.toPos = board.pawnPos
+      anim.startMs = now
+      anim.durationMs = reducedMotion ? 1 : 175
+      anim.lastLandMs = now + anim.durationMs
+      anim.lastLandPos = board.pawnPos
+    }
+  }, [board.pawnPos, reducedMotion])
+
+  useEffect(() => {
+    const host = hostRef.current
+    const canvas = canvasRef.current
+    if (!host || !canvas) return
+
+    let disposed = false
+    let rafId = 0
+    let cssW = 640
+    let cssH = 400
+
+    const syncMetrics = () => {
+      const rect = host.getBoundingClientRect()
+      cssW = Math.max(280, Math.floor(rect.width || 640))
+      cssH = Math.max(260, Math.floor(rect.height || Math.round(cssW * 0.64)))
+      const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1))
+      const pw = Math.round(cssW * dpr)
+      const ph = Math.round(cssH * dpr)
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw
+        canvas.height = ph
+      }
+      canvas.style.width = `${cssW}px`
+      canvas.style.height = `${cssH}px`
+    }
+
+    syncMetrics()
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(syncMetrics)
+      observer.observe(host)
+    }
+
+    const sortedBackTiles = (tiles: LiveNeonTile[]) =>
+      tiles
+        .filter((t) => t.row + t.col < 6)
+        .sort((a, b) => a.row + a.col - (b.row + b.col) || a.col - b.col)
+
+    const sortedFrontTiles = (tiles: LiveNeonTile[]) =>
+      tiles
+        .filter((t) => t.row + t.col >= 6)
+        .sort((a, b) => a.row + a.col - (b.row + b.col) || a.col - b.col)
+
+    const sortedTowers = [...CYBER_SKYLINE_TOWERS].sort((a, b) => a.gx + a.gy - (b.gx + b.gy))
+
+    const render = (now: number) => {
+      if (disposed) return
+      const ctx = canvas.getContext('2d')
+      if (ctx) {
+        const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1))
+        const pw = Math.round(cssW * dpr)
+        const ph = Math.round(cssH * dpr)
+        if (canvas.width !== pw || canvas.height !== ph) {
+          canvas.width = pw
+          canvas.height = ph
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        ctx.clearRect(0, 0, cssW, cssH)
+
+        const b = boardRef.current
+        const tSec = reducedMotionRef.current ? 0 : now / 1000
+        const w = cssW
+        const h = cssH
+
+        // Isometric scale tuned so all 24 slabs + central skyline fit cleanly from 360px to 1920px
+        const hw = Math.min((w * 0.92) / 14, (h * 0.66) / (14 * 0.52))
+        const hh = hw * 0.52
+        const unitZ = hw * 0.72
+        const originX = w * 0.5
+        const originY = h * 0.89 - 13 * hh - unitZ * 0.35
+
+        const project = (gx: number, gy: number, gz = 0) => ({
+          x: originX + (gx - gy) * hw,
+          y: originY + (gx + gy) * hh - gz * unitZ,
+        })
+
+        // 1. Deep Cyber-City Night Backdrop + Ambient Neon Horizon
+        const bg = ctx.createRadialGradient(w * 0.5, h * 0.44, hw * 0.5, w * 0.5, h * 0.52, Math.max(w, h) * 0.72)
+        bg.addColorStop(0, '#0d1a3a')
+        bg.addColorStop(0.45, '#070e22')
+        bg.addColorStop(1, '#030612')
+        ctx.fillStyle = bg
+        ctx.fillRect(0, 0, w, h)
+
+        // Subtle deterministic cyber starfield / horizon dust
+        for (let i = 0; i < 30; i += 1) {
+          const sx = ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1
+          const sy = ((Math.sin(i * 78.233) * 19341.231) % 1 + 1) % 1
+          const twinkle = 0.25 + 0.35 * Math.sin(tSec * 2.1 + i * 1.9)
+          ctx.fillStyle = i % 2 === 0 ? `rgba(103, 232, 249, ${twinkle})` : `rgba(244, 114, 182, ${twinkle})`
+          ctx.fillRect(sx * w, sy * h * 0.55, 1.5, 1.5)
+        }
+
+        // Ambient glowing isometric under-island shadow & holo rim
+        const islandCenter = project(3, 3, -0.35)
+        const underGlow = ctx.createRadialGradient(
+          islandCenter.x,
+          islandCenter.y,
+          hw * 0.8,
+          islandCenter.x,
+          islandCenter.y,
+          hw * 7.6,
+        )
+        underGlow.addColorStop(0, 'rgba(34, 211, 238, 0.24)')
+        underGlow.addColorStop(0.55, 'rgba(236, 72, 153, 0.14)')
+        underGlow.addColorStop(1, 'rgba(3, 6, 18, 0)')
+        ctx.fillStyle = underGlow
+        ctx.fillRect(0, 0, w, h)
+
+        // Outer neon cyber-grid lines beneath island
+        ctx.save()
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.11)'
+        ctx.lineWidth = 1
+        for (let g = -1; g <= 7; g += 1) {
+          const a = project(g, -1, -0.45)
+          const c = project(g, 7, -0.45)
+          ctx.beginPath()
+          ctx.moveTo(a.x, a.y)
+          ctx.lineTo(c.x, c.y)
+          ctx.stroke()
+
+          const d = project(-1, g, -0.45)
+          const e = project(7, g, -0.45)
+          ctx.beginPath()
+          ctx.moveTo(d.x, d.y)
+          ctx.lineTo(e.x, e.y)
+          ctx.stroke()
+        }
+        ctx.restore()
+
+        const visitedSet = new Set(b.visited)
+
+        const drawPropertySlab = (tile: LiveNeonTile) => {
+          const isCurrent = b.pawnPos === tile.index
+          const isVisited = visitedSet.has(tile.index)
+          const isCorner =
+            tile.kind === 'go' ||
+            tile.kind === 'jail' ||
+            tile.kind === 'parking' ||
+            tile.kind === 'go-to-jail'
+
+          const pulse = isCurrent ? 0.5 + 0.5 * Math.sin(tSec * 6.2) : 0
+          const baseZ = -0.34
+          const topZ = isCurrent ? 0.14 + pulse * 0.04 : isCorner ? 0.06 : 0.02
+          const half = 0.455
+
+          const pCenter = project(tile.col, tile.row, topZ)
+          const topGrad = ctx.createLinearGradient(pCenter.x, pCenter.y - hh, pCenter.x, pCenter.y + hh)
+          if (isCurrent) {
+            topGrad.addColorStop(0, '#3a2d0b')
+            topGrad.addColorStop(0.55, '#1b2b4a')
+            topGrad.addColorStop(1, '#15233d')
+          } else if (isVisited) {
+            topGrad.addColorStop(0, '#0e2c44')
+            topGrad.addColorStop(1, '#091a2e')
+          } else if (isCorner) {
+            topGrad.addColorStop(0, '#221342')
+            topGrad.addColorStop(1, '#100c27')
+          } else {
+            topGrad.addColorStop(0, '#131f3a')
+            topGrad.addColorStop(1, '#091021')
+          }
+
+          const leftWall = isCurrent
+            ? '#78580e'
+            : isVisited
+              ? '#0b3852'
+              : hexToRgba(tile.districtColor, 0.24)
+          const rightWall = isCurrent
+            ? '#b48212'
+            : isVisited
+              ? '#114d6e'
+              : hexToRgba(tile.districtColor, 0.36)
+          const edgeStroke = isCurrent
+            ? '#fde047'
+            : isVisited
+              ? 'rgba(34, 211, 238, 0.85)'
+              : isCorner
+                ? hexToRgba(tile.districtColor, 0.85)
+                : 'rgba(148, 163, 184, 0.32)'
+
+          const geom = drawIsoPrism(
+            ctx,
+            project,
+            tile.col,
+            tile.row,
+            half,
+            baseZ,
+            topZ,
+            topGrad,
+            leftWall,
+            rightWall,
+            edgeStroke,
+            isCurrent ? 2.2 : isVisited ? 1.45 : 1,
+          )
+
+          // Active golden top aura bloom
+          if (isCurrent) {
+            ctx.save()
+            ctx.beginPath()
+            ctx.moveTo(geom.pBack.x, geom.pBack.y)
+            ctx.lineTo(geom.pRight.x, geom.pRight.y)
+            ctx.lineTo(geom.pFront.x, geom.pFront.y)
+            ctx.lineTo(geom.pLeft.x, geom.pLeft.y)
+            ctx.closePath()
+            ctx.fillStyle = `rgba(253, 224, 71, ${0.18 + pulse * 0.14})`
+            ctx.fill()
+            ctx.restore()
+          }
+
+          // Color-coded Neon District Edge Strip along outer perimeter edge of each slab
+          ctx.save()
+          ctx.lineWidth = Math.max(2.2, hw * 0.085)
+          ctx.lineCap = 'round'
+          ctx.strokeStyle = tile.districtColor
+          ctx.shadowColor = tile.districtColor
+          ctx.shadowBlur = isCurrent ? 12 : 6
+          ctx.beginPath()
+          if (tile.row === 6) {
+            ctx.moveTo(geom.pLeft.x, geom.pLeft.y)
+            ctx.lineTo(geom.pFront.x, geom.pFront.y)
+          } else if (tile.col === 0) {
+            ctx.moveTo(geom.pBack.x, geom.pBack.y)
+            ctx.lineTo(geom.pLeft.x, geom.pLeft.y)
+          } else if (tile.row === 0) {
+            ctx.moveTo(geom.pBack.x, geom.pBack.y)
+            ctx.lineTo(geom.pRight.x, geom.pRight.y)
+          } else {
+            ctx.moveTo(geom.pRight.x, geom.pRight.y)
+            ctx.lineTo(geom.pFront.x, geom.pFront.y)
+          }
+          ctx.stroke()
+          ctx.restore()
+
+          // Corner Beacons (GO +10×, JAIL, PARK +20×, TO JAIL)
+          if (isCorner) {
+            const beaconH = tile.kind === 'go' ? 0.56 : 0.44
+            const bCol = tile.districtColor
+            drawIsoPrism(
+              ctx,
+              project,
+              tile.col + (tile.col === 0 ? -0.24 : 0.24),
+              tile.row + (tile.row === 0 ? -0.24 : 0.24),
+              0.11,
+              topZ,
+              topZ + beaconH,
+              bCol,
+              hexToRgba(bCol, 0.55),
+              hexToRgba(bCol, 0.78),
+              '#ffffff',
+              0.8,
+            )
+            const tip = project(
+              tile.col + (tile.col === 0 ? -0.24 : 0.24),
+              tile.row + (tile.row === 0 ? -0.24 : 0.24),
+              topZ + beaconH + 0.08,
+            )
+            const orbGlow = ctx.createRadialGradient(tip.x, tip.y, 0.5, tip.x, tip.y, hw * 0.34)
+            orbGlow.addColorStop(0, '#ffffff')
+            orbGlow.addColorStop(0.35, hexToRgba(bCol, 0.9))
+            orbGlow.addColorStop(1, hexToRgba(bCol, 0))
+            ctx.fillStyle = orbGlow
+            ctx.beginPath()
+            ctx.arc(tip.x, tip.y, hw * 0.34, 0, Math.PI * 2)
+            ctx.fill()
+          }
+
+          // Upgrade Mini 3D Towers on Upgraded Properties (level 1 cyan tower, level 2 gold apex)
+          if (tile.level > 0) {
+            const towerColor = tile.level === 2 ? '#fde047' : '#22d3ee'
+            const towerH = tile.level === 2 ? 0.52 : 0.32
+            drawIsoPrism(
+              ctx,
+              project,
+              tile.col - 0.24,
+              tile.row - 0.24,
+              0.1,
+              topZ,
+              topZ + towerH,
+              towerColor,
+              hexToRgba(towerColor, 0.55),
+              hexToRgba(towerColor, 0.8),
+              '#ffffff',
+              0.7,
+            )
+          }
+
+          // Glowing Multiplier / Special Badge centered on Slab Top
+          const badgeText =
+            tile.kind === 'property'
+              ? `${tile.currentMult}×`
+              : tile.kind === 'go'
+                ? 'GO +10×'
+                : tile.kind === 'parking'
+                  ? 'PARK +20×'
+                  : tile.kind === 'jail'
+                    ? 'JAIL'
+                    : tile.kind === 'go-to-jail'
+                      ? 'TO JAIL'
+                      : tile.kind === 'chance'
+                        ? '?'
+                        : '-10%'
+
+          const fontSize = Math.max(7.5, Math.min(12, Math.round(hw * (isCorner ? 0.23 : 0.28))))
+          ctx.save()
+          ctx.font = `900 ${fontSize}px ui-sans-serif, system-ui, sans-serif`
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+
+          // Dark pill backing for razor-sharp contrast
+          const textW = ctx.measureText(badgeText).width
+          const pillW = textW + 6
+          const pillH = fontSize + 4
+          ctx.fillStyle = isCurrent ? 'rgba(253, 224, 71, 0.92)' : 'rgba(2, 6, 23, 0.78)'
+          ctx.beginPath()
+          ctx.roundRect(pCenter.x - pillW / 2, pCenter.y - pillH / 2, pillW, pillH, 4)
+          ctx.fill()
+
+          ctx.fillStyle = isCurrent
+            ? '#020617'
+            : tile.kind === 'property'
+              ? tile.currentMult >= 100
+                ? '#fde047'
+                : '#f8fafc'
+              : tile.kind === 'go' || tile.kind === 'parking'
+                ? '#6ee7b7'
+                : tile.kind === 'chance'
+                  ? '#fbbf24'
+                  : '#fda4af'
+          ctx.fillText(badgeText, pCenter.x, pCenter.y + 0.5)
+          ctx.restore()
+        }
+
+        // 2. Painter's Pass A: Back Perimeter Slabs (row + col < 6)
+        for (const tile of sortedBackTiles(b.tiles)) {
+          drawPropertySlab(tile)
+        }
+
+        // 3. Painter's Pass B: Central Holographic Cyberpunk Metropolis Skyline
+        // Recessed Cyber Plinth
+        drawIsoPrism(
+          ctx,
+          project,
+          3.0,
+          3.0,
+          2.36,
+          -0.36,
+          -0.02,
+          '#060d1f',
+          '#07132a',
+          '#0b1b38',
+          'rgba(34, 211, 238, 0.42)',
+          1.3,
+        )
+
+        // Glowing Circuit Grid on Central Plinth
+        ctx.save()
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.2)'
+        ctx.lineWidth = 0.9
+        for (let k = 1; k <= 5; k += 1) {
+          const a = project(k, 0.7, -0.01)
+          const c = project(k, 5.3, -0.01)
+          ctx.beginPath()
+          ctx.moveTo(a.x, a.y)
+          ctx.lineTo(c.x, c.y)
+          ctx.stroke()
+
+          const d = project(0.7, k, -0.01)
+          const e = project(5.3, k, -0.01)
+          ctx.beginPath()
+          ctx.moveTo(d.x, d.y)
+          ctx.lineTo(e.x, e.y)
+          ctx.stroke()
+        }
+        ctx.restore()
+
+        // Rotating Volumetric Cyan / Magenta Searchlight Beams
+        const beamBase = project(3.0, 3.0, 0.2)
+        for (let bi = 0; bi < 3; bi += 1) {
+          const sweepAngle = -Math.PI / 2 + Math.sin(tSec * (0.7 + bi * 0.27) + bi * 2.1) * 0.62
+          const beamLen = h * 0.52
+          const spread = 0.12
+          const bx1 = beamBase.x + Math.cos(sweepAngle - spread) * beamLen
+          const by1 = beamBase.y + Math.sin(sweepAngle - spread) * beamLen
+          const bx2 = beamBase.x + Math.cos(sweepAngle + spread) * beamLen
+          const by2 = beamBase.y + Math.sin(sweepAngle + spread) * beamLen
+
+          const beamGrad = ctx.createLinearGradient(beamBase.x, beamBase.y, (bx1 + bx2) / 2, (by1 + by2) / 2)
+          const beamCol = bi === 0 ? '34, 211, 238' : bi === 1 ? '236, 72, 153' : '250, 204, 21'
+          beamGrad.addColorStop(0, `rgba(${beamCol}, 0.24)`)
+          beamGrad.addColorStop(0.6, `rgba(${beamCol}, 0.08)`)
+          beamGrad.addColorStop(1, `rgba(${beamCol}, 0)`)
+
+          ctx.beginPath()
+          ctx.moveTo(beamBase.x, beamBase.y)
+          ctx.lineTo(bx1, by1)
+          ctx.lineTo(bx2, by2)
+          ctx.closePath()
+          ctx.fillStyle = beamGrad
+          ctx.fill()
+        }
+
+        // Painter's-sorted Multi-Tier Neon Skyscrapers with Illuminated Window Grids
+        for (let ti = 0; ti < sortedTowers.length; ti += 1) {
+          const tw = sortedTowers[ti]
+          let currentBase = 0
+          for (let tier = 0; tier < tw.tiers; tier += 1) {
+            const tierSpan = (tw.w * 0.5) * Math.pow(0.76, tier)
+            const tierHeight = (tw.h / tw.tiers) * (tier === 0 ? 1.15 : 0.92)
+            const nextTop = currentBase + tierHeight
+
+            const leftWall = '#0b142b'
+            const rightWall = '#122142'
+            const topColor = hexToRgba(tw.accent, 0.72)
+
+            drawIsoPrism(
+              ctx,
+              project,
+              tw.gx,
+              tw.gy,
+              tierSpan,
+              currentBase,
+              nextTop,
+              topColor,
+              leftWall,
+              rightWall,
+              hexToRgba(tw.accent, 0.78),
+              0.9,
+            )
+
+            // Illuminated neon window rows on both visible skyscraper faces
+            const rows = Math.max(2, Math.floor(tierHeight * 4.2))
+            ctx.save()
+            ctx.lineWidth = Math.max(1.1, hw * 0.036)
+            for (let r = 1; r <= rows; r += 1) {
+              const wz = currentBase + (tierHeight * r) / (rows + 1)
+              const pulseLit = Math.sin(tSec * 2.2 + ti * 1.7 + r * 0.9) > -0.45
+              if (!pulseLit) continue
+
+              // Left face window band
+              const l1 = project(tw.gx - tierSpan * 0.78, tw.gy + tierSpan, wz)
+              const l2 = project(tw.gx + tierSpan * 0.78, tw.gy + tierSpan, wz)
+              ctx.strokeStyle = hexToRgba(tw.windowTint, 0.58)
+              ctx.beginPath()
+              ctx.moveTo(l1.x, l1.y)
+              ctx.lineTo(l2.x, l2.y)
+              ctx.stroke()
+
+              // Right face window band
+              const r1 = project(tw.gx + tierSpan, tw.gy + tierSpan * 0.78, wz)
+              const r2 = project(tw.gx + tierSpan, tw.gy - tierSpan * 0.78, wz)
+              ctx.strokeStyle = hexToRgba(tw.accent, 0.72)
+              ctx.beginPath()
+              ctx.moveTo(r1.x, r1.y)
+              ctx.lineTo(r2.x, r2.y)
+              ctx.stroke()
+            }
+            ctx.restore()
+
+            currentBase = nextTop
+          }
+
+          if (tw.hasSpire) {
+            const spireBase = project(tw.gx, tw.gy, currentBase)
+            const spireTop = project(tw.gx, tw.gy, currentBase + 0.65)
+            ctx.save()
+            ctx.strokeStyle = tw.accent
+            ctx.lineWidth = 1.6
+            ctx.beginPath()
+            ctx.moveTo(spireBase.x, spireBase.y)
+            ctx.lineTo(spireTop.x, spireTop.y)
+            ctx.stroke()
+
+            const beaconPulse = 0.55 + 0.45 * Math.sin(tSec * 4.5 + ti)
+            ctx.fillStyle = hexToRgba(tw.accent, beaconPulse)
+            ctx.beginPath()
+            ctx.arc(spireTop.x, spireTop.y, 2.4, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.restore()
+          }
+        }
+
+        // Central Floating `totalMult` Hologram Glow above Apex Spire
+        const holoFloat = Math.sin(tSec * 2.6) * 0.14
+        const holoPos = project(3.0, 3.0, 4.45 + holoFloat)
+        const holoW = Math.max(92, hw * 2.9)
+        const holoH = Math.max(36, hw * 1.1)
+
+        // Holographic projection cone from apex
+        const apexPt = project(3.0, 3.0, 3.55)
+        const coneGrad = ctx.createLinearGradient(apexPt.x, apexPt.y, holoPos.x, holoPos.y - holoH * 0.5)
+        coneGrad.addColorStop(0, 'rgba(34, 211, 238, 0.35)')
+        coneGrad.addColorStop(1, 'rgba(34, 211, 238, 0.02)')
+        ctx.beginPath()
+        ctx.moveTo(apexPt.x, apexPt.y)
+        ctx.lineTo(holoPos.x - holoW * 0.46, holoPos.y + holoH * 0.42)
+        ctx.lineTo(holoPos.x + holoW * 0.46, holoPos.y + holoH * 0.42)
+        ctx.closePath()
+        ctx.fillStyle = coneGrad
+        ctx.fill()
+
+        // Floating Holo Badge
+        ctx.save()
+        const holoBg = ctx.createLinearGradient(holoPos.x - holoW / 2, holoPos.y, holoPos.x + holoW / 2, holoPos.y)
+        holoBg.addColorStop(0, 'rgba(6, 18, 42, 0.86)')
+        holoBg.addColorStop(0.5, 'rgba(18, 28, 62, 0.92)')
+        holoBg.addColorStop(1, 'rgba(6, 18, 42, 0.86)')
+        ctx.fillStyle = holoBg
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.85)'
+        ctx.lineWidth = 1.5
+        ctx.shadowColor = '#22d3ee'
+        ctx.shadowBlur = 16
+        ctx.beginPath()
+        ctx.roundRect(holoPos.x - holoW / 2, holoPos.y - holoH / 2, holoW, holoH, 10)
+        ctx.fill()
+        ctx.stroke()
+        ctx.shadowBlur = 0
+
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillStyle = '#67e8f9'
+        ctx.font = `800 ${Math.max(7, Math.round(hw * 0.17))}px ui-sans-serif, system-ui, sans-serif`
+        ctx.fillText('TOTAL BONUS', holoPos.x, holoPos.y - holoH * 0.23)
+
+        ctx.fillStyle = '#fde047'
+        ctx.font = `900 ${Math.max(14, Math.round(hw * 0.46))}px ui-sans-serif, system-ui, sans-serif`
+        ctx.fillText(`${b.totalMult.toLocaleString('en-US')}×`, holoPos.x, holoPos.y + holoH * 0.16)
+        ctx.restore()
+
+        // 4. Painter's Pass C: Front Perimeter Slabs (row + col >= 6)
+        for (const tile of sortedFrontTiles(b.tiles)) {
+          drawPropertySlab(tile)
+        }
+
+        // 5. Smoothly Gliding/Hopping Holographic Neon Cyber-Pawn + Landing Shockwave
+        const anim = pawnAnimRef.current
+        const fromTile = b.tiles[anim.fromPos] ?? b.tiles[0]
+        const toTile = b.tiles[anim.toPos] ?? b.tiles[0]
+        const rawT = anim.durationMs > 0 ? Math.min(1, Math.max(0, (now - anim.startMs) / anim.durationMs)) : 1
+        const easeT = 1 - Math.pow(1 - rawT, 2.4)
+
+        const pawnGx = fromTile.col + (toTile.col - fromTile.col) * easeT
+        const pawnGy = fromTile.row + (toTile.row - fromTile.row) * easeT
+        const arcZ = rawT < 1 ? Math.sin(rawT * Math.PI) * 1.15 : 0
+        const hoverZ = 0.22 + Math.sin(tSec * 5.2) * 0.08
+        const baseTileZ = 0.16
+
+        // Expanding Landing Shockwave Ripple on arrival
+        const landAge = (now - anim.lastLandMs) / 1000
+        if (landAge >= 0 && landAge < 0.72) {
+          const rProg = landAge / 0.72
+          const landTile = b.tiles[anim.lastLandPos] ?? toTile
+          const lc = project(landTile.col, landTile.row, baseTileZ)
+          ctx.save()
+          ctx.strokeStyle = `rgba(253, 224, 71, ${(1 - rProg) * 0.9})`
+          ctx.lineWidth = 2.4 * (1 - rProg * 0.5)
+          ctx.beginPath()
+          ctx.ellipse(lc.x, lc.y, hw * (0.28 + rProg * 0.95), hh * (0.28 + rProg * 0.95), 0, 0, Math.PI * 2)
+          ctx.stroke()
+
+          ctx.strokeStyle = `rgba(34, 211, 238, ${(1 - rProg) * 0.75})`
+          ctx.lineWidth = 1.5
+          ctx.beginPath()
+          ctx.ellipse(lc.x, lc.y, hw * (0.18 + rProg * 0.65), hh * (0.18 + rProg * 0.65), 0, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.restore()
+        }
+
+        // Plasma Trail Sparks along Hop Arc (100% Deterministic — ZERO Math.random!)
+        if (rawT < 1) {
+          for (let s = 1; s <= 6; s += 1) {
+            const st = Math.max(0, rawT - s * 0.09)
+            const se = 1 - Math.pow(1 - st, 2.4)
+            const sgx = fromTile.col + (toTile.col - fromTile.col) * se
+            const sgy = fromTile.row + (toTile.row - fromTile.row) * se
+            const sgz = baseTileZ + Math.sin(st * Math.PI) * 1.15 + 0.18
+            const sp = project(sgx, sgy, sgz)
+            const jitterX = Math.sin(s * 3.1 + rawT * 12) * 3.2
+            const jitterY = Math.cos(s * 2.7 + rawT * 10) * 2.2
+            const alpha = (1 - s / 7) * 0.85
+            ctx.beginPath()
+            ctx.arc(sp.x + jitterX, sp.y + jitterY, Math.max(1.5, 4.2 - s * 0.45), 0, Math.PI * 2)
+            ctx.fillStyle = s % 2 === 0 ? `rgba(34, 211, 238, ${alpha})` : `rgba(244, 114, 182, ${alpha})`
+            ctx.fill()
+          }
+        }
+
+        // Glowing Energy Base Ring on Tile Surface beneath Pawn
+        const basePt = project(pawnGx, pawnGy, baseTileZ)
+        const ringScale = 1 - arcZ * 0.25
+        ctx.save()
+        ctx.strokeStyle = '#22d3ee'
+        ctx.lineWidth = 2
+        ctx.shadowColor = '#22d3ee'
+        ctx.shadowBlur = 10
+        ctx.beginPath()
+        ctx.ellipse(basePt.x, basePt.y, hw * 0.34 * ringScale, hh * 0.34 * ringScale, 0, 0, Math.PI * 2)
+        ctx.stroke()
+
+        const baseGlow = ctx.createRadialGradient(basePt.x, basePt.y, 1, basePt.x, basePt.y, hw * 0.36)
+        baseGlow.addColorStop(0, 'rgba(253, 224, 71, 0.55)')
+        baseGlow.addColorStop(1, 'rgba(34, 211, 238, 0)')
+        ctx.fillStyle = baseGlow
+        ctx.beginPath()
+        ctx.ellipse(basePt.x, basePt.y, hw * 0.36, hh * 0.36, 0, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+
+        // 3D Holographic Neon Cyber-Pawn Crystal Silhouette
+        const pawnBase = project(pawnGx, pawnGy, baseTileZ + arcZ + hoverZ)
+        const pawnMid = project(pawnGx, pawnGy, baseTileZ + arcZ + hoverZ + 0.52)
+        const pawnTop = project(pawnGx, pawnGy, baseTileZ + arcZ + hoverZ + 1.05)
+        const pW = Math.max(7.5, hw * 0.26)
+
+        ctx.save()
+        // Faceted Left Half (Cyan)
+        ctx.beginPath()
+        ctx.moveTo(pawnTop.x, pawnTop.y)
+        ctx.lineTo(pawnMid.x - pW, pawnMid.y)
+        ctx.lineTo(pawnBase.x, pawnBase.y)
+        ctx.closePath()
+        ctx.fillStyle = '#22d3ee'
+        ctx.fill()
+
+        // Faceted Right Half (Magenta -> Gold)
+        const rightGrad = ctx.createLinearGradient(pawnTop.x, pawnTop.y, pawnBase.x, pawnBase.y)
+        rightGrad.addColorStop(0, '#fde047')
+        rightGrad.addColorStop(0.55, '#ec4899')
+        rightGrad.addColorStop(1, '#7e22ce')
+        ctx.beginPath()
+        ctx.moveTo(pawnTop.x, pawnTop.y)
+        ctx.lineTo(pawnMid.x + pW, pawnMid.y)
+        ctx.lineTo(pawnBase.x, pawnBase.y)
+        ctx.closePath()
+        ctx.fillStyle = rightGrad
+        ctx.fill()
+
+        // Crisp Holographic White Rim Outline
+        ctx.beginPath()
+        ctx.moveTo(pawnTop.x, pawnTop.y)
+        ctx.lineTo(pawnMid.x + pW, pawnMid.y)
+        ctx.lineTo(pawnBase.x, pawnBase.y)
+        ctx.lineTo(pawnMid.x - pW, pawnMid.y)
+        ctx.closePath()
+        ctx.lineWidth = 1.6
+        ctx.strokeStyle = '#ffffff'
+        ctx.shadowColor = '#67e8f9'
+        ctx.shadowBlur = 12
+        ctx.stroke()
+
+        // Floating Halo Ring above Pawn Crown
+        ctx.beginPath()
+        ctx.ellipse(pawnTop.x, pawnTop.y - 6, pW * 0.72, pW * 0.28, 0, 0, Math.PI * 2)
+        ctx.lineWidth = 1.5
+        ctx.strokeStyle = '#fde047'
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      rafId = window.requestAnimationFrame(render)
+    }
+
+    rafId = window.requestAnimationFrame(render)
+
+    return () => {
+      disposed = true
+      observer?.disconnect()
+      observer = null
+      if (rafId) window.cancelAnimationFrame(rafId)
+    }
+  }, [])
+
+  return (
+    <div
+      ref={hostRef}
+      className="relative h-[300px] w-full overflow-hidden rounded-xl border border-cyan-400/35 bg-[#040814] shadow-[inset_0_0_40px_rgba(34,211,238,0.14)] sm:h-[370px] lg:h-[410px]"
+      aria-label="24-tile Neon City Property Board"
+    >
+      <canvas
+        ref={canvasRef}
+        className="block h-full w-full select-none"
+      />
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // 24-Tile Neon City Property Perimeter Board Component
 // ---------------------------------------------------------------------------
 
@@ -601,14 +1430,6 @@ function NeonCityPropertyBoard({
   onFinishBoard: () => void
   reducedMotion: boolean
 }) {
-  const tileByCoord = useMemo(() => {
-    const map = new Map<string, LiveNeonTile>()
-    for (const t of board.tiles) {
-      map.set(`${t.row}-${t.col}`, t)
-    }
-    return map
-  }, [board.tiles])
-
   const activeTile = board.tiles[board.pawnPos]
   const canRoll = board.stage === 'ready' && !board.diceRolling && !board.isHopping && board.rollsLeft > 0
 
@@ -616,7 +1437,7 @@ function NeonCityPropertyBoard({
     <div className="relative flex flex-col gap-3 rounded-2xl border border-cyan-400/35 bg-[radial-gradient(ellipse_at_center,rgba(34,211,238,0.16),transparent_65%),linear-gradient(180deg,#070d1e_0%,#030612_100%)] p-2.5 shadow-[0_0_45px_rgba(34,211,238,0.18)] sm:p-4">
       {/* Top Board Telemetry */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-950/70 px-3 py-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1 rounded-full border border-fuchsia-400/50 bg-fuchsia-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-fuchsia-200">
             <Building2 className="h-3 w-3" />
             {board.triggerLabel}
@@ -633,7 +1454,7 @@ function NeonCityPropertyBoard({
           )}
         </div>
 
-        <div className="flex items-center gap-3 text-xs font-black tabular-nums">
+        <div className="flex flex-wrap items-center gap-3 text-xs font-black tabular-nums">
           <span className="text-cyan-300">
             ROLLS LEFT: <strong className="text-white">{board.rollsLeft}</strong>
           </span>
@@ -646,199 +1467,104 @@ function NeonCityPropertyBoard({
         </div>
       </div>
 
-      {/* 7×7 Perimeter Neon Grid */}
-      <div className="relative mx-auto w-full max-w-[660px]">
-        <div
-          className="grid grid-cols-7 gap-1 sm:gap-1.5"
-          aria-label="24-tile Neon City Property Board"
-        >
-          {Array.from({ length: 49 }).map((_, cellIdx) => {
-            const r = Math.floor(cellIdx / 7)
-            const c = cellIdx % 7
+      {/* 3D Isometric Neon-Cyber City Canvas Stage + Floating Chance Card Modal */}
+      <div className="relative mx-auto w-full">
+        <IsometricNeonCityBoardCanvas board={board} reducedMotion={reducedMotion} />
 
-            // Central 5×5 Neon Skyline & Twin Dice Cockpit
-            if (r === 1 && c === 1) {
-              return (
-                <div
-                  key="center-arena"
-                  className="col-span-5 row-span-5 relative flex flex-col items-center justify-between overflow-hidden rounded-xl border border-cyan-400/35 bg-[radial-gradient(circle_at_50%_20%,rgba(236,72,153,0.22),transparent_58%),radial-gradient(circle_at_50%_85%,rgba(34,211,238,0.20),transparent_62%),#050a18] p-2.5 text-center sm:p-4"
-                >
-                  {/* Holographic City Skyline Glow */}
-                  <div className="space-y-0.5">
-                    <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 text-[9px] font-black uppercase tracking-[0.16em] text-cyan-200">
-                      NEON CITY PROPERTY BONUS
-                    </span>
-                    <div className="text-2xl font-black tracking-tight text-amber-300 tabular-nums sm:text-4xl">
-                      {board.totalMult.toLocaleString('en-US')}×
-                    </div>
-                    <p className="text-[10px] font-bold text-slate-300 sm:text-xs">
-                      {activeTile.name}
-                    </p>
-                  </div>
+        {/* Floating Chance / Event Card Modal */}
+        <AnimatePresence>
+          {board.cardModal && (
+            <motion.div
+              initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.88 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.92 }}
+              className={`absolute inset-x-4 top-1/2 z-20 mx-auto max-w-sm -translate-y-1/2 rounded-xl border-2 p-3.5 text-center shadow-2xl backdrop-blur-md ${
+                board.cardModal.tone === 'amber'
+                  ? 'border-amber-300 bg-amber-950/92 text-amber-100'
+                  : board.cardModal.tone === 'rose'
+                    ? 'border-rose-400 bg-rose-950/92 text-rose-100'
+                    : 'border-cyan-300 bg-slate-950/92 text-cyan-100'
+              }`}
+            >
+              <p className="text-[10px] font-black uppercase tracking-[0.16em]">
+                {board.cardModal.title}
+              </p>
+              <p className="mt-1 text-xs font-bold">{board.cardModal.body}</p>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
-                  {/* Twin Neon Dice Stage */}
-                  <div className="my-1.5 flex items-center justify-center gap-3 sm:gap-4">
-                    <NeonDie
-                      value={board.dice[0]}
-                      rolling={board.diceRolling}
-                      index={0}
-                      rollSeq={board.rollSeq}
-                      reducedMotion={reducedMotion}
-                    />
-                    <NeonDie
-                      value={board.dice[1]}
-                      rolling={board.diceRolling}
-                      index={1}
-                      rollSeq={board.rollSeq}
-                      reducedMotion={reducedMotion}
-                    />
-                  </div>
+      {/* Docked Twin Neon Dice, Active Tile Telemetry & Action CTA (Non-Obstructing) */}
+      <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-cyan-400/25 bg-[linear-gradient(90deg,rgba(7,15,34,0.92)_0%,rgba(13,18,40,0.94)_50%,rgba(22,10,36,0.92)_100%)] p-3 sm:flex-row sm:px-4">
+        {/* Left: Twin Neon Dice */}
+        <div className="flex shrink-0 items-center justify-center gap-3">
+          <NeonDie
+            value={board.dice[0]}
+            rolling={board.diceRolling}
+            index={0}
+            rollSeq={board.rollSeq}
+            reducedMotion={reducedMotion}
+          />
+          <NeonDie
+            value={board.dice[1]}
+            rolling={board.diceRolling}
+            index={1}
+            rollSeq={board.rollSeq}
+            reducedMotion={reducedMotion}
+          />
+        </div>
 
-                  {/* Action / Status Banner */}
-                  <div className="w-full space-y-2">
-                    <p className="min-h-[28px] text-[10.5px] font-bold leading-snug text-cyan-100 sm:text-xs">
-                      {board.banner}
-                    </p>
+        {/* Center: Active Tile Name + Banner Status */}
+        <div className="min-w-0 flex-1 text-center sm:text-left">
+          <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{
+                backgroundColor: activeTile.districtColor,
+                boxShadow: `0 0 10px ${activeTile.districtColor}`,
+              }}
+            />
+            <span className="text-xs font-black uppercase tracking-wide text-white sm:text-sm">
+              {activeTile.name}
+            </span>
+            {activeTile.kind === 'property' && (
+              <span className="rounded-full border border-amber-300/60 bg-amber-400/15 px-2 py-0.5 text-[10px] font-black tabular-nums text-amber-200">
+                {activeTile.currentMult}×
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-[11px] font-bold leading-snug text-cyan-100 sm:text-xs">
+            {board.banner}
+          </p>
+        </div>
 
-                    {board.stage === 'finished' ? (
-                      <button
-                        type="button"
-                        onClick={onFinishBoard}
-                        className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-amber-200/80 bg-gradient-to-r from-amber-300 via-yellow-400 to-emerald-400 px-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-[0_0_24px_rgba(250,204,21,0.45)] transition hover:brightness-110 active:scale-95"
-                      >
-                        <Trophy className="h-4 w-4" />
-                        Collect {formatCredits(board.finalPayoutGc)}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={!canRoll}
-                        onClick={onRollDice}
-                        className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-cyan-200/80 bg-gradient-to-r from-cyan-400 via-sky-400 to-fuchsia-400 px-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.45)] transition hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
-                      >
-                        <Dices className="h-4 w-4" />
-                        {board.stage === 'upgrades'
-                          ? 'Upgrading Skyline…'
-                          : board.diceRolling || board.isHopping
-                            ? 'Advancing Pawn…'
-                            : `Roll Twin Dice (${board.rollsLeft})`}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Floating Chance / Event Card Modal */}
-                  <AnimatePresence>
-                    {board.cardModal && (
-                      <motion.div
-                        initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.88 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.92 }}
-                        className={`absolute inset-x-3 top-1/2 z-20 -translate-y-1/2 rounded-xl border-2 p-3 shadow-2xl backdrop-blur-md ${
-                          board.cardModal.tone === 'amber'
-                            ? 'border-amber-300 bg-amber-950/92 text-amber-100'
-                            : board.cardModal.tone === 'rose'
-                              ? 'border-rose-400 bg-rose-950/92 text-rose-100'
-                              : 'border-cyan-300 bg-slate-950/92 text-cyan-100'
-                        }`}
-                      >
-                        <p className="text-[10px] font-black uppercase tracking-[0.16em]">
-                          {board.cardModal.title}
-                        </p>
-                        <p className="mt-1 text-xs font-bold">{board.cardModal.body}</p>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              )
-            }
-
-            // Skip interior cells covered by col-span-5 row-span-5
-            if (r >= 1 && r <= 5 && c >= 1 && c <= 5) return null
-
-            const tile = tileByCoord.get(`${r}-${c}`)
-            if (!tile) return null
-
-            const isCurrent = board.pawnPos === tile.index
-            const wasVisited = board.visited.includes(tile.index)
-            const isCorner =
-              tile.kind === 'go' ||
-              tile.kind === 'jail' ||
-              tile.kind === 'parking' ||
-              tile.kind === 'go-to-jail'
-
-            return (
-              <div
-                key={tile.index}
-                data-board-tile={tile.index}
-                className={`relative flex min-h-[54px] flex-col items-center justify-between overflow-hidden rounded-lg border p-1 text-center transition-all sm:min-h-[68px] sm:p-1.5 ${
-                  isCurrent
-                    ? 'z-10 scale-[1.06] border-amber-300 bg-cyan-950/95 shadow-[0_0_20px_rgba(250,204,21,0.75)]'
-                    : wasVisited
-                      ? 'border-cyan-400/55 bg-slate-900/90'
-                      : isCorner
-                        ? 'border-fuchsia-400/45 bg-indigo-950/75'
-                        : 'border-white/12 bg-slate-950/85'
-                }`}
-              >
-                {/* Neon District Bar */}
-                <span
-                  className="h-1.5 w-full rounded-full"
-                  style={{
-                    backgroundColor: tile.districtColor,
-                    boxShadow: `0 0 8px ${tile.districtColor}`,
-                  }}
-                />
-
-                {/* Tile Name */}
-                <span className="truncate w-full text-[7.5px] font-black uppercase leading-tight tracking-tight text-slate-200 sm:text-[9px]">
-                  {tile.shortName}
-                </span>
-
-                {/* Multiplier or Icon */}
-                {tile.kind === 'property' ? (
-                  <span className="text-[9.5px] font-black tabular-nums text-amber-300 sm:text-[11px]">
-                    {tile.currentMult}×
-                  </span>
-                ) : tile.kind === 'go' ? (
-                  <span className="text-[8.5px] font-black text-emerald-300">+10×</span>
-                ) : tile.kind === 'parking' ? (
-                  <span className="text-[8.5px] font-black text-emerald-300">+20×</span>
-                ) : tile.kind === 'chance' ? (
-                  <Sparkles className="h-3 w-3 text-amber-300" />
-                ) : (
-                  <span className="text-[8px] font-black text-rose-300">
-                    {tile.kind === 'jail' ? 'VISIT' : tile.kind === 'go-to-jail' ? 'LOCK' : '-10%'}
-                  </span>
-                )}
-
-                {/* Upgrade Pips */}
-                {tile.level > 0 && (
-                  <span
-                    className={`absolute right-0.5 top-2 rounded px-0.5 text-[7px] font-black leading-none ${
-                      tile.level === 2
-                        ? 'bg-amber-300 text-slate-950'
-                        : 'bg-cyan-400 text-slate-950'
-                    }`}
-                  >
-                    {tile.level === 2 ? '★' : '▲'}
-                  </span>
-                )}
-
-                {/* Glowing Holographic Pawn */}
-                {isCurrent && (
-                  <motion.div
-                    layoutId="metro-roll-holo-pawn"
-                    transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                    className="pointer-events-none absolute inset-0 flex items-center justify-center bg-cyan-400/15"
-                  >
-                    <span className="grid h-6 w-6 place-items-center rounded-full border-2 border-white bg-gradient-to-br from-cyan-300 via-fuchsia-400 to-amber-300 text-[10px] font-black text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.95)] sm:h-7 sm:w-7">
-                      ▲
-                    </span>
-                  </motion.div>
-                )}
-              </div>
-            )
-          })}
+        {/* Right: Roll Twin Dice / Collect CTA */}
+        <div className="w-full shrink-0 sm:w-auto sm:min-w-[210px]">
+          {board.stage === 'finished' ? (
+            <button
+              type="button"
+              onClick={onFinishBoard}
+              className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-amber-200/80 bg-gradient-to-r from-amber-300 via-yellow-400 to-emerald-400 px-4 text-xs font-black uppercase tracking-wider text-slate-950 shadow-[0_0_24px_rgba(250,204,21,0.45)] transition hover:brightness-110 active:scale-95"
+            >
+              <Trophy className="h-4 w-4 shrink-0" />
+              Collect {formatCredits(board.finalPayoutGc)}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!canRoll}
+              onClick={onRollDice}
+              className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-cyan-200/80 bg-gradient-to-r from-cyan-400 via-sky-400 to-fuchsia-400 px-4 text-xs font-black uppercase tracking-wider text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.45)] transition hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Dices className="h-4 w-4 shrink-0" />
+              {board.stage === 'upgrades'
+                ? 'Upgrading Skyline…'
+                : board.diceRolling || board.isHopping
+                  ? 'Advancing Pawn…'
+                  : `Roll Twin Dice (${board.rollsLeft})`}
+            </button>
+          )}
         </div>
       </div>
 

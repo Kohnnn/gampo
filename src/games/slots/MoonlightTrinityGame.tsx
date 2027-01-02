@@ -941,8 +941,50 @@ function getAdaptiveQuickStakes(balance: number): AdaptiveStakeOption[] {
 }
 
 // ---------------------------------------------------------------------------
-// Painted AAA WebP Anime-Celestial Emblems + Graceful SVG Fallback
+// Painted AAA WebP Anime-Celestial Emblems + Metallic Gem Tile Fallback
 // ---------------------------------------------------------------------------
+
+function TrinitySymbolFallbackTile({ id }: { id: SymbolId }) {
+  const meta = SYMBOL_LABELS[id]
+  if (id === 'wild') {
+    return (
+      <div className="relative flex h-[90%] w-[90%] flex-col items-center justify-center rounded-xl border-2 border-amber-200/90 bg-[radial-gradient(circle_at_35%_25%,#fef9c3_0%,#f59e0b_48%,#1e1b4b_100%)] px-1 text-center shadow-[0_0_16px_rgba(254,240,138,0.7),inset_0_1px_0_rgba(255,255,255,0.5)]">
+        <Moon className="h-5 w-5 text-amber-100 drop-shadow-[0_2px_4px_rgba(0,0,0,0.75)]" />
+        <span className="mt-0.5 rounded-full border border-amber-200/80 bg-indigo-950/90 px-1.5 py-[1px] text-[7.5px] font-black uppercase tracking-wider text-amber-200">
+          WILD
+        </span>
+      </div>
+    )
+  }
+
+  const Icon =
+    id === 'ruby-emblem' || id === 'crimson-heart'
+      ? Heart
+      : id === 'sapphire-emblem' || id === 'lunar-ribbon'
+        ? Star
+        : id === 'amethyst-emblem' || id === 'storm-crystal'
+          ? Zap
+          : Sparkles
+
+  return (
+    <div
+      className="relative flex h-[90%] w-[90%] flex-col items-center justify-center overflow-hidden rounded-xl border px-1 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_4px_12px_rgba(0,0,0,0.5)]"
+      style={{
+        borderColor: `${meta.accent}b8`,
+        background: `linear-gradient(145deg, ${meta.accent}42 0%, rgba(15, 23, 42, 0.92) 72%)`,
+        boxShadow: `0 0 12px ${meta.accent}55, inset 0 1px 0 rgba(255,255,255,0.35)`,
+      }}
+    >
+      <Icon
+        className="h-4 w-4 sm:h-5 sm:w-5"
+        style={{ color: meta.accent, filter: `drop-shadow(0 0 6px ${meta.accent})` }}
+      />
+      <span className="mt-0.5 max-w-full truncate text-[8px] font-black uppercase tracking-wider text-white/90 sm:text-[9px]">
+        {meta.short}
+      </span>
+    </div>
+  )
+}
 
 function TrinitySymbolArt({ id }: { id: SymbolId }) {
   const meta = SYMBOL_LABELS[id]
@@ -950,7 +992,7 @@ function TrinitySymbolArt({ id }: { id: SymbolId }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
 
   if (failedSrc === assetUrl) {
-    return <TrinitySymbolSvg id={id} />
+    return <TrinitySymbolFallbackTile id={id} />
   }
 
   if (id === 'wild') {
@@ -983,202 +1025,154 @@ function TrinitySymbolArt({ id }: { id: SymbolId }) {
   )
 }
 
-// Bespoke Crisp SVG Anime-Celestial Symbols (Heroine Crests, Charms & Wild Fallback)
-function TrinitySymbolSvg({ id }: { id: SymbolId }) {
-  switch (id) {
-    case 'wild':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_0_12px_rgba(254,240,138,0.85)]">
-          <defs>
-            <radialGradient id="mt-wild-orb" cx="40%" cy="35%" r="60%">
-              <stop offset="0%" stopColor="#ffffff" />
-              <stop offset="45%" stopColor="#fef08a" />
-              <stop offset="100%" stopColor="#d97706" />
-            </radialGradient>
-          </defs>
-          <circle cx="32" cy="30" r="23" fill="rgba(254,240,138,0.22)" stroke="#fef08a" strokeWidth="1.5" strokeDasharray="3 2" />
-          {/* Luminous Crescent Moon */}
-          <path
-            d="M39 10 A20 20 0 1 0 49 44 A14.5 14.5 0 1 1 39 10 Z"
-            fill="url(#mt-wild-orb)"
-            stroke="#ffffff"
-            strokeWidth="1.8"
-          />
-          <path d="M40 19 L42.5 25 L48.5 27.5 L42.5 30 L40 36 L37.5 30 L31.5 27.5 L37.5 25 Z" fill="#ffffff" />
-          <rect x="11" y="45" width="42" height="13" rx="6.5" fill="#1e1b4b" stroke="#fef08a" strokeWidth="1.5" />
-          <text x="32" y="54.2" textAnchor="middle" fill="#fef08a" fontSize="9.2" fontWeight="900" letterSpacing="1.2">
-            WILD
-          </text>
-        </svg>
-      )
+// 60fps HTML5 Canvas Arcane Spell Beams for Ruby / Sapphire / Amethyst Powers
+function TrinitySpellBeamsCanvas({
+  coords,
+  beamColor,
+  turboMode,
+  triggerKey,
+}: {
+  coords: readonly string[]
+  beamColor: string
+  turboMode: boolean
+  triggerKey: string
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
-    case 'ruby-emblem':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_8px_rgba(244,63,94,0.55)]">
-          <defs>
-            <linearGradient id="mt-ruby-g" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fecdd3" />
-              <stop offset="45%" stopColor="#f43f5e" />
-              <stop offset="100%" stopColor="#881337" />
-            </linearGradient>
-            <linearGradient id="mt-ruby-gold" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fef08a" />
-              <stop offset="100%" stopColor="#b45309" />
-            </linearGradient>
-          </defs>
-          {/* Twin-Ribbon Wings */}
-          <path d="M16 32 L5 21 L12 37 L6 46 L21 40 Z" fill="url(#mt-ruby-gold)" stroke="#fef9c3" strokeWidth="1" />
-          <path d="M48 32 L59 21 L52 37 L58 46 L43 40 Z" fill="url(#mt-ruby-gold)" stroke="#fef9c3" strokeWidth="1" />
-          {/* Crimson Heart Brooch */}
-          <circle cx="32" cy="32" r="20" fill="#4c0519" stroke="url(#mt-ruby-gold)" strokeWidth="3.2" />
-          <path
-            d="M32 45 C21 37 17 29 20 22 C23 17 29 17 32 22 C35 17 41 17 44 22 C47 29 43 37 32 45 Z"
-            fill="url(#mt-ruby-g)"
-            stroke="#ffe4e6"
-            strokeWidth="1.5"
-          />
-          <circle cx="32" cy="11" r="3" fill="#fef08a" />
-        </svg>
-      )
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || coords.length === 0) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
 
-    case 'sapphire-emblem':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_8px_rgba(56,189,248,0.55)]">
-          <defs>
-            <linearGradient id="mt-sapph-g" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#e0f2fe" />
-              <stop offset="48%" stopColor="#0284c7" />
-              <stop offset="100%" stopColor="#1e1b4b" />
-            </linearGradient>
-            <linearGradient id="mt-sapph-gold" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fef9c3" />
-              <stop offset="100%" stopColor="#ca8a04" />
-            </linearGradient>
-          </defs>
-          {/* Star Crest Frame */}
-          <polygon
-            points="32,6 39,20 55,22 43,33 46,49 32,41 18,49 21,33 9,22 25,20"
-            fill="url(#mt-sapph-gold)"
-            stroke="#fef9c3"
-            strokeWidth="1.3"
-          />
-          <circle cx="32" cy="31" r="15" fill="url(#mt-sapph-g)" stroke="#bae6fd" strokeWidth="2" />
-          <path d="M35 20 A11 11 0 1 0 41 38 A8.5 8.5 0 1 1 35 20 Z" fill="#fef08a" />
-          <circle cx="37" cy="29" r="2.6" fill="#ffffff" />
-        </svg>
-      )
+    let rafId = 0
+    const startMs = performance.now()
+    const targets = coords.slice(0, 12)
 
-    case 'amethyst-emblem':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_8px_rgba(168,85,247,0.58)]">
-          <defs>
-            <linearGradient id="mt-ameth-g" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#f3e8ff" />
-              <stop offset="45%" stopColor="#9333ea" />
-              <stop offset="100%" stopColor="#3b0764" />
-            </linearGradient>
-          </defs>
-          {/* Arcane Lightning Ring */}
-          <circle cx="32" cy="32" r="23" fill="rgba(168,85,247,0.16)" stroke="#22d3ee" strokeWidth="2" />
-          {/* Faceted Crystal Crest */}
-          <polygon
-            points="32,8 48,26 42,52 22,52 16,26"
-            fill="url(#mt-ameth-g)"
-            stroke="#e9d5ff"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          />
-          {/* Cyan Storm Bolt Inside */}
-          <polygon points="35,16 25,33 32,33 28,48 40,29 33,29" fill="#67e8f9" stroke="#ffffff" strokeWidth="0.9" />
-        </svg>
-      )
+    const drawQuadraticPartial = (
+      x0: number,
+      y0: number,
+      cx: number,
+      cy: number,
+      x1: number,
+      y1: number,
+      progress: number,
+    ) => {
+      const steps = 26
+      const maxStep = Math.max(1, Math.floor(steps * Math.min(1, Math.max(0, progress))))
+      ctx.beginPath()
+      ctx.moveTo(x0, y0)
+      for (let i = 1; i <= maxStep; i += 1) {
+        const t = i / steps
+        const omt = 1 - t
+        const px = omt * omt * x0 + 2 * omt * t * cx + t * t * x1
+        const py = omt * omt * y0 + 2 * omt * t * cy + t * t * y1
+        ctx.lineTo(px, py)
+      }
+      ctx.stroke()
+    }
 
-    case 'star-bell':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_2px_6px_rgba(250,204,21,0.45)]">
-          <defs>
-            <linearGradient id="mt-bell-g" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fef9c3" />
-              <stop offset="50%" stopColor="#facc15" />
-              <stop offset="100%" stopColor="#a16207" />
-            </linearGradient>
-          </defs>
-          <circle cx="32" cy="12" r="4" fill="#fef08a" stroke="#b45309" strokeWidth="1.5" />
-          <path
-            d="M32 15 C21 15 17 24 17 34 L12 45 H52 L47 34 C47 24 43 15 32 15 Z"
-            fill="url(#mt-bell-g)"
-            stroke="#fef9c3"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          />
-          <circle cx="32" cy="49" r="5" fill="#fbbf24" stroke="#78350f" strokeWidth="1.5" />
-          <path d="M32 23 L34 28 L39 30 L34 32 L32 37 L30 32 L25 30 L30 28 Z" fill="#ffffff" opacity="0.85" />
-        </svg>
-      )
+    const tick = (nowMs: number) => {
+      const rect = canvas.getBoundingClientRect()
+      const cssW = Math.max(1, rect.width || 480)
+      const cssH = Math.max(1, rect.height || 480)
+      const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2)
+      const targetW = Math.round(cssW * dpr)
+      const targetH = Math.round(cssH * dpr)
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW
+        canvas.height = targetH
+      }
 
-    case 'crimson-heart':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_2px_6px_rgba(244,63,94,0.45)]">
-          <defs>
-            <linearGradient id="mt-ch-g" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fbcfe8" />
-              <stop offset="48%" stopColor="#ec4899" />
-              <stop offset="100%" stopColor="#9d174d" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M32 53 C15 41 10 30 14 20 C18 12 26 12 32 20 C38 12 46 12 50 20 C54 30 49 41 32 53 Z"
-            fill="url(#mt-ch-g)"
-            stroke="#fce7f3"
-            strokeWidth="2"
-          />
-          <ellipse cx="23" cy="24" rx="4.5" ry="2.6" transform="rotate(-28 23 24)" fill="#ffffff" opacity="0.6" />
-        </svg>
-      )
+      ctx.save()
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, cssW, cssH)
 
-    case 'lunar-ribbon':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_2px_6px_rgba(96,165,250,0.45)]">
-          <defs>
-            <linearGradient id="mt-rib-g" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#dbeafe" />
-              <stop offset="50%" stopColor="#3b82f6" />
-              <stop offset="100%" stopColor="#1e3a8a" />
-            </linearGradient>
-          </defs>
-          <polygon
-            points="32,8 38,24 55,25 41,35 46,52 32,42 18,52 23,35 9,25 26,24"
-            fill="url(#mt-rib-g)"
-            stroke="#bfdbfe"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          />
-          <circle cx="32" cy="31" r="6" fill="#fef08a" stroke="#1e40af" strokeWidth="1.5" />
-        </svg>
-      )
+      const elapsedSec = (nowMs - startMs) * 0.001
+      const originX = cssW * 1.02
+      const originY = cssH * 0.44
+      let anyActive = false
 
-    case 'storm-crystal':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_2px_6px_rgba(34,211,238,0.45)]">
-          <defs>
-            <linearGradient id="mt-sc-g" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#cffafe" />
-              <stop offset="48%" stopColor="#06b6d4" />
-              <stop offset="100%" stopColor="#312e81" />
-            </linearGradient>
-          </defs>
-          <polygon
-            points="32,7 51,24 44,54 20,54 13,24"
-            fill="url(#mt-sc-g)"
-            stroke="#a5f3fc"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          />
-          <polygon points="32,14 43,26 38,47 26,47 21,26" fill="rgba(255,255,255,0.2)" />
-          <polygon points="32,7 43,26 32,14" fill="#ffffff" opacity="0.45" />
-        </svg>
-      )
-  }
+      targets.forEach((coord, idx) => {
+        const [rStr, cStr] = coord.split(',')
+        const tr = Number(rStr) || 0
+        const tc = Number(cStr) || 0
+        const tx = ((tc + 0.5) / GRID_SIZE) * cssW
+        const ty = ((tr + 0.5) / GRID_SIZE) * cssH
+        const bend = ((idx % 2 === 0 ? -1 : 1) * (8 + (idx % 3) * 4)) * (cssH / 100)
+        const cx = (originX + tx) * 0.5
+        const cy = Math.max(cssH * 0.04, Math.min(cssH * 0.96, (originY + ty) * 0.5 + bend))
+
+        const beamDelay = idx * (turboMode ? 0.015 : 0.032)
+        const beamDur = turboMode ? 0.22 : 0.44
+        const ringDelay = beamDelay + (turboMode ? 0.06 : 0.14)
+        const ringDur = turboMode ? 0.22 : 0.42
+
+        // Glowing arcane beam
+        const beamT = (elapsedSec - beamDelay) / beamDur
+        if (beamT >= 0 && beamT <= 1.15) {
+          anyActive = true
+          const prog = 1 - Math.pow(1 - Math.min(1, beamT * 1.45), 2.5)
+          const alpha = beamT < 0.65 ? 0.98 : Math.max(0, 1 - (beamT - 0.65) / 0.5)
+          ctx.save()
+          ctx.lineCap = 'round'
+          ctx.globalAlpha = alpha
+          ctx.strokeStyle = beamColor
+          ctx.lineWidth = Math.max(4, cssW * 0.012)
+          ctx.shadowColor = beamColor
+          ctx.shadowBlur = 14
+          drawQuadraticPartial(originX, originY, cx, cy, tx, ty, prog)
+
+          ctx.strokeStyle = '#ffffff'
+          ctx.lineWidth = Math.max(1.6, cssW * 0.0042)
+          ctx.shadowColor = '#ffffff'
+          ctx.shadowBlur = 6
+          drawQuadraticPartial(originX, originY, cx, cy, tx, ty, prog)
+          ctx.restore()
+        } else if (beamT < 0) {
+          anyActive = true
+        }
+
+        // Expanding target impact ring
+        const ringT = (elapsedSec - ringDelay) / ringDur
+        if (ringT >= 0 && ringT <= 1) {
+          anyActive = true
+          const radius = (0.25 + ringT * 1.4) * Math.min(cssW, cssH) * 0.075
+          const alpha = ringT < 0.25 ? ringT / 0.25 : Math.max(0, 1 - (ringT - 0.25) / 0.75)
+          ctx.save()
+          ctx.beginPath()
+          ctx.arc(tx, ty, radius, 0, Math.PI * 2)
+          ctx.strokeStyle = beamColor
+          ctx.globalAlpha = alpha * 0.95
+          ctx.lineWidth = 2.4
+          ctx.shadowColor = beamColor
+          ctx.shadowBlur = 12
+          ctx.stroke()
+          ctx.restore()
+        } else if (ringT < 0) {
+          anyActive = true
+        }
+      })
+
+      ctx.restore()
+      if (anyActive) {
+        rafId = window.requestAnimationFrame(tick)
+      }
+    }
+
+    rafId = window.requestAnimationFrame(tick)
+    return () => {
+      window.cancelAnimationFrame(rafId)
+    }
+  }, [coords, beamColor, turboMode, triggerKey])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 block h-full w-full"
+    />
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -2800,7 +2794,7 @@ export function MoonlightTrinityGame() {
                     </motion.div>
                   )}
                 </AnimatePresence>
-                {/* Smooth Glowing SVG Spell Beams when Ruby / Sapphire / Amethyst Unleash Their Powers */}
+                {/* Smooth Glowing Canvas Spell Beams when Ruby / Sapphire / Amethyst Unleash Their Powers */}
                 <AnimatePresence>
                   {spellBanner && (
                     <motion.div
@@ -2821,77 +2815,12 @@ export function MoonlightTrinityGame() {
                         }}
                       />
                       {!reducedMotion && spellCoords.size > 0 && (
-                        <svg
-                          aria-hidden="true"
-                          viewBox="0 0 100 100"
-                          preserveAspectRatio="none"
-                          className="absolute inset-0 h-full w-full overflow-visible"
-                        >
-                          <defs>
-                            <filter id="mt-spell-glow" x="-30%" y="-30%" width="160%" height="160%">
-                              <feGaussianBlur stdDeviation="1.35" result="blur" />
-                              <feMerge>
-                                <feMergeNode in="blur" />
-                                <feMergeNode in="SourceGraphic" />
-                              </feMerge>
-                            </filter>
-                          </defs>
-                          {Array.from(spellCoords)
-                            .slice(0, 12)
-                            .map((coord, idx) => {
-                              const [rStr, cStr] = coord.split(',')
-                              const tr = Number(rStr) || 0
-                              const tc = Number(cStr) || 0
-                              const tx = (tc + 0.5) * 20
-                              const ty = (tr + 0.5) * 20
-                              const bend = ((idx % 2 === 0 ? -1 : 1) * (8 + (idx % 3) * 4))
-                              const cx = (102 + tx) * 0.5
-                              const cy = Math.max(4, Math.min(96, (44 + ty) * 0.5 + bend))
-                              const beamPath = `M 102 44 Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)}`
-                              const beamDelay = idx * (turboMode ? 0.015 : 0.032)
-                              const beamDur = turboMode ? 0.22 : 0.44
-                              return (
-                                <g key={coord} filter="url(#mt-spell-glow)">
-                                  <motion.path
-                                    d={beamPath}
-                                    fill="none"
-                                    stroke={spellBanner.beamColor}
-                                    strokeWidth="2.8"
-                                    strokeLinecap="round"
-                                    initial={{ pathLength: 0, opacity: 0.95 }}
-                                    animate={{ pathLength: [0, 1, 1], opacity: [0.95, 1, 0] }}
-                                    transition={{ duration: beamDur, delay: beamDelay, ease: 'easeOut' }}
-                                  />
-                                  <motion.path
-                                    d={beamPath}
-                                    fill="none"
-                                    stroke="#ffffff"
-                                    strokeWidth="1.05"
-                                    strokeLinecap="round"
-                                    initial={{ pathLength: 0, opacity: 0.95 }}
-                                    animate={{ pathLength: [0, 1, 1], opacity: [0.95, 1, 0] }}
-                                    transition={{ duration: beamDur, delay: beamDelay, ease: 'easeOut' }}
-                                  />
-                                  <motion.circle
-                                    cx={tx}
-                                    cy={ty}
-                                    r="7.5"
-                                    fill="none"
-                                    stroke={spellBanner.beamColor}
-                                    strokeWidth="1.8"
-                                    initial={{ scale: 0.2, opacity: 0 }}
-                                    animate={{ scale: [0.25, 1.35, 1.65], opacity: [0, 0.95, 0] }}
-                                    transition={{
-                                      duration: turboMode ? 0.22 : 0.42,
-                                      delay: beamDelay + (turboMode ? 0.06 : 0.14),
-                                      ease: 'easeOut',
-                                    }}
-                                    style={{ transformOrigin: `${tx}px ${ty}px` }}
-                                  />
-                                </g>
-                              )
-                            })}
-                        </svg>
+                        <TrinitySpellBeamsCanvas
+                          coords={Array.from(spellCoords)}
+                          beamColor={spellBanner.beamColor}
+                          turboMode={turboMode}
+                          triggerKey={spellBanner.headline}
+                        />
                       )}
                     </motion.div>
                   )}

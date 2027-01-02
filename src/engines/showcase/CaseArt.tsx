@@ -137,6 +137,8 @@ function Fallback({
   size?: number
   embedded?: boolean
 }) {
+  const [coverFailed, setCoverFailed] = useState(false)
+
   return (
     <div
       role={embedded ? undefined : 'img'}
@@ -151,43 +153,111 @@ function Fallback({
         placeItems: 'center',
         borderRadius: embedded ? 0 : 14,
         color,
-        background: `radial-gradient(circle at 35% 25%, ${color}44, transparent 48%), linear-gradient(145deg, #101b23, #060a0f)`,
+        background: `radial-gradient(circle at 35% 25%, ${color}44, transparent 52%), linear-gradient(145deg, #101b23, #060a0f)`,
         border: embedded ? 'none' : `1px solid ${color}88`,
         boxShadow: embedded ? 'none' : `0 0 24px ${color}2e, inset 0 0 18px ${color}18`,
         position: 'relative',
         overflow: 'hidden',
       }}
     >
-      <svg
-        viewBox="0 0 64 64"
-        fill="none"
-        aria-hidden="true"
-        style={{
-          width: size ? Math.max(22, size * 0.42) : 34,
-          height: size ? Math.max(22, size * 0.42) : 34,
-          marginBottom: size && size < 56 ? 2 : 10,
-        }}
-      >
-        <polygon
-          points="32,6 56,20 56,44 32,58 8,44 8,20"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          fill="currentColor"
-          fillOpacity="0.16"
-        />
-        <polyline points="8,20 32,34 56,20" stroke="currentColor" strokeWidth="2" strokeOpacity="0.85" />
-        <line x1="32" y1="34" x2="32" y2="58" stroke="currentColor" strokeWidth="2" strokeOpacity="0.85" />
-      </svg>
-      {(!size || size >= 56) && (
+      {/* Painted local case artwork fallback with radial rarity aura & gloss sheen */}
+      {!coverFailed ? (
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'relative',
+            width: '100%',
+            height: '100%',
+            display: 'grid',
+            placeItems: 'center',
+            overflow: 'hidden',
+          }}
+        >
+          <img
+            src="/assets/games/covers/cases.webp"
+            alt=""
+            loading="eager"
+            decoding="async"
+            draggable={false}
+            onError={() => setCoverFailed(true)}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              opacity: 0.9,
+              filter: `saturate(1.08) drop-shadow(0 0 10px ${color}55)`,
+            }}
+          />
+          {/* Radial rarity aura tint */}
+          <span
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              background: `radial-gradient(circle at 50% 35%, ${color}38 0%, transparent 62%), linear-gradient(180deg, transparent 48%, rgba(6, 10, 15, 0.84) 100%)`,
+            }}
+          />
+          {/* Subtle diagonal gloss sheen */}
+          <span
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              background:
+                'linear-gradient(135deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.05) 38%, transparent 56%)',
+            }}
+          />
+        </div>
+      ) : (
+        /* Sleek CSS rarity emblem pill if even local image fails */
+        <span
+          aria-hidden="true"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            padding: size && size < 56 ? '3px 7px' : '5px 10px',
+            borderRadius: 999,
+            border: `1px solid ${color}99`,
+            background: `radial-gradient(circle at 30% 25%, ${color}42, rgba(8, 14, 21, 0.92))`,
+            boxShadow: `0 0 14px ${color}44, inset 0 1px 0 rgba(255,255,255,0.25)`,
+            fontSize: size && size < 56 ? 7.5 : 9,
+            fontWeight: 900,
+            letterSpacing: 1.2,
+            textTransform: 'uppercase',
+            color: '#f8fafc',
+          }}
+        >
+          <span
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: 999,
+              backgroundColor: color,
+              boxShadow: `0 0 8px ${color}`,
+            }}
+          />
+          {rarity}
+        </span>
+      )}
+
+      {!coverFailed && (!size || size >= 56) && (
         <span
           style={{
             position: 'absolute',
             bottom: 6,
+            zIndex: 2,
+            padding: '2px 7px',
+            borderRadius: 999,
+            border: `1px solid ${color}80`,
+            background: 'rgba(6, 11, 17, 0.82)',
+            boxShadow: `0 0 10px ${color}33`,
             fontSize: 8.5,
             fontWeight: 800,
-            letterSpacing: 1.4,
+            letterSpacing: 1.3,
             textTransform: 'uppercase',
-            opacity: 0.92,
+            color,
+            backdropFilter: 'blur(4px)',
           }}
         >
           {rarity}

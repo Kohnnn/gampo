@@ -43,42 +43,114 @@ function polarToCartesian(cx: number, cy: number, radius: number, angleDeg: numb
   }
 }
 
-function describeArc(cx: number, cy: number, radius: number, startDeg: number, endDeg: number): string {
-  const span = Math.max(0.5, endDeg - startDeg)
-  const start = polarToCartesian(cx, cy, radius, startDeg)
-  const end = polarToCartesian(cx, cy, radius, startDeg + span)
-  const largeArc = span > 180 ? 1 : 0
-  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`
-}
-
 function LimboProfitSparkline({ points }: { points: readonly number[] }) {
-  const w = 136
-  const h = 34
-  const padX = 4
-  const padY = 5
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const latest = points[points.length - 1] ?? 0
   const positive = latest >= 0
-  const minVal = Math.min(0, ...points)
-  const maxVal = Math.max(0, ...points)
-  const span = Math.max(1, maxVal - minVal)
 
-  const coords = points.map((val, idx) => {
-    const x =
-      points.length <= 1
-        ? w - padX
-        : padX + (idx / (points.length - 1)) * (w - padX * 2)
-    const y = padY + (1 - (val - minVal) / span) * (h - padY * 2)
-    return { x, y }
-  })
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
 
-  const zeroY = padY + (1 - (0 - minVal) / span) * (h - padY * 2)
-  const linePath = coords.map((pt, idx) => `${idx === 0 ? 'M' : 'L'}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')
-  const areaPath =
-    coords.length >= 2
-      ? `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${zeroY.toFixed(1)} L${coords[0].x.toFixed(1)},${zeroY.toFixed(1)} Z`
-      : ''
-  const lastPt = coords[coords.length - 1] ?? { x: w - padX, y: zeroY }
-  const strokeColor = positive ? '#00e701' : '#ed4163'
+    const w = 112
+    const h = 34
+    const padX = 5
+    const padY = 5
+    const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2)
+
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr)
+      canvas.height = Math.round(h * dpr)
+    }
+
+    ctx.save()
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, w, h)
+
+    const minVal = Math.min(0, ...points)
+    const maxVal = Math.max(0, ...points)
+    const span = Math.max(1, maxVal - minVal)
+    const zeroY = padY + (1 - (0 - minVal) / span) * (h - padY * 2)
+    const strokeColor = positive ? '#00e701' : '#ed4163'
+    const rgb = positive ? '0, 231, 1' : '237, 65, 99'
+
+    const coords = points.map((val, idx) => {
+      const x =
+        points.length <= 1
+          ? w - padX
+          : padX + (idx / (points.length - 1)) * (w - padX * 2)
+      const y = padY + (1 - (val - minVal) / span) * (h - padY * 2)
+      return { x, y }
+    })
+    const lastPt = coords[coords.length - 1] ?? { x: w - padX, y: zeroY }
+
+    // Dashed zero baseline
+    ctx.save()
+    ctx.beginPath()
+    ctx.setLineDash([2.5, 2.5])
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.36)'
+    ctx.lineWidth = 1
+    ctx.moveTo(padX, zeroY)
+    ctx.lineTo(w - padX, zeroY)
+    ctx.stroke()
+    ctx.restore()
+
+    // Vertical gradient area fill + glowing neon curve stroke
+    if (coords.length >= 2) {
+      const grad = ctx.createLinearGradient(0, padY, 0, h - padY)
+      grad.addColorStop(0, `rgba(${rgb}, 0.34)`)
+      grad.addColorStop(1, `rgba(${rgb}, 0.02)`)
+
+      ctx.beginPath()
+      ctx.moveTo(coords[0].x, coords[0].y)
+      for (let i = 1; i < coords.length; i += 1) {
+        ctx.lineTo(coords[i].x, coords[i].y)
+      }
+      ctx.lineTo(coords[coords.length - 1].x, zeroY)
+      ctx.lineTo(coords[0].x, zeroY)
+      ctx.closePath()
+      ctx.fillStyle = grad
+      ctx.fill()
+
+      ctx.save()
+      ctx.beginPath()
+      ctx.moveTo(coords[0].x, coords[0].y)
+      for (let i = 1; i < coords.length; i += 1) {
+        ctx.lineTo(coords[i].x, coords[i].y)
+      }
+      ctx.strokeStyle = strokeColor
+      ctx.lineWidth = 2
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.shadowColor = strokeColor
+      ctx.shadowBlur = 6
+      ctx.stroke()
+      ctx.restore()
+    }
+
+    // Luminous live tip dot
+    const halo = ctx.createRadialGradient(lastPt.x, lastPt.y, 0.5, lastPt.x, lastPt.y, 6.5)
+    halo.addColorStop(0, `rgba(${rgb}, 0.55)`)
+    halo.addColorStop(1, `rgba(${rgb}, 0)`)
+    ctx.beginPath()
+    ctx.arc(lastPt.x, lastPt.y, 6.5, 0, Math.PI * 2)
+    ctx.fillStyle = halo
+    ctx.fill()
+
+    ctx.beginPath()
+    ctx.arc(lastPt.x, lastPt.y, 2.8, 0, Math.PI * 2)
+    ctx.fillStyle = strokeColor
+    ctx.fill()
+
+    ctx.beginPath()
+    ctx.arc(lastPt.x, lastPt.y, 1.15, 0, Math.PI * 2)
+    ctx.fillStyle = '#ffffff'
+    ctx.fill()
+
+    ctx.restore()
+  }, [points, positive])
 
   return (
     <div
@@ -99,38 +171,350 @@ function LimboProfitSparkline({ points }: { points: readonly number[] }) {
           {latest.toFixed(2)} GC
         </span>
       </div>
-      <svg viewBox={`0 0 ${w} ${h}`} className="h-[34px] w-[112px] shrink-0 overflow-visible" aria-hidden="true">
-        <defs>
-          <linearGradient id="limbo-spark-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.32" />
-            <stop offset="100%" stopColor={strokeColor} stopOpacity="0.02" />
-          </linearGradient>
-        </defs>
-        <line
-          x1={padX}
-          y1={zeroY}
-          x2={w - padX}
-          y2={zeroY}
-          stroke="rgba(148, 163, 184, 0.35)"
-          strokeDasharray="2.5 2.5"
-          strokeWidth="1"
-        />
-        {areaPath && <path d={areaPath} fill="url(#limbo-spark-fill)" />}
-        {coords.length >= 2 && (
-          <path
-            d={linePath}
-            fill="none"
-            stroke={strokeColor}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
-        <circle cx={lastPt.x} cy={lastPt.y} r="3" fill={strokeColor} />
-        <circle cx={lastPt.x} cy={lastPt.y} r="5.5" fill={strokeColor} fillOpacity="0.25" />
-      </svg>
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className="block h-[34px] w-[112px] shrink-0"
+      />
     </div>
   )
+}
+
+interface LimboOrbitalPlasmaGaugeProps {
+  gaugeProgress: number
+  targetProgress: number
+  gaugeMaxMult: number
+  gaugeStrokeColor: string
+  rolling: boolean
+  lastOutcome: 'idle' | 'win' | 'lose'
+  isGoldOverdrive: boolean
+  reducedMotion: boolean
+}
+
+function LimboOrbitalPlasmaGauge({
+  gaugeProgress,
+  targetProgress,
+  gaugeMaxMult,
+  gaugeStrokeColor,
+  rolling,
+  lastOutcome,
+  isGoldOverdrive,
+  reducedMotion,
+}: LimboOrbitalPlasmaGaugeProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const stateRef = useRef({
+    gaugeProgress,
+    targetProgress,
+    gaugeMaxMult,
+    gaugeStrokeColor,
+    rolling,
+    lastOutcome,
+    isGoldOverdrive,
+    reducedMotion,
+  })
+  stateRef.current = {
+    gaugeProgress,
+    targetProgress,
+    gaugeMaxMult,
+    gaugeStrokeColor,
+    rolling,
+    lastOutcome,
+    isGoldOverdrive,
+    reducedMotion,
+  }
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    let rafId = 0
+
+    const draw = (nowMs: number) => {
+      const s = stateRef.current
+      const rect = canvas.getBoundingClientRect()
+      const cssW = Math.max(1, rect.width || 340)
+      const cssH = Math.max(1, rect.height || 276)
+      const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2)
+      const targetW = Math.round(cssW * dpr)
+      const targetH = Math.round(cssH * dpr)
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW
+        canvas.height = targetH
+      }
+
+      const scale = Math.min(cssW / 340, cssH / 276)
+      const offsetX = (cssW - 340 * scale) * 0.5
+      const offsetY = (cssH - 276 * scale) * 0.5
+
+      ctx.save()
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, cssW, cssH)
+      ctx.translate(offsetX, offsetY)
+      ctx.scale(scale, scale)
+
+      const tSec = s.reducedMotion ? 0 : nowMs * 0.001
+      const pulse = s.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(tSec * (s.isGoldOverdrive ? 4.4 : s.rolling ? 6.2 : 2.2))
+
+      const startRad = (GAUGE_START_DEG * Math.PI) / 180
+      const endRad = ((GAUGE_START_DEG + GAUGE_SWEEP_DEG) * Math.PI) / 180
+      const activeDeg = GAUGE_START_DEG + Math.max(2, s.gaugeProgress * GAUGE_SWEEP_DEG)
+      const activeRad = (activeDeg * Math.PI) / 180
+      const targetDeg = GAUGE_START_DEG + s.targetProgress * GAUGE_SWEEP_DEG
+      const targetRad = (targetDeg * Math.PI) / 180
+
+      // 1. Overdrive / Win / Plasma Radial Bloom
+      const bloomRadius = s.isGoldOverdrive ? 156 : s.lastOutcome === 'win' && !s.rolling ? 142 : 128
+      const bloomGrad = ctx.createRadialGradient(GAUGE_CX, GAUGE_CY, 18, GAUGE_CX, GAUGE_CY, bloomRadius)
+      if (s.isGoldOverdrive) {
+        bloomGrad.addColorStop(0, `rgba(255, 206, 0, ${(0.22 + pulse * 0.14).toFixed(3)})`)
+        bloomGrad.addColorStop(0.55, `rgba(0, 231, 1, ${(0.1 + pulse * 0.06).toFixed(3)})`)
+        bloomGrad.addColorStop(1, 'rgba(255, 206, 0, 0)')
+      } else if (s.lastOutcome === 'win' && !s.rolling) {
+        bloomGrad.addColorStop(0, `rgba(0, 231, 1, ${(0.18 + pulse * 0.1).toFixed(3)})`)
+        bloomGrad.addColorStop(0.6, 'rgba(16, 185, 129, 0.06)')
+        bloomGrad.addColorStop(1, 'rgba(0, 231, 1, 0)')
+      } else if (s.lastOutcome === 'lose' && !s.rolling) {
+        bloomGrad.addColorStop(0, 'rgba(237, 65, 99, 0.18)')
+        bloomGrad.addColorStop(1, 'rgba(237, 65, 99, 0)')
+      } else {
+        bloomGrad.addColorStop(0, `rgba(56, 189, 248, ${(0.12 + pulse * 0.06).toFixed(3)})`)
+        bloomGrad.addColorStop(1, 'rgba(56, 189, 248, 0)')
+      }
+      ctx.beginPath()
+      ctx.arc(GAUGE_CX, GAUGE_CY, bloomRadius, 0, Math.PI * 2)
+      ctx.fillStyle = bloomGrad
+      ctx.fill()
+
+      // 2. Outer Brushed-Chrome Bezel Ring
+      ctx.beginPath()
+      ctx.arc(GAUGE_CX, GAUGE_CY, GAUGE_R + 18, startRad, endRad)
+      ctx.strokeStyle = s.isGoldOverdrive
+        ? `rgba(251, 191, 36, ${(0.48 + pulse * 0.28).toFixed(3)})`
+        : 'rgba(148, 163, 184, 0.24)'
+      ctx.lineWidth = s.isGoldOverdrive ? 2.5 : 2
+      ctx.lineCap = 'round'
+      ctx.stroke()
+
+      // 3. Graduated Illuminated Telemetry Ticks
+      const tickCount = 24
+      for (let idx = 0; idx <= tickCount; idx += 1) {
+        const frac = idx / tickCount
+        const deg = GAUGE_START_DEG + frac * GAUGE_SWEEP_DEG
+        const isMajor = idx % 6 === 0
+        const isMid = idx % 2 === 0
+        const lit = frac <= s.gaugeProgress + 0.005
+        const p1 = polarToCartesian(GAUGE_CX, GAUGE_CY, GAUGE_R + 11.5, deg)
+        const p2 = polarToCartesian(
+          GAUGE_CX,
+          GAUGE_CY,
+          GAUGE_R + (isMajor ? 21 : isMid ? 17.5 : 14.5),
+          deg,
+        )
+        ctx.save()
+        ctx.beginPath()
+        ctx.moveTo(p1.x, p1.y)
+        ctx.lineTo(p2.x, p2.y)
+        if (lit) {
+          ctx.strokeStyle = s.isGoldOverdrive
+            ? '#fde047'
+            : s.gaugeStrokeColor
+          ctx.globalAlpha = isMajor ? 0.95 : 0.65
+          ctx.shadowColor = s.gaugeStrokeColor
+          ctx.shadowBlur = isMajor ? 7 : 4
+        } else {
+          ctx.strokeStyle = isMajor ? 'rgba(226, 232, 240, 0.44)' : 'rgba(148, 163, 184, 0.22)'
+        }
+        ctx.lineWidth = isMajor ? 2 : isMid ? 1.35 : 0.9
+        ctx.lineCap = 'round'
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      // 4. Recessed Obsidian Pressure Track
+      ctx.beginPath()
+      ctx.arc(GAUGE_CX, GAUGE_CY, GAUGE_R, startRad, endRad)
+      ctx.strokeStyle = 'rgba(15, 33, 46, 0.95)'
+      ctx.lineWidth = 16
+      ctx.lineCap = 'round'
+      ctx.stroke()
+
+      ctx.beginPath()
+      ctx.arc(GAUGE_CX, GAUGE_CY, GAUGE_R, startRad, endRad)
+      ctx.strokeStyle = 'rgba(51, 65, 85, 0.55)'
+      ctx.lineWidth = 11.5
+      ctx.lineCap = 'round'
+      ctx.stroke()
+
+      // 5. Layered Sweeping Neon Plasma Progress Arc
+      const arcGrad = ctx.createLinearGradient(
+        GAUGE_CX - GAUGE_R,
+        GAUGE_CY + GAUGE_R * 0.6,
+        GAUGE_CX + GAUGE_R,
+        GAUGE_CY - GAUGE_R * 0.6,
+      )
+      const gradStart =
+        s.lastOutcome === 'lose' && !s.rolling
+          ? '#9f1239'
+          : s.isGoldOverdrive
+            ? '#00e701'
+            : s.lastOutcome === 'win' && !s.rolling
+              ? '#059669'
+              : '#0284c7'
+      arcGrad.addColorStop(0, gradStart)
+      arcGrad.addColorStop(1, s.gaugeStrokeColor)
+
+      // Atmospheric outer plasma glow pass
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(GAUGE_CX, GAUGE_CY, GAUGE_R, startRad, activeRad)
+      ctx.strokeStyle = s.gaugeStrokeColor
+      ctx.globalAlpha = 0.28 + pulse * 0.16
+      ctx.lineWidth = 18
+      ctx.lineCap = 'round'
+      ctx.shadowColor = s.gaugeStrokeColor
+      ctx.shadowBlur = s.isGoldOverdrive ? 26 : 18
+      ctx.stroke()
+      ctx.restore()
+
+      // Primary neon arc stroke
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(GAUGE_CX, GAUGE_CY, GAUGE_R, startRad, activeRad)
+      ctx.strokeStyle = arcGrad
+      ctx.lineWidth = 12
+      ctx.lineCap = 'round'
+      ctx.shadowColor = s.gaugeStrokeColor
+      ctx.shadowBlur = 12
+      ctx.stroke()
+      ctx.restore()
+
+      // Inner incandescent plasma filament
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(GAUGE_CX, GAUGE_CY, GAUGE_R, startRad, activeRad)
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)'
+      ctx.lineWidth = 2.6
+      ctx.lineCap = 'round'
+      ctx.stroke()
+      ctx.restore()
+
+      // Orbiting plasma energy pips along active arc when live
+      if (!s.reducedMotion && s.gaugeProgress > 0.04) {
+        for (let i = 0; i < 3; i += 1) {
+          const frac = ((tSec * (s.rolling ? 0.95 : 0.42) + i * 0.333) % 1) * s.gaugeProgress
+          const pDeg = GAUGE_START_DEG + frac * GAUGE_SWEEP_DEG
+          const pt = polarToCartesian(GAUGE_CX, GAUGE_CY, GAUGE_R, pDeg)
+          ctx.beginPath()
+          ctx.arc(pt.x, pt.y, 2.2, 0, Math.PI * 2)
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.85)'
+          ctx.fill()
+        }
+      }
+
+      // 6. Glowing Target Threshold Marker Notch
+      const tInner = polarToCartesian(GAUGE_CX, GAUGE_CY, GAUGE_R - 14, targetDeg)
+      const tOuter = polarToCartesian(GAUGE_CX, GAUGE_CY, GAUGE_R + 14, targetDeg)
+      ctx.save()
+      ctx.beginPath()
+      ctx.moveTo(tInner.x, tInner.y)
+      ctx.lineTo(tOuter.x, tOuter.y)
+      ctx.strokeStyle = '#fbbf24'
+      ctx.lineWidth = 3.2
+      ctx.lineCap = 'round'
+      ctx.shadowColor = '#fbbf24'
+      ctx.shadowBlur = 10
+      ctx.stroke()
+
+      const tTip = polarToCartesian(GAUGE_CX, GAUGE_CY, GAUGE_R + 17.5, targetDeg)
+      ctx.beginPath()
+      ctx.arc(tTip.x, tTip.y, 2.6, 0, Math.PI * 2)
+      ctx.fillStyle = '#fef08a'
+      ctx.fill()
+      ctx.restore()
+
+      // 7. Leading Rocket-Tip Luminous Plasma Beacon
+      const tipPos = polarToCartesian(GAUGE_CX, GAUGE_CY, GAUGE_R, activeDeg)
+      const beaconR = 11 + pulse * 4
+      const beaconGrad = ctx.createRadialGradient(tipPos.x, tipPos.y, 1, tipPos.x, tipPos.y, beaconR)
+      beaconGrad.addColorStop(0, '#ffffff')
+      beaconGrad.addColorStop(0.35, s.gaugeStrokeColor)
+      beaconGrad.addColorStop(1, 'rgba(56, 189, 248, 0)')
+      ctx.beginPath()
+      ctx.arc(tipPos.x, tipPos.y, beaconR, 0, Math.PI * 2)
+      ctx.fillStyle = beaconGrad
+      ctx.fill()
+
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(tipPos.x, tipPos.y, 5.5, 0, Math.PI * 2)
+      ctx.fillStyle = '#ffffff'
+      ctx.strokeStyle = s.gaugeStrokeColor
+      ctx.lineWidth = 2.6
+      ctx.shadowColor = s.gaugeStrokeColor
+      ctx.shadowBlur = 10
+      ctx.fill()
+      ctx.stroke()
+      ctx.restore()
+
+      // Subtle inner dashed telemetry ring
+      ctx.save()
+      ctx.beginPath()
+      ctx.setLineDash([2, 6])
+      ctx.arc(GAUGE_CX, GAUGE_CY, GAUGE_R - 20, startRad, endRad)
+      ctx.strokeStyle = s.isGoldOverdrive ? 'rgba(253, 224, 71, 0.32)' : 'rgba(148, 163, 184, 0.16)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+      ctx.restore()
+
+      // 8. Crisp Monospace Scale End Labels
+      ctx.save()
+      ctx.font = '700 11px "JetBrains Mono", ui-monospace, SFMono-Regular, monospace'
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.78)'
+      ctx.textBaseline = 'alphabetic'
+      ctx.textAlign = 'left'
+      ctx.fillText('1.00×', 52, 240)
+      ctx.textAlign = 'right'
+      const maxLabel = s.gaugeMaxMult >= 100 ? `${Math.round(s.gaugeMaxMult)}×` : `${s.gaugeMaxMult.toFixed(1)}×`
+      ctx.fillText(maxLabel, 288, 240)
+      ctx.restore()
+
+      // Subtle angle marker check for targetRad reference
+      void targetRad
+
+      ctx.restore()
+    }
+
+    if (reducedMotion) {
+      draw(0)
+      const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => draw(0)) : null
+      ro?.observe(canvas)
+      return () => {
+        ro?.disconnect()
+      }
+    }
+
+    const tick = (now: number) => {
+      draw(now)
+      rafId = window.requestAnimationFrame(tick)
+    }
+    rafId = window.requestAnimationFrame(tick)
+    return () => {
+      window.cancelAnimationFrame(rafId)
+    }
+  }, [
+    gaugeProgress,
+    targetProgress,
+    gaugeMaxMult,
+    gaugeStrokeColor,
+    rolling,
+    lastOutcome,
+    isGoldOverdrive,
+    reducedMotion,
+  ])
+
+  return <canvas ref={canvasRef} aria-hidden="true" className="block h-full w-full" />
 }
 
 type LimboOutcomeReadout = {
@@ -331,14 +715,6 @@ export function LimboGame() {
   const gaugeProgress = clamp(Math.log10(Math.max(1, displayValue)) / Math.max(0.1, logMax), 0, 1)
   const targetProgress = clamp(Math.log10(Math.max(1.01, target)) / Math.max(0.1, logMax), 0.06, 0.94)
 
-  const activeEndDeg = GAUGE_START_DEG + Math.max(2, gaugeProgress * GAUGE_SWEEP_DEG)
-  const targetDeg = GAUGE_START_DEG + targetProgress * GAUGE_SWEEP_DEG
-  const trackArcPath = describeArc(GAUGE_CX, GAUGE_CY, GAUGE_R, GAUGE_START_DEG, GAUGE_START_DEG + GAUGE_SWEEP_DEG)
-  const activeArcPath = describeArc(GAUGE_CX, GAUGE_CY, GAUGE_R, GAUGE_START_DEG, activeEndDeg)
-  const tipPos = polarToCartesian(GAUGE_CX, GAUGE_CY, GAUGE_R, activeEndDeg)
-  const targetInner = polarToCartesian(GAUGE_CX, GAUGE_CY, GAUGE_R - 13, targetDeg)
-  const targetOuter = polarToCartesian(GAUGE_CX, GAUGE_CY, GAUGE_R + 13, targetDeg)
-
   const isGoldOverdrive = !rolling && lastOutcome === 'win' && Boolean(lastSummary?.overdrive)
 
   const gaugeStrokeColor = rolling
@@ -474,7 +850,7 @@ export function LimboGame() {
               <span>{winStreak}× STREAK</span>
             </motion.div>
 
-            {/* Compact SVG Live Session Profit Sparkline */}
+            {/* Compact Canvas Live Session Profit Sparkline */}
             <LimboProfitSparkline points={profitHistory} />
           </div>
 
@@ -612,135 +988,16 @@ export function LimboGame() {
               />
             )}
 
-            <svg
-              viewBox="0 0 340 276"
-              className="h-full w-full overflow-visible"
-              aria-hidden="true"
-            >
-              <defs>
-                <filter id="limbo-gauge-glow" x="-30%" y="-30%" width="160%" height="160%">
-                  <feGaussianBlur stdDeviation="5" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-                <linearGradient id="limbo-arc-grad" x1="0%" y1="100%" x2="100%" y2="0%">
-                  <stop
-                    offset="0%"
-                    stopColor={
-                      lastOutcome === 'lose' && !rolling
-                        ? '#9f1239'
-                        : isGoldOverdrive
-                          ? '#00e701'
-                          : lastOutcome === 'win' && !rolling
-                            ? '#059669'
-                            : '#0284c7'
-                    }
-                  />
-                  <stop offset="100%" stopColor={gaugeStrokeColor} />
-                </linearGradient>
-              </defs>
-
-              {/* Outer Brushed-Chrome Bezel Ring */}
-              <path
-                d={describeArc(GAUGE_CX, GAUGE_CY, GAUGE_R + 18, GAUGE_START_DEG, GAUGE_START_DEG + GAUGE_SWEEP_DEG)}
-                fill="none"
-                stroke={isGoldOverdrive ? 'rgba(251, 191, 36, 0.52)' : 'rgba(148, 163, 184, 0.22)'}
-                strokeWidth={isGoldOverdrive ? '2.5' : '2'}
-                strokeLinecap="round"
-              />
-
-              {/* Graduated Telemetry Ticks */}
-              {Array.from({ length: 13 }, (_, idx) => {
-                const frac = idx / 12
-                const deg = GAUGE_START_DEG + frac * GAUGE_SWEEP_DEG
-                const p1 = polarToCartesian(GAUGE_CX, GAUGE_CY, GAUGE_R + 12, deg)
-                const p2 = polarToCartesian(GAUGE_CX, GAUGE_CY, GAUGE_R + (idx % 3 === 0 ? 20 : 16), deg)
-                return (
-                  <line
-                    key={idx}
-                    x1={p1.x}
-                    y1={p1.y}
-                    x2={p2.x}
-                    y2={p2.y}
-                    stroke={
-                      isGoldOverdrive && idx % 3 === 0
-                        ? 'rgba(253, 224, 71, 0.72)'
-                        : idx % 3 === 0
-                          ? 'rgba(226, 232, 240, 0.45)'
-                          : 'rgba(148, 163, 184, 0.25)'
-                    }
-                    strokeWidth={idx % 3 === 0 ? 1.8 : 1}
-                    strokeLinecap="round"
-                  />
-                )
-              })}
-
-              {/* Recessed Obsidian Pressure Track */}
-              <path
-                d={trackArcPath}
-                fill="none"
-                stroke="rgba(15, 33, 46, 0.95)"
-                strokeWidth="16"
-                strokeLinecap="round"
-              />
-              <path
-                d={trackArcPath}
-                fill="none"
-                stroke="rgba(51, 65, 85, 0.55)"
-                strokeWidth="12"
-                strokeLinecap="round"
-              />
-
-              {/* Sweeping Illuminated Rocket-Multiplier Pressure Arc */}
-              <path
-                d={activeArcPath}
-                fill="none"
-                stroke="url(#limbo-arc-grad)"
-                strokeWidth="12"
-                strokeLinecap="round"
-                filter="url(#limbo-gauge-glow)"
-              />
-
-              {/* Target Threshold Marker Notch */}
-              <line
-                x1={targetInner.x}
-                y1={targetInner.y}
-                x2={targetOuter.x}
-                y2={targetOuter.y}
-                stroke="#fbbf24"
-                strokeWidth="3"
-                strokeLinecap="round"
-              />
-
-              {/* Leading Rocket-Tip Glowing Beacon Dot */}
-              <circle cx={tipPos.x} cy={tipPos.y} r="10" fill={gaugeStrokeColor} fillOpacity="0.28" />
-              <circle cx={tipPos.x} cy={tipPos.y} r="5.5" fill="#ffffff" stroke={gaugeStrokeColor} strokeWidth="2.5" />
-
-              {/* Scale End Labels */}
-              <text
-                x="52"
-                y="240"
-                fill="rgba(148,163,184,0.75)"
-                fontSize="11"
-                fontWeight="700"
-                fontFamily="JetBrains Mono, ui-monospace, monospace"
-              >
-                1.00×
-              </text>
-              <text
-                x="288"
-                y="240"
-                textAnchor="end"
-                fill="rgba(148,163,184,0.75)"
-                fontSize="11"
-                fontWeight="700"
-                fontFamily="JetBrains Mono, ui-monospace, monospace"
-              >
-                {gaugeMaxMult >= 100 ? `${Math.round(gaugeMaxMult)}×` : `${gaugeMaxMult.toFixed(1)}×`}
-              </text>
-            </svg>
+            <LimboOrbitalPlasmaGauge
+              gaugeProgress={gaugeProgress}
+              targetProgress={targetProgress}
+              gaugeMaxMult={gaugeMaxMult}
+              gaugeStrokeColor={gaugeStrokeColor}
+              rolling={rolling}
+              lastOutcome={lastOutcome}
+              isGoldOverdrive={isGoldOverdrive}
+              reducedMotion={reducedMotion}
+            />
 
             {/* Centered Rocket Odometer Readout Inside Gauge */}
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center pt-5">

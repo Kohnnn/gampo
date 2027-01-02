@@ -62,25 +62,81 @@ function splitWeaponLabel(label: string): { weapon: string; finish: string } {
   }
 }
 
-function WeaponSilhouette({ color, compact }: { color: string; compact: boolean }) {
+function PaintedCaseFallback({
+  color,
+  compact,
+  rarity,
+  isWinner,
+}: {
+  color: string
+  compact: boolean
+  rarity?: string
+  isWinner: boolean
+}) {
+  const [coverFailed, setCoverFailed] = useState(false)
+  const label = (rarity || 'CRATE').toUpperCase()
+
+  if (coverFailed) {
+    return (
+      <span
+        aria-hidden="true"
+        className={`inline-flex items-center gap-1.5 rounded-full border font-black uppercase tracking-wider text-white transition-transform duration-300 ${
+          compact ? 'px-2.5 py-1 text-[8px]' : 'px-3 py-1.5 text-[9.5px]'
+        } ${isWinner ? 'scale-105' : ''}`}
+        style={{
+          borderColor: `${color}99`,
+          background: `radial-gradient(circle at 30% 25%, ${color}44, rgba(9, 17, 25, 0.94))`,
+          boxShadow: `0 0 14px ${color}44, inset 0 1px 0 rgba(255,255,255,0.22)`,
+        }}
+      >
+        <span
+          className="h-1.5 w-1.5 rounded-full"
+          style={{ backgroundColor: color, boxShadow: `0 0 8px ${color}` }}
+        />
+        {label}
+      </span>
+    )
+  }
+
   return (
-    <svg
-      viewBox="0 0 120 56"
-      fill="none"
+    <div
       aria-hidden="true"
-      className={compact ? 'h-9 w-20' : 'h-14 w-28'}
-      style={{ filter: `drop-shadow(0 0 10px ${color}66)` }}
+      className={`relative overflow-hidden rounded-lg border transition-transform duration-300 ${
+        compact ? 'h-[44px] w-[78px]' : 'h-[68px] w-[112px]'
+      } ${isWinner ? 'scale-105' : ''}`}
+      style={{
+        borderColor: `${color}88`,
+        background: `radial-gradient(circle at 50% 35%, ${color}3d, #0b1620 75%)`,
+        boxShadow: isWinner
+          ? `0 0 16px ${color}77, inset 0 0 12px ${color}33`
+          : `0 0 10px ${color}33, inset 0 1px 0 rgba(255,255,255,0.18)`,
+      }}
     >
-      <path
-        d="M10 31 L22 25 L54 25 L62 18 L92 18 L96 22 L112 22 L112 26 L95 26 L91 30 L74 30 L71 42 L61 42 L63 31 L48 31 L44 39 L37 39 L39 31 L26 31 L16 40 L8 37 Z"
-        fill={color}
-        fillOpacity="0.22"
-        stroke={color}
-        strokeWidth="1.8"
-        strokeLinejoin="round"
+      <img
+        src="/assets/games/covers/cases.webp"
+        alt=""
+        loading="eager"
+        decoding="async"
+        draggable={false}
+        onError={() => setCoverFailed(true)}
+        className="h-full w-full select-none object-cover opacity-90"
       />
-      <rect x="64" y="13" width="16" height="4" rx="1.5" fill={color} fillOpacity="0.55" />
-    </svg>
+      {/* Radial rarity aura */}
+      <span
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background: `radial-gradient(circle at 50% 30%, ${color}3a, transparent 68%)`,
+        }}
+      />
+      {/* Subtle diagonal gloss sheen */}
+      <span
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'linear-gradient(135deg, rgba(255,255,255,0.25) 0%, rgba(255,255,255,0.04) 40%, transparent 58%)',
+        }}
+      />
+    </div>
   )
 }
 
@@ -88,12 +144,14 @@ function ReelTileImage({
   src,
   alt,
   tintHex,
+  rarity,
   compact,
   isWinner,
 }: {
   src?: string
   alt: string
   tintHex: string
+  rarity?: string
   compact: boolean
   isWinner: boolean
 }) {
@@ -112,7 +170,14 @@ function ReelTileImage({
         : null
 
   if (!activeSrc || stage === 'fallback') {
-    return <WeaponSilhouette color={tintHex} compact={compact} />
+    return (
+      <PaintedCaseFallback
+        color={tintHex}
+        compact={compact}
+        rarity={rarity}
+        isWinner={isWinner}
+      />
+    )
   }
 
   return (
@@ -378,6 +443,7 @@ export function PixiCaseReel({
                       src={entry.image}
                       alt={entry.label}
                       tintHex={tintHex}
+                      rarity={entry.rarity}
                       compact={compact}
                       isWinner={isWinnerTile}
                     />

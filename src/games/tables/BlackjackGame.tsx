@@ -294,47 +294,190 @@ function GlowingShoeCorner({ remaining }: { remaining: number }) {
   )
 }
 
+function drawQuadraticCurvedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  p0: { x: number; y: number },
+  p1: { x: number; y: number },
+  p2: { x: number; y: number },
+  letterSpacing: number,
+) {
+  const samples = 240
+  const lut: Array<{ t: number; s: number; x: number; y: number; angle: number }> = []
+  let accum = 0
+  let prevX = p0.x
+  let prevY = p0.y
+
+  for (let i = 0; i <= samples; i += 1) {
+    const t = i / samples
+    const omt = 1 - t
+    const x = omt * omt * p0.x + 2 * omt * t * p1.x + t * t * p2.x
+    const y = omt * omt * p0.y + 2 * omt * t * p1.y + t * t * p2.y
+    const dx = 2 * omt * (p1.x - p0.x) + 2 * t * (p2.x - p1.x)
+    const dy = 2 * omt * (p1.y - p0.y) + 2 * t * (p2.y - p1.y)
+    if (i > 0) {
+      accum += Math.hypot(x - prevX, y - prevY)
+    }
+    lut.push({ t, s: accum, x, y, angle: Math.atan2(dy, dx) })
+    prevX = x
+    prevY = y
+  }
+
+  const totalArcLen = accum
+  const chars = Array.from(text)
+  const widths = chars.map((ch) => ctx.measureText(ch).width)
+  const totalTextWidth =
+    widths.reduce((sum, w) => sum + w, 0) + Math.max(0, chars.length - 1) * letterSpacing
+
+  const sampleAtArcLen = (targetS: number) => {
+    const clamped = Math.max(0, Math.min(totalArcLen, targetS))
+    let lo = 0
+    let hi = lut.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (lut[mid].s < clamped) lo = mid + 1
+      else hi = mid
+    }
+    return lut[lo]
+  }
+
+  let cursor = (totalArcLen - totalTextWidth) * 0.5
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i]
+    const cw = widths[i]
+    const midS = cursor + cw * 0.5
+    const pt = sampleAtArcLen(midS)
+    ctx.save()
+    ctx.translate(pt.x, pt.y)
+    ctx.rotate(pt.angle)
+    ctx.fillText(ch, 0, 0)
+    ctx.restore()
+    cursor += cw + letterSpacing
+  }
+}
+
 function EmeraldFeltRibbonArc() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const draw = () => {
+      const rect = canvas.getBoundingClientRect()
+      const cssW = Math.max(200, rect.width || 560)
+      const cssH = (cssW * 92) / 560
+      const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2.5)
+
+      const targetW = Math.round(cssW * dpr)
+      const targetH = Math.round(cssH * dpr)
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW
+        canvas.height = targetH
+      }
+
+      const scale = cssW / 560
+      ctx.save()
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, cssW, cssH)
+      ctx.scale(scale, scale)
+
+      // Arched Macau dark-emerald velvet plaque
+      const plaqueGrad = ctx.createLinearGradient(0, 10, 0, 90)
+      plaqueGrad.addColorStop(0, 'rgba(6, 39, 27, 0.62)')
+      plaqueGrad.addColorStop(0.55, 'rgba(5, 31, 22, 0.48)')
+      plaqueGrad.addColorStop(1, 'rgba(3, 21, 15, 0.54)')
+
+      const goldRimGrad = ctx.createLinearGradient(16, 10, 544, 10)
+      goldRimGrad.addColorStop(0, 'rgba(214, 178, 94, 0.22)')
+      goldRimGrad.addColorStop(0.22, 'rgba(245, 212, 126, 0.55)')
+      goldRimGrad.addColorStop(0.5, 'rgba(255, 232, 163, 0.72)')
+      goldRimGrad.addColorStop(0.78, 'rgba(245, 212, 126, 0.55)')
+      goldRimGrad.addColorStop(1, 'rgba(214, 178, 94, 0.22)')
+
+      ctx.beginPath()
+      ctx.moveTo(16, 10)
+      ctx.quadraticCurveTo(280, 74, 544, 10)
+      ctx.lineTo(532, 37)
+      ctx.quadraticCurveTo(280, 98, 28, 37)
+      ctx.closePath()
+      ctx.fillStyle = plaqueGrad
+      ctx.fill()
+      ctx.strokeStyle = goldRimGrad
+      ctx.lineWidth = 1.35
+      ctx.stroke()
+
+      // Subtle inner gold filigree hairline
+      ctx.beginPath()
+      ctx.moveTo(25, 15)
+      ctx.quadraticCurveTo(280, 78, 535, 15)
+      ctx.strokeStyle = 'rgba(255, 232, 163, 0.14)'
+      ctx.lineWidth = 0.85
+      ctx.stroke()
+
+      // Metallic-gold arched primary typography
+      const goldTextGrad = ctx.createLinearGradient(70, 20, 490, 62)
+      goldTextGrad.addColorStop(0, 'rgba(222, 190, 108, 0.86)')
+      goldTextGrad.addColorStop(0.5, 'rgba(255, 236, 174, 0.96)')
+      goldTextGrad.addColorStop(1, 'rgba(222, 190, 108, 0.86)')
+
+      ctx.save()
+      ctx.font = '800 10px Inter, system-ui, -apple-system, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillStyle = goldTextGrad
+      ctx.shadowColor = 'rgba(2, 14, 10, 0.82)'
+      ctx.shadowBlur = 3
+      ctx.shadowOffsetY = 1
+      drawQuadraticCurvedText(
+        ctx,
+        'BLACKJACK PAYS 3 TO 2 · DEALER STANDS ON ALL 17s · VIP TABLE',
+        { x: 24, y: 20 },
+        { x: 280, y: 82 },
+        { x: 536, y: 20 },
+        2.1,
+      )
+      ctx.restore()
+
+      // Secondary jade-silver-gold arched typography
+      ctx.save()
+      ctx.font = '700 8.8px Inter, system-ui, -apple-system, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillStyle = 'rgba(181, 214, 196, 0.78)'
+      ctx.shadowColor = 'rgba(2, 14, 10, 0.75)'
+      ctx.shadowBlur = 2.5
+      ctx.shadowOffsetY = 1
+      drawQuadraticCurvedText(
+        ctx,
+        'PERFECT PAIRS 25:1 · 21+3 POKER 100:1 · INSURANCE 2:1',
+        { x: 88, y: 47 },
+        { x: 280, y: 94 },
+        { x: 472, y: 47 },
+        2.0,
+      )
+      ctx.restore()
+
+      ctx.restore()
+    }
+
+    draw()
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => draw()) : null
+    ro?.observe(canvas)
+    return () => {
+      ro?.disconnect()
+    }
+  }, [])
+
   return (
     <div className="pointer-events-none mx-auto flex w-full max-w-[560px] select-none flex-col items-center justify-center py-0.5">
-      <svg viewBox="0 0 560 92" className="h-auto w-full overflow-visible" aria-hidden="true">
-        <defs>
-          <path id="bj-velvet-arc-top" d="M 24,20 Q 280,82 536,20" fill="none" />
-          <path id="bj-velvet-arc-sub" d="M 88,47 Q 280,94 472,47" fill="none" />
-        </defs>
-        <path
-          d="M 16,10 Q 280,74 544,10 L 532,37 Q 280,98 28,37 Z"
-          fill="#052117"
-          fillOpacity="0.42"
-          stroke="#d6b25e"
-          strokeOpacity="0.34"
-          strokeWidth="1.25"
-        />
-        <text
-          fill="#e2c67c"
-          fillOpacity="0.76"
-          fontSize="10"
-          fontWeight="800"
-          letterSpacing="2.2"
-          fontFamily="Inter, system-ui, sans-serif"
-        >
-          <textPath href="#bj-velvet-arc-top" startOffset="50%" textAnchor="middle">
-            BLACKJACK PAYS 3 TO 2 · DEALER STANDS ON ALL 17s · VIP TABLE
-          </textPath>
-        </text>
-        <text
-          fill="#a9c9b8"
-          fillOpacity="0.62"
-          fontSize="8.8"
-          fontWeight="700"
-          letterSpacing="2.2"
-          fontFamily="Inter, system-ui, sans-serif"
-        >
-          <textPath href="#bj-velvet-arc-sub" startOffset="50%" textAnchor="middle">
-            PERFECT PAIRS 25:1 · 21+3 POKER 100:1 · INSURANCE 2:1
-          </textPath>
-        </text>
-      </svg>
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className="block aspect-[560/92] w-full"
+      />
     </div>
   )
 }

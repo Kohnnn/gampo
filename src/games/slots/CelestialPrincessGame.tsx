@@ -797,8 +797,74 @@ function getMultTierPalette(mult: number): {
 }
 
 // ---------------------------------------------------------------------------
-// Painted AAA WebP Celestial Jewels + Graceful SVG Fallback
+// Painted AAA WebP Celestial Jewels + Metallic Gem Tile Fallback
 // ---------------------------------------------------------------------------
+
+function CelestialSymbolFallbackTile({ id, mult }: { id: SymbolId; mult: number }) {
+  const meta = SYMBOL_META[id]
+  if (id === 'mult') {
+    const pal = getMultTierPalette(mult)
+    return (
+      <div
+        className="relative flex h-[90%] w-[90%] flex-col items-center justify-center rounded-xl border-2 px-1 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_4px_14px_rgba(0,0,0,0.55)]"
+        style={{
+          borderColor: pal.rim,
+          background: `radial-gradient(circle at 35% 25%, ${pal.heartStart}, ${pal.heartEnd} 82%)`,
+          boxShadow: `0 0 14px ${pal.wingFill}77, inset 0 1px 0 rgba(255,255,255,0.45)`,
+        }}
+      >
+        <Sparkles className="mb-0.5 h-3 w-3 opacity-85" style={{ color: pal.text }} />
+        <span
+          className="font-black leading-none tracking-tight tabular-nums text-[12px] sm:text-[15px]"
+          style={{ color: pal.text, textShadow: '0 1px 4px rgba(15,23,42,0.92)' }}
+        >
+          {mult > 0 ? `${mult}×` : '×'}
+        </span>
+      </div>
+    )
+  }
+
+  if (id === 'scatter') {
+    return (
+      <div
+        className="relative flex h-[90%] w-[90%] flex-col items-center justify-center rounded-xl border-2 border-amber-300/90 bg-[radial-gradient(circle_at_35%_25%,#fef08a_0%,#f472b6_42%,#312e81_100%)] px-1 text-center shadow-[0_0_16px_rgba(254,240,138,0.65),inset_0_1px_0_rgba(255,255,255,0.5)]"
+      >
+        <Crown className="h-5 w-5 text-amber-100 drop-shadow-[0_2px_4px_rgba(0,0,0,0.75)]" />
+        <span className="mt-0.5 rounded-full border border-amber-300/80 bg-indigo-950/90 px-1.5 py-[1px] text-[7px] font-black uppercase tracking-wider text-amber-200">
+          SCATTER
+        </span>
+      </div>
+    )
+  }
+
+  const Icon =
+    id === 'sun-crown'
+      ? Crown
+      : id === 'heart-scepter'
+        ? Wand2
+        : id === 'sapphire-star' || id === 'star-chalice'
+          ? Star
+          : Sparkles
+
+  return (
+    <div
+      className="relative flex h-[90%] w-[90%] flex-col items-center justify-center overflow-hidden rounded-xl border px-1 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_4px_12px_rgba(0,0,0,0.5)]"
+      style={{
+        borderColor: `${meta.accent}b3`,
+        background: `linear-gradient(145deg, ${meta.accent}44 0%, rgba(15, 23, 42, 0.92) 72%)`,
+        boxShadow: `0 0 12px ${meta.glow}, inset 0 1px 0 rgba(255,255,255,0.35)`,
+      }}
+    >
+      <Icon
+        className="h-4 w-4 sm:h-5 sm:w-5"
+        style={{ color: meta.accent, filter: `drop-shadow(0 0 6px ${meta.glow})` }}
+      />
+      <span className="mt-0.5 max-w-full truncate text-[8px] font-black uppercase tracking-wider text-white/90 sm:text-[9px]">
+        {meta.short}
+      </span>
+    </div>
+  )
+}
 
 function CelestialSymbolArt({ id, mult }: { id: SymbolId; mult: number }) {
   const meta = SYMBOL_META[id]
@@ -806,7 +872,7 @@ function CelestialSymbolArt({ id, mult }: { id: SymbolId; mult: number }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
 
   if (failedSrc === assetUrl) {
-    return <CelestialSymbolSvg id={id} mult={mult} />
+    return <CelestialSymbolFallbackTile id={id} mult={mult} />
   }
 
   if (id === 'scatter') {
@@ -878,395 +944,292 @@ function CelestialSymbolArt({ id, mult }: { id: SymbolId; mult: number }) {
   )
 }
 
-// Bespoke Crisp SVG Celestial Jewels, Relics, Scatter & Winged Heart Bombs (Fallback)
-function CelestialSymbolSvg({ id, mult }: { id: SymbolId; mult: number }) {
-  switch (id) {
-    case 'sun-crown':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_8px_rgba(250,204,21,0.5)]">
-          <defs>
-            <linearGradient id="cp-sun-gold" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fef9c3" />
-              <stop offset="48%" stopColor="#facc15" />
-              <stop offset="100%" stopColor="#b45309" />
-            </linearGradient>
-            <radialGradient id="cp-sun-gem" cx="35%" cy="30%" r="65%">
-              <stop offset="0%" stopColor="#fda4af" />
-              <stop offset="50%" stopColor="#e11d48" />
-              <stop offset="100%" stopColor="#881337" />
-            </radialGradient>
-          </defs>
-          {/* Solar Aura Rays */}
-          <path
-            d="M32 4 L35 14 L45 7 L43 17 L55 15 L48 24 L59 27 L49 32 L15 32 L5 27 L16 24 L9 15 L21 17 L19 7 L29 14 Z"
-            fill="#fde047"
-            opacity="0.34"
-          />
-          {/* Ornate Crown Body */}
-          <path
-            d="M10 47 L14 22 L24 33 L32 14 L40 33 L50 22 L54 47 Z"
-            fill="url(#cp-sun-gold)"
-            stroke="#fef9c3"
-            strokeWidth="1.8"
-            strokeLinejoin="round"
-          />
-          <rect
-            x="11"
-            y="45"
-            width="42"
-            height="9"
-            rx="4"
-            fill="url(#cp-sun-gold)"
-            stroke="#fef08a"
-            strokeWidth="1.5"
-          />
-          {/* Crown Tip Pearls */}
-          <circle cx="14" cy="20" r="3" fill="#fef9c3" />
-          <circle cx="32" cy="11" r="4" fill="#fef9c3" stroke="#f59e0b" strokeWidth="1" />
-          <circle cx="50" cy="20" r="3" fill="#fef9c3" />
-          {/* Center Ruby Medallion */}
-          <path
-            d="M32 28 L38 35 L32 42 L26 35 Z"
-            fill="url(#cp-sun-gem)"
-            stroke="#ffe4e6"
-            strokeWidth="1.2"
-          />
-          <circle cx="21" cy="49.5" r="2.2" fill="#38bdf8" />
-          <circle cx="32" cy="49.5" r="2.6" fill="#fb7185" />
-          <circle cx="43" cy="49.5" r="2.2" fill="#38bdf8" />
-        </svg>
-      )
+// DPR-aware HTML5 Canvas Twilight Cloud Castle Backdrop
+function CelestialCastleBackdropCanvas() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
-    case 'heart-scepter':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_8px_rgba(251,113,133,0.5)]">
-          <defs>
-            <linearGradient id="cp-scep-gold" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fef08a" />
-              <stop offset="55%" stopColor="#f59e0b" />
-              <stop offset="100%" stopColor="#92400e" />
-            </linearGradient>
-            <linearGradient id="cp-scep-heart" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fecdd3" />
-              <stop offset="45%" stopColor="#f43f5e" />
-              <stop offset="100%" stopColor="#9f1239" />
-            </linearGradient>
-          </defs>
-          {/* Angelic Mini Wings */}
-          <path
-            d="M23 26 C11 16 6 22 9 30 C12 34 19 34 24 31 Z"
-            fill="#fef3c7"
-            stroke="#f59e0b"
-            strokeWidth="1.3"
-          />
-          <path
-            d="M41 26 C53 16 58 22 55 30 C52 34 45 34 40 31 Z"
-            fill="#fef3c7"
-            stroke="#f59e0b"
-            strokeWidth="1.3"
-          />
-          {/* Scepter Shaft */}
-          <rect
-            x="29.5"
-            y="34"
-            width="5"
-            height="24"
-            rx="2.5"
-            fill="url(#cp-scep-gold)"
-            stroke="#fef9c3"
-            strokeWidth="1"
-          />
-          <circle cx="32" cy="57" r="4" fill="url(#cp-scep-gold)" stroke="#fef9c3" strokeWidth="1" />
-          {/* Golden Heart Crest Rim */}
-          <path
-            d="M32 39 C20 31 15 22 20 15 C24 10 30 13 32 18 C34 13 40 10 44 15 C49 22 44 31 32 39 Z"
-            fill="url(#cp-scep-gold)"
-            stroke="#fef9c3"
-            strokeWidth="1.4"
-          />
-          {/* Inner Glowing Heart Crystal */}
-          <path
-            d="M32 35 C23 29 19 22 23 17 C26 14 30 16 32 20 C34 16 38 14 41 17 C45 22 41 29 32 35 Z"
-            fill="url(#cp-scep-heart)"
-          />
-          <ellipse cx="26.5" cy="20" rx="2.6" ry="1.6" transform="rotate(-28 26.5 20)" fill="#ffffff" opacity="0.7" />
-        </svg>
-      )
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
 
-    case 'crescent-brooch':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_8px_rgba(56,189,248,0.5)]">
-          <defs>
-            <linearGradient id="cp-brooch-blue" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#bae6fd" />
-              <stop offset="50%" stopColor="#2563eb" />
-              <stop offset="100%" stopColor="#1e1b4b" />
-            </linearGradient>
-            <linearGradient id="cp-brooch-gold" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fef9c3" />
-              <stop offset="55%" stopColor="#eab308" />
-              <stop offset="100%" stopColor="#a16207" />
-            </linearGradient>
-          </defs>
-          <circle cx="32" cy="33" r="22" fill="url(#cp-brooch-blue)" stroke="url(#cp-brooch-gold)" strokeWidth="4" />
-          {/* Golden Crescent */}
-          <path
-            d="M35 15 A17 17 0 1 0 47 44 A13 13 0 1 1 35 15 Z"
-            fill="url(#cp-brooch-gold)"
-            stroke="#fef9c3"
-            strokeWidth="1"
-          />
-          {/* Embedded Star Jewel */}
-          <path
-            d="M38 22 L40.5 28.5 L47 31 L40.5 33.5 L38 40 L35.5 33.5 L29 31 L35.5 28.5 Z"
-            fill="#e0f2fe"
-            stroke="#ffffff"
-            strokeWidth="0.9"
-          />
-          <circle cx="32" cy="11" r="3.2" fill="#fef08a" stroke="#b45309" strokeWidth="1" />
-        </svg>
-      )
+    const draw = () => {
+      const rect = canvas.getBoundingClientRect()
+      const cssW = Math.max(120, rect.width || 1200)
+      const cssH = Math.max(120, rect.height || 520)
+      const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2)
+      const targetW = Math.round(cssW * dpr)
+      const targetH = Math.round(cssH * dpr)
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW
+        canvas.height = targetH
+      }
 
-    case 'star-chalice':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_8px_rgba(192,132,252,0.5)]">
-          <defs>
-            <linearGradient id="cp-chal-purp" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#f3e8ff" />
-              <stop offset="45%" stopColor="#a855f7" />
-              <stop offset="100%" stopColor="#581c87" />
-            </linearGradient>
-            <linearGradient id="cp-chal-gold" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fef08a" />
-              <stop offset="60%" stopColor="#d97706" />
-              <stop offset="100%" stopColor="#78350f" />
-            </linearGradient>
-          </defs>
-          {/* Floating Starlight Above Goblet */}
-          <path
-            d="M32 5 L34.2 11.2 L40.5 13.5 L34.2 15.8 L32 22 L29.8 15.8 L23.5 13.5 L29.8 11.2 Z"
-            fill="#fef08a"
-          />
-          {/* Chalice Cup */}
-          <path
-            d="M17 20 H47 L43 37 C41 42 36 44 32 44 C28 44 23 42 21 37 Z"
-            fill="url(#cp-chal-purp)"
-            stroke="url(#cp-chal-gold)"
-            strokeWidth="2.5"
-            strokeLinejoin="round"
-          />
-          {/* Stem & Pedestal */}
-          <rect x="29" y="43" width="6" height="10" fill="url(#cp-chal-gold)" />
-          <path d="M20 55 H44 L41 51 H23 Z" fill="url(#cp-chal-gold)" stroke="#fef9c3" strokeWidth="1.2" />
-          {/* Rim Highlight & Jewel */}
-          <ellipse cx="32" cy="20" rx="15" ry="3.2" fill="#e9d5ff" stroke="#fde047" strokeWidth="1.5" />
-          <circle cx="32" cy="32" r="4.2" fill="#fef08a" stroke="#7e22ce" strokeWidth="1.2" />
-        </svg>
-      )
+      ctx.save()
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, cssW, cssH)
+      ctx.scale(cssW / 1200, cssH / 520)
 
-    case 'ruby-heart':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_6px_rgba(239,68,68,0.45)]">
-          <defs>
-            <linearGradient id="cp-ruby" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fecaca" />
-              <stop offset="42%" stopColor="#ef4444" />
-              <stop offset="100%" stopColor="#991b1b" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M32 54 C14 42 8 30 13 19 C17 11 26 11 32 19 C38 11 47 11 51 19 C56 30 50 42 32 54 Z"
-            fill="url(#cp-ruby)"
-            stroke="#fecdd3"
-            strokeWidth="2"
-          />
-          {/* Faceted Crystal Lines */}
-          <path d="M32 24 L21 24 L17 31 L32 47 L47 31 L43 24 Z" fill="rgba(255,255,255,0.22)" />
-          <path d="M22 20 L27 25 L20 29 Z" fill="#ffffff" opacity="0.58" />
-        </svg>
-      )
+      // Distant Celestial Castle Spires
+      const spireGrad = ctx.createLinearGradient(0, 135, 0, 360)
+      spireGrad.addColorStop(0, 'rgba(254, 240, 138, 0.52)')
+      spireGrad.addColorStop(1, 'rgba(67, 56, 202, 0.08)')
+      ctx.fillStyle = spireGrad
 
-    case 'sapphire-star':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_6px_rgba(59,130,246,0.48)]">
-          <defs>
-            <linearGradient id="cp-sapph" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#dbeafe" />
-              <stop offset="45%" stopColor="#3b82f6" />
-              <stop offset="100%" stopColor="#1e3a8a" />
-            </linearGradient>
-          </defs>
-          <polygon
-            points="32,7 39,23 56,24 43,35 47,52 32,43 17,52 21,35 8,24 25,23"
-            fill="url(#cp-sapph)"
-            stroke="#bfdbfe"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          />
-          <polygon
-            points="32,16 36,26 46,27 38,34 40,44 32,38 24,44 26,34 18,27 28,26"
-            fill="rgba(255,255,255,0.25)"
-          />
-          <circle cx="32" cy="31" r="4" fill="#eff6ff" opacity="0.7" />
-        </svg>
-      )
+      const spires: ReadonlyArray<readonly [number, number, number]> = [
+        [110, 125, 215],
+        [150, 172, 155],
+        [200, 218, 225],
+        [960, 982, 190],
+        [1015, 1044, 135],
+        [1080, 1102, 210],
+      ]
+      for (const [leftX, tipX, tipY] of spires) {
+        const rightX = tipX + (tipX - leftX)
+        ctx.beginPath()
+        ctx.moveTo(leftX, 360)
+        ctx.lineTo(tipX, tipY)
+        ctx.lineTo(rightX, 360)
+        ctx.closePath()
+        ctx.fill()
 
-    case 'emerald-diamond':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_6px_rgba(16,185,129,0.48)]">
-          <defs>
-            <linearGradient id="cp-emrld" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#d1fae5" />
-              <stop offset="45%" stopColor="#10b981" />
-              <stop offset="100%" stopColor="#064e3b" />
-            </linearGradient>
-          </defs>
-          <polygon
-            points="32,7 53,32 32,57 11,32"
-            fill="url(#cp-emrld)"
-            stroke="#a7f3d0"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          />
-          <polygon points="32,16 44,32 32,48 20,32" fill="rgba(255,255,255,0.22)" />
-          <polygon points="32,7 44,32 32,16" fill="#ffffff" opacity="0.45" />
-        </svg>
-      )
+        // Starlight spire finial gleam
+        const gleam = ctx.createRadialGradient(tipX, tipY, 0.5, tipX, tipY, 10)
+        gleam.addColorStop(0, 'rgba(254, 249, 195, 0.85)')
+        gleam.addColorStop(1, 'rgba(254, 249, 195, 0)')
+        ctx.beginPath()
+        ctx.arc(tipX, tipY, 10, 0, Math.PI * 2)
+        ctx.fillStyle = gleam
+        ctx.fill()
+        ctx.fillStyle = spireGrad
+      }
 
-    case 'amethyst-moon':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_6px_rgba(168,85,247,0.48)]">
-          <defs>
-            <linearGradient id="cp-ameth" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#f3e8ff" />
-              <stop offset="48%" stopColor="#a855f7" />
-              <stop offset="100%" stopColor="#4c1d95" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M42 10 A22 22 0 1 0 51 47 A16 16 0 1 1 42 10 Z"
-            fill="url(#cp-ameth)"
-            stroke="#e9d5ff"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          />
-          <path d="M44 21 L46 26 L51 28 L46 30 L44 35 L42 30 L37 28 L42 26 Z" fill="#fef08a" />
-        </svg>
-      )
+      // Sunset Cloud Silhouettes (Upper Luminous Layer)
+      const cloudGrad = ctx.createLinearGradient(0, 335, 0, 520)
+      cloudGrad.addColorStop(0, 'rgba(253, 230, 138, 0.44)')
+      cloudGrad.addColorStop(0.55, 'rgba(244, 114, 182, 0.28)')
+      cloudGrad.addColorStop(1, 'rgba(30, 27, 75, 0.05)')
 
-    case 'topaz-tear':
-      return (
-        <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_3px_6px_rgba(245,158,11,0.45)]">
-          <defs>
-            <linearGradient id="cp-topaz" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fef9c3" />
-              <stop offset="48%" stopColor="#f59e0b" />
-              <stop offset="100%" stopColor="#92400e" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M32 7 C32 7 50 28 50 40 C50 50 42 57 32 57 C22 57 14 50 14 40 C14 28 32 7 32 7 Z"
-            fill="url(#cp-topaz)"
-            stroke="#fef08a"
-            strokeWidth="2"
-          />
-          <path d="M32 16 L41 38 L32 49 L23 38 Z" fill="rgba(255,255,255,0.25)" />
-          <ellipse cx="26" cy="34" rx="3" ry="6" transform="rotate(14 26 34)" fill="#ffffff" opacity="0.52" />
-        </svg>
-      )
+      ctx.beginPath()
+      ctx.moveTo(0, 430)
+      ctx.quadraticCurveTo(90, 365, 185, 405)
+      ctx.quadraticCurveTo(275, 340, 390, 395)
+      ctx.quadraticCurveTo(510, 355, 620, 400)
+      ctx.quadraticCurveTo(745, 335, 870, 395)
+      ctx.quadraticCurveTo(995, 350, 1105, 390)
+      ctx.quadraticCurveTo(1165, 365, 1200, 395)
+      ctx.lineTo(1200, 520)
+      ctx.lineTo(0, 520)
+      ctx.closePath()
+      ctx.fillStyle = cloudGrad
+      ctx.fill()
 
-    case 'scatter':
-      return (
-        <div className="relative flex h-full w-full items-center justify-center">
-          <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_0_12px_rgba(254,240,138,0.8)]">
-            <defs>
-              <radialGradient id="cp-scat-bg" cx="50%" cy="40%" r="55%">
-                <stop offset="0%" stopColor="#fef9c3" />
-                <stop offset="50%" stopColor="#f472b6" />
-                <stop offset="100%" stopColor="#312e81" />
-              </radialGradient>
-              <linearGradient id="cp-scat-ring" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#fef08a" />
-                <stop offset="50%" stopColor="#f59e0b" />
-                <stop offset="100%" stopColor="#fef08a" />
-              </linearGradient>
-            </defs>
-            {/* Fairy Crest Wings */}
-            <path d="M12 31 C2 19 4 11 16 17 L20 26 Z" fill="#fda4af" stroke="#fef08a" strokeWidth="1.2" />
-            <path d="M52 31 C62 19 60 11 48 17 L44 26 Z" fill="#fda4af" stroke="#fef08a" strokeWidth="1.2" />
-            <circle cx="32" cy="31" r="21" fill="url(#cp-scat-bg)" stroke="url(#cp-scat-ring)" strokeWidth="3.2" />
-            {/* Crowned Starlight Crest */}
-            <path d="M22 25 L26 17 L32 23 L38 17 L42 25 Z" fill="#fef08a" stroke="#b45309" strokeWidth="1" />
-            <path
-              d="M32 24 L35 31 L42 33 L35 36 L32 43 L29 36 L22 33 L29 31 Z"
-              fill="#ffffff"
-              stroke="#fde047"
-              strokeWidth="1"
-            />
-            <rect x="8" y="45" width="48" height="13" rx="6.5" fill="#1e1b4b" stroke="#fde047" strokeWidth="1.5" />
-            <text
-              x="32"
-              y="54.2"
-              textAnchor="middle"
-              fill="#fef08a"
-              fontSize="8.2"
-              fontWeight="900"
-              letterSpacing="0.8"
-            >
-              SCATTER
-            </text>
-          </svg>
-        </div>
-      )
+      // Foreground Deep Indigo Cloud Layer
+      ctx.beginPath()
+      ctx.moveTo(0, 475)
+      ctx.quadraticCurveTo(140, 420, 290, 458)
+      ctx.quadraticCurveTo(440, 410, 610, 452)
+      ctx.quadraticCurveTo(780, 408, 955, 450)
+      ctx.quadraticCurveTo(1090, 422, 1200, 455)
+      ctx.lineTo(1200, 520)
+      ctx.lineTo(0, 520)
+      ctx.closePath()
+      ctx.fillStyle = 'rgba(30, 27, 75, 0.45)'
+      ctx.fill()
 
-    case 'mult': {
-      const pal = getMultTierPalette(mult)
-      return (
-        <div className="relative flex h-full w-full items-center justify-center">
-          <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_0_12px_rgba(250,204,21,0.75)]">
-            <defs>
-              <linearGradient id={`cp-mh-${mult}`} x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor={pal.heartStart} />
-                <stop offset="100%" stopColor={pal.heartEnd} />
-              </linearGradient>
-            </defs>
-            {/* Feathered Golden/Crystal Wings */}
-            <path
-              d="M17 31 C3 22 2 14 13 17 C16 18 19 22 21 26 Z"
-              fill={pal.wingFill}
-              stroke="#ffffff"
-              strokeWidth="1.1"
-            />
-            <path
-              d="M47 31 C61 22 62 14 51 17 C48 18 45 22 43 26 Z"
-              fill={pal.wingFill}
-              stroke="#ffffff"
-              strokeWidth="1.1"
-            />
-            {/* Winged Heart Orb */}
-            <path
-              d="M32 54 C16 43 11 32 15 22 C19 14 27 14 32 21 C37 14 45 14 49 22 C53 32 48 43 32 54 Z"
-              fill={`url(#cp-mh-${mult})`}
-              stroke={pal.rim}
-              strokeWidth="2.2"
-            />
-            <ellipse cx="24" cy="24" rx="4" ry="2.2" transform="rotate(-30 24 24)" fill="#ffffff" opacity="0.55" />
-            <text
-              x="32"
-              y="37"
-              textAnchor="middle"
-              fill={pal.text}
-              fontSize={mult >= 1000 ? '11.5' : mult >= 100 ? '13.5' : '15.5'}
-              fontWeight="900"
-              style={{ paintOrder: 'stroke', stroke: 'rgba(15,23,42,0.85)', strokeWidth: 3 }}
-            >
-              {mult}×
-            </text>
-          </svg>
-        </div>
-      )
+      ctx.restore()
     }
-  }
+
+    draw()
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => draw()) : null
+    ro?.observe(canvas)
+    return () => {
+      ro?.disconnect()
+    }
+  }, [])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="block h-full w-full opacity-55"
+    />
+  )
+}
+
+// 60fps HTML5 Canvas Wand-Origin → Bomb → Top Total Multiplier Starlight Arc Trails
+function CelestialStarlightArcsCanvas({
+  beams,
+  turboMode,
+}: {
+  beams: readonly FlyingBeam[]
+  turboMode: boolean
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || beams.length === 0) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    let rafId = 0
+    const startMs = performance.now()
+
+    const drawQuadraticPartial = (
+      x0: number,
+      y0: number,
+      cx: number,
+      cy: number,
+      x1: number,
+      y1: number,
+      progress: number,
+    ) => {
+      const steps = 28
+      const maxStep = Math.max(1, Math.floor(steps * Math.min(1, Math.max(0, progress))))
+      ctx.beginPath()
+      ctx.moveTo(x0, y0)
+      for (let i = 1; i <= maxStep; i += 1) {
+        const t = (i / steps)
+        const omt = 1 - t
+        const px = omt * omt * x0 + 2 * omt * t * cx + t * t * x1
+        const py = omt * omt * y0 + 2 * omt * t * cy + t * t * y1
+        ctx.lineTo(px, py)
+      }
+      ctx.stroke()
+    }
+
+    const tick = (nowMs: number) => {
+      const rect = canvas.getBoundingClientRect()
+      const cssW = Math.max(1, rect.width || 600)
+      const cssH = Math.max(1, rect.height || 420)
+      const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2)
+      const targetW = Math.round(cssW * dpr)
+      const targetH = Math.round(cssH * dpr)
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW
+        canvas.height = targetH
+      }
+
+      ctx.save()
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, cssW, cssH)
+
+      const elapsedSec = (nowMs - startMs) * 0.001
+      let anyActive = false
+
+      beams.forEach((beam, bIdx) => {
+        const startX = (((beam.col + 0.5) / COLS) * cssW)
+        const startY = ((17 + ((beam.row + 0.5) / ROWS) * 70) / 100) * cssH
+        const arcBend = ((beam.col + 0.5) / COLS) < 0.5 ? -0.09 * cssW : 0.09 * cssW
+        const midX = Math.max(cssW * 0.08, Math.min(cssW * 0.92, startX + (cssW * 0.5 - startX) * 0.48 + arcBend))
+        const midY = Math.max(cssH * 0.07, startY * 0.44 - cssH * 0.05)
+
+        const wandOriginX = cssW * 1.06
+        const wandOriginY = cssH * 0.44
+        const wandCx = (wandOriginX + startX) * 0.5
+        const wandCy = Math.max(cssH * 0.08, (wandOriginY + startY) * 0.5 - cssH * (0.1 + (bIdx % 3) * 0.03))
+        const badgeX = cssW * 0.5
+        const badgeY = cssH * 0.055
+
+        const orbDelay = bIdx * (turboMode ? 0.035 : 0.075)
+        const wandDelay = orbDelay * 0.5
+        const wandDur = turboMode ? 0.2 : 0.36
+        const orbDur = turboMode ? 0.28 : 0.56
+        const ringDur = turboMode ? 0.2 : 0.38
+        const pal = getMultTierPalette(beam.mult)
+
+        // 1. Wand-Origin Starlight Arc
+        const wandT = (elapsedSec - wandDelay) / wandDur
+        if (wandT >= 0 && wandT <= 1.15) {
+          anyActive = true
+          const prog = Math.min(1, wandT * 1.45)
+          const alpha = wandT < 0.65 ? 0.95 : Math.max(0, 1 - (wandT - 0.65) / 0.5)
+          ctx.save()
+          ctx.lineCap = 'round'
+          ctx.globalAlpha = alpha
+          ctx.strokeStyle = '#f472b6'
+          ctx.lineWidth = Math.max(3, cssW * 0.008)
+          ctx.shadowColor = '#f472b6'
+          ctx.shadowBlur = 12
+          drawQuadraticPartial(wandOriginX, wandOriginY, wandCx, wandCy, startX, startY, prog)
+
+          ctx.strokeStyle = '#fef08a'
+          ctx.lineWidth = Math.max(1.5, cssW * 0.0032)
+          ctx.shadowColor = '#fef08a'
+          ctx.shadowBlur = 6
+          drawQuadraticPartial(wandOriginX, wandOriginY, wandCx, wandCy, startX, startY, prog)
+          ctx.restore()
+        } else if (wandT < 0) {
+          anyActive = true
+        }
+
+        // 2. Bomb → Top Total Multiplier Badge Starlight Arc
+        const orbT = (elapsedSec - orbDelay) / orbDur
+        if (orbT >= 0 && orbT <= 1.15) {
+          anyActive = true
+          const eased = 1 - Math.pow(1 - Math.min(1, orbT * 1.35), 3)
+          const alpha = orbT < 0.65 ? 0.98 : Math.max(0, 1 - (orbT - 0.65) / 0.5)
+          ctx.save()
+          ctx.lineCap = 'round'
+          ctx.globalAlpha = alpha
+          ctx.strokeStyle = pal.wingFill
+          ctx.lineWidth = Math.max(3.5, cssW * 0.009)
+          ctx.shadowColor = pal.wingFill
+          ctx.shadowBlur = 14
+          drawQuadraticPartial(startX, startY, midX, midY, badgeX, badgeY, eased)
+
+          ctx.strokeStyle = '#ffffff'
+          ctx.lineWidth = Math.max(1.5, cssW * 0.0035)
+          ctx.shadowColor = '#ffffff'
+          ctx.shadowBlur = 6
+          drawQuadraticPartial(startX, startY, midX, midY, badgeX, badgeY, eased)
+          ctx.restore()
+        } else if (orbT < 0) {
+          anyActive = true
+        }
+
+        // 3. Expanding Starlight Impact Ring at Bomb Coordinate
+        const ringT = (elapsedSec - orbDelay) / ringDur
+        if (ringT >= 0 && ringT <= 1) {
+          anyActive = true
+          const radius = (0.25 + ringT * 1.45) * Math.min(cssW, cssH) * 0.056
+          const alpha = ringT < 0.25 ? ringT / 0.25 : Math.max(0, 1 - (ringT - 0.25) / 0.75)
+          ctx.save()
+          ctx.beginPath()
+          ctx.arc(startX, startY, radius, 0, Math.PI * 2)
+          ctx.strokeStyle = '#fef08a'
+          ctx.globalAlpha = alpha * 0.95
+          ctx.lineWidth = 2.2
+          ctx.shadowColor = '#fef08a'
+          ctx.shadowBlur = 10
+          ctx.stroke()
+          ctx.restore()
+        } else if (ringT < 0) {
+          anyActive = true
+        }
+      })
+
+      ctx.restore()
+      if (anyActive) {
+        rafId = window.requestAnimationFrame(tick)
+      }
+    }
+
+    rafId = window.requestAnimationFrame(tick)
+    return () => {
+      window.cancelAnimationFrame(rafId)
+    }
+  }, [beams, turboMode])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 block h-full w-full"
+    />
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -2420,45 +2383,9 @@ export function CelestialPrincessGame() {
   return (
     <GameWorkspace game={GAME_SLUG} hideBetDock results={results}>
       <div className="relative w-full max-w-full overflow-x-clip rounded-2xl border border-amber-300/35 bg-[radial-gradient(ellipse_at_78%_14%,rgba(251,146,60,0.34),transparent_48%),radial-gradient(ellipse_at_22%_12%,rgba(244,114,182,0.28),transparent_48%),linear-gradient(180deg,#1a1142_0%,#2b1756_42%,#481f5a_72%,#171336_100%)] p-1.5 shadow-[0_0_50px_rgba(244,114,182,0.2)] sm:p-2.5 lg:p-3">
-        {/* Dreamy Twilight Cloud Castle SVG Backdrop */}
+        {/* Dreamy Twilight Cloud Castle Canvas Backdrop */}
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 1200 520"
-            preserveAspectRatio="none"
-            className="h-full w-full opacity-55"
-          >
-          <defs>
-            <linearGradient id="cp-cloud-glow" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#fde68a" stopOpacity="0.45" />
-              <stop offset="55%" stopColor="#f472b6" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#1e1b4b" stopOpacity="0.05" />
-            </linearGradient>
-            <linearGradient id="cp-spire" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#fef08a" stopOpacity="0.55" />
-              <stop offset="100%" stopColor="#4338ca" stopOpacity="0.08" />
-            </linearGradient>
-          </defs>
-          {/* Distant Celestial Castle Spires */}
-          <g fill="url(#cp-spire)">
-            <polygon points="110,360 125,215 140,360" />
-            <polygon points="150,360 172,155 194,360" />
-            <polygon points="200,360 218,225 236,360" />
-            <polygon points="960,360 982,190 1004,360" />
-            <polygon points="1015,360 1044,135 1073,360" />
-            <polygon points="1080,360 1102,210 1124,360" />
-          </g>
-          {/* Sunset Cloud Silhouettes */}
-          <path
-            d="M0 430 Q90 365 185 405 Q275 340 390 395 Q510 355 620 400 Q745 335 870 395 Q995 350 1105 390 Q1165 365 1200 395 L1200 520 L0 520 Z"
-            fill="url(#cp-cloud-glow)"
-          />
-          <path
-            d="M0 475 Q140 420 290 458 Q440 410 610 452 Q780 408 955 450 Q1090 422 1200 455 L1200 520 L0 520 Z"
-            fill="#1e1b4b"
-            opacity="0.45"
-          />
-          </svg>
+          <CelestialCastleBackdropCanvas />
         </div>
 
         {/* Drifting Starlight Bokeh */}
@@ -2652,98 +2579,10 @@ export function CelestialPrincessGame() {
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-40 overflow-visible"
               >
-                {/* Wand-Origin → Bomb → Top Total Multiplier Badge Starlight SVG Arc Trails */}
-                <AnimatePresence>
-                  {flyingBeams.length > 0 && !reducedMotion && (
-                    <svg
-                      viewBox="0 0 100 100"
-                      preserveAspectRatio="none"
-                      className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-                    >
-                      <defs>
-                        <filter id="cp-wand-arc-glow" x="-30%" y="-30%" width="160%" height="160%">
-                          <feGaussianBlur stdDeviation="1.3" result="blur" />
-                          <feMerge>
-                            <feMergeNode in="blur" />
-                            <feMergeNode in="SourceGraphic" />
-                          </feMerge>
-                        </filter>
-                      </defs>
-                      {flyingBeams.map((beam, bIdx) => {
-                        const startX = ((beam.col + 0.5) / COLS) * 100
-                        const startY = 17 + ((beam.row + 0.5) / ROWS) * 70
-                        const arcBend = startX < 50 ? -9 : 9
-                        const midX = Math.max(8, Math.min(92, startX + (50 - startX) * 0.48 + arcBend))
-                        const midY = Math.max(7, startY * 0.44 - 5)
-                        const wandCx = (106 + startX) * 0.5
-                        const wandCy = Math.max(8, (44 + startY) * 0.5 - (10 + (bIdx % 3) * 3))
-                        const wandPath = `M 106 44 Q ${wandCx.toFixed(1)} ${wandCy.toFixed(1)} ${startX.toFixed(1)} ${startY.toFixed(1)}`
-                        const badgePath = `M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${midX.toFixed(1)} ${midY.toFixed(1)} 50 5.5`
-                        const orbDelay = bIdx * (turboMode ? 0.035 : 0.075)
-                        const orbDur = turboMode ? 0.28 : 0.56
-                        const pal = getMultTierPalette(beam.mult)
-                        return (
-                          <g key={`arc-${beam.id}`} filter="url(#cp-wand-arc-glow)">
-                            {/* Wand-Origin Starlight Arc shooting from Princess stage to landing bomb */}
-                            <motion.path
-                              d={wandPath}
-                              fill="none"
-                              stroke="#f472b6"
-                              strokeWidth="2.4"
-                              strokeLinecap="round"
-                              initial={{ pathLength: 0, opacity: 0.92 }}
-                              animate={{ pathLength: [0, 1, 1], opacity: [0.92, 0.95, 0] }}
-                              transition={{ duration: turboMode ? 0.2 : 0.36, delay: orbDelay * 0.5, ease: 'easeOut' }}
-                            />
-                            <motion.path
-                              d={wandPath}
-                              fill="none"
-                              stroke="#fef08a"
-                              strokeWidth="0.95"
-                              strokeLinecap="round"
-                              initial={{ pathLength: 0, opacity: 0.98 }}
-                              animate={{ pathLength: [0, 1, 1], opacity: [0.98, 1, 0] }}
-                              transition={{ duration: turboMode ? 0.2 : 0.36, delay: orbDelay * 0.5, ease: 'easeOut' }}
-                            />
-                            {/* Starlight Arc Trail from landing bomb straight into top Total Multiplier badge */}
-                            <motion.path
-                              d={badgePath}
-                              fill="none"
-                              stroke={pal.wingFill}
-                              strokeWidth="2.6"
-                              strokeLinecap="round"
-                              initial={{ pathLength: 0, opacity: 0.95 }}
-                              animate={{ pathLength: [0, 1, 1], opacity: [0.95, 1, 0] }}
-                              transition={{ duration: orbDur, delay: orbDelay, ease: [0.22, 1, 0.36, 1] }}
-                            />
-                            <motion.path
-                              d={badgePath}
-                              fill="none"
-                              stroke="#ffffff"
-                              strokeWidth="1.05"
-                              strokeLinecap="round"
-                              initial={{ pathLength: 0, opacity: 0.98 }}
-                              animate={{ pathLength: [0, 1, 1], opacity: [0.98, 1, 0] }}
-                              transition={{ duration: orbDur, delay: orbDelay, ease: [0.22, 1, 0.36, 1] }}
-                            />
-                            <motion.circle
-                              cx={startX}
-                              cy={startY}
-                              r="5.6"
-                              fill="none"
-                              stroke="#fef08a"
-                              strokeWidth="1.5"
-                              initial={{ scale: 0.25, opacity: 0 }}
-                              animate={{ scale: [0.25, 1.35, 1.7], opacity: [0, 0.95, 0] }}
-                              transition={{ duration: turboMode ? 0.2 : 0.38, delay: orbDelay, ease: 'easeOut' }}
-                              style={{ transformOrigin: `${startX}px ${startY}px` }}
-                            />
-                          </g>
-                        )
-                      })}
-                    </svg>
-                  )}
-                </AnimatePresence>
+                {/* Wand-Origin → Bomb → Top Total Multiplier Badge Starlight Canvas Arc Trails */}
+                {flyingBeams.length > 0 && !reducedMotion && (
+                  <CelestialStarlightArcsCanvas beams={flyingBeams} turboMode={turboMode} />
+                )}
 
                 <AnimatePresence>
                   {flyingBeams.map((beam, bIdx) => {

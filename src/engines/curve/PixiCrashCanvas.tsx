@@ -300,6 +300,115 @@ function niceStep(range: number, targetTicks: number): number {
   return 10 * pow10
 }
 
+function CrashRecoveryTrajectory({
+  stroke,
+  tipX,
+  tipY,
+  isIdle,
+}: {
+  stroke: string
+  tipX: number
+  tipY: number
+  isIdle: boolean
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const W = 640
+    const H = 360
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    canvas.width = Math.round(W * dpr)
+    canvas.height = Math.round(H * dpr)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, W, H)
+
+    // Subtle telemetry gridlines
+    ctx.strokeStyle = 'rgba(36, 56, 71, 0.58)'
+    ctx.lineWidth = 1
+    for (const gy of [80, 140, 200, 260, 320]) {
+      ctx.beginPath()
+      ctx.moveTo(56, gy)
+      ctx.lineTo(612, gy)
+      ctx.stroke()
+    }
+
+    if (!isIdle) {
+      const ctrlX = (58 + tipX) * 0.56
+      const areaGrad = ctx.createLinearGradient(0, tipY, 0, 320)
+      areaGrad.addColorStop(0, `${stroke}48`)
+      areaGrad.addColorStop(1, `${stroke}00`)
+
+      ctx.fillStyle = areaGrad
+      ctx.beginPath()
+      ctx.moveTo(58, 320)
+      ctx.quadraticCurveTo(ctrlX, 320, tipX, tipY)
+      ctx.lineTo(tipX, 320)
+      ctx.closePath()
+      ctx.fill()
+
+      ctx.save()
+      ctx.strokeStyle = stroke
+      ctx.lineWidth = 4
+      ctx.lineCap = 'round'
+      ctx.shadowColor = stroke
+      ctx.shadowBlur = 14
+      ctx.beginPath()
+      ctx.moveTo(58, 320)
+      ctx.quadraticCurveTo(ctrlX, 320, tipX, tipY)
+      ctx.stroke()
+      ctx.restore()
+
+      // Luminous trajectory head
+      const halo = ctx.createRadialGradient(tipX, tipY, 1, tipX, tipY, 14)
+      halo.addColorStop(0, stroke)
+      halo.addColorStop(1, `${stroke}00`)
+      ctx.fillStyle = halo
+      ctx.beginPath()
+      ctx.arc(tipX, tipY, 14, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.fillStyle = stroke
+      ctx.beginPath()
+      ctx.arc(tipX, tipY, 6.5, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.arc(tipX, tipY, 2.8, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }, [stroke, tipX, tipY, isIdle])
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 overflow-hidden"
+    >
+      <canvas ref={canvasRef} className="h-full w-full" />
+      <div
+        className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.14em] backdrop-blur-sm"
+        style={{
+          borderColor: `${stroke}66`,
+          backgroundColor: 'rgba(11, 22, 32, 0.82)',
+          color: stroke,
+          boxShadow: `0 0 18px ${stroke}33`,
+        }}
+      >
+        <span
+          className="h-1.5 w-1.5 animate-pulse rounded-full"
+          style={{ backgroundColor: stroke, boxShadow: `0 0 8px ${stroke}` }}
+        />
+        Live Trajectory Recovery
+      </div>
+    </div>
+  )
+}
+
 export function PixiCrashCanvas({
   multiplier = 1,
   running = false,
@@ -1295,41 +1404,14 @@ export function PixiCrashCanvas({
     >
       <div ref={hostRef} className="h-full w-full" />
 
-      {/* Resilient SVG Parabolic Fallback when WebGL Context is Recovering */}
+      {/* Resilient Canvas/CSS Glowing Recovery Trajectory Banner when WebGL Context is Recovering */}
       {contextLost && (
-        <svg
-          viewBox="0 0 640 360"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full"
-        >
-          <defs>
-            <linearGradient id="crash-fallback-area" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={fallbackStroke} stopOpacity="0.28" />
-              <stop offset="100%" stopColor={fallbackStroke} stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          {[80, 140, 200, 260, 320].map((gy) => (
-            <line key={gy} x1="56" y1={gy} x2="612" y2={gy} stroke="#243847" strokeOpacity="0.55" strokeWidth="1" />
-          ))}
-          {!isIdle && (
-            <>
-              <path
-                d={`M 58 320 Q ${(58 + fallbackTipX) * 0.56} 320 ${fallbackTipX} ${fallbackTipY} L ${fallbackTipX} 320 Z`}
-                fill="url(#crash-fallback-area)"
-              />
-              <path
-                d={`M 58 320 Q ${(58 + fallbackTipX) * 0.56} 320 ${fallbackTipX} ${fallbackTipY}`}
-                fill="none"
-                stroke={fallbackStroke}
-                strokeWidth="4"
-                strokeLinecap="round"
-              />
-              <circle cx={fallbackTipX} cy={fallbackTipY} r="7" fill={fallbackStroke} />
-              <circle cx={fallbackTipX} cy={fallbackTipY} r="3" fill="#ffffff" />
-            </>
-          )}
-        </svg>
+        <CrashRecoveryTrajectory
+          stroke={fallbackStroke}
+          tipX={fallbackTipX}
+          tipY={fallbackTipY}
+          isIdle={isIdle}
+        />
       )}
 
       {/* Brief Crimson Debris Flash Vignette on Crash */}
@@ -1459,26 +1541,40 @@ export function PixiCrashCanvas({
                 }}
                 className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
               >
-                {/* Miniature Parachute Canopy */}
-                <svg
-                  viewBox="0 0 28 16"
-                  className="mb-0.5 h-3.5 w-6 opacity-90"
+                {/* Crisp Styled CSS Glowing Parachute Emblem (Dome Arc + Drop Cords) */}
+                <span
                   aria-hidden="true"
+                  className="relative mb-0.5 flex h-4 w-6 flex-col items-center justify-start opacity-95"
                 >
-                  <path
-                    d="M3 10 C5 2, 23 2, 25 10 Z"
-                    fill={badge.isPlayer ? '#fbbf24' : '#34d399'}
-                    fillOpacity="0.88"
-                    stroke={badge.isPlayer ? '#fef08a' : '#a7f3d0'}
-                    strokeWidth="1"
-                  />
-                  <path
-                    d="M5 10 L14 15.5 M14 10 L14 15.5 M23 10 L14 15.5"
-                    stroke={badge.isPlayer ? '#fde68a' : '#6ee7b7'}
-                    strokeOpacity="0.7"
-                    strokeWidth="0.9"
-                  />
-                </svg>
+                  {/* Parachute dome canopy arc */}
+                  <span
+                    className={`relative block h-2.5 w-6 overflow-hidden rounded-t-full border border-b-0 ${
+                      badge.isPlayer
+                        ? 'border-[#fef08a] bg-gradient-to-b from-[#fef08a] via-[#fbbf24] to-[#d97706] shadow-[0_0_10px_rgba(251,191,36,0.75)]'
+                        : 'border-[#a7f3d0] bg-gradient-to-b from-[#a7f3d0] via-[#34d399] to-[#059669] shadow-[0_0_10px_rgba(52,211,153,0.7)]'
+                    }`}
+                  >
+                    <span className="absolute inset-x-1 top-0.5 h-1 rounded-full bg-white/45 blur-[0.5px]" />
+                  </span>
+                  {/* Converging CSS drop cords */}
+                  <span className="relative h-1.5 w-5">
+                    <span
+                      className={`absolute left-1 top-0 h-2 w-[1px] origin-top -rotate-[32deg] ${
+                        badge.isPlayer ? 'bg-[#fde68a]/85' : 'bg-[#6ee7b7]/85'
+                      }`}
+                    />
+                    <span
+                      className={`absolute left-1/2 top-0 h-1.5 w-[1px] -translate-x-1/2 ${
+                        badge.isPlayer ? 'bg-[#fde68a]/85' : 'bg-[#6ee7b7]/85'
+                      }`}
+                    />
+                    <span
+                      className={`absolute right-1 top-0 h-2 w-[1px] origin-top rotate-[32deg] ${
+                        badge.isPlayer ? 'bg-[#fde68a]/85' : 'bg-[#6ee7b7]/85'
+                      }`}
+                    />
+                  </span>
+                </span>
                 <div
                   className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold shadow-lg backdrop-blur-sm tabular-nums ${
                     badge.isPlayer

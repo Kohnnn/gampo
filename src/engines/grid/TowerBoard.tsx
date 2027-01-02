@@ -35,94 +35,323 @@ const DEFAULT_FLOORS: TowerFloor[] = [
   { label: 'Floor 8', multiplier: 9.59, status: 'locked', disabled: true },
 ]
 
-function DragonEggSvg({ dimmed }: { dimmed?: boolean }) {
+function DragonEggCanvas({ dimmed }: { dimmed?: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const W = 64
+    const H = 64
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5)
+    canvas.width = Math.round(W * dpr)
+    canvas.height = Math.round(H * dpr)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, W, H)
+
+    // Outer molten aura when active
+    if (!dimmed) {
+      const aura = ctx.createRadialGradient(32, 34, 8, 32, 34, 30)
+      aura.addColorStop(0, 'rgba(255, 206, 0, 0.42)')
+      aura.addColorStop(0.6, 'rgba(217, 119, 6, 0.14)')
+      aura.addColorStop(1, 'rgba(217, 119, 6, 0)')
+      ctx.fillStyle = aura
+      ctx.fillRect(0, 0, W, H)
+    }
+
+    const traceEgg = () => {
+      ctx.beginPath()
+      ctx.moveTo(32, 6.5)
+      ctx.bezierCurveTo(19.5, 6.5, 12.5, 23.5, 12.5, 38)
+      ctx.bezierCurveTo(12.5, 50.5, 20.5, 57.5, 32, 57.5)
+      ctx.bezierCurveTo(43.5, 57.5, 51.5, 50.5, 51.5, 38)
+      ctx.bezierCurveTo(51.5, 23.5, 44.5, 6.5, 32, 6.5)
+      ctx.closePath()
+    }
+
+    // Molten 24K radial metallic shading
+    const eggGrad = ctx.createRadialGradient(24, 20, 2, 32, 34, 32)
+    eggGrad.addColorStop(0, '#fffef0')
+    eggGrad.addColorStop(0.24, '#fef08a')
+    eggGrad.addColorStop(0.52, '#f59e0b')
+    eggGrad.addColorStop(0.82, '#b45309')
+    eggGrad.addColorStop(1, '#451a03')
+
+    traceEgg()
+    ctx.fillStyle = eggGrad
+    ctx.fill()
+
+    // Engraved glowing golden scale chevrons clipped to egg contour
+    ctx.save()
+    traceEgg()
+    ctx.clip()
+
+    const drawChevronRow = (y: number, amp: number, step: number) => {
+      // Engraved dark bronze groove
+      ctx.beginPath()
+      for (let x = 10; x <= 54; x += step) {
+        ctx.moveTo(x, y + 1.2)
+        ctx.lineTo(x + step / 2, y - amp + 1.2)
+        ctx.lineTo(x + step, y + 1.2)
+      }
+      ctx.strokeStyle = 'rgba(69, 26, 3, 0.62)'
+      ctx.lineWidth = 2.6
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.stroke()
+
+      // Incandescent molten gold edge highlight
+      ctx.beginPath()
+      for (let x = 10; x <= 54; x += step) {
+        ctx.moveTo(x, y)
+        ctx.lineTo(x + step / 2, y - amp)
+        ctx.lineTo(x + step, y)
+      }
+      ctx.strokeStyle = dimmed ? 'rgba(254, 240, 138, 0.5)' : 'rgba(255, 251, 220, 0.92)'
+      ctx.lineWidth = 1.65
+      ctx.shadowColor = '#ffce00'
+      ctx.shadowBlur = dimmed ? 0 : 4
+      ctx.stroke()
+      ctx.shadowBlur = 0
+    }
+
+    drawChevronRow(29.5, 5.2, 11)
+    drawChevronRow(39, 5.8, 12)
+    drawChevronRow(48.5, 5.2, 12)
+
+    // Warm golden lower rim bounce reflection
+    const rimBounce = ctx.createRadialGradient(35, 53, 2, 34, 52, 16)
+    rimBounce.addColorStop(0, 'rgba(254, 240, 138, 0.55)')
+    rimBounce.addColorStop(1, 'rgba(254, 240, 138, 0)')
+    ctx.fillStyle = rimBounce
+    ctx.fillRect(10, 36, 44, 24)
+
+    // Bright overhead specular sheen
+    ctx.save()
+    ctx.translate(25.5, 20.5)
+    ctx.rotate(-0.34)
+    const specGrad = ctx.createRadialGradient(0, 0, 0.5, 0, 0, 9.5)
+    specGrad.addColorStop(0, 'rgba(255, 255, 255, 0.92)')
+    specGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0.35)')
+    specGrad.addColorStop(1, 'rgba(255, 255, 255, 0)')
+    ctx.fillStyle = specGrad
+    ctx.beginPath()
+    ctx.ellipse(0, 0, 5.2, 9.2, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+
+    // Pinpoint diamond crown glint
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.arc(24.5, 16.5, 1.8, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.restore()
+
+    // Metallic 24K bevel outline
+    const rimGrad = ctx.createLinearGradient(16, 8, 48, 56)
+    rimGrad.addColorStop(0, '#fef9c3')
+    rimGrad.addColorStop(0.45, '#ffce00')
+    rimGrad.addColorStop(1, '#92400e')
+    traceEgg()
+    ctx.strokeStyle = rimGrad
+    ctx.lineWidth = 1.8
+    ctx.stroke()
+  }, [dimmed])
+
   return (
-    <svg
-      viewBox="0 0 64 64"
-      fill="none"
+    <canvas
+      ref={canvasRef}
       aria-hidden="true"
       className={`h-8 w-8 sm:h-9 sm:w-9 ${
         dimmed
           ? 'opacity-45 saturate-75'
           : 'drop-shadow-[0_0_14px_rgba(255,206,0,0.85)]'
       }`}
-    >
-      <defs>
-        <radialGradient id="dragon-egg-grad" cx="38%" cy="30%" r="70%">
-          <stop offset="0%" stopColor="#fef9c3" />
-          <stop offset="42%" stopColor="#ffce00" />
-          <stop offset="82%" stopColor="#d97706" />
-          <stop offset="100%" stopColor="#78350f" />
-        </radialGradient>
-      </defs>
-      {/* Egg silhouette */}
-      <path
-        d="M32 7 C20 7 13 24 13 38 C13 50 21 57 32 57 C43 57 51 50 51 38 C51 24 44 7 32 7 Z"
-        fill="url(#dragon-egg-grad)"
-        stroke="#fef08a"
-        strokeWidth="2"
-      />
-      {/* Dragon scales / energy chevrons */}
-      <path
-        d="M20 33 L26 27 L32 33 L38 27 L44 33"
-        stroke="#78350f"
-        strokeOpacity="0.55"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M18 42 L25 36 L32 42 L39 36 L46 42"
-        stroke="#fef9c3"
-        strokeOpacity="0.7"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {/* Specular crest glint */}
-      <ellipse cx="26" cy="21" rx="4.5" ry="7.5" transform="rotate(-18 26 21)" fill="#ffffff" fillOpacity="0.55" />
-    </svg>
+    />
   )
 }
 
-function DragonSkullSvg({ dimmed }: { dimmed?: boolean }) {
+function DragonSkullCanvas({ dimmed }: { dimmed?: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const W = 64
+    const H = 64
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5)
+    canvas.width = Math.round(W * dpr)
+    canvas.height = Math.round(H * dpr)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, W, H)
+
+    // Crimson ember halo behind skull
+    if (!dimmed) {
+      const aura = ctx.createRadialGradient(32, 32, 6, 32, 32, 30)
+      aura.addColorStop(0, 'rgba(237, 65, 99, 0.38)')
+      aura.addColorStop(0.65, 'rgba(127, 29, 29, 0.14)')
+      aura.addColorStop(1, 'rgba(127, 29, 29, 0)')
+      ctx.fillStyle = aura
+      ctx.fillRect(0, 0, W, H)
+    }
+
+    // 1. Sculpted swept ruby-crimson horns
+    const drawHorn = (mirror: 1 | -1) => {
+      ctx.save()
+      ctx.translate(32, 0)
+      ctx.scale(mirror, 1)
+      const hornGrad = ctx.createLinearGradient(-22, 6, -7, 24)
+      hornGrad.addColorStop(0, '#ffe4e6')
+      hornGrad.addColorStop(0.35, '#fb7185')
+      hornGrad.addColorStop(0.8, '#be123c')
+      hornGrad.addColorStop(1, '#4c0519')
+      ctx.fillStyle = hornGrad
+      ctx.beginPath()
+      ctx.moveTo(-13, 24)
+      ctx.bezierCurveTo(-22, 18, -24.5, 9.5, -18, 6.5)
+      ctx.bezierCurveTo(-16.5, 12.5, -12, 16, -6.5, 18)
+      ctx.closePath()
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(254, 205, 211, 0.75)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+      ctx.restore()
+    }
+    drawHorn(1)
+    drawHorn(-1)
+
+    // 2. Sculpted ruby-crimson cranium & fanged snout
+    const traceCranium = () => {
+      ctx.beginPath()
+      ctx.moveTo(16.5, 26.5)
+      ctx.bezierCurveTo(16.5, 16.5, 23.5, 12.5, 32, 12.5)
+      ctx.bezierCurveTo(40.5, 12.5, 47.5, 16.5, 47.5, 26.5)
+      ctx.bezierCurveTo(47.5, 33.5, 43.5, 38.5, 40.5, 42.5)
+      ctx.lineTo(39.5, 53)
+      ctx.lineTo(34.5, 49.2)
+      ctx.lineTo(32, 55)
+      ctx.lineTo(29.5, 49.2)
+      ctx.lineTo(24.5, 53)
+      ctx.lineTo(23.5, 42.5)
+      ctx.bezierCurveTo(20.5, 38.5, 16.5, 33.5, 16.5, 26.5)
+      ctx.closePath()
+    }
+
+    const skullGrad = ctx.createRadialGradient(28, 21, 3, 32, 33, 27)
+    skullGrad.addColorStop(0, '#fecdd3')
+    skullGrad.addColorStop(0.32, '#f43f5e')
+    skullGrad.addColorStop(0.72, '#be123c')
+    skullGrad.addColorStop(1, '#4c0519')
+    traceCranium()
+    ctx.fillStyle = skullGrad
+    ctx.fill()
+
+    // Specular forehead sheen & sculpted cheekbone shadow
+    ctx.save()
+    traceCranium()
+    ctx.clip()
+
+    const crownSpec = ctx.createRadialGradient(29, 18, 1, 30, 19, 11)
+    crownSpec.addColorStop(0, 'rgba(255, 255, 255, 0.72)')
+    crownSpec.addColorStop(0.55, 'rgba(255, 228, 230, 0.22)')
+    crownSpec.addColorStop(1, 'rgba(255, 228, 230, 0)')
+    ctx.fillStyle = crownSpec
+    ctx.beginPath()
+    ctx.ellipse(30, 18.5, 9.5, 5.2, -0.15, 0, Math.PI * 2)
+    ctx.fill()
+
+    // Center cranial ridge line
+    ctx.strokeStyle = 'rgba(255, 241, 242, 0.35)'
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.moveTo(32, 14)
+    ctx.lineTo(32, 33)
+    ctx.stroke()
+
+    // Lower jaw depth shading
+    const jawShade = ctx.createLinearGradient(32, 40, 32, 56)
+    jawShade.addColorStop(0, 'rgba(0, 0, 0, 0)')
+    jawShade.addColorStop(1, 'rgba(15, 2, 8, 0.55)')
+    ctx.fillStyle = jawShade
+    ctx.fillRect(16, 40, 32, 16)
+    ctx.restore()
+
+    // Crisp specular crimson bevel outline
+    const rimGrad = ctx.createLinearGradient(18, 13, 46, 54)
+    rimGrad.addColorStop(0, '#ffe4e6')
+    rimGrad.addColorStop(0.5, '#fb7185')
+    rimGrad.addColorStop(1, '#881337')
+    traceCranium()
+    ctx.strokeStyle = rimGrad
+    ctx.lineWidth = 1.5
+    ctx.lineJoin = 'round'
+    ctx.stroke()
+
+    // 3. Deep shadow sockets with glowing ember-gold eyes
+    const drawEyeSocket = (mirror: 1 | -1) => {
+      ctx.save()
+      ctx.translate(32, 0)
+      ctx.scale(mirror, 1)
+
+      // Deep recessed obsidian socket
+      ctx.fillStyle = '#090207'
+      ctx.beginPath()
+      ctx.moveTo(-10.5, 25.5)
+      ctx.lineTo(-2.5, 29.2)
+      ctx.lineTo(-8.2, 34)
+      ctx.closePath()
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(254, 205, 211, 0.32)'
+      ctx.lineWidth = 0.75
+      ctx.stroke()
+
+      // Ember-gold glowing iris flare
+      const eyeGlow = ctx.createRadialGradient(-6.8, 29.6, 0.4, -6.8, 29.6, 4.4)
+      eyeGlow.addColorStop(0, '#ffffff')
+      eyeGlow.addColorStop(0.35, '#fef08a')
+      eyeGlow.addColorStop(0.7, dimmed ? 'rgba(245,158,11,0.35)' : 'rgba(245,158,11,0.85)')
+      eyeGlow.addColorStop(1, 'rgba(245,158,11,0)')
+      ctx.fillStyle = eyeGlow
+      ctx.beginPath()
+      ctx.arc(-6.8, 29.6, 4.4, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.fillStyle = '#fef9c3'
+      ctx.beginPath()
+      ctx.arc(-6.8, 29.6, 1.45, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+    }
+    drawEyeSocket(1)
+    drawEyeSocket(-1)
+
+    // 4. Sculpted nasal cleft
+    ctx.fillStyle = '#090207'
+    ctx.beginPath()
+    ctx.moveTo(29.5, 39)
+    ctx.lineTo(32, 34.5)
+    ctx.lineTo(34.5, 39)
+    ctx.closePath()
+    ctx.fill()
+  }, [dimmed])
+
   return (
-    <svg
-      viewBox="0 0 64 64"
-      fill="none"
+    <canvas
+      ref={canvasRef}
       aria-hidden="true"
       className={`h-8 w-8 sm:h-9 sm:w-9 ${
         dimmed
           ? 'opacity-45 saturate-75'
           : 'drop-shadow-[0_0_16px_rgba(237,65,99,0.9)]'
       }`}
-    >
-      <defs>
-        <linearGradient id="dragon-skull-grad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#fda4af" />
-          <stop offset="48%" stopColor="#ed4163" />
-          <stop offset="100%" stopColor="#7f1d1d" />
-        </linearGradient>
-      </defs>
-      {/* Swept dragon horns */}
-      <path d="M19 23 C11 17 9 10 14 7 C16 13 20 16 25 18 Z" fill="#ff8fa3" />
-      <path d="M45 23 C53 17 55 10 50 7 C48 13 44 16 39 18 Z" fill="#ff8fa3" />
-      {/* Cranium + snout */}
-      <path
-        d="M17 26 C17 17 24 13 32 13 C40 13 47 17 47 26 C47 33 43 38 40 42 L39 52 L34 49 L32 54 L30 49 L25 52 L24 42 C21 38 17 33 17 26 Z"
-        fill="url(#dragon-skull-grad)"
-        stroke="#fecdd3"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      />
-      {/* Glowing fiery eyes */}
-      <polygon points="22,26 29,29 24,33" fill="#0f0710" />
-      <polygon points="42,26 35,29 40,33" fill="#0f0710" />
-      <circle cx="25.5" cy="29.5" r="1.6" fill="#fef08a" />
-      <circle cx="38.5" cy="29.5" r="1.6" fill="#fef08a" />
-      {/* Nasal ridge */}
-      <path d="M30 37 L32 34 L34 37 Z" fill="#0f0710" />
-    </svg>
+    />
   )
 }
 
@@ -303,8 +532,8 @@ export function TowerBoard({
                         </>
                       )}
 
-                      {(isSafe || isMissedSafe) && <DragonEggSvg dimmed={isMissedSafe} />}
-                      {(isBoom || isMissedDanger) && <DragonSkullSvg dimmed={isMissedDanger} />}
+                      {(isSafe || isMissedSafe) && <DragonEggCanvas dimmed={isMissedSafe} />}
+                      {(isBoom || isMissedDanger) && <DragonSkullCanvas dimmed={isMissedDanger} />}
                     </motion.button>
                   )
                 })}

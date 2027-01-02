@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react'
+import React, { useEffect, useMemo, useRef } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Check, Flame, ShieldCheck, Trophy } from 'lucide-react'
 
@@ -40,7 +40,7 @@ const CAR_SPECS = [
   { body: '#ec4899', trim: '#f9a8d4', glow: 'rgba(251,207,232,0.64)', duration: 2.4, delay: 1.4, reverse: false },
 ] as const
 
-function TopDownCarSvg({
+function TopDownCyberCarCanvas({
   body,
   trim,
   glow,
@@ -51,73 +51,484 @@ function TopDownCarSvg({
   glow: string
   reverse: boolean
 }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const W = 48
+    const H = 88
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5)
+    canvas.width = Math.round(W * dpr)
+    canvas.height = Math.round(H * dpr)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, W, H)
+
+    ctx.save()
+    if (reverse) {
+      ctx.translate(W / 2, H / 2)
+      ctx.rotate(Math.PI)
+      ctx.translate(-W / 2, -H / 2)
+    }
+
+    // 1. Neon underglow aura beneath the chassis
+    const underglow = ctx.createRadialGradient(W / 2, 46, 5, W / 2, 46, 26)
+    underglow.addColorStop(0, glow)
+    underglow.addColorStop(0.55, `${body}55`)
+    underglow.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = underglow
+    ctx.beginPath()
+    ctx.ellipse(W / 2, 46, 22, 34, 0, 0, Math.PI * 2)
+    ctx.fill()
+
+    // 2. Twin volumetric LED headlight cones
+    const drawBeam = (xBase: number, xSpreadL: number, xSpreadR: number) => {
+      const cone = ctx.createLinearGradient(xBase, 18, xBase, 0)
+      cone.addColorStop(0, glow)
+      cone.addColorStop(0.45, 'rgba(254, 249, 195, 0.34)')
+      cone.addColorStop(1, 'rgba(254, 249, 195, 0)')
+      ctx.fillStyle = cone
+      ctx.beginPath()
+      ctx.moveTo(xBase - 3.5, 18)
+      ctx.lineTo(xSpreadL, 0)
+      ctx.lineTo(xSpreadR, 0)
+      ctx.lineTo(xBase + 3.5, 18)
+      ctx.closePath()
+      ctx.fill()
+
+      // Focused core volumetric beam
+      const core = ctx.createLinearGradient(xBase, 17, xBase, 3)
+      core.addColorStop(0, 'rgba(255, 255, 255, 0.72)')
+      core.addColorStop(1, 'rgba(255, 255, 255, 0)')
+      ctx.fillStyle = core
+      ctx.beginPath()
+      ctx.moveTo(xBase - 1.5, 17)
+      ctx.lineTo(xBase - 4.5, 3)
+      ctx.lineTo(xBase + 4.5, 3)
+      ctx.lineTo(xBase + 1.5, 17)
+      ctx.closePath()
+      ctx.fill()
+    }
+    drawBeam(14, 2, 22)
+    drawBeam(34, 26, 46)
+
+    // 3. Ruby brake-light trailing streaks
+    const drawBrakeStreak = (xCenter: number) => {
+      const streak = ctx.createLinearGradient(xCenter, 72, xCenter, 87)
+      streak.addColorStop(0, 'rgba(255, 46, 99, 0.85)')
+      streak.addColorStop(0.5, 'rgba(237, 65, 99, 0.32)')
+      streak.addColorStop(1, 'rgba(237, 65, 99, 0)')
+      ctx.fillStyle = streak
+      ctx.beginPath()
+      ctx.moveTo(xCenter - 3.5, 72)
+      ctx.lineTo(xCenter - 5, 87)
+      ctx.lineTo(xCenter + 5, 87)
+      ctx.lineTo(xCenter + 3.5, 72)
+      ctx.closePath()
+      ctx.fill()
+    }
+    drawBrakeStreak(14.5)
+    drawBrakeStreak(33.5)
+
+    // 4. Sculpted metallic racing chassis path
+    const chassisPath = () => {
+      ctx.beginPath()
+      ctx.moveTo(15, 15)
+      ctx.quadraticCurveTo(24, 11.5, 33, 15)
+      ctx.quadraticCurveTo(39, 17, 40, 24)
+      ctx.lineTo(41, 34)
+      ctx.quadraticCurveTo(39.5, 45, 41, 56)
+      ctx.lineTo(40.5, 67)
+      ctx.quadraticCurveTo(39.5, 74, 34, 75)
+      ctx.lineTo(14, 75)
+      ctx.quadraticCurveTo(8.5, 74, 7.5, 67)
+      ctx.lineTo(7, 56)
+      ctx.quadraticCurveTo(8.5, 45, 7, 34)
+      ctx.lineTo(8, 24)
+      ctx.quadraticCurveTo(9, 17, 15, 15)
+      ctx.closePath()
+    }
+
+    // Drop contact shadow
+    ctx.save()
+    ctx.fillStyle = 'rgba(2, 6, 14, 0.72)'
+    ctx.beginPath()
+    ctx.roundRect(7, 16, 34, 60, 10)
+    ctx.fill()
+    ctx.restore()
+
+    // Metallic painted chassis fill
+    const bodyGrad = ctx.createLinearGradient(8, 14, 40, 74)
+    bodyGrad.addColorStop(0, trim)
+    bodyGrad.addColorStop(0.24, body)
+    bodyGrad.addColorStop(0.72, body)
+    bodyGrad.addColorStop(1, '#0b1120')
+    chassisPath()
+    ctx.fillStyle = bodyGrad
+    ctx.fill()
+
+    // Sculpted center hood metallic highlight sheen
+    ctx.save()
+    chassisPath()
+    ctx.clip()
+    const hoodSheen = ctx.createLinearGradient(10, 14, 38, 14)
+    hoodSheen.addColorStop(0, 'rgba(0,0,0,0.28)')
+    hoodSheen.addColorStop(0.28, 'rgba(255,255,255,0.28)')
+    hoodSheen.addColorStop(0.5, 'rgba(255,255,255,0.08)')
+    hoodSheen.addColorStop(0.75, 'rgba(255,255,255,0.22)')
+    hoodSheen.addColorStop(1, 'rgba(0,0,0,0.34)')
+    ctx.fillStyle = hoodSheen
+    ctx.fillRect(6, 12, 36, 65)
+
+    // Hood aero intake vents
+    ctx.fillStyle = 'rgba(5, 10, 18, 0.55)'
+    ctx.beginPath()
+    ctx.roundRect(15, 20, 5.5, 4.5, 1.5)
+    ctx.roundRect(27.5, 20, 5.5, 4.5, 1.5)
+    ctx.fill()
+    ctx.restore()
+
+    // Metallic rim outline
+    chassisPath()
+    ctx.strokeStyle = trim
+    ctx.lineWidth = 1.25
+    ctx.stroke()
+
+    // Aerodynamic wing mirrors
+    ctx.fillStyle = body
+    ctx.strokeStyle = trim
+    ctx.lineWidth = 0.8
+    ctx.beginPath()
+    ctx.roundRect(4.5, 31, 4, 2.6, 1.2)
+    ctx.roundRect(39.5, 31, 4, 2.6, 1.2)
+    ctx.fill()
+    ctx.stroke()
+
+    // 5. Glossy sculpted front windshield
+    const glassGrad = ctx.createLinearGradient(12, 26, 36, 40)
+    glassGrad.addColorStop(0, '#1e293b')
+    glassGrad.addColorStop(0.38, '#020617')
+    glassGrad.addColorStop(0.68, '#0f172a')
+    glassGrad.addColorStop(1, '#334155')
+    ctx.fillStyle = glassGrad
+    ctx.beginPath()
+    ctx.moveTo(14.5, 26.5)
+    ctx.quadraticCurveTo(24, 24, 33.5, 26.5)
+    ctx.lineTo(35.5, 37)
+    ctx.quadraticCurveTo(24, 35.2, 12.5, 37)
+    ctx.closePath()
+    ctx.fill()
+
+    // Windshield diagonal specular gleam
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.34)'
+    ctx.beginPath()
+    ctx.moveTo(15.5, 27.5)
+    ctx.lineTo(20.5, 26.5)
+    ctx.lineTo(16.5, 35.5)
+    ctx.lineTo(13.5, 35.5)
+    ctx.closePath()
+    ctx.fill()
+
+    // 6. Carbon roof gleam
+    const roofGrad = ctx.createLinearGradient(13, 37, 35, 53)
+    roofGrad.addColorStop(0, '#1e293b')
+    roofGrad.addColorStop(0.42, '#0b1220')
+    roofGrad.addColorStop(0.62, '#1f2937')
+    roofGrad.addColorStop(1, '#090d16')
+    ctx.fillStyle = roofGrad
+    ctx.beginPath()
+    ctx.roundRect(13.5, 37, 21, 14.5, 4)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)'
+    ctx.lineWidth = 0.8
+    ctx.stroke()
+
+    // Subtle carbon diagonal weave sheen on roof
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)'
+    ctx.lineWidth = 1
+    for (let sx = 15; sx <= 31; sx += 4) {
+      ctx.beginPath()
+      ctx.moveTo(sx, 38)
+      ctx.lineTo(sx - 2.5, 50.5)
+      ctx.stroke()
+    }
+
+    // Rear engine louver glass
+    ctx.fillStyle = 'rgba(8, 13, 24, 0.92)'
+    ctx.beginPath()
+    ctx.moveTo(14.5, 52.5)
+    ctx.lineTo(33.5, 52.5)
+    ctx.lineTo(32, 64)
+    ctx.lineTo(16, 64)
+    ctx.closePath()
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+    ctx.lineWidth = 0.7
+    for (let ly = 55; ly <= 62; ly += 2.6) {
+      ctx.beginPath()
+      ctx.moveTo(16.5, ly)
+      ctx.lineTo(31.5, ly)
+      ctx.stroke()
+    }
+
+    // Rear carbon GT spoiler wing
+    ctx.fillStyle = '#090e1a'
+    ctx.strokeStyle = trim
+    ctx.lineWidth = 0.8
+    ctx.beginPath()
+    ctx.roundRect(9.5, 67.5, 29, 3.6, 1.5)
+    ctx.fill()
+    ctx.stroke()
+
+    // 7. Crisp LED headlights & ruby taillights
+    ctx.fillStyle = '#fef9c3'
+    ctx.shadowColor = '#fef08a'
+    ctx.shadowBlur = 5
+    ctx.beginPath()
+    ctx.roundRect(10.5, 15.2, 6.5, 2.4, 1.2)
+    ctx.roundRect(31, 15.2, 6.5, 2.4, 1.2)
+    ctx.fill()
+
+    ctx.fillStyle = '#ff2e63'
+    ctx.shadowColor = '#fb7185'
+    ctx.shadowBlur = 6
+    ctx.beginPath()
+    ctx.roundRect(10.5, 72.2, 8, 2.5, 1.2)
+    ctx.roundRect(29.5, 72.2, 8, 2.5, 1.2)
+    ctx.fill()
+
+    ctx.restore()
+  }, [body, trim, glow, reverse])
+
   return (
-    <svg
-      viewBox="0 0 46 84"
+    <canvas
+      ref={canvasRef}
       className="h-14 w-8 drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)] sm:h-16 sm:w-9"
-      style={{ transform: reverse ? 'rotate(180deg)' : undefined }}
       aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id={`beam-${body.replace('#', '')}`} x1="0" y1="1" x2="0" y2="0">
-          <stop offset="0%" stopColor={glow} stopOpacity="0.85" />
-          <stop offset="100%" stopColor={glow} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {/* Neon headlight cones */}
-      <polygon points="8,14 2,0 18,0 15,14" fill={`url(#beam-${body.replace('#', '')})`} />
-      <polygon points="31,14 28,0 44,0 38,14" fill={`url(#beam-${body.replace('#', '')})`} />
-      {/* Chassis */}
-      <rect x="7" y="13" width="32" height="58" rx="9" fill={body} stroke={trim} strokeWidth="1.4" />
-      {/* Windshield & rear glass */}
-      <rect x="11" y="22" width="24" height="12" rx="4" fill="#0f172a" fillOpacity="0.92" />
-      <rect x="12" y="48" width="22" height="9" rx="3" fill="#0f172a" fillOpacity="0.85" />
-      {/* Roof highlight */}
-      <rect x="13" y="35" width="20" height="12" rx="3" fill={trim} fillOpacity="0.32" />
-      {/* Headlights */}
-      <rect x="10" y="13" width="6" height="3" rx="1.5" fill="#fef08a" />
-      <rect x="30" y="13" width="6" height="3" rx="1.5" fill="#fef08a" />
-      {/* Taillights */}
-      <rect x="10" y="68" width="7" height="3" rx="1.2" fill="#fb7185" />
-      <rect x="29" y="68" width="7" height="3" rx="1.2" fill="#fb7185" />
-    </svg>
+    />
   )
 }
 
-function ChickenHopperSvg({ busted }: { busted?: boolean }) {
+function ChickenHopperCanvas({ busted }: { busted?: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const W = 64
+    const H = 64
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5)
+    canvas.width = Math.round(W * dpr)
+    canvas.height = Math.round(H * dpr)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, W, H)
+
+    // 1. Ground contact shadow
+    const shadowGrad = ctx.createRadialGradient(32, 57, 2, 32, 57, 18)
+    shadowGrad.addColorStop(0, 'rgba(2, 6, 14, 0.62)')
+    shadowGrad.addColorStop(0.65, 'rgba(2, 6, 14, 0.25)')
+    shadowGrad.addColorStop(1, 'rgba(2, 6, 14, 0)')
+    ctx.fillStyle = shadowGrad
+    ctx.beginPath()
+    ctx.ellipse(32, 57, 17, 4.5, 0, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.save()
+    if (busted) {
+      ctx.translate(32, 34)
+      ctx.rotate((24 * Math.PI) / 180)
+      ctx.translate(-32, -34)
+    }
+
+    // 2. Golden legs & feet
+    ctx.strokeStyle = '#d97706'
+    ctx.lineWidth = 3.2
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(26, 49)
+    ctx.lineTo(24.5, 56.5)
+    ctx.moveTo(25.2, 54)
+    ctx.lineTo(29.5, 57)
+    ctx.moveTo(37, 49)
+    ctx.lineTo(37.5, 56.5)
+    ctx.moveTo(37.2, 54)
+    ctx.lineTo(42, 56.5)
+    ctx.stroke()
+
+    ctx.strokeStyle = '#fde047'
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.moveTo(25.5, 49.5)
+    ctx.lineTo(24.5, 55.5)
+    ctx.moveTo(36.7, 49.5)
+    ctx.lineTo(37.2, 55.5)
+    ctx.stroke()
+
+    // 3. Sculpted crimson comb
+    const combGrad = ctx.createRadialGradient(30, 10, 1, 32, 14, 12)
+    combGrad.addColorStop(0, '#fda4af')
+    combGrad.addColorStop(0.45, '#ef4444')
+    combGrad.addColorStop(1, '#991b1b')
+    ctx.fillStyle = combGrad
+    ctx.beginPath()
+    ctx.moveTo(22.5, 19)
+    ctx.bezierCurveTo(21.5, 10.5, 28, 9.5, 29.8, 14)
+    ctx.bezierCurveTo(31, 6.5, 38.5, 7, 38.5, 14.2)
+    ctx.bezierCurveTo(42, 11.5, 44.5, 15.5, 41, 20)
+    ctx.closePath()
+    ctx.fill()
+    ctx.strokeStyle = '#7f1d1d'
+    ctx.lineWidth = 0.9
+    ctx.stroke()
+
+    // Comb specular highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)'
+    ctx.beginPath()
+    ctx.ellipse(33.5, 10.8, 2.1, 1.1, -0.35, 0, Math.PI * 2)
+    ctx.fill()
+
+    // 4. Tail tuft feathers
+    ctx.fillStyle = '#f1f5f9'
+    ctx.beginPath()
+    ctx.moveTo(15, 35)
+    ctx.quadraticCurveTo(8, 29, 11, 25)
+    ctx.quadraticCurveTo(15, 27, 17, 31)
+    ctx.closePath()
+    ctx.fill()
+
+    // 5. Glossy spherical white-gold plumage body
+    const bodyGrad = ctx.createRadialGradient(25, 26, 3, 32, 36, 22)
+    bodyGrad.addColorStop(0, '#ffffff')
+    bodyGrad.addColorStop(0.38, '#fffbeb')
+    bodyGrad.addColorStop(0.72, '#fde68a')
+    bodyGrad.addColorStop(0.92, '#d6c5a3')
+    bodyGrad.addColorStop(1, '#94a3b8')
+    ctx.fillStyle = bodyGrad
+    ctx.beginPath()
+    ctx.ellipse(32, 35.5, 18.5, 16.5, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = '#e2d4b7'
+    ctx.lineWidth = 1.4
+    ctx.stroke()
+
+    // Top-left spherical plumage gloss sheen
+    const sheenGrad = ctx.createRadialGradient(26, 25, 1, 26, 25, 10)
+    sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0.85)')
+    sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0)')
+    ctx.fillStyle = sheenGrad
+    ctx.beginPath()
+    ctx.ellipse(26, 25.5, 9, 5.5, -0.35, 0, Math.PI * 2)
+    ctx.fill()
+
+    // 6. Sculpted shaded wing
+    ctx.save()
+    ctx.shadowColor = 'rgba(120, 80, 20, 0.28)'
+    ctx.shadowBlur = 4
+    ctx.shadowOffsetY = 2
+    const wingGrad = ctx.createLinearGradient(16, 31, 30, 44)
+    wingGrad.addColorStop(0, '#ffffff')
+    wingGrad.addColorStop(0.55, '#fef3c7')
+    wingGrad.addColorStop(1, '#cbd5e1')
+    ctx.fillStyle = wingGrad
+    ctx.beginPath()
+    ctx.moveTo(17.5, 35)
+    ctx.bezierCurveTo(21, 28.5, 31.5, 31.5, 29.5, 41.5)
+    ctx.bezierCurveTo(24.5, 44.5, 16.5, 41.5, 17.5, 35)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+    ctx.strokeStyle = 'rgba(180, 145, 90, 0.55)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+
+    // 7. Wattle under beak
+    const wattleGrad = ctx.createRadialGradient(45.5, 35.5, 0.5, 46, 37, 4)
+    wattleGrad.addColorStop(0, '#fda4af')
+    wattleGrad.addColorStop(0.5, '#ef4444')
+    wattleGrad.addColorStop(1, '#991b1b')
+    ctx.fillStyle = wattleGrad
+    ctx.beginPath()
+    ctx.ellipse(46, 37, 3.1, 3.7, 0.15, 0, Math.PI * 2)
+    ctx.fill()
+
+    // 8. Specular golden beak
+    const beakGrad = ctx.createLinearGradient(46, 26.5, 57, 35.5)
+    beakGrad.addColorStop(0, '#fef9c3')
+    beakGrad.addColorStop(0.45, '#f59e0b')
+    beakGrad.addColorStop(1, '#b45309')
+    ctx.fillStyle = beakGrad
+    ctx.beginPath()
+    ctx.moveTo(46, 26.5)
+    ctx.quadraticCurveTo(53.5, 28, 58, 31.2)
+    ctx.quadraticCurveTo(52, 34.5, 46, 35.2)
+    ctx.closePath()
+    ctx.fill()
+    ctx.strokeStyle = '#92400e'
+    ctx.lineWidth = 0.9
+    ctx.stroke()
+
+    // Beak top specular highlight
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)'
+    ctx.lineWidth = 1.1
+    ctx.beginPath()
+    ctx.moveTo(47.2, 28)
+    ctx.lineTo(54.2, 30.2)
+    ctx.stroke()
+
+    // 9. Expressive gleaming eye (or crossed X-eye when busted)
+    if (busted) {
+      ctx.strokeStyle = '#0f172a'
+      ctx.lineWidth = 2.6
+      ctx.lineCap = 'round'
+      ctx.beginPath()
+      ctx.moveTo(36, 23.8)
+      ctx.lineTo(42.5, 30.2)
+      ctx.moveTo(42.5, 23.8)
+      ctx.lineTo(36, 30.2)
+      ctx.stroke()
+    } else {
+      // Soft iris glow ring
+      ctx.fillStyle = '#0f172a'
+      ctx.beginPath()
+      ctx.arc(39.8, 27.2, 3.8, 0, Math.PI * 2)
+      ctx.fill()
+      // Deep glossy iris tint
+      const eyeGrad = ctx.createRadialGradient(38.8, 28.4, 0.4, 39.8, 27.2, 3.6)
+      eyeGrad.addColorStop(0, '#334155')
+      eyeGrad.addColorStop(1, '#020617')
+      ctx.fillStyle = eyeGrad
+      ctx.beginPath()
+      ctx.arc(39.8, 27.2, 3.2, 0, Math.PI * 2)
+      ctx.fill()
+      // Primary bright catchlight
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.arc(41.1, 25.9, 1.35, 0, Math.PI * 2)
+      ctx.fill()
+      // Secondary lower sparkle
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.85)'
+      ctx.beginPath()
+      ctx.arc(38.5, 28.6, 0.65, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    ctx.restore()
+  }, [busted])
+
   return (
-    <svg
-      viewBox="0 0 64 64"
+    <canvas
+      ref={canvasRef}
       className={`h-11 w-11 drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)] sm:h-12 sm:w-12 ${
-        busted ? 'rotate-[24deg] saturate-50' : ''
+        busted ? 'saturate-50' : ''
       }`}
       aria-hidden="true"
-    >
-      {/* Comb */}
-      <path d="M24 14 C24 8 30 8 31 12 C33 7 39 8 39 14 Z" fill="#ef4444" />
-      {/* Plump white-ivory body */}
-      <ellipse cx="32" cy="36" rx="18" ry="16" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.8" />
-      {/* Wing */}
-      <path d="M18 35 C22 29 31 32 29 42 C24 44 17 41 18 35 Z" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.2" />
-      {/* Golden beak */}
-      <polygon points="46,27 57,31 46,35" fill="#f59e0b" stroke="#b45309" strokeWidth="1" />
-      {/* Wattle */}
-      <circle cx="46" cy="36" r="3" fill="#ef4444" />
-      {/* Eye */}
-      {busted ? (
-        <g stroke="#0f172a" strokeWidth="2.4" strokeLinecap="round">
-          <line x1="36" y1="24" x2="42" y2="30" />
-          <line x1="42" y1="24" x2="36" y2="30" />
-        </g>
-      ) : (
-        <>
-          <circle cx="40" cy="27" r="3.4" fill="#0f172a" />
-          <circle cx="41.2" cy="25.8" r="1.2" fill="#ffffff" />
-        </>
-      )}
-      {/* Feet */}
-      <path d="M26 51 L24 58 M26 55 L29 58 M38 51 L38 58 M38 55 L42 58" stroke="#f59e0b" strokeWidth="2.6" strokeLinecap="round" />
-    </svg>
+    />
   )
 }
 
@@ -240,7 +651,7 @@ export function LaneBoard({
                       ease: 'linear',
                     }}
                   >
-                    <TopDownCarSvg
+                    <TopDownCyberCarCanvas
                       body={car.body}
                       trim={car.trim}
                       glow={car.glow}
@@ -338,7 +749,7 @@ export function LaneBoard({
                         className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
                       >
                         {!isBust && <DustPuff />}
-                        <ChickenHopperSvg busted={isBust} />
+                        <ChickenHopperCanvas busted={isBust} />
                       </motion.div>
                     )}
                   </AnimatePresence>
