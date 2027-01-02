@@ -64,6 +64,9 @@ type AutoSpinPreset = 0 | 10 | 25 | 50 | 100
 interface GridTile {
   uid: number
   id: SymbolId
+  isNew?: boolean
+  fallSteps?: number
+  dropSeq?: number
 }
 
 type BoardGrid = Array<Array<GridTile | null>>
@@ -285,6 +288,37 @@ const MOONLIT_STARS: ReadonlyArray<{ left: string; top: string; size: number; de
   { left: '88%', top: '74%', size: 4.5, delay: 1.6, dur: 4.7 },
 ]
 
+// Deterministic radial shatter sparkle vectors for match-3 crystal pops (ZERO non-deterministic RNG)
+const TRINITY_SHATTER_SPARKLES: ReadonlyArray<{
+  dx: number
+  dy: number
+  color: string
+  delay: number
+}> = [
+  { dx: 0, dy: -26, color: '#fef08a', delay: 0.0 },
+  { dx: 22, dy: -13, color: '#ffffff', delay: 0.015 },
+  { dx: 22, dy: 13, color: '#c084fc', delay: 0.03 },
+  { dx: 0, dy: 26, color: '#38bdf8', delay: 0.01 },
+  { dx: -22, dy: 13, color: '#fb7185', delay: 0.025 },
+  { dx: -22, dy: -13, color: '#ffffff', delay: 0.04 },
+]
+
+// Deterministic floating moonlit stardust motes for the grounded 3-Heroine stage
+const TRINITY_STAGE_DUST: ReadonlyArray<{
+  left: string
+  bottom: string
+  size: number
+  delay: number
+  dur: number
+}> = [
+  { left: '15%', bottom: '18%', size: 4, delay: 0.0, dur: 4.3 },
+  { left: '84%', bottom: '24%', size: 4.5, delay: 0.9, dur: 4.9 },
+  { left: '22%', bottom: '48%', size: 3.5, delay: 1.5, dur: 4.4 },
+  { left: '78%', bottom: '54%', size: 4, delay: 0.4, dur: 5.1 },
+  { left: '34%', bottom: '12%', size: 3, delay: 1.8, dur: 4.2 },
+  { left: '66%', bottom: '15%', size: 3.5, delay: 1.1, dur: 4.7 },
+]
+
 // ---------------------------------------------------------------------------
 // Provably-Fair RNG & 5×5 Gravity Grid Engine (100% nextFloat / nextRoll)
 // ---------------------------------------------------------------------------
@@ -293,6 +327,12 @@ let tileUidCounter = 1
 function nextTileUid(): number {
   tileUidCounter += 1
   return tileUidCounter
+}
+
+let gravityDropSeqCounter = 1
+function nextGravityDropSeq(): number {
+  gravityDropSeqCounter += 1
+  return gravityDropSeqCounter
 }
 
 function isHeroineSymbol(id: SymbolId): id is HeroineSymbolId {
@@ -335,6 +375,8 @@ function createFreshGrid(scope: string, highBoost: number): BoardGrid {
     Array.from({ length: GRID_SIZE }, (_, c) => ({
       uid: nextTileUid(),
       id: drawRegularSymbol(`${scope}:r${r}:c${c}`, highBoost),
+      isNew: true,
+      fallSteps: 0,
     })),
   )
 }
@@ -414,14 +456,26 @@ function findBoardMatches(board: BoardGrid): LineMatch[] {
 
 function applyGravityNoRefill(board: BoardGrid): BoardGrid {
   const next = cloneBoard(board)
+  const seq = nextGravityDropSeq()
   for (let c = 0; c < GRID_SIZE; c += 1) {
-    const col: GridTile[] = []
+    const col: Array<{ tile: GridTile; oldRow: number }> = []
     for (let r = GRID_SIZE - 1; r >= 0; r -= 1) {
       const tile = next[r][c]
-      if (tile) col.push(tile)
+      if (tile) col.push({ tile, oldRow: r })
     }
     for (let r = GRID_SIZE - 1; r >= 0; r -= 1) {
-      next[r][c] = col[GRID_SIZE - 1 - r] ?? null
+      const entry = col[GRID_SIZE - 1 - r]
+      if (entry) {
+        const fallen = Math.max(0, r - entry.oldRow)
+        next[r][c] = {
+          ...entry.tile,
+          isNew: false,
+          fallSteps: fallen,
+          dropSeq: fallen > 0 ? seq : entry.tile.dropSeq,
+        }
+      } else {
+        next[r][c] = null
+      }
     }
   }
   return next
@@ -2054,20 +2108,100 @@ export function MoonlightTrinityGame() {
                     </motion.div>
                   )}
                 </AnimatePresence>
-                {/* Particle Beam Flash on Heroine Spell Cast */}
+                {/* Smooth Glowing SVG Spell Beams when Ruby / Sapphire / Amethyst Unleash Their Powers */}
                 <AnimatePresence>
                   {spellBanner && (
                     <motion.div
                       key={spellBanner.headline}
-                      initial={{ opacity: 0, scaleX: 0.2 }}
-                      animate={{ opacity: [0, 0.9, 0.2], scaleX: [0.3, 1.05, 1] }}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
-                      transition={{ duration: turboMode ? 0.24 : 0.55 }}
-                      className="pointer-events-none absolute inset-0 z-20"
-                      style={{
-                        background: `radial-gradient(circle at 88% 45%, ${spellBanner.beamColor}66 0%, transparent 65%)`,
-                      }}
-                    />
+                      transition={{ duration: turboMode ? 0.16 : 0.28 }}
+                      className="pointer-events-none absolute inset-0 z-25"
+                    >
+                      <motion.div
+                        initial={{ opacity: 0, scaleX: 0.35 }}
+                        animate={{ opacity: [0, 0.72, 0.18], scaleX: [0.35, 1.04, 1] }}
+                        transition={{ duration: turboMode ? 0.24 : 0.56 }}
+                        className="absolute inset-0"
+                        style={{
+                          background: `radial-gradient(circle at 92% 44%, ${spellBanner.beamColor}66 0%, transparent 66%)`,
+                        }}
+                      />
+                      {!reducedMotion && spellCoords.size > 0 && (
+                        <svg
+                          aria-hidden="true"
+                          viewBox="0 0 100 100"
+                          preserveAspectRatio="none"
+                          className="absolute inset-0 h-full w-full overflow-visible"
+                        >
+                          <defs>
+                            <filter id="mt-spell-glow" x="-30%" y="-30%" width="160%" height="160%">
+                              <feGaussianBlur stdDeviation="1.35" result="blur" />
+                              <feMerge>
+                                <feMergeNode in="blur" />
+                                <feMergeNode in="SourceGraphic" />
+                              </feMerge>
+                            </filter>
+                          </defs>
+                          {Array.from(spellCoords)
+                            .slice(0, 12)
+                            .map((coord, idx) => {
+                              const [rStr, cStr] = coord.split(',')
+                              const tr = Number(rStr) || 0
+                              const tc = Number(cStr) || 0
+                              const tx = (tc + 0.5) * 20
+                              const ty = (tr + 0.5) * 20
+                              const bend = ((idx % 2 === 0 ? -1 : 1) * (8 + (idx % 3) * 4))
+                              const cx = (102 + tx) * 0.5
+                              const cy = Math.max(4, Math.min(96, (44 + ty) * 0.5 + bend))
+                              const beamPath = `M 102 44 Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)}`
+                              const beamDelay = idx * (turboMode ? 0.015 : 0.032)
+                              const beamDur = turboMode ? 0.22 : 0.44
+                              return (
+                                <g key={coord} filter="url(#mt-spell-glow)">
+                                  <motion.path
+                                    d={beamPath}
+                                    fill="none"
+                                    stroke={spellBanner.beamColor}
+                                    strokeWidth="2.8"
+                                    strokeLinecap="round"
+                                    initial={{ pathLength: 0, opacity: 0.95 }}
+                                    animate={{ pathLength: [0, 1, 1], opacity: [0.95, 1, 0] }}
+                                    transition={{ duration: beamDur, delay: beamDelay, ease: 'easeOut' }}
+                                  />
+                                  <motion.path
+                                    d={beamPath}
+                                    fill="none"
+                                    stroke="#ffffff"
+                                    strokeWidth="1.05"
+                                    strokeLinecap="round"
+                                    initial={{ pathLength: 0, opacity: 0.95 }}
+                                    animate={{ pathLength: [0, 1, 1], opacity: [0.95, 1, 0] }}
+                                    transition={{ duration: beamDur, delay: beamDelay, ease: 'easeOut' }}
+                                  />
+                                  <motion.circle
+                                    cx={tx}
+                                    cy={ty}
+                                    r="7.5"
+                                    fill="none"
+                                    stroke={spellBanner.beamColor}
+                                    strokeWidth="1.8"
+                                    initial={{ scale: 0.2, opacity: 0 }}
+                                    animate={{ scale: [0.25, 1.35, 1.65], opacity: [0, 0.95, 0] }}
+                                    transition={{
+                                      duration: turboMode ? 0.22 : 0.42,
+                                      delay: beamDelay + (turboMode ? 0.06 : 0.14),
+                                      ease: 'easeOut',
+                                    }}
+                                    style={{ transformOrigin: `${tx}px ${ty}px` }}
+                                  />
+                                </g>
+                              )
+                            })}
+                        </svg>
+                      )}
+                    </motion.div>
                   )}
                 </AnimatePresence>
 
@@ -2115,6 +2249,17 @@ export function MoonlightTrinityGame() {
                       const isMatched = matchedCoords.has(coordKey)
                       const isWildSpawn = wildSpawnCoords.has(coordKey)
                       const isSpelled = spellCoords.has(coordKey)
+                      const isFreshSpinDrop = Boolean(tile?.isNew)
+                      const gravityRows = tile?.fallSteps ?? 0
+                      const colDelay = isFreshSpinDrop
+                        ? turboMode
+                          ? c * 0.022
+                          : c * 0.045
+                        : gravityRows > 0
+                          ? turboMode
+                            ? c * 0.012
+                            : c * 0.024
+                          : 0
 
                       return (
                         <div
@@ -2124,56 +2269,142 @@ export function MoonlightTrinityGame() {
                           <AnimatePresence mode="popLayout">
                             {tile ? (
                               <motion.div
-                                key={tile.uid}
-                                layout={!reducedMotion}
+                                key={`${tile.uid}-${tile.dropSeq ?? 0}`}
                                 initial={
                                   reducedMotion
                                     ? { opacity: 1 }
-                                    : { y: -26, opacity: 0, scale: 0.76 }
+                                    : isFreshSpinDrop
+                                      ? { y: -92 - r * 14, opacity: 0.2 }
+                                      : gravityRows > 0
+                                        ? { y: `${-gravityRows * 108}%`, opacity: 1 }
+                                        : { scale: 0.55, opacity: 0 }
                                 }
                                 animate={
                                   isMatched
                                     ? {
-                                        scale: isWildSpawn ? [1, 1.18, 1.08] : [1, 1.12, 0.85],
+                                        y: 0,
+                                        scale: isWildSpawn ? [1, 1.2, 1.08] : [1, 1.15, 0.94],
                                         opacity: 1,
                                       }
                                     : isSpelled
-                                      ? { scale: [1, 1.15, 1], rotate: [0, -6, 6, 0], opacity: 1 }
+                                      ? { y: 0, scale: [1, 1.16, 1], rotate: [0, -6, 6, 0], opacity: 1 }
                                       : { y: 0, opacity: 1, scale: 1 }
                                 }
                                 exit={
                                   reducedMotion
                                     ? { opacity: 0 }
-                                    : { scale: 0.25, opacity: 0, rotate: 16 }
+                                    : { scale: [1.08, 1.24, 0], opacity: [1, 0.95, 0], rotate: 16 }
                                 }
                                 transition={{
-                                  layout: { type: 'spring', stiffness: 430, damping: 28 },
-                                  duration: turboMode ? 0.14 : 0.26,
+                                  y: {
+                                    type: 'spring',
+                                    stiffness: gravityRows > 0 ? 360 : 340,
+                                    damping: gravityRows > 0 ? 23 : 24,
+                                    mass: 0.78,
+                                    delay: colDelay,
+                                  },
+                                  opacity: { duration: turboMode ? 0.09 : 0.14, delay: colDelay },
+                                  scale: { duration: turboMode ? 0.15 : 0.26, ease: 'easeOut' },
                                 }}
                                 className={`relative flex h-full w-full items-center justify-center rounded-lg border bg-gradient-to-br p-1 ${SYMBOL_LABELS[tile.id].bg} ${
                                   isWildSpawn
-                                    ? 'z-20 border-yellow-200 ring-2 ring-amber-300 shadow-[0_0_22px_rgba(254,240,138,0.95)]'
+                                    ? 'z-20 overflow-visible border-yellow-200 ring-2 ring-amber-300 shadow-[0_0_24px_rgba(254,240,138,0.95)]'
                                     : isMatched
-                                      ? 'z-10 border-amber-300 ring-2 ring-amber-200/80 shadow-[0_0_18px_rgba(250,204,21,0.75)]'
+                                      ? 'z-20 overflow-visible border-amber-200 ring-2 ring-amber-300 shadow-[0_0_24px_rgba(250,204,21,0.88)]'
                                       : isSpelled
-                                        ? 'z-20 border-white ring-2 ring-cyan-300 shadow-[0_0_20px_rgba(56,189,248,0.9)]'
+                                        ? 'z-20 overflow-visible border-white ring-2 ring-cyan-300 shadow-[0_0_22px_rgba(56,189,248,0.92)]'
                                         : nearClearLevel === 'hot'
-                                          ? 'z-10 border-amber-200/90 ring-1 ring-cyan-300/75 shadow-[0_0_16px_rgba(250,204,21,0.55)]'
+                                          ? 'z-10 overflow-hidden border-amber-200/90 ring-1 ring-cyan-300/75 shadow-[0_0_16px_rgba(250,204,21,0.55)]'
                                           : tile.id === 'wild'
-                                            ? 'border-amber-300/80 shadow-[0_0_14px_rgba(254,240,138,0.45)]'
-                                            : 'border-white/10'
+                                            ? 'overflow-hidden border-amber-300/80 shadow-[0_0_14px_rgba(254,240,138,0.45)]'
+                                            : 'overflow-hidden border-white/10'
                                 }`}
                               >
-                                {(isMatched || isWildSpawn) && !reducedMotion && (
-                                  <motion.div
+                                {/* Subtle GPU vertical motion-blur shimmer during ballistic spin & gravity drops */}
+                                {(isFreshSpinDrop || gravityRows > 0) && !reducedMotion && (
+                                  <motion.span
                                     aria-hidden="true"
-                                    initial={{ opacity: 0.25, scale: 0.7 }}
-                                    animate={{ opacity: [0.4, 0.95, 0.4], scale: [0.88, 1.12, 0.94] }}
-                                    transition={{ duration: 0.36, repeat: Infinity }}
-                                    className="pointer-events-none absolute inset-0 rounded-lg bg-[radial-gradient(circle,rgba(254,240,138,0.58)_0%,transparent_70%)]"
+                                    initial={{ opacity: 0.68, scaleY: 1.4, y: -8 }}
+                                    animate={{ opacity: 0, scaleY: 0.65, y: 4 }}
+                                    transition={{
+                                      duration: turboMode ? 0.13 : 0.23,
+                                      delay: colDelay,
+                                      ease: 'easeOut',
+                                    }}
+                                    className="pointer-events-none absolute inset-x-1 inset-y-0 z-10 rounded-lg bg-gradient-to-b from-white/50 via-purple-200/35 to-transparent blur-[1px]"
                                   />
                                 )}
-                                <TrinitySymbolArt id={tile.id} />
+
+                                {/* Luminous Match-3 Starburst Pulse & Shatter Sparkle Burst */}
+                                {(isMatched || isWildSpawn) && !reducedMotion && (
+                                  <>
+                                    <motion.div
+                                      aria-hidden="true"
+                                      initial={{ opacity: 0.35, scale: 0.65 }}
+                                      animate={{ opacity: [0.48, 0.98, 0.48], scale: [0.88, 1.18, 0.95] }}
+                                      transition={{ duration: 0.36, repeat: Infinity }}
+                                      className="pointer-events-none absolute -inset-1 rounded-xl bg-[radial-gradient(circle,rgba(254,240,138,0.65)_0%,transparent_72%)]"
+                                    />
+                                    <motion.span
+                                      aria-hidden="true"
+                                      initial={{ scale: 0.45, opacity: 0.95 }}
+                                      animate={{ scale: 1.65, opacity: 0 }}
+                                      transition={{ duration: turboMode ? 0.18 : 0.36, ease: 'easeOut' }}
+                                      className="pointer-events-none absolute inset-0 rounded-full border-2 border-yellow-200"
+                                    />
+                                    {TRINITY_SHATTER_SPARKLES.map((sp, spIdx) => (
+                                      <motion.span
+                                        key={spIdx}
+                                        aria-hidden="true"
+                                        initial={{ x: 0, y: 0, scale: 0.4, opacity: 1, rotate: 0 }}
+                                        animate={{
+                                          x: sp.dx,
+                                          y: sp.dy,
+                                          scale: [0.65, 1.25, 0],
+                                          opacity: [1, 1, 0],
+                                          rotate: 90,
+                                        }}
+                                        transition={{
+                                          duration: turboMode ? 0.18 : 0.34,
+                                          delay: sp.delay,
+                                          ease: 'easeOut',
+                                        }}
+                                        className="pointer-events-none absolute h-2 w-2 rotate-45 rounded-[1px]"
+                                        style={{
+                                          backgroundColor: sp.color,
+                                          boxShadow: `0 0 8px ${sp.color}`,
+                                        }}
+                                      />
+                                    ))}
+                                  </>
+                                )}
+
+                                {/* Elastic Bounce Landing Wrapper (scaleY: 0.92 -> 1.02 -> 1.0) */}
+                                <motion.div
+                                  initial={
+                                    !reducedMotion && (isFreshSpinDrop || gravityRows > 0)
+                                      ? { scaleY: 1.11, scaleX: 0.94 }
+                                      : false
+                                  }
+                                  animate={
+                                    !reducedMotion && (isFreshSpinDrop || gravityRows > 0)
+                                      ? {
+                                          scaleY: [1.11, 0.91, 1.03, 1],
+                                          scaleX: [0.94, 1.05, 0.98, 1],
+                                        }
+                                      : { scaleY: 1, scaleX: 1 }
+                                  }
+                                  transition={{
+                                    duration: turboMode ? 0.18 : 0.33,
+                                    delay: colDelay,
+                                    times: [0, 0.56, 0.8, 1],
+                                    ease: 'easeOut',
+                                  }}
+                                  className="h-full w-full"
+                                >
+                                  <TrinitySymbolArt id={tile.id} />
+                                </motion.div>
+
                                 {isWildSpawn && (
                                   <span className="pointer-events-none absolute -top-1.5 right-0 rounded-full bg-amber-300 px-1 text-[8px] font-black text-slate-950 shadow">
                                     +WILD
@@ -2290,15 +2521,46 @@ export function MoonlightTrinityGame() {
               </div>
             </div>
 
-            {/* RIGHT (Desktop lg+): Live Swapping 3-Heroine Anime Stage */}
+            {/* RIGHT (Desktop lg+): Grounded Luminous Moonlit 3-Heroine Stage */}
             <aside className="hidden flex-col gap-2.5 lg:flex">
               <div
-                className="relative flex min-h-[395px] flex-col items-center justify-between overflow-hidden rounded-2xl border p-3 shadow-xl transition-all duration-500"
+                className="relative flex min-h-[404px] flex-col items-center justify-between overflow-hidden rounded-2xl border p-3 shadow-xl transition-all duration-500"
                 style={{
-                  borderColor: `${currentHeroineSpec.accent}70`,
+                  borderColor: `${currentHeroineSpec.accent}66`,
                   background: currentHeroineSpec.stageGrad,
                 }}
               >
+                {/* Delicate Floating Moonlit Stardust Motes */}
+                {!reducedMotion && (
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+                    {TRINITY_STAGE_DUST.map((mote, mIdx) => (
+                      <motion.span
+                        key={mIdx}
+                        animate={{
+                          y: [0, -24, 0],
+                          opacity: [0.22, 0.82, 0.22],
+                          scale: [0.85, 1.25, 0.85],
+                        }}
+                        transition={{
+                          duration: mote.dur,
+                          delay: mote.delay,
+                          repeat: Infinity,
+                          ease: 'easeInOut',
+                        }}
+                        className="absolute rounded-full"
+                        style={{
+                          left: mote.left,
+                          bottom: mote.bottom,
+                          width: mote.size,
+                          height: mote.size,
+                          backgroundColor: mIdx % 2 === 0 ? currentHeroineSpec.accent : '#fef08a',
+                          boxShadow: `0 0 ${mote.size * 2.5}px ${mIdx % 2 === 0 ? currentHeroineSpec.accent : '#fef08a'}`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+
                 {/* 3-Heroine Roster Switcher / Order Pills */}
                 <div className="relative z-20 grid w-full grid-cols-3 gap-1">
                   {HEROINE_ORDER.map((hid) => {
@@ -2315,10 +2577,10 @@ export function MoonlightTrinityGame() {
                           setActiveHeroine(hid)
                           setHeroineCallout(spec.idleLine)
                         }}
-                        className={`flex flex-col items-center rounded-lg border px-1.5 py-1 text-center transition disabled:cursor-default ${
+                        className={`flex flex-col items-center rounded-lg border px-1.5 py-1 text-center backdrop-blur-sm transition disabled:cursor-default ${
                           isActive
-                            ? 'bg-slate-950/85 shadow-md'
-                            : 'border-white/10 bg-slate-950/40 opacity-65 hover:opacity-100'
+                            ? 'bg-slate-950/75 shadow-md'
+                            : 'border-white/10 bg-slate-950/35 opacity-65 hover:opacity-100'
                         }`}
                         style={{
                           borderColor: isActive ? spec.accent : undefined,
@@ -2339,14 +2601,51 @@ export function MoonlightTrinityGame() {
                   })}
                 </div>
 
-                {/* Live Swapping Transparent RGBA Heroine Art */}
-                <div className="relative z-10 my-1 flex w-full flex-1 items-center justify-center">
+                {/* Live Grounded Swapping Transparent RGBA Heroine over Luminous Starlight Floor Glow */}
+                <div className="relative z-10 mt-1 flex w-full flex-1 flex-col items-center justify-end pb-2">
+                  {/* Soft Concentric Circular Moonlit Aura */}
                   <motion.div
                     aria-hidden="true"
-                    animate={reducedMotion ? undefined : { scale: [0.92, 1.1, 0.92], opacity: [0.35, 0.68, 0.35] }}
-                    transition={{ duration: 3.1, repeat: Infinity, ease: 'easeInOut' }}
-                    className="pointer-events-none absolute h-52 w-52 rounded-full blur-2xl"
+                    animate={
+                      reducedMotion
+                        ? undefined
+                        : { scale: [0.95, 1.08, 0.95], opacity: [0.38, 0.68, 0.38] }
+                    }
+                    transition={{ duration: 3.6, repeat: Infinity, ease: 'easeInOut' }}
+                    className="pointer-events-none absolute top-1/2 h-56 w-56 -translate-y-1/2 rounded-full blur-2xl"
                     style={{ backgroundColor: currentHeroineSpec.glow }}
+                  />
+                  <motion.div
+                    aria-hidden="true"
+                    animate={
+                      reducedMotion
+                        ? undefined
+                        : { scale: [0.98, 1.04, 0.98], opacity: [0.25, 0.46, 0.25] }
+                    }
+                    transition={{ duration: 4.8, repeat: Infinity, ease: 'easeInOut' }}
+                    className="pointer-events-none absolute top-1/2 h-48 w-48 -translate-y-1/2 rounded-full border"
+                    style={{
+                      borderColor: `${currentHeroineSpec.accent}55`,
+                      boxShadow: `0 0 26px ${currentHeroineSpec.glow}`,
+                    }}
+                  />
+
+                  {/* Feathered Luminous Moonlit Floor Glow Dais (zero harsh bottom box edge!) */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-0 left-1/2 h-11 w-[92%] -translate-x-1/2 rounded-full blur-md transition-all duration-500"
+                    style={{
+                      background: `radial-gradient(ellipse at center, ${currentHeroineSpec.accent}90 0%, ${currentHeroineSpec.secondary}38 50%, transparent 78%)`,
+                    }}
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-1.5 left-1/2 h-3.5 w-[72%] -translate-x-1/2 rounded-full border"
+                    style={{
+                      borderColor: `${currentHeroineSpec.accent}66`,
+                      background:
+                        'radial-gradient(ellipse at center, rgba(255,251,235,0.42) 0%, transparent 74%)',
+                    }}
                   />
 
                   <AnimatePresence mode="wait">
@@ -2354,27 +2653,57 @@ export function MoonlightTrinityGame() {
                       key={currentHeroineSpec.id}
                       src={currentHeroineSpec.artUrl}
                       alt={`${currentHeroineSpec.name} — ${currentHeroineSpec.spellName} anime heroine`}
-                      initial={reducedMotion ? { opacity: 1 } : { opacity: 0, x: 26, scale: 0.92 }}
+                      initial={reducedMotion ? { opacity: 1 } : { opacity: 0, x: 24, scale: 0.94 }}
                       animate={
                         reducedMotion
                           ? { opacity: 1 }
                           : spellBanner?.heroine === currentHeroineSpec.id
-                            ? { opacity: 1, x: 0, y: [0, -14, 0], scale: [1, 1.08, 1] }
-                            : { opacity: 1, x: 0, y: [0, -8, 0], scale: 1 }
+                            ? {
+                                opacity: 1,
+                                x: 0,
+                                y: [0, -14, -3, 0],
+                                scale: [1, 1.07, 1.02, 1],
+                                rotate: [0, -2.2, 1.8, 0],
+                              }
+                            : {
+                                opacity: 1,
+                                x: 0,
+                                y: [0, -6, -2, -8, 0],
+                                scale: [1, 1.015, 1.005, 1.018, 1],
+                                rotate: [0, 0.95, -0.35, -0.95, 0],
+                              }
                       }
-                      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: -24, scale: 0.92 }}
+                      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: -22, scale: 0.94 }}
                       transition={{
-                        opacity: { duration: 0.25 },
-                        x: { duration: 0.28 },
-                        y: { duration: spellBanner ? 0.55 : 3.8, repeat: spellBanner ? 0 : Infinity, ease: 'easeInOut' },
+                        opacity: { duration: 0.26 },
+                        x: { type: 'spring', stiffness: 300, damping: 24 },
+                        y: {
+                          duration: spellBanner ? 0.6 : 5.2,
+                          repeat: spellBanner ? 0 : Infinity,
+                          ease: 'easeInOut',
+                        },
+                        scale: {
+                          duration: spellBanner ? 0.6 : 5.2,
+                          repeat: spellBanner ? 0 : Infinity,
+                          ease: 'easeInOut',
+                        },
+                        rotate: {
+                          duration: spellBanner ? 0.6 : 5.2,
+                          repeat: spellBanner ? 0 : Infinity,
+                          ease: 'easeInOut',
+                        },
                       }}
-                      className="relative max-h-[268px] w-auto select-none object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,0.6)]"
+                      className="relative z-10 max-h-[278px] w-auto select-none object-contain drop-shadow-[0_10px_22px_rgba(0,0,0,0.48)]"
+                      style={{
+                        maskImage: 'linear-gradient(to bottom, black 86%, transparent 100%)',
+                        WebkitMaskImage: 'linear-gradient(to bottom, black 86%, transparent 100%)',
+                      }}
                     />
                   </AnimatePresence>
                 </div>
 
-                {/* Active Heroine Speech & Spell Description Card */}
-                <div className="relative z-20 w-full rounded-xl border border-white/15 bg-slate-950/85 p-2.5 text-center">
+                {/* Translucent Floating Active Heroine Speech & Spell Description Card */}
+                <div className="relative z-20 w-full rounded-xl border border-white/15 bg-slate-950/48 p-2.5 text-center backdrop-blur-md">
                   <span
                     className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest"
                     style={{ color: currentHeroineSpec.accent }}

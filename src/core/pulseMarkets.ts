@@ -4,7 +4,7 @@ import { oddsBoostedRtp, oddsPayoutMultiplier, type OddsMode } from './oddsModeS
 import { nextFloat } from './rng'
 
 export type PulseFeedMode = 'hybrid' | 'real' | 'sim'
-export type PulseWindowId = '30s' | '1m' | '5m'
+export type PulseWindowId = '10s' | '30s' | '1m' | '5m'
 export type PulseBinarySide = 'YES' | 'NO'
 export type PulseSideBetKind = 'BULLSEYE' | 'BREAKOUT'
 export type PulseTicketKind = PulseBinarySide | PulseSideBetKind
@@ -21,6 +21,7 @@ export interface PulseWindowSpec {
 }
 
 export const PULSE_BASE_RTP_PCT = 96.5
+export const FLASH_LOCKOUT_SECONDS = 2
 export const LOCKOUT_SECONDS = 3
 export const MICRO_TICK_INTERVAL_MS = 250
 export const MIN_IMPLIED_PROB = 0.05
@@ -30,8 +31,19 @@ export const BULLSEYE_BAND_PCT = 0.0003 // ±0.03%
 export const BREAKOUT_BAND_PCT = 0.0012 // ±0.12%
 export const BULLSEYE_BASE_MULTIPLIER = 6.5
 export const BREAKOUT_BASE_MULTIPLIER = 8.5
+export const PARLAY_MIN_LEGS = 2
+export const PARLAY_MAX_LEGS = 4
 
 export const PULSE_WINDOWS: readonly PulseWindowSpec[] = [
+  {
+    id: '10s',
+    label: '10s Flash',
+    shortLabel: '10s',
+    durationSec: 10,
+    durationMs: 10_000,
+    lockoutSec: FLASH_LOCKOUT_SECONDS,
+    tagline: 'Ultra-fast 10-second adrenaline blitz',
+  },
   {
     id: '30s',
     label: '30s Blitz',
@@ -62,9 +74,14 @@ export const PULSE_WINDOWS: readonly PulseWindowSpec[] = [
 ] as const
 
 export const PULSE_WINDOW_MAP: Record<PulseWindowId, PulseWindowSpec> = {
-  '30s': PULSE_WINDOWS[0],
-  '1m': PULSE_WINDOWS[1],
-  '5m': PULSE_WINDOWS[2],
+  '10s': PULSE_WINDOWS[0],
+  '30s': PULSE_WINDOWS[1],
+  '1m': PULSE_WINDOWS[2],
+  '5m': PULSE_WINDOWS[3],
+}
+
+export function getWindowLockoutSeconds(windowId: PulseWindowId): number {
+  return PULSE_WINDOW_MAP[windowId].lockoutSec
 }
 
 export interface BinaryPricingSnapshot {
@@ -317,8 +334,9 @@ export function computeEarlyCashOut(params: {
   ticket: PulseTicket
   pricing: BinaryPricingSnapshot
   remainingSec: number
+  lockoutSec?: number
 }): EarlyCashOutQuote {
-  const { ticket, pricing, remainingSec } = params
+  const { ticket, pricing, remainingSec, lockoutSec = LOCKOUT_SECONDS } = params
 
   if (ticket.kind !== 'YES' && ticket.kind !== 'NO') {
     return {
@@ -334,7 +352,7 @@ export function computeEarlyCashOut(params: {
 
   const currentProb = ticket.kind === 'YES' ? pricing.pYes : pricing.pNo
   const currentCents = ticket.kind === 'YES' ? pricing.yesCents : pricing.noCents
-  const canCashOut = remainingSec > LOCKOUT_SECONDS && ticket.stake > 0
+  const canCashOut = remainingSec > lockoutSec && ticket.stake > 0
 
   const maxSettlementBase = ticket.stake * ticket.entryMultiplier
   const rawValue = ticket.stake * ticket.entryMultiplier * currentProb * EARLY_CASHOUT_SPREAD
@@ -880,4 +898,226 @@ export function formatMarketClock(remainingSec: number): string {
     return `${String(mins).padStart(2, '0')}:${secs.toFixed(1).padStart(4, '0')}`
   }
   return `${String(mins).padStart(2, '0')}:${String(Math.floor(secs)).padStart(2, '0')}`
+}
+
+// ---------------------------------------------------------------------------
+// Multi-Asset Parlay Slip Engine (2-4 Legs across BTC/ETH/SOL/GOLD/BNB/DOGE)
+// ---------------------------------------------------------------------------
+
+export interface ParlayLegInput {
+  assetId: LiveAssetId
+  side: PulseBinarySide
+  currentPrice: number
+  strikePrice: number
+}
+
+export interface ParlayLegQuote {
+  assetId: LiveAssetId
+  side: PulseBinarySide
+  strikePrice: number
+  currentPrice: number
+  impliedProb: number
+  cents: number
+  legMultiplier: number
+}
+
+export interface MultiAssetParlayQuote {
+  valid: boolean
+  legCount: number
+  legs: ParlayLegQuote[]
+  baseMultiplier: number
+  boostPct: number
+  boostFactor: number
+  combinedMultiplier: number
+  label: string
+}
+
+export interface MultiAssetParlayTicket {
+  id: string
+  roundId: number
+  windowId: PulseWindowId
+  stake: number
+  legs: ParlayLegQuote[]
+  baseMultiplier: number
+  boostPct: number
+  combinedMultiplier: number
+  createdAt: number
+}
+
+export interface SettledParlayLegOutcome {
+  leg: ParlayLegQuote
+  closePrice: number
+  deltaPct: number
+  winningSide: PulseBinarySide | 'TIE'
+  outcome: 'win' | 'loss' | 'push'
+}
+
+export interface SettledParlayOutcome {
+  ticket: MultiAssetParlayTicket
+  outcome: 'win' | 'loss' | 'push'
+  legOutcomes: SettledParlayLegOutcome[]
+  effectiveMultiplier: number
+  payout: number
+  pnl: number
+}
+
+/**
+ * Parlay Boost Ladder for Multi-Asset Parlays:
+ *  - 2 legs -> +5%
+ *  - 3 legs -> +15%
+ *  - 4 legs -> +30%
+ */
+export function getParlayBoostPct(legCount: number): number {
+  const n = Math.floor(Number.isFinite(legCount) ? legCount : 0)
+  if (n >= 4) return 30
+  if (n === 3) return 15
+  if (n === 2) return 5
+  return 0
+}
+
+/**
+ * Quotes a 2-to-4-leg Multi-Asset Parlay slip using live Black-Scholes-inspired
+ * binary pricing for each distinct asset leg, then applies the Parlay Boost ladder.
+ */
+export function computeMultiAssetParlayQuote(params: {
+  legs: readonly ParlayLegInput[]
+  remainingSec: number
+  durationSec: number
+  oddsMode?: OddsMode
+}): MultiAssetParlayQuote {
+  const { legs, remainingSec, durationSec, oddsMode } = params
+
+  const seenAssets = new Set<LiveAssetId>()
+  const uniqueLegs: ParlayLegInput[] = []
+  for (const leg of legs) {
+    if (seenAssets.has(leg.assetId)) continue
+    seenAssets.add(leg.assetId)
+    uniqueLegs.push(leg)
+    if (uniqueLegs.length >= PARLAY_MAX_LEGS) break
+  }
+
+  const quotedLegs: ParlayLegQuote[] = uniqueLegs.map((leg) => {
+    const snap = computeBinaryPricing({
+      currentPrice: leg.currentPrice,
+      strikePrice: leg.strikePrice,
+      remainingSec,
+      durationSec,
+      assetId: leg.assetId,
+      oddsMode,
+    })
+    const isYes = leg.side === 'YES'
+    return {
+      assetId: leg.assetId,
+      side: leg.side,
+      strikePrice: leg.strikePrice,
+      currentPrice: leg.currentPrice,
+      impliedProb: isYes ? snap.pYes : snap.pNo,
+      cents: isYes ? snap.yesCents : snap.noCents,
+      legMultiplier: isYes ? snap.yesMultiplier : snap.noMultiplier,
+    }
+  })
+
+  const legCount = quotedLegs.length
+  const valid = legCount >= PARLAY_MIN_LEGS && legCount <= PARLAY_MAX_LEGS
+  const rawBase = quotedLegs.reduce((acc, item) => acc * item.legMultiplier, 1)
+  const baseMultiplier = legCount > 0 ? round2(rawBase) : 0
+  const boostPct = valid ? getParlayBoostPct(legCount) : 0
+  const boostFactor = round4(1 + boostPct / 100)
+  const combinedMultiplier = valid ? round2(rawBase * boostFactor) : baseMultiplier
+  const label = valid
+    ? `${legCount}-Leg Parlay · ${combinedMultiplier.toFixed(2)}× + ${boostPct}% Parlay Boost!`
+    : `Select ${PARLAY_MIN_LEGS}–${PARLAY_MAX_LEGS} assets to build a Parlay`
+
+  return {
+    valid,
+    legCount,
+    legs: quotedLegs,
+    baseMultiplier,
+    boostPct,
+    boostFactor,
+    combinedMultiplier,
+    label,
+  }
+}
+
+/**
+ * Settles a Multi-Asset Parlay ticket at round close against each asset's close price.
+ *  - Any losing leg settles the parlay as a loss (0 GC payout).
+ *  - All tied legs settle as a 1.00× push (practice stake returned).
+ *  - Winning parlays pay `stake * combinedMultiplier`; if any leg ties while others win,
+ *    the tied leg voids to 1.00× and the remaining winning legs pay with their adjusted boost.
+ */
+export function settleMultiAssetParlay(params: {
+  ticket: MultiAssetParlayTicket
+  closePrices: Partial<Record<LiveAssetId, number>>
+}): SettledParlayOutcome {
+  const { ticket, closePrices } = params
+
+  const legOutcomes: SettledParlayLegOutcome[] = ticket.legs.map((leg) => {
+    const safeStrike = Number.isFinite(leg.strikePrice) && leg.strikePrice > 0 ? leg.strikePrice : 1
+    const rawClose = closePrices[leg.assetId]
+    const closePrice = Number.isFinite(rawClose) && (rawClose ?? 0) > 0 ? (rawClose as number) : safeStrike
+    const deltaPct = (closePrice - safeStrike) / safeStrike
+    const absDelta = Math.abs(deltaPct)
+
+    const winningSide: PulseBinarySide | 'TIE' =
+      absDelta < 1e-11 ? 'TIE' : deltaPct > 0 ? 'YES' : 'NO'
+
+    const outcome: 'win' | 'loss' | 'push' =
+      winningSide === 'TIE' ? 'push' : winningSide === leg.side ? 'win' : 'loss'
+
+    return {
+      leg,
+      closePrice,
+      deltaPct,
+      winningSide,
+      outcome,
+    }
+  })
+
+  const hasLoss = legOutcomes.some((item) => item.outcome === 'loss')
+  if (hasLoss || legOutcomes.length === 0) {
+    return {
+      ticket,
+      outcome: 'loss',
+      legOutcomes,
+      effectiveMultiplier: 0,
+      payout: 0,
+      pnl: round2(-ticket.stake),
+    }
+  }
+
+  const winningLegs = legOutcomes.filter((item) => item.outcome === 'win')
+  if (winningLegs.length === 0) {
+    return {
+      ticket,
+      outcome: 'push',
+      legOutcomes,
+      effectiveMultiplier: 1,
+      payout: round2(ticket.stake),
+      pnl: 0,
+    }
+  }
+
+  const allWon = winningLegs.length === legOutcomes.length
+  let effectiveMultiplier: number
+  if (allWon) {
+    effectiveMultiplier = ticket.combinedMultiplier
+  } else {
+    const survivingBase = winningLegs.reduce((acc, item) => acc * item.leg.legMultiplier, 1)
+    const survivingBoostPct = getParlayBoostPct(winningLegs.length)
+    effectiveMultiplier = round2(survivingBase * (1 + survivingBoostPct / 100))
+  }
+
+  const payout = round2(ticket.stake * effectiveMultiplier)
+  const pnl = round2(payout - ticket.stake)
+
+  return {
+    ticket,
+    outcome: 'win',
+    legOutcomes,
+    effectiveMultiplier,
+    payout,
+    pnl,
+  }
 }

@@ -36,25 +36,29 @@ import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/odd
 import {
   BREAKOUT_BAND_PCT,
   BULLSEYE_BAND_PCT,
-  LOCKOUT_SECONDS,
   MICRO_TICK_INTERVAL_MS,
+  PARLAY_MAX_LEGS,
+  PARLAY_MIN_LEGS,
   PULSE_BASE_RTP_PCT,
   PULSE_WINDOW_MAP,
   PULSE_WINDOWS,
   computeBinaryPricing,
   computeCrowdPoolSnapshot,
   computeEarlyCashOut,
+  computeMultiAssetParlayQuote,
   computeSideBetQuotes,
   findHitLightningZone,
   formatMarketClock,
   generateCrowdOrder,
   generateLightningZones,
   getStreakParlayBonus,
+  settleMultiAssetParlay,
   settleRound,
   stepHybridPrice,
   stepSimTurboPrice,
   type CrowdOrderEntry,
   type LightningZone,
+  type MultiAssetParlayTicket,
   type PulseBinarySide,
   type PulseFeedMode,
   type PulseTicket,
@@ -118,6 +122,39 @@ interface PulseBigWinState {
 interface QuickStakeChip {
   label: string
   amount: number
+}
+
+interface MultiAssetQuoteMapEntry {
+  price: number
+  strike: number
+}
+
+type MultiAssetQuoteMap = Record<LiveAssetId, MultiAssetQuoteMapEntry>
+
+function createInitialMultiAssetMap(): MultiAssetQuoteMap {
+  return {
+    BTC: { price: LIVE_ASSET_MAP.BTC.fallbackBasePrice, strike: LIVE_ASSET_MAP.BTC.fallbackBasePrice },
+    ETH: { price: LIVE_ASSET_MAP.ETH.fallbackBasePrice, strike: LIVE_ASSET_MAP.ETH.fallbackBasePrice },
+    SOL: { price: LIVE_ASSET_MAP.SOL.fallbackBasePrice, strike: LIVE_ASSET_MAP.SOL.fallbackBasePrice },
+    GOLD: { price: LIVE_ASSET_MAP.GOLD.fallbackBasePrice, strike: LIVE_ASSET_MAP.GOLD.fallbackBasePrice },
+    BNB: { price: LIVE_ASSET_MAP.BNB.fallbackBasePrice, strike: LIVE_ASSET_MAP.BNB.fallbackBasePrice },
+    DOGE: { price: LIVE_ASSET_MAP.DOGE.fallbackBasePrice, strike: LIVE_ASSET_MAP.DOGE.fallbackBasePrice },
+  }
+}
+
+function createInitialMultiAssetNumberMap(): Record<LiveAssetId, number> {
+  return {
+    BTC: LIVE_ASSET_MAP.BTC.fallbackBasePrice,
+    ETH: LIVE_ASSET_MAP.ETH.fallbackBasePrice,
+    SOL: LIVE_ASSET_MAP.SOL.fallbackBasePrice,
+    GOLD: LIVE_ASSET_MAP.GOLD.fallbackBasePrice,
+    BNB: LIVE_ASSET_MAP.BNB.fallbackBasePrice,
+    DOGE: LIVE_ASSET_MAP.DOGE.fallbackBasePrice,
+  }
+}
+
+function createZeroMultiAssetMap(): Record<LiveAssetId, number> {
+  return { BTC: 0, ETH: 0, SOL: 0, GOLD: 0, BNB: 0, DOGE: 0 }
 }
 
 function getAdaptiveQuickStakes(balance: number): QuickStakeChip[] {
@@ -192,6 +229,16 @@ export function PulseMarketsGame() {
     }),
   )
   const [activeTickets, setActiveTickets] = useState<PulseTicket[]>([])
+  const [parlaySelections, setParlaySelections] = useState<
+    Array<{ assetId: LiveAssetId; side: PulseBinarySide }>
+  >([
+    { assetId: 'BTC', side: 'YES' },
+    { assetId: 'ETH', side: 'YES' },
+  ])
+  const [activeParlays, setActiveParlays] = useState<MultiAssetParlayTicket[]>([])
+  const [multiAssetQuotes, setMultiAssetQuotes] = useState<MultiAssetQuoteMap>(() =>
+    createInitialMultiAssetMap(),
+  )
   const [winStreak, setWinStreak] = useState<number>(0)
   const [crowdTape, setCrowdTape] = useState<CrowdOrderEntry[]>([])
   const [settledHistory, setSettledHistory] = useState<SettledMarketSummary[]>([])
@@ -239,6 +286,11 @@ export function PulseMarketsGame() {
   const lastHeartbeatSecRef = useRef<number>(-1)
   const zonesRef = useRef<[LightningZone, LightningZone]>(zones)
   const ticketsRef = useRef<PulseTicket[]>([])
+  const parlaysRef = useRef<MultiAssetParlayTicket[]>([])
+  const assetPricesRef = useRef<Record<LiveAssetId, number>>(createInitialMultiAssetNumberMap())
+  const assetStrikesRef = useRef<Record<LiveAssetId, number>>(createInitialMultiAssetNumberMap())
+  const assetAnchorsRef = useRef<Record<LiveAssetId, number>>(createInitialMultiAssetNumberMap())
+  const assetMomentumRef = useRef<Record<LiveAssetId, number>>(createZeroMultiAssetMap())
   const winStreakRef = useRef<number>(0)
   const lastBinarySideRef = useRef<PulseBinarySide>('YES')
   const pendingRolloverRef = useRef<{ side: PulseBinarySide; amount: number } | null>(null)
@@ -286,7 +338,8 @@ export function PulseMarketsGame() {
     if (
       feedModeRef.current !== 'sim' &&
       (!realSnapAppliedRef.current || (isGenuineReal && jumpedFar)) &&
-      ticketsRef.current.length === 0
+      ticketsRef.current.length === 0 &&
+      parlaysRef.current.length === 0
     ) {
       if (isGenuineReal) {
         realSnapAppliedRef.current = true
@@ -296,6 +349,9 @@ export function PulseMarketsGame() {
       displayPriceRef.current = tick.price
       strikePriceRef.current = tick.price
       simAnchorPriceRef.current = tick.price
+      assetPricesRef.current[tick.assetId] = tick.price
+      assetStrikesRef.current[tick.assetId] = tick.price
+      assetAnchorsRef.current[tick.assetId] = tick.price
       momentumRef.current = 0
       const freshZones = generateLightningZones({
         roundId: roundIdRef.current,
@@ -308,6 +364,10 @@ export function PulseMarketsGame() {
       setStrikePrice(tick.price)
       setDisplayPrice(tick.price)
       setZones(freshZones)
+      setMultiAssetQuotes((prev) => ({
+        ...prev,
+        [tick.assetId]: { price: tick.price, strike: tick.price },
+      }))
       return
     }
 
@@ -317,6 +377,7 @@ export function PulseMarketsGame() {
       const spec = PULSE_WINDOW_MAP[windowIdRef.current]
       const elapsedSec = Math.min(spec.durationSec, Math.max(0, (now - roundStartedAtRef.current) / 1000))
       displayPriceRef.current = tick.price
+      assetPricesRef.current[tick.assetId] = tick.price
       priceHistoryRef.current.push({ timeMs: now, elapsedSec, price: tick.price })
       if (priceHistoryRef.current.length > MAX_PRICE_POINTS) {
         priceHistoryRef.current.splice(0, priceHistoryRef.current.length - MAX_PRICE_POINTS)
@@ -371,8 +432,27 @@ export function PulseMarketsGame() {
       lastHeartbeatSecRef.current = -1
       zonesRef.current = freshZones
       ticketsRef.current = []
+      parlaysRef.current = []
       priceHistoryRef.current = [{ timeMs: now, elapsedSec: 0, price: safeAnchor }]
       yRangeRef.current = null
+
+      // Lock fresh strike prices across all 6 assets for the new round & Parlay Slip
+      assetPricesRef.current[targetAssetId] = safeAnchor
+      assetAnchorsRef.current[targetAssetId] = safeAnchor
+      const freshMultiMap = createInitialMultiAssetMap()
+      for (const item of LIVE_ASSETS) {
+        const spot =
+          item.id === targetAssetId
+            ? safeAnchor
+            : Number.isFinite(assetPricesRef.current[item.id]) && assetPricesRef.current[item.id] > 0
+              ? assetPricesRef.current[item.id]
+              : item.fallbackBasePrice
+        assetPricesRef.current[item.id] = spot
+        assetStrikesRef.current[item.id] = spot
+        assetAnchorsRef.current[item.id] = spot
+        assetMomentumRef.current[item.id] = 0
+        freshMultiMap[item.id] = { price: spot, strike: spot }
+      }
 
       setRoundId(nextRoundId)
       setRoundPhase('open')
@@ -382,6 +462,8 @@ export function PulseMarketsGame() {
       setDisplayPrice(safeAnchor)
       setZones(freshZones)
       setActiveTickets([])
+      setActiveParlays([])
+      setMultiAssetQuotes(freshMultiMap)
 
       // Seed 4 fresh crowd orders for immediate Polymarket room energy
       const openingPricing = computeBinaryPricing({
@@ -459,7 +541,11 @@ export function PulseMarketsGame() {
     const closePrice = displayPriceRef.current
     const currentZones = zonesRef.current
     const heldTickets = ticketsRef.current.slice()
+    const heldParlays = parlaysRef.current.slice()
     const prevStreak = winStreakRef.current
+
+    assetPricesRef.current[currentAssetId] = closePrice
+    const closePricesSnapshot: Record<LiveAssetId, number> = { ...assetPricesRef.current }
 
     roundPhaseRef.current = 'settled'
     settleEndsAtRef.current = now + SETTLE_COOLDOWN_MS
@@ -476,8 +562,105 @@ export function PulseMarketsGame() {
       previousStreak: prevStreak,
     })
 
+    // Settle all Multi-Asset Parlay tickets held into round close
+    const parlayOutcomes = heldParlays.map((ticket) =>
+      settleMultiAssetParlay({
+        ticket,
+        closePrices: closePricesSnapshot,
+      }),
+    )
+    const parlayTotalStake = round2(parlayOutcomes.reduce((s, o) => s + o.ticket.stake, 0))
+    const parlayTotalPayout = round2(parlayOutcomes.reduce((s, o) => s + o.payout, 0))
+    const parlayTotalPnl = round2(parlayTotalPayout - parlayTotalStake)
+    const parlayMaxWin = parlayOutcomes.reduce(
+      (best, item) => (item.outcome === 'win' && item.effectiveMultiplier > best.mult
+        ? { mult: item.effectiveMultiplier, payout: item.payout, legs: item.ticket.legs.length, boost: item.ticket.boostPct }
+        : best),
+      { mult: 0, payout: 0, legs: 0, boost: 0 },
+    )
+
+    if (parlayOutcomes.length > 0) {
+      if (parlayTotalPayout > 0) {
+        creditReturn(parlayTotalPayout, GAME_SLUG, {
+          roundId: currentRoundId,
+          windowId: currentWindowId,
+          parlayCount: parlayOutcomes.length,
+          multiplier: parlayTotalStake > 0 ? round2(parlayTotalPayout / parlayTotalStake) : 0,
+        })
+      }
+      const parlayBetResults: BetResult[] = parlayOutcomes.map((o) => ({
+        id: `pulse-parlay-${o.ticket.id}-${now}`,
+        game: GAME_SLUG,
+        stake: o.ticket.stake,
+        payout: o.payout,
+        net: o.pnl,
+        multiplier: o.effectiveMultiplier,
+        won: o.outcome === 'win',
+        createdAt: now,
+        meta: {
+          parlay: true,
+          windowId: currentWindowId,
+          legs: o.legOutcomes.map((l) => `${l.leg.assetId}:${l.leg.side}:${l.outcome}`),
+        },
+      }))
+      setResults((prev) => [...parlayBetResults, ...prev].slice(0, 14))
+    }
+
     // Heartbeat buzzer ring on market expiry
-    playSound('bankerRing', { volumeScale: heldTickets.length > 0 ? 0.92 : 0.35 })
+    playSound('bankerRing', {
+      volumeScale: heldTickets.length > 0 || heldParlays.length > 0 ? 0.92 : 0.35,
+    })
+
+    if (heldParlays.length > 0 && heldTickets.length === 0) {
+      if (parlayTotalPnl > 0) {
+        const bigWinThreshold = getBigWinThreshold('pulse-markets')
+        if (parlayMaxWin.mult >= bigWinThreshold || parlayMaxWin.mult >= 4) {
+          playSound('bigwin')
+          playSound('slotCoinShower', { volumeScale: 0.78 })
+          setBigWin({
+            amount: parlayMaxWin.payout,
+            multiplier: parlayMaxWin.mult,
+            hitContext: `${parlayMaxWin.legs}-LEG MULTI-ASSET PARLAY · +${parlayMaxWin.boost}% BOOST`,
+            hitSubdetail: `Round #${currentRoundId} · ${PULSE_WINDOW_MAP[currentWindowId].label} Clean Sweep`,
+            roundKey: `pm-parlay-r${currentRoundId}-${now}`,
+          })
+        } else {
+          playSound('win')
+        }
+        burstRef.current = {
+          startedAt: performance.now(),
+          tone: 'lightning',
+          headline: `PARLAY CASHED · ${formatMultiplier(parlayMaxWin.mult)}`,
+          subline: `+${formatCredits(parlayTotalPnl)} across ${parlayMaxWin.legs} legs`,
+        }
+        showBanner(
+          'gold',
+          `MULTI-ASSET PARLAY WON! +${formatCredits(parlayTotalPnl)}`,
+          `Hit ${parlayOutcomes.filter((o) => o.outcome === 'win').length}/${parlayOutcomes.length} parlay slip(s) at ${formatMultiplier(parlayMaxWin.mult)}`,
+          4200,
+        )
+      } else if (parlayTotalPnl === 0 && parlayTotalPayout > 0) {
+        playSound('click')
+        showBanner('slate', 'PARLAY PUSH · STAKE RETURNED', `${formatCredits(parlayTotalPayout)} refunded`)
+      } else {
+        playSound('lose')
+        burstRef.current = {
+          startedAt: performance.now(),
+          tone: 'loss',
+          headline: 'PARLAY MISSED AT BUZZER',
+          subline: `${formatCredits(parlayTotalPnl)} · Next round ready`,
+        }
+        showBanner('rose', 'MULTI-ASSET PARLAY MISSED', `${formatCredits(parlayTotalPnl)} net on Round #${currentRoundId}`)
+      }
+    } else if (heldParlays.length > 0 && parlayTotalPnl > 0 && parlayMaxWin.mult >= 4) {
+      playSound('slotCoinShower', { volumeScale: 0.72 })
+      showBanner(
+        'gold',
+        `PARLAY + MARKET COMBO! +${formatCredits(round2(settlement.totalPnl + parlayTotalPnl))}`,
+        `${parlayMaxWin.legs}-Leg Parlay cashed ${formatMultiplier(parlayMaxWin.mult)} (+${formatCredits(parlayTotalPnl)})`,
+        4400,
+      )
+    }
 
     if (heldTickets.length > 0) {
       creditReturn(settlement.totalPayout, GAME_SLUG, {
@@ -647,15 +830,20 @@ export function PulseMarketsGame() {
       lightningMultiplier: settlement.hitLightningZone?.multiplier ?? 1,
       bullseyeHit: settlement.bullseyeHit,
       breakoutHit: settlement.breakoutHit,
-      playerStaked: settlement.totalStake,
-      playerPayout: settlement.totalPayout,
-      playerPnl: settlement.totalPnl,
-      effectiveMult: settlement.effectiveRoundMultiplier,
+      playerStaked: round2(settlement.totalStake + parlayTotalStake),
+      playerPayout: round2(settlement.totalPayout + parlayTotalPayout),
+      playerPnl: round2(settlement.totalPnl + parlayTotalPnl),
+      effectiveMult:
+        settlement.totalStake + parlayTotalStake > 0
+          ? round2((settlement.totalPayout + parlayTotalPayout) / (settlement.totalStake + parlayTotalStake))
+          : 0,
       createdAt: now,
     }
     setSettledHistory((prev) => [summary, ...prev].slice(0, HISTORY_LIMIT))
     ticketsRef.current = []
+    parlaysRef.current = []
     setActiveTickets([])
+    setActiveParlays([])
   }, [creditReturn, showBanner])
 
   // 250ms Deterministic Micro-Tick Engine (Hybrid Live + Sim Turbo) & Crowd Tape Pulse
@@ -741,26 +929,68 @@ export function PulseMarketsGame() {
         }
       }
 
-      // Final 10-second heartbeat audio countdown
-      if (secLeft > 0 && secLeft <= 10) {
+      // Step all 6 assets deterministically so Multi-Asset Parlay quotes & settlements stay live
+      assetPricesRef.current[assetIdRef.current] = latestPrice
+      const nextQuotes = createInitialMultiAssetMap()
+      for (const item of LIVE_ASSETS) {
+        if (item.id === assetIdRef.current) {
+          nextQuotes[item.id] = {
+            price: latestPrice,
+            strike: strikePriceRef.current,
+          }
+          continue
+        }
+        const curr = assetPricesRef.current[item.id]
+        const anchor = assetAnchorsRef.current[item.id]
+        const mom = assetMomentumRef.current[item.id]
+        const stepped =
+          mode === 'sim'
+            ? stepSimTurboPrice({
+                currentPrice: curr,
+                anchorPrice: anchor,
+                assetId: item.id,
+                tickSeq: tickSeqRef.current + 1,
+                prevMomentum: mom,
+              })
+            : stepHybridPrice({
+                currentPrice: curr,
+                realAnchorPrice: anchor,
+                assetId: item.id,
+                tickSeq: tickSeqRef.current + 1,
+                prevMomentum: mom,
+              })
+        assetPricesRef.current[item.id] = stepped.nextPrice
+        assetMomentumRef.current[item.id] = stepped.nextMomentum
+        nextQuotes[item.id] = {
+          price: stepped.nextPrice,
+          strike: assetStrikesRef.current[item.id],
+        }
+      }
+      setMultiAssetQuotes(nextQuotes)
+
+      const lockoutSec = spec.lockoutSec
+
+      // Final urgency audio countdown (10s for 30s/1m/5m, 5s for 10s Flash)
+      const heartbeatStart = Math.min(10, Math.max(5, Math.floor(spec.durationSec * 0.5)))
+      if (secLeft > 0 && secLeft <= heartbeatStart) {
         const ceilSec = Math.ceil(secLeft)
-        if (ceilSec !== lastHeartbeatSecRef.current && ceilSec >= 1 && ceilSec <= 10) {
+        if (ceilSec !== lastHeartbeatSecRef.current && ceilSec >= 1 && ceilSec <= heartbeatStart) {
           lastHeartbeatSecRef.current = ceilSec
-          const hasTickets = ticketsRef.current.length > 0
+          const hasTickets = ticketsRef.current.length > 0 || parlaysRef.current.length > 0
           playSound('tick', {
-            rate: 0.96 + (10 - ceilSec) * 0.045,
-            volumeScale: hasTickets ? (ceilSec <= 3 ? 0.9 : 0.58) : ceilSec <= 3 ? 0.42 : 0.24,
+            rate: 0.96 + (heartbeatStart - ceilSec) * 0.045,
+            volumeScale: hasTickets ? (ceilSec <= lockoutSec ? 0.9 : 0.58) : ceilSec <= lockoutSec ? 0.42 : 0.24,
           })
         }
       }
 
-      // Transition to final 3-second lockout or 00:00 buzzer settlement
+      // Transition to final lockout or 00:00 buzzer settlement
       if (msLeft <= 0) {
         executeRoundSettlement()
         return
       }
 
-      if (secLeft <= LOCKOUT_SECONDS && phase === 'open') {
+      if (secLeft <= lockoutSec && phase === 'open') {
         roundPhaseRef.current = 'locked'
         setRoundPhase('locked')
       }
@@ -864,19 +1094,146 @@ export function PulseMarketsGame() {
   const isInBreakoutNow = Math.abs(pricing.deltaPct) >= BREAKOUT_BAND_PCT
   const canBuy =
     roundPhase === 'open' &&
-    remainingSec > LOCKOUT_SECONDS &&
+    remainingSec > windowSpec.lockoutSec &&
     parsedStake >= 1 &&
     parsedStake <= balance
+
+  // Live Multi-Asset Parlay Slip Quote (2-4 legs)
+  const parlayQuote = useMemo(
+    () =>
+      computeMultiAssetParlayQuote({
+        legs: parlaySelections.map((sel) => ({
+          assetId: sel.assetId,
+          side: sel.side,
+          currentPrice: multiAssetQuotes[sel.assetId]?.price ?? LIVE_ASSET_MAP[sel.assetId].fallbackBasePrice,
+          strikePrice: multiAssetQuotes[sel.assetId]?.strike ?? LIVE_ASSET_MAP[sel.assetId].fallbackBasePrice,
+        })),
+        remainingSec,
+        durationSec: windowSpec.durationSec,
+        oddsMode,
+      }),
+    [parlaySelections, multiAssetQuotes, remainingSec, windowSpec.durationSec, oddsMode],
+  )
+
+  const toggleParlayLeg = useCallback((targetAsset: LiveAssetId, side: PulseBinarySide) => {
+    playSound('click')
+    setParlaySelections((current) => {
+      const existingIdx = current.findIndex((item) => item.assetId === targetAsset)
+      if (existingIdx >= 0) {
+        if (current[existingIdx].side === side) {
+          return current.filter((item) => item.assetId !== targetAsset)
+        }
+        return current.map((item, idx) => (idx === existingIdx ? { ...item, side } : item))
+      }
+      if (current.length >= PARLAY_MAX_LEGS) {
+        return [...current.slice(1), { assetId: targetAsset, side }]
+      }
+      return [...current, { assetId: targetAsset, side }]
+    })
+  }, [])
+
+  const applyMomentumParlayPreset = useCallback(() => {
+    playSound('chip', { volumeScale: 0.5 })
+    const scored = LIVE_ASSETS.map((meta) => {
+      const q = multiAssetQuotes[meta.id]
+      const delta = q && q.strike > 0 ? (q.price - q.strike) / q.strike : 0
+      return {
+        assetId: meta.id,
+        side: (delta >= 0 ? 'YES' : 'NO') as PulseBinarySide,
+        strength: Math.abs(delta),
+      }
+    }).sort((a, b) => b.strength - a.strength)
+    setParlaySelections(
+      scored.slice(0, 3).map(({ assetId: aId, side }) => ({ assetId: aId, side })),
+    )
+  }, [multiAssetQuotes])
+
+  const handlePlaceParlay = useCallback(() => {
+    const spec = PULSE_WINDOW_MAP[windowIdRef.current]
+    if (roundPhaseRef.current !== 'open') {
+      playSound('lose', { volumeScale: 0.35 })
+      showBanner(
+        'slate',
+        'ORDERBOOK LOCKED',
+        `Final ${spec.lockoutSec}-second buzzer lock — next round opens in moments`,
+        2200,
+      )
+      return
+    }
+    if (!parlayQuote.valid) {
+      playSound('click')
+      showBanner(
+        'slate',
+        'SELECT 2–4 PARLAY LEGS',
+        `Pick between ${PARLAY_MIN_LEGS} and ${PARLAY_MAX_LEGS} assets to lock a Multi-Asset Parlay`,
+        2200,
+      )
+      return
+    }
+    const stake = round2(Number(stakeInput))
+    const liveBalance = useWalletStore.getState().balance
+    if (!Number.isFinite(stake) || stake < 1 || stake > liveBalance) {
+      playSound('lose', { volumeScale: 0.35 })
+      showBanner(
+        'rose',
+        'INSUFFICIENT PRACTICE GC',
+        `Enter between 1 GC and ${formatCredits(liveBalance)}`,
+        2400,
+      )
+      return
+    }
+    if (!placeStake(stake, GAME_SLUG)) return
+
+    const now = Date.now()
+    const receipt = nextRoll('pulse-markets:parlay')
+    const newParlay: MultiAssetParlayTicket = {
+      id: `pm-parlay-${roundIdRef.current}-${receipt.nonce}`,
+      roundId: roundIdRef.current,
+      windowId: windowIdRef.current,
+      stake,
+      legs: parlayQuote.legs,
+      baseMultiplier: parlayQuote.baseMultiplier,
+      boostPct: parlayQuote.boostPct,
+      combinedMultiplier: parlayQuote.combinedMultiplier,
+      createdAt: now,
+    }
+    const nextParlays = [newParlay, ...parlaysRef.current]
+    parlaysRef.current = nextParlays
+    setActiveParlays(nextParlays)
+    playSound('chip', { rate: 1.18 })
+    showBanner(
+      'gold',
+      `PARLAY LOCKED · ${newParlay.legs.length}-LEG ${formatMultiplier(newParlay.combinedMultiplier)}`,
+      `${formatCredits(stake)} staked (+${newParlay.boostPct}% Boost) · Pays ${formatCredits(round2(stake * newParlay.combinedMultiplier))}`,
+      3000,
+    )
+    setCrowdTape((prev) =>
+      [
+        {
+          id: `you-parlay-${newParlay.id}`,
+          handle: '@You',
+          side: 'BREAKOUT' as PulseTicketKind,
+          stakeGc: stake,
+          priceCents: null,
+          multiplier: newParlay.combinedMultiplier,
+          isWhale: stake >= 250,
+          createdAt: now,
+        },
+        ...prev,
+      ].slice(0, CROWD_TAPE_LIMIT),
+    )
+  }, [parlayQuote, placeStake, showBanner, stakeInput])
 
   // Buy YES / NO / BULLSEYE / BREAKOUT ticket
   const handleBuyTicket = useCallback(
     (kind: PulseTicketKind) => {
+      const specLock = PULSE_WINDOW_MAP[windowIdRef.current].lockoutSec
       if (roundPhaseRef.current !== 'open') {
         playSound('lose', { volumeScale: 0.35 })
         showBanner(
           'slate',
           'ORDERBOOK LOCKED',
-          'Final 3-second buzzer lock — next round opens in moments',
+          `Final ${specLock}-second buzzer lock — next round opens in moments`,
           2200,
         )
         return
@@ -996,6 +1353,7 @@ export function PulseMarketsGame() {
         ticket: target,
         pricing: livePricing,
         remainingSec: secLeft,
+        lockoutSec: spec.lockoutSec,
       })
       if (!quote.canCashOut) return
 
@@ -1078,7 +1436,7 @@ export function PulseMarketsGame() {
     const now = Date.now()
     const spec = PULSE_WINDOW_MAP[windowIdRef.current]
     const secLeft = Math.max(0, (roundEndsAtRef.current - now) / 1000)
-    if (secLeft <= LOCKOUT_SECONDS) return
+    if (secLeft <= spec.lockoutSec) return
 
     const livePricing = computeBinaryPricing({
       currentPrice: displayPriceRef.current,
@@ -1092,7 +1450,12 @@ export function PulseMarketsGame() {
     let totalOut = 0
     let totalStake = 0
     for (const t of binaryTickets) {
-      const q = computeEarlyCashOut({ ticket: t, pricing: livePricing, remainingSec: secLeft })
+      const q = computeEarlyCashOut({
+        ticket: t,
+        pricing: livePricing,
+        remainingSec: secLeft,
+        lockoutSec: spec.lockoutSec,
+      })
       if (q.canCashOut) {
         totalOut = round2(totalOut + q.cashOutValue)
         totalStake = round2(totalStake + t.stake)
@@ -1130,11 +1493,11 @@ export function PulseMarketsGame() {
     )
   }, [creditReturn, showBanner])
 
-  // Switch Asset / Feed Mode / Prediction Window (blocked cleanly while tickets are open)
+  // Switch Asset / Feed Mode / Prediction Window (blocked cleanly while tickets/parlays are open)
   const handleSelectAsset = useCallback(
     (nextAsset: LiveAssetId) => {
       if (nextAsset === assetIdRef.current) return
-      if (ticketsRef.current.length > 0) {
+      if (ticketsRef.current.length > 0 || parlaysRef.current.length > 0) {
         playSound('click')
         showBanner(
           'slate',
@@ -1164,7 +1527,7 @@ export function PulseMarketsGame() {
   const handleSelectFeedMode = useCallback(
     (nextMode: PulseFeedMode) => {
       if (nextMode === feedModeRef.current) return
-      if (ticketsRef.current.length > 0) {
+      if (ticketsRef.current.length > 0 || parlaysRef.current.length > 0) {
         playSound('click')
         showBanner(
           'slate',
@@ -1198,7 +1561,7 @@ export function PulseMarketsGame() {
   const handleSelectWindow = useCallback(
     (nextWindow: PulseWindowId) => {
       if (nextWindow === windowIdRef.current) return
-      if (ticketsRef.current.length > 0) {
+      if (ticketsRef.current.length > 0 || parlaysRef.current.length > 0) {
         playSound('click')
         showBanner(
           'slate',
@@ -1526,12 +1889,12 @@ export function PulseMarketsGame() {
         ctx.stroke()
         ctx.restore()
 
-        // Lockout shaded final-3s strip right before finish wall
-        const lockX = timeToX(Math.max(viewStartSec, spec.durationSec - LOCKOUT_SECONDS))
+        // Lockout shaded final strip right before finish wall (2s on 10s Flash, 3s on 30s/1m/5m)
+        const lockX = timeToX(Math.max(viewStartSec, spec.durationSec - spec.lockoutSec))
         if (finishX > lockX) {
           ctx.save()
           ctx.fillStyle =
-            secLeft <= LOCKOUT_SECONDS && phase !== 'settled'
+            secLeft <= spec.lockoutSec && phase !== 'settled'
               ? `rgba(244, 63, 94, ${0.14 + fastPulse * 0.1})`
               : 'rgba(244, 63, 94, 0.05)'
           ctx.fillRect(lockX, padTop, finishX - lockX, chartH)
@@ -1733,10 +2096,11 @@ export function PulseMarketsGame() {
       }
       ctx.restore()
 
-      // 12. Final 10-Second Tension Border Vignette
-      if (phase !== 'settled' && secLeft > 0 && secLeft <= 10) {
+      // 12. Final Tension Border Vignette
+      const urgencyThreshold = Math.min(10, Math.max(4, spec.durationSec * 0.45))
+      if (phase !== 'settled' && secLeft > 0 && secLeft <= urgencyThreshold) {
         ctx.save()
-        const isLocked = secLeft <= LOCKOUT_SECONDS
+        const isLocked = secLeft <= spec.lockoutSec
         ctx.strokeStyle = isLocked
           ? `rgba(244, 63, 94, ${0.35 + fastPulse * 0.45})`
           : `rgba(251, 191, 36, ${0.22 + fastPulse * 0.3})`
@@ -1859,9 +2223,15 @@ export function PulseMarketsGame() {
   )
 
   const totalOpenStake = useMemo(
-    () => round2(activeTickets.reduce((sum, t) => sum + t.stake, 0)),
-    [activeTickets],
+    () =>
+      round2(
+        activeTickets.reduce((sum, t) => sum + t.stake, 0) +
+          activeParlays.reduce((sum, p) => sum + p.stake, 0),
+      ),
+    [activeParlays, activeTickets],
   )
+
+  const hasOpenPositions = activeTickets.length > 0 || activeParlays.length > 0
 
   const progressPct = Math.max(
     0,
@@ -1874,7 +2244,7 @@ export function PulseMarketsGame() {
     <GameWorkspace
       game={GAME_SLUG}
       hideBetDock
-      activeRound={activeTickets.length > 0}
+      activeRound={hasOpenPositions}
       results={results}
       turboMode={turboMode}
     >
@@ -1916,14 +2286,15 @@ export function PulseMarketsGame() {
                 })}
               </div>
 
-              {/* 3 Prediction Windows */}
+              {/* 4 Prediction Windows (10s Flash / 30s Blitz / 1m Sprint / 5m Pulse) */}
               <div
                 role="group"
                 aria-label="Prediction market duration"
-                className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5"
+                className="inline-flex flex-wrap rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5"
               >
                 {PULSE_WINDOWS.map((win) => {
                   const active = windowId === win.id
+                  const isFlash = win.id === '10s'
                   return (
                     <button
                       key={win.id}
@@ -1932,11 +2303,19 @@ export function PulseMarketsGame() {
                       onClick={() => handleSelectWindow(win.id)}
                       className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] font-black uppercase tracking-wide transition ${
                         active
-                          ? 'bg-amber-400/20 text-amber-200 shadow-[0_0_12px_rgba(250,204,21,0.18)]'
-                          : 'text-[var(--text-muted)] hover:text-white'
+                          ? isFlash
+                            ? 'bg-fuchsia-500/25 text-fuchsia-200 shadow-[0_0_14px_rgba(232,121,249,0.28)]'
+                            : 'bg-amber-400/20 text-amber-200 shadow-[0_0_12px_rgba(250,204,21,0.18)]'
+                          : isFlash
+                            ? 'text-fuchsia-300/85 hover:text-fuchsia-100'
+                            : 'text-[var(--text-muted)] hover:text-white'
                       }`}
                     >
-                      <Clock className="h-3 w-3 shrink-0" />
+                      {isFlash ? (
+                        <Zap className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <Clock className="h-3 w-3 shrink-0" />
+                      )}
                       <span>{win.label}</span>
                     </button>
                   )
@@ -1983,7 +2362,7 @@ export function PulseMarketsGame() {
           >
             {LIVE_ASSETS.map((item) => {
               const selected = item.id === assetId
-              const locked = activeTickets.length > 0 && !selected
+              const locked = hasOpenPositions && !selected
               return (
                 <button
                   key={item.id}
@@ -2081,7 +2460,7 @@ export function PulseMarketsGame() {
                         ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
                         : roundPhase === 'locked'
                           ? 'border-rose-500/60 bg-rose-500/20 text-rose-200'
-                          : remainingSec <= 10
+                          : remainingSec <= Math.min(10, Math.max(4, windowSpec.durationSec * 0.45))
                             ? 'border-amber-400/55 bg-amber-500/15 text-amber-200'
                             : 'border-white/10 bg-[#040811] text-white'
                     }`}
@@ -2117,7 +2496,7 @@ export function PulseMarketsGame() {
                   className={`h-full transition-[width] duration-200 ${
                     roundPhase === 'locked'
                       ? 'bg-rose-500'
-                      : remainingSec <= 10
+                      : remainingSec <= Math.min(10, Math.max(4, windowSpec.durationSec * 0.45))
                         ? 'bg-amber-400'
                         : 'bg-gradient-to-r from-[#00e701] via-emerald-400 to-cyan-400'
                   }`}
@@ -2249,7 +2628,7 @@ export function PulseMarketsGame() {
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-black uppercase tracking-wider text-white">
-                    Active Round Tickets ({activeTickets.length})
+                    Active Round Tickets ({activeTickets.length + activeParlays.length})
                   </span>
                   {totalOpenStake > 0 && (
                     <span className="rounded-md bg-white/5 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-300">
@@ -2270,13 +2649,15 @@ export function PulseMarketsGame() {
                 )}
               </div>
 
-              {activeTickets.length === 0 ? (
+              {activeTickets.length === 0 && activeParlays.length === 0 ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-white/10 bg-[var(--bg-canvas)]/60 px-3.5 py-3 text-xs text-slate-400">
                   <span>
                     No tickets in Round #{roundId} yet — buy{' '}
                     <strong className="text-[#86efac]">YES ↑</strong>,{' '}
-                    <strong className="text-rose-300">NO ↓</strong>, or a high-voltage{' '}
-                    <strong className="text-cyan-300">Side-Bet</strong> before the final 3s lock!
+                    <strong className="text-rose-300">NO ↓</strong>, a{' '}
+                    <strong className="text-cyan-300">Side-Bet</strong>, or a{' '}
+                    <strong className="text-amber-300">Multi-Asset Parlay</strong> before the final{' '}
+                    {windowSpec.lockoutSec}s lock!
                   </span>
                   <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-bold text-slate-300">
                     <Keyboard className="h-3.5 w-3.5 text-amber-300" />
@@ -2284,11 +2665,81 @@ export function PulseMarketsGame() {
                   </span>
                 </div>
               ) : (
-                <div className="grid max-h-[300px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                <div className="grid max-h-[320px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                  {activeParlays.map((parlay) => {
+                    const projectedReturn = round2(parlay.stake * parlay.combinedMultiplier)
+                    const liveHits = parlay.legs.filter((leg) => {
+                      const q = multiAssetQuotes[leg.assetId]
+                      if (!q) return false
+                      const diff = q.price - leg.strikePrice
+                      return leg.side === 'YES' ? diff > 0 : diff < 0
+                    }).length
+
+                    return (
+                      <div
+                        key={parlay.id}
+                        className="flex flex-col justify-between gap-2 rounded-xl border border-amber-400/45 bg-gradient-to-b from-amber-950/35 to-[#070e1a] p-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 rounded-md bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-200">
+                                ⚡ {parlay.legs.length}-LEG PARLAY
+                              </span>
+                              <span className="font-mono text-xs font-black text-white">
+                                {formatCredits(parlay.stake)}
+                              </span>
+                            </div>
+                            <span className="font-mono text-[10px] text-amber-200/85">
+                              +{parlay.boostPct}% Boost · Pays {formatCredits(projectedReturn)}
+                            </span>
+                          </div>
+                          <span className="font-mono text-xs font-black text-amber-300">
+                            {formatMultiplier(parlay.combinedMultiplier)}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1">
+                          {parlay.legs.map((leg) => {
+                            const q = multiAssetQuotes[leg.assetId]
+                            const delta = q && leg.strikePrice > 0 ? (q.price - leg.strikePrice) / leg.strikePrice : 0
+                            const winning = leg.side === 'YES' ? delta > 0 : delta < 0
+                            return (
+                              <span
+                                key={`${parlay.id}-${leg.assetId}`}
+                                className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] font-black ${
+                                  winning
+                                    ? 'border-[#00e701]/50 bg-[#00e701]/15 text-[#86efac]'
+                                    : 'border-rose-500/40 bg-rose-500/12 text-rose-200'
+                                }`}
+                              >
+                                <span>{leg.assetId}</span>
+                                <span>{leg.side === 'YES' ? '↑' : '↓'}</span>
+                                <span>{winning ? '✓' : '·'}</span>
+                              </span>
+                            )
+                          })}
+                        </div>
+
+                        <div className="flex items-center justify-between rounded-lg border border-amber-400/25 bg-black/30 px-2.5 py-1 font-mono text-[10px] font-bold">
+                          <span className="text-slate-300">SETTLES AT 00:00</span>
+                          <span className={liveHits === parlay.legs.length ? 'text-[#00e701]' : 'text-amber-200'}>
+                            {liveHits}/{parlay.legs.length} LEGS LIVE
+                          </span>
+                        </div>
+                      </div>
+                    )
+                  })}
+
                   {activeTickets.map((ticket) => {
                     const isBinary = ticket.kind === 'YES' || ticket.kind === 'NO'
                     const cashOutQuote = isBinary
-                      ? computeEarlyCashOut({ ticket, pricing, remainingSec })
+                      ? computeEarlyCashOut({
+                          ticket,
+                          pricing,
+                          remainingSec,
+                          lockoutSec: windowSpec.lockoutSec,
+                        })
                       : null
                     const potentialBaseWin = round2(ticket.stake * ticket.entryMultiplier)
                     const matchingZone =
@@ -2695,6 +3146,131 @@ export function PulseMarketsGame() {
                   </div>
                   <span className="font-mono text-[10px] text-fuchsia-200/80">
                     Surge ±0.12%+ Move
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* 2.5 ⚡ MULTI-ASSET PARLAY SLIP (2-4 LEGS WITH PARLAY BOOST) */}
+            <div className="flex flex-col gap-2.5 rounded-2xl border border-amber-400/35 bg-gradient-to-b from-[#13192a] to-[var(--bg-panel)] p-3.5 shadow-lg">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-200">
+                  <Zap className="h-3.5 w-3.5 text-amber-300" />
+                  <span>Multi-Asset Parlay Slip</span>
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={applyMomentumParlayPreset}
+                    className="rounded-md border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-black uppercase text-amber-200 transition hover:bg-amber-400/25"
+                  >
+                    3-Leg Auto
+                  </button>
+                  {parlaySelections.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSound('click')
+                        setParlaySelections([])
+                      }}
+                      className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] font-bold text-slate-400 hover:text-white"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* 6-Asset YES/NO Parlay Leg Picker Grid */}
+              <div className="grid grid-cols-2 gap-1.5">
+                {LIVE_ASSETS.map((item) => {
+                  const selectedLeg = parlaySelections.find((s) => s.assetId === item.id)
+                  const q = multiAssetQuotes[item.id]
+                  const delta = q && q.strike > 0 ? (q.price - q.strike) / q.strike : 0
+                  return (
+                    <div
+                      key={`parlay-pick-${item.id}`}
+                      className={`flex min-w-0 items-center justify-between gap-1 rounded-xl border px-2 py-1.5 transition ${
+                        selectedLeg
+                          ? 'border-amber-400/55 bg-amber-500/10'
+                          : 'border-white/10 bg-[var(--bg-canvas)]/75'
+                      }`}
+                    >
+                      <div className="flex min-w-0 flex-col">
+                        <span className="truncate text-[10.5px] font-black text-white">
+                          {item.id}
+                        </span>
+                        <span
+                          className={`font-mono text-[9.5px] font-bold tabular-nums ${
+                            delta >= 0 ? 'text-[#86efac]' : 'text-rose-300'
+                          }`}
+                        >
+                          {delta >= 0 ? '+' : ''}
+                          {(delta * 100).toFixed(2)}%
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          aria-pressed={selectedLeg?.side === 'YES'}
+                          onClick={() => toggleParlayLeg(item.id, 'YES')}
+                          className={`rounded-md px-1.5 py-1 text-[9.5px] font-black transition ${
+                            selectedLeg?.side === 'YES'
+                              ? 'bg-[#00e701] text-slate-950 shadow-[0_0_10px_rgba(0,231,1,0.4)]'
+                              : 'border border-white/10 bg-white/5 text-slate-300 hover:border-[#00e701]/50 hover:text-[#86efac]'
+                          }`}
+                        >
+                          YES
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={selectedLeg?.side === 'NO'}
+                          onClick={() => toggleParlayLeg(item.id, 'NO')}
+                          className={`rounded-md px-1.5 py-1 text-[9.5px] font-black transition ${
+                            selectedLeg?.side === 'NO'
+                              ? 'bg-rose-500 text-white shadow-[0_0_10px_rgba(244,63,94,0.4)]'
+                              : 'border border-white/10 bg-white/5 text-slate-300 hover:border-rose-500/50 hover:text-rose-200'
+                          }`}
+                        >
+                          NO
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+
+              {/* Combined Parlay Quote Banner & Unlimited GC Lock CTA */}
+              <div className="rounded-xl border border-amber-400/35 bg-[#070e1a] p-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-black">
+                  <span className="text-amber-200">{parlayQuote.label}</span>
+                  {parlayQuote.valid && (
+                    <span className="font-mono text-xs text-[#00e701] tabular-nums">
+                      Win {formatCredits(round2(parsedStake * parlayQuote.combinedMultiplier))}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
+                  <span>2L +5% · 3L +15% · 4L +30% Boost</span>
+                  <span className="font-mono font-bold text-slate-300">
+                    {parlaySelections.length}/{PARLAY_MAX_LEGS} legs
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={!canBuy || !parlayQuote.valid}
+                  onClick={handlePlaceParlay}
+                  className={`mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black uppercase tracking-wide transition ${
+                    canBuy && parlayQuote.valid
+                      ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-slate-950 shadow-[0_0_20px_rgba(250,204,21,0.3)] hover:brightness-110 active:scale-[0.99]'
+                      : 'cursor-not-allowed border border-white/10 bg-white/5 text-slate-500'
+                  }`}
+                >
+                  <Zap className="h-3.5 w-3.5" />
+                  <span>
+                    {parlayQuote.valid
+                      ? `Place ${parlayQuote.legCount}-Leg Parlay (${formatCredits(parsedStake)})`
+                      : 'Pick 2–4 Assets Above'}
                   </span>
                 </button>
               </div>

@@ -271,6 +271,14 @@ type SpinState = {
   slammed: boolean
   skipPostStop: boolean
   lastCycle: number[]
+  preSpinGrid: string[][] | null
+  colScrollPx: number[]
+  colVelocityPx: number[]
+  colStopStep: number[]
+  colDecelStartPos: number[]
+  colDecelStartTime: number[]
+  colDecelEndPos: number[]
+  colSpinSpeedRatio: number[]
   anticipationPlayedCols: Set<number>
   scatterSoundCols: Set<number>
   scatterSoundCount: number
@@ -3313,7 +3321,8 @@ function isImpactSymbol(symbol: SlotSymbolDefinition): boolean {
     symbol.kind === 'wild' ||
     symbol.kind === 'scatter' ||
     symbol.kind === 'bonus' ||
-    symbol.kind === 'multiplier'
+    symbol.kind === 'multiplier' ||
+    symbol.id.endsWith('-hero')
   )
 }
 
@@ -5213,6 +5222,14 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       slammed: false,
       skipPostStop: false,
       lastCycle: Array.from({ length: template.reels }, () => -1),
+      preSpinGrid: null,
+      colScrollPx: Array.from({ length: template.reels }, () => 0),
+      colVelocityPx: Array.from({ length: template.reels }, () => 0),
+      colStopStep: Array.from({ length: template.reels }, () => -1),
+      colDecelStartPos: Array.from({ length: template.reels }, () => -1),
+      colDecelStartTime: Array.from({ length: template.reels }, () => -1),
+      colDecelEndPos: Array.from({ length: template.reels }, () => -1),
+      colSpinSpeedRatio: Array.from({ length: template.reels }, () => 0),
       anticipationPlayedCols: new Set<number>(),
       scatterSoundCols: new Set<number>(),
       scatterSoundCount: 0,
@@ -5305,6 +5322,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         active.stopped[col] = true
         active.stopTimes[col] = active.elapsed
       }
+      active.colSpinSpeedRatio[col] = 0
+      active.colVelocityPx[col] = 0
     }
     active.allStoppedAt = active.elapsed
     active.postStopElapsed = 0
@@ -5360,6 +5379,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     stage.addChild(ambientLayer, cabinet, reelClipMask, reelLayer, overlayLayer, signatureLayer, attackLayer, particles, fxLayer)
 
     const columnViews: CellView[][] = []
+    const columnBufferCells: CellView[] = []
     const columnContainers: Container[] = []
     const cellFxOverlay = new Graphics()
     const winLineOverlay = new Graphics()
@@ -6587,6 +6607,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     }
 
     const restoreAllReelBrightness = () => {
+      for (let col = 0; col < columnBufferCells.length; col += 1) {
+        const buf = columnBufferCells[col]
+        if (!buf) continue
+        buf.container.visible = false
+        buf.container.scale.set(1, 1)
+        buf.container.alpha = 1
+      }
       for (let col = 0; col < columnViews.length; col += 1) {
         const colCells = columnViews[col]
         if (!colCells) continue
@@ -8048,6 +8075,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       columnSquish?: number[],
       maxVisibleCoins?: number,
       teaseActive = false,
+      columnLandingScaleX?: number[],
+      columnLandingScaleY?: number[],
     ) => {
       const winList = activeWinningCells ?? activeResult?.winningCells ?? []
       const winSet = new Set(winList.map(([x, y]) => `${x}:${y}`))
@@ -8068,12 +8097,18 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
       for (let columnIndex = 0; columnIndex < template.reels; columnIndex += 1) {
         if (isSpinning && !stopped[columnIndex]) continue
+        const bufCell = columnBufferCells[columnIndex]
+        if (bufCell && bufCell.container.visible) {
+          bufCell.container.visible = false
+        }
         const colCells = columnViews[columnIndex]
         if (!colCells) continue
         const activeRows = Math.min(heights[columnIndex] ?? template.rows, colCells.length)
         const dynamicCellH = getColumnCellHeight(columnIndex, heights)
         const column = grid[columnIndex] ?? []
         const squish = columnSquish?.[columnIndex] ?? 0
+        const landSx = columnLandingScaleX?.[columnIndex] ?? 1
+        const landSy = columnLandingScaleY?.[columnIndex] ?? 1
 
         for (let rowIndex = 0; rowIndex < colCells.length; rowIndex += 1) {
           const cell = colCells[rowIndex]
@@ -8094,9 +8129,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             const ps = cascadeVis?.pulseScale ?? 1
             cell.container.scale.set(isJellySlot ? ps * 1.04 : ps, isJellySlot ? ps * 0.96 : ps)
           } else if (Math.abs(dropBounce) > 0.002) {
-            cell.container.scale.set(1 + dropBounce * 0.14, 1 - dropBounce * 0.12)
+            cell.container.scale.set(1 + dropBounce * 0.06, 1 - dropBounce * 0.075)
+          } else if (Math.abs(landSx - 1) > 0.001 || Math.abs(landSy - 1) > 0.001) {
+            cell.container.scale.set(landSx, landSy)
           } else if (isJellySlot && Math.abs(squish) > 0.002) {
-            cell.container.scale.set(1 + squish * 0.11, 1 - squish * 0.09)
+            cell.container.scale.set(1 + squish * 0.09, 1 - squish * 0.08)
           } else {
             cell.container.scale.set(1, 1)
           }
@@ -8170,6 +8207,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         }
       }
 
+      for (let col = 0; col < columnBufferCells.length; col += 1) {
+        const buf = columnBufferCells[col]
+        if (!buf) continue
+        buf.container.visible = false
+        buf.container.scale.set(1, 1)
+        buf.container.alpha = 1
+      }
       for (let col = 0; col < columnViews.length; col += 1) {
         const colCells = columnViews[col]
         if (!colCells) continue
@@ -8208,22 +8252,31 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           const cx = colLeftX + cellW * 0.5
           const cy = cellTopY + dynH * 0.5
 
-          // 2. Crisp Landing Slam Squash-and-Stretch (scaleX: 1.13, scaleY: 0.89 -> 1.0) + landing flash ring
+          // 2. Crisp Landing Slam Squash-and-Stretch + golden/accent rim flash on Scatter, Wild, Bonus & Hero landings
           if (cell.landedAt >= 0 && cell.isImpact) {
             const age = idleClock - cell.landedAt
-            if (age >= 0 && age < 0.30) {
-              const u = age / 0.30
+            if (age >= 0 && age < 0.34) {
+              const u = age / 0.34
               const env = Math.pow(1 - u, 1.8) * Math.cos(u * Math.PI * 1.35)
-              sxMul *= 1 + 0.13 * env
-              syMul *= 1 - 0.11 * env
+              sxMul *= 1 + 0.11 * env
+              syMul *= 1 - 0.09 * env
 
-              const ringAlpha = (1 - u) * 0.88
-              const ringColor = cell.symbolKind === 'bonus' ? atm.rim : 0xffd43b
-              const ringR = Math.min(cellW, dynH) * (0.28 + u * 0.34)
+              const ringAlpha = (1 - u) * 0.9
+              const ringColor =
+                cell.symbolKind === 'scatter' || cell.symbolKind === 'wild'
+                  ? 0xffd43b
+                  : cell.symbolKind === 'bonus'
+                    ? atm.rim
+                    : atm.highlight
+              // Subtle golden/accent rim flash hug around the landed special/hero cell
+              cellFxOverlay.roundRect(colLeftX + 1, cellTopY + 1, cellW - 2, dynH - 2, 10)
+              cellFxOverlay.stroke({ color: ringColor, width: 3.0 * (1 - u) + 0.8, alpha: ringAlpha * 0.92 })
+              cellFxOverlay.roundRect(colLeftX + 3, cellTopY + 3, cellW - 6, dynH - 6, 8)
+              cellFxOverlay.stroke({ color: 0xfffbeb, width: 1.2, alpha: ringAlpha * 0.65 })
+              // Expanding luminous halo ring
+              const ringR = Math.min(cellW, dynH) * (0.28 + u * 0.36)
               cellFxOverlay.circle(cx, cy, ringR)
-              cellFxOverlay.stroke({ color: ringColor, width: 3.4 * (1 - u) + 0.7, alpha: ringAlpha })
-              cellFxOverlay.circle(cx, cy, ringR * 0.78)
-              cellFxOverlay.stroke({ color: 0xfffbeb, width: 1.4, alpha: ringAlpha * 0.85 })
+              cellFxOverlay.stroke({ color: ringColor, width: 3.2 * (1 - u) + 0.6, alpha: ringAlpha * 0.82 })
             } else {
               cell.landedAt = -1
             }
@@ -8321,6 +8374,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         colContainer.scale.set(1, 1)
         colContainer.position.set(frameX + pad + col * (cellW + gap), reelTop)
         colContainer.alpha = 1
+      }
+      for (let col = 0; col < columnBufferCells.length; col += 1) {
+        const buf = columnBufferCells[col]
+        if (!buf) continue
+        buf.container.visible = false
+        buf.container.scale.set(1, 1)
+        buf.container.alpha = 1
       }
       for (let col = 0; col < columnViews.length; col += 1) {
         const colCells = columnViews[col]
@@ -8455,6 +8515,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
       reelLayer.removeChildren().forEach((child) => child.destroy({ children: true }))
       columnViews.length = 0
+      columnBufferCells.length = 0
       columnContainers.length = 0
 
       const maxRowSlots = Math.max(template.rows, template.maxRows ?? template.rows)
@@ -8463,6 +8524,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         columnContainer.position.set(frameX + pad + column * (cellW + gap), frameY + pad)
         reelLayer.addChild(columnContainer)
         columnContainers.push(columnContainer)
+
+        // Extra wrap-around buffer cell for silky sub-pixel continuous vertical reel scrolling
+        const bufferCell = createCell(cellW, cellH, atm.rim)
+        bufferCell.container.visible = false
+        columnContainer.addChild(bufferCell.container)
+        columnBufferCells.push(bufferCell)
+
         const cells: CellView[] = []
         for (let row = 0; row < maxRowSlots; row += 1) {
           const cell = createCell(cellW, cellH, atm.rim)
@@ -8928,34 +8996,117 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           return
         }
 
+        if (!active.preSpinGrid) {
+          active.preSpinGrid = currentGrid.map((colArr) => [...colArr])
+        }
+
         active.elapsed += dt
-        const duration = speedDurations[active.speed]
         const reelTop = frameY + pad
         const heights = getColumnHeights(active.result)
         const anticipationSet = new Set(active.teaseCols)
         const scatterIds = new Set(template.symbols.filter((s) => s.kind === 'scatter').map((s) => s.id))
+        const isTurboSpin = active.speed === 'turbo'
+        const kickStagger = isTurboSpin ? 0.016 : 0.032
+        const kickDur = isTurboSpin ? 0.048 : 0.075
+        const accelDur = isTurboSpin ? 0.055 : 0.095
+        const decelDur = isTurboSpin ? 0.075 : 0.135
+        const colStagger = isTurboSpin ? 0.040 : 0.090
+        const baseStopAt = isTurboSpin ? 0.34 : 0.72
         let allStopped = true
         let primaryAnticipationCol = -1
         const activeAnticipationCols: number[] = []
         const columnSquish = Array.from({ length: template.reels }, () => 0)
+        const columnLandingScaleX = Array.from({ length: template.reels }, () => 1)
+        const columnLandingScaleY = Array.from({ length: template.reels }, () => 1)
 
         winLineOverlay.clear()
+
+        const resolveStripSymbol = (col: number, stripIdx: number, activeRows: number): SlotSymbolDefinition => {
+          const stopStep = active.colStopStep[col]
+          if (stopStep >= 0) {
+            const finalRow = stopStep - stripIdx
+            if (finalRow >= 0 && finalRow < activeRows) {
+              const targetId = active.result.grid[col]?.[finalRow]
+              const found = template.symbols.find((s) => s.id === targetId)
+              if (found) return found
+            }
+          }
+          if (stripIdx <= 0 && stripIdx > -activeRows) {
+            const preCol = active.preSpinGrid?.[col]
+            const preId = preCol?.[-stripIdx]
+            if (preId) {
+              const found = template.symbols.find((s) => s.id === preId)
+              if (found) return found
+            }
+          }
+          const symLen = Math.max(1, template.symbols.length)
+          const hashIdx = (((stripIdx * 7 + col * 13 + 5) % symLen) + symLen) % symLen
+          return template.symbols[hashIdx]
+        }
+
+        const paintSpinningCell = (
+          cell: CellView,
+          symbol: SlotSymbolDefinition,
+          dynH: number,
+          centerY: number,
+          stretchX: number,
+          stretchY: number,
+          colorSeed: number,
+          forceRedraw = false,
+        ) => {
+          cell.container.visible = true
+          cell.container.pivot.set(cellW / 2, dynH / 2)
+          cell.container.position.set(cellW / 2, centerY)
+          cell.container.scale.set(stretchX, stretchY)
+          cell.container.alpha = 1
+          cell.art.tint = 0xffffff
+          cell.panel.tint = 0xffffff
+          cell.art.rotation = 0
+          cell.coinContainer.visible = false
+
+          const texKey = getSymbolTextureKey(symbol)
+          const needsRedraw =
+            forceRedraw || cell.assetPath !== texKey || Math.abs(cell.art.position.y - dynH / 2) > 0.5
+          if (needsRedraw) {
+            cell.symbolKind = symbol.kind
+            cell.isLiving = isLivingSymbol(symbol)
+            cell.isImpact = isImpactSymbol(symbol)
+            cell.landedAt = -1
+            cell.label.text = symbol.label
+            const spinSpecialGlow = symbol.kind !== 'regular' ? (symbol.glowColor ?? symbol.color) : undefined
+            drawCell(cell, symbolColor(colorSeed), false, cellW, dynH, atm.rim, false, false, spinSpecialGlow)
+            cell.art.position.set(cellW / 2, dynH / 2)
+            cell.label.position.set(cellW / 2, dynH / 2)
+            drawSpecialSymbolBadge(
+              cell,
+              symbol.kind !== 'regular' ? symbol.badgeText : undefined,
+              spinSpecialGlow ?? atm.rim,
+              cellW,
+              dynH,
+            )
+            setArtwork(cell, texKey, cellW, dynH)
+          }
+        }
 
         for (let column = 0; column < template.reels; column += 1) {
           const extraWait =
             active.speed === 'instant' || active.slammed
               ? 0
               : active.teaseCols.filter((c) => c <= column).length *
-                (active.speed === 'turbo' ? TEASE_STAGGER_TURBO : TEASE_STAGGER_NORMAL)
-          const scheduledStopAt = active.speed === 'instant' ? 0 : duration * (0.54 + column * 0.095) + extraWait
+                (isTurboSpin ? TEASE_STAGGER_TURBO : TEASE_STAGGER_NORMAL)
+          const scheduledStopAt = active.speed === 'instant' ? 0 : baseStopAt + column * colStagger + extraWait
           const wasStopped = active.stopped[column]
           if (!wasStopped && active.elapsed >= scheduledStopAt) {
             active.stopped[column] = true
             active.stopTimes[column] = active.elapsed
+            active.colSpinSpeedRatio[column] = 0
+            active.colVelocityPx[column] = 0
+            const bufCell = columnBufferCells[column]
+            if (bufCell) bufCell.container.visible = false
           }
           if (!wasStopped && active.stopped[column] && active.speed !== 'instant') {
             spawnColumnStopPuff(column)
-            // Arm Landing Slam Squash-and-Stretch + golden/theme landing flash ring on Wild/Scatter/Bonus/Multiplier cells
+            // Arm Landing Slam Squash-and-Stretch + golden/accent rim flash on Scatter, Wild, Bonus & Hero landings
             const stopColCells = columnViews[column] ?? []
             const stopColGrid = active.result.grid[column] ?? []
             const stopActiveRows = Math.min(heights[column] ?? template.rows, stopColCells.length)
@@ -9013,26 +9164,50 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           const stopAt = active.stopTimes[column] >= 0 ? active.stopTimes[column] : scheduledStopAt
           const columnContainer = columnContainers[column]
           if (columnContainer) {
-            const settleDur = active.slammed ? 0.20 : isStepperSlot ? 0.22 : 0.28
-            const settle = active.stopped[column] ? Math.min(1, Math.max(0, (active.elapsed - stopAt) / settleDur)) : 0
             if (active.stopped[column]) {
-              // Per-column easeOutBack bouncy spring stop!
-              const backCurve = easeOutBack(settle, isStepperSlot ? 2.4 : isJellySlot ? 2.2 : 1.75)
-              const springOffset = (1 - backCurve) * (active.slammed ? 20 : isStepperSlot ? 24 : 18)
-              columnContainer.position.y = reelTop + springOffset
-              const squishAmt = Math.sin(settle * Math.PI) * (1 - settle)
-              columnSquish[column] = squishAmt
-              columnContainer.scale.y = 1 + squishAmt * (isStepperSlot ? 0.05 : 0.065)
+              const bufCell = columnBufferCells[column]
+              if (bufCell) bufCell.container.visible = false
+              columnContainer.scale.set(1, 1)
+
+              if (active.slammed || reducedMotionRef.current) {
+                // Phase 5: Slam-stop snaps spring cleanly to 0px rest with zero misaligned symbol offsets
+                columnContainer.position.y = reelTop
+              } else {
+                // Phase 3: Real underdamped spring overshoot (+15px past rest -> smooth settle to 0px over 140ms)
+                const settleDur = isTurboSpin ? 0.115 : 0.14
+                const u = Math.min(1, Math.max(0, (active.elapsed - stopAt) / settleDur))
+                if (u < 1) {
+                  const overshootPx = isStepperSlot ? 17 : 15
+                  const springY =
+                    overshootPx * 2.48 * Math.sin(u * Math.PI * 1.55) * Math.exp(-u * 2.4) * (1 - u)
+                  columnContainer.position.y = reelTop + springY
+                  columnSquish[column] = Math.sin(u * Math.PI) * (1 - u)
+
+                  // Subtle landing squash-and-stretch (scaleY: 0.93 -> 1.03 -> 1.0, scaleX: 1.04 -> 0.98 -> 1.0)
+                  if (u < 0.48) {
+                    const s = Math.sin((u / 0.48) * Math.PI)
+                    columnLandingScaleY[column] = 1 - 0.07 * s
+                    columnLandingScaleX[column] = 1 + 0.04 * s
+                  } else {
+                    const s = Math.sin(((u - 0.48) / 0.52) * Math.PI)
+                    columnLandingScaleY[column] = 1 + 0.03 * s
+                    columnLandingScaleX[column] = 1 - 0.02 * s
+                  }
+                } else {
+                  columnContainer.position.y = reelTop
+                }
+              }
             } else {
-              columnContainer.scale.y = 1
-              columnContainer.position.y = reelTop + Math.sin(active.elapsed * 32 + column) * 3.2
+              columnContainer.scale.set(1, 1)
+              columnContainer.position.y = reelTop
             }
           }
 
           if (!active.stopped[column]) {
             allStopped = false
+            const prevStopped = column === 0 || active.stopped[column - 1]
+            const isTeaseActiveCol = anticipationSet.has(column) && prevStopped
             if (anticipationSet.has(column)) {
-              const prevStopped = column === 0 || active.stopped[column - 1]
               if (prevStopped && primaryAnticipationCol < 0) {
                 primaryAnticipationCol = column
                 if (!active.anticipationPlayedCols.has(column) && active.speed !== 'instant' && !active.slammed) {
@@ -9052,43 +9227,116 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               }
             }
 
-            const cycle = Math.floor(active.elapsed * (anticipationSet.has(column) ? 28 : 22) + column * 3)
-            if (cycle !== active.lastCycle[column]) {
-              active.lastCycle[column] = cycle
-              const activeRows = heights[column] ?? template.rows
-              const dynH = getColumnCellHeight(column, heights)
-              const colCells = columnViews[column] ?? []
-              for (let row = 0; row < colCells.length; row += 1) {
-                const cell = colCells[row]
-                if (row >= activeRows) {
-                  cell.container.visible = false
-                  continue
+            const colCells = columnViews[column] ?? []
+            const bufferCell = columnBufferCells[column]
+            const activeRows = Math.min(heights[column] ?? template.rows, colCells.length)
+            const dynH = getColumnCellHeight(column, heights)
+            const rowStride = Math.max(1, dynH + gap)
+            const localT = active.elapsed - column * kickStagger
+
+            // Hide unused row slots on Megaways columns
+            for (let row = activeRows; row < colCells.length; row += 1) {
+              colCells[row].container.visible = false
+            }
+
+            let speedRatio = 0
+            let stretchX = 1
+            let stretchY = 1
+
+            if (localT <= 0) {
+              // Staggered pre-kick rest (32ms left-to-right wave)
+              active.colScrollPx[column] = 0
+              active.colVelocityPx[column] = 0
+              speedRatio = 0
+            } else if (localT < kickDur && active.colDecelStartTime[column] < 0) {
+              // Phase 1: Anticipation Kickback (0..75ms crisp -14px upward wind-up via easeOutQuad)
+              const ku = localT / kickDur
+              const easeOutQuad = 1 - (1 - ku) * (1 - ku)
+              active.colScrollPx[column] = reducedMotionRef.current ? 0 : -14 * easeOutQuad
+              active.colVelocityPx[column] = 0
+              speedRatio = 0
+              stretchY = 1 + 0.025 * easeOutQuad
+              stretchX = 1 - 0.015 * easeOutQuad
+            } else {
+              const cruiseSpeed = rowStride * (isTeaseActiveCol ? (isTurboSpin ? 30 : 25) : isTurboSpin ? 26 : 19.5)
+              const decelWindowStart = scheduledStopAt - decelDur
+
+              if (active.elapsed >= decelWindowStart) {
+                // Phase 3 Approach: Seamless deceleration feeding exact final landed symbols from above
+                if (active.colDecelStartTime[column] < 0) {
+                  active.colDecelStartTime[column] = active.elapsed
+                  active.colDecelStartPos[column] = Math.max(0, active.colScrollPx[column])
+                  const curVel = Math.max(rowStride * 10, active.colVelocityPx[column] || cruiseSpeed)
+                  const minStepsAhead = Math.max(
+                    activeRows + 1,
+                    Math.ceil((curVel * decelDur * 0.65) / rowStride),
+                  )
+                  const curStep = Math.floor(active.colDecelStartPos[column] / rowStride)
+                  active.colStopStep[column] = curStep + minStepsAhead
+                  active.colDecelEndPos[column] = active.colStopStep[column] * rowStride
                 }
-                cell.container.visible = true
-                cell.container.pivot.set(cellW / 2, dynH / 2)
-                cell.container.position.set(cellW / 2, row * (dynH + gap) + dynH / 2)
-                cell.container.scale.set(1)
-                cell.container.alpha = 1
-                cell.art.tint = 0xffffff
-                cell.panel.tint = 0xffffff
-                const symbol = template.symbols[(cycle + row + column) % template.symbols.length]
-                cell.symbolKind = symbol.kind
-                cell.isLiving = isLivingSymbol(symbol)
-                cell.isImpact = isImpactSymbol(symbol)
-                cell.landedAt = -1
-                cell.label.text = symbol.label
-                cell.coinContainer.visible = false
-                const spinSpecialGlow = symbol.kind !== 'regular' ? (symbol.glowColor ?? symbol.color) : undefined
-                drawCell(cell, symbolColor(cycle + row), false, cellW, dynH, atm.rim, false, false, spinSpecialGlow)
-                drawSpecialSymbolBadge(
-                  cell,
-                  symbol.kind !== 'regular' ? symbol.badgeText : undefined,
-                  spinSpecialGlow ?? atm.rim,
-                  cellW,
-                  dynH,
-                )
-                setArtwork(cell, getSymbolTextureKey(symbol), cellW, dynH)
+                const remDur = Math.max(0.016, scheduledStopAt - active.colDecelStartTime[column])
+                const du = Math.min(1, Math.max(0, (active.elapsed - active.colDecelStartTime[column]) / remDur))
+                const decelEase = 0.62 * du + 0.38 * (1 - (1 - du) * (1 - du))
+                active.colScrollPx[column] =
+                  active.colDecelStartPos[column] +
+                  (active.colDecelEndPos[column] - active.colDecelStartPos[column]) * decelEase
+                speedRatio = Math.max(0.14, 1 - du * 0.78)
+              } else {
+                // Phase 2: Smooth S-curve acceleration into Silky Motion-Blur Cruise
+                const spinT = Math.max(0, localT - kickDur)
+                const accelU = Math.min(1, spinT / accelDur)
+                const smoothAccel = accelU * accelU * (3 - 2 * accelU)
+                const targetVel = cruiseSpeed * smoothAccel
+                active.colVelocityPx[column] += (targetVel - active.colVelocityPx[column]) * Math.min(1, dt * 24)
+                active.colScrollPx[column] += active.colVelocityPx[column] * dt
+                speedRatio = Math.min(isTeaseActiveCol ? 1.18 : 1.0, active.colVelocityPx[column] / Math.max(1, cruiseSpeed))
               }
+
+              // Vertical directional motion stretch (scaleY: 1.14..1.20 at cruise, unwinding cleanly on approach)
+              if (!reducedMotionRef.current) {
+                stretchY = 1 + speedRatio * 0.17
+                stretchX = 1 - speedRatio * 0.032
+              }
+            }
+
+            active.colSpinSpeedRatio[column] = speedRatio
+
+            // Continuous sub-pixel vertical wrap across (activeRows + 1) cells with ZERO stuttering jumps
+            const scrollPx = active.colScrollPx[column]
+            const stepIndex = Math.floor(scrollPx / rowStride)
+            const subPx = scrollPx - stepIndex * rowStride
+            const isFirstSpinFrame = active.lastCycle[column] < 0
+            if (isFirstSpinFrame) active.lastCycle[column] = 0
+
+            if (bufferCell) {
+              const topStripIdx = stepIndex + 1
+              const topSym = resolveStripSymbol(column, topStripIdx, activeRows)
+              paintSpinningCell(
+                bufferCell,
+                topSym,
+                dynH,
+                -rowStride + subPx + dynH / 2,
+                stretchX,
+                stretchY,
+                Math.abs(topStripIdx) + column,
+                isFirstSpinFrame,
+              )
+            }
+            for (let row = 0; row < activeRows; row += 1) {
+              const cell = colCells[row]
+              const stripIdx = stepIndex - row
+              const sym = resolveStripSymbol(column, stripIdx, activeRows)
+              paintSpinningCell(
+                cell,
+                sym,
+                dynH,
+                row * rowStride + subPx + dynH / 2,
+                stretchX,
+                stretchY,
+                Math.abs(stripIdx) + column,
+                isFirstSpinFrame,
+              )
             }
           }
         }
@@ -9560,23 +9808,36 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             )
             const animatedDrops = new Map<string, number>()
             const dropBounceScale = new Map<string, number>()
+            const maxColDrop = new Map<number, number>()
+            for (const [key, maxDropPx] of rawDrops.entries()) {
+              const colIdx = Number(key.split(':')[0]) || 0
+              maxColDrop.set(colIdx, Math.max(maxColDrop.get(colIdx) ?? 1, maxDropPx))
+            }
             for (const [key, maxDropPx] of rawDrops.entries()) {
               const parts = key.split(':')
               const colIdx = Number(parts[0]) || 0
               const rowIdx = Number(parts[1]) || 0
               const colRows = heights[colIdx] ?? template.rows
-              // Staggered column + bottom-to-top row gravity drop-bounce
-              const cellDelay = (colIdx * 0.015 + Math.max(0, colRows - 1 - rowIdx) * 0.011) * turboScale
-              const u = Math.max(0, Math.min(1, (localT - cellDelay) / Math.max(0.05, phaseBDur - cellDelay)))
+              // Phase 4: Real quadratic gravity drop (0.5 * g * t^2) with soft elastic bounce landing
+              const cellDelay = (colIdx * 0.014 + Math.max(0, colRows - 1 - rowIdx) * 0.01) * turboScale
+              const availDur = Math.max(0.06, phaseBDur - cellDelay)
+              const bounceDur = availDur * 0.28
+              const maxFallDur = Math.max(0.04, availDur - bounceDur)
+              const colPeak = maxColDrop.get(colIdx) ?? maxDropPx
+              const fallDur = Math.max(0.04, maxFallDur * Math.sqrt(maxDropPx / Math.max(1, colPeak)))
+              const gravityAccel = (2 * maxDropPx) / Math.max(0.0004, fallDur * fallDur)
+              const tCell = localT - cellDelay
+
               let dropRem = 0
-              if (u < 0.76) {
-                const fallU = u / 0.76
-                dropRem = maxDropPx * (1 - fallU * fallU)
+              if (tCell <= 0) {
+                dropRem = maxDropPx
+              } else if (tCell < fallDur) {
+                dropRem = Math.max(0, maxDropPx - 0.5 * gravityAccel * tCell * tCell)
               } else {
-                const bounceU = (u - 0.76) / 0.24
-                const bounceArc = Math.sin(bounceU * Math.PI)
-                dropRem = Math.min(14, maxDropPx * 0.14) * bounceArc
-                dropBounceScale.set(key, bounceArc * (1 - bounceU * 0.5))
+                const bounceU = Math.min(1, (tCell - fallDur) / Math.max(0.02, bounceDur))
+                const bounceArc = Math.sin(bounceU * Math.PI) * (1 - bounceU * 0.42)
+                dropRem = Math.min(12, maxDropPx * 0.12) * bounceArc
+                dropBounceScale.set(key, Math.sin(bounceU * Math.PI * 1.45) * (1 - bounceU))
               }
               animatedDrops.set(key, dropRem)
             }
@@ -9597,6 +9858,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               coinLockProgress,
               columnSquish,
               maxHoldCoins,
+              false,
+              columnLandingScaleX,
+              columnLandingScaleY,
             )
             animateLivingCells(heights, active.stopped, undefined, false, false)
             winLineOverlay.clear()
@@ -9605,7 +9869,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             const isFinalStep = activeStepIdx === totalCascades - 1
             const pulseSet = new Set(step.winningCells.map(([c, r]) => `${c}:${r}`))
 
-            if (phaseU >= 0.72 && !active.cascadeBurstPlayed.has(activeStepIdx)) {
+            if (phaseU >= 0.56 && !active.cascadeBurstPlayed.has(activeStepIdx)) {
               active.cascadeBurstPlayed.add(activeStepIdx)
               spawnCascadeShatterBurst(step.winningCells, heights)
               if (step.stepPayout > 0 && step.winningCells.length > 0) {
@@ -9617,18 +9881,20 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               if (activeStepIdx >= 2) triggerShake(3.2, 0.16)
             }
 
+            // Winning symbol pop: crisp scale 1.0 -> 1.24 -> 0 alongside luminous shockwave ring + sparkles
             let pulseScale = 1
             let pulseAlpha = 1
-            if (phaseU < 0.72) {
-              const rise = phaseU / 0.72
-              pulseScale = 1 + 0.16 * Math.sin(rise * (Math.PI / 2))
+            if (phaseU < 0.56) {
+              const rise = phaseU / 0.56
+              const easeOut = 1 - Math.pow(1 - rise, 2.2)
+              pulseScale = 1 + 0.24 * easeOut
             } else if (!isFinalStep) {
-              const shatterU = (phaseU - 0.72) / 0.28
-              pulseScale = 1.16 * (1 - shatterU * 0.85)
-              pulseAlpha = Math.max(0, 1 - shatterU)
+              const shatterU = (phaseU - 0.56) / 0.44
+              pulseScale = 1.24 * Math.max(0, 1 - shatterU * shatterU)
+              pulseAlpha = Math.max(0, 1 - shatterU * 1.15)
             } else {
-              const settleU = (phaseU - 0.72) / 0.28
-              pulseScale = 1.16 - 0.16 * settleU
+              const settleU = (phaseU - 0.56) / 0.44
+              pulseScale = 1.24 - 0.24 * settleU
               pulseAlpha = 1
             }
 
@@ -9648,6 +9914,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               coinLockProgress,
               columnSquish,
               maxHoldCoins,
+              false,
+              columnLandingScaleX,
+              columnLandingScaleY,
             )
             animateLivingCells(heights, active.stopped, step.winningCells, true, false)
             drawWinLinePulses(active.result, heights, active.elapsed, step.winningCells)
@@ -9678,6 +9947,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             columnSquish,
             maxHoldCoins,
             isTeaseModeActive,
+            columnLandingScaleX,
+            columnLandingScaleY,
           )
           const inBeat3Win = allStopped && active.result.totalPayout > 0 && active.postStopElapsed >= beat3Start
           animateLivingCells(
@@ -9750,11 +10021,28 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         spotlight.alpha = allStopped && active.result.totalPayout > 0 ? 0.65 + Math.sin(active.elapsed * 5) * 0.25 : 0.2
 
         streaks.clear()
-        if (!allStopped) {
-          for (let stripe = 0; stripe < 8; stripe += 1) {
-            const y = frameY + pad + ((active.elapsed * 260 + stripe * 32) % Math.max(1, frameH - pad * 2))
-            streaks.rect(frameX + pad, y, frameW - pad * 2, 2)
-            streaks.fill({ color: atm.glow, alpha: 0.05 + stripe * 0.008 })
+        if (!allStopped && !reducedMotionRef.current) {
+          // Subtle vertical directional speed-streak sheen lines behind each currently-cruising reel column
+          const bayH = Math.max(1, frameH - pad * 2)
+          for (let col = 0; col < template.reels; col += 1) {
+            if (active.stopped[col]) continue
+            const spdRatio = active.colSpinSpeedRatio[col] ?? 0
+            if (spdRatio < 0.12) continue
+            const colX = frameX + pad + col * (cellW + gap)
+            for (let lane = 0; lane < 4; lane += 1) {
+              const lx = colX + cellW * (0.14 + lane * 0.24)
+              const segH = Math.min(bayH * 0.42, 34 + (lane % 2) * 20)
+              const travelY = ((active.elapsed * (520 + lane * 95) + col * 67 + lane * 43) % (bayH + segH)) - segH
+              const sy0 = Math.max(frameY + pad, frameY + pad + travelY)
+              const sy1 = Math.min(frameY + pad + bayH, frameY + pad + travelY + segH)
+              if (sy1 > sy0 + 2) {
+                streaks.rect(lx, sy0, lane % 2 === 0 ? 1.8 : 1.2, sy1 - sy0)
+                streaks.fill({
+                  color: lane === 1 ? 0xffffff : atm.glow,
+                  alpha: Math.min(0.24, spdRatio * (lane === 1 ? 0.14 : 0.12)),
+                })
+              }
+            }
           }
         }
 
@@ -9766,8 +10054,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
         if (readyToFinish) {
           columnContainers.forEach((col) => {
-            col.scale.y = 1
+            col.scale.set(1, 1)
             col.position.y = reelTop
+          })
+          columnBufferCells.forEach((buf) => {
+            buf.container.visible = false
           })
           anticipationOverlay.clear()
           restoreAllReelBrightness()
@@ -10982,20 +11273,23 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             />
           )}
 
-          {/* Golden Floor Spotlight Ellipse during Win / Celebrate / Overdrive (or subtle contact shadow otherwise) */}
+          {/* Feathered Luminous Floor Glow Pedestal (zero harsh dark cutoff behind heroine feet!) */}
           {isMascotWinMood ? (
             <div
               aria-hidden="true"
-              className="absolute bottom-0.5 h-6 w-[84%] rounded-full blur-[3px]"
+              className="absolute bottom-0.5 h-7 w-[86%] rounded-full blur-[5px]"
               style={{
-                background: 'radial-gradient(ellipse at center, rgba(255, 226, 102, 0.92) 0%, rgba(245, 159, 0, 0.45) 55%, transparent 78%)',
-                boxShadow: '0 0 24px rgba(255, 212, 59, 0.72)',
+                background: 'radial-gradient(ellipse at center, rgba(255, 232, 128, 0.88) 0%, rgba(245, 159, 0, 0.42) 52%, transparent 78%)',
+                boxShadow: '0 0 26px rgba(255, 212, 59, 0.64)',
               }}
             />
           ) : (
             <div
               aria-hidden="true"
-              className="absolute bottom-1 h-4 w-3/4 rounded-full bg-black/60 blur-md"
+              className="absolute bottom-0.5 h-6 w-[82%] rounded-full blur-[6px]"
+              style={{
+                background: `radial-gradient(ellipse at center, ${accentHex}66 0%, ${accentHex}24 50%, transparent 78%)`,
+              }}
             />
           )}
 

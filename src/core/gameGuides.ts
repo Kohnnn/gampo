@@ -73,11 +73,27 @@ const FLAGSHIP_VIGNETTE_SLUGS = new Set<string>([
   'celestial-princess',
   'moonlight-trinity',
   'vault-rush',
+  'river-catcher',
+  'dust-rail',
+  'storm-banner',
+  'bassline-bonus',
+  'scarab-spin',
+  'bars',
+  'blue-samurai',
   'wanted-revelation',
   'gates-ascent',
-  'blue-samurai',
-  'mansion-megaways',
+  'bass-bayou',
+  'mummy-cascade',
   'phoenix-megaways',
+  'mansion-megaways',
+  'ghostblade-strike',
+  'iron-fist',
+  'coop-cluck',
+  'miko-spirit',
+  'forge-anvil',
+  'gummy-drops',
+  'tome-of-life',
+  'tomeoflife',
 ])
 
 const TEMPLATE_BY_CATALOG_SLUG: Record<string, SlotTemplateId> = {
@@ -423,8 +439,8 @@ function buildTemplateSlotGuide(entry: CatalogEntry, templateId: SlotTemplateId)
     template.symbols.find((s) => s.kind === 'scatter') ??
     heroSym
   const fallbackPillar1 = heroSym?.asset ?? entry.cover
-  const pillar1Visual = FLAGSHIP_VIGNETTE_SLUGS.has(entry.slug)
-    ? `/assets/games/slots/vignettes/${entry.slug}-feature.webp`
+  const pillar1Visual = FLAGSHIP_VIGNETTE_SLUGS.has(templateId) || FLAGSHIP_VIGNETTE_SLUGS.has(entry.slug)
+    ? `/assets/games/slots/vignettes/${templateId}-feature.webp`
     : fallbackPillar1
   const pillar2Visual = template.expandedWildAsset ?? bonusSym?.asset ?? entry.cover
   const mascotUrl = `/assets/games/slots/mascots/${templateId}.webp`

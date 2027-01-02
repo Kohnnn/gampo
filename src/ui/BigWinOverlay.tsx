@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   Award,
+  Bookmark,
   Check,
   Copy,
   Crosshair,
@@ -74,6 +75,10 @@ export interface BigWinOverlayProps {
   hitContext?: string
   /** Secondary hit telemetry line e.g. "Entry 47,240 → Exit 47,490" or "Starlight Cascade ×12" */
   hitSubdetail?: string
+  /** Optional explicit stake GC for Flex Vault cards (inferred from amount / multiplier if omitted) */
+  stakeGc?: number
+  /** True when replaying a saved hit from the Flex Vault — suppresses duplicate milestone bonus drops */
+  isReplay?: boolean
 }
 
 interface MilestoneRelicSummary {
@@ -592,6 +597,8 @@ export function BigWinOverlay({
   isMidGame = false,
   hitContext,
   hitSubdetail,
+  stakeGc,
+  isReplay = false,
 }: BigWinOverlayProps) {
   const reducedMotionHook = useReducedMotion()
   const storeReducedMotion = walletStore((s) => s.reducedMotion)
@@ -633,6 +640,7 @@ export function BigWinOverlay({
   const [activeTier, setActiveTier] = useState<WinCelebrationTier>('nice')
   const [shockwaveKey, setShockwaveKey] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [savedToVault, setSavedToVault] = useState(false)
   const [mascotLoadFailed, setMascotLoadFailed] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
   const [isFocusedWithin, setIsFocusedWithin] = useState(false)
@@ -713,6 +721,7 @@ export function BigWinOverlay({
       wasOpenRef.current = false
       setVisible(false)
       setCopied(false)
+      setSavedToVault(false)
       setIsHovered(false)
       setIsFocusedWithin(false)
       return undefined
@@ -727,6 +736,13 @@ export function BigWinOverlay({
 
     setVisible(true)
     setCopied(false)
+    const vaultIdCandidate = roundKey ? `flex-${roundKey}` : null
+    const alreadySaved = Boolean(
+      isReplay ||
+        (vaultIdCandidate &&
+          walletStore.getState().flexVaultHits.some((item) => item.id === vaultIdCandidate)),
+    )
+    setSavedToVault(alreadySaved)
     setIsHovered(false)
     setIsFocusedWithin(false)
     setPhase(skipRollup ? 'holding' : 'rolling')
@@ -755,8 +771,11 @@ export function BigWinOverlay({
       }
     }
 
-    // Record custom milestone reward once per qualifying MEGA / SUPER / EPIC round
-    if (targetSpec.tier === 'mega' || targetSpec.tier === 'super' || targetSpec.tier === 'epic') {
+    // Record custom milestone reward once per qualifying MEGA / SUPER / EPIC round (skipped on Flex Vault replays)
+    if (
+      !isReplay &&
+      (targetSpec.tier === 'mega' || targetSpec.tier === 'super' || targetSpec.tier === 'epic')
+    ) {
       const effectiveKey =
         roundKey ||
         `win-${gameSlug ?? 'gampo'}-${Math.round(safeAmount * 100)}-${Math.round(effectiveMultiplier * 100)}-${openSeqRef.current}`
@@ -797,6 +816,7 @@ export function BigWinOverlay({
     gameSlug,
     gameTitle,
     hitContext,
+    isReplay,
     open,
     reduced,
     roundKey,
@@ -1310,6 +1330,53 @@ export function BigWinOverlay({
     ],
   )
 
+  const handleSaveToFlexVault = useCallback(
+    (event: React.MouseEvent) => {
+      event.stopPropagation()
+      if (savedToVault) return
+      const effectiveSlug = (gameSlug ?? 'arena').trim() || 'arena'
+      const effectiveTitle = gameTitle || effectiveSlug.toUpperCase()
+      const mult =
+        multiplier !== undefined && Number.isFinite(multiplier) && multiplier > 0
+          ? multiplier
+          : effectiveMultiplier
+      const resolvedStake =
+        stakeGc !== undefined && Number.isFinite(stakeGc) && stakeGc >= 0
+          ? stakeGc
+          : mult > 0
+            ? Math.round((safeAmount / mult) * 100) / 100
+            : 0
+      const saved = walletStore.getState().saveHitToFlexVault({
+        id: roundKey ? `flex-${roundKey}` : undefined,
+        game: effectiveSlug,
+        gameTitle: effectiveTitle,
+        multiplier: Math.round(mult * 100) / 100,
+        payoutGc: Math.round(safeAmount * 100) / 100,
+        stakeGc: resolvedStake,
+        hitContext,
+        hitSubdetail,
+        mascotUrl: resolvedMascotUrl ?? undefined,
+      })
+      if (saved) {
+        playSound('win', { step: 1 })
+        setSavedToVault(true)
+      }
+    },
+    [
+      effectiveMultiplier,
+      gameSlug,
+      gameTitle,
+      hitContext,
+      hitSubdetail,
+      multiplier,
+      resolvedMascotUrl,
+      roundKey,
+      safeAmount,
+      savedToVault,
+      stakeGc,
+    ],
+  )
+
   const handleCollectAndContinue = useCallback(
     (event: React.MouseEvent) => {
       event.stopPropagation()
@@ -1462,7 +1529,7 @@ export function BigWinOverlay({
                     </p>
                   )}
 
-                  <div className="mt-1 flex items-center justify-between gap-2">
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5">
                     <p
                       className="bg-clip-text text-xl font-black leading-none text-transparent tabular-nums"
                       style={{ backgroundImage: visual.titleGradient }}
@@ -1496,6 +1563,27 @@ export function BigWinOverlay({
                           <>
                             <Copy className="h-3 w-3" />
                             <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveToFlexVault}
+                        disabled={savedToVault}
+                        aria-label={savedToVault ? 'Saved in Flex Vault' : 'Save to Flex Vault'}
+                        title={savedToVault ? '✓ Saved in Vault' : 'Save to Flex Vault'}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
+                          savedToVault
+                            ? 'border-[#00e701]/50 bg-[#00e701]/15 text-[#00e701]'
+                            : 'border-amber-300/40 bg-amber-400/15 text-amber-100 hover:border-amber-300/70 hover:bg-amber-400/25'
+                        }`}
+                      >
+                        {savedToVault ? (
+                          <span>✓ Saved in Vault</span>
+                        ) : (
+                          <>
+                            <Bookmark className="h-3 w-3" />
+                            <span>Vault</span>
                           </>
                         )}
                       </button>
@@ -1755,162 +1843,235 @@ export function BigWinOverlay({
                 </div>
               )}
 
-              {/* Spotlighted Victory Stage: Heroine Celebration Cameo (or Themed Family Crest) + 3D Spinning Tier Medallion */}
-              <div className="relative z-10 mb-3 flex items-center justify-center gap-4">
+              {/* Centered Victory Emblem Stage: Glowing Circular/Portrait Studio Crest (when Heroine Cameo shown) or Wide Metallic Trophy Medallion */}
+              <div className="relative z-10 mb-3 flex items-center justify-center">
                 {resolvedMascotUrl && !mascotLoadFailed ? (
-                  <div
-                    data-testid="bigwin-live2d-cameo"
-                    data-cameo-renderer="css-gpu"
-                    className="relative flex h-[98px] w-[88px] shrink-0 items-end justify-center overflow-hidden rounded-2xl border shadow-2xl"
-                    style={{
-                      borderColor: `${skinAccentHex}99`,
-                      background: `radial-gradient(ellipse at 50% 22%, ${skinAccentHex}52 0%, rgba(16, 18, 34, 0.92) 72%)`,
-                      boxShadow: `0 0 30px ${skinGlowColor}, inset 0 1px 0 rgba(255,255,255,0.34)`,
-                    }}
-                  >
+                  <div className="relative flex items-center justify-center">
+                    {/* Ambient radial starlight glow */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute h-[132px] w-[132px] rounded-full blur-xl opacity-75"
+                      style={{
+                        background: `radial-gradient(circle, ${skinAccentHex}66 0%, ${activeSpec.accentHex}33 55%, transparent 78%)`,
+                      }}
+                    />
+
+                    {/* Outer crisp rotating starlight orbit ring (2D plane rotation — never collapses edge-on) */}
                     <div
                       aria-hidden="true"
                       className={
                         reduced
-                          ? 'pointer-events-none absolute -inset-6 opacity-50'
-                          : 'gampo-sunbeam-spin pointer-events-none absolute -inset-6 opacity-60'
+                          ? 'pointer-events-none absolute h-[126px] w-[126px] rounded-full border border-dashed opacity-70'
+                          : 'gampo-sunbeam-spin pointer-events-none absolute h-[126px] w-[126px] rounded-full border border-dashed opacity-80'
                       }
                       style={{
-                        background:
-                          'repeating-conic-gradient(from 0deg, rgba(255, 212, 59, 0.36) 0deg 15deg, transparent 15deg 34deg)',
-                        maskImage: 'radial-gradient(circle, rgba(0,0,0,0.95) 18%, transparent 72%)',
-                        WebkitMaskImage:
-                          'radial-gradient(circle, rgba(0,0,0,0.95) 18%, transparent 72%)',
+                        borderColor: `${skinAccentHex}cc`,
+                        boxShadow: `0 0 20px ${skinGlowColor}`,
                       }}
                     />
 
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-1 top-0 h-full opacity-55"
-                      style={{
-                        background: `linear-gradient(180deg, rgba(255, 243, 191, 0.44) 0%, ${skinAccentHex}24 58%, transparent 96%)`,
-                        clipPath: 'polygon(30% 0%, 70% 0%, 96% 100%, 4% 100%)',
-                      }}
-                    />
-
+                    {/* Pulsing secondary starlight halo ring */}
                     <motion.div
                       aria-hidden="true"
                       animate={
                         reduced
                           ? undefined
-                          : { scale: [0.92, 1.08, 0.92], opacity: [0.48, 0.85, 0.48] }
+                          : { scale: [0.97, 1.05, 0.97], opacity: [0.55, 0.95, 0.55] }
                       }
                       transition={
                         reduced
                           ? undefined
-                          : { duration: 1.8, repeat: Infinity, ease: 'easeInOut' }
+                          : { duration: 2.2, repeat: Infinity, ease: 'easeInOut' }
                       }
-                      className="pointer-events-none absolute left-1/2 top-1/2 h-[68px] w-[68px] -translate-x-1/2 -translate-y-1/2 rounded-full border"
+                      className="pointer-events-none absolute h-[118px] w-[118px] rounded-full border"
                       style={{
-                        borderColor: `${skinAccentHex}aa`,
-                        boxShadow: `0 0 18px ${skinAccentHex}80`,
+                        borderColor: 'rgba(255, 243, 191, 0.72)',
+                        boxShadow: `0 0 24px ${skinAccentHex}77`,
                       }}
                     />
 
+                    {/* Centered Heroine Portrait Studio Crest */}
+                    <div
+                      data-testid="bigwin-live2d-cameo"
+                      data-cameo-renderer="css-gpu"
+                      className="relative flex h-[112px] w-[112px] shrink-0 items-end justify-center overflow-hidden rounded-full border-2 shadow-2xl"
+                      style={{
+                        borderColor: '#fff3bf',
+                        background: `radial-gradient(circle at 50% 24%, ${skinAccentHex}5c 0%, rgba(18, 16, 40, 0.94) 74%)`,
+                        boxShadow: `0 0 34px ${skinGlowColor}, inset 0 2px 10px rgba(255,255,255,0.42), inset 0 -6px 14px rgba(0,0,0,0.45)`,
+                      }}
+                    >
+                      <div
+                        aria-hidden="true"
+                        className={
+                          reduced
+                            ? 'pointer-events-none absolute -inset-6 opacity-45'
+                            : 'gampo-sunbeam-spin pointer-events-none absolute -inset-6 opacity-55'
+                        }
+                        style={{
+                          background:
+                            'repeating-conic-gradient(from 0deg, rgba(255, 212, 59, 0.36) 0deg 15deg, transparent 15deg 34deg)',
+                          maskImage: 'radial-gradient(circle, rgba(0,0,0,0.95) 18%, transparent 72%)',
+                          WebkitMaskImage:
+                            'radial-gradient(circle, rgba(0,0,0,0.95) 18%, transparent 72%)',
+                        }}
+                      />
+
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-2 top-0 h-full opacity-55"
+                        style={{
+                          background: `linear-gradient(180deg, rgba(255, 243, 191, 0.44) 0%, ${skinAccentHex}24 58%, transparent 96%)`,
+                          clipPath: 'polygon(26% 0%, 74% 0%, 96% 100%, 4% 100%)',
+                        }}
+                      />
+
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute bottom-1.5 h-2.5 w-[72%] rounded-full blur-[2px]"
+                        style={{
+                          background: `radial-gradient(ellipse at center, rgba(255, 243, 191, 0.92) 0%, ${skinAccentHex}88 55%, transparent 100%)`,
+                        }}
+                      />
+
+                      <motion.img
+                        src={resolvedMascotUrl}
+                        alt={`${gameTitle || gameSlug || 'Hero'} victory cameo`}
+                        decoding="async"
+                        onError={() => setMascotLoadFailed(true)}
+                        initial={reduced ? false : { scale: 0.76, y: 12, opacity: 0 }}
+                        animate={
+                          reduced
+                            ? { scale: 1, y: 0, opacity: 1 }
+                            : {
+                                opacity: 1,
+                                y: [0, -6, 0, -4, 0],
+                                scale: [1.02, 1.08, 1.01, 1.06, 1.02],
+                                rotate: [0, -2, 1, -1.5, 0],
+                              }
+                        }
+                        transition={
+                          reduced
+                            ? { duration: 0.1 }
+                            : {
+                                opacity: { duration: 0.2 },
+                                y: { duration: 0.96, repeat: Infinity, ease: [0.22, 1, 0.36, 1] },
+                                scale: { duration: 0.96, repeat: Infinity, ease: [0.22, 1, 0.36, 1] },
+                                rotate: { duration: 0.96, repeat: Infinity, ease: [0.22, 1, 0.36, 1] },
+                              }
+                        }
+                        className="relative z-10 max-h-[100px] max-w-[92px] select-none object-contain object-bottom will-change-transform"
+                        style={{
+                          filter: `drop-shadow(0 0 12px rgba(255, 212, 59, 0.85)) drop-shadow(0 0 6px ${skinAccentHex})`,
+                        }}
+                      />
+
+                      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+                        {CAMEO_SPARKLES.map((sparkle, idx) => (
+                          <span
+                            key={idx}
+                            className="absolute rounded-full"
+                            style={{
+                              left: sparkle.left,
+                              bottom: sparkle.bottom,
+                              width: `${sparkle.sizePx}px`,
+                              height: `${sparkle.sizePx}px`,
+                              backgroundColor: sparkle.isGold ? '#fff3bf' : skinAccentHex,
+                              boxShadow: sparkle.isGold
+                                ? '0 0 6px #ffd43b, 0 0 2px #ffffff'
+                                : `0 0 6px ${skinAccentHex}`,
+                              opacity: reduced ? 0.72 : undefined,
+                              animation: reduced
+                                ? undefined
+                                : `gampo-spark-rise ${sparkle.durationSec}s ease-out ${sparkle.delaySec}s infinite`,
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Docked Tier Emblem Crest Pin (always flat & crisp — zero edge-on sliver) */}
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute bottom-1 h-2.5 w-[74%] rounded-full blur-[2px]"
+                      className="absolute -bottom-1 -right-1 z-30 grid h-8 w-8 place-items-center rounded-full border-2 shadow-xl"
                       style={{
-                        background: `radial-gradient(ellipse at center, rgba(255, 243, 191, 0.9) 0%, ${skinAccentHex}88 55%, transparent 100%)`,
+                        borderColor: '#fff9db',
+                        background: visual.medallionBg,
+                        boxShadow: `0 0 16px ${visual.glowColor}, inset 0 1px 3px rgba(255,255,255,0.65)`,
                       }}
-                    />
-
-                    <motion.img
-                      src={resolvedMascotUrl}
-                      alt={`${gameTitle || gameSlug || 'Hero'} victory cameo`}
-                      decoding="async"
-                      onError={() => setMascotLoadFailed(true)}
-                      initial={reduced ? false : { scale: 0.72, y: 12, opacity: 0 }}
-                      animate={
-                        reduced
-                          ? { scale: 1, y: 0, opacity: 1 }
-                          : {
-                              opacity: 1,
-                              y: [0, -7, 0, -5, 0],
-                              scale: [1.02, 1.09, 1.01, 1.07, 1.02],
-                              rotate: [0, -2.5, 1.2, -1.8, 0],
-                            }
-                      }
-                      transition={
-                        reduced
-                          ? { duration: 0.1 }
-                          : {
-                              opacity: { duration: 0.2 },
-                              y: { duration: 0.92, repeat: Infinity, ease: [0.22, 1, 0.36, 1] },
-                              scale: { duration: 0.92, repeat: Infinity, ease: [0.22, 1, 0.36, 1] },
-                              rotate: { duration: 0.92, repeat: Infinity, ease: [0.22, 1, 0.36, 1] },
-                            }
-                      }
-                      className="relative z-10 max-h-[90px] max-w-[80px] select-none object-contain object-bottom will-change-transform"
-                      style={{
-                        filter: `drop-shadow(0 0 12px rgba(255, 212, 59, 0.85)) drop-shadow(0 0 6px ${skinAccentHex})`,
-                      }}
-                    />
-
-                    <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
-                      {CAMEO_SPARKLES.map((sparkle, idx) => (
-                        <span
-                          key={idx}
-                          className="absolute rounded-full"
-                          style={{
-                            left: sparkle.left,
-                            bottom: sparkle.bottom,
-                            width: `${sparkle.sizePx}px`,
-                            height: `${sparkle.sizePx}px`,
-                            backgroundColor: sparkle.isGold ? '#fff3bf' : skinAccentHex,
-                            boxShadow: sparkle.isGold
-                              ? '0 0 6px #ffd43b, 0 0 2px #ffffff'
-                              : `0 0 6px ${skinAccentHex}`,
-                            opacity: reduced ? 0.72 : undefined,
-                            animation: reduced
-                              ? undefined
-                              : `gampo-spark-rise ${sparkle.durationSec}s ease-out ${sparkle.delaySec}s infinite`,
-                          }}
-                        />
-                      ))}
+                    >
+                      <TierIcon className="h-4 w-4 text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]" />
                     </div>
                   </div>
                 ) : (
                   <div
                     data-testid="bigwin-sovereign-crest"
                     aria-hidden="true"
-                    className="relative grid h-[82px] w-[82px] shrink-0 place-items-center rounded-2xl border shadow-2xl"
-                    style={{
-                      borderColor: `${skinAccentHex}88`,
-                      background: `radial-gradient(circle at 50% 35%, ${skinAccentHex}48 0%, rgba(12, 16, 30, 0.92) 74%)`,
-                      boxShadow: `0 0 26px ${skinGlowColor}, inset 0 1px 0 rgba(255, 255, 255, 0.32)`,
-                    }}
+                    className="relative flex h-[108px] w-[108px] shrink-0 items-center justify-center"
                   >
+                    {/* Soft metallic aura */}
+                    <div
+                      className="pointer-events-none absolute inset-0 rounded-full blur-xl opacity-80"
+                      style={{
+                        background: `radial-gradient(circle, ${activeSpec.accentHex}70 0%, ${skinAccentHex}35 55%, transparent 78%)`,
+                      }}
+                    />
+
+                    {/* Outer 2D filigree starlight ring */}
                     <div
                       className={
                         reduced
-                          ? 'absolute inset-1.5 rounded-full border border-dashed'
-                          : 'gampo-sunbeam-spin absolute inset-1.5 rounded-full border border-dashed'
+                          ? 'pointer-events-none absolute inset-0 rounded-full border border-dashed opacity-75'
+                          : 'gampo-sunbeam-spin pointer-events-none absolute inset-0 rounded-full border border-dashed opacity-85'
                       }
-                      style={{ borderColor: `${skinAccentHex}99` }}
-                    />
-                    <div
-                      className="relative grid h-12 w-12 place-items-center rounded-full border"
                       style={{
-                        borderColor: '#fff3bf',
-                        background: `radial-gradient(circle at 30% 25%, #fff9db 0%, ${skinAccentHex} 55%, #1e1b2e 100%)`,
+                        borderColor: `${skinAccentHex}bb`,
                         boxShadow: `0 0 18px ${skinGlowColor}`,
                       }}
+                    />
+
+                    {/* Wide Crisp Metallic Trophy Medallion with Gentle Specular Shimmer */}
+                    <div
+                      className="relative grid h-[88px] w-[88px] place-items-center overflow-hidden rounded-full border-2 shadow-2xl"
+                      style={{
+                        borderColor: '#fff9db',
+                        background: visual.medallionBg,
+                        boxShadow: `0 0 30px ${visual.glowColor}, inset 0 3px 8px rgba(255,255,255,0.7), inset 0 -6px 12px rgba(0,0,0,0.48)`,
+                      }}
                     >
-                      <SkinEmblemIcon
-                        skinId={gameSkin.id}
-                        className="h-6 w-6 text-slate-950 drop-shadow-[0_1px_4px_rgba(255,255,255,0.65)]"
-                      />
+                      {/* Gentle subtle specular shimmer sweep across face */}
+                      {!reduced && (
+                        <motion.div
+                          aria-hidden="true"
+                          animate={{ x: ['-140%', '160%'] }}
+                          transition={{
+                            duration: 2.8,
+                            repeat: Infinity,
+                            repeatDelay: 1.4,
+                            ease: 'easeInOut',
+                          }}
+                          className="pointer-events-none absolute inset-y-0 w-10 -skew-x-20 opacity-55"
+                          style={{
+                            background:
+                              'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.75) 50%, transparent 100%)',
+                          }}
+                        />
+                      )}
+
+                      <div className="relative z-10 grid h-[68px] w-[68px] place-items-center rounded-full border border-white/50 bg-black/22 shadow-inner">
+                        <TierIcon className="h-8 w-8 text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)]" />
+                      </div>
                     </div>
+
+                    {/* Studio / Tier Family Ribbon Pill */}
                     <span
-                      className="absolute bottom-1 rounded-full bg-black/75 px-1.5 py-[1px] text-[7.5px] font-black uppercase tracking-[0.16em]"
-                      style={{ color: '#fff3bf' }}
+                      className="absolute -bottom-1.5 z-20 inline-flex items-center gap-1 rounded-full border bg-slate-950/92 px-2.5 py-0.5 text-[8.5px] font-black uppercase tracking-[0.16em] shadow-lg"
+                      style={{
+                        borderColor: `${skinAccentHex}99`,
+                        color: '#fff3bf',
+                      }}
                     >
+                      <SkinEmblemIcon skinId={gameSkin.id} className="h-2.5 w-2.5" />
                       {gameSkin.id === 'trading-terminal'
                         ? 'VERIFIED'
                         : gameSkin.id === 'game-show-studio'
@@ -1923,26 +2084,6 @@ export function BigWinOverlay({
                     </span>
                   </div>
                 )}
-
-                <div className="relative flex items-center justify-center">
-                  <div
-                    aria-hidden="true"
-                    className="absolute h-20 w-20 rounded-full blur-xl"
-                    style={{ background: `${activeSpec.accentHex}55` }}
-                  />
-                  <div
-                    className="gampo-medallion-spin relative grid h-16 w-16 place-items-center rounded-full border-2 shadow-2xl"
-                    style={{
-                      borderColor: '#fff9db',
-                      background: visual.medallionBg,
-                      boxShadow: `0 0 26px ${visual.glowColor}, inset 0 2px 6px rgba(255,255,255,0.65), inset 0 -4px 10px rgba(0,0,0,0.45)`,
-                    }}
-                  >
-                    <div className="grid h-12 w-12 place-items-center rounded-full border border-white/45 bg-black/20">
-                      <TierIcon className="h-6 w-6 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]" />
-                    </div>
-                  </div>
-                </div>
               </div>
 
               {/* Game Title + Skin Badge + Multiplier */}
@@ -2077,37 +2218,59 @@ export function BigWinOverlay({
                 </div>
               )}
 
-              {/* Actions: Copy Hit Card / Copy PnL Card + Collect & Continue (for 25x+ / Mega+) or Skip/Hold status */}
-              <div className="relative z-10 mt-3.5 flex w-full flex-wrap items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopyHitCard}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-[11px] font-bold text-slate-100 transition hover:border-white/35 hover:bg-white/18"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-[#00e701]" />
-                      <span className="text-[#00e701]">Copied!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      <span>{gameSkin.copyLabel ?? 'Copy Hit Card'}</span>
-                    </>
-                  )}
-                </button>
+              {/* Actions: Copy Hit Card + Save to Flex Vault + Collect & Continue (for 25x+ / Mega+) or Skip/Hold status */}
+              <div className="relative z-10 mt-3.5 flex w-full flex-col gap-2">
+                <div className="flex w-full flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyHitCard}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-[11px] font-bold text-slate-100 transition hover:border-white/35 hover:bg-white/18"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[#00e701]" />
+                        <span className="text-[#00e701]">Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>{gameSkin.copyLabel ?? 'Copy Hit Card'}</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSaveToFlexVault}
+                    disabled={savedToVault}
+                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-[11px] font-bold transition ${
+                      savedToVault
+                        ? 'border-[#00e701]/55 bg-[#00e701]/15 text-[#00e701]'
+                        : 'border-amber-300/45 bg-amber-400/15 text-amber-100 hover:border-amber-300/75 hover:bg-amber-400/25'
+                    }`}
+                  >
+                    {savedToVault ? (
+                      <span>✓ Saved in Vault</span>
+                    ) : (
+                      <>
+                        <Bookmark className="h-3.5 w-3.5" />
+                        <span>Save to Flex Vault</span>
+                      </>
+                    )}
+                  </button>
+                </div>
 
                 {timing.requiresCollectCta ? (
                   <button
                     type="button"
                     onClick={handleCollectAndContinue}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-300/60 bg-gradient-to-r from-[#00c74d] to-[#00e701] px-4 py-2 text-xs font-black uppercase tracking-[0.12em] text-slate-950 shadow-[0_0_20px_rgba(0,231,1,0.35)] transition hover:brightness-110 active:scale-[0.98]"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-300/60 bg-gradient-to-r from-[#00c74d] to-[#00e701] px-4 py-2 text-xs font-black uppercase tracking-[0.12em] text-slate-950 shadow-[0_0_20px_rgba(0,231,1,0.35)] transition hover:brightness-110 active:scale-[0.98]"
                   >
                     <Check className="h-3.5 w-3.5 stroke-[3]" />
                     <span>Collect &amp; Continue</span>
                   </button>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-300/85">
+                  <span className="inline-flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-300/85">
                     {phase === 'rolling' ? (
                       'Click or Space to skip'
                     ) : isPaused ? (

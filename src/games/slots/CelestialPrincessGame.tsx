@@ -72,6 +72,7 @@ interface GridCell {
   id: SymbolId
   mult: number
   isNew?: boolean
+  dropKind?: 'spin' | 'tumble'
 }
 
 interface TumbleWinLine {
@@ -328,6 +329,22 @@ const STARLIGHT_BOKEH: ReadonlyArray<{
   { left: '4%', top: '46%', size: 4, delay: 2.4, dur: 5.3, color: '#fef08a' },
 ]
 
+// Deterministic floating starlight motes for the grounded Princess stage (ZERO non-deterministic RNG)
+const PRINCESS_STAGE_DUST: ReadonlyArray<{
+  left: string
+  bottom: string
+  size: number
+  delay: number
+  dur: number
+  color: string
+}> = [
+  { left: '16%', bottom: '18%', size: 4, delay: 0.0, dur: 4.2, color: '#fef08a' },
+  { left: '82%', bottom: '22%', size: 4.5, delay: 0.8, dur: 4.8, color: '#f9a8d4' },
+  { left: '24%', bottom: '46%', size: 3.5, delay: 1.5, dur: 4.5, color: '#bae6fd' },
+  { left: '76%', bottom: '52%', size: 4, delay: 0.4, dur: 5.0, color: '#fef08a' },
+  { left: '34%', bottom: '12%', size: 3, delay: 1.9, dur: 4.1, color: '#fbcfe8' },
+  { left: '66%', bottom: '14%', size: 3.5, delay: 1.1, dur: 4.6, color: '#fde68a' },
+]
 // Deterministic radial shatter sparkle vectors (ZERO non-deterministic RNG)
 const SHATTER_SPARKLES: ReadonlyArray<{
   dx: number
@@ -394,13 +411,14 @@ function drawCell(
   weights: ReadonlyArray<readonly [SymbolId, number]>,
   isFs: boolean,
   isNew = false,
+  dropKind: 'spin' | 'tumble' = 'spin',
 ): GridCell {
   const id = pickWeighted(scope, weights)
   if (id === 'mult') {
     const mult = pickWeighted(`${scope}:mv`, isFs ? MULT_POOL_FS : MULT_POOL_BASE)
-    return { uid: nextUid(), id: 'mult', mult, isNew }
+    return { uid: nextUid(), id: 'mult', mult, isNew, dropKind }
   }
-  return { uid: nextUid(), id, mult: 0, isNew }
+  return { uid: nextUid(), id, mult: 0, isNew, dropKind }
 }
 
 function cloneGrid(grid: GridCell[][]): GridCell[][] {
@@ -440,7 +458,7 @@ function planCelestialSpin(params: {
 
   const grid: GridCell[][] = Array.from({ length: COLS }, (_, c) =>
     Array.from({ length: ROWS }, (_, r) =>
-      drawCell(`cp:${receipt.nonce}:init:${c}:${r}`, weights, isFs, true),
+      drawCell(`cp:${receipt.nonce}:init:${c}:${r}`, weights, isFs, true, 'spin'),
     ),
   )
 
@@ -455,7 +473,7 @@ function planCelestialSpin(params: {
     for (let i = 0; i < chosenCols.length; i += 1) {
       const col = chosenCols[i]
       const row = Math.floor(nextFloat(`cp:${receipt.nonce}:fsr:${i}`) * ROWS)
-      grid[col][row] = { uid: nextUid(), id: 'scatter', mult: 0, isNew: true }
+      grid[col][row] = { uid: nextUid(), id: 'scatter', mult: 0, isNew: true, dropKind: 'spin' }
     }
   }
 
@@ -523,7 +541,7 @@ function planCelestialSpin(params: {
       let fillIdx = 0
       while (kept.length < ROWS) {
         kept.unshift(
-          drawCell(`cp:${receipt.nonce}:t${tumbles}:c${c}:f${fillIdx}`, weights, isFs, true),
+          drawCell(`cp:${receipt.nonce}:t${tumbles}:c${c}:f${fillIdx}`, weights, isFs, true, 'tumble'),
         )
         fillIdx += 1
       }
@@ -2079,7 +2097,96 @@ export function CelestialPrincessGame() {
           {/* Core Theater: Left 6×5 Crystal Cascade Grid + Right Live Floating Anime Princess Stage */}
           <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_275px] xl:grid-cols-[minmax(0,1fr)_305px]">
             {/* LEFT: 6×5 Scatter-Pay Cascade Grid Cabinet */}
-            <div className="min-w-0 flex flex-col gap-2.5">
+            <div className="relative min-w-0 flex flex-col gap-2.5">
+              {/* Arcing Flying Multiplier Orbs from Winged Heart Bombs straight up into TOTAL MULTIPLIER Badge */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-40 overflow-visible"
+              >
+                <AnimatePresence>
+                  {flyingBeams.map((beam, bIdx) => {
+                    const startX = ((beam.col + 0.5) / COLS) * 100
+                    const startY = 17 + ((beam.row + 0.5) / ROWS) * 70
+                    const arcBend = startX < 50 ? -9 : 9
+                    const midX = Math.max(8, Math.min(92, startX + (50 - startX) * 0.48 + arcBend))
+                    const midY = Math.max(7, startY * 0.44 - 5)
+                    const orbDelay = bIdx * (turboMode ? 0.04 : 0.085)
+                    const orbDur = turboMode ? 0.28 : 0.58
+                    const pal = getMultTierPalette(beam.mult)
+
+                    return (
+                      <div key={beam.id} className="pointer-events-none absolute inset-0">
+                        {/* Trailing starlight comet motes behind the arcing Winged Heart Orb */}
+                        {!reducedMotion &&
+                          [0.045, 0.09].map((trailOff, tIdx) => (
+                            <motion.span
+                              key={tIdx}
+                              initial={{
+                                left: `${startX}%`,
+                                top: `${startY}%`,
+                                scale: 0.75 - tIdx * 0.22,
+                                opacity: 0.85 - tIdx * 0.25,
+                              }}
+                              animate={{
+                                left: [`${startX}%`, `${midX}%`, '50%'],
+                                top: [`${startY}%`, `${midY}%`, '5.5%'],
+                                scale: [0.75 - tIdx * 0.22, 0.55, 0.1],
+                                opacity: [0.85 - tIdx * 0.25, 0.65, 0],
+                              }}
+                              exit={{ opacity: 0 }}
+                              transition={{
+                                duration: orbDur,
+                                delay: orbDelay + trailOff,
+                                times: [0, 0.48, 1],
+                                ease: [0.22, 1, 0.36, 1],
+                              }}
+                              className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full blur-[1px]"
+                              style={{
+                                backgroundColor: tIdx === 0 ? pal.wingFill : '#fef08a',
+                                boxShadow: `0 0 14px ${pal.wingFill}`,
+                              }}
+                            />
+                          ))}
+
+                        {/* Luminous Winged Multiplier Orb Pill arcing into TOTAL MULTIPLIER */}
+                        <motion.div
+                          initial={{
+                            left: `${startX}%`,
+                            top: `${startY}%`,
+                            scale: 0.85,
+                            opacity: 1,
+                          }}
+                          animate={{
+                            left: [`${startX}%`, `${midX}%`, '50%'],
+                            top: [`${startY}%`, `${midY}%`, '5.5%'],
+                            scale: [0.88, 1.32, 0.72],
+                            opacity: [1, 1, 0.12],
+                          }}
+                          exit={{ opacity: 0 }}
+                          transition={{
+                            duration: orbDur,
+                            delay: orbDelay,
+                            times: [0, 0.48, 1],
+                            ease: [0.22, 1, 0.36, 1],
+                          }}
+                          className="absolute -translate-x-1/2 -translate-y-1/2"
+                        >
+                          <span
+                            className="inline-flex items-center gap-0.5 rounded-full border-2 border-yellow-100 px-2.5 py-1 text-xs font-black text-white"
+                            style={{
+                              background: `linear-gradient(135deg, ${pal.heartStart}, ${pal.heartEnd})`,
+                              boxShadow: `0 0 26px ${pal.wingFill}, 0 0 12px rgba(254,240,138,0.95)`,
+                            }}
+                          >
+                            <Sparkles className="h-3 w-3 text-yellow-200" />+{beam.mult}×
+                          </span>
+                        </motion.div>
+                      </div>
+                    )
+                  })}
+                </AnimatePresence>
+              </div>
+
               {/* Top Multiplier Orb & Free Spins Status Bar */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/40 bg-gradient-to-r from-indigo-950/85 via-purple-950/85 to-indigo-950/85 px-3 py-2 shadow-inner">
                 {/* Cascade / Tumble Counter */}
@@ -2109,7 +2216,7 @@ export function CelestialPrincessGame() {
                 {/* Centerpiece TOTAL MULTIPLIER ORB */}
                 <motion.div
                   key={totalMultOrbPulse}
-                  initial={hasActiveMult ? { scale: 1.28 } : false}
+                  initial={hasActiveMult ? { scale: 1.3 } : false}
                   animate={{ scale: 1 }}
                   transition={{ type: 'spring', stiffness: 420, damping: 18 }}
                   className={`relative flex items-center gap-2 rounded-full border-2 px-3.5 py-1 shadow-lg ${
@@ -2118,6 +2225,16 @@ export function CelestialPrincessGame() {
                       : 'border-amber-300/40 bg-slate-950/75'
                   }`}
                 >
+                  {hasActiveMult && !reducedMotion && (
+                    <motion.span
+                      key={`orb-burst-${totalMultOrbPulse}`}
+                      aria-hidden="true"
+                      initial={{ scale: 0.75, opacity: 0.9 }}
+                      animate={{ scale: 1.75, opacity: 0 }}
+                      transition={{ duration: 0.45, ease: 'easeOut' }}
+                      className="pointer-events-none absolute inset-0 rounded-full border-2 border-yellow-200"
+                    />
+                  )}
                   <Sparkles className="h-4 w-4 shrink-0 text-yellow-200" />
                   <div className="leading-tight">
                     <span className="block text-[8.5px] font-black uppercase tracking-widest text-amber-100">
@@ -2201,34 +2318,6 @@ export function CelestialPrincessGame() {
                     </motion.div>
                   )}
                 </AnimatePresence>
-                {/* Flying Multiplier Beams from Landed Hearts up to Top TOTAL MULTIPLIER Orb */}
-                <AnimatePresence>
-                  {flyingBeams.map((beam) => (
-                    <motion.div
-                      key={beam.id}
-                      initial={{
-                        left: `${((beam.col + 0.5) / COLS) * 100}%`,
-                        top: `${((beam.row + 0.5) / ROWS) * 100}%`,
-                        scale: 1.25,
-                        opacity: 1,
-                      }}
-                      animate={{
-                        left: '50%',
-                        top: '-6%',
-                        scale: 0.65,
-                        opacity: 0,
-                      }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: turboMode ? 0.24 : 0.56, ease: [0.22, 1, 0.36, 1] }}
-                      className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2"
-                    >
-                      <span className="inline-flex items-center gap-0.5 rounded-full border-2 border-yellow-200 bg-gradient-to-r from-rose-500 via-amber-400 to-fuchsia-500 px-2.5 py-1 text-xs font-black text-white shadow-[0_0_24px_rgba(250,204,21,0.95)]">
-                        <Sparkles className="h-3 w-3" />+{beam.mult}×
-                      </span>
-                    </motion.div>
-                  ))}
-                </AnimatePresence>
-
                 {/* 6 Columns × 5 Rows Fluid Responsive Grid */}
                 <div
                   className="mx-auto grid w-full grid-cols-6 gap-1 sm:gap-1.5 lg:max-w-[590px]"
@@ -2245,6 +2334,17 @@ export function CelestialPrincessGame() {
                       const meta = SYMBOL_META[cell.id]
                       const isBomb = cell.id === 'mult'
                       const isScatter = cell.id === 'scatter'
+                      const isSpinEntry = Boolean(cell.isNew && cell.dropKind !== 'tumble')
+                      const isTumbleEntry = Boolean(cell.isNew && cell.dropKind === 'tumble')
+                      const colDelay = isSpinEntry
+                        ? turboMode
+                          ? c * 0.022
+                          : c * 0.045
+                        : isTumbleEntry
+                          ? turboMode
+                            ? c * 0.015
+                            : c * 0.03
+                          : 0
 
                       return (
                         <motion.div
@@ -2254,37 +2354,39 @@ export function CelestialPrincessGame() {
                             reducedMotion
                               ? { opacity: 1 }
                               : cell.isNew
-                                ? { y: -38 - r * 7, opacity: 0, scale: 0.82 }
-                                : { opacity: 1, scale: 1 }
+                                ? { y: -90 - r * 12, opacity: 0.2 }
+                                : { opacity: 1 }
                           }
                           animate={
                             isShatter
-                              ? { y: 0, opacity: 1, scale: 1.04 }
+                              ? { y: 0, opacity: 1, scale: 1.06 }
                               : isWinner
                                 ? {
-                                    scale: [1, 1.09, 1.03],
+                                    scale: [1, 1.11, 1.04],
                                     y: 0,
                                     opacity: 1,
                                   }
                                 : { y: 0, opacity: 1, scale: 1 }
                           }
                           transition={{
-                            layout: { type: 'spring', stiffness: 420, damping: 28 },
-                            duration: isShatter
-                              ? turboMode
-                                ? 0.11
-                                : 0.24
-                              : cell.isNew
-                                ? turboMode
-                                  ? 0.14
-                                  : 0.28 + c * 0.025
-                                : 0.2,
+                            layout: { type: 'spring', stiffness: 340, damping: 24, mass: 0.78 },
+                            y: {
+                              type: 'spring',
+                              stiffness: 340,
+                              damping: 24,
+                              mass: 0.78,
+                              delay: colDelay,
+                            },
+                            opacity: { duration: turboMode ? 0.09 : 0.14, delay: colDelay },
+                            scale: isWinner
+                              ? { duration: turboMode ? 0.18 : 0.34, ease: 'easeOut' }
+                              : { duration: turboMode ? 0.11 : 0.2 },
                           }}
-                          className={`relative aspect-square rounded-lg border bg-gradient-to-br p-1 transition-all sm:rounded-xl sm:p-1.5 ${meta.bg} ${
+                          className={`relative aspect-square rounded-lg border bg-gradient-to-br p-1 transition-colors sm:rounded-xl sm:p-1.5 ${meta.bg} ${
                             isShatter
                               ? 'z-30 overflow-visible border-yellow-100 ring-2 ring-amber-200 shadow-[0_0_28px_rgba(254,240,138,0.95)]'
                               : isWinner
-                                ? 'z-20 overflow-hidden border-yellow-200 ring-2 ring-amber-300 shadow-[0_0_20px_rgba(254,240,138,0.85)]'
+                                ? 'z-20 overflow-visible border-yellow-200 ring-2 ring-amber-300 shadow-[0_0_24px_rgba(254,240,138,0.9)]'
                                 : isScatter && scatterTeaseLevel !== 'none'
                                   ? 'z-20 overflow-hidden border-amber-200 ring-2 ring-cyan-300 shadow-[0_0_24px_rgba(250,204,21,0.85),0_0_16px_rgba(56,189,248,0.75)]'
                                   : isBomb
@@ -2296,61 +2398,107 @@ export function CelestialPrincessGame() {
                                         : 'overflow-hidden border-indigo-300/20'
                           }`}
                         >
-                          {/* Golden Crystal Starburst Ring on Winning Cells */}
-                          {isWinner && !isShatter && (
-                            <motion.div
-                              initial={{ opacity: 0, scale: 0.5 }}
-                              animate={{ opacity: [0.35, 0.9, 0.35], scale: [0.85, 1.15, 0.95] }}
-                              transition={{ duration: 0.42, repeat: Infinity }}
-                              className="pointer-events-none absolute inset-0 rounded-lg bg-[radial-gradient(circle,rgba(254,240,138,0.55)_0%,transparent_70%)]"
+                          {/* Subtle GPU vertical motion-blur entrance shimmer on high-speed spin & tumble drops */}
+                          {cell.isNew && !reducedMotion && (
+                            <motion.span
+                              aria-hidden="true"
+                              initial={{ opacity: 0.72, scaleY: 1.45, y: -8 }}
+                              animate={{ opacity: 0, scaleY: 0.7, y: 4 }}
+                              transition={{
+                                duration: turboMode ? 0.14 : 0.24,
+                                delay: colDelay,
+                                ease: 'easeOut',
+                              }}
+                              className="pointer-events-none absolute inset-x-1 inset-y-0 z-10 rounded-lg bg-gradient-to-b from-white/55 via-amber-200/35 to-transparent blur-[1px]"
                             />
                           )}
 
-                          {/* Painted Symbol Body (Shatters Cleanly on Win) */}
+                          {/* Golden Starburst Halo Pulse on Winning 8+ Clusters */}
+                          {isWinner && !isShatter && (
+                            <motion.div
+                              initial={{ opacity: 0, scale: 0.55 }}
+                              animate={{
+                                opacity: [0.45, 0.95, 0.45],
+                                scale: [0.88, 1.18, 0.95],
+                                rotate: [0, 18, 0],
+                              }}
+                              transition={{ duration: 0.44, repeat: Infinity, ease: 'easeInOut' }}
+                              className="pointer-events-none absolute -inset-1 rounded-xl bg-[radial-gradient(circle,rgba(254,240,138,0.68)_0%,rgba(251,191,36,0.28)_48%,transparent_72%)]"
+                            />
+                          )}
+
+                          {/* Painted Symbol Body with True Elastic Bounce Landing (scaleY: 0.92 -> 1.02 -> 1.0) & Starburst Pop */}
                           <motion.div
+                            initial={
+                              !reducedMotion && cell.isNew
+                                ? { scaleY: 1.12, scaleX: 0.94 }
+                                : false
+                            }
                             animate={
                               isShatter
-                                ? { scale: [1.14, 0], opacity: [1, 0], rotate: [0, 14] }
-                                : { scale: 1, opacity: 1, rotate: 0 }
+                                ? { scale: [1.12, 1.26, 0], opacity: [1, 1, 0], rotate: [0, -6, 16] }
+                                : !reducedMotion && cell.isNew
+                                  ? {
+                                      scaleY: [1.12, 0.92, 1.02, 1],
+                                      scaleX: [0.94, 1.04, 0.99, 1],
+                                      opacity: 1,
+                                      rotate: 0,
+                                    }
+                                  : { scaleY: 1, scaleX: 1, opacity: 1, rotate: 0 }
                             }
-                            transition={{ duration: turboMode ? 0.11 : 0.24, ease: 'easeIn' }}
+                            transition={
+                              isShatter
+                                ? { duration: turboMode ? 0.12 : 0.25, times: [0, 0.35, 1], ease: 'easeInOut' }
+                                : {
+                                    duration: turboMode ? 0.19 : 0.34,
+                                    delay: colDelay,
+                                    times: [0, 0.56, 0.8, 1],
+                                    ease: 'easeOut',
+                                  }
+                            }
                             className="h-full w-full"
                           >
                             <CelestialSymbolArt id={cell.id} mult={cell.mult} />
                           </motion.div>
 
-                          {/* Sparkling Glow Burst on Winning Shatters */}
+                          {/* Luminous Starburst Halo & Sparkle Burst on Winning 8+ Shatters */}
                           {isShatter && !reducedMotion && (
                             <div
                               aria-hidden="true"
                               className="pointer-events-none absolute inset-0 flex items-center justify-center"
                             >
                               <motion.span
-                                initial={{ scale: 0.35, opacity: 0.95 }}
-                                animate={{ scale: 1.55, opacity: 0 }}
-                                transition={{ duration: turboMode ? 0.12 : 0.26, ease: 'easeOut' }}
-                                className="absolute h-full w-full rounded-full border-2 border-yellow-200 bg-[radial-gradient(circle,rgba(255,255,255,0.85)_0%,rgba(254,240,138,0.55)_42%,transparent_72%)]"
+                                initial={{ scale: 0.35, opacity: 0.98 }}
+                                animate={{ scale: 1.72, opacity: 0 }}
+                                transition={{ duration: turboMode ? 0.13 : 0.28, ease: 'easeOut' }}
+                                className="absolute h-full w-full rounded-full border-2 border-yellow-100 bg-[radial-gradient(circle,rgba(255,255,255,0.9)_0%,rgba(254,240,138,0.62)_40%,transparent_72%)]"
+                              />
+                              <motion.span
+                                initial={{ scale: 0.5, opacity: 0.85, rotate: 0 }}
+                                animate={{ scale: 1.95, opacity: 0, rotate: 45 }}
+                                transition={{ duration: turboMode ? 0.13 : 0.28, ease: 'easeOut' }}
+                                className="absolute h-[82%] w-[82%] rounded-xl border border-amber-300/90"
                               />
                               {SHATTER_SPARKLES.map((sp, spIdx) => (
                                 <motion.span
                                   key={spIdx}
-                                  initial={{ x: 0, y: 0, scale: 0.4, opacity: 1, rotate: 0 }}
+                                  initial={{ x: 0, y: 0, scale: 0.45, opacity: 1, rotate: 0 }}
                                   animate={{
                                     x: sp.dx,
                                     y: sp.dy,
-                                    scale: [0.6, 1.25, 0],
+                                    scale: [0.65, 1.3, 0],
                                     opacity: [1, 1, 0],
                                     rotate: 90,
                                   }}
                                   transition={{
-                                    duration: turboMode ? 0.12 : 0.26,
+                                    duration: turboMode ? 0.13 : 0.27,
                                     delay: sp.delay,
                                     ease: 'easeOut',
                                   }}
                                   className="absolute h-2 w-2 rotate-45 rounded-[1px]"
                                   style={{
                                     backgroundColor: sp.color,
-                                    boxShadow: `0 0 8px ${sp.color}`,
+                                    boxShadow: `0 0 10px ${sp.color}`,
                                   }}
                                 />
                               ))}
@@ -2421,23 +2569,70 @@ export function CelestialPrincessGame() {
               </div>
             </div>
 
-            {/* RIGHT (Desktop lg+): Live Floating Anime Princess Stage */}
+            {/* RIGHT (Desktop lg+): Grounded Luminous Starlight Anime Princess Stage */}
             <aside className="hidden flex-col gap-2.5 lg:flex">
-              <div className="relative flex min-h-[380px] flex-col items-center justify-between overflow-hidden rounded-2xl border border-amber-300/40 bg-[radial-gradient(circle_at_50%_42%,rgba(244,114,182,0.3),rgba(49,46,129,0.55)_58%,rgba(15,23,42,0.92)_100%)] p-3 shadow-[0_0_32px_rgba(244,114,182,0.2)]">
-                {/* Radiant Fairy-Wing Halo Glow Behind Princess */}
+              <div className="relative flex min-h-[396px] flex-col items-center justify-between overflow-hidden rounded-2xl border border-amber-300/35 bg-[radial-gradient(circle_at_50%_48%,rgba(244,114,182,0.28),rgba(67,56,202,0.34)_52%,rgba(15,23,42,0.72)_100%)] p-3 shadow-[0_0_36px_rgba(244,114,182,0.2)]">
+                {/* Soft Concentric Circular Starlight Aura Behind Princess */}
                 <motion.div
                   aria-hidden="true"
                   animate={
                     reducedMotion
                       ? undefined
                       : {
-                          scale: princessMood === 'wand' || princessMood === 'jackpot' ? [1, 1.24, 1.05] : [0.95, 1.08, 0.95],
-                          opacity: princessMood === 'wand' || princessMood === 'jackpot' ? [0.55, 0.95, 0.65] : [0.35, 0.62, 0.35],
+                          scale:
+                            princessMood === 'wand' || princessMood === 'jackpot'
+                              ? [1, 1.22, 1.04]
+                              : [0.96, 1.06, 0.96],
+                          opacity:
+                            princessMood === 'wand' || princessMood === 'jackpot'
+                              ? [0.58, 0.92, 0.66]
+                              : [0.38, 0.62, 0.38],
                         }
                   }
-                  transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
-                  className="pointer-events-none absolute left-1/2 top-1/2 h-56 w-56 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(254,240,138,0.65)_0%,rgba(244,114,182,0.38)_48%,transparent_72%)] blur-xl"
+                  transition={{ duration: 3.4, repeat: Infinity, ease: 'easeInOut' }}
+                  className="pointer-events-none absolute left-1/2 top-[52%] h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(254,240,138,0.55)_0%,rgba(244,114,182,0.32)_44%,transparent_72%)] blur-2xl"
                 />
+                <motion.div
+                  aria-hidden="true"
+                  animate={
+                    reducedMotion
+                      ? undefined
+                      : { scale: [0.98, 1.04, 0.98], opacity: [0.24, 0.45, 0.24] }
+                  }
+                  transition={{ duration: 4.8, repeat: Infinity, ease: 'easeInOut' }}
+                  className="pointer-events-none absolute left-1/2 top-[52%] h-52 w-52 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-200/35 shadow-[0_0_28px_rgba(254,240,138,0.28)]"
+                />
+
+                {/* Delicate Floating Starlight Bokeh Motes */}
+                {!reducedMotion && (
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+                    {PRINCESS_STAGE_DUST.map((mote, mIdx) => (
+                      <motion.span
+                        key={mIdx}
+                        animate={{
+                          y: [0, -24, 0],
+                          opacity: [0.2, 0.82, 0.2],
+                          scale: [0.85, 1.25, 0.85],
+                        }}
+                        transition={{
+                          duration: mote.dur,
+                          delay: mote.delay,
+                          repeat: Infinity,
+                          ease: 'easeInOut',
+                        }}
+                        className="absolute rounded-full"
+                        style={{
+                          left: mote.left,
+                          bottom: mote.bottom,
+                          width: mote.size,
+                          height: mote.size,
+                          backgroundColor: mote.color,
+                          boxShadow: `0 0 ${mote.size * 2.4}px ${mote.color}`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
 
                 {/* Expressive Anime Speech Callout Bubble */}
                 <AnimatePresence mode="wait">
@@ -2447,7 +2642,7 @@ export function CelestialPrincessGame() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -4, scale: 0.96 }}
                     transition={{ duration: 0.2 }}
-                    className="relative z-20 w-full rounded-xl border border-amber-200/60 bg-slate-950/85 px-3 py-2 text-center shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
+                    className="relative z-20 w-full rounded-xl border border-amber-200/55 bg-slate-950/75 px-3 py-2 text-center shadow-[0_6px_20px_rgba(0,0,0,0.38)] backdrop-blur-md"
                   >
                     <span className="block text-[9px] font-black uppercase tracking-[0.16em] text-amber-300">
                       Starlight Princess
@@ -2458,21 +2653,35 @@ export function CelestialPrincessGame() {
                   </motion.div>
                 </AnimatePresence>
 
-                {/* Live Levitating Transparent RGBA Anime Princess */}
-                <div className="relative z-10 my-1 flex w-full flex-1 items-center justify-center">
+                {/* Live Grounded Starlight Princess over Feathered Luminous Floor Glow Pedestal */}
+                <div className="relative z-10 mt-1 flex w-full flex-1 flex-col items-center justify-end pb-2">
                   {/* Wand-Wave Starburst Flash */}
                   <AnimatePresence>
                     {wandWaveKey > 0 && princessMood === 'wand' && (
                       <motion.div
                         key={wandWaveKey}
                         initial={{ scale: 0.3, opacity: 1, rotate: 0 }}
-                        animate={{ scale: 1.8, opacity: 0, rotate: 45 }}
+                        animate={{ scale: 1.85, opacity: 0, rotate: 45 }}
                         exit={{ opacity: 0 }}
                         transition={{ duration: 0.65, ease: 'easeOut' }}
-                        className="pointer-events-none absolute right-5 top-6 z-20 h-20 w-20 rounded-full bg-[radial-gradient(circle,#fef9c3_0%,rgba(251,191,36,0.65)_45%,transparent_72%)]"
+                        className="pointer-events-none absolute right-5 top-6 z-20 h-20 w-20 rounded-full bg-[radial-gradient(circle,#fef9c3_0%,rgba(251,191,36,0.68)_45%,transparent_72%)]"
                       />
                     )}
                   </AnimatePresence>
+
+                  {/* Luminous Starlight Floor Glow Dais (zero harsh bottom box edge!) */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-0 left-1/2 h-11 w-[92%] -translate-x-1/2 rounded-full blur-md"
+                    style={{
+                      background:
+                        'radial-gradient(ellipse at center, rgba(254,240,138,0.62) 0%, rgba(244,114,182,0.36) 48%, transparent 76%)',
+                    }}
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-1.5 left-1/2 h-3.5 w-[70%] -translate-x-1/2 rounded-full border border-amber-200/45 bg-[radial-gradient(ellipse_at_center,rgba(255,251,235,0.45)_0%,transparent_72%)]"
+                  />
 
                   <motion.img
                     src={PRINCESS_ART_URL}
@@ -2481,22 +2690,30 @@ export function CelestialPrincessGame() {
                       reducedMotion
                         ? undefined
                         : princessMood === 'wand'
-                          ? { y: [0, -14, -4, 0], rotate: [0, -4.5, 3.5, 0], scale: [1, 1.07, 1.02, 1] }
+                          ? { y: [0, -13, -3, 0], rotate: [0, -3.5, 2.8, 0], scale: [1, 1.06, 1.01, 1] }
                           : princessMood === 'jackpot' || princessMood === 'bonus'
-                            ? { y: [0, -12, 0], scale: [1, 1.05, 1] }
-                            : { y: [0, -9, 0], rotate: [0, 1.2, 0, -1.2, 0] }
+                            ? { y: [0, -10, -2, -11, 0], scale: [1, 1.04, 1.01, 1.045, 1] }
+                            : {
+                                y: [0, -6, -2.5, -8, 0],
+                                scale: [1, 1.014, 1.005, 1.018, 1],
+                                rotate: [0, 1.0, -0.35, -1.0, 0],
+                              }
                     }
                     transition={{
-                      duration: princessMood === 'wand' ? 0.65 : 4.2,
+                      duration: princessMood === 'wand' ? 0.65 : 5.2,
                       repeat: princessMood === 'wand' ? 0 : Infinity,
                       ease: 'easeInOut',
                     }}
-                    className="max-h-[290px] w-auto select-none object-contain drop-shadow-[0_12px_24px_rgba(244,114,182,0.45)]"
+                    className="relative z-10 max-h-[296px] w-auto select-none object-contain drop-shadow-[0_10px_22px_rgba(244,114,182,0.42)]"
+                    style={{
+                      maskImage: 'linear-gradient(to bottom, black 86%, transparent 100%)',
+                      WebkitMaskImage: 'linear-gradient(to bottom, black 86%, transparent 100%)',
+                    }}
                   />
                 </div>
 
-                {/* Multiplier Bomb Legend Strip */}
-                <div className="relative z-20 w-full rounded-xl border border-amber-300/30 bg-slate-950/75 px-2.5 py-2 text-center">
+                {/* Soft Translucent Floating Multiplier Bomb Legend */}
+                <div className="relative z-20 w-full rounded-xl border border-amber-200/25 bg-slate-950/45 px-2.5 py-2 text-center backdrop-blur-md">
                   <span className="inline-flex items-center gap-1 text-[9.5px] font-black uppercase tracking-wider text-rose-200">
                     <Wand2 className="h-3 w-3 text-amber-300" />
                     Winged Heart Bombs

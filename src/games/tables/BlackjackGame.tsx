@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Brain, ChevronsUp, Hand, PlusCircle, Shield, Sparkles, Split } from 'lucide-react'
+import {
+  Brain,
+  ChevronsUp,
+  Crown,
+  Hand,
+  Layers,
+  PlusCircle,
+  Shield,
+  Sparkles,
+  Split,
+} from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
@@ -17,6 +27,9 @@ import {
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { getBlackjackHint, type BlackjackStrategyAction } from '../../core/blackjackStrategy'
+import type { BetResult } from '../../core/types'
+import { PlayingCard } from '../../engines/table/CardDeckView'
+import { ChipStack, chipBreakdown } from '../../engines/table/ChipStack'
 
 function readDockStake(fallback: number): number {
   if (typeof document === 'undefined') return fallback
@@ -24,9 +37,6 @@ function readDockStake(fallback: number): number {
   const val = Number(el?.value)
   return Number.isFinite(val) && val > 0 ? val : fallback
 }
-import type { BetResult } from '../../core/types'
-import { PlayingCard } from '../../engines/table/CardDeckView'
-import { ChipStack, chipBreakdown } from '../../engines/table/ChipStack'
 
 export type BlackjackSuit = 'clubs' | 'diamonds' | 'hearts' | 'spades'
 export interface BlackjackCard {
@@ -43,8 +53,29 @@ export interface BlackjackHandEval {
   label: string
 }
 
+export interface SideBetEvalResult {
+  kind: 'perfectPairs' | 'poker213'
+  tier: string
+  oddsLabel: string
+  odds: number
+  totalMultiplier: number
+}
+
+export interface SideBetWinPop {
+  id: string
+  seatNumber: number
+  kind: 'perfectPairs' | 'poker213'
+  tier: string
+  oddsLabel: string
+  stake: number
+  payout: number
+  profit: number
+}
+
 export interface BlackjackPlayerHand {
   id: string
+  seatNumber?: number
+  isSplit?: boolean
   cards: BlackjackCard[]
   stake: number
   doubled: boolean
@@ -52,10 +83,92 @@ export interface BlackjackPlayerHand {
   busted: boolean
   outcome?: 'blackjack' | 'win' | 'push' | 'lose'
   payout?: number
+  sideBetHits?: SideBetWinPop[]
 }
 
 const SUITS: BlackjackSuit[] = ['clubs', 'diamonds', 'hearts', 'spades']
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
+const HAND_COUNT_OPTIONS = [1, 2, 3] as const
+const SIDE_BET_CHIPS = [0, 5, 10, 25, 50] as const
+
+const POKER_RANK_ORDER: Record<string, number> = {
+  '2': 2,
+  '3': 3,
+  '4': 4,
+  '5': 5,
+  '6': 6,
+  '7': 7,
+  '8': 8,
+  '9': 9,
+  '10': 10,
+  J: 11,
+  Q: 12,
+  K: 13,
+  A: 14,
+}
+
+function isRedSuit(suit: BlackjackSuit): boolean {
+  return suit === 'hearts' || suit === 'diamonds'
+}
+
+/**
+ * Evaluates VIP Perfect Pairs side bet on a hand's initial 2 cards:
+ *  - Perfect Pair (same rank & same suit): 25:1
+ *  - Colored Pair (same rank & same color): 12:1
+ *  - Mixed Pair (same rank, different color): 6:1
+ */
+export function evaluatePerfectPairs(cards: readonly BlackjackCard[]): SideBetEvalResult | null {
+  if (cards.length < 2) return null
+  const [c1, c2] = cards
+  if (c1.rank !== c2.rank) return null
+  if (c1.suit === c2.suit) {
+    return { kind: 'perfectPairs', tier: 'Perfect Pair', oddsLabel: '25:1', odds: 25, totalMultiplier: 26 }
+  }
+  if (isRedSuit(c1.suit) === isRedSuit(c2.suit)) {
+    return { kind: 'perfectPairs', tier: 'Colored Pair', oddsLabel: '12:1', odds: 12, totalMultiplier: 13 }
+  }
+  return { kind: 'perfectPairs', tier: 'Mixed Pair', oddsLabel: '6:1', odds: 6, totalMultiplier: 7 }
+}
+
+/**
+ * Evaluates VIP 21+3 Poker side bet on a hand's initial 2 cards + dealer upcard:
+ *  - Suited Trips: 100:1
+ *  - Straight Flush: 40:1
+ *  - Three of a Kind: 30:1
+ *  - Straight: 10:1
+ *  - Flush: 5:1
+ */
+export function evaluate21Plus3(
+  playerCards: readonly BlackjackCard[],
+  dealerUp: BlackjackCard | undefined,
+): SideBetEvalResult | null {
+  if (playerCards.length < 2 || !dealerUp) return null
+  const trio = [playerCards[0], playerCards[1], dealerUp]
+  const allSameRank = trio[0].rank === trio[1].rank && trio[1].rank === trio[2].rank
+  const allSameSuit = trio[0].suit === trio[1].suit && trio[1].suit === trio[2].suit
+
+  const vals = trio.map((c) => POKER_RANK_ORDER[c.rank] ?? 0).sort((a, b) => a - b)
+  const isNormalStraight = vals[1] === vals[0] + 1 && vals[2] === vals[1] + 1
+  const isAceLowStraight = vals[0] === 2 && vals[1] === 3 && vals[2] === 14
+  const isStraight = isNormalStraight || isAceLowStraight
+
+  if (allSameRank && allSameSuit) {
+    return { kind: 'poker213', tier: 'Suited Trips', oddsLabel: '100:1', odds: 100, totalMultiplier: 101 }
+  }
+  if (isStraight && allSameSuit) {
+    return { kind: 'poker213', tier: 'Straight Flush', oddsLabel: '40:1', odds: 40, totalMultiplier: 41 }
+  }
+  if (allSameRank) {
+    return { kind: 'poker213', tier: 'Three of a Kind', oddsLabel: '30:1', odds: 30, totalMultiplier: 31 }
+  }
+  if (isStraight) {
+    return { kind: 'poker213', tier: 'Straight', oddsLabel: '10:1', odds: 10, totalMultiplier: 11 }
+  }
+  if (allSameSuit) {
+    return { kind: 'poker213', tier: 'Flush', oddsLabel: '5:1', odds: 5, totalMultiplier: 6 }
+  }
+  return null
+}
 
 function createShoe(): BlackjackCard[] {
   return shuffle(
@@ -120,16 +233,23 @@ export function settleBlackjackHand(
   return { outcome: 'lose', payout: 0 }
 }
 
-function IdleCardSlots({ label }: { label: string }) {
+function IdleCardSlots({ label, compact }: { label: string; compact?: boolean }) {
   return (
-    <div className="flex h-[120px] items-center justify-center sm:h-[132px]" aria-label={label}>
+    <div
+      className={`flex items-center justify-center ${
+        compact ? 'h-[124px] sm:h-[136px]' : 'h-[136px] sm:h-[148px]'
+      }`}
+      aria-label={label}
+    >
       <div className="flex items-center">
         {[0, 1].map((slot) => (
           <div
             key={slot}
-            className={`h-[116px] w-[80px] rounded-[11px] border border-dashed border-[#d8b460]/35 bg-[#062218]/55 shadow-inner sm:h-[126px] sm:w-[88px] ${
-              slot > 0 ? '-ml-5' : ''
-            }`}
+            className={`rounded-[12px] border border-dashed border-[#e4c472]/40 bg-[#062218]/55 shadow-inner ${
+              compact
+                ? 'h-[120px] w-[84px] sm:h-[132px] sm:w-[92px]'
+                : 'h-[132px] w-[92px] sm:h-[144px] sm:w-[100px]'
+            } ${slot > 0 ? '-ml-4' : ''}`}
           />
         ))}
       </div>
@@ -174,15 +294,14 @@ function GlowingShoeCorner({ remaining }: { remaining: number }) {
 
 function EmeraldFeltRibbonArc() {
   return (
-    <div className="pointer-events-none mx-auto flex w-full max-w-[540px] select-none flex-col items-center justify-center py-0.5">
-      <svg viewBox="0 0 540 94" className="h-auto w-full overflow-visible" aria-hidden="true">
+    <div className="pointer-events-none mx-auto flex w-full max-w-[560px] select-none flex-col items-center justify-center py-0.5">
+      <svg viewBox="0 0 560 92" className="h-auto w-full overflow-visible" aria-hidden="true">
         <defs>
-          <path id="bj-velvet-arc-top" d="M 24,20 Q 270,84 516,20" fill="none" />
-          <path id="bj-velvet-arc-sub" d="M 92,48 Q 270,96 448,48" fill="none" />
+          <path id="bj-velvet-arc-top" d="M 24,20 Q 280,82 536,20" fill="none" />
+          <path id="bj-velvet-arc-sub" d="M 88,47 Q 280,94 472,47" fill="none" />
         </defs>
-        {/* Subtle inlaid brass curved felt ribbon */}
         <path
-          d="M 16,10 Q 270,76 524,10 L 512,38 Q 270,100 28,38 Z"
+          d="M 16,10 Q 280,74 544,10 L 532,37 Q 280,98 28,37 Z"
           fill="#052117"
           fillOpacity="0.42"
           stroke="#d6b25e"
@@ -191,10 +310,10 @@ function EmeraldFeltRibbonArc() {
         />
         <text
           fill="#e2c67c"
-          fillOpacity="0.72"
-          fontSize="10.2"
+          fillOpacity="0.76"
+          fontSize="10"
           fontWeight="800"
-          letterSpacing="2.4"
+          letterSpacing="2.2"
           fontFamily="Inter, system-ui, sans-serif"
         >
           <textPath href="#bj-velvet-arc-top" startOffset="50%" textAnchor="middle">
@@ -203,14 +322,14 @@ function EmeraldFeltRibbonArc() {
         </text>
         <text
           fill="#a9c9b8"
-          fillOpacity="0.58"
-          fontSize="9"
+          fillOpacity="0.62"
+          fontSize="8.8"
           fontWeight="700"
-          letterSpacing="2.6"
+          letterSpacing="2.2"
           fontFamily="Inter, system-ui, sans-serif"
         >
           <textPath href="#bj-velvet-arc-sub" startOffset="50%" textAnchor="middle">
-            INSURANCE PAYS 2 TO 1 · DOUBLE ON ANY TWO CARDS
+            PERFECT PAIRS 25:1 · 21+3 POKER 100:1 · INSURANCE 2:1
           </textPath>
         </text>
       </svg>
@@ -245,46 +364,77 @@ function HandPillBadge({
   )
 }
 
-function BettingCircleChips({ stake, active }: { stake: number; active: boolean }) {
+function BettingCircleChips({
+  stake,
+  active,
+  sidePP,
+  side213,
+}: {
+  stake: number
+  active: boolean
+  sidePP: number
+  side213: number
+}) {
   const breakdown = useMemo(() => (stake > 0 ? chipBreakdown(stake, 4) : []), [stake])
   return (
-    <div
-      className={`relative flex h-14 min-w-[84px] items-center justify-center rounded-full border-2 border-dashed px-3 transition ${
-        active
-          ? 'border-[#f5cf6b] bg-[#082d20]/75 shadow-[0_0_22px_rgba(245,207,107,0.28)]'
-          : 'border-[#d6b25e]/45 bg-[#062218]/60'
-      }`}
-    >
-      {stake <= 0 ? (
-        <span className="text-[9px] font-extrabold uppercase tracking-[0.2em] text-[#d6b25e]/60">
-          Bet Spot
+    <div className="flex items-center justify-center gap-2">
+      {sidePP > 0 && (
+        <span
+          title={`Perfect Pairs side bet: ${formatCredits(sidePP)}`}
+          className="inline-flex h-8 items-center rounded-full border border-fuchsia-400/55 bg-fuchsia-950/75 px-2 text-[9.5px] font-black text-fuchsia-200 tabular-nums shadow-inner"
+        >
+          PP {sidePP}
         </span>
-      ) : (
-        <div className="flex items-end gap-1">
-          {breakdown.map((entry, i) => (
-            <ChipStack
-              key={`${entry.value}-${i}`}
-              value={entry.value}
-              count={entry.count}
-              size="sm"
-              animateEntry
-            />
-          ))}
-        </div>
+      )}
+      <div
+        className={`relative flex h-12 min-w-[78px] items-center justify-center rounded-full border-2 border-dashed px-3 transition ${
+          active
+            ? 'border-[#f5cf6b] bg-[#082d20]/80 shadow-[0_0_22px_rgba(245,207,107,0.32)]'
+            : 'border-[#d6b25e]/45 bg-[#062218]/60'
+        }`}
+      >
+        {stake <= 0 ? (
+          <span className="text-[9px] font-extrabold uppercase tracking-[0.2em] text-[#d6b25e]/60">
+            Bet Spot
+          </span>
+        ) : (
+          <div className="flex items-end gap-1">
+            {breakdown.map((entry, i) => (
+              <ChipStack
+                key={`${entry.value}-${i}`}
+                value={entry.value}
+                count={entry.count}
+                size="sm"
+                animateEntry
+              />
+            ))}
+          </div>
+        )}
+      </div>
+      {side213 > 0 && (
+        <span
+          title={`21+3 Poker side bet: ${formatCredits(side213)}`}
+          className="inline-flex h-8 items-center rounded-full border border-cyan-400/55 bg-cyan-950/75 px-2 text-[9.5px] font-black text-cyan-200 tabular-nums shadow-inner"
+        >
+          21+3 {side213}
+        </span>
       )}
     </div>
   )
 }
 
 const ACTION_BADGE_STYLES: Record<BlackjackStrategyAction, string> = {
-  HIT: 'border-[#10d978]/70 bg-[#10d978]/20 text-[#6ee7b7]',
-  STAND: 'border-[#ef4466]/70 bg-[#ef4466]/20 text-[#fda4af]',
-  DOUBLE: 'border-[#f5cf6b]/80 bg-[#f5cf6b]/20 text-[#fde68a]',
-  SPLIT: 'border-[#38bdf8]/75 bg-[#38bdf8]/20 text-[#7dd3fc]',
+  HIT: 'border-[#10d978]/75 bg-[#10d978]/22 text-[#6ee7b7]',
+  STAND: 'border-[#ef4466]/75 bg-[#ef4466]/22 text-[#fda4af]',
+  DOUBLE: 'border-[#f5cf6b]/85 bg-[#f5cf6b]/22 text-[#fde68a]',
+  SPLIT: 'border-[#38bdf8]/80 bg-[#38bdf8]/22 text-[#7dd3fc]',
 }
 
 export function BlackjackGame() {
   const [shoeCards, setShoeCards] = useState<BlackjackCard[]>(() => createShoe())
+  const [handCount, setHandCount] = useState<(typeof HAND_COUNT_OPTIONS)[number]>(1)
+  const [perfectPairsStake, setPerfectPairsStake] = useState<(typeof SIDE_BET_CHIPS)[number]>(0)
+  const [poker213Stake, setPoker213Stake] = useState<(typeof SIDE_BET_CHIPS)[number]>(0)
   const [hands, setHands] = useState<BlackjackPlayerHand[]>([])
   const [activeHandIndex, setActiveHandIndex] = useState(0)
   const [dealer, setDealer] = useState<BlackjackCard[]>([])
@@ -292,12 +442,15 @@ export function BlackjackGame() {
   const [insurancePrompt, setInsurancePrompt] = useState(false)
   const [insuranceStake, setInsuranceStake] = useState(0)
   const [coachEnabled, setCoachEnabled] = useState(true)
+  const [sideBetPopWins, setSideBetPopWins] = useState<SideBetWinPop[]>([])
   const [bjCelebrationKey, setBjCelebrationKey] = useState(0)
   const [dealPulse, setDealPulse] = useState(false)
   const [message, setMessage] = useState('Place a practice stake to deal')
   const [results, setResults] = useState<BetResult[]>([])
+
   const bjTimerRef = useRef<number | null>(null)
   const dealPulseTimerRef = useRef<number | null>(null)
+  const sidePopTimerRef = useRef<number | null>(null)
 
   const triggerDealPulse = useCallback(() => {
     setDealPulse(true)
@@ -320,7 +473,15 @@ export function BlackjackGame() {
   useEffect(() => () => {
     if (bjTimerRef.current !== null) window.clearTimeout(bjTimerRef.current)
     if (dealPulseTimerRef.current !== null) window.clearTimeout(dealPulseTimerRef.current)
+    if (sidePopTimerRef.current !== null) window.clearTimeout(sidePopTimerRef.current)
   }, [])
+
+  const findNextActionableHandIndex = (list: readonly BlackjackPlayerHand[], startFrom: number): number => {
+    for (let i = startFrom; i < list.length; i += 1) {
+      if (!list[i].stood && !list[i].busted) return i
+    }
+    return -1
+  }
 
   const settleAllHands = useCallback(
     (
@@ -332,8 +493,7 @@ export function BlackjackGame() {
     ) => {
       const deck = [...currentDeck]
       const house = [...currentDealer]
-      const isSplit = finalHands.length > 1
-      const anyLiveHand = finalHands.some((h) => !evaluateBlackjackHand(h.cards, !isSplit).isBust)
+      const anyLiveHand = finalHands.some((h) => !evaluateBlackjackHand(h.cards, !h.isSplit).isBust)
 
       if (anyLiveHand) {
         while (evaluateBlackjackHand(house, true).total < 17) {
@@ -345,7 +505,7 @@ export function BlackjackGame() {
 
       let totalPayout = 0
       const settledHands = finalHands.map((h) => {
-        const res = settleBlackjackHand(h, house, isSplit, oddsMode)
+        const res = settleBlackjackHand(h, house, Boolean(h.isSplit), oddsMode)
         totalPayout = round2(totalPayout + res.payout)
         return { ...h, stood: true, outcome: res.outcome, payout: res.payout }
       })
@@ -355,7 +515,7 @@ export function BlackjackGame() {
         creditReturn(totalPayout, 'blackjack', {
           hands: settledHands.length,
           dealerTotal: evaluateBlackjackHand(house, true).total,
-          split: isSplit,
+          multiHand: settledHands.length > 1,
         })
       }
 
@@ -375,10 +535,10 @@ export function BlackjackGame() {
         meta: {
           dealerTotal: dealerEval.total,
           hands: settledHands.map((h) => ({
-            total: evaluateBlackjackHand(h.cards, !isSplit).total,
+            total: evaluateBlackjackHand(h.cards, !h.isSplit).total,
             outcome: h.outcome,
           })),
-          split: isSplit,
+          multiHand: settledHands.length,
         },
       }
 
@@ -398,10 +558,10 @@ export function BlackjackGame() {
         setMessage(`Blackjack 3:2 · Returned ${formatCredits(combinedPayout)}`)
         playSound('bigwin')
       } else if (combinedPayout > totalWager) {
-        setMessage(`You win · Returned ${formatCredits(combinedPayout)}`)
+        setMessage(`Table Win · Returned ${formatCredits(combinedPayout)}`)
         playSound('win')
       } else if (combinedPayout === totalWager && totalWager > 0) {
-        setMessage(`Push · Practice stake returned`)
+        setMessage('Push · Practice stake returned')
         playSound('click')
       } else {
         setMessage(`Dealer wins with ${dealerEval.label}`)
@@ -412,31 +572,156 @@ export function BlackjackGame() {
   )
 
   const deal = (amount: number) => {
-    if (round || !placeStake(amount, 'blackjack')) return
-    const deck = shoeCards.length < 30 ? createShoe() : [...shoeCards]
-    const playerCards = [deck.shift()!, deck.shift()!]
-    const dealerCards = [deck.shift()!, deck.shift()!]
-    const initialHand: BlackjackPlayerHand = {
-      id: `hand-0-${Date.now()}`,
-      cards: playerCards,
-      stake: amount,
-      doubled: false,
-      stood: false,
-      busted: false,
+    if (round) return
+    const safeStake = round2(Math.max(1, amount))
+    const totalMainStake = round2(safeStake * handCount)
+    const perHandSide = round2(perfectPairsStake + poker213Stake)
+    const totalSideStake = round2(perHandSide * handCount)
+    const totalRequired = round2(totalMainStake + totalSideStake)
+    const liveBalance = useWalletStore.getState().balance
+
+    if (totalRequired > liveBalance) {
+      playSound('lose', { volumeScale: 0.35 })
+      setMessage(`Need ${formatCredits(totalRequired)} for ${handCount}H VIP deal`)
+      return
+    }
+    if (!placeStake(totalMainStake, 'blackjack')) return
+    if (totalSideStake > 0 && !placeStake(totalSideStake, 'blackjack')) {
+      creditReturn(totalMainStake, 'blackjack', { refund: true })
+      return
     }
 
+    const deck = shoeCards.length < 48 ? createShoe() : [...shoeCards]
+
+    // Authentic casino round-robin deal order across 1-3 seats
+    const firstCards: BlackjackCard[] = []
+    for (let i = 0; i < handCount; i += 1) {
+      firstCards.push(deck.shift()!)
+    }
+    const dealerUp = deck.shift()!
+    const secondCards: BlackjackCard[] = []
+    for (let i = 0; i < handCount; i += 1) {
+      secondCards.push(deck.shift()!)
+    }
+    const dealerHole = deck.shift()!
+    const dealerCards = [dealerUp, dealerHole]
+
+    const dealTs = Date.now()
+    const allSideWins: SideBetWinPop[] = []
+    let totalSidePayout = 0
+    let maxSideOdds = 0
+
+    const initialHands: BlackjackPlayerHand[] = Array.from({ length: handCount }, (_, idx) => {
+      const seatCards = [firstCards[idx], secondCards[idx]]
+      const seatHits: SideBetWinPop[] = []
+
+      if (perfectPairsStake > 0) {
+        const ppEval = evaluatePerfectPairs(seatCards)
+        if (ppEval) {
+          const mult =
+            oddsMode === 'strict'
+              ? ppEval.totalMultiplier
+              : oddsPayoutMultiplier(ppEval.totalMultiplier, 0.96, oddsMode)
+          const payout = round2(perfectPairsStake * mult)
+          const profit = round2(payout - perfectPairsStake)
+          totalSidePayout = round2(totalSidePayout + payout)
+          maxSideOdds = Math.max(maxSideOdds, ppEval.odds)
+          const hit: SideBetWinPop = {
+            id: `pp-${dealTs}-${idx}`,
+            seatNumber: idx + 1,
+            kind: 'perfectPairs',
+            tier: ppEval.tier,
+            oddsLabel: ppEval.oddsLabel,
+            stake: perfectPairsStake,
+            payout,
+            profit,
+          }
+          seatHits.push(hit)
+          allSideWins.push(hit)
+        }
+      }
+
+      if (poker213Stake > 0) {
+        const p213Eval = evaluate21Plus3(seatCards, dealerUp)
+        if (p213Eval) {
+          const mult =
+            oddsMode === 'strict'
+              ? p213Eval.totalMultiplier
+              : oddsPayoutMultiplier(p213Eval.totalMultiplier, 0.96, oddsMode)
+          const payout = round2(poker213Stake * mult)
+          const profit = round2(payout - poker213Stake)
+          totalSidePayout = round2(totalSidePayout + payout)
+          maxSideOdds = Math.max(maxSideOdds, p213Eval.odds)
+          const hit: SideBetWinPop = {
+            id: `p213-${dealTs}-${idx}`,
+            seatNumber: idx + 1,
+            kind: 'poker213',
+            tier: p213Eval.tier,
+            oddsLabel: p213Eval.oddsLabel,
+            stake: poker213Stake,
+            payout,
+            profit,
+          }
+          seatHits.push(hit)
+          allSideWins.push(hit)
+        }
+      }
+
+      const evalHand = evaluateBlackjackHand(seatCards, true)
+      return {
+        id: `hand-${idx}-${dealTs}`,
+        seatNumber: idx + 1,
+        isSplit: false,
+        cards: seatCards,
+        stake: safeStake,
+        doubled: false,
+        stood: evalHand.isBlackjack,
+        busted: false,
+        sideBetHits: seatHits,
+      }
+    })
+
+    // Immediately settle and celebrate winning VIP Side Bets!
+    if (sidePopTimerRef.current !== null) {
+      window.clearTimeout(sidePopTimerRef.current)
+      sidePopTimerRef.current = null
+    }
+    if (allSideWins.length > 0 && totalSidePayout > 0) {
+      creditReturn(totalSidePayout, 'blackjack', {
+        sideBet: true,
+        hits: allSideWins.map((h) => `${h.tier} ${h.oddsLabel}`),
+      })
+      setSideBetPopWins(allSideWins)
+      if (maxSideOdds >= 25) {
+        playSound('bigwin')
+        playSound('slotCoinShower', { volumeScale: 0.85 })
+        setBigWin({
+          amount: totalSidePayout,
+          multiplier: round2(totalSidePayout / Math.max(1, totalSideStake)),
+        })
+      } else {
+        playSound('slotCoinShower', { volumeScale: 0.72 })
+        playSound('win')
+      }
+      sidePopTimerRef.current = window.setTimeout(() => {
+        setSideBetPopWins([])
+        sidePopTimerRef.current = null
+      }, turboMode ? 2200 : 4800)
+    } else {
+      setSideBetPopWins([])
+    }
+
+    const firstActionable = findNextActionableHandIndex(initialHands, 0)
     setShoeCards(deck)
-    setHands([initialHand])
-    setActiveHandIndex(0)
+    setHands(initialHands)
+    setActiveHandIndex(firstActionable >= 0 ? firstActionable : 0)
     setDealer(dealerCards)
     setInsuranceStake(0)
     setRound(true)
     triggerDealPulse()
     playSound('deal')
 
-    const playerEval = evaluateBlackjackHand(playerCards, true)
-    const dealerShowsAce = dealerCards[0].rank === 'A'
-
+    const dealerShowsAce = dealerUp.rank === 'A'
     if (dealerShowsAce) {
       setInsurancePrompt(true)
       setMessage('Dealer shows Ace — Insurance offered (2:1)')
@@ -444,21 +729,25 @@ export function BlackjackGame() {
     }
 
     setInsurancePrompt(false)
-    if (playerEval.isBlackjack) {
+    if (firstActionable < 0) {
       if (bjTimerRef.current !== null) window.clearTimeout(bjTimerRef.current)
       bjTimerRef.current = window.setTimeout(() => {
-        settleAllHands([initialHand], dealerCards, deck, 0, false)
+        settleAllHands(initialHands, dealerCards, deck, 0, false)
       }, turboMode ? 80 : 420)
-      setMessage('Natural Blackjack!')
+      setMessage(handCount > 1 ? 'Natural Blackjacks across the table!' : 'Natural Blackjack!')
     } else {
-      setMessage('Choose Hit, Stand, Split, or Double')
+      setMessage(
+        handCount > 1
+          ? `Playing Hand ${firstActionable + 1} of ${initialHands.length} — Hit, Stand, Split, or Double`
+          : 'Choose Hit, Stand, Split, or Double',
+      )
     }
   }
 
   const handleInsuranceDecision = (take: boolean) => {
     if (!round || !insurancePrompt || hands.length === 0) return
-    const primary = hands[0]
-    const insCost = round2(primary.stake / 2)
+    const totalTableStake = round2(hands.reduce((sum, h) => sum + h.stake, 0))
+    const insCost = round2(totalTableStake / 2)
     let paidIns = 0
 
     if (take) {
@@ -472,7 +761,6 @@ export function BlackjackGame() {
 
     setInsurancePrompt(false)
     const dealerBJ = evaluateBlackjackHand(dealer, true).isBlackjack
-    const playerBJ = evaluateBlackjackHand(primary.cards, true).isBlackjack
 
     if (dealerBJ) {
       if (take) {
@@ -482,20 +770,27 @@ export function BlackjackGame() {
       return
     }
 
-    if (playerBJ) {
+    const firstActionable = findNextActionableHandIndex(hands, 0)
+    if (firstActionable < 0) {
       settleAllHands(hands, dealer, shoeCards, paidIns, false)
       return
     }
 
-    setMessage(take ? 'No dealer Blackjack — continue your hand' : 'Insurance declined — your move')
+    setActiveHandIndex(firstActionable)
+    setMessage(
+      take
+        ? `No dealer Blackjack — playing Hand ${firstActionable + 1}`
+        : `Insurance declined — Hand ${firstActionable + 1} to act`,
+    )
   }
 
   const advanceOrSettle = (nextHands: BlackjackPlayerHand[], nextDeck: BlackjackCard[], handIdx: number) => {
-    if (handIdx + 1 < nextHands.length) {
+    const nextActionable = findNextActionableHandIndex(nextHands, handIdx + 1)
+    if (nextActionable >= 0) {
       setShoeCards(nextDeck)
       setHands(nextHands)
-      setActiveHandIndex(handIdx + 1)
-      setMessage(`Playing Split Hand ${handIdx + 2} of ${nextHands.length}`)
+      setActiveHandIndex(nextActionable)
+      setMessage(`Playing Hand ${nextActionable + 1} of ${nextHands.length}`)
       return
     }
     settleAllHands(nextHands, dealer, nextDeck, insuranceStake, false)
@@ -510,7 +805,7 @@ export function BlackjackGame() {
     if (!drawn) return
 
     const updatedCards = [...active.cards, drawn]
-    const evalRes = evaluateBlackjackHand(updatedCards, hands.length === 1)
+    const evalRes = evaluateBlackjackHand(updatedCards, !active.isSplit)
     const updatedHand: BlackjackPlayerHand = {
       ...active,
       cards: updatedCards,
@@ -563,8 +858,8 @@ export function BlackjackGame() {
   }
 
   const splitPair = () => {
-    if (!round || insurancePrompt || hands.length >= 2) return
-    const active = hands[0]
+    if (!round || insurancePrompt || hands.length >= 4) return
+    const active = hands[activeHandIndex]
     if (!active || active.cards.length !== 2) return
     if (active.cards[0].rank !== active.cards[1].rank && active.cards[0].value !== active.cards[1].value) return
     if (!placeStake(active.stake, 'blackjack')) return
@@ -572,17 +867,23 @@ export function BlackjackGame() {
     const deck = [...shoeCards]
     const cardA = deck.shift()!
     const cardB = deck.shift()!
+    const splitTs = Date.now()
 
     const handA: BlackjackPlayerHand = {
-      id: `hand-a-${Date.now()}`,
+      id: `${active.id}-a-${splitTs}`,
+      seatNumber: active.seatNumber,
+      isSplit: true,
       cards: [active.cards[0], cardA],
       stake: active.stake,
       doubled: false,
       stood: false,
       busted: false,
+      sideBetHits: active.sideBetHits,
     }
     const handB: BlackjackPlayerHand = {
-      id: `hand-b-${Date.now()}`,
+      id: `${active.id}-b-${splitTs}`,
+      seatNumber: active.seatNumber,
+      isSplit: true,
       cards: [active.cards[1], cardB],
       stake: active.stake,
       doubled: false,
@@ -590,27 +891,32 @@ export function BlackjackGame() {
       busted: false,
     }
 
+    const nextHands = [
+      ...hands.slice(0, activeHandIndex),
+      handA,
+      handB,
+      ...hands.slice(activeHandIndex + 1),
+    ]
     setShoeCards(deck)
-    setHands([handA, handB])
-    setActiveHandIndex(0)
-    setMessage('Pair split — play Hand 1, then Hand 2')
+    setHands(nextHands)
+    setMessage(`Pair split — play Hand ${activeHandIndex + 1}, then Hand ${activeHandIndex + 2}`)
     triggerDealPulse()
     playSound('deal')
   }
 
   const activeHand = hands[activeHandIndex]
-  const canAct = Boolean(round && !insurancePrompt)
+  const canAct = Boolean(round && !insurancePrompt && activeHand && !activeHand.stood && !activeHand.busted)
   const canDouble = Boolean(canAct && activeHand && activeHand.cards.length === 2 && balance >= activeHand.stake)
   const canSplit = Boolean(
     canAct &&
-      hands.length === 1 &&
+      hands.length < 4 &&
       activeHand &&
       activeHand.cards.length === 2 &&
       (activeHand.cards[0].rank === activeHand.cards[1].rank || activeHand.cards[0].value === activeHand.cards[1].value) &&
       balance >= activeHand.stake,
   )
   const dealerEval = dealer.length ? evaluateBlackjackHand(dealer, true) : null
-  const insuranceCost = hands[0] ? round2(hands[0].stake / 2) : 0
+  const insuranceCost = hands.length > 0 ? round2(hands.reduce((s, h) => s + h.stake, 0) / 2) : 0
   const hasNaturalBlackjackBanner = !round && hands.some((h) => h.outcome === 'blackjack')
 
   const strategyHint = useMemo(() => {
@@ -630,6 +936,13 @@ export function BlackjackGame() {
     hostMood: TableHostMood
     hostCallout: string | null
   }>(() => {
+    if (sideBetPopWins.length > 0 && round) {
+      const top = sideBetPopWins[0]
+      return {
+        hostMood: 'bigwin',
+        hostCallout: `${top.tier.toUpperCase()} ${top.oddsLabel}!`,
+      }
+    }
     if (!round && hands.length > 0) {
       if (hands.some((h) => h.outcome === 'blackjack')) {
         return { hostMood: 'bigwin', hostCallout: 'BLACKJACK 3:2!' }
@@ -653,26 +966,156 @@ export function BlackjackGame() {
     if (insurancePrompt) {
       return {
         hostMood: 'tension',
-        hostCallout: coachEnabled ? 'COACH: DECLINE INS' : 'ACE UP · INSURANCE?',
+        hostCallout: coachEnabled ? 'GTO: DECLINE INS' : 'ACE UP · INSURANCE?',
       }
     }
     if (round) {
       const tip = strategyHint
-        ? `COACH: ${strategyHint.action} (${strategyHint.total} vs ${dealer[0]?.rank ?? '?'})`
+        ? `GTO: ${strategyHint.action} (${strategyHint.total} vs ${dealer[0]?.rank ?? '?'})`
         : dealPulse
           ? 'CARDS OUT!'
-          : 'YOUR MOVE!'
+          : hands.length > 1
+            ? `HAND ${activeHandIndex + 1} OF ${hands.length}`
+            : 'YOUR MOVE!'
       return {
         hostMood: dealPulse ? 'deal' : 'tension',
         hostCallout: tip,
       }
     }
     return { hostMood: 'idle', hostCallout: null }
-  }, [coachEnabled, dealPulse, dealer, dealerEval?.isBust, hands, insurancePrompt, round, strategyHint])
+  }, [
+    activeHandIndex,
+    coachEnabled,
+    dealPulse,
+    dealer,
+    dealerEval?.isBust,
+    hands,
+    insurancePrompt,
+    round,
+    sideBetPopWins,
+    strategyHint,
+  ])
 
-  // Tactile 2×2 Action Grid + Inline Insurance Prompt
+  const previewStakePerHand = readDockStake(10)
+  const previewTotalDealCost = round2((previewStakePerHand + perfectPairsStake + poker213Stake) * handCount)
+
+  // Tactile VIP BetDock: Multi-Hand Selector + VIP Side Bets + 2x2 Action Grid
   const dock = (
     <div className="space-y-2.5">
+      {/* Multi-Hand Seat Selector (1H | 2H | 3H) */}
+      <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-2.5">
+        <div className="mb-1.5 flex items-center justify-between text-[11px]">
+          <span className="inline-flex items-center gap-1.5 font-extrabold text-[var(--text-secondary)]">
+            <Layers className="h-3.5 w-3.5 text-[#f5cf6b]" />
+            <span>VIP Seats</span>
+          </span>
+          <span className="text-[10px] font-bold text-[#dfc070] tabular-nums">
+            {handCount === 1 ? 'Single Hand' : `${handCount} Simultaneous Hands`}
+          </span>
+        </div>
+        <div className="grid grid-cols-3 gap-1" role="group" aria-label="Blackjack hand count selector">
+          {HAND_COUNT_OPTIONS.map((count) => (
+            <button
+              key={count}
+              type="button"
+              disabled={round}
+              aria-pressed={handCount === count}
+              onClick={() => {
+                playSound('click')
+                setHandCount(count)
+              }}
+              className={`rounded-lg border py-1.5 text-xs font-black transition ${
+                handCount === count
+                  ? 'border-[#f5cf6b]/80 bg-[#f5cf6b]/18 text-[#fde68a] shadow-[0_0_12px_rgba(245,207,107,0.22)]'
+                  : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-white'
+              } disabled:cursor-not-allowed disabled:opacity-45`}
+            >
+              {count}H
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Optional VIP Side Bets (Perfect Pairs up to 25:1 + 21+3 Poker up to 100:1) */}
+      <div className="rounded-xl border border-[#d6b25e]/30 bg-[var(--bg-canvas)]/75 p-2.5 space-y-2">
+        <div className="flex items-center justify-between text-[10.5px]">
+          <span className="inline-flex items-center gap-1 font-extrabold uppercase tracking-wider text-[#f5cf6b]">
+            <Crown className="h-3.5 w-3.5" />
+            <span>VIP Side Bets</span>
+          </span>
+          <span className="font-bold text-[var(--text-muted)] tabular-nums">Per Hand</span>
+        </div>
+
+        {/* Perfect Pairs (up to 25:1) */}
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[10.5px]">
+            <span className="font-bold text-fuchsia-200">Perfect Pairs</span>
+            <span className="font-extrabold text-fuchsia-300/90">Up to 25:1</span>
+          </div>
+          <div className="grid grid-cols-5 gap-1">
+            {SIDE_BET_CHIPS.map((chip) => (
+              <button
+                key={`pp-${chip}`}
+                type="button"
+                disabled={round}
+                onClick={() => {
+                  playSound('chip', { volumeScale: 0.45 })
+                  setPerfectPairsStake(chip)
+                }}
+                className={`rounded-md border py-1 text-[10px] font-black tabular-nums transition ${
+                  perfectPairsStake === chip
+                    ? 'border-fuchsia-400/80 bg-fuchsia-500/25 text-fuchsia-100'
+                    : 'border-white/10 bg-[var(--bg-input)] text-slate-400 hover:text-white'
+                } disabled:cursor-not-allowed disabled:opacity-45`}
+              >
+                {chip === 0 ? 'OFF' : chip}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 21+3 Poker (up to 100:1) */}
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[10.5px]">
+            <span className="font-bold text-cyan-200">21+3 Poker</span>
+            <span className="font-extrabold text-cyan-300/90">Up to 100:1</span>
+          </div>
+          <div className="grid grid-cols-5 gap-1">
+            {SIDE_BET_CHIPS.map((chip) => (
+              <button
+                key={`p213-${chip}`}
+                type="button"
+                disabled={round}
+                onClick={() => {
+                  playSound('chip', { volumeScale: 0.45 })
+                  setPoker213Stake(chip)
+                }}
+                className={`rounded-md border py-1 text-[10px] font-black tabular-nums transition ${
+                  poker213Stake === chip
+                    ? 'border-cyan-400/80 bg-cyan-500/25 text-cyan-100'
+                    : 'border-white/10 bg-[var(--bg-input)] text-slate-400 hover:text-white'
+                } disabled:cursor-not-allowed disabled:opacity-45`}
+              >
+                {chip === 0 ? 'OFF' : chip}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {(handCount > 1 || perfectPairsStake > 0 || poker213Stake > 0) && (
+          <div className="flex items-center justify-between border-t border-white/10 pt-1.5 text-[10px] font-bold">
+            <span className="text-[var(--text-muted)]">Total Deal Stake</span>
+            <span
+              className={`tabular-nums ${
+                previewTotalDealCost > balance ? 'text-rose-400' : 'text-[#f5cf6b]'
+              }`}
+            >
+              {formatCredits(previewTotalDealCost)}
+            </span>
+          </div>
+        )}
+      </div>
+
       <AnimatePresence>
         {insurancePrompt && hands[0] && (
           <motion.div
@@ -710,7 +1153,7 @@ export function BlackjackGame() {
         )}
       </AnimatePresence>
 
-      {/* 2×2 Tactile Action Button Grid with Live Coach Highlight */}
+      {/* 2×2 Tactile Action Button Grid with Live GTO Coach Highlight */}
       <div className="grid grid-cols-2 gap-2" role="group" aria-label="Blackjack hand actions">
         <button
           type="button"
@@ -809,6 +1252,23 @@ export function BlackjackGame() {
     }
   }, Boolean(bigWin) || !round)
 
+  const displayedHands: BlackjackPlayerHand[] = hands.length
+    ? hands
+    : Array.from({ length: handCount }, (_, idx) => ({
+        id: `idle-${idx}`,
+        seatNumber: idx + 1,
+        isSplit: false,
+        cards: [],
+        stake: 0,
+        doubled: false,
+        stood: false,
+        busted: false,
+      }))
+
+  const isMultiSeatLayout = displayedHands.length > 1
+  const useCompactCardSize = displayedHands.length >= 3
+  const playerCardSize = useCompactCardSize ? 'md' : 'lg'
+
   return (
     <GameWorkspace
       game="blackjack"
@@ -822,7 +1282,7 @@ export function BlackjackGame() {
     >
       {/* Luxury Emerald-Velvet Oval Casino Table with Brushed Antique Brass Rail */}
       <div className="relative w-full rounded-[28px] border-[3px] border-[#b78f44]/75 bg-gradient-to-b from-[#2f1a10] via-[#1c0f09] to-[#120a06] p-2.5 shadow-[0_24px_60px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,232,163,0.4)] sm:p-3.5">
-        <div className="relative flex min-h-[530px] w-full flex-col justify-between overflow-hidden rounded-[22px] border border-[#dfc070]/50 bg-[radial-gradient(ellipse_at_50%_26%,#136345_0%,#0a3d2a_54%,#052117_100%)] p-4 shadow-[inset_0_0_64px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,244,205,0.22)] sm:p-6">
+        <div className="relative flex min-h-[550px] w-full flex-col justify-between overflow-hidden rounded-[22px] border border-[#dfc070]/50 bg-[radial-gradient(ellipse_at_50%_26%,#136345_0%,#0a3d2a_54%,#052117_100%)] p-3.5 shadow-[inset_0_0_64px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,244,205,0.22)] sm:p-5">
           {/* Subtle velvet oval felt outline & radial table spotlight */}
           <div
             aria-hidden="true"
@@ -833,7 +1293,7 @@ export function BlackjackGame() {
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_22%,rgba(245,207,107,0.08),transparent_58%)]"
           />
 
-          {/* Top Felt Row: Live2D VIP Dealer + Status Pill + Strategy Coach Toggle + Glowing Shoe Corner */}
+          {/* Top Felt Row: Live2D VIP Dealer + Status Pill + GTO Coach Toggle + Glowing Shoe Corner */}
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <Live2DTableHost
@@ -841,7 +1301,7 @@ export function BlackjackGame() {
                 mood={hostMood}
                 callout={hostCallout}
                 compact
-                className="w-full sm:w-auto sm:max-w-[270px]"
+                className="w-full sm:w-auto sm:max-w-[260px]"
               />
               <span className="rounded-full border border-[#d6b25e]/35 bg-[#061e15]/90 px-3.5 py-1.5 text-xs font-bold text-[#e7efe9] shadow-md backdrop-blur-sm">
                 {message}
@@ -853,14 +1313,14 @@ export function BlackjackGame() {
                   playSound('click')
                   setCoachEnabled((v) => !v)
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-extrabold tracking-wide transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-black tracking-wide transition ${
                   coachEnabled
-                    ? 'border-[#f5cf6b]/70 bg-[#f5cf6b]/18 text-[#fde68a] shadow-[0_0_14px_rgba(245,207,107,0.22)]'
+                    ? 'border-[#f5cf6b]/75 bg-[#f5cf6b]/20 text-[#fde68a] shadow-[0_0_16px_rgba(245,207,107,0.25)]'
                     : 'border-[#d6b25e]/25 bg-[#061e15]/80 text-[#9db8ab] hover:text-white'
                 }`}
               >
                 <Brain className="h-3.5 w-3.5" />
-                <span>Strategy Coach: {coachEnabled ? 'ON' : 'OFF'}</span>
+                <span>GTO Coach: {coachEnabled ? 'ON' : 'OFF'}</span>
               </button>
               {insuranceStake > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-[#f5cf6b]/60 bg-[#f5cf6b]/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-[#fde68a]">
@@ -871,6 +1331,40 @@ export function BlackjackGame() {
             </div>
             <GlowingShoeCorner remaining={shoeCards.length} />
           </div>
+
+          {/* Celebratory Pop-Aside Side-Bet Payout Badges (Perfect Pairs 25:1 & 21+3 100:1) */}
+          <AnimatePresence>
+            {sideBetPopWins.length > 0 && (
+              <motion.div
+                initial={{ opacity: 0, y: -12, scale: 0.9 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -8, scale: 0.92 }}
+                role="status"
+                aria-live="polite"
+                className="relative z-20 mx-auto my-1.5 flex flex-wrap items-center justify-center gap-2"
+              >
+                {sideBetPopWins.map((hit) => (
+                  <div
+                    key={hit.id}
+                    className={`inline-flex items-center gap-2 rounded-full border-2 px-4 py-1.5 text-xs font-black tracking-wide shadow-xl backdrop-blur-sm ${
+                      hit.kind === 'poker213'
+                        ? 'border-cyan-300 bg-gradient-to-r from-cyan-950/95 via-sky-900/95 to-cyan-950/95 text-cyan-100 shadow-[0_0_28px_rgba(34,211,238,0.45)]'
+                        : 'border-fuchsia-300 bg-gradient-to-r from-fuchsia-950/95 via-purple-900/95 to-fuchsia-950/95 text-fuchsia-100 shadow-[0_0_28px_rgba(232,121,249,0.45)]'
+                    }`}
+                  >
+                    <Crown className="h-3.5 w-3.5 text-amber-300" />
+                    <span>
+                      {handCount > 1 ? `H${hit.seatNumber} · ` : ''}
+                      {hit.tier.toUpperCase()} ({hit.oddsLabel})
+                    </span>
+                    <span className="rounded-full bg-[#00e701]/20 px-2 py-0.5 text-[#86efac] tabular-nums">
+                      +{formatCredits(hit.profit)}
+                    </span>
+                  </div>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Celebratory Gold BLACKJACK 3:2 Shimmer Burst */}
           <AnimatePresence>
@@ -890,7 +1384,7 @@ export function BlackjackGame() {
             )}
           </AnimatePresence>
 
-          {/* Dealer Hand Zone */}
+          {/* Dealer Hand Zone (Larger, Crisper Ivory Cards) */}
           <div className="relative z-10 my-2 flex flex-col items-center gap-2.5">
             <div className="flex items-center gap-2.5">
               <span className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-[#d6c28e]">
@@ -902,16 +1396,30 @@ export function BlackjackGame() {
             {dealer.length === 0 ? (
               <IdleCardSlots label="Dealer card slots" />
             ) : (
-              <div className="flex min-h-[120px] items-center justify-center sm:min-h-[132px]">
+              <div className="flex min-h-[136px] max-w-full items-center justify-center sm:min-h-[148px]">
                 {dealer.map((card, idx) => (
-                  <div key={`dealer-${card.rank}-${card.suit}-${idx}`} className={idx > 0 ? '-ml-6 sm:-ml-5' : ''} style={{ zIndex: idx + 1 }}>
+                  <div
+                    key={`dealer-${card.rank}-${card.suit}-${idx}`}
+                    className={
+                      idx > 0
+                        ? dealer.length >= 5
+                          ? '-ml-11 sm:-ml-7'
+                          : dealer.length >= 4
+                            ? '-ml-9 sm:-ml-5'
+                            : '-ml-5 sm:-ml-4'
+                        : ''
+                    }
+                    style={{ zIndex: idx + 1 }}
+                  >
                     <PlayingCard
                       rank={card.rank}
                       suit={card.suit}
+                      size="lg"
                       faceUp={!(round && idx === 1)}
                       dealDelay={idx * 0.075}
                       dealFrom="shoe"
                       turbo={turboMode}
+                      className="brightness-[1.03] contrast-[1.06] drop-shadow-[0_14px_24px_rgba(0,0,0,0.58)]"
                     />
                   </div>
                 ))}
@@ -924,26 +1432,29 @@ export function BlackjackGame() {
             <EmeraldFeltRibbonArc />
           </div>
 
-          {/* Player Hand(s) + Live Strategy Coach Panel */}
-          <div className="relative z-10 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-center">
+          {/* Player Multi-Hand Arena (1H | 2H | 3H) + Compact GTO Coach Bar */}
+          <div className="relative z-10 flex flex-col gap-3">
             <div
-              className={`grid w-full flex-1 gap-4 ${
-                hands.length > 1 ? 'sm:grid-cols-2' : 'grid-cols-1'
+              className={`grid w-full gap-3 ${
+                displayedHands.length >= 3
+                  ? 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3'
+                  : displayedHands.length === 2
+                    ? 'grid-cols-1 sm:grid-cols-2'
+                    : 'grid-cols-1'
               }`}
             >
-              {(hands.length
-                ? hands
-                : [{ id: 'idle', cards: [], stake: 0, doubled: false, stood: false, busted: false }]
-              ).map((hand, idx) => {
-                const isSplit = hands.length > 1
-                const isActiveSplit = round && isSplit && idx === activeHandIndex
-                const evalRes = hand.cards.length ? evaluateBlackjackHand(hand.cards, !isSplit) : null
+              {displayedHands.map((hand, idx) => {
+                const isActiveHand = round && !insurancePrompt && idx === activeHandIndex && !hand.stood && !hand.busted
+                const evalRes = hand.cards.length ? evaluateBlackjackHand(hand.cards, !hand.isSplit) : null
 
                 let pillText = '0'
                 let pillTone: 'neutral' | 'win' | 'bj' | 'lose' | 'push' = 'neutral'
                 if (evalRes) {
-                  if (hand.outcome === 'blackjack') {
+                  if (hand.outcome === 'blackjack' || (!round && evalRes.isBlackjack && !hand.isSplit)) {
                     pillText = 'BJ · 21'
+                    pillTone = 'bj'
+                  } else if (round && evalRes.isBlackjack && !hand.isSplit) {
+                    pillText = 'NAT 21'
                     pillTone = 'bj'
                   } else if (hand.outcome === 'win') {
                     pillText = `WIN · ${evalRes.total}`
@@ -970,50 +1481,108 @@ export function BlackjackGame() {
                   <motion.div
                     key={hand.id}
                     layout
-                    className={`flex flex-col items-center gap-2.5 rounded-2xl p-3 transition ${
-                      isSplit
-                        ? isActiveSplit
-                          ? 'border-2 border-[#f5cf6b] bg-[#082d20]/80 shadow-[0_0_28px_rgba(245,207,107,0.28)]'
-                          : 'border border-[#d6b25e]/30 bg-[#051d14]/55 opacity-85'
-                        : ''
+                    className={`relative flex flex-col items-center gap-2 rounded-2xl p-3 transition ${
+                      isActiveHand
+                        ? 'border-2 border-[#f5cf6b] bg-[#082f21]/85 shadow-[0_0_32px_rgba(245,207,107,0.34)]'
+                        : isMultiSeatLayout
+                          ? 'border border-[#d6b25e]/30 bg-[#051d14]/60'
+                          : 'border border-transparent'
                     }`}
                   >
+                    {/* Active Hand Spotlight + Inline GTO Coach Optimal Move Pill */}
+                    <div className="flex min-h-[24px] flex-wrap items-center justify-center gap-1.5">
+                      {isActiveHand && isMultiSeatLayout && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#f5cf6b]/75 bg-[#f5cf6b]/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#fde68a]">
+                          <Sparkles className="h-3 w-3" />
+                          <span>Active · Hand {idx + 1}</span>
+                        </span>
+                      )}
+
+                      {isActiveHand && coachEnabled && strategyHint && (
+                        <span
+                          aria-label={`GTO Coach recommends ${strategyHint.action}`}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider shadow-md ${ACTION_BADGE_STYLES[strategyHint.action]}`}
+                        >
+                          <Brain className="h-3 w-3" />
+                          <span>GTO: {strategyHint.action}</span>
+                        </span>
+                      )}
+
+                      {hand.sideBetHits &&
+                        hand.sideBetHits.map((hit) => (
+                          <span
+                            key={`badge-${hit.id}`}
+                            className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-500/20 px-2 py-0.5 text-[9.5px] font-black uppercase text-amber-100"
+                          >
+                            {hit.tier} {hit.oddsLabel}
+                          </span>
+                        ))}
+                    </div>
+
                     {hand.cards.length === 0 ? (
-                      <IdleCardSlots label="Player card slots" />
+                      <IdleCardSlots
+                        label={`Player hand ${idx + 1} card slots`}
+                        compact={useCompactCardSize}
+                      />
                     ) : (
-                      <div className="flex min-h-[120px] items-center justify-center sm:min-h-[132px]">
+                      <div
+                        className={`flex max-w-full items-center justify-center ${
+                          useCompactCardSize ? 'min-h-[124px] sm:min-h-[136px]' : 'min-h-[136px] sm:min-h-[148px]'
+                        }`}
+                      >
                         {hand.cards.map((card, cardIdx) => (
                           <div
                             key={`${hand.id}-${card.rank}-${card.suit}-${cardIdx}`}
-                            className={cardIdx > 0 ? '-ml-6 sm:-ml-5' : ''}
+                            className={
+                              cardIdx > 0
+                                ? hand.cards.length >= 5
+                                  ? '-ml-11 sm:-ml-9'
+                                  : hand.cards.length >= 4
+                                    ? '-ml-9 sm:-ml-7'
+                                    : useCompactCardSize
+                                      ? '-ml-7 sm:-ml-6'
+                                      : '-ml-5 sm:-ml-4'
+                                : ''
+                            }
                             style={{ zIndex: cardIdx + 1 }}
                           >
                             <PlayingCard
                               rank={card.rank}
                               suit={card.suit}
+                              size={playerCardSize}
                               faceUp
                               dealDelay={cardIdx * 0.075}
                               dealFrom="shoe"
                               outcome={hand.outcome}
-                              highlighted={isActiveSplit || hand.outcome === 'blackjack'}
+                              highlighted={isActiveHand || hand.outcome === 'blackjack'}
                               turbo={turboMode}
+                              className="brightness-[1.03] contrast-[1.06] drop-shadow-[0_14px_24px_rgba(0,0,0,0.58)]"
                             />
                           </div>
                         ))}
                       </div>
                     )}
 
-                    {/* Clay Chip Stack Betting Circle */}
-                    <BettingCircleChips stake={hand.stake} active={isActiveSplit || (round && !isSplit)} />
+                    {/* Clay Chip Stack Betting Circle + Side Bet Chips */}
+                    <BettingCircleChips
+                      stake={hand.stake}
+                      active={isActiveHand}
+                      sidePP={perfectPairsStake}
+                      side213={poker213Stake}
+                    />
 
-                    <div className="flex flex-wrap items-center justify-center gap-2">
-                      <span className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#d6c28e]">
-                        {isSplit ? `Split Hand ${idx + 1}` : 'Player'}
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#d6c28e]">
+                        {isMultiSeatLayout
+                          ? hand.isSplit
+                            ? `Split H${idx + 1}`
+                            : `Hand ${idx + 1}`
+                          : 'Player'}
                       </span>
 
                       {evalRes && <HandPillBadge text={pillText} tone={pillTone} />}
 
-                      {isSplit && (
+                      {hand.isSplit && (
                         <span className="rounded-full border border-[#38bdf8]/55 bg-[#38bdf8]/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#7dd3fc]">
                           Split
                         </span>
@@ -1026,7 +1595,7 @@ export function BlackjackGame() {
                       )}
 
                       {hand.stake > 0 && (
-                        <span className="rounded-full border border-[#d6b25e]/35 bg-[#051d14]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#e7efe9] tabular-nums">
+                        <span className="rounded-full border border-[#d6b25e]/35 bg-[#051d14]/90 px-2 py-0.5 text-[10.5px] font-bold text-[#e7efe9] tabular-nums">
                           {formatCredits(hand.stake)}
                         </span>
                       )}
@@ -1036,52 +1605,44 @@ export function BlackjackGame() {
               })}
             </div>
 
-            {/* Live 6-Deck S17 Basic Strategy Coach Card */}
+            {/* Sleek Horizontal GTO Basic-Strategy Coach Strip */}
             <AnimatePresence>
               {coachEnabled && (
                 <motion.aside
-                  initial={{ opacity: 0, y: 10 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 10 }}
-                  aria-label="Live Basic Strategy Coach"
-                  className="w-full shrink-0 rounded-2xl border border-[#d6b25e]/45 bg-[#061e15]/92 p-3.5 shadow-[0_12px_30px_rgba(0,0,0,0.45)] backdrop-blur-sm lg:w-[258px]"
+                  exit={{ opacity: 0, y: 8 }}
+                  aria-label="Live GTO Basic Strategy Coach"
+                  className="w-full rounded-2xl border border-[#d6b25e]/40 bg-[#061e15]/92 px-3.5 py-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)] backdrop-blur-sm"
                 >
-                  <div className="flex items-center justify-between gap-2 border-b border-[#d6b25e]/20 pb-2">
-                    <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-[#f5cf6b]">
-                      <Brain className="h-3.5 w-3.5" />
-                      Basic Strategy Coach
-                    </span>
-                    <span className="rounded bg-[#0d3325] px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#9ad9b8]">
-                      6D · S17
-                    </span>
-                  </div>
-
-                  {strategyHint ? (
-                    <div className="mt-2.5 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-[#f5cf6b]">
+                        <Brain className="h-3.5 w-3.5" />
+                        GTO Coach · 6D S17
+                      </span>
+                      {strategyHint && (
                         <span
-                          className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-black tracking-[0.14em] ${ACTION_BADGE_STYLES[strategyHint.action]}`}
+                          className={`inline-flex items-center rounded-lg border px-2.5 py-0.5 text-[11px] font-black tracking-[0.14em] ${ACTION_BADGE_STYLES[strategyHint.action]}`}
                         >
                           {strategyHint.action}
                         </span>
+                      )}
+                      {strategyHint && (
                         <span className="text-[11px] font-bold capitalize text-[#c7ddd0] tabular-nums">
                           {strategyHint.handType} {strategyHint.total} vs {dealer[0]?.rank}
                         </span>
-                      </div>
-                      <p className="text-[11px] leading-relaxed text-[#e2ece6]">
-                        {strategyHint.rationale}
-                      </p>
-                      <p className="rounded-lg border border-[#d6b25e]/20 bg-[#08291d] px-2.5 py-1.5 text-[10px] font-semibold text-[#e6cf8b]">
-                        {strategyHint.evHint}
-                      </p>
+                      )}
                     </div>
-                  ) : (
-                    <p className="mt-2.5 text-[11px] leading-relaxed text-[#9cb8a9]">
-                      {insurancePrompt
-                        ? 'Basic Strategy note: Insurance carries ~7.4% house edge in 6-deck S17 — declining preserves EV.'
-                        : 'Deal a hand to see live mathematically optimal Hit, Stand, Double, or Split advice.'}
+
+                    <p className="text-[11px] text-[#e2ece6]">
+                      {strategyHint
+                        ? strategyHint.rationale
+                        : insurancePrompt
+                          ? 'GTO note: Insurance carries ~7.4% house edge in 6D S17 — declining preserves EV.'
+                          : 'Deal 1–3 hands to get live mathematically optimal Hit, Stand, Double, or Split advice.'}
                     </p>
-                  )}
+                  </div>
                 </motion.aside>
               )}
             </AnimatePresence>

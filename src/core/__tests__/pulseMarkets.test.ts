@@ -4,6 +4,7 @@ import {
   BREAKOUT_BASE_MULTIPLIER,
   BULLSEYE_BAND_PCT,
   BULLSEYE_BASE_MULTIPLIER,
+  FLASH_LOCKOUT_SECONDS,
   LOCKOUT_SECONDS,
   MAX_IMPLIED_PROB,
   MIN_IMPLIED_PROB,
@@ -13,17 +14,22 @@ import {
   computeBinaryPricing,
   computeCrowdPoolSnapshot,
   computeEarlyCashOut,
+  computeMultiAssetParlayQuote,
   computeSideBetQuotes,
   findHitLightningZone,
   formatMarketClock,
   generateCrowdOrder,
   generateLightningZones,
   getAssetVolScale,
+  getParlayBoostPct,
   getStreakParlayBonus,
+  getWindowLockoutSeconds,
+  settleMultiAssetParlay,
   settleRound,
   stepHybridPrice,
   stepSimTurboPrice,
   type LightningZone,
+  type MultiAssetParlayTicket,
   type PulseTicket,
 } from '../pulseMarkets'
 
@@ -41,14 +47,84 @@ function createSeededRng(seedStart = 0.137): (scope: string) => number {
 }
 
 describe('pulseMarkets pricing & odds engine', () => {
-  it('defines 30s Blitz, 1m Sprint, and 5m Polymarket windows with 3s lockout', () => {
-    expect(PULSE_WINDOWS.map((w) => w.id)).toEqual(['30s', '1m', '5m'])
+  it('defines 10s Flash (2s lockout) plus 30s Blitz, 1m Sprint, and 5m Pulse windows (3s lockout)', () => {
+    expect(PULSE_WINDOWS.map((w) => w.id)).toEqual(['10s', '30s', '1m', '5m'])
+    expect(PULSE_WINDOW_MAP['10s'].label).toBe('10s Flash')
+    expect(PULSE_WINDOW_MAP['10s'].durationSec).toBe(10)
+    expect(PULSE_WINDOW_MAP['10s'].durationMs).toBe(10_000)
+    expect(PULSE_WINDOW_MAP['10s'].lockoutSec).toBe(FLASH_LOCKOUT_SECONDS)
+    expect(getWindowLockoutSeconds('10s')).toBe(2)
+
     expect(PULSE_WINDOW_MAP['30s'].durationSec).toBe(30)
     expect(PULSE_WINDOW_MAP['1m'].durationSec).toBe(60)
     expect(PULSE_WINDOW_MAP['5m'].durationSec).toBe(300)
-    for (const win of PULSE_WINDOWS) {
-      expect(win.lockoutSec).toBe(LOCKOUT_SECONDS)
+    for (const id of ['30s', '1m', '5m'] as const) {
+      expect(PULSE_WINDOW_MAP[id].lockoutSec).toBe(LOCKOUT_SECONDS)
+      expect(getWindowLockoutSeconds(id)).toBe(3)
     }
+  })
+
+  it('prices 10s Flash rounds cleanly and enforces its 2s final lockout on early cash-out', () => {
+    const atStrike = computeBinaryPricing({
+      currentPrice: 90_000,
+      strikePrice: 90_000,
+      remainingSec: 10,
+      durationSec: 10,
+      assetId: 'BTC',
+      oddsMode: 'strict',
+    })
+    expect(atStrike.yesCents).toBe(50)
+    expect(atStrike.noCents).toBe(50)
+    expect(atStrike.yesMultiplier).toBe(1.93)
+
+    const surge = computeBinaryPricing({
+      currentPrice: 90_045,
+      strikePrice: 90_000,
+      remainingSec: 2.5,
+      durationSec: 10,
+      assetId: 'BTC',
+      oddsMode: 'strict',
+    })
+    expect(surge.pYes).toBeGreaterThan(0.6)
+
+    const flashTicket: PulseTicket = {
+      id: 't-flash-10s',
+      roundId: 1,
+      assetId: 'BTC',
+      kind: 'YES',
+      stake: 100,
+      entryPrice: 90_000,
+      entryProb: 0.5,
+      entryCents: 50,
+      entryMultiplier: 1.93,
+      createdAt: 1000,
+      elapsedSec: 2,
+    }
+
+    // At 2.5s remaining (> 2s flash lockout), early cash-out is still open for 10s Flash!
+    const openQuote = computeEarlyCashOut({
+      ticket: flashTicket,
+      pricing: surge,
+      remainingSec: 2.5,
+      lockoutSec: PULSE_WINDOW_MAP['10s'].lockoutSec,
+    })
+    expect(openQuote.canCashOut).toBe(true)
+
+    // At <= 2s remaining, 10s Flash locks cleanly
+    const lockedAtBoundary = computeEarlyCashOut({
+      ticket: flashTicket,
+      pricing: surge,
+      remainingSec: 2.0,
+      lockoutSec: PULSE_WINDOW_MAP['10s'].lockoutSec,
+    })
+    const lockedLate = computeEarlyCashOut({
+      ticket: flashTicket,
+      pricing: surge,
+      remainingSec: 1.4,
+      lockoutSec: PULSE_WINDOW_MAP['10s'].lockoutSec,
+    })
+    expect(lockedAtBoundary.canCashOut).toBe(false)
+    expect(lockedLate.canCashOut).toBe(false)
   })
 
   it('prices exact at-strike markets cleanly at 50¢ / 50¢ with symmetric multipliers', () => {
@@ -655,5 +731,128 @@ describe('pulseMarkets hybrid/sim price engine, crowd tape & clock', () => {
     expect(formatMarketClock(10)).toBe('00:10')
     expect(formatMarketClock(9.4)).toBe('00:09.4')
     expect(formatMarketClock(0)).toBe('00:00.0')
+  })
+})
+
+describe('pulseMarkets Multi-Asset Parlay Slip pricing & settlement', () => {
+  it('computes Parlay Boost ladder (2L +5%, 3L +15%, 4L +30%) and quotes combined multipliers', () => {
+    expect(getParlayBoostPct(1)).toBe(0)
+    expect(getParlayBoostPct(2)).toBe(5)
+    expect(getParlayBoostPct(3)).toBe(15)
+    expect(getParlayBoostPct(4)).toBe(30)
+
+    const single = computeMultiAssetParlayQuote({
+      legs: [{ assetId: 'BTC', side: 'YES', strikePrice: 90_000, currentPrice: 90_000 }],
+      remainingSec: 25,
+      durationSec: 30,
+      oddsMode: 'strict',
+    })
+    expect(single.valid).toBe(false)
+    expect(single.boostPct).toBe(0)
+
+    // 3 at-strike legs: 1.93^3 = 7.189057 -> * 1.15 boost = 8.27x
+    const threeLeg = computeMultiAssetParlayQuote({
+      legs: [
+        { assetId: 'BTC', side: 'YES', strikePrice: 90_000, currentPrice: 90_000 },
+        { assetId: 'ETH', side: 'NO', strikePrice: 3_000, currentPrice: 3_000 },
+        { assetId: 'SOL', side: 'YES', strikePrice: 180, currentPrice: 180 },
+      ],
+      remainingSec: 25,
+      durationSec: 30,
+      oddsMode: 'strict',
+    })
+    expect(threeLeg.valid).toBe(true)
+    expect(threeLeg.legCount).toBe(3)
+    expect(threeLeg.boostPct).toBe(15)
+    expect(threeLeg.baseMultiplier).toBe(7.19)
+    expect(threeLeg.combinedMultiplier).toBe(8.27)
+    expect(threeLeg.label).toContain('3-Leg Parlay')
+    expect(threeLeg.label).toContain('+ 15% Parlay Boost!')
+
+    // Deduplicates repeated assetId and caps at 4 distinct assets
+    const fiveInput = computeMultiAssetParlayQuote({
+      legs: [
+        { assetId: 'BTC', side: 'YES', strikePrice: 90_000, currentPrice: 90_000 },
+        { assetId: 'BTC', side: 'NO', strikePrice: 90_000, currentPrice: 90_000 },
+        { assetId: 'ETH', side: 'YES', strikePrice: 3_000, currentPrice: 3_000 },
+        { assetId: 'SOL', side: 'YES', strikePrice: 180, currentPrice: 180 },
+        { assetId: 'GOLD', side: 'NO', strikePrice: 3_040, currentPrice: 3_040 },
+        { assetId: 'DOGE', side: 'YES', strikePrice: 0.25, currentPrice: 0.25 },
+      ],
+      remainingSec: 10,
+      durationSec: 10,
+      oddsMode: 'strict',
+    })
+    expect(fiveInput.valid).toBe(true)
+    expect(fiveInput.legCount).toBe(4)
+    expect(fiveInput.boostPct).toBe(30)
+    expect(fiveInput.legs.map((l) => l.assetId)).toEqual(['BTC', 'ETH', 'SOL', 'GOLD'])
+  })
+
+  it('settles Multi-Asset Parlays accurately across full win, single-leg loss, partial tie void, and full tie push', () => {
+    const quote = computeMultiAssetParlayQuote({
+      legs: [
+        { assetId: 'BTC', side: 'YES', strikePrice: 90_000, currentPrice: 90_000 },
+        { assetId: 'ETH', side: 'NO', strikePrice: 3_000, currentPrice: 3_000 },
+        { assetId: 'SOL', side: 'YES', strikePrice: 180, currentPrice: 180 },
+      ],
+      remainingSec: 8,
+      durationSec: 10,
+      oddsMode: 'strict',
+    })
+
+    const ticket: MultiAssetParlayTicket = {
+      id: 'parlay-1',
+      roundId: 42,
+      windowId: '10s',
+      stake: 100,
+      legs: quote.legs,
+      baseMultiplier: quote.baseMultiplier,
+      boostPct: quote.boostPct,
+      combinedMultiplier: quote.combinedMultiplier,
+      createdAt: 1000,
+    }
+
+    // 1. All 3 legs hit -> full combined multiplier payout
+    const fullWin = settleMultiAssetParlay({
+      ticket,
+      closePrices: { BTC: 90_050, ETH: 2_990, SOL: 180.5 },
+    })
+    expect(fullWin.outcome).toBe('win')
+    expect(fullWin.effectiveMultiplier).toBe(quote.combinedMultiplier)
+    expect(fullWin.payout).toBe(827)
+    expect(fullWin.pnl).toBe(727)
+    expect(fullWin.legOutcomes.every((l) => l.outcome === 'win')).toBe(true)
+
+    // 2. One leg misses (SOL drops) -> parlay loses completely
+    const oneLoss = settleMultiAssetParlay({
+      ticket,
+      closePrices: { BTC: 90_050, ETH: 2_990, SOL: 179.4 },
+    })
+    expect(oneLoss.outcome).toBe('loss')
+    expect(oneLoss.payout).toBe(0)
+    expect(oneLoss.pnl).toBe(-100)
+    expect(oneLoss.legOutcomes[2].outcome).toBe('loss')
+
+    // 3. One leg ties (SOL flat), other 2 win -> voids tied leg and pays 2-leg (+5% boost)
+    const partialPush = settleMultiAssetParlay({
+      ticket,
+      closePrices: { BTC: 90_050, ETH: 2_990, SOL: 180 },
+    })
+    expect(partialPush.outcome).toBe('win')
+    expect(partialPush.legOutcomes[2].outcome).toBe('push')
+    // 1.93 * 1.93 * 1.05 = 3.911145 -> 3.91x
+    expect(partialPush.effectiveMultiplier).toBe(3.91)
+    expect(partialPush.payout).toBe(391)
+
+    // 4. All legs tie -> 1.00x stake refund push
+    const allPush = settleMultiAssetParlay({
+      ticket,
+      closePrices: { BTC: 90_000, ETH: 3_000, SOL: 180 },
+    })
+    expect(allPush.outcome).toBe('push')
+    expect(allPush.effectiveMultiplier).toBe(1)
+    expect(allPush.payout).toBe(100)
+    expect(allPush.pnl).toBe(0)
   })
 })

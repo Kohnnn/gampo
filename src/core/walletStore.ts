@@ -3,6 +3,7 @@ import {
     readStorage,
     writeStorage,
 } from '../utils/storage.js'
+import { matchNewlyUnlockedChallenge } from './challenges'
 import type {
     AchievementDef,
     AppliedSticker,
@@ -20,6 +21,20 @@ export const DEFAULT_PINNED_GAMES: GameSlug[] = ['crash', 'mines', 'plinko', 'bl
 const MAX_HISTORY_ENTRIES = 500
 const MAX_SESSION_PNL_POINTS = 120
 const MAX_DISCOVERED_SKINS = 5000
+const MAX_FLEX_VAULT_HITS = 50
+
+export interface FlexVaultHit {
+    id: string
+    game: GameSlug | string
+    gameTitle: string
+    multiplier: number
+    payoutGc: number
+    stakeGc: number
+    hitContext?: string
+    hitSubdetail?: string
+    savedAt: number
+    mascotUrl?: string
+}
 
 export type AppSkin = 'gampo'
 
@@ -68,6 +83,8 @@ export interface WalletState {
     dismissedIntros: string[]
     bestMultiplierByGame: Record<string, number>
     claimedMilestones: string[]
+    flexVaultHits: FlexVaultHit[]
+    claimedChallengeIds: string[]
     sessionStatsStartedAt: number
     sessionPnlPoints: SessionPnlPoint[]
     sessionStaked: number
@@ -93,6 +110,9 @@ export interface WalletState {
     setIntroDismissed: (slug: string, dismissed: boolean) => void
     resetDismissedIntros: () => void
     claimMilestone: (milestoneId: string, reward: number, title?: string) => boolean
+    saveHitToFlexVault: (hit: Omit<FlexVaultHit, 'id' | 'savedAt'> & { id?: string }) => FlexVaultHit | null
+    removeFlexVaultHit: (id: string) => void
+    claimChallengeBounty: (challengeId: string, rewardGc: number, title: string) => boolean
     resetSessionStats: () => void
     setAudioPrefs: (prefs: Partial<AudioPrefs>) => void
     setSfxVolume: (volume: number) => void
@@ -127,6 +147,9 @@ type PersistedWallet = Omit<WalletState,
     | 'setIntroDismissed'
     | 'resetDismissedIntros'
     | 'claimMilestone'
+    | 'saveHitToFlexVault'
+    | 'removeFlexVaultHit'
+    | 'claimChallengeBounty'
     | 'resetSessionStats'
     | 'setAudioPrefs'
     | 'setSfxVolume'
@@ -172,6 +195,8 @@ const defaultWallet: PersistedWallet = {
     dismissedIntros: [],
     bestMultiplierByGame: {},
     claimedMilestones: [],
+    flexVaultHits: [],
+    claimedChallengeIds: [],
     sessionStatsStartedAt: 0,
     sessionPnlPoints: [],
     sessionStaked: 0,
@@ -225,6 +250,7 @@ function makeId(prefix: string) {
 
 let idCounter = 0
 let pendingSessionStake: { amount: number; game: GameSlug } | null = null
+const notifiedChallengeUnlockIds = new Set<string>()
 
 function ledgerEntry(
     kind: 'stake' | 'return' | 'practice-credit' | 'reset' | 'adjustment',
@@ -316,6 +342,65 @@ function sanitizeBestPullDrop(raw: unknown): CaseDrop | null {
     return rec as CaseDrop
 }
 
+function sanitizeFlexVaultHits(raw: unknown): FlexVaultHit[] {
+    if (!Array.isArray(raw)) return []
+    const seen = new Set<string>()
+    const out: FlexVaultHit[] = []
+    for (const item of raw) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+        const rec = item as Partial<FlexVaultHit>
+        const id = typeof rec.id === 'string' ? rec.id.trim() : ''
+        const game = typeof rec.game === 'string' ? rec.game.trim() : ''
+        const gameTitle = typeof rec.gameTitle === 'string' ? rec.gameTitle.trim() : ''
+        const multiplier = Number(rec.multiplier)
+        const payoutGc = Number(rec.payoutGc)
+        const stakeGc = Number(rec.stakeGc)
+        const savedAt = Number(rec.savedAt)
+        if (
+            !id
+            || seen.has(id)
+            || !game
+            || !gameTitle
+            || !finitePositive(multiplier)
+            || !finiteNonNegative(payoutGc)
+            || !finiteNonNegative(stakeGc)
+            || !Number.isFinite(savedAt)
+        ) {
+            continue
+        }
+        seen.add(id)
+        out.push({
+            id,
+            game,
+            gameTitle,
+            multiplier: roundCents(multiplier),
+            payoutGc: roundCents(payoutGc),
+            stakeGc: roundCents(stakeGc),
+            hitContext: typeof rec.hitContext === 'string' && rec.hitContext.trim() ? rec.hitContext.trim() : undefined,
+            hitSubdetail: typeof rec.hitSubdetail === 'string' && rec.hitSubdetail.trim() ? rec.hitSubdetail.trim() : undefined,
+            savedAt,
+            mascotUrl: typeof rec.mascotUrl === 'string' && rec.mascotUrl.trim() ? rec.mascotUrl.trim() : undefined,
+        })
+    }
+    return out
+        .sort((a, b) => b.multiplier - a.multiplier || b.payoutGc - a.payoutGc || b.savedAt - a.savedAt)
+        .slice(0, MAX_FLEX_VAULT_HITS)
+}
+
+function sanitizeClaimedChallengeIds(raw: unknown): string[] {
+    if (!Array.isArray(raw)) return []
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const item of raw) {
+        if (typeof item !== 'string') continue
+        const trimmed = item.trim()
+        if (!trimmed || seen.has(trimmed)) continue
+        seen.add(trimmed)
+        out.push(trimmed)
+    }
+    return out
+}
+
 function loadWallet(): PersistedWallet {
     const stored = readStorage<Partial<PersistedWallet> | null>(WALLET_STORAGE_KEY, null)
     if (!stored || typeof stored !== 'object') {
@@ -367,6 +452,8 @@ function loadWallet(): PersistedWallet {
         dismissedIntros: sanitizeDismissedIntros(stored.dismissedIntros),
         bestMultiplierByGame: stored.bestMultiplierByGame && typeof stored.bestMultiplierByGame === 'object' ? Object.fromEntries(Object.entries(stored.bestMultiplierByGame as Record<string, unknown>).filter(([,v]) => Number.isFinite(Number(v))).map(([k,v]) => [k, Number(v)])) : {},
         claimedMilestones: Array.isArray(stored.claimedMilestones) ? stored.claimedMilestones : [],
+        flexVaultHits: sanitizeFlexVaultHits(stored.flexVaultHits),
+        claimedChallengeIds: sanitizeClaimedChallengeIds(stored.claimedChallengeIds),
         sessionStatsStartedAt: finiteNonNegative(Number(stored.sessionStatsStartedAt))
             ? Number(stored.sessionStatsStartedAt)
             : 0,
@@ -466,15 +553,59 @@ export const walletStore = create<WalletState>((set, get) => ({
             ].slice(-MAX_SESSION_PNL_POINTS)
         }
 
-        const settledMultiplier = pending && pending.amount > 0 ? amount / pending.amount : Number(meta?.multiplier)
-        const bestMultiplierByGame = Number.isFinite(settledMultiplier) && settledMultiplier > 0 && game
-            ? { ...state.bestMultiplierByGame, [game]: Math.max(state.bestMultiplierByGame[game] ?? 0, roundCents(settledMultiplier)) }
-            : state.bestMultiplierByGame
+        const metaMult = Number(meta?.multiplier)
+        const ratioMult = pending && pending.amount > 0 ? amount / pending.amount : Number.NaN
+        const settledMultiplier = Number.isFinite(metaMult) && metaMult > 0 ? metaMult : ratioMult
+        let bestMultiplierByGame = state.bestMultiplierByGame
+        if (Number.isFinite(settledMultiplier) && settledMultiplier > 0 && game && meta?.rollback !== true) {
+            const roundedMult = roundCents(settledMultiplier)
+            const nextBest: Record<string, number> = {
+                ...state.bestMultiplierByGame,
+                [game]: Math.max(state.bestMultiplierByGame[game] ?? 0, roundedMult),
+            }
+            if (typeof meta?.templateId === 'string' && meta.templateId.trim()) {
+                const tplKey = meta.templateId.trim().toLowerCase()
+                nextBest[tplKey] = Math.max(nextBest[tplKey] ?? 0, roundedMult)
+            }
+            bestMultiplierByGame = nextBest
+        }
+
+        let nextToasts = state.toasts
+        if (
+            amount > 0
+            && meta?.rollback !== true
+            && Number.isFinite(settledMultiplier)
+            && settledMultiplier > 0
+            && game
+        ) {
+            const unlockedChallenge = matchNewlyUnlockedChallenge(
+                game,
+                settledMultiplier,
+                state.claimedChallengeIds,
+                meta,
+            )
+            if (unlockedChallenge && !notifiedChallengeUnlockIds.has(unlockedChallenge.id)) {
+                notifiedChallengeUnlockIds.add(unlockedChallenge.id)
+                nextToasts = [
+                    ...state.toasts,
+                    {
+                        id: makeId('toast'),
+                        title: `🏆 Challenge Unlocked: ${unlockedChallenge.title}`,
+                        message: `🏆 Challenge Unlocked: ${unlockedChallenge.title} — Claim +${unlockedChallenge.rewardGc.toLocaleString('en-US')} GC in Missions!`,
+                        tone: 'success' as const,
+                        durationMs: 6000,
+                        createdAt: Date.now(),
+                    } satisfies ToastItem,
+                ].slice(-6)
+            }
+        }
+
         set({
             balance,
             bestMultiplierByGame,
             totalWon: state.totalWon + amount,
             history: [...state.history, ledgerEntry('return', amount, game, balance, meta)].slice(-MAX_HISTORY_ENTRIES),
+            toasts: nextToasts,
             sessionProfit: nextSessionProfit,
             sessionWins: nextSessionWins,
             sessionLosses: nextSessionLosses,
@@ -496,6 +627,7 @@ export const walletStore = create<WalletState>((set, get) => ({
 
     resetBalance() {
         pendingSessionStake = null
+        notifiedChallengeUnlockIds.clear()
         set({
             balance: STARTING_BALANCE,
             totalWagered: 0,
@@ -584,6 +716,80 @@ export const walletStore = create<WalletState>((set, get) => ({
                     title: title ? `Milestone: ${title}` : 'Milestone Claimed',
                     message: `+${reward.toLocaleString('en-US')} GC practice credits granted.`,
                     tone: 'success' as const,
+                    createdAt: Date.now(),
+                } satisfies ToastItem,
+            ].slice(-6),
+        })
+        return true
+    },
+
+    saveHitToFlexVault(hit) {
+        if (!hit || typeof hit !== 'object') return null
+        const game = typeof hit.game === 'string' ? hit.game.trim() : ''
+        const gameTitle = typeof hit.gameTitle === 'string' && hit.gameTitle.trim()
+            ? hit.gameTitle.trim()
+            : game.toUpperCase()
+        const multiplier = Number(hit.multiplier)
+        const payoutGc = Number(hit.payoutGc)
+        const stakeGc = Number(hit.stakeGc)
+        if (!game || !finitePositive(multiplier) || !finiteNonNegative(payoutGc)) return null
+
+        const id = typeof hit.id === 'string' && hit.id.trim() ? hit.id.trim() : makeId('flex')
+        const entry: FlexVaultHit = {
+            id,
+            game,
+            gameTitle,
+            multiplier: roundCents(multiplier),
+            payoutGc: roundCents(payoutGc),
+            stakeGc: finiteNonNegative(stakeGc) ? roundCents(stakeGc) : 0,
+            hitContext: typeof hit.hitContext === 'string' && hit.hitContext.trim() ? hit.hitContext.trim() : undefined,
+            hitSubdetail: typeof hit.hitSubdetail === 'string' && hit.hitSubdetail.trim() ? hit.hitSubdetail.trim() : undefined,
+            savedAt: Date.now(),
+            mascotUrl: typeof hit.mascotUrl === 'string' && hit.mascotUrl.trim() ? hit.mascotUrl.trim() : undefined,
+        }
+
+        set((state) => {
+            const withoutDup = state.flexVaultHits.filter((item) => item.id !== entry.id)
+            const nextHits = [entry, ...withoutDup]
+                .sort((a, b) => b.multiplier - a.multiplier || b.payoutGc - a.payoutGc || b.savedAt - a.savedAt)
+                .slice(0, MAX_FLEX_VAULT_HITS)
+            return { flexVaultHits: nextHits }
+        })
+        return entry
+    },
+
+    removeFlexVaultHit(id) {
+        if (!id) return
+        set((state) => ({
+            flexVaultHits: state.flexVaultHits.filter((item) => item.id !== id),
+        }))
+    },
+
+    claimChallengeBounty(challengeId, rewardGc, title) {
+        const cleanId = typeof challengeId === 'string' ? challengeId.trim() : ''
+        if (!cleanId || !finitePositive(rewardGc)) return false
+        const state = get()
+        if (state.claimedChallengeIds.includes(cleanId)) return false
+        const balance = roundCents(state.balance + rewardGc)
+        const cleanTitle = typeof title === 'string' && title.trim() ? title.trim() : cleanId
+        set({
+            balance,
+            claimedChallengeIds: [...state.claimedChallengeIds, cleanId],
+            history: [
+                ...state.history,
+                ledgerEntry('practice-credit', rewardGc, undefined, balance, {
+                    challengeId: cleanId,
+                    challengeTitle: cleanTitle,
+                }),
+            ].slice(-MAX_HISTORY_ENTRIES),
+            toasts: [
+                ...state.toasts,
+                {
+                    id: makeId('toast'),
+                    title: `🏆 Challenge Claimed: ${cleanTitle}`,
+                    message: `+${rewardGc.toLocaleString('en-US')} GC virtual practice bounty credited!`,
+                    tone: 'success' as const,
+                    durationMs: 4500,
                     createdAt: Date.now(),
                 } satisfies ToastItem,
             ].slice(-6),
@@ -876,6 +1082,9 @@ walletStore.subscribe((state) => {
         setIntroDismissed: _setIntroDismissed,
         resetDismissedIntros: _resetDismissedIntros,
         claimMilestone: _claimMilestone,
+        saveHitToFlexVault: _saveHitToFlexVault,
+        removeFlexVaultHit: _removeFlexVaultHit,
+        claimChallengeBounty: _claimChallengeBounty,
         resetSessionStats: _resetSessionStats,
         setAudioPrefs: _setAudioPrefs,
         setSfxVolume: _setSfxVolume,
@@ -907,6 +1116,9 @@ walletStore.subscribe((state) => {
     void _setIntroDismissed
     void _resetDismissedIntros
     void _claimMilestone
+    void _saveHitToFlexVault
+    void _removeFlexVaultHit
+    void _claimChallengeBounty
     void _resetSessionStats
     void _setAudioPrefs
     void _setSfxVolume

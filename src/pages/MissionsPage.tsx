@@ -21,6 +21,13 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react'
+import {
+  LIVE_CHALLENGES,
+  TOTAL_CHALLENGE_POOL_GC,
+  evaluateChallengeProgress,
+  type ChallengeCategory,
+  type ChallengeProgress,
+} from '../core/challenges'
 import { formatCredits } from '../core/format'
 import { playSound } from '../core/audio'
 import { useWalletStore } from '../core/walletStore'
@@ -75,8 +82,22 @@ const TRACK_META: Record<
   lifetime: { label: 'Lifetime', badge: 'Permanent Milestones', missions: LIFETIME_MISSIONS },
 }
 
+type BountyFilter = 'all' | ChallengeCategory | 'ready'
+
+const BOUNTY_FILTERS: readonly { id: BountyFilter; label: string }[] = [
+  { id: 'all', label: 'All (12)' },
+  { id: 'slots', label: 'Slots' },
+  { id: 'markets', label: 'Markets' },
+  { id: 'originals', label: 'Originals' },
+  { id: 'shows', label: 'Shows' },
+  { id: 'tables', label: 'Tables' },
+]
+
 export default function MissionsPage() {
   const history = useWalletStore((s) => s.history)
+  const bestMultiplierByGame = useWalletStore((s) => s.bestMultiplierByGame)
+  const claimedChallengeIds = useWalletStore((s) => s.claimedChallengeIds)
+  const claimChallengeBounty = useWalletStore((s) => s.claimChallengeBounty)
   const casesOpenedCount = useWalletStore((s) => s.casesOpenedCount)
   const totalWagered = useWalletStore((s) => s.totalWagered)
   const caseInventory = useWalletStore((s) => s.caseInventory)
@@ -96,7 +117,35 @@ export default function MissionsPage() {
   const claimDailyStreak = useProgressionStore((s) => s.claimDailyStreak)
 
   const [activeTrack, setActiveTrack] = useState<MissionTrack>('daily')
+  const [bountyFilter, setBountyFilter] = useState<BountyFilter>('all')
+  const [bountyBanner, setBountyBanner] = useState<string>('')
   const [banner, setBanner] = useState<string>('')
+
+  const challengeProgress = useMemo(
+    () => evaluateChallengeProgress(history, claimedChallengeIds, bestMultiplierByGame),
+    [history, claimedChallengeIds, bestMultiplierByGame],
+  )
+
+  const readyChallenges = useMemo(
+    () => challengeProgress.filter((item) => item.unlocked && !item.claimed),
+    [challengeProgress],
+  )
+
+  const claimedChallengesCount = useMemo(
+    () => challengeProgress.filter((item) => item.claimed).length,
+    [challengeProgress],
+  )
+
+  const totalReadyChallengeGc = useMemo(
+    () => readyChallenges.reduce((sum, item) => sum + item.challenge.rewardGc, 0),
+    [readyChallenges],
+  )
+
+  const filteredChallenges = useMemo(() => {
+    if (bountyFilter === 'all') return challengeProgress
+    if (bountyFilter === 'ready') return readyChallenges
+    return challengeProgress.filter((item) => item.challenge.category === bountyFilter)
+  }, [bountyFilter, challengeProgress, readyChallenges])
 
   const now = Date.now()
   const vipProgress = getVipProgress(totalWagered, bonusVipXp)
@@ -273,8 +322,331 @@ export default function MissionsPage() {
     )
   }
 
+  const handleClaimChallenge = (item: ChallengeProgress) => {
+    if (!item.unlocked || item.claimed) return
+    const ok = claimChallengeBounty(
+      item.challenge.id,
+      item.challenge.rewardGc,
+      item.challenge.title,
+    )
+    if (!ok) return
+    playSound('bigwin')
+    if (!reducedMotion) {
+      confetti({
+        particleCount: 80,
+        spread: 76,
+        origin: { y: 0.45 },
+        colors: ['#00e701', '#ffd43b', item.challenge.accent],
+      })
+    }
+    setBountyBanner(
+      `Bounty claimed! +${item.challenge.rewardGc.toLocaleString('en-US')} GC virtual practice credits added for "${item.challenge.title}".`,
+    )
+  }
+
+  const handleClaimAllChallenges = () => {
+    if (readyChallenges.length === 0) return
+    let claimedCount = 0
+    let totalGc = 0
+    for (const item of readyChallenges) {
+      const ok = claimChallengeBounty(
+        item.challenge.id,
+        item.challenge.rewardGc,
+        item.challenge.title,
+      )
+      if (ok) {
+        claimedCount += 1
+        totalGc += item.challenge.rewardGc
+      }
+    }
+    if (claimedCount === 0) return
+    playSound('bigwin')
+    if (!reducedMotion) {
+      confetti({
+        particleCount: 95,
+        spread: 84,
+        origin: { y: 0.45 },
+        colors: ['#00e701', '#ffd43b', '#38bdf8', '#f472b6'],
+      })
+    }
+    setBountyBanner(
+      `Claimed ${claimedCount} Live Multiplier ${claimedCount === 1 ? 'Bounty' : 'Bounties'} for +${totalGc.toLocaleString('en-US')} GC virtual practice credits!`,
+    )
+  }
+
   return (
     <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 text-[var(--text-primary)] sm:px-6 lg:px-8">
+      {/* Live Multiplier Challenges Bounty Board */}
+      <section
+        aria-label="Live Multiplier Challenges Bounty Board"
+        className="relative overflow-hidden rounded-3xl border border-amber-400/35 bg-[radial-gradient(ellipse_at_top_right,rgba(245,196,81,0.18),transparent_52%),radial-gradient(ellipse_at_bottom_left,rgba(0,231,1,0.12),transparent_55%),var(--bg-panel)] p-5 shadow-[0_22px_56px_rgba(0,0,0,0.46)] sm:p-6"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-5">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/45 bg-amber-400/15 px-3 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-amber-200">
+              <Trophy className="h-3.5 w-3.5" />
+              Bounty Board · Virtual Practice GC
+            </div>
+            <h1 className="mt-2.5 text-2xl font-black tracking-tight text-white sm:text-3xl">
+              🏆 Live Multiplier Challenges
+            </h1>
+            <p className="mt-1.5 max-w-2xl text-xs leading-5 text-[var(--text-secondary)] sm:text-sm">
+              Hit target multipliers across GamPo&apos;s 12 flagship arenas to unlock instant virtual
+              practice GC bounties. Progress updates live from your round ledger.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:min-w-[270px]">
+            <div className="rounded-2xl border border-amber-300/25 bg-[var(--bg-canvas)]/85 px-4 py-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Bounty Pool
+              </p>
+              <p className="mt-1 font-mono text-lg font-black text-[var(--accent-gold)] tabular-nums">
+                +{TOTAL_CHALLENGE_POOL_GC.toLocaleString('en-US')} GC
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[#00e701]/25 bg-[var(--bg-canvas)]/85 px-4 py-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Claimed
+              </p>
+              <p className="mt-1 font-mono text-lg font-black text-[#00e701] tabular-nums">
+                {claimedChallengesCount} / {LIVE_CHALLENGES.length}
+              </p>
+              <p className="text-[10px] text-[var(--text-muted)]">
+                {readyChallenges.length} ready to claim
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Category Filters + Claim All Bounties */}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {BOUNTY_FILTERS.map((tab) => {
+              const active = bountyFilter === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    playSound('click')
+                    setBountyFilter(tab.id)
+                  }}
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                    active
+                      ? 'border-amber-300/70 bg-amber-400/20 text-amber-100 shadow-sm'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)]/80 text-[var(--text-secondary)] hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              )
+            })}
+            {readyChallenges.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  setBountyFilter('ready')
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black transition ${
+                  bountyFilter === 'ready'
+                    ? 'border-[#00e701] bg-[#00e701]/20 text-[#00e701]'
+                    : 'border-[#00e701]/45 bg-[#00e701]/10 text-[#00e701] hover:bg-[#00e701]/20'
+                }`}
+              >
+                <span className="h-2 w-2 rounded-full bg-[#00e701] shadow-[0_0_8px_#00e701]" />
+                Ready ({readyChallenges.length})
+              </button>
+            )}
+          </div>
+
+          {readyChallenges.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClaimAllChallenges}
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#00c74d] to-[#00e701] px-4 py-2 text-xs font-black uppercase tracking-wider text-[#04180b] shadow-[0_0_24px_rgba(0,231,1,0.34)] transition hover:brightness-110"
+            >
+              <Gift className="h-4 w-4" />
+              Claim All Bounties (+{totalReadyChallengeGc.toLocaleString('en-US')} GC)
+            </button>
+          )}
+        </div>
+
+        {bountyBanner && (
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#00e701]/50 bg-[#00e701]/12 px-4 py-2.5 text-xs font-bold text-[#00e701]">
+            <Trophy className="h-4 w-4 shrink-0" />
+            <span>{bountyBanner}</span>
+          </div>
+        )}
+
+        {/* 12 Challenge Bounty Cards */}
+        <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {filteredChallenges.map((item) => {
+            const { challenge, bestMultiplier, unlocked, claimed, progressPct } = item
+            const canClaim = unlocked && !claimed
+            return (
+              <article
+                key={challenge.id}
+                className={`group flex flex-col justify-between overflow-hidden rounded-2xl border transition ${
+                  claimed
+                    ? 'border-emerald-500/35 bg-[var(--bg-canvas)]/70'
+                    : canClaim
+                      ? 'border-[#00e701]/80 bg-gradient-to-b from-[#00e701]/14 to-[var(--bg-canvas)]/95 shadow-[0_0_28px_rgba(0,231,1,0.18)]'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)]/88 hover:border-white/25'
+                }`}
+              >
+                <div>
+                  {/* Cover Thumbnail + Target Multiplier Pill */}
+                  <div className="relative h-28 w-full overflow-hidden bg-slate-950">
+                    <img
+                      src={challenge.cover}
+                      alt={challenge.gameTitle}
+                      loading="lazy"
+                      className="h-full w-full object-cover object-center transition duration-500 group-hover:scale-105"
+                    />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[var(--bg-canvas)] via-black/45 to-black/20" />
+
+                    <div className="absolute left-3 top-2.5 flex items-center gap-1.5">
+                      <span
+                        className="rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-black shadow-lg backdrop-blur-md"
+                        style={{
+                          borderColor: `${challenge.accent}99`,
+                          backgroundColor: 'rgba(8, 12, 24, 0.84)',
+                          color: challenge.accent,
+                        }}
+                      >
+                        Target {challenge.targetLabel}
+                      </span>
+                    </div>
+
+                    <div className="absolute right-3 top-2.5">
+                      {claimed ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-950/85 px-2.5 py-0.5 text-[10px] font-black uppercase text-emerald-300 backdrop-blur-md">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Claimed
+                        </span>
+                      ) : canClaim ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#00e701] px-2.5 py-0.5 text-[10px] font-black uppercase text-[#04180b] shadow-[0_0_14px_rgba(0,231,1,0.55)]">
+                          <Sparkles className="h-3 w-3" />
+                          Unlocked
+                        </span>
+                      ) : (
+                        <span className="rounded-full border border-white/15 bg-black/70 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-slate-200 backdrop-blur-md">
+                          {challenge.tier}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="absolute bottom-2 left-3 right-3 flex items-end justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-[10px] font-extrabold uppercase tracking-wider text-slate-300">
+                          {challenge.gameTitle}
+                        </p>
+                        <h2 className="truncate text-base font-black text-white drop-shadow">
+                          {challenge.title}
+                        </h2>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Description + Live Progress Bar */}
+                  <div className="p-4 pb-3">
+                    <p className="min-h-[34px] text-xs leading-4.5 text-[var(--text-secondary)]">
+                      {challenge.description}
+                    </p>
+
+                    <div className="mt-3">
+                      <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold tabular-nums">
+                        <span className="text-[var(--text-secondary)]">
+                          Best:{' '}
+                          <strong className="font-mono text-white">
+                            {bestMultiplier.toFixed(2)}×
+                          </strong>{' '}
+                          / {challenge.targetMultiplier}×
+                        </span>
+                        <span
+                          className="font-mono font-black"
+                          style={{ color: unlocked ? '#00e701' : challenge.accent }}
+                        >
+                          {progressPct}%
+                        </span>
+                      </div>
+                      <div className="h-2.5 overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/10">
+                        <motion.div
+                          initial={reducedMotion ? false : { width: 0 }}
+                          animate={{ width: `${progressPct}%` }}
+                          transition={{ duration: 0.45, ease: 'easeOut' }}
+                          className="h-full rounded-full"
+                          style={{
+                            background: unlocked
+                              ? 'linear-gradient(90deg, #00c74d, #00e701)'
+                              : `linear-gradient(90deg, ${challenge.accent}, #ffd43b)`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Reward + Claim or 1-Click Play CTA */}
+                <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-black/20 px-4 py-3">
+                  <div>
+                    <span className="block text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Practice Bounty
+                    </span>
+                    <strong className="font-mono text-sm font-black text-[var(--accent-gold)] tabular-nums">
+                      +{challenge.rewardGc.toLocaleString('en-US')} GC
+                    </strong>
+                  </div>
+
+                  {canClaim ? (
+                    <button
+                      type="button"
+                      onClick={() => handleClaimChallenge(item)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#00c74d] to-[#00e701] px-3.5 py-2 text-xs font-black text-[#04180b] shadow-[0_0_20px_rgba(0,231,1,0.4)] transition hover:brightness-110 active:scale-[0.98]"
+                    >
+                      <Gift className="h-3.5 w-3.5" />
+                      Claim +{challenge.rewardGc.toLocaleString('en-US')} GC
+                    </button>
+                  ) : claimed ? (
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Claimed
+                      </span>
+                      <Link
+                        to={challenge.route}
+                        className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[var(--bg-panel)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--text-secondary)] transition hover:border-white/25 hover:text-white"
+                      >
+                        Play →
+                      </Link>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      {challenge.gameSlugs.includes('poker') && (
+                        <Link
+                          to="/poker"
+                          className="inline-flex items-center rounded-xl border border-white/12 bg-[var(--bg-panel)] px-2.5 py-2 text-[11px] font-bold text-[var(--text-secondary)] transition hover:border-amber-300/60 hover:text-amber-200"
+                        >
+                          Poker
+                        </Link>
+                      )}
+                      <Link
+                        to={challenge.route}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[var(--bg-panel)] px-3.5 py-2 text-xs font-black text-white transition hover:border-[#00e701]/70 hover:bg-[#00e701]/10 hover:text-[#00e701]"
+                      >
+                        Play →
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      </section>
+
       {/* 7-Day Practice Streak Ladder Banner */}
       <section className="relative overflow-hidden rounded-3xl border border-[#00e701]/35 bg-[radial-gradient(ellipse_at_top_left,rgba(0,231,1,0.14),transparent_55%),radial-gradient(ellipse_at_bottom_right,rgba(192,132,252,0.14),transparent_55%),var(--bg-panel)] p-5 shadow-[0_20px_50px_rgba(0,0,0,0.42)] sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -401,9 +773,9 @@ export default function MissionsPage() {
                 {scaleBracket.label}
               </Link>
             </div>
-            <h1 className="mt-3 text-3xl font-black tracking-tight sm:text-4xl">
+            <h2 className="mt-3 text-3xl font-black tracking-tight sm:text-4xl">
               Missions & Achievements
-            </h1>
+            </h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
               Track VIP-scaled Daily quests, Weekly challenges, and High-Roller Lifetime milestones
               live from your local practice ledger. Claim virtual practice GC instantly once any

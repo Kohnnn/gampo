@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Rocket, Sparkles } from 'lucide-react'
+import { Flame, Rocket, Sparkles, Ticket, Users } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import {
@@ -21,6 +21,7 @@ import type { BetResult } from '../../core/types'
 type FeedEntry = {
   id: string
   name: string
+  stake: number
   targetMultiplier: number
   collected: boolean
 }
@@ -30,8 +31,21 @@ type CrashPill = {
   value: number
 }
 
+type CrashTicketId = 'A' | 'B'
+type CrashTicketStatus = 'idle' | 'flying' | 'collected' | 'busted'
+
+type CrashTicket = {
+  id: CrashTicketId
+  stake: number
+  autoTarget: number | null
+  status: CrashTicketStatus
+  exitMultiplier: number | null
+  payout: number
+}
+
 type CashoutCallout = {
   id: number
+  ticketLabel: string | null
   multiplier: number
   payout: number
   profit: number
@@ -58,13 +72,29 @@ const REGIME_PILL_STYLES: Record<CrashRegimeId, { active: string; dot: string }>
   },
 }
 
-const PRACTICE_BOT_NAMES = ['Nova', 'Kestrel', 'Miko', 'Atlas', 'Vex', 'Sora']
+const PRACTICE_BOT_NAMES = [
+  '@Kuroha',
+  '@Vega',
+  '@Sable',
+  '@Kaito',
+  '@Nyx',
+  '@Riven',
+  '@Sora',
+] as const
+
+const TICKET_B_AUTO_PRESETS = [3, 5, 10, 25] as const
 
 function readDockStake(fallback: number): number {
   if (typeof document === 'undefined') return fallback
   const el = document.getElementById('stake-crash') as HTMLInputElement | null
   const val = Number(el?.value)
   return Number.isFinite(val) && val > 0 ? val : fallback
+}
+
+function classifyCrashTier(value: number): 'cold' | 'hot' | 'moon' {
+  if (value >= 10) return 'moon'
+  if (value >= 2) return 'hot'
+  return 'cold'
 }
 
 export function CrashGame() {
@@ -83,11 +113,16 @@ export function CrashGame() {
   const [multiplier, setMultiplier] = useState(1)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [crashAt, setCrashAt] = useState(2.4)
+
+  // Ticket A configuration (uses BetDock stake)
   const [autoTarget, setAutoTarget] = useState(2)
+  // Ticket B independent dual-cockpit configuration
   const [dual, setDual] = useState(false)
   const [secondStake, setSecondStake] = useState(10)
-  const [roundStake, setRoundStake] = useState(0)
-  const [secondRoundStake, setSecondRoundStake] = useState(0)
+  const [ticketBAutoEnabled, setTicketBAutoEnabled] = useState(false)
+  const [ticketBAutoTarget, setTicketBAutoTarget] = useState(5)
+
+  const [tickets, setTickets] = useState<CrashTicket[]>([])
   const [results, setResults] = useState<BetResult[]>([])
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [historyPills, setHistoryPills] = useState<CrashPill[]>([])
@@ -101,6 +136,23 @@ export function CrashGame() {
   const strategyStakeRef = useRef(10)
   const outcomeSeqRef = useRef(0)
   const flightStartRef = useRef(0)
+  const activeRef = useRef(false)
+  const crashedRef = useRef(false)
+  const crashAtRef = useRef(2.4)
+  const multiplierRef = useRef(1)
+  const ticketsRef = useRef<CrashTicket[]>([])
+  const flightClosedRef = useRef(true)
+  const triggeredBotsRef = useRef<Set<string>>(new Set())
+  const badgeTimersRef = useRef<number[]>([])
+  const cashoutCalloutTimerRef = useRef<number | null>(null)
+  const cashoutFlashTimerRef = useRef<number | null>(null)
+  const autoResolveRef = useRef<((res: { profit: number; won: boolean }) => void) | null>(null)
+  const bonusBgmActiveRef = useRef(false)
+
+  activeRef.current = active
+  crashedRef.current = crashed
+  crashAtRef.current = crashAt
+  multiplierRef.current = multiplier
 
   const handleApplyStrategyStake = useCallback((nextStake: number) => {
     const safe = round2(Math.max(1, nextStake))
@@ -108,15 +160,10 @@ export function CrashGame() {
     lastStakeRef.current = safe
     setStrategyStake(safe)
   }, [])
-  const triggeredBotsRef = useRef<Set<string>>(new Set())
-  const badgeTimersRef = useRef<number[]>([])
-  const cashoutCalloutTimerRef = useRef<number | null>(null)
-  const autoResolveRef = useRef<((res: { profit: number; won: boolean }) => void) | null>(null)
-  const bonusBgmActiveRef = useRef(false)
 
   const pushPopBadge = useCallback(
     (badge: CrashPopBadge) => {
-      setPopBadges((current) => [...current.slice(-4), badge])
+      setPopBadges((current) => [...current.slice(-6), badge])
       const timer = window.setTimeout(() => {
         setPopBadges((current) => current.filter((item) => item.id !== badge.id))
       }, turboMode ? 520 : 1250)
@@ -131,6 +178,10 @@ export function CrashGame() {
     if (cashoutCalloutTimerRef.current !== null) {
       window.clearTimeout(cashoutCalloutTimerRef.current)
       cashoutCalloutTimerRef.current = null
+    }
+    if (cashoutFlashTimerRef.current !== null) {
+      window.clearTimeout(cashoutFlashTimerRef.current)
+      cashoutFlashTimerRef.current = null
     }
   }, [])
 
@@ -163,7 +214,7 @@ export function CrashGame() {
     return () => window.clearInterval(timer)
   }, [active, crashed, crashAt, reducedMotion, turboMode])
 
-  // Pop practice player collect badges cleanly off the curve as multiplier crosses their targets
+  // Pop deterministic floor rider parachute eject badges off the curve
   useEffect(() => {
     if (!active || crashed || feed.length === 0) return
     const newlyCollected: FeedEntry[] = []
@@ -188,129 +239,233 @@ export function CrashGame() {
     }
   }, [active, crashed, crashAt, feed, multiplier, pushPopBadge])
 
-  const collectReturn = useCallback(() => {
-    if (!active || crashed) return
-    const exitMultiplier = Math.max(1, multiplier)
+  const finalizeFlight = useCallback((finalTickets: CrashTicket[], finalCrashPoint: number) => {
+    if (flightClosedRef.current) return
+    flightClosedRef.current = true
+    activeRef.current = false
     setActive(false)
-    setCashoutFlash(true)
-    window.setTimeout(() => setCashoutFlash(false), turboMode ? 320 : 850)
-    playSound('cashout')
-
-    pushPopBadge({
-      id: `pop-you-${Date.now()}`,
-      name: 'YOU',
-      multiplier: exitMultiplier,
-      isPlayer: true,
-    })
-
     const now = Date.now()
-    const stakes = [roundStake, secondRoundStake].filter((stake) => stake > 0)
-    let totalStake = 0
-    let totalPayout = 0
-    const wins = stakes.map((stake, index) => {
-      const payout = round2(stake * exitMultiplier)
-      totalStake += stake
-      totalPayout += payout
-      creditReturn(payout, 'crash', { multiplier: exitMultiplier, line: index + 1 })
-      return {
-        id: `crash-${now}-${index}`,
-        game: 'crash' as const,
-        stake,
+    setHistoryPills((current) => [{ id: `pill-${now}`, value: finalCrashPoint }, ...current].slice(0, 24))
+
+    const totalStake = round2(finalTickets.reduce((sum, t) => sum + t.stake, 0))
+    const totalPayout = round2(finalTickets.reduce((sum, t) => sum + t.payout, 0))
+    const netProfit = round2(totalPayout - totalStake)
+    const won = netProfit >= 0 && totalPayout > 0
+
+    const resolve = autoResolveRef.current
+    if (resolve) {
+      autoResolveRef.current = null
+      resolve({ profit: netProfit, won })
+    }
+    outcomeSeqRef.current += 1
+    setLastOutcome({ id: outcomeSeqRef.current, won, profit: netProfit })
+  }, [])
+
+  const collectTicket = useCallback(
+    (ticketId: CrashTicketId, exactMultiplier?: number) => {
+      if (!activeRef.current || crashedRef.current) return false
+      const idx = ticketsRef.current.findIndex((t) => t.id === ticketId && t.status === 'flying')
+      if (idx < 0) return false
+
+      const targetTicket = ticketsRef.current[idx]
+      const exitMultiplier = Math.max(
+        1,
+        round2(
+          typeof exactMultiplier === 'number' && Number.isFinite(exactMultiplier)
+            ? Math.min(multiplierRef.current, exactMultiplier)
+            : multiplierRef.current,
+        ),
+      )
+      const payout = round2(targetTicket.stake * exitMultiplier)
+      const profit = round2(payout - targetTicket.stake)
+
+      const updatedTickets = ticketsRef.current.map((t, i) =>
+        i === idx
+          ? {
+              ...t,
+              status: 'collected' as const,
+              exitMultiplier,
+              payout,
+            }
+          : t,
+      )
+      ticketsRef.current = updatedTickets
+      setTickets(updatedTickets)
+
+      creditReturn(payout, 'crash', {
+        multiplier: exitMultiplier,
+        line: ticketId === 'A' ? 1 : 2,
+        ticket: ticketId,
+      })
+
+      setCashoutFlash(true)
+      if (cashoutFlashTimerRef.current !== null) {
+        window.clearTimeout(cashoutFlashTimerRef.current)
+      }
+      cashoutFlashTimerRef.current = window.setTimeout(() => {
+        setCashoutFlash(false)
+        cashoutFlashTimerRef.current = null
+      }, turboMode ? 280 : 620)
+      playSound('cashout')
+
+      const isDualFlight = updatedTickets.length > 1
+      const now = Date.now()
+      pushPopBadge({
+        id: `pop-you-${ticketId}-${now}`,
+        name: isDualFlight ? `YOU · ${ticketId}` : 'YOU',
+        multiplier: exitMultiplier,
+        isPlayer: true,
+      })
+
+      const winResult: BetResult = {
+        id: `crash-${now}-${ticketId}`,
+        game: 'crash',
+        stake: targetTicket.stake,
         payout,
-        net: round2(payout - stake),
+        net: profit,
         multiplier: exitMultiplier,
         won: true,
         createdAt: now,
+        meta: { ticket: ticketId },
       }
-    })
-    setResults((current) => [...wins, ...current].slice(0, 10))
-    setHistoryPills((current) => [{ id: `pill-${now}`, value: crashAt }, ...current].slice(0, 14))
-    const totalProfit = round2(totalPayout - totalStake)
-    const exitRegime = getCrashRegime(exitMultiplier)
-    if (cashoutCalloutTimerRef.current !== null) {
-      window.clearTimeout(cashoutCalloutTimerRef.current)
-    }
-    setCashoutCallout({
-      id: now,
-      multiplier: exitMultiplier,
-      payout: round2(totalPayout),
-      profit: totalProfit,
-      regimeLabel: exitRegime.label,
-      isBig: exitMultiplier >= 5,
-    })
-    cashoutCalloutTimerRef.current = window.setTimeout(() => {
-      setCashoutCallout(null)
-      cashoutCalloutTimerRef.current = null
-    }, turboMode ? 1100 : 2500)
-    if (exitMultiplier >= getBigWinThreshold('crash')) {
-      setBigWin({ amount: round2(totalPayout), multiplier: exitMultiplier })
-      playSound('bigwin')
-    }
+      setResults((current) => [winResult, ...current].slice(0, 12))
 
-    const resolve = autoResolveRef.current
-    if (resolve) {
-      autoResolveRef.current = null
-      resolve({ profit: round2(totalPayout - totalStake), won: true })
-    }
-    outcomeSeqRef.current += 1
-    setLastOutcome({ id: outcomeSeqRef.current, won: true, profit: totalProfit })
-  }, [active, crashAt, crashed, creditReturn, multiplier, pushPopBadge, roundStake, secondRoundStake, turboMode])
+      const exitRegime = getCrashRegime(exitMultiplier)
+      if (cashoutCalloutTimerRef.current !== null) {
+        window.clearTimeout(cashoutCalloutTimerRef.current)
+      }
+      setCashoutCallout({
+        id: now,
+        ticketLabel: isDualFlight ? `TICKET ${ticketId}` : null,
+        multiplier: exitMultiplier,
+        payout,
+        profit,
+        regimeLabel: exitRegime.label,
+        isBig: exitMultiplier >= 5,
+      })
+      cashoutCalloutTimerRef.current = window.setTimeout(() => {
+        setCashoutCallout(null)
+        cashoutCalloutTimerRef.current = null
+      }, turboMode ? 1100 : 2400)
 
-  // Crash bust trigger
+      if (exitMultiplier >= getBigWinThreshold('crash')) {
+        setBigWin({ amount: payout, multiplier: exitMultiplier })
+        playSound('bigwin')
+      }
+
+      const anyStillFlying = updatedTickets.some((t) => t.status === 'flying')
+      if (!anyStillFlying) {
+        finalizeFlight(updatedTickets, crashAtRef.current)
+      }
+      return true
+    },
+    [creditReturn, finalizeFlight, pushPopBadge, turboMode],
+  )
+
+  const collectAllFlying = useCallback(() => {
+    if (!activeRef.current || crashedRef.current) return
+    const flyingIds = ticketsRef.current.filter((t) => t.status === 'flying').map((t) => t.id)
+    for (const id of flyingIds) {
+      collectTicket(id)
+    }
+  }, [collectTicket])
+
+  // Independent Auto-Target collect triggers for Ticket A & Ticket B
+  useEffect(() => {
+    if (!active || crashed || multiplier >= crashAt) return
+    const flying = ticketsRef.current.filter((t) => t.status === 'flying')
+    for (const ticket of flying) {
+      if (ticket.autoTarget !== null && multiplier >= ticket.autoTarget) {
+        collectTicket(ticket.id, ticket.autoTarget)
+      }
+    }
+  }, [active, crashed, multiplier, crashAt, collectTicket])
+
+  // Crash bust trigger — settles any still-flying tickets as losses
   useEffect(() => {
     if (!active || crashed || multiplier < crashAt) return
+    crashedRef.current = true
     setCrashed(true)
-    setActive(false)
     playSound('explode')
     const now = Date.now()
-    const stakes = [roundStake, secondRoundStake].filter((stake) => stake > 0)
-    const losses: BetResult[] = stakes.map((stake, index) => ({
-      id: `crash-${now}-${index}`,
-      game: 'crash',
-      stake,
-      payout: 0,
-      net: -stake,
-      multiplier: crashAt,
-      won: false,
-      createdAt: now,
-      meta: { outcome: 'burst' },
-    }))
-    setResults((current) => [...losses, ...current].slice(0, 10))
-    setHistoryPills((current) => [{ id: `pill-${now}`, value: crashAt }, ...current].slice(0, 14))
 
-    const totalLost = round2(stakes.reduce((sum, s) => sum + s, 0))
-    const resolve = autoResolveRef.current
-    if (resolve) {
-      autoResolveRef.current = null
-      resolve({ profit: -totalLost, won: false })
+    const losses: BetResult[] = []
+    const bustedTickets = ticketsRef.current.map((t) => {
+      if (t.status !== 'flying') return t
+      losses.push({
+        id: `crash-${now}-${t.id}`,
+        game: 'crash',
+        stake: t.stake,
+        payout: 0,
+        net: -t.stake,
+        multiplier: crashAt,
+        won: false,
+        createdAt: now,
+        meta: { outcome: 'burst', ticket: t.id },
+      })
+      return {
+        ...t,
+        status: 'busted' as const,
+        exitMultiplier: crashAt,
+        payout: 0,
+      }
+    })
+    ticketsRef.current = bustedTickets
+    setTickets(bustedTickets)
+    if (losses.length > 0) {
+      setResults((current) => [...losses, ...current].slice(0, 12))
     }
-    outcomeSeqRef.current += 1
-    setLastOutcome({ id: outcomeSeqRef.current, won: false, profit: -totalLost })
-  }, [active, crashed, multiplier, crashAt, roundStake, secondRoundStake])
-
-  // Auto Target collect trigger
-  useEffect(() => {
-    if (!active || crashed || multiplier < autoTarget || multiplier >= crashAt) return
-    collectReturn()
-  }, [active, crashed, multiplier, autoTarget, crashAt, collectReturn])
+    finalizeFlight(bustedTickets, crashAt)
+  }, [active, crashed, multiplier, crashAt, finalizeFlight])
 
   const startRound = useCallback(
     (stake: number) => {
-      if (active) return false
+      if (activeRef.current) return false
       const liveBal = useWalletStore.getState().balance
-      const second = dual ? Math.max(1, Math.min(secondStake, liveBal - stake)) : 0
-      const total = stake + second
-      if (total > liveBal || !placeStake(stake, 'crash') || (second > 0 && !placeStake(second, 'crash'))) {
+      const safeStakeA = round2(Math.max(1, stake))
+      const armedSecond = dual ? round2(Math.max(1, secondStake)) : 0
+      const totalRequired = round2(safeStakeA + armedSecond)
+
+      if (totalRequired > liveBal) {
+        playSound('lose', { volumeScale: 0.35 })
         return false
       }
-      lastStakeRef.current = stake
-      strategyStakeRef.current = stake
-      setStrategyStake(stake)
+      if (!placeStake(safeStakeA, 'crash')) return false
+      if (armedSecond > 0 && !placeStake(armedSecond, 'crash')) {
+        creditReturn(safeStakeA, 'crash', { refund: true })
+        return false
+      }
+
+      lastStakeRef.current = safeStakeA
+      strategyStakeRef.current = safeStakeA
+      setStrategyStake(safeStakeA)
+
       const stopRoll = nextRoll('crash:stop')
       const rtpLift = effectiveRtpPct / 97
       const rawStop = 1.05 + Math.pow(Math.max(0.015, 1 - stopRoll.roll), -0.45) * 0.62
       const generatedStop = Number((rawStop * rtpLift).toFixed(2))
       const cappedStop = Math.min(1000, Math.max(1.08, generatedStop))
+
+      const initialTickets: CrashTicket[] = [
+        {
+          id: 'A',
+          stake: safeStakeA,
+          autoTarget,
+          status: 'flying',
+          exitMultiplier: null,
+          payout: 0,
+        },
+      ]
+      if (armedSecond > 0) {
+        initialTickets.push({
+          id: 'B',
+          stake: armedSecond,
+          autoTarget: ticketBAutoEnabled ? ticketBAutoTarget : null,
+          status: 'flying',
+          exitMultiplier: null,
+          payout: 0,
+        })
+      }
 
       triggeredBotsRef.current = new Set()
       if (cashoutCalloutTimerRef.current !== null) {
@@ -319,26 +474,59 @@ export function CrashGame() {
       }
       setCashoutCallout(null)
       setPopBadges([])
+      crashAtRef.current = cappedStop
+      multiplierRef.current = 1
+      crashedRef.current = false
+      flightClosedRef.current = false
+      ticketsRef.current = initialTickets
+
       setCrashAt(cappedStop)
       setMultiplier(1)
       setElapsedSeconds(0)
       setCrashed(false)
       setCashoutFlash(false)
-      setRoundStake(stake)
-      setSecondRoundStake(second)
+      setTickets(initialTickets)
+
+      const roundNow = Date.now()
+      // Deterministic floor riders spanning safe exits (1.2x-2.8x) to moon riders (3x-16x)
       setFeed(
-        PRACTICE_BOT_NAMES.slice(0, 5).map((name, index) => ({
-          id: `feed-${Date.now()}-${index}`,
-          name,
-          targetMultiplier: Number(nextRange(`crash:feed:${index}`, 1.18, Math.min(6.5, cappedStop * 1.45)).toFixed(2)),
-          collected: false,
-        })),
+        PRACTICE_BOT_NAMES.map((name, index) => {
+          const bandMax =
+            index < 3
+              ? Math.min(3.4, Math.max(1.35, cappedStop * 1.15))
+              : index < 5
+                ? Math.min(8.8, Math.max(2.2, cappedStop * 1.4))
+                : Math.min(18.5, Math.max(4.5, cappedStop * 1.65))
+          const bandMin = index < 3 ? 1.18 : index < 5 ? 1.9 : 3.6
+          const targetMult = Number(
+            nextRange(`crash:feed:${roundNow}:${index}`, bandMin, Math.max(bandMin + 0.15, bandMax)).toFixed(2),
+          )
+          const riderStake = Math.round(nextRange(`crash:feed-stake:${roundNow}:${index}`, 25, 450) / 5) * 5
+          return {
+            id: `feed-${roundNow}-${index}`,
+            name,
+            stake: riderStake,
+            targetMultiplier: targetMult,
+            collected: false,
+          }
+        }),
       )
+
+      activeRef.current = true
       setActive(true)
       playSound('tick')
       return true
     },
-    [active, dual, effectiveRtpPct, placeStake, secondStake],
+    [
+      autoTarget,
+      creditReturn,
+      dual,
+      effectiveRtpPct,
+      placeStake,
+      secondStake,
+      ticketBAutoEnabled,
+      ticketBAutoTarget,
+    ],
   )
 
   const handleAutoTick = useCallback(async () => {
@@ -356,26 +544,63 @@ export function CrashGame() {
     return startRound(strategyStakeRef.current)
   }, [startRound])
 
+  // Spacebar: dismiss big win -> eject next active flying ticket (A then B) -> start flight
   useGameSpacebar(() => {
     if (bigWin) {
       setBigWin(null)
       return
     }
-    if (active && !crashed) {
-      collectReturn()
+    if (activeRef.current && !crashedRef.current) {
+      const nextFlying = ticketsRef.current.find((t) => t.status === 'flying')
+      if (nextFlying) {
+        collectTicket(nextFlying.id)
+      }
       return
     }
-    if (!active) {
+    if (!activeRef.current) {
       startRound(readDockStake(lastStakeRef.current))
     }
   }, Boolean(bigWin) || !active || !crashed)
+
+  // Crash Distribution counts over recent flights (<2x Cold, 2x-10x Hot, 10x+ Moon)
+  const distribution = useMemo(() => {
+    let cold = 0
+    let hot = 0
+    let moon = 0
+    for (const pill of historyPills) {
+      const tier = classifyCrashTier(pill.value)
+      if (tier === 'moon') moon += 1
+      else if (tier === 'hot') hot += 1
+      else cold += 1
+    }
+    return { cold, hot, moon, total: historyPills.length }
+  }, [historyPills])
+
+  const flyingTickets = useMemo(
+    () => tickets.filter((t) => t.status === 'flying'),
+    [tickets],
+  )
+  const totalFlyingReturn = useMemo(
+    () => round2(flyingTickets.reduce((sum, t) => sum + t.stake * multiplier, 0)),
+    [flyingTickets, multiplier],
+  )
+
+  // Subtle GPU-composited thruster camera shake above 5x
+  const thrusterShakeAmp =
+    active && !crashed && !reducedMotion && multiplier >= 5
+      ? multiplier >= 15
+        ? 2.2
+        : multiplier >= 10
+          ? 1.7
+          : 1.15
+      : 0
 
   return (
     <GameWorkspace
       game="crash"
       onPlay={(stake) => startRound(stake)}
       activeRound={active}
-      onCashOut={active ? collectReturn : undefined}
+      onCashOut={active && flyingTickets.length > 0 ? collectAllFlying : undefined}
       supportsAuto
       onAutoTick={handleAutoTick}
       expectedMultiplier={active ? multiplier : autoTarget}
@@ -384,16 +609,23 @@ export function CrashGame() {
       onStakeChange={handleApplyStrategyStake}
       betDockChildren={
         <div className="space-y-2.5">
-          <div>
-            <div className="mb-1 flex items-center justify-between text-[11px]">
-              <label htmlFor="crash-auto-target" className="font-semibold text-[var(--text-secondary)]">
-                Auto Target
+          {/* Ticket A Auto Target */}
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/65 p-2.5 space-y-2">
+            <div className="flex items-center justify-between text-[11px]">
+              <label
+                htmlFor="crash-auto-target"
+                className="inline-flex items-center gap-1.5 font-extrabold text-[var(--text-primary)]"
+              >
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-[var(--accent-primary)]/20 text-[10px] font-black text-[var(--accent-primary)]">
+                  A
+                </span>
+                <span>{dual ? 'Ticket A Auto' : 'Auto Target'}</span>
               </label>
               <span className="font-bold text-[var(--text-muted)] tabular-nums">
                 {autoTarget.toFixed(2)}×
               </span>
             </div>
-            <div className="flex items-center rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 focus-within:border-[var(--accent-secondary)]">
+            <div className="flex items-center rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-1.5 focus-within:border-[var(--accent-secondary)]">
               <input
                 id="crash-auto-target"
                 type="number"
@@ -409,54 +641,195 @@ export function CrashGame() {
               />
               <span className="text-xs font-bold text-[var(--text-muted)]">×</span>
             </div>
+
+            <div className="grid grid-cols-4 gap-1">
+              {[1.5, 2, 3, 5].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  disabled={active}
+                  onClick={() => {
+                    playSound('click')
+                    setAutoTarget(preset)
+                  }}
+                  className={`rounded-md border py-1 text-[11px] font-bold tabular-nums transition ${
+                    Math.abs(autoTarget - preset) < 0.01
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                      : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {preset}×
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="grid grid-cols-4 gap-1">
-            {[1.5, 2, 3, 5].map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                disabled={active}
-                onClick={() => {
-                  playSound('click')
-                  setAutoTarget(preset)
-                }}
-                className={`rounded-md border py-1 text-[11px] font-bold tabular-nums transition ${
-                  Math.abs(autoTarget - preset) < 0.01
-                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
-                    : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {preset}×
-              </button>
-            ))}
-          </div>
-
-          <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-secondary)]">
-            <span className="font-semibold">Dual Line Stake</span>
-            <input
-              type="checkbox"
-              checked={dual}
-              disabled={active}
-              onChange={(event) => setDual(event.target.checked)}
-              className="accent-[var(--accent-primary)]"
-            />
-          </label>
-
-          {dual && (
-            <label className="block text-[11px] font-semibold text-[var(--text-muted)]">
-              Second Line (GC)
+          {/* Dual-Bet Cockpit Arming Switch for Ticket B */}
+          <div
+            className={`rounded-xl border p-2.5 transition ${
+              dual
+                ? 'border-amber-400/55 bg-amber-500/[0.06]'
+                : 'border-[var(--border)] bg-[var(--bg-input)]/75'
+            }`}
+          >
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+              <span className="inline-flex items-center gap-1.5 font-extrabold text-[var(--text-primary)]">
+                <Ticket className={`h-3.5 w-3.5 ${dual ? 'text-amber-300' : 'text-[var(--text-muted)]'}`} />
+                <span>Dual-Bet Cockpit (Ticket B)</span>
+              </span>
               <input
-                type="number"
-                min={1}
-                max={Math.max(1, balance)}
+                type="checkbox"
+                checked={dual}
                 disabled={active}
-                value={secondStake}
-                onChange={(event) => setSecondStake(Math.max(1, Number(event.target.value) || 1))}
-                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-1.5 text-xs font-bold text-[var(--text-primary)] outline-none focus:border-[var(--accent-secondary)] tabular-nums"
+                onChange={(event) => {
+                  playSound('click')
+                  setDual(event.target.checked)
+                }}
+                className="accent-amber-400"
               />
             </label>
-          )}
+
+            {dual && (
+              <div className="mt-2.5 space-y-2 border-t border-amber-400/20 pt-2.5">
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-amber-200/90">Ticket B Stake (GC)</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={active}
+                        onClick={() => {
+                          playSound('click')
+                          setSecondStake(Math.max(1, round2(secondStake / 2)))
+                        }}
+                        className="rounded border border-white/10 bg-black/30 px-1.5 py-0.5 text-[10px] font-bold text-slate-300 hover:text-white disabled:opacity-45"
+                      >
+                        ½
+                      </button>
+                      <button
+                        type="button"
+                        disabled={active}
+                        onClick={() => {
+                          playSound('click')
+                          setSecondStake(Math.min(Math.max(1, balance), round2(secondStake * 2)))
+                        }}
+                        className="rounded border border-white/10 bg-black/30 px-1.5 py-0.5 text-[10px] font-bold text-slate-300 hover:text-white disabled:opacity-45"
+                      >
+                        2×
+                      </button>
+                      <button
+                        type="button"
+                        disabled={active}
+                        onClick={() => {
+                          playSound('click')
+                          setSecondStake(Math.max(1, strategyStake))
+                        }}
+                        className="rounded border border-amber-400/35 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 disabled:opacity-45"
+                      >
+                        =A
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, balance)}
+                    disabled={active}
+                    aria-label="Ticket B stake in practice credits"
+                    value={secondStake}
+                    onChange={(event) => setSecondStake(Math.max(1, Number(event.target.value) || 1))}
+                    className="w-full rounded-lg border border-amber-400/35 bg-[var(--bg-input)] px-3 py-1.5 text-xs font-extrabold text-[var(--text-primary)] outline-none focus:border-amber-300 tabular-nums disabled:opacity-60"
+                  />
+                </div>
+
+                {/* Ticket B Ride Mode: Manual Moon vs Auto Target */}
+                <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5">
+                  <button
+                    type="button"
+                    disabled={active}
+                    onClick={() => {
+                      playSound('click')
+                      setTicketBAutoEnabled(false)
+                    }}
+                    className={`rounded-md py-1 text-[10.5px] font-black transition ${
+                      !ticketBAutoEnabled
+                        ? 'bg-amber-400/20 text-amber-200'
+                        : 'text-[var(--text-muted)] hover:text-white'
+                    }`}
+                  >
+                    Manual Moon
+                  </button>
+                  <button
+                    type="button"
+                    disabled={active}
+                    onClick={() => {
+                      playSound('click')
+                      setTicketBAutoEnabled(true)
+                    }}
+                    className={`rounded-md py-1 text-[10.5px] font-black transition ${
+                      ticketBAutoEnabled
+                        ? 'bg-cyan-400/20 text-cyan-200'
+                        : 'text-[var(--text-muted)] hover:text-white'
+                    }`}
+                  >
+                    Auto Target
+                  </button>
+                </div>
+
+                {ticketBAutoEnabled ? (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center rounded-lg border border-cyan-400/35 bg-[var(--bg-input)] px-2.5 py-1">
+                      <input
+                        type="number"
+                        min={1.1}
+                        max={1000}
+                        step={0.1}
+                        disabled={active}
+                        aria-label="Ticket B auto cashout multiplier"
+                        value={ticketBAutoTarget}
+                        onChange={(event) =>
+                          setTicketBAutoTarget(Math.min(1000, Math.max(1.1, Number(event.target.value) || 1.1)))
+                        }
+                        className="w-full bg-transparent text-xs font-extrabold text-[var(--text-primary)] outline-none tabular-nums disabled:opacity-60"
+                      />
+                      <span className="text-xs font-bold text-cyan-300">×</span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {TICKET_B_AUTO_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          disabled={active}
+                          onClick={() => {
+                            playSound('click')
+                            setTicketBAutoTarget(preset)
+                          }}
+                          className={`rounded-md border py-0.5 text-[10.5px] font-bold tabular-nums transition ${
+                            Math.abs(ticketBAutoTarget - preset) < 0.01
+                              ? 'border-cyan-400/70 bg-cyan-400/15 text-cyan-200'
+                              : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-white'
+                          }`}
+                        >
+                          {preset}×
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[10px] leading-snug text-amber-200/80">
+                    Ticket A auto-ejects @ {autoTarget.toFixed(2)}× while Ticket B rides until you click Collect!
+                  </p>
+                )}
+
+                <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 tabular-nums">
+                  <span>Combined Flight Stake</span>
+                  <span className="text-amber-200">
+                    {round2(strategyStake + secondStake).toFixed(2)} GC
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
             <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
@@ -470,7 +843,37 @@ export function CrashGame() {
         </div>
       }
     >
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-3.5">
+      <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-3">
+        {/* Top Crash Distribution Pill Strip (Cold <2x | Hot 2x-10x | Moon 10x+) */}
+        <div
+          aria-label="Crash distribution summary"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/85 px-3 py-2"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/35 bg-rose-500/12 px-2.5 py-0.5 text-[10.5px] font-extrabold text-rose-200 tabular-nums">
+              <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+              <span>Cold &lt;2×</span>
+              <strong className="ml-0.5 text-white">{distribution.cold}</strong>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#00e701]/40 bg-[#00e701]/12 px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#86efac] tabular-nums">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#00e701]" />
+              <span>Hot 2×–10×</span>
+              <strong className="ml-0.5 text-white">{distribution.hot}</strong>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-400/15 px-2.5 py-0.5 text-[10.5px] font-extrabold text-amber-200 tabular-nums">
+              <Flame className="h-3 w-3 text-amber-300" />
+              <span>Moon 10×+</span>
+              <strong className="ml-0.5 text-white">{distribution.moon}</strong>
+            </span>
+          </div>
+
+          <span className="text-[10.5px] font-bold text-[var(--text-muted)] tabular-nums">
+            {distribution.total > 0
+              ? `Last ${distribution.total} flights`
+              : 'Launch to track flight streak'}
+          </span>
+        </div>
+
         {/* Live Regime Tier Progression Pill + Recent Crash Multipliers Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           {(() => {
@@ -534,8 +937,8 @@ export function CrashGame() {
                   Recent crash points appear here
                 </span>
               ) : (
-                historyPills.map((pill) => {
-                  const isHigh = pill.value >= 2
+                historyPills.slice(0, 14).map((pill) => {
+                  const tier = classifyCrashTier(pill.value)
                   return (
                     <motion.span
                       key={pill.id}
@@ -544,9 +947,11 @@ export function CrashGame() {
                       exit={{ opacity: 0, scale: 0.75 }}
                       transition={{ duration: turboMode ? 0.05 : 0.18 }}
                       className={`shrink-0 rounded-full px-3 py-1 text-xs font-extrabold tabular-nums ${
-                        isHigh
-                          ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)] shadow-[0_0_14px_rgba(0,231,1,0.28)]'
-                          : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                        tier === 'moon'
+                          ? 'border border-amber-300/80 bg-gradient-to-r from-amber-400 to-fuchsia-400 text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.4)]'
+                          : tier === 'hot'
+                            ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)] shadow-[0_0_14px_rgba(0,231,1,0.28)]'
+                            : 'border border-rose-500/35 bg-[var(--bg-surface)] text-rose-200/90'
                       }`}
                     >
                       {formatMultiplier(pill.value)}
@@ -558,23 +963,47 @@ export function CrashGame() {
           </div>
         </div>
 
-        {/* Live Parabolic Charting Canvas + Crisp Cashout Burst Callout */}
-        <div className="relative">
-          <PixiCrashCanvas
-            multiplier={multiplier}
-            running={active}
-            crashed={crashed}
-            cashoutFlash={cashoutFlash}
-            elapsedSeconds={elapsedSeconds}
-            autoTarget={autoTarget}
-            popBadges={popBadges}
-            reducedMotion={reducedMotion}
-            height={390}
-            maxMultiplier={1000}
-          />
+        {/* Live Parabolic Charting Canvas + Subtle Thruster Camera Shake > 5x + Crisp Cashout Callout */}
+        <div className="relative overflow-hidden rounded-2xl">
+          <motion.div
+            animate={
+              thrusterShakeAmp > 0
+                ? {
+                    x: [0, -thrusterShakeAmp, thrusterShakeAmp, -thrusterShakeAmp * 0.65, thrusterShakeAmp * 0.75, 0],
+                    y: [0, thrusterShakeAmp * 0.7, -thrusterShakeAmp * 0.7, thrusterShakeAmp * 0.45, -thrusterShakeAmp * 0.45, 0],
+                  }
+                : { x: 0, y: 0 }
+            }
+            transition={
+              thrusterShakeAmp > 0
+                ? { duration: multiplier >= 15 ? 0.14 : 0.21, repeat: Infinity, ease: 'linear' }
+                : { duration: 0.15 }
+            }
+          >
+            <PixiCrashCanvas
+              multiplier={multiplier}
+              running={active}
+              crashed={crashed}
+              cashoutFlash={cashoutFlash}
+              elapsedSeconds={elapsedSeconds}
+              autoTarget={autoTarget}
+              popBadges={popBadges}
+              reducedMotion={reducedMotion}
+              height={390}
+              maxMultiplier={1000}
+            />
+          </motion.div>
+
+          {/* High-G Thruster Telemetry Pill when climbing past 5x */}
+          {active && !crashed && multiplier >= 5 && (
+            <div className="pointer-events-none absolute bottom-3 left-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-amber-400/55 bg-[#1a1305]/85 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200 backdrop-blur-sm">
+              <Flame className="h-3 w-3 text-amber-300" />
+              <span>{multiplier >= 15 ? 'MAX THRUSTER OVERDRIVE' : 'HYPERDRIVE THRUSTERS'}</span>
+            </div>
+          )}
 
           <AnimatePresence>
-            {cashoutCallout && !active && (
+            {cashoutCallout && (
               <motion.div
                 key={`crash-cashout-callout-${cashoutCallout.id}`}
                 role="status"
@@ -596,6 +1025,7 @@ export function CrashGame() {
                     }`}
                   />
                   <span>
+                    {cashoutCallout.ticketLabel ? `${cashoutCallout.ticketLabel} ` : ''}
                     {cashoutCallout.isBig ? `${cashoutCallout.regimeLabel} COLLECT` : 'COLLECTED'} ·{' '}
                     {formatMultiplier(cashoutCallout.multiplier)}
                   </span>
@@ -611,22 +1041,150 @@ export function CrashGame() {
           </AnimatePresence>
         </div>
 
-        {/* Compact Active Collect Action / Practice Flight Bar */}
-        {active && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--accent-primary)]/35 bg-[var(--bg-panel)] px-4 py-2.5">
-            <div className="text-xs text-[var(--text-secondary)] tabular-nums">
-              Current return:{' '}
-              <strong className="text-[var(--accent-primary)]">
-                {round2((roundStake + secondRoundStake) * multiplier).toFixed(2)} GC
-              </strong>
-            </div>
-            <button
-              type="button"
-              onClick={collectReturn}
-              className="stake-cta-primary rounded-lg px-5 py-2 text-xs font-black tracking-wide"
+        {/* Dual-Bet Cockpit Strip (Independent Ticket A & Ticket B Live Ejection Controls) */}
+        {tickets.length > 0 && (
+          <div className="space-y-2">
+            <div
+              className={`grid gap-2.5 ${
+                tickets.length > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
+              }`}
             >
-              Collect {formatMultiplier(multiplier)}
-            </button>
+              {tickets.map((ticket) => {
+                const isFlying = active && ticket.status === 'flying'
+                const isCollected = ticket.status === 'collected'
+                const isBusted = ticket.status === 'busted'
+                const liveReturn = round2(ticket.stake * multiplier)
+                const collectedProfit = round2(ticket.payout - ticket.stake)
+
+                return (
+                  <div
+                    key={ticket.id}
+                    className={`flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 transition ${
+                      isCollected
+                        ? 'border-[#00e701]/55 bg-[#072013]/75'
+                        : isBusted
+                          ? 'border-rose-500/45 bg-rose-950/35'
+                          : ticket.id === 'B'
+                            ? 'border-amber-400/50 bg-[var(--bg-panel)]'
+                            : 'border-[var(--accent-primary)]/40 bg-[var(--bg-panel)]'
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                            ticket.id === 'B'
+                              ? 'bg-amber-400/20 text-amber-200'
+                              : 'bg-[var(--accent-primary)]/20 text-[#86efac]'
+                          }`}
+                        >
+                          Ticket {ticket.id}
+                        </span>
+                        <span className="text-xs font-black text-white tabular-nums">
+                          {ticket.stake.toFixed(2)} GC
+                        </span>
+                        <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] font-bold text-slate-300 tabular-nums">
+                          {ticket.autoTarget !== null ? `Auto ${ticket.autoTarget.toFixed(2)}×` : 'Manual Moon'}
+                        </span>
+                      </div>
+
+                      <div className="text-[11px] font-bold tabular-nums">
+                        {isFlying ? (
+                          <span className="text-[var(--text-secondary)]">
+                            Live return:{' '}
+                            <strong className="text-[var(--accent-primary)]">
+                              {liveReturn.toFixed(2)} GC
+                            </strong>
+                          </span>
+                        ) : isCollected ? (
+                          <span className="text-[#86efac]">
+                            Ejected @ {formatMultiplier(ticket.exitMultiplier ?? 1)} · +{collectedProfit.toFixed(2)} GC
+                          </span>
+                        ) : (
+                          <span className="text-rose-300">
+                            Burst @ {formatMultiplier(ticket.exitMultiplier ?? crashAt)} · -{ticket.stake.toFixed(2)} GC
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {isFlying ? (
+                      <button
+                        type="button"
+                        onClick={() => collectTicket(ticket.id)}
+                        className={`shrink-0 rounded-lg px-4 py-2 text-xs font-black tracking-wide transition active:scale-[0.98] ${
+                          ticket.id === 'B'
+                            ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.3)] hover:brightness-110'
+                            : 'stake-cta-primary'
+                        }`}
+                      >
+                        Collect {tickets.length > 1 ? ticket.id : ''} {formatMultiplier(multiplier)}
+                      </button>
+                    ) : (
+                      <span
+                        className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${
+                          isCollected
+                            ? 'border-[#00e701]/60 bg-[#00e701]/15 text-[#86efac]'
+                            : 'border-rose-500/50 bg-rose-500/15 text-rose-200'
+                        }`}
+                      >
+                        {isCollected ? 'SAFE EJECT' : 'BUSTED'}
+                      </span>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            {active && flyingTickets.length === 2 && (
+              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[var(--bg-canvas)]/80 px-3.5 py-2 text-xs">
+                <span className="text-[var(--text-secondary)] tabular-nums">
+                  Combined Active Return:{' '}
+                  <strong className="text-[#00e701]">{totalFlyingReturn.toFixed(2)} GC</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={collectAllFlying}
+                  className="rounded-lg border border-[#00e701]/55 bg-[#00e701]/15 px-3 py-1 text-[11px] font-black uppercase tracking-wide text-[#86efac] transition hover:bg-[#00e701]/25"
+                >
+                  Collect Both @ {formatMultiplier(multiplier)}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Live Floor Riders Ejection Parachute Strip */}
+        {feed.length > 0 && (
+          <div
+            aria-label="Live floor riders ejection feed"
+            className="flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/70 px-3 py-2 no-scrollbar"
+          >
+            <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-black uppercase tracking-wider text-slate-400">
+              <Users className="h-3 w-3 text-cyan-300" />
+              <span>Floor Riders</span>
+            </span>
+            {feed.map((entry) => (
+              <span
+                key={entry.id}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold tabular-nums transition ${
+                  entry.collected
+                    ? 'border-[#00e701]/50 bg-[#00e701]/14 text-[#86efac]'
+                    : crashed
+                      ? 'border-rose-500/30 bg-rose-500/10 text-rose-300/75 line-through'
+                      : 'border-white/10 bg-[var(--bg-canvas)]/75 text-slate-300'
+                }`}
+              >
+                <span className="font-black">{entry.name}</span>
+                {entry.collected ? (
+                  <span className="text-[#00e701]">{entry.targetMultiplier.toFixed(2)}×</span>
+                ) : crashed ? (
+                  <span>BUST</span>
+                ) : (
+                  <span className="text-slate-400">{entry.stake} GC</span>
+                )}
+              </span>
+            ))}
           </div>
         )}
       </div>
@@ -638,7 +1196,11 @@ export function CrashGame() {
         lastOutcome={lastOutcome}
         onTriggerRound={triggerStrategyRound}
         isBusy={active}
-        autoRunHint={`Auto-collects at ${autoTarget.toFixed(2)}×`}
+        autoRunHint={
+          dual
+            ? `Ticket A @ ${autoTarget.toFixed(2)}× · Ticket B ${ticketBAutoEnabled ? `@ ${ticketBAutoTarget.toFixed(2)}×` : 'Manual Moon'}`
+            : `Auto-collects at ${autoTarget.toFixed(2)}×`
+        }
       />
 
       <BigWinOverlay
