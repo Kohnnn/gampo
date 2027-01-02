@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import confetti from 'canvas-confetti'
 import {
@@ -34,6 +35,7 @@ import { nextFloat, nextRoll } from '../../core/rng'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { useWalletStore, walletStore } from '../../core/walletStore'
+import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../../engines/slot/PixiLive2DMascot'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 
 // ---------------------------------------------------------------------------
@@ -109,6 +111,7 @@ interface HeroineSpec {
   spellName: string
   spellDesc: string
   artUrl: string
+  winArtUrl: string
   accent: string
   secondary: string
   glow: string
@@ -119,6 +122,7 @@ interface HeroineSpec {
   fsVolatility: string
   idleLine: string
   castLine: string
+  hypeLines: readonly string[]
 }
 
 const HEROINE_ORDER: readonly HeroineId[] = ['ruby', 'sapphire', 'amethyst']
@@ -130,6 +134,7 @@ const HEROINES: Record<HeroineId, HeroineSpec> = {
     spellName: 'Love Spell',
     spellDesc: 'Transforms one symbol set across the grid into a higher-paying symbol!',
     artUrl: '/assets/games/slots/mascots/trinity-ruby.webp',
+    winArtUrl: '/assets/games/slots/mascots/trinity-ruby-win.webp',
     accent: '#fb7185',
     secondary: '#fbbf24',
     glow: 'rgba(244, 63, 94, 0.52)',
@@ -140,6 +145,11 @@ const HEROINES: Record<HeroineId, HeroineSpec> = {
     fsVolatility: 'High Volatility',
     idleLine: 'Feel the crimson heartlight!',
     castLine: 'Love Spell! Transform & shine!',
+    hypeLines: [
+      'Crimson Heartlight at Full Bloom! ♥',
+      'Love Spell Ready — Clear the Grid!',
+      'Ignite the Trinity Meter Together!',
+    ],
   },
   sapphire: {
     id: 'sapphire',
@@ -147,6 +157,7 @@ const HEROINES: Record<HeroineId, HeroineSpec> = {
     spellName: 'Star Spell',
     spellDesc: 'Summons 1–2 luminous Crescent Moon Wilds directly onto the crystal grid!',
     artUrl: '/assets/games/slots/mascots/trinity-sapphire.webp',
+    winArtUrl: '/assets/games/slots/mascots/trinity-sapphire-win.webp',
     accent: '#38bdf8',
     secondary: '#fde047',
     glow: 'rgba(56, 189, 248, 0.52)',
@@ -157,6 +168,11 @@ const HEROINES: Record<HeroineId, HeroineSpec> = {
     fsVolatility: 'Balanced Volatility',
     idleLine: 'Starlight guides every drop!',
     castLine: 'Star Spell! Crescent Wilds descend!',
+    hypeLines: [
+      'Crescent Wilds Align in Starlight! ★',
+      'Star Spell Charged — Watch the Center!',
+      'Every Drop Builds Our 20× Chain!',
+    ],
   },
   amethyst: {
     id: 'amethyst',
@@ -164,6 +180,7 @@ const HEROINES: Record<HeroineId, HeroineSpec> = {
     spellName: 'Storm Spell',
     spellDesc: 'Zaps & clears 2 low-paying symbol sets off the grid to ignite a massive cascade!',
     artUrl: '/assets/games/slots/mascots/trinity-amethyst.webp',
+    winArtUrl: '/assets/games/slots/mascots/trinity-amethyst-win.webp',
     accent: '#c084fc',
     secondary: '#22d3ee',
     glow: 'rgba(168, 85, 247, 0.54)',
@@ -174,6 +191,11 @@ const HEROINES: Record<HeroineId, HeroineSpec> = {
     fsVolatility: 'Steady Cascades',
     idleLine: 'Lightning clears the night sky!',
     castLine: 'Storm Spell! Clear the shadows!',
+    hypeLines: [
+      'Arcane Storm Ready to Sweep the Grid! ⚡',
+      'Clear the Shadows for +50× Lunar Bonus!',
+      'Thunder & Moonlight Unite!',
+    ],
   },
 }
 
@@ -301,6 +323,22 @@ const TRINITY_SHATTER_SPARKLES: ReadonlyArray<{
   { dx: 0, dy: 26, color: '#38bdf8', delay: 0.01 },
   { dx: -22, dy: 13, color: '#fb7185', delay: 0.025 },
   { dx: -22, dy: -13, color: '#ffffff', delay: 0.04 },
+]
+
+// Deterministic 8-ray golden-violet Wild Forge star sparks when a 3-match spawns a Crescent Wild
+const WILD_FORGE_STAR_SPARKS: ReadonlyArray<{
+  angleDeg: number
+  color: string
+  delay: number
+}> = [
+  { angleDeg: 0, color: '#fef08a', delay: 0.0 },
+  { angleDeg: 45, color: '#c084fc', delay: 0.014 },
+  { angleDeg: 90, color: '#ffffff', delay: 0.008 },
+  { angleDeg: 135, color: '#fde047', delay: 0.022 },
+  { angleDeg: 180, color: '#c084fc', delay: 0.012 },
+  { angleDeg: 225, color: '#ffffff', delay: 0.026 },
+  { angleDeg: 270, color: '#fde047', delay: 0.006 },
+  { angleDeg: 315, color: '#e879f9', delay: 0.018 },
 ]
 
 // Deterministic floating moonlit stardust motes for the grounded 3-Heroine stage
@@ -942,6 +980,19 @@ export function MoonlightTrinityGame() {
     accent: string
   } | null>(null)
 
+  // Live WebGL Live2D Trio State (single active WebGL rig per lg breakpoint)
+  const [isDesktopStage, setIsDesktopStage] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true
+    if (typeof window.matchMedia === 'function') {
+      return window.matchMedia('(min-width: 1024px)').matches
+    }
+    return window.innerWidth >= 1024
+  })
+  const [hypePulseSeq, setHypePulseSeq] = useState(0)
+  const [hypeToast, setHypeToast] = useState<string | null>(null)
+  const [winCelebrateActive, setWinCelebrateActive] = useState(false)
+  const [mascotLook, setMascotLook] = useState<{ x: number; y: number }>({ x: -0.24, y: 0.04 })
+
   // Workspace Results & BigWinOverlay
   const [results, setResults] = useState<BetResult[]>([])
   const [bigWin, setBigWin] = useState<{
@@ -959,10 +1010,25 @@ export function MoonlightTrinityGame() {
   const autoStopRef = useRef(false)
   const fastForwardRef = useRef(false)
   const heroineIdxRef = useRef(0)
+  const gridStageRef = useRef<HTMLDivElement | null>(null)
+  const lastLookRef = useRef<{ x: number; y: number }>({ x: -0.24, y: 0.04 })
+  const lastPointerTsRef = useRef(0)
+  const lookLockUntilRef = useRef(0)
+  const hypeTapCountRef = useRef(0)
+  const hypeToastTimerRef = useRef<number | null>(null)
+  const winCelebrateTimerRef = useRef<number | null>(null)
 
   const clearTimers = useCallback(() => {
     for (const id of timerIdsRef.current) window.clearTimeout(id)
     timerIdsRef.current = []
+    if (hypeToastTimerRef.current !== null) {
+      window.clearTimeout(hypeToastTimerRef.current)
+      hypeToastTimerRef.current = null
+    }
+    if (winCelebrateTimerRef.current !== null) {
+      window.clearTimeout(winCelebrateTimerRef.current)
+      winCelebrateTimerRef.current = null
+    }
   }, [])
 
   const sleep = useCallback((ms: number) => {
@@ -974,6 +1040,81 @@ export function MoonlightTrinityGame() {
       timerIdsRef.current.push(id)
     })
   }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
+    const mql = window.matchMedia('(min-width: 1024px)')
+    const syncViewport = (event?: MediaQueryListEvent) => {
+      setIsDesktopStage(event ? event.matches : mql.matches)
+    }
+    syncViewport()
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', syncViewport)
+      return () => mql.removeEventListener('change', syncViewport)
+    }
+    mql.addListener(syncViewport)
+    return () => mql.removeListener(syncViewport)
+  }, [])
+
+  const pushMascotLook = useCallback((rawX: number, rawY: number, lockMs = 0) => {
+    const x = Math.round(Math.max(-1, Math.min(1, rawX)) * 40) / 40
+    const y = Math.round(Math.max(-1, Math.min(1, rawY)) * 40) / 40
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    if (lockMs > 0) {
+      lookLockUntilRef.current = now + lockMs
+    } else if (now < lookLockUntilRef.current) {
+      return
+    }
+    const prev = lastLookRef.current
+    if (Math.abs(x - prev.x) < 0.025 && Math.abs(y - prev.y) < 0.025) return
+    lastLookRef.current = { x, y }
+    setMascotLook({ x, y })
+  }, [])
+
+  const aimHeroineAtCell = useCallback(
+    (row: number, col: number, lockMs = 880) => {
+      const normCol = Math.max(0, Math.min(1, col / Math.max(1, GRID_SIZE - 1)))
+      const normRow = Math.max(0, Math.min(1, row / Math.max(1, GRID_SIZE - 1)))
+      const lookX = -0.94 + normCol * 0.72
+      const lookY = -0.62 + normRow * 1.18
+      pushMascotLook(lookX, lookY, lockMs)
+    },
+    [pushMascotLook],
+  )
+
+  const triggerWinCelebrate = useCallback((durationMs = 1750) => {
+    if (winCelebrateTimerRef.current !== null) {
+      window.clearTimeout(winCelebrateTimerRef.current)
+    }
+    setWinCelebrateActive(true)
+    winCelebrateTimerRef.current = window.setTimeout(() => {
+      winCelebrateTimerRef.current = null
+      if (mountedRef.current) setWinCelebrateActive(false)
+    }, durationMs)
+  }, [])
+
+  const handleGridPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (reducedMotion) return
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      if (now - lastPointerTsRef.current < 28) return
+      lastPointerTsRef.current = now
+      const stage = gridStageRef.current
+      if (!stage) return
+      const rect = stage.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+      const normX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width))
+      const normY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))
+      const lookX = -0.94 + normX * 0.78
+      const lookY = -0.68 + normY * 1.32
+      pushMascotLook(lookX, lookY)
+    },
+    [pushMascotLook, reducedMotion],
+  )
+
+  const handleGridPointerLeave = useCallback(() => {
+    pushMascotLook(-0.24, 0.04)
+  }, [pushMascotLook])
 
   useEffect(() => {
     mountedRef.current = true
@@ -997,6 +1138,27 @@ export function MoonlightTrinityGame() {
   const superFeatureBuyCost = useMemo(() => round2(stake * SUPER_FEATURE_BUY_MULT), [stake])
   const [featureBuyOpen, setFeatureBuyOpen] = useState(false)
   const currentHeroineSpec = HEROINES[fsActive ? fsHeroine : activeHeroine]
+
+  const handleHeroineHypeTap = useCallback(() => {
+    const idx = hypeTapCountRef.current
+    hypeTapCountRef.current += 1
+    const line = currentHeroineSpec.hypeLines[idx % currentHeroineSpec.hypeLines.length]
+    setHypePulseSeq((seq) => seq + 1)
+    setHeroineCallout(line)
+    setHypeToast(`★ ${currentHeroineSpec.name.toUpperCase()} HYPE! ★`)
+    playSound('slotOrbFly', {
+      step: idx % 5,
+      rate: pentatonicRateForStep(idx % 5),
+      volumeScale: 0.62,
+    })
+    if (hypeToastTimerRef.current !== null) {
+      window.clearTimeout(hypeToastTimerRef.current)
+    }
+    hypeToastTimerRef.current = window.setTimeout(() => {
+      hypeToastTimerRef.current = null
+      if (mountedRef.current) setHypeToast(null)
+    }, 1500)
+  }, [currentHeroineSpec])
 
   useEffect(() => {
     if (!featureBuyOpen && !paytableOpen) return undefined
@@ -1069,6 +1231,11 @@ export function MoonlightTrinityGame() {
         wonMult = round2(wonMult + stepWinMult)
         setMatchedCoords(toClear)
         setWildSpawnCoords(toSpawnWild)
+        const gazeCoord = toSpawnWild.values().next().value ?? toClear.values().next().value
+        if (gazeCoord) {
+          const [gr, gc] = gazeCoord.split(',')
+          aimHeroineAtCell(Number(gr) || 0, Number(gc) || 0, toSpawnWild.size > 0 ? 920 : 680)
+        }
         playSound('slotWinLine', {
           step: steps - 1,
           rate: pentatonicRateForStep(steps - 1),
@@ -1153,7 +1320,7 @@ export function MoonlightTrinityGame() {
       }
       return { board: curBoard, mult, meter, wonMult, steps, cleared: finalCheck.cleared }
     },
-    [reducedMotion, sleep, turboMode],
+    [aimHeroineAtCell, reducedMotion, sleep, turboMode],
   )
 
   // ---------------------------------------------------------------------------
@@ -1179,6 +1346,11 @@ export function MoonlightTrinityGame() {
         beamColor: info.beamColor,
       })
       setSpellCoords(info.affectedCoords)
+      const spellGazeCoord = info.affectedCoords.values().next().value
+      if (spellGazeCoord) {
+        const [sr, sc] = spellGazeCoord.split(',')
+        aimHeroineAtCell(Number(sr) || 0, Number(sc) || 0, 960)
+      }
       playSound(
         params.heroine === 'amethyst'
           ? 'slotThunder'
@@ -1198,7 +1370,7 @@ export function MoonlightTrinityGame() {
       setSpellBanner(null)
       return { board: nextBoard, cast: true }
     },
-    [reducedMotion, sleep, turboMode],
+    [aimHeroineAtCell, reducedMotion, sleep, turboMode],
   )
 
   // ---------------------------------------------------------------------------
@@ -1455,6 +1627,11 @@ export function MoonlightTrinityGame() {
       autoStopRef.current = true
     }
 
+    if (winCelebrateTimerRef.current !== null) {
+      window.clearTimeout(winCelebrateTimerRef.current)
+      winCelebrateTimerRef.current = null
+    }
+    setWinCelebrateActive(false)
     setSpinning(true)
     if (!fromAuto) setBigWin(null)
     setSpinWonGc(0)
@@ -1681,6 +1858,7 @@ export function MoonlightTrinityGame() {
     if (payoutGc > 0) {
       if (boostedMult >= 15) {
         playSound('bigwin')
+        triggerWinCelebrate(2600)
         setHeroineCallout(`Moonlight Jackpot! +${formatCompactGc(payoutGc)}!`)
         setBigWin({
           amount: payoutGc,
@@ -1697,13 +1875,14 @@ export function MoonlightTrinityGame() {
         confetti({ particleCount: 90, spread: 72, origin: { y: 0.58 } })
       } else {
         playSound('win')
+        triggerWinCelebrate(1650)
         setHeroineCallout(`Lunar Return +${formatCompactGc(payoutGc)}!`)
       }
     }
 
     setSpinning(false)
     return true
-  }, [animateSpellCast, fsActive, pendingBonus, runAnimatedCascades, sleep, spinning, stake, turboMode])
+  }, [animateSpellCast, fsActive, pendingBonus, runAnimatedCascades, sleep, spinning, stake, triggerWinCelebrate, turboMode])
 
   // ---------------------------------------------------------------------------
   // Feature Buy (25× Trinity Overdrive / 80× Standard / 180× Super Moonlight FS)
@@ -1805,6 +1984,22 @@ export function MoonlightTrinityGame() {
         : remainingTileCount <= 8
           ? 'warm'
           : 'none'
+
+  // Live2D Heroine Mood Choreography & Trinity Streak Tier (0..3)
+  const live2dMood: PixiLive2DMascotProps['mood'] = spellBanner
+    ? 'attack'
+    : trinitySpinActive || fsActive || Boolean(gridClearBanner)
+      ? 'overdrive'
+      : (spinning && (cascadeMult >= 3 || matchedCoords.size > 0)) || winCelebrateActive || Boolean(bigWin)
+        ? 'celebrate'
+        : spinning && trinityMeter === 2
+          ? 'tease'
+          : 'idle'
+
+  const live2dStreakLevel =
+    trinitySpinActive || fsActive || Boolean(gridClearBanner)
+      ? 3
+      : Math.min(3, Math.max(0, trinityMeter))
 
   return (
     <GameWorkspace game={GAME_SLUG} hideBetDock results={results}>
@@ -1921,28 +2116,59 @@ export function MoonlightTrinityGame() {
             </div>
           </div>
 
-          {/* Mobile Compact Active Heroine Strip (< lg) */}
+          {/* Mobile Compact Active Heroine Strip (< lg) with Real Compact WebGL Live2D Cameo */}
           <div className="flex items-center justify-between gap-2 rounded-xl border border-purple-300/35 bg-slate-950/75 px-2.5 py-1.5 lg:hidden">
             <div className="flex min-w-0 items-center gap-2">
               <AnimatePresence mode="wait">
-                <motion.img
+                <motion.div
                   key={currentHeroineSpec.id}
-                  src={currentHeroineSpec.artUrl}
-                  alt={`${currentHeroineSpec.name} anime heroine`}
-                  initial={{ opacity: 0, x: 10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -10 }}
-                  transition={{ duration: 0.25 }}
-                  className="h-14 w-14 shrink-0 object-contain drop-shadow-[0_4px_12px_rgba(192,132,252,0.5)]"
-                />
+                  initial={reducedMotion ? { opacity: 1 } : { opacity: 0, x: 10, scale: 0.94 }}
+                  animate={{ opacity: 1, x: 0, scale: 1 }}
+                  exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: -10, scale: 0.94 }}
+                  transition={{ duration: 0.24 }}
+                  className="relative h-16 w-14 shrink-0"
+                >
+                  <button
+                    type="button"
+                    onClick={handleHeroineHypeTap}
+                    aria-label={`Tap ${currentHeroineSpec.name} for hype`}
+                    title={`Tap ${currentHeroineSpec.name} for moonlight hype!`}
+                    className="relative h-full w-full cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
+                  >
+                    {!isDesktopStage && (
+                      <PixiLive2DMascot
+                        src={currentHeroineSpec.artUrl}
+                        winPoseAsset={currentHeroineSpec.winArtUrl}
+                        alt={`${currentHeroineSpec.name} anime heroine`}
+                        mood={live2dMood}
+                        streakLevel={live2dStreakLevel}
+                        accentHex={currentHeroineSpec.accent}
+                        secondaryHex={currentHeroineSpec.secondary}
+                        lookTargetX={mascotLook.x}
+                        lookTargetY={mascotLook.y}
+                        hypePulseSeq={hypePulseSeq}
+                        reducedMotion={reducedMotion}
+                        compactCameo
+                        className="h-full w-full"
+                      />
+                    )}
+                  </button>
+                </motion.div>
               </AnimatePresence>
               <div className="min-w-0">
-                <span
-                  className="block text-[9.5px] font-black uppercase tracking-wider"
-                  style={{ color: currentHeroineSpec.accent }}
-                >
-                  {currentHeroineSpec.name} · {currentHeroineSpec.spellName}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="block truncate text-[9.5px] font-black uppercase tracking-wider"
+                    style={{ color: currentHeroineSpec.accent }}
+                  >
+                    {currentHeroineSpec.name} · {currentHeroineSpec.spellName}
+                  </span>
+                  {hypeToast && (
+                    <span className="shrink-0 rounded-full bg-amber-300/20 px-1.5 py-[1px] text-[8px] font-black uppercase tracking-wider text-yellow-200">
+                      HYPE!
+                    </span>
+                  )}
+                </div>
                 <p className="truncate text-[11px] font-bold text-white">{heroineCallout}</p>
               </div>
             </div>
@@ -2066,6 +2292,9 @@ export function MoonlightTrinityGame() {
 
               {/* 5×5 Moonlit Crystal Grid Container */}
               <div
+                ref={gridStageRef}
+                onPointerMove={handleGridPointerMove}
+                onPointerLeave={handleGridPointerLeave}
                 className={`relative mx-auto w-full max-w-[540px] overflow-hidden rounded-2xl border-2 bg-[radial-gradient(circle_at_50%_45%,rgba(168,85,247,0.16),transparent_68%),linear-gradient(180deg,rgba(10,14,38,0.94)_0%,rgba(22,12,48,0.96)_100%)] p-2 transition-all duration-300 sm:p-3 ${
                   nearClearLevel === 'hot'
                     ? 'ring-2 ring-cyan-300/80 shadow-[inset_0_0_38px_rgba(250,204,21,0.28),0_0_38px_rgba(250,204,21,0.48),0_0_26px_rgba(56,189,248,0.45)]'
@@ -2251,14 +2480,11 @@ export function MoonlightTrinityGame() {
                       const isSpelled = spellCoords.has(coordKey)
                       const isFreshSpinDrop = Boolean(tile?.isNew)
                       const gravityRows = tile?.fallSteps ?? 0
+                      const rowStagger = (GRID_SIZE - 1 - r) * (turboMode ? 0.008 : 0.015)
                       const colDelay = isFreshSpinDrop
-                        ? turboMode
-                          ? c * 0.022
-                          : c * 0.045
+                        ? (turboMode ? c * 0.016 : c * 0.032) + rowStagger
                         : gravityRows > 0
-                          ? turboMode
-                            ? c * 0.012
-                            : c * 0.024
+                          ? (turboMode ? c * 0.014 : c * 0.032) + rowStagger * 0.55
                           : 0
 
                       return (
@@ -2336,7 +2562,7 @@ export function MoonlightTrinityGame() {
                                 )}
 
                                 {/* Luminous Match-3 Starburst Pulse & Shatter Sparkle Burst */}
-                                {(isMatched || isWildSpawn) && !reducedMotion && (
+                                {isMatched && !isWildSpawn && !reducedMotion && (
                                   <>
                                     <motion.div
                                       aria-hidden="true"
@@ -2379,25 +2605,69 @@ export function MoonlightTrinityGame() {
                                   </>
                                 )}
 
-                                {/* Elastic Bounce Landing Wrapper (scaleY: 0.92 -> 1.02 -> 1.0) */}
+                                {/* Golden-Violet Wild Forge Shockwave Ring + 8 Radial Star Sparks on 3-Match Center */}
+                                {isWildSpawn && !reducedMotion && (
+                                  <div
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
+                                  >
+                                    <motion.span
+                                      initial={{ scale: 0.25, opacity: 0.98 }}
+                                      animate={{ scale: 2.15, opacity: 0 }}
+                                      transition={{ duration: turboMode ? 0.2 : 0.42, ease: 'easeOut' }}
+                                      className="absolute h-full w-full rounded-full border-2 border-purple-300 shadow-[0_0_22px_rgba(192,132,252,0.92),0_0_12px_rgba(254,240,138,0.95)]"
+                                    />
+                                    <motion.span
+                                      initial={{ scale: 0.35, opacity: 1 }}
+                                      animate={{ scale: 1.72, opacity: 0 }}
+                                      transition={{ duration: turboMode ? 0.18 : 0.36, ease: 'easeOut' }}
+                                      className="absolute h-[88%] w-[88%] rounded-full border-2 border-yellow-200 bg-[radial-gradient(circle,rgba(254,240,138,0.88)_0%,rgba(192,132,252,0.48)_48%,transparent_76%)]"
+                                    />
+                                    {WILD_FORGE_STAR_SPARKS.map((sp, spIdx) => (
+                                      <span
+                                        key={`wf-${spIdx}`}
+                                        className="absolute left-1/2 top-1/2"
+                                        style={{ transform: `rotate(${sp.angleDeg}deg)` }}
+                                      >
+                                        <motion.span
+                                          initial={{ x: 2, scaleX: 0.3, opacity: 1 }}
+                                          animate={{ x: [2, 18, 30], scaleX: [0.4, 1.3, 0.2], opacity: [1, 1, 0] }}
+                                          transition={{
+                                            duration: turboMode ? 0.19 : 0.38,
+                                            delay: sp.delay,
+                                            ease: 'easeOut',
+                                          }}
+                                          className="block h-[3px] w-4 -translate-y-1/2 rounded-full"
+                                          style={{
+                                            background: `linear-gradient(90deg, #ffffff 0%, ${sp.color} 68%, transparent 100%)`,
+                                            boxShadow: `0 0 10px ${sp.color}`,
+                                          }}
+                                        />
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {/* Weighty Stretch-on-Fall -> Squash-and-Stretch Settle Wrapper */}
                                 <motion.div
+                                  style={{ transformOrigin: '50% 88%' }}
                                   initial={
                                     !reducedMotion && (isFreshSpinDrop || gravityRows > 0)
-                                      ? { scaleY: 1.11, scaleX: 0.94 }
+                                      ? { scaleY: 1.15, scaleX: 0.92 }
                                       : false
                                   }
                                   animate={
                                     !reducedMotion && (isFreshSpinDrop || gravityRows > 0)
                                       ? {
-                                          scaleY: [1.11, 0.91, 1.03, 1],
-                                          scaleX: [0.94, 1.05, 0.98, 1],
+                                          scaleY: [1.15, 0.91, 1.03, 1.0],
+                                          scaleX: [0.92, 1.06, 0.98, 1.0],
                                         }
                                       : { scaleY: 1, scaleX: 1 }
                                   }
                                   transition={{
-                                    duration: turboMode ? 0.18 : 0.33,
+                                    duration: turboMode ? 0.19 : 0.35,
                                     delay: colDelay,
-                                    times: [0, 0.56, 0.8, 1],
+                                    times: [0, 0.54, 0.8, 1],
                                     ease: 'easeOut',
                                   }}
                                   className="h-full w-full"
@@ -2601,8 +2871,26 @@ export function MoonlightTrinityGame() {
                   })}
                 </div>
 
-                {/* Live Grounded Swapping Transparent RGBA Heroine over Luminous Starlight Floor Glow */}
-                <div className="relative z-10 mt-1 flex w-full flex-1 flex-col items-center justify-end pb-2">
+                {/* Live WebGL Live2D Swapping Heroine over Feathered Luminous Starlight Floor Pedestal */}
+                <div className="relative z-10 mt-1 flex w-full flex-1 flex-col items-center justify-end pb-1">
+                  {/* Floating Tap-to-Hype Sparkle Callout Pill */}
+                  <AnimatePresence>
+                    {hypeToast && (
+                      <motion.div
+                        key={`hype-${hypePulseSeq}`}
+                        initial={{ opacity: 0, y: 8, scale: 0.84 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -10, scale: 0.9 }}
+                        transition={{ duration: 0.24 }}
+                        className="pointer-events-none absolute top-1 z-30 inline-flex items-center gap-1 rounded-full border border-amber-200/85 bg-slate-950/90 px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-wider text-yellow-100 shadow-[0_0_20px_rgba(250,204,21,0.65)]"
+                        style={{ borderColor: currentHeroineSpec.accent }}
+                      >
+                        <Sparkles className="h-2.5 w-2.5 text-yellow-200" />
+                        {hypeToast}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
                   {/* Soft Concentric Circular Moonlit Aura */}
                   <motion.div
                     aria-hidden="true"
@@ -2649,56 +2937,43 @@ export function MoonlightTrinityGame() {
                   />
 
                   <AnimatePresence mode="wait">
-                    <motion.img
+                    <motion.div
                       key={currentHeroineSpec.id}
-                      src={currentHeroineSpec.artUrl}
-                      alt={`${currentHeroineSpec.name} — ${currentHeroineSpec.spellName} anime heroine`}
-                      initial={reducedMotion ? { opacity: 1 } : { opacity: 0, x: 24, scale: 0.94 }}
-                      animate={
-                        reducedMotion
-                          ? { opacity: 1 }
-                          : spellBanner?.heroine === currentHeroineSpec.id
-                            ? {
-                                opacity: 1,
-                                x: 0,
-                                y: [0, -14, -3, 0],
-                                scale: [1, 1.07, 1.02, 1],
-                                rotate: [0, -2.2, 1.8, 0],
-                              }
-                            : {
-                                opacity: 1,
-                                x: 0,
-                                y: [0, -6, -2, -8, 0],
-                                scale: [1, 1.015, 1.005, 1.018, 1],
-                                rotate: [0, 0.95, -0.35, -0.95, 0],
-                              }
-                      }
-                      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: -22, scale: 0.94 }}
+                      initial={reducedMotion ? { opacity: 1 } : { opacity: 0, x: 22, scale: 0.94 }}
+                      animate={{ opacity: 1, x: 0, scale: 1 }}
+                      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: -20, scale: 0.94 }}
                       transition={{
-                        opacity: { duration: 0.26 },
+                        opacity: { duration: 0.24 },
                         x: { type: 'spring', stiffness: 300, damping: 24 },
-                        y: {
-                          duration: spellBanner ? 0.6 : 5.2,
-                          repeat: spellBanner ? 0 : Infinity,
-                          ease: 'easeInOut',
-                        },
-                        scale: {
-                          duration: spellBanner ? 0.6 : 5.2,
-                          repeat: spellBanner ? 0 : Infinity,
-                          ease: 'easeInOut',
-                        },
-                        rotate: {
-                          duration: spellBanner ? 0.6 : 5.2,
-                          repeat: spellBanner ? 0 : Infinity,
-                          ease: 'easeInOut',
-                        },
+                        scale: { duration: 0.24 },
                       }}
-                      className="relative z-10 max-h-[278px] w-auto select-none object-contain drop-shadow-[0_10px_22px_rgba(0,0,0,0.48)]"
-                      style={{
-                        maskImage: 'linear-gradient(to bottom, black 86%, transparent 100%)',
-                        WebkitMaskImage: 'linear-gradient(to bottom, black 86%, transparent 100%)',
-                      }}
-                    />
+                      className="relative z-10 h-[282px] w-full"
+                    >
+                      <button
+                        type="button"
+                        onClick={handleHeroineHypeTap}
+                        aria-label={`Hype ${currentHeroineSpec.name}`}
+                        title={`Tap ${currentHeroineSpec.name} for moonlight hype!`}
+                        className="flex h-full w-full cursor-pointer items-end justify-center rounded-2xl border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
+                      >
+                        {isDesktopStage && (
+                          <PixiLive2DMascot
+                            src={currentHeroineSpec.artUrl}
+                            winPoseAsset={currentHeroineSpec.winArtUrl}
+                            alt={`${currentHeroineSpec.name} — ${currentHeroineSpec.spellName} anime heroine`}
+                            mood={live2dMood}
+                            streakLevel={live2dStreakLevel}
+                            accentHex={currentHeroineSpec.accent}
+                            secondaryHex={currentHeroineSpec.secondary}
+                            lookTargetX={mascotLook.x}
+                            lookTargetY={mascotLook.y}
+                            hypePulseSeq={hypePulseSeq}
+                            reducedMotion={reducedMotion}
+                            className="h-full w-full"
+                          />
+                        )}
+                      </button>
+                    </motion.div>
                   </AnimatePresence>
                 </div>
 
@@ -3329,7 +3604,10 @@ export function MoonlightTrinityGame() {
         isMidGame={isBigWinMidGame}
         hitContext={bigWin?.hitContext}
         hitSubdetail={bigWin?.hitSubdetail}
-        onClose={() => setBigWin(null)}
+        onClose={() => {
+          setBigWin(null)
+          if (!spinning && !fsActive) setWinCelebrateActive(false)
+        }}
       />
     </GameWorkspace>
   )

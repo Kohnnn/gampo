@@ -967,6 +967,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     signatureMechanic: 'orb-accumulator',
     engineStyle: 'megaways-6r',
     expandedWildAsset: '/assets/games/slots/mascots/gates-ascent-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/gates-ascent-win.webp',
     mascotName: 'Aurelia',
     mascotTitle: 'Olympus Valkyrie Goddess',
     mascotDialogue: [
@@ -1160,6 +1161,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Slash Split Wilds',
     signatureMechanic: 'katana-xsplit',
     expandedWildAsset: '/assets/games/slots/mascots/ghostblade-strike-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/ghostblade-strike-win.webp',
     mascotName: 'Kuroha',
     mascotTitle: 'Cyber Kunoichi',
     mascotDialogue: [

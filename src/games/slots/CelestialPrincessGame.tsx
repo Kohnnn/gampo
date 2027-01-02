@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import confetti from 'canvas-confetti'
 import {
@@ -32,6 +33,7 @@ import { nextFloat, nextRoll } from '../../core/rng'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { useWalletStore, walletStore } from '../../core/walletStore'
+import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../../engines/slot/PixiLive2DMascot'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 
 // ---------------------------------------------------------------------------
@@ -51,6 +53,14 @@ const FREE_SPINS_START = 15
 const FREE_SPINS_RETRIGGER = 5
 const MAX_FS_SPINS_PLAYED = 80
 const PRINCESS_ART_URL = '/assets/games/slots/mascots/celestial-princess.webp'
+const PRINCESS_WIN_ART_URL = '/assets/games/slots/mascots/celestial-princess-win.webp'
+
+const PRINCESS_HYPE_CALLOUTS: readonly string[] = [
+  'Starlight Blessing! May 1,000× Hearts Fall!',
+  'Celestial Crown Power Rising! ★',
+  'Twirl the Reels — Starlight Surge Awaits!',
+  'Golden Winged Hearts Hear Your Wish!',
+]
 
 type RegularSymbolId =
   | 'sun-crown'
@@ -358,6 +368,20 @@ const SHATTER_SPARKLES: ReadonlyArray<{
   { dx: 0, dy: 26, color: '#fde047', delay: 0.01 },
   { dx: -23, dy: 13, color: '#bae6fd', delay: 0.025 },
   { dx: -23, dy: -13, color: '#ffffff', delay: 0.04 },
+]
+
+// 6 crisp deterministic crystal spark rays per cleared cell (ZERO non-deterministic RNG)
+const SHATTER_CRYSTAL_RAYS: ReadonlyArray<{
+  angleDeg: number
+  color: string
+  delay: number
+}> = [
+  { angleDeg: 0, color: '#fef08a', delay: 0.0 },
+  { angleDeg: 60, color: '#ffffff', delay: 0.012 },
+  { angleDeg: 120, color: '#f9a8d4', delay: 0.024 },
+  { angleDeg: 180, color: '#fde047', delay: 0.01 },
+  { angleDeg: 240, color: '#7dd3fc', delay: 0.022 },
+  { angleDeg: 300, color: '#ffffff', delay: 0.032 },
 ]
 
 // ---------------------------------------------------------------------------
@@ -1213,10 +1237,22 @@ export function CelestialPrincessGame() {
     accent: string
   } | null>(null)
 
-  // Live Floating Anime Princess State
+  // Live WebGL Live2D Anime Princess State (Single active WebGL rig per lg breakpoint)
+  const [isDesktopStage, setIsDesktopStage] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true
+    if (typeof window.matchMedia === 'function') {
+      return window.matchMedia('(min-width: 1024px)').matches
+    }
+    return window.innerWidth >= 1024
+  })
   const [princessMood, setPrincessMood] = useState<PrincessMood>('idle')
   const [princessCallout, setPrincessCallout] = useState('May Starlight Bless Your Spins!')
   const [wandWaveKey, setWandWaveKey] = useState(0)
+  const [hypePulseSeq, setHypePulseSeq] = useState(0)
+  const [hypeToast, setHypeToast] = useState<string | null>(null)
+  const [princessAttackActive, setPrincessAttackActive] = useState(false)
+  const [bombDetonatedPulse, setBombDetonatedPulse] = useState(false)
+  const [mascotLook, setMascotLook] = useState<{ x: number; y: number }>({ x: -0.24, y: 0.04 })
 
   // Workspace Results & BigWinOverlay
   const [results, setResults] = useState<BetResult[]>([])
@@ -1233,10 +1269,35 @@ export function CelestialPrincessGame() {
   const timerIdsRef = useRef<number[]>([])
   const autoStopRef = useRef(false)
   const fastForwardRef = useRef(false)
+  const boardStageRef = useRef<HTMLDivElement | null>(null)
+  const lastLookRef = useRef<{ x: number; y: number }>({ x: -0.24, y: 0.04 })
+  const lastPointerTsRef = useRef(0)
+  const lookLockUntilRef = useRef(0)
+  const hypeTapCountRef = useRef(0)
+  const hypeToastTimerRef = useRef<number | null>(null)
+  const attackTimerRef = useRef<number | null>(null)
+  const bombDetonateTimerRef = useRef<number | null>(null)
+  const idleSettleTimerRef = useRef<number | null>(null)
 
   const clearTimers = useCallback(() => {
     for (const id of timerIdsRef.current) window.clearTimeout(id)
     timerIdsRef.current = []
+    if (hypeToastTimerRef.current !== null) {
+      window.clearTimeout(hypeToastTimerRef.current)
+      hypeToastTimerRef.current = null
+    }
+    if (attackTimerRef.current !== null) {
+      window.clearTimeout(attackTimerRef.current)
+      attackTimerRef.current = null
+    }
+    if (bombDetonateTimerRef.current !== null) {
+      window.clearTimeout(bombDetonateTimerRef.current)
+      bombDetonateTimerRef.current = null
+    }
+    if (idleSettleTimerRef.current !== null) {
+      window.clearTimeout(idleSettleTimerRef.current)
+      idleSettleTimerRef.current = null
+    }
   }, [])
 
   const sleep = useCallback((ms: number) => {
@@ -1247,6 +1308,154 @@ export function CelestialPrincessGame() {
       }, Math.max(16, ms))
       timerIdsRef.current.push(id)
     })
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
+    const mql = window.matchMedia('(min-width: 1024px)')
+    const syncViewport = (event?: MediaQueryListEvent) => {
+      setIsDesktopStage(event ? event.matches : mql.matches)
+    }
+    syncViewport()
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', syncViewport)
+      return () => mql.removeEventListener('change', syncViewport)
+    }
+    mql.addListener(syncViewport)
+    return () => mql.removeListener(syncViewport)
+  }, [])
+
+  const pushMascotLook = useCallback((rawX: number, rawY: number, lockMs = 0) => {
+    const x = Math.round(Math.max(-1, Math.min(1, rawX)) * 40) / 40
+    const y = Math.round(Math.max(-1, Math.min(1, rawY)) * 40) / 40
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    if (lockMs > 0) {
+      lookLockUntilRef.current = now + lockMs
+    } else if (now < lookLockUntilRef.current) {
+      return
+    }
+    const prev = lastLookRef.current
+    if (Math.abs(x - prev.x) < 0.025 && Math.abs(y - prev.y) < 0.025) return
+    lastLookRef.current = { x, y }
+    setMascotLook({ x, y })
+  }, [])
+
+  const aimPrincessAtCell = useCallback(
+    (col: number, row: number, lockMs = 950) => {
+      const normCol = Math.max(0, Math.min(1, col / Math.max(1, COLS - 1)))
+      const normRow = Math.max(0, Math.min(1, row / Math.max(1, ROWS - 1)))
+      // 6x5 grid sits to the left of the desktop Princess side-stage
+      const lookX = -0.94 + normCol * 0.72
+      const lookY = -0.62 + normRow * 1.18
+      pushMascotLook(lookX, lookY, lockMs)
+    },
+    [pushMascotLook],
+  )
+
+  const aimPrincessAtNotableCells = useCallback(
+    (g: GridCell[][], onlyNew = false): 'mult' | 'scatter' | null => {
+      let bestBomb: { col: number; row: number; mult: number } | null = null
+      let bestScatter: { col: number; row: number } | null = null
+      for (let c = 0; c < COLS; c += 1) {
+        for (let r = 0; r < ROWS; r += 1) {
+          const cell = g[c]?.[r]
+          if (!cell || (onlyNew && !cell.isNew)) continue
+          if (cell.id === 'mult') {
+            if (!bestBomb || cell.mult > bestBomb.mult) {
+              bestBomb = { col: c, row: r, mult: cell.mult }
+            }
+          } else if (cell.id === 'scatter' && !bestScatter) {
+            bestScatter = { col: c, row: r }
+          }
+        }
+      }
+      if (bestBomb) {
+        aimPrincessAtCell(bestBomb.col, bestBomb.row, 980)
+        return 'mult'
+      }
+      if (bestScatter) {
+        aimPrincessAtCell(bestScatter.col, bestScatter.row, 920)
+        return 'scatter'
+      }
+      return null
+    },
+    [aimPrincessAtCell],
+  )
+
+  const triggerPrincessAttack = useCallback((durationMs = 620) => {
+    if (attackTimerRef.current !== null) {
+      window.clearTimeout(attackTimerRef.current)
+    }
+    setPrincessAttackActive(true)
+    attackTimerRef.current = window.setTimeout(() => {
+      attackTimerRef.current = null
+      if (mountedRef.current) setPrincessAttackActive(false)
+    }, Math.max(180, durationMs))
+  }, [])
+
+  const triggerBombDetonated = useCallback((durationMs = 880) => {
+    if (bombDetonateTimerRef.current !== null) {
+      window.clearTimeout(bombDetonateTimerRef.current)
+    }
+    setBombDetonatedPulse(true)
+    bombDetonateTimerRef.current = window.setTimeout(() => {
+      bombDetonateTimerRef.current = null
+      if (mountedRef.current) setBombDetonatedPulse(false)
+    }, Math.max(240, durationMs))
+  }, [])
+
+  const schedulePrincessIdleSettle = useCallback((delayMs = 2200) => {
+    if (idleSettleTimerRef.current !== null) {
+      window.clearTimeout(idleSettleTimerRef.current)
+    }
+    idleSettleTimerRef.current = window.setTimeout(() => {
+      idleSettleTimerRef.current = null
+      if (mountedRef.current) setPrincessMood('idle')
+    }, delayMs)
+  }, [])
+
+  const handleBoardPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (reducedMotion) return
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      if (now - lastPointerTsRef.current < 28) return
+      lastPointerTsRef.current = now
+      const stage = boardStageRef.current
+      if (!stage) return
+      const rect = stage.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+      const normX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width))
+      const normY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))
+      const lookX = -0.94 + normX * 0.78
+      const lookY = -0.68 + normY * 1.32
+      pushMascotLook(lookX, lookY)
+    },
+    [pushMascotLook, reducedMotion],
+  )
+
+  const handleBoardPointerLeave = useCallback(() => {
+    pushMascotLook(-0.24, 0.04)
+  }, [pushMascotLook])
+
+  const handlePrincessHypeTap = useCallback(() => {
+    const idx = hypeTapCountRef.current
+    hypeTapCountRef.current += 1
+    const line = PRINCESS_HYPE_CALLOUTS[idx % PRINCESS_HYPE_CALLOUTS.length]
+    setHypePulseSeq((seq) => seq + 1)
+    setPrincessCallout(line)
+    setHypeToast('★ STARLIGHT HYPE! ★')
+    playSound('slotOrbFly', {
+      step: idx % 5,
+      rate: pentatonicRateForStep(idx % 5),
+      volumeScale: 0.62,
+    })
+    if (hypeToastTimerRef.current !== null) {
+      window.clearTimeout(hypeToastTimerRef.current)
+    }
+    hypeToastTimerRef.current = window.setTimeout(() => {
+      hypeToastTimerRef.current = null
+      if (mountedRef.current) setHypeToast(null)
+    }, 1500)
   }, [])
 
   useEffect(() => {
@@ -1307,6 +1516,10 @@ export function CelestialPrincessGame() {
 
       setGrid(plan.initialGrid)
       playSound('slotStop')
+      const initialNotable = aimPrincessAtNotableCells(plan.initialGrid, false)
+      if (initialNotable === 'mult') {
+        triggerPrincessAttack(fast ? 300 : 560)
+      }
       const countScattersIn = (g: GridCell[][]) => {
         let sc = 0
         for (let c = 0; c < COLS; c += 1) {
@@ -1325,7 +1538,6 @@ export function CelestialPrincessGame() {
         if (isHot) {
           teaseChimePlayed = true
           playSound('slotAnticipation', { volumeScale: 0.55 })
-          setPrincessMood('wand')
           setPrincessCallout(
             isFs
               ? '2/3 Scatters — One More for +5 Spins!'
@@ -1361,6 +1573,10 @@ export function CelestialPrincessGame() {
 
         if (tumbleNum >= 2) {
           setPrincessMood('win')
+          if (tumbleNum === 4) {
+            setWandWaveKey((k) => k + 1)
+            triggerPrincessAttack(fast ? 280 : 520)
+          }
           setPrincessCallout(
             tumbleNum >= 4
               ? `Tumble Chain ×${tumbleNum}! Starlight Surge!`
@@ -1406,6 +1622,10 @@ export function CelestialPrincessGame() {
           rate: Math.min(1.65, 1 + sIdx * 0.07),
           volumeScale: 0.72,
         })
+        const afterNotable = aimPrincessAtNotableCells(step.gridAfter, true)
+        if (afterNotable === 'mult') {
+          triggerPrincessAttack(fast ? 280 : 520)
+        }
         const afterScatters = countScattersIn(step.gridAfter)
         if (afterScatters >= 2 && afterScatters < teaseTarget) {
           const isHot = afterScatters === teaseTarget - 1
@@ -1416,7 +1636,6 @@ export function CelestialPrincessGame() {
           if (isHot && !teaseChimePlayed) {
             teaseChimePlayed = true
             playSound('slotAnticipation', { volumeScale: 0.55 })
-            setPrincessMood('wand')
             setPrincessCallout(
               isFs
                 ? '2/3 Scatters — One More for +5 Spins!'
@@ -1432,6 +1651,17 @@ export function CelestialPrincessGame() {
       if (plan.totalBaseMult > 0 && plan.orbCells.length > 0) {
         setPrincessMood('wand')
         setWandWaveKey((k) => k + 1)
+        triggerPrincessAttack(beamDelay)
+        const topOrb = plan.orbCells.reduce(
+          (best, cur) => (cur.mult > best.mult ? cur : best),
+          plan.orbCells[0],
+        )
+        aimPrincessAtCell(topOrb.col, topOrb.row, Math.round(beamDelay * 0.55))
+        const badgeGlanceId = window.setTimeout(() => {
+          if (mountedRef.current) pushMascotLook(-0.56, -0.82, 820)
+        }, Math.round(beamDelay * 0.46))
+        timerIdsRef.current.push(badgeGlanceId)
+
         const maxOrb = Math.max(...plan.orbCells.map((o) => o.mult))
         setPrincessCallout(
           maxOrb >= 500
@@ -1467,9 +1697,11 @@ export function CelestialPrincessGame() {
         await sleep(beamDelay)
         if (!mountedRef.current) return
         setFlyingBeams([])
+        triggerBombDetonated(fast ? 480 : 900)
       } else if (isFs && plan.totalBaseMult > 0 && plan.nextGlobalMult > 0) {
         setActiveOrbMult(plan.nextGlobalMult)
         setTotalMultOrbPulse((p) => p + 1)
+        triggerBombDetonated(fast ? 420 : 760)
       }
 
       if (plan.scatterCount >= 4 && !isFs) {
@@ -1478,7 +1710,16 @@ export function CelestialPrincessGame() {
         playSound('slotScatter')
       }
     },
-    [reducedMotion, sleep, turboMode],
+    [
+      aimPrincessAtCell,
+      aimPrincessAtNotableCells,
+      pushMascotLook,
+      reducedMotion,
+      sleep,
+      triggerBombDetonated,
+      triggerPrincessAttack,
+      turboMode,
+    ],
   )
 
   // ---------------------------------------------------------------------------
@@ -1652,8 +1893,9 @@ export function CelestialPrincessGame() {
       setFsBanner(null)
       setFsActive(false)
       setSpinning(false)
+      schedulePrincessIdleSettle(1800)
     },
-    [animateSpinPlan, sleep, turboMode],
+    [animateSpinPlan, schedulePrincessIdleSettle, sleep, turboMode],
   )
 
   // ---------------------------------------------------------------------------
@@ -1677,6 +1919,10 @@ export function CelestialPrincessGame() {
       return false
     }
 
+    if (idleSettleTimerRef.current !== null) {
+      window.clearTimeout(idleSettleTimerRef.current)
+      idleSettleTimerRef.current = null
+    }
     setSpinning(true)
     if (!fromAuto) setBigWin(null)
     setTumbleFeed([])
@@ -1764,6 +2010,7 @@ export function CelestialPrincessGame() {
         playSound('win')
         setPrincessMood('win')
         setPrincessCallout(`Starlight Return +${formatCompactGc(baseReturnGc)}!`)
+        schedulePrincessIdleSettle(2100)
       }
     } else {
       setPrincessMood('idle')
@@ -1772,7 +2019,7 @@ export function CelestialPrincessGame() {
 
     setSpinning(false)
     return true
-  }, [animateSpinPlan, anteBet, fsActive, runCelestialFreeSpins, spinning, stake])
+  }, [animateSpinPlan, anteBet, fsActive, runCelestialFreeSpins, schedulePrincessIdleSettle, spinning, stake])
 
   // ---------------------------------------------------------------------------
   // Feature Buy (100× Standard / 250× Super Celestial Free Spins & 1.25× Boost Ante)
@@ -1902,6 +2149,43 @@ export function CelestialPrincessGame() {
       : liveScatterCount >= 2
         ? 'warm'
         : 'none'
+
+  // Live2D Princess Mood Choreography & Streak Tier (0..3)
+  const isActivelyCelebrating =
+    spinning ||
+    fsActive ||
+    bombDetonatedPulse ||
+    Boolean(bigWin) ||
+    princessMood === 'win' ||
+    princessMood === 'bonus' ||
+    princessMood === 'jackpot'
+  const effectiveGlobalMult = fsActive ? fsGlobalMult : isActivelyCelebrating ? activeOrbMult : 0
+  const live2dStreakLevel =
+    fsActive || effectiveGlobalMult >= 25 || (spinning && tumbleStep >= 4) || princessMood === 'jackpot'
+      ? 3
+      : effectiveGlobalMult >= 10 || (spinning && tumbleStep >= 3)
+        ? 2
+        : effectiveGlobalMult >= 2 || (spinning && tumbleStep >= 1) || scatterTeaseLevel === 'hot'
+          ? 1
+          : 0
+
+  const live2dMood: PixiLive2DMascotProps['mood'] =
+    flyingBeams.length > 0 || princessAttackActive
+      ? 'attack'
+      : fsActive ||
+          effectiveGlobalMult >= 25 ||
+          (spinning && tumbleStep >= 4) ||
+          princessMood === 'bonus' ||
+          princessMood === 'jackpot'
+        ? 'overdrive'
+        : winningCoords.size > 0 ||
+            shatteringCoords.size > 0 ||
+            bombDetonatedPulse ||
+            princessMood === 'win'
+          ? 'celebrate'
+          : scatterTeaseLevel === 'hot'
+            ? 'tease'
+            : 'idle'
 
   return (
     <GameWorkspace game={GAME_SLUG} hideBetDock results={results}>
@@ -2052,35 +2336,49 @@ export function CelestialPrincessGame() {
             </div>
           </div>
 
-          {/* Mobile Compact Princess Header (Visible < lg so iPhone 390px gets full mascot magic with 0px overflow) */}
+          {/* Mobile Compact Princess Header (Visible < lg so iPhone 390px gets full Live2D mascot magic with 0px overflow) */}
           <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-300/30 bg-gradient-to-r from-indigo-950/75 via-purple-950/75 to-rose-950/70 px-2.5 py-1.5 lg:hidden">
             <div className="flex min-w-0 items-center gap-2">
-              <motion.div
-                animate={
-                  reducedMotion
-                    ? undefined
-                    : princessMood === 'wand'
-                      ? { y: [0, -6, 0], rotate: [0, -5, 4, 0], scale: [1, 1.08, 1] }
-                      : { y: [0, -4, 0] }
-                }
-                transition={{
-                  duration: princessMood === 'wand' ? 0.55 : 3.2,
-                  repeat: princessMood === 'wand' ? 0 : Infinity,
-                  ease: 'easeInOut',
-                }}
-                className="relative h-14 w-14 shrink-0"
+              <button
+                type="button"
+                onClick={handlePrincessHypeTap}
+                aria-label="Tap Starlight Princess for hype"
+                title="Tap Princess for Starlight Hype!"
+                className="relative h-16 w-14 shrink-0 cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
               >
-                <div className="absolute inset-1 rounded-full bg-gradient-to-tr from-rose-500/45 via-amber-300/45 to-sky-400/45 blur-md" />
-                <img
-                  src={PRINCESS_ART_URL}
-                  alt="Celestial Princess heroine"
-                  className="relative h-full w-full object-contain drop-shadow-[0_4px_12px_rgba(251,191,36,0.5)]"
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-1 rounded-full bg-gradient-to-tr from-rose-500/45 via-amber-300/45 to-sky-400/45 blur-md"
                 />
-              </motion.div>
+                {!isDesktopStage && (
+                  <PixiLive2DMascot
+                    src={PRINCESS_ART_URL}
+                    winPoseAsset={PRINCESS_WIN_ART_URL}
+                    alt="Celestial Princess heroine"
+                    mood={live2dMood}
+                    streakLevel={live2dStreakLevel}
+                    accentHex="#f472b6"
+                    secondaryHex="#fde047"
+                    lookTargetX={mascotLook.x}
+                    lookTargetY={mascotLook.y}
+                    hypePulseSeq={hypePulseSeq}
+                    reducedMotion={reducedMotion}
+                    compactCameo
+                    className="relative z-10 h-full w-full"
+                  />
+                )}
+              </button>
               <div className="min-w-0">
-                <span className="block text-[9px] font-black uppercase tracking-widest text-amber-300">
-                  Starlight Princess
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="block text-[9px] font-black uppercase tracking-widest text-amber-300">
+                    Starlight Princess
+                  </span>
+                  {hypeToast && (
+                    <span className="rounded-full bg-amber-300/20 px-1.5 py-[1px] text-[8px] font-black uppercase tracking-wider text-yellow-200">
+                      HYPE!
+                    </span>
+                  )}
+                </div>
                 <p className="truncate text-[11px] font-extrabold text-white">{princessCallout}</p>
               </div>
             </div>
@@ -2098,11 +2396,104 @@ export function CelestialPrincessGame() {
           <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_275px] xl:grid-cols-[minmax(0,1fr)_305px]">
             {/* LEFT: 6×5 Scatter-Pay Cascade Grid Cabinet */}
             <div className="relative min-w-0 flex flex-col gap-2.5">
-              {/* Arcing Flying Multiplier Orbs from Winged Heart Bombs straight up into TOTAL MULTIPLIER Badge */}
+              {/* Arcing Flying Multiplier Orbs + Glowing Wand-Origin Starlight Arc Trails */}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-40 overflow-visible"
               >
+                {/* Wand-Origin → Bomb → Top Total Multiplier Badge Starlight SVG Arc Trails */}
+                <AnimatePresence>
+                  {flyingBeams.length > 0 && !reducedMotion && (
+                    <svg
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="none"
+                      className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+                    >
+                      <defs>
+                        <filter id="cp-wand-arc-glow" x="-30%" y="-30%" width="160%" height="160%">
+                          <feGaussianBlur stdDeviation="1.3" result="blur" />
+                          <feMerge>
+                            <feMergeNode in="blur" />
+                            <feMergeNode in="SourceGraphic" />
+                          </feMerge>
+                        </filter>
+                      </defs>
+                      {flyingBeams.map((beam, bIdx) => {
+                        const startX = ((beam.col + 0.5) / COLS) * 100
+                        const startY = 17 + ((beam.row + 0.5) / ROWS) * 70
+                        const arcBend = startX < 50 ? -9 : 9
+                        const midX = Math.max(8, Math.min(92, startX + (50 - startX) * 0.48 + arcBend))
+                        const midY = Math.max(7, startY * 0.44 - 5)
+                        const wandCx = (106 + startX) * 0.5
+                        const wandCy = Math.max(8, (44 + startY) * 0.5 - (10 + (bIdx % 3) * 3))
+                        const wandPath = `M 106 44 Q ${wandCx.toFixed(1)} ${wandCy.toFixed(1)} ${startX.toFixed(1)} ${startY.toFixed(1)}`
+                        const badgePath = `M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${midX.toFixed(1)} ${midY.toFixed(1)} 50 5.5`
+                        const orbDelay = bIdx * (turboMode ? 0.035 : 0.075)
+                        const orbDur = turboMode ? 0.28 : 0.56
+                        const pal = getMultTierPalette(beam.mult)
+                        return (
+                          <g key={`arc-${beam.id}`} filter="url(#cp-wand-arc-glow)">
+                            {/* Wand-Origin Starlight Arc shooting from Princess stage to landing bomb */}
+                            <motion.path
+                              d={wandPath}
+                              fill="none"
+                              stroke="#f472b6"
+                              strokeWidth="2.4"
+                              strokeLinecap="round"
+                              initial={{ pathLength: 0, opacity: 0.92 }}
+                              animate={{ pathLength: [0, 1, 1], opacity: [0.92, 0.95, 0] }}
+                              transition={{ duration: turboMode ? 0.2 : 0.36, delay: orbDelay * 0.5, ease: 'easeOut' }}
+                            />
+                            <motion.path
+                              d={wandPath}
+                              fill="none"
+                              stroke="#fef08a"
+                              strokeWidth="0.95"
+                              strokeLinecap="round"
+                              initial={{ pathLength: 0, opacity: 0.98 }}
+                              animate={{ pathLength: [0, 1, 1], opacity: [0.98, 1, 0] }}
+                              transition={{ duration: turboMode ? 0.2 : 0.36, delay: orbDelay * 0.5, ease: 'easeOut' }}
+                            />
+                            {/* Starlight Arc Trail from landing bomb straight into top Total Multiplier badge */}
+                            <motion.path
+                              d={badgePath}
+                              fill="none"
+                              stroke={pal.wingFill}
+                              strokeWidth="2.6"
+                              strokeLinecap="round"
+                              initial={{ pathLength: 0, opacity: 0.95 }}
+                              animate={{ pathLength: [0, 1, 1], opacity: [0.95, 1, 0] }}
+                              transition={{ duration: orbDur, delay: orbDelay, ease: [0.22, 1, 0.36, 1] }}
+                            />
+                            <motion.path
+                              d={badgePath}
+                              fill="none"
+                              stroke="#ffffff"
+                              strokeWidth="1.05"
+                              strokeLinecap="round"
+                              initial={{ pathLength: 0, opacity: 0.98 }}
+                              animate={{ pathLength: [0, 1, 1], opacity: [0.98, 1, 0] }}
+                              transition={{ duration: orbDur, delay: orbDelay, ease: [0.22, 1, 0.36, 1] }}
+                            />
+                            <motion.circle
+                              cx={startX}
+                              cy={startY}
+                              r="5.6"
+                              fill="none"
+                              stroke="#fef08a"
+                              strokeWidth="1.5"
+                              initial={{ scale: 0.25, opacity: 0 }}
+                              animate={{ scale: [0.25, 1.35, 1.7], opacity: [0, 0.95, 0] }}
+                              transition={{ duration: turboMode ? 0.2 : 0.38, delay: orbDelay, ease: 'easeOut' }}
+                              style={{ transformOrigin: `${startX}px ${startY}px` }}
+                            />
+                          </g>
+                        )
+                      })}
+                    </svg>
+                  )}
+                </AnimatePresence>
+
                 <AnimatePresence>
                   {flyingBeams.map((beam, bIdx) => {
                     const startX = ((beam.col + 0.5) / COLS) * 100
@@ -2283,6 +2674,9 @@ export function CelestialPrincessGame() {
 
               {/* Ornate Burnished-Gold & Royal-Sapphire 6×5 Grid Frame */}
               <div
+                ref={boardStageRef}
+                onPointerMove={handleBoardPointerMove}
+                onPointerLeave={handleBoardPointerLeave}
                 className={`relative overflow-hidden rounded-2xl border-2 bg-[radial-gradient(circle_at_50%_0%,rgba(56,189,248,0.18),transparent_62%),linear-gradient(180deg,rgba(15,23,58,0.92)_0%,rgba(24,16,58,0.96)_100%)] p-1.5 transition-all duration-300 sm:p-2.5 ${
                   scatterTeaseLevel === 'hot'
                     ? 'border-amber-200 ring-2 ring-cyan-300/75 shadow-[inset_0_0_40px_rgba(250,204,21,0.3),0_0_38px_rgba(250,204,21,0.48),0_0_24px_rgba(56,189,248,0.45)]'
@@ -2336,14 +2730,11 @@ export function CelestialPrincessGame() {
                       const isScatter = cell.id === 'scatter'
                       const isSpinEntry = Boolean(cell.isNew && cell.dropKind !== 'tumble')
                       const isTumbleEntry = Boolean(cell.isNew && cell.dropKind === 'tumble')
+                      const rowStagger = (ROWS - 1 - r) * (turboMode ? 0.008 : 0.015)
                       const colDelay = isSpinEntry
-                        ? turboMode
-                          ? c * 0.022
-                          : c * 0.045
+                        ? (turboMode ? c * 0.016 : c * 0.032) + rowStagger
                         : isTumbleEntry
-                          ? turboMode
-                            ? c * 0.015
-                            : c * 0.03
+                          ? (turboMode ? c * 0.015 : c * 0.032) + rowStagger * 0.65
                           : 0
 
                       return (
@@ -2427,20 +2818,21 @@ export function CelestialPrincessGame() {
                             />
                           )}
 
-                          {/* Painted Symbol Body with True Elastic Bounce Landing (scaleY: 0.92 -> 1.02 -> 1.0) & Starburst Pop */}
+                          {/* Painted Symbol Body with True Velocity-Stretch Fall-In & Squash-Settle + Starburst Pop */}
                           <motion.div
+                            style={{ transformOrigin: '50% 88%' }}
                             initial={
                               !reducedMotion && cell.isNew
-                                ? { scaleY: 1.12, scaleX: 0.94 }
+                                ? { scaleY: 1.16, scaleX: 0.92 }
                                 : false
                             }
                             animate={
                               isShatter
-                                ? { scale: [1.12, 1.26, 0], opacity: [1, 1, 0], rotate: [0, -6, 16] }
+                                ? { scale: [1.12, 1.28, 0], opacity: [1, 1, 0], rotate: [0, -6, 16] }
                                 : !reducedMotion && cell.isNew
                                   ? {
-                                      scaleY: [1.12, 0.92, 1.02, 1],
-                                      scaleX: [0.94, 1.04, 0.99, 1],
+                                      scaleY: [1.16, 0.92, 1.03, 1.0],
+                                      scaleX: [0.92, 1.06, 0.99, 1.0],
                                       opacity: 1,
                                       rotate: 0,
                                     }
@@ -2450,9 +2842,9 @@ export function CelestialPrincessGame() {
                               isShatter
                                 ? { duration: turboMode ? 0.12 : 0.25, times: [0, 0.35, 1], ease: 'easeInOut' }
                                 : {
-                                    duration: turboMode ? 0.19 : 0.34,
+                                    duration: turboMode ? 0.2 : 0.36,
                                     delay: colDelay,
-                                    times: [0, 0.56, 0.8, 1],
+                                    times: [0, 0.54, 0.78, 1],
                                     ease: 'easeOut',
                                   }
                             }
@@ -2461,24 +2853,47 @@ export function CelestialPrincessGame() {
                             <CelestialSymbolArt id={cell.id} mult={cell.mult} />
                           </motion.div>
 
-                          {/* Luminous Starburst Halo & Sparkle Burst on Winning 8+ Shatters */}
+                          {/* Expanding Radial Starlight Shatter Ring + 6 Crisp Crystal Spark Rays on Winning Clears */}
                           {isShatter && !reducedMotion && (
                             <div
                               aria-hidden="true"
                               className="pointer-events-none absolute inset-0 flex items-center justify-center"
                             >
                               <motion.span
-                                initial={{ scale: 0.35, opacity: 0.98 }}
-                                animate={{ scale: 1.72, opacity: 0 }}
-                                transition={{ duration: turboMode ? 0.13 : 0.28, ease: 'easeOut' }}
-                                className="absolute h-full w-full rounded-full border-2 border-yellow-100 bg-[radial-gradient(circle,rgba(255,255,255,0.9)_0%,rgba(254,240,138,0.62)_40%,transparent_72%)]"
+                                initial={{ scale: 0.3, opacity: 0.98 }}
+                                animate={{ scale: 1.88, opacity: 0 }}
+                                transition={{ duration: turboMode ? 0.14 : 0.28, ease: 'easeOut' }}
+                                className="absolute h-full w-full rounded-full border-2 border-yellow-100 bg-[radial-gradient(circle,rgba(255,255,255,0.92)_0%,rgba(254,240,138,0.65)_42%,transparent_72%)] shadow-[0_0_20px_rgba(254,240,138,0.85)]"
                               />
                               <motion.span
-                                initial={{ scale: 0.5, opacity: 0.85, rotate: 0 }}
-                                animate={{ scale: 1.95, opacity: 0, rotate: 45 }}
-                                transition={{ duration: turboMode ? 0.13 : 0.28, ease: 'easeOut' }}
-                                className="absolute h-[82%] w-[82%] rounded-xl border border-amber-300/90"
+                                initial={{ scale: 0.48, opacity: 0.88, rotate: 0 }}
+                                animate={{ scale: 2.02, opacity: 0, rotate: 45 }}
+                                transition={{ duration: turboMode ? 0.14 : 0.28, ease: 'easeOut' }}
+                                className="absolute h-[84%] w-[84%] rounded-xl border border-amber-300/95"
                               />
+                              {/* 6 Crisp Crystal Spark Rays radiating cleanly outward */}
+                              {SHATTER_CRYSTAL_RAYS.map((ray, rIdx) => (
+                                <span
+                                  key={`ray-${rIdx}`}
+                                  className="absolute left-1/2 top-1/2"
+                                  style={{ transform: `rotate(${ray.angleDeg}deg)` }}
+                                >
+                                  <motion.span
+                                    initial={{ x: 2, scaleX: 0.25, opacity: 1 }}
+                                    animate={{ x: [2, 16, 26], scaleX: [0.35, 1.25, 0.2], opacity: [1, 1, 0] }}
+                                    transition={{
+                                      duration: turboMode ? 0.13 : 0.26,
+                                      delay: ray.delay,
+                                      ease: 'easeOut',
+                                    }}
+                                    className="block h-[3px] w-4 -translate-y-1/2 rounded-full"
+                                    style={{
+                                      background: `linear-gradient(90deg, #ffffff 0%, ${ray.color} 65%, transparent 100%)`,
+                                      boxShadow: `0 0 8px ${ray.color}`,
+                                    }}
+                                  />
+                                </span>
+                              ))}
                               {SHATTER_SPARKLES.map((sp, spIdx) => (
                                 <motion.span
                                   key={spIdx}
@@ -2653,11 +3068,28 @@ export function CelestialPrincessGame() {
                   </motion.div>
                 </AnimatePresence>
 
-                {/* Live Grounded Starlight Princess over Feathered Luminous Floor Glow Pedestal */}
-                <div className="relative z-10 mt-1 flex w-full flex-1 flex-col items-center justify-end pb-2">
+                {/* Live WebGL Live2D Starlight Princess over Feathered Luminous Floor Glow Pedestal */}
+                <div className="relative z-10 mt-1 flex w-full flex-1 flex-col items-center justify-end pb-1">
+                  {/* Floating Tap-to-Hype Sparkle Callout Pill */}
+                  <AnimatePresence>
+                    {hypeToast && (
+                      <motion.div
+                        key={`hype-${hypePulseSeq}`}
+                        initial={{ opacity: 0, y: 8, scale: 0.84 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -10, scale: 0.9 }}
+                        transition={{ duration: 0.24 }}
+                        className="pointer-events-none absolute top-1 z-30 inline-flex items-center gap-1 rounded-full border border-amber-200/85 bg-gradient-to-r from-rose-600/92 via-fuchsia-600/90 to-amber-500/92 px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-wider text-yellow-100 shadow-[0_0_20px_rgba(250,204,21,0.7)]"
+                      >
+                        <Sparkles className="h-2.5 w-2.5 text-yellow-100" />
+                        {hypeToast}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
                   {/* Wand-Wave Starburst Flash */}
                   <AnimatePresence>
-                    {wandWaveKey > 0 && princessMood === 'wand' && (
+                    {wandWaveKey > 0 && (princessMood === 'wand' || princessAttackActive) && (
                       <motion.div
                         key={wandWaveKey}
                         initial={{ scale: 0.3, opacity: 1, rotate: 0 }}
@@ -2669,7 +3101,7 @@ export function CelestialPrincessGame() {
                     )}
                   </AnimatePresence>
 
-                  {/* Luminous Starlight Floor Glow Dais (zero harsh bottom box edge!) */}
+                  {/* Feathered Luminous Starlight Halo Pedestal (zero harsh bottom box edge!) */}
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute bottom-0 left-1/2 h-11 w-[92%] -translate-x-1/2 rounded-full blur-md"
@@ -2683,33 +3115,30 @@ export function CelestialPrincessGame() {
                     className="pointer-events-none absolute bottom-1.5 left-1/2 h-3.5 w-[70%] -translate-x-1/2 rounded-full border border-amber-200/45 bg-[radial-gradient(ellipse_at_center,rgba(255,251,235,0.45)_0%,transparent_72%)]"
                   />
 
-                  <motion.img
-                    src={PRINCESS_ART_URL}
-                    alt="Celestial Princess 1000 anime fairy heroine with golden heart wand"
-                    animate={
-                      reducedMotion
-                        ? undefined
-                        : princessMood === 'wand'
-                          ? { y: [0, -13, -3, 0], rotate: [0, -3.5, 2.8, 0], scale: [1, 1.06, 1.01, 1] }
-                          : princessMood === 'jackpot' || princessMood === 'bonus'
-                            ? { y: [0, -10, -2, -11, 0], scale: [1, 1.04, 1.01, 1.045, 1] }
-                            : {
-                                y: [0, -6, -2.5, -8, 0],
-                                scale: [1, 1.014, 1.005, 1.018, 1],
-                                rotate: [0, 1.0, -0.35, -1.0, 0],
-                              }
-                    }
-                    transition={{
-                      duration: princessMood === 'wand' ? 0.65 : 5.2,
-                      repeat: princessMood === 'wand' ? 0 : Infinity,
-                      ease: 'easeInOut',
-                    }}
-                    className="relative z-10 max-h-[296px] w-auto select-none object-contain drop-shadow-[0_10px_22px_rgba(244,114,182,0.42)]"
-                    style={{
-                      maskImage: 'linear-gradient(to bottom, black 86%, transparent 100%)',
-                      WebkitMaskImage: 'linear-gradient(to bottom, black 86%, transparent 100%)',
-                    }}
-                  />
+                  <button
+                    type="button"
+                    onClick={handlePrincessHypeTap}
+                    aria-label="Hype Starlight Princess"
+                    title="Tap Princess for Starlight Hype!"
+                    className="relative z-10 flex h-[296px] w-full cursor-pointer items-end justify-center rounded-2xl border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
+                  >
+                    {isDesktopStage && (
+                      <PixiLive2DMascot
+                        src={PRINCESS_ART_URL}
+                        winPoseAsset={PRINCESS_WIN_ART_URL}
+                        alt="Celestial Princess 1000 anime fairy heroine with golden heart wand"
+                        mood={live2dMood}
+                        streakLevel={live2dStreakLevel}
+                        accentHex="#f472b6"
+                        secondaryHex="#fde047"
+                        lookTargetX={mascotLook.x}
+                        lookTargetY={mascotLook.y}
+                        hypePulseSeq={hypePulseSeq}
+                        reducedMotion={reducedMotion}
+                        className="h-full w-full"
+                      />
+                    )}
+                  </button>
                 </div>
 
                 {/* Soft Translucent Floating Multiplier Bomb Legend */}
@@ -3354,7 +3783,10 @@ export function CelestialPrincessGame() {
         isMidGame={isBigWinMidGame}
         hitContext={bigWin?.hitContext}
         hitSubdetail={bigWin?.hitSubdetail}
-        onClose={() => setBigWin(null)}
+        onClose={() => {
+          setBigWin(null)
+          if (!spinning && !fsActive) setPrincessMood('idle')
+        }}
       />
     </GameWorkspace>
   )

@@ -1,5 +1,5 @@
 import { Application, Graphics, MeshPlane, Texture } from 'pixi.js'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 
 export interface PixiLive2DMascotProps {
   src: string
@@ -16,6 +16,14 @@ export interface PixiLive2DMascotProps {
   streakLevel?: number
   reducedMotion?: boolean
   compactCameo?: boolean
+  /**
+   * Enable smooth viewport pointer gaze tracking when lookTargetX/Y are neutral (0, 0).
+   * Defaults to `!compactCameo` so full heroines naturally follow the cursor while yielding
+   * immediately to explicit scatter/reel look targets.
+   */
+  enablePointerTracking?: boolean
+  /** Optional standalone tap/click-to-hype convenience when not wrapped in a parent button. */
+  interactiveHype?: boolean
   className?: string
   onError?: () => void
 }
@@ -25,15 +33,34 @@ interface SpringScalar {
   vel: number
 }
 
-// Anatomical high-precision mesh density for crisp rigid-head isolation & silky hair/wing/skirt curves
-const VERTS_X = 14
-const VERTS_Y = 18
+// Live2D Rig 2.0: High-resolution anatomical mesh density for distortion-free 2.5D head turns & silk physics
+const VERTS_X = 16
+const VERTS_Y = 22
 const GOLD_NUM = 0xffd43b
 const CREAM_NUM = 0xfff3bf
 const NEARMISS_NUM = 0xf87171
 const ELECTRIC_NUM = 0x38bdf8
 const DEG_TO_RAD = Math.PI / 180
 const MAX_HEAD_SWAY_RAD = 2.2 * DEG_TO_RAD
+const IDLE_GLINT_INTERVAL_SEC = 7.5
+const WIN_GLINT_INTERVAL_SEC = 3.4
+const GLINT_SWEEP_DURATION_SEC = 0.88
+
+// Perimeter catchlight anchors strictly around crown, wand & aura edges (face core stays 100% unobstructed)
+const CATCHLIGHT_ANCHORS: ReadonlyArray<{
+  ux: number
+  uy: number
+  speed: number
+  phase: number
+  scale: number
+}> = [
+  { ux: 0.27, uy: 0.05, speed: 2.35, phase: 0.4, scale: 1.08 },
+  { ux: 0.74, uy: 0.06, speed: 2.65, phase: 2.1, scale: 0.96 },
+  { ux: 0.08, uy: 0.29, speed: 3.05, phase: 1.25, scale: 1.12 },
+  { ux: 0.92, uy: 0.33, speed: 2.5, phase: 3.7, scale: 1.0 },
+  { ux: 0.13, uy: 0.59, speed: 2.2, phase: 4.85, scale: 0.88 },
+  { ux: 0.88, uy: 0.63, speed: 2.85, phase: 0.95, scale: 0.92 },
+]
 
 // Shared module-level decoded image promise cache so switching slots reuses
 // already-loaded mascot images with zero re-fetch or decode hitch.
@@ -168,6 +195,63 @@ function isWinCelebrateMood(mood: PixiLive2DMascotProps['mood']): boolean {
   return mood === 'win' || mood === 'celebrate' || mood === 'overdrive'
 }
 
+function isGodRayMood(mood: PixiLive2DMascotProps['mood']): boolean {
+  return mood === 'tease' || mood === 'attack' || isWinCelebrateMood(mood)
+}
+
+function isGlintSurgeMood(mood: PixiLive2DMascotProps['mood']): boolean {
+  return mood === 'attack' || isWinCelebrateMood(mood)
+}
+
+/** Soft low-alpha rotating volumetric studio god-ray fan behind the mascot (never obscures character). */
+function drawVolumetricGodRays(
+  g: Graphics,
+  cx: number,
+  cy: number,
+  rayLen: number,
+  t: number,
+  intensity: number,
+  primaryColor: number,
+  secondaryColor: number,
+  compactCameo: boolean,
+  isOverdrive: boolean,
+) {
+  if (intensity <= 0.01 || rayLen <= 8) return
+  const rayCount = compactCameo ? 5 : 7
+  const spinRate = isOverdrive ? 0.32 : 0.19
+  for (let r = 0; r < rayCount; r += 1) {
+    const baseAngle = t * spinRate + (r / rayCount) * Math.PI * 2
+    const pulse = 0.72 + 0.28 * Math.sin(t * 2.15 + r * 1.67)
+    const reach = rayLen * (0.86 + 0.14 * Math.cos(t * 1.4 + r * 2.3))
+    const color = r % 2 === 0 ? primaryColor : secondaryColor
+
+    // Wide feathered outer fan wedge
+    const outerHalf = compactCameo ? 0.165 : 0.145
+    g.poly([
+      cx,
+      cy,
+      cx + Math.cos(baseAngle - outerHalf) * reach,
+      cy + Math.sin(baseAngle - outerHalf) * reach,
+      cx + Math.cos(baseAngle + outerHalf) * reach,
+      cy + Math.sin(baseAngle + outerHalf) * reach,
+    ])
+    g.fill({ color, alpha: 0.032 * intensity * pulse })
+
+    // Softer inner luminous core beam
+    const innerHalf = outerHalf * 0.46
+    const innerReach = reach * 0.92
+    g.poly([
+      cx,
+      cy,
+      cx + Math.cos(baseAngle - innerHalf) * innerReach,
+      cy + Math.sin(baseAngle - innerHalf) * innerReach,
+      cx + Math.cos(baseAngle + innerHalf) * innerReach,
+      cy + Math.sin(baseAngle + innerHalf) * innerReach,
+    ])
+    g.fill({ color: CREAM_NUM, alpha: 0.052 * intensity * pulse })
+  }
+}
+
 /** Soft multi-stop feathered radial glow (eliminates harsh circular/boxy edges). */
 function drawFeatheredHalo(
   g: Graphics,
@@ -239,6 +323,8 @@ export function PixiLive2DMascot({
   streakLevel = 0,
   reducedMotion = false,
   compactCameo = false,
+  enablePointerTracking = !compactCameo,
+  interactiveHype = false,
   className = '',
   onError,
 }: PixiLive2DMascotProps) {
@@ -246,16 +332,20 @@ export function PixiLive2DMascot({
   const [fallback, setFallback] = useState(false)
   const [meshReady, setMeshReady] = useState(false)
   const [winPoseFailed, setWinPoseFailed] = useState(false)
+  const [internalHypeSeq, setInternalHypeSeq] = useState(0)
 
   const safeStreak = Number.isFinite(streakLevel) ? Math.max(0, streakLevel) : 0
   const streakTier = Math.floor(Math.min(4, safeStreak))
+  const effectiveHypeSeq = hypePulseSeq + internalHypeSeq
 
   // Live prop refs so state/look/hype/streak updates run at 60fps without rebuilding WebGL
   const moodRef = useRef(mood)
   const accentNumRef = useRef(parseHexColor(accentHex, GOLD_NUM))
   const secondaryNumRef = useRef(parseHexColor(secondaryHex, CREAM_NUM))
   const lookTargetRef = useRef({ x: clamp(lookTargetX, -1, 1), y: clamp(lookTargetY, -1, 1) })
-  const hypeSeqRef = useRef(hypePulseSeq)
+  const pointerLookRef = useRef({ x: 0, y: 0, active: false, lastSampleMs: 0 })
+  const enablePointerTrackingRef = useRef(enablePointerTracking)
+  const hypeSeqRef = useRef(effectiveHypeSeq)
   const streakLevelRef = useRef(safeStreak)
   const onErrorRef = useRef(onError)
 
@@ -266,7 +356,8 @@ export function PixiLive2DMascot({
     x: clamp(Number.isFinite(lookTargetX) ? lookTargetX : 0, -1, 1),
     y: clamp(Number.isFinite(lookTargetY) ? lookTargetY : 0, -1, 1),
   }
-  hypeSeqRef.current = hypePulseSeq
+  enablePointerTrackingRef.current = enablePointerTracking
+  hypeSeqRef.current = effectiveHypeSeq
   streakLevelRef.current = safeStreak
   onErrorRef.current = onError
 
@@ -278,6 +369,49 @@ export function PixiLive2DMascot({
   const motionDisabled = Boolean(reducedMotion || prefersReduced)
   const hardFallback = Boolean(motionDisabled || !src)
   const useFallback = Boolean(hardFallback || fallback)
+
+  // Passive viewport pointer gaze listener (ref-throttled, zero React re-renders!)
+  useEffect(() => {
+    if (!enablePointerTracking || motionDisabled || typeof window === 'undefined') {
+      pointerLookRef.current = { x: 0, y: 0, active: false, lastSampleMs: 0 }
+      return undefined
+    }
+
+    const handlePointerMove = (event: PointerEvent) => {
+      const now = performance.now()
+      if (now - pointerLookRef.current.lastSampleMs < 32) return
+      pointerLookRef.current.lastSampleMs = now
+
+      const el = hostRef.current
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+
+      const centerX = rect.left + rect.width * 0.5
+      const centerY = rect.top + rect.height * 0.5
+      const spanX = Math.max(220, window.innerWidth * 0.42)
+      const spanY = Math.max(180, window.innerHeight * 0.38)
+      pointerLookRef.current.x = clamp((event.clientX - centerX) / spanX, -1, 1)
+      pointerLookRef.current.y = clamp((event.clientY - centerY) / spanY, -1, 1)
+      pointerLookRef.current.active = true
+    }
+
+    const handlePointerReset = () => {
+      pointerLookRef.current.x = 0
+      pointerLookRef.current.y = 0
+      pointerLookRef.current.active = false
+    }
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: true })
+    window.addEventListener('blur', handlePointerReset)
+    document.addEventListener('mouseleave', handlePointerReset)
+
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove)
+      window.removeEventListener('blur', handlePointerReset)
+      document.removeEventListener('mouseleave', handlePointerReset)
+    }
+  }, [enablePointerTracking, motionDisabled])
 
   // Reset fallback & ready state whenever texture URL changes
   useEffect(() => {
@@ -306,6 +440,7 @@ export function PixiLive2DMascot({
     let handleContextLost: ((event: Event) => void) | null = null
     let handleContextRestored: (() => void) | null = null
     let tickerFn: ((ticker: { deltaTime: number }) => void) | null = null
+    let glintFxNode: Graphics | null = null
     const app = new Application()
 
     const defaultW = compactCameo ? 124 : 216
@@ -403,8 +538,13 @@ export function PixiLive2DMascot({
         const texH = Math.max(1, texture.height || naturalH)
 
         const backFx = new Graphics()
+        const glintMask = new Graphics()
+        const glintFx = new Graphics()
+        glintFx.mask = glintMask
+        glintFx.visible = false
+        glintFxNode = glintFx
         const frontFx = new Graphics()
-        app.stage.addChild(backFx, plane, frontFx)
+        app.stage.addChild(backFx, plane, glintMask, glintFx, frontFx)
 
         // Optional expressive Win/Celebrate/Overdrive reaction pose MeshPlane (preloaded non-blocking)
         let winPlane: MeshPlane | null = null
@@ -511,13 +651,16 @@ export function PixiLive2DMascot({
           observer.observe(host)
         }
 
-        // Critically-damped spring simulation state (zero abrupt mood pops!)
+        // Critically-damped primary springs + velocity-coupled secondary physics inertia springs
         let clock = 0
         let breathClock = 0
         let prevMood = moodRef.current
         let moodEnteredAt = 0
         let lastHypeSeq = hypeSeqRef.current
         let hypeTriggeredAt = -10
+        let glintTriggeredAt = isGlintSurgeMood(moodRef.current) ? 0.12 : -10
+        let glintPeakAlpha = isGlintSurgeMood(moodRef.current) ? 0.24 : 0.16
+        let nextIdleGlintAt = 2.6
 
         const lookXSpring: SpringScalar = { pos: lookTargetRef.current.x, vel: 0 }
         const lookYSpring: SpringScalar = { pos: lookTargetRef.current.y, vel: 0 }
@@ -529,20 +672,31 @@ export function PixiLive2DMascot({
         const breathRateSpring: SpringScalar = { pos: 1, vel: 0 }
         const headTiltSpring: SpringScalar = { pos: 0, vel: 0 }
         const wingFlareSpring: SpringScalar = { pos: 0, vel: 0 }
+        const godRaySpring: SpringScalar = { pos: isGodRayMood(moodRef.current) ? 0.72 : 0, vel: 0 }
         const winPoseSpring: SpringScalar = { pos: isWinCelebrateMood(moodRef.current) ? 1 : 0, vel: 0 }
+
+        // Live2D Rig 2.0: 2.5D torso follow-through + velocity-coupled secondary silk physics (zeta = 0.72)
+        const torsoTurnXSpring: SpringScalar = { pos: 0, vel: 0 }
+        const hairLagXSpring: SpringScalar = { pos: 0, vel: 0 }
+        const hairLagYSpring: SpringScalar = { pos: 0, vel: 0 }
+        const skirtSwaySpring: SpringScalar = { pos: 0, vel: 0 }
 
         const bokehCount = compactCameo ? 7 : 12
         const sakuraHaloCount = compactCameo ? 6 : 10
         const confettiCount = compactCameo ? 8 : 14
 
         /**
-         * Anatomical Rigid-Head + Soft-Secondary-Motion Vertex Rigging:
-         * - Rigid Head & Face Core (v < 0.36 && 0.24 < u < 0.76): ZERO wavy ripple warp!
-         *   Pure rigid-body micro rotation around neck pivot (0.5, 0.35) + uniform chest rise lift.
-         * - Breathing Upper Torso (0.34 <= v <= 0.56): subtle ±0.6% horizontal chest expansion
-         *   synced with dual-harmonic breathing (sin(t*1.55) + 0.25*sin(t*0.72)).
-         * - Silky Hair Strands, Wings & Flowing Skirt Hem (u < 0.26 || u > 0.74 || v > 0.56):
-         *   smooth phase-lagged secondary-motion flutter reacting dynamically to mood surges.
+         * Live2D Rig 2.0 Anatomical Vertex Rigging:
+         * - Rigid Head & Face Core (v < 0.36 && 0.24 < u < 0.76): 100% FREE of wavy jelly warp!
+         *   Pure rigid-body micro rotation around neck pivot (0.5, 0.35), uniform breathing lift,
+         *   and smooth monotonic 2.5D horizontal/vertical perspective foreshortening.
+         * - True 2.5D Perspective Depth Turn (headTurnX / torsoTurnX):
+         *   Foreground face/torso cylindrical foreshortening + opposite-phase parallax on outer wings/back-hair.
+         * - Natural Organic Shoulder/Arm & Upper Torso Breathing (0.34 <= v <= 0.58):
+         *   Subtle ±0.6% chest expansion + natural shoulder rise & micro-sway synced to dual-harmonic breathing.
+         * - Velocity-Coupled Secondary Physics Inertia Chain (u < 0.26 || u > 0.74 || v > 0.56):
+         *   Damped inertia springs (hairLagX, hairLagY, skirtSway) with progressive vertical phase delay
+         *   so hair tails, wings, sleeves & flowing skirt hem physically lag, flare at apex, and settle.
          */
         const deformMascotMesh = (
           targetPlane: MeshPlane,
@@ -550,15 +704,25 @@ export function PixiLive2DMascot({
           mTexW: number,
           mTexH: number,
           t: number,
+          breathPhase: number,
           dualBreath: number,
           breathLag: number,
           headAngleRad: number,
           chestLiftFrac: number,
           smoothLookX: number,
           smoothLookY: number,
+          headTurnX: number,
+          torsoTurnX: number,
+          turnY: number,
           waveGain: number,
           wingFlare: number,
           hypeEnv: number,
+          hairLagX: number,
+          hairLagXVel: number,
+          hairLagY: number,
+          hairLagYVel: number,
+          skirtSway: number,
+          skirtSwayVel: number,
         ) => {
           const positions = targetPlane.geometry.positions
           const pivotX = mTexW * 0.5
@@ -566,8 +730,8 @@ export function PixiLive2DMascot({
           const cosHead = Math.cos(headAngleRad)
           const sinHead = Math.sin(headAngleRad)
           const breath01 = 0.5 + 0.5 * dualBreath
-          const headLookDx = smoothLookX * mTexW * 0.015
-          const headLookDy = smoothLookY * mTexH * 0.009
+          const headLookDx = smoothLookX * mTexW * 0.014
+          const headLookDy = smoothLookY * mTexH * 0.0085
 
           for (let row = 0; row < VERTS_Y; row += 1) {
             const v = row / (VERTS_Y - 1)
@@ -576,12 +740,24 @@ export function PixiLive2DMascot({
             // Smooth vertical weights
             const headVWeight = 1 - smoothstep(0.36, 0.46, v)
             const uniformLiftWeight = 1 - smoothstep(0.38, 0.88, v)
+            const headToTorsoBlend = smoothstep(0.36, 0.54, v)
+            const activeTurnX = headTurnX * (1 - headToTorsoBlend) + torsoTurnX * headToTorsoBlend
+            const turnVWeight = 1 - smoothstep(0.74, 0.95, v)
             const torsoBell =
               v >= 0.34 && v <= 0.56 ? Math.sin(((v - 0.34) / 0.22) * Math.PI) : 0
+            const shoulderBell =
+              v >= 0.36 && v <= 0.58 ? Math.sin(((v - 0.36) / 0.22) * Math.PI) : 0
             const skirtVWeight =
               v > 0.56 ? smoothstep(0.56, 0.82, v) * (1 - smoothstep(0.89, 0.98, v)) : 0
             const wingVWeight =
               v >= 0.26 && v <= 0.72 ? Math.sin(((v - 0.26) / 0.46) * Math.PI) : 0
+
+            // Progressive vertical phase delay along v for velocity-coupled inertia chain
+            const hairTauV = v * 0.052
+            const delayedHairX = clamp(hairLagX - hairLagXVel * hairTauV, -1.6, 1.6)
+            const delayedHairY = clamp(hairLagY - hairLagYVel * hairTauV, -1.6, 1.6)
+            const delayedSkirtX = clamp(skirtSway - skirtSwayVel * (v * 0.072), -1.6, 1.6)
+            const hairVertReach = smoothstep(0.12, 0.68, v)
 
             for (let col = 0; col < VERTS_X; col += 1) {
               const u = col / (VERTS_X - 1)
@@ -597,6 +773,7 @@ export function PixiLive2DMascot({
 
               const uFromCenter = u - 0.5
               const absSide = Math.abs(uFromCenter)
+              const sideSign = u < 0.5 ? -1 : 1
               const isRigidHeadCore = v < 0.36 && u > 0.24 && u < 0.76
 
               // Head rigid-body mask: strictly 1.0 across entire head/face core (v < 0.36, 0.24 < u < 0.76)
@@ -619,7 +796,25 @@ export function PixiLive2DMascot({
               dx += headLookDx * uniformLiftWeight
               dy += headLookDy * uniformLiftWeight
 
-              // 3. Breathing Upper Torso (0.34 <= v <= 0.56): subtle ±0.6% horizontal chest expansion
+              // 3. True 2.5D Perspective Depth Turn (distortion-free monotonic cylindrical foreshortening)
+              //    Foreground face/torso shifts smoothly with (0.25 - absSide^2) while outer wings/back-hair
+              //    (u < 0.22 || u > 0.78) shift with opposite-phase depth parallax!
+              const fgTurnMask = isRigidHeadCore
+                ? 1
+                : smoothstep(0.16, 0.24, u) * (1 - smoothstep(0.76, 0.84, u))
+              if (fgTurnMask > 0.001) {
+                const domeProfile = 0.25 - absSide * absSide
+                dx += domeProfile * activeTurnX * mTexW * 0.022 * fgTurnMask * turnVWeight
+                dy += domeProfile * turnY * mTexH * 0.011 * headVWeight * fgTurnMask
+              }
+              if (!isRigidHeadCore && (u < 0.22 || u > 0.78)) {
+                const backParallaxMask =
+                  u < 0.22 ? smoothstep(0.22, 0.06, u) : smoothstep(0.78, 0.94, u)
+                dx += -activeTurnX * mTexW * 0.018 * backParallaxMask * feetAnchor
+                dy += -turnY * mTexH * 0.0075 * backParallaxMask * headVWeight * feetAnchor
+              }
+
+              // 4. Breathing Upper Torso (0.34 <= v <= 0.56) + Natural Shoulder/Arm Rise & Micro-Sway (0.36 <= v <= 0.58)
               if (!isRigidHeadCore && torsoBell > 0) {
                 const torsoMask = torsoBell * (1 - headRigidMask)
                 const chestSide = clamp(uFromCenter / 0.26, -1, 1)
@@ -628,8 +823,22 @@ export function PixiLive2DMascot({
                   dx += chestSide * torsoMask * hypeEnv * mTexW * 0.012
                 }
               }
+              if (!isRigidHeadCore && shoulderBell > 0) {
+                const shoulderOuter =
+                  smoothstep(0.1, 0.28, absSide) * (1 - smoothstep(0.42, 0.5, absSide))
+                const shoulderMask = shoulderBell * shoulderOuter * (1 - headRigidMask)
+                if (shoulderMask > 0.001) {
+                  const armMicroSway = Math.sin(breathPhase * 0.85 + sideSign * 0.45)
+                  dy -= shoulderMask * breath01 * mTexH * 0.0062
+                  dx +=
+                    sideSign *
+                    shoulderMask *
+                    (dualBreath * 0.0046 + armMicroSway * 0.0022) *
+                    mTexW
+                }
+              }
 
-              // 4. Silky Hair Strands, Wings & Flowing Skirt Hem (u < 0.26 || u > 0.74 || v > 0.56)
+              // 5. Silky Hair Strands, Fairy Wings, Sleeves & Flowing Skirt Hem (u < 0.26 || u > 0.74 || v > 0.56)
               //    Strictly ZERO inside the Rigid Head & Face Core!
               if (!isRigidHeadCore && (u < 0.26 || u > 0.74 || v > 0.56)) {
                 const sideOuter =
@@ -644,8 +853,7 @@ export function PixiLive2DMascot({
                   (1 - headRigidMask)
 
                 if (secondaryMask > 0.001) {
-                  const sideSign = u < 0.5 ? -1 : 1
-                  // Phase-lagged secondary flutter trailing slightly behind torso breath
+                  // Phase-lagged secondary organic flutter trailing torso breath
                   const waveX =
                     0.56 * Math.sin(t * 2.15 - v * 4.2 + sideSign * 0.75) +
                     0.22 * Math.sin(t * 3.55 - v * 6.0 + u * 2.4) +
@@ -656,6 +864,24 @@ export function PixiLive2DMascot({
 
                   dx += waveX * secondaryMask * waveGain * mTexW * 0.0135
                   dy += waveY * secondaryMask * waveGain * mTexH * 0.0072
+
+                  // Velocity-coupled secondary physics inertia: hair tails, wings & sleeves lag behind & flare at apex
+                  if (sideOuter > 0) {
+                    const hairReach = sideOuter * hairVertReach * (1 - headRigidMask) * feetAnchor
+                    const apexFlare =
+                      Math.max(0, delayedHairY) * 0.85 + Math.abs(delayedHairX) * 0.24
+                    dx += delayedHairX * hairReach * mTexW * 0.036
+                    dy -= delayedHairY * hairReach * mTexH * 0.026
+                    dx += sideSign * apexFlare * hairReach * mTexW * 0.024
+                  }
+
+                  // Flowing skirt hem inertia sway + buoyant flare on hop apex/landing
+                  if (skirtVWeight > 0) {
+                    const skirtReach = skirtVWeight * skirtSideBoost * (1 - headRigidMask) * feetAnchor
+                    dx += delayedSkirtX * skirtReach * mTexW * 0.034
+                    dy -= delayedHairY * skirtReach * mTexH * 0.022
+                    dx += sideSign * Math.max(0, delayedHairY) * skirtReach * mTexW * 0.028
+                  }
 
                   // Dynamic wing & hair flare on mood surges (tease/attack/celebrate/overdrive/hype)
                   if (sideOuter > 0 && wingVWeight > 0 && Math.abs(wingFlare) > 0.001) {
@@ -684,18 +910,33 @@ export function PixiLive2DMascot({
           if (curMood !== prevMood) {
             prevMood = curMood
             moodEnteredAt = t
+            if (isGlintSurgeMood(curMood)) {
+              glintTriggeredAt = t
+              glintPeakAlpha = curMood === 'overdrive' ? 0.28 : 0.24
+              nextIdleGlintAt = t + IDLE_GLINT_INTERVAL_SEC
+            }
           }
           const moodAge = Math.max(0, t - moodEnteredAt)
 
           if (hypeSeqRef.current !== lastHypeSeq) {
             lastHypeSeq = hypeSeqRef.current
             hypeTriggeredAt = t
+            glintTriggeredAt = t
+            glintPeakAlpha = 0.28
+            nextIdleGlintAt = t + IDLE_GLINT_INTERVAL_SEC
           }
           const hypeAge = t - hypeTriggeredAt
           const hypeActive = hypeAge >= 0 && hypeAge < 0.72
           const hypeEnv = hypeActive
             ? Math.sin((hypeAge / 0.72) * Math.PI) * Math.exp(-hypeAge * 2.1)
             : 0
+
+          // Periodic diagonal silk specular sheen: every ~3.4s during win/overdrive, ~7.5s subtle idle shimmer
+          if (t >= nextIdleGlintAt && t - glintTriggeredAt >= GLINT_SWEEP_DURATION_SEC) {
+            glintTriggeredAt = t
+            glintPeakAlpha = isWinMood ? (curMood === 'overdrive' ? 0.25 : 0.21) : 0.16
+            nextIdleGlintAt = t + (isWinMood ? WIN_GLINT_INTERVAL_SEC : IDLE_GLINT_INTERVAL_SEC)
+          }
 
           const streak = Math.max(0, streakLevelRef.current)
           const streakIntensity = Math.min(3, streak)
@@ -711,6 +952,7 @@ export function PixiLive2DMascot({
           let targetWaveGain = 1.0 + streakIntensity * 0.12
           let targetWingFlare = streakIntensity * 0.14
           let targetMoodTiltRad = 0
+          let targetGodRay = 0
 
           if (curMood === 'tease') {
             targetBreathRate = 1.32 + streakIntensity * 0.06
@@ -721,6 +963,7 @@ export function PixiLive2DMascot({
             targetWaveGain = 1.75
             targetWingFlare = 0.55
             targetMoodTiltRad = -1.1 * DEG_TO_RAD
+            targetGodRay = 0.62
           } else if (curMood === 'attack') {
             const strikeCurve =
               moodAge < 0.16
@@ -734,6 +977,7 @@ export function PixiLive2DMascot({
             targetWaveGain = 1.95 + 0.55 * strikeCurve
             targetWingFlare = 0.95 * strikeCurve
             targetMoodTiltRad = -1.8 * DEG_TO_RAD * strikeCurve
+            targetGodRay = 0.78 + 0.22 * strikeCurve
           } else if (isWinMood) {
             const celebBounce = 0.5 + 0.5 * Math.sin(t * (curMood === 'overdrive' ? 4.4 : 3.8))
             targetBreathRate = curMood === 'overdrive' ? 1.36 : 1.24
@@ -744,6 +988,7 @@ export function PixiLive2DMascot({
             targetWaveGain = curMood === 'overdrive' ? 2.05 : 1.82
             targetWingFlare = curMood === 'overdrive' ? 0.78 : 0.56
             targetMoodTiltRad = 1.0 * DEG_TO_RAD * Math.sin(t * 2.1)
+            targetGodRay = curMood === 'overdrive' ? 1.0 : 0.86
           } else if (curMood === 'near-miss') {
             const recoilEnv = Math.exp(-moodAge * 3.2)
             targetBreathRate = 1.05
@@ -762,11 +1007,29 @@ export function PixiLive2DMascot({
             targetAura += hypeEnv * 0.45
             targetWaveGain = Math.max(targetWaveGain, 1.0 + hypeEnv * 1.45)
             targetWingFlare += hypeEnv * 0.65
+            targetGodRay = Math.max(targetGodRay, hypeEnv * 0.72)
           }
 
-          // Advance springs (critically damped for silky mood transitions, lightly lively on hop/scale)
-          const smoothLookX = clamp(stepSpring(lookXSpring, lookTargetRef.current.x, 8.2, dt, 1.0), -1.1, 1.1)
-          const smoothLookY = clamp(stepSpring(lookYSpring, lookTargetRef.current.y, 8.2, dt, 1.0), -1.1, 1.1)
+          // Smoothly blend explicit lookTargetX/Y (priority for scatter/reel snaps!) with passive pointer gaze
+          const propLookX = lookTargetRef.current.x
+          const propLookY = lookTargetRef.current.y
+          const hasExplicitLook = Math.abs(propLookX) > 0.001 || Math.abs(propLookY) > 0.001
+          const ptrLook = pointerLookRef.current
+          const desiredLookX = hasExplicitLook
+            ? propLookX
+            : enablePointerTrackingRef.current && ptrLook.active
+              ? ptrLook.x * 0.82
+              : 0
+          const desiredLookY = hasExplicitLook
+            ? propLookY
+            : enablePointerTrackingRef.current && ptrLook.active
+              ? ptrLook.y * 0.72
+              : 0
+          const lookOmega = hasExplicitLook ? 9.2 : 6.4
+
+          // Advance primary springs (critically damped for silky mood transitions, lively bounce on hop/scale)
+          const smoothLookX = clamp(stepSpring(lookXSpring, desiredLookX, lookOmega, dt, 1.0), -1.1, 1.1)
+          const smoothLookY = clamp(stepSpring(lookYSpring, desiredLookY, lookOmega, dt, 1.0), -1.1, 1.1)
           const smoothBreathRate = stepSpring(breathRateSpring, targetBreathRate, 4.5, dt, 1.0)
           const smoothScale = stepSpring(scaleSpring, targetScale, 11.0, dt, 0.92)
           const smoothHopFrac = Math.max(0, stepSpring(hopSpring, targetHop, 10.5, dt, 0.88))
@@ -774,6 +1037,7 @@ export function PixiLive2DMascot({
           const smoothAura = Math.max(0.1, stepSpring(auraSpring, targetAura, 6.2, dt, 1.0))
           const smoothWaveGain = stepSpring(waveGainSpring, targetWaveGain, 6.8, dt, 1.0)
           const smoothWingFlare = stepSpring(wingFlareSpring, targetWingFlare, 10.0, dt, 0.92)
+          const smoothGodRay = clamp(stepSpring(godRaySpring, targetGodRay, 5.2, dt, 1.0), 0, 1.1)
 
           // Integrate breathing phase smoothly so frequency shifts NEVER cause phase snaps
           breathClock += dt * smoothBreathRate
@@ -781,13 +1045,38 @@ export function PixiLive2DMascot({
           const breathLag = sampleOrganicBreath(breathClock - 0.24)
           const chestLiftFrac = clamp(0.0078 + (smoothAura - 0.34) * 0.0032, 0.006, 0.011)
 
-          // Rigid head angle: ±2.2° organic dual-harmonic sway + subtle pointer/reel look-at tilt
+          // Subtle natural micro-blink cadence (~4.2s) for organic catchlight shimmer + micro-nod life
+          const blinkCycle = (t + 1.35) % 4.2
+          const microBlinkEnv = blinkCycle < 0.22 ? Math.sin((blinkCycle / 0.22) * Math.PI) : 0
+
+          // Rigid head angle: ±2.2° organic dual-harmonic sway + subtle pointer/reel look-at tilt + micro-blink nod
           const targetHeadAngle = clamp(
-            dualBreath * MAX_HEAD_SWAY_RAD + smoothLookX * 0.022 + targetMoodTiltRad,
+            dualBreath * MAX_HEAD_SWAY_RAD +
+              smoothLookX * 0.022 +
+              targetMoodTiltRad +
+              microBlinkEnv * 0.26 * DEG_TO_RAD,
             -4.2 * DEG_TO_RAD,
             4.2 * DEG_TO_RAD,
           )
           const smoothHeadAngle = stepSpring(headTiltSpring, targetHeadAngle, 8.5, dt, 1.0)
+
+          // Live2D Rig 2.0: 2.5D headTurnX & damped torsoTurnX follow-through
+          const turnX = clamp(smoothLookX * 0.85 + Math.sin(breathClock * 0.55) * 0.22, -1, 1)
+          const turnY = clamp(smoothLookY * 0.75, -1, 1)
+          const headTurnX = turnX
+          const torsoTurnX = clamp(stepSpring(torsoTurnXSpring, turnX * 0.72, 5.4, dt, 1.0), -1, 1)
+
+          // Live2D Rig 2.0: Velocity-coupled secondary physics inertia chain (dampingRatio = 0.72 for silky bounce!)
+          const targetHairLagX = clamp(-leanSpring.vel * 0.58 - headTiltSpring.vel * 0.44, -1.25, 1.25)
+          const targetHairLagY = clamp(-hopSpring.vel * 0.9, -1.25, 1.25)
+          const targetSkirtSway = clamp(
+            -leanSpring.vel * 0.82 - headTiltSpring.vel * 0.24 + smoothLookX * 0.06,
+            -1.25,
+            1.25,
+          )
+          const hairLagX = clamp(stepSpring(hairLagXSpring, targetHairLagX, 9.2, dt, 0.72), -1.45, 1.45)
+          const hairLagY = clamp(stepSpring(hairLagYSpring, targetHairLagY, 9.8, dt, 0.72), -1.45, 1.45)
+          const skirtSway = clamp(stepSpring(skirtSwaySpring, targetSkirtSway, 7.6, dt, 0.72), -1.45, 1.45)
 
           // Smooth alpha-interpolated crossfade to optional winPoseAsset + luminous transition flash
           const targetWinPose = winPlane && isWinMood ? 1 : 0
@@ -808,15 +1097,25 @@ export function PixiLive2DMascot({
               texW,
               texH,
               t,
+              breathClock,
               dualBreath,
               breathLag,
               smoothHeadAngle,
               chestLiftFrac,
               smoothLookX,
               smoothLookY,
+              headTurnX,
+              torsoTurnX,
+              turnY,
               smoothWaveGain,
               smoothWingFlare,
               hypeEnv,
+              hairLagX,
+              hairLagXSpring.vel,
+              hairLagY,
+              hairLagYSpring.vel,
+              skirtSway,
+              skirtSwaySpring.vel,
             )
           }
 
@@ -830,15 +1129,25 @@ export function PixiLive2DMascot({
                 winTexW,
                 winTexH,
                 t,
+                breathClock,
                 dualBreath,
                 breathLag,
                 smoothHeadAngle,
                 chestLiftFrac,
                 smoothLookX,
                 smoothLookY,
+                headTurnX,
+                torsoTurnX,
+                turnY,
                 smoothWaveGain,
                 smoothWingFlare,
                 hypeEnv,
+                hairLagX,
+                hairLagXSpring.vel,
+                hairLagY,
+                hairLagYSpring.vel,
+                skirtSway,
+                skirtSwaySpring.vel,
               )
             }
           }
@@ -908,6 +1217,23 @@ export function PixiLive2DMascot({
             clamp(0.08 + smoothAura * 0.12, 0.08, 0.28),
             5,
           )
+
+          // 1b. Volumetric Studio God-Ray Fan behind mascot during tease/attack/celebrate/win/overdrive
+          if (smoothGodRay > 0.015) {
+            const rayLen = Math.min(stageW * 0.66, stageH * 0.58)
+            drawVolumetricGodRays(
+              backFx,
+              cx,
+              cy - stageH * 0.08,
+              rayLen,
+              t,
+              smoothGodRay,
+              isWinMood || isOverdrive ? GOLD_NUM : auraColor,
+              secondaryNum,
+              compactCameo,
+              isOverdrive,
+            )
+          }
 
           // 2. Feathered floor glow pedestal beneath character feet (blends softly into stage!)
           const floorY = stageH * 0.952
@@ -1103,7 +1429,133 @@ export function PixiLive2DMascot({
             }
           }
 
-          // 9. Tap-to-Hype clean radial spark burst + soft expanding halo ring
+          // 9. Diagonal Silk Specular Glint Sweep (masked cleanly to character silhouette area, low alpha 0.14–0.28)
+          const glintAge = t - glintTriggeredAt
+          const glintActive = glintAge >= 0 && glintAge < GLINT_SWEEP_DURATION_SEC
+          const liveW = activeDrawW * totalScaleMul
+          const liveH = activeDrawH * totalScaleMul
+          const liveX = activeBaseX - activeDrawW * (totalScaleMul - 1) * 0.5 + leanPx
+          const liveY = activeBaseY - activeDrawH * (totalScaleMul - 1) - hopPx
+
+          if (glintActive) {
+            const gp = clamp(glintAge / GLINT_SWEEP_DURATION_SEC, 0, 1)
+            const gpEased = gp * gp * (3 - 2 * gp)
+            const gEnv = Math.sin(gp * Math.PI)
+            const peakA = clamp(glintPeakAlpha, 0.14, 0.28)
+            const sweepT = -0.34 + gpEased * 1.68
+            const slant = liveW * 0.34
+            const bandW = Math.max(8, liveW * 0.135)
+            const topCx = liveX + sweepT * liveW + slant
+            const botCx = liveX + sweepT * liveW - slant
+            const topY = liveY - liveH * 0.04
+            const botY = liveY + liveH * 1.04
+
+            glintMask.clear()
+            // Clean anatomical silhouette clip mask (separate solid fills prevent any overlap hole)
+            glintMask.ellipse(
+              liveX + liveW * 0.5,
+              liveY + liveH * 0.22,
+              liveW * 0.34,
+              liveH * 0.22,
+            )
+            glintMask.fill({ color: 0xffffff, alpha: 1 })
+            glintMask.roundRect(
+              liveX + liveW * 0.1,
+              liveY + liveH * 0.18,
+              liveW * 0.8,
+              liveH * 0.8,
+              Math.max(8, liveW * 0.32),
+            )
+            glintMask.fill({ color: 0xffffff, alpha: 1 })
+
+            glintFx.visible = true
+            glintFx.clear()
+
+            // Outer feathered silk sheen ribbon
+            const outerW = bandW * 1.7
+            glintFx.poly([
+              topCx - outerW,
+              topY,
+              topCx + outerW,
+              topY,
+              botCx + outerW,
+              botY,
+              botCx - outerW,
+              botY,
+            ])
+            glintFx.fill({
+              color: isWinMood || isOverdrive ? GOLD_NUM : secondaryNum,
+              alpha: peakA * gEnv * 0.32,
+            })
+
+            // Core diagonal silk specular ribbon
+            glintFx.poly([
+              topCx - bandW,
+              topY,
+              topCx + bandW,
+              topY,
+              botCx + bandW,
+              botY,
+              botCx - bandW,
+              botY,
+            ])
+            glintFx.fill({ color: CREAM_NUM, alpha: peakA * gEnv * 0.68 })
+
+            // Crisp translucent highlight thread
+            const threadW = bandW * 0.32
+            const threadShift = bandW * 0.16
+            glintFx.poly([
+              topCx + threadShift - threadW,
+              topY,
+              topCx + threadShift + threadW,
+              topY,
+              botCx + threadShift + threadW,
+              botY,
+              botCx + threadShift - threadW,
+              botY,
+            ])
+            glintFx.fill({ color: 0xffffff, alpha: peakA * gEnv * 0.92 })
+          } else if (glintFx.visible) {
+            glintFx.visible = false
+            glintFx.clear()
+          }
+
+          // 10. Delicate Twinkling 4-Point Catchlight Stars around crown/wand/aura edges (face 100% unobstructed!)
+          const catchlightCount = compactCameo ? 4 : CATCHLIGHT_ANCHORS.length
+          const glintBoost = glintActive ? 0.22 * Math.sin((glintAge / GLINT_SWEEP_DURATION_SEC) * Math.PI) : 0
+          for (let c = 0; c < catchlightCount; c += 1) {
+            const anchor = CATCHLIGHT_ANCHORS[c]
+            const cxStar =
+              liveX +
+              anchor.ux * liveW +
+              Math.sin(t * 1.1 + anchor.phase) * (compactCameo ? 1.5 : 3.2) +
+              headTurnX * liveW * 0.01
+            const cyStar =
+              liveY +
+              anchor.uy * liveH +
+              Math.cos(t * 1.25 + anchor.phase) * (compactCameo ? 1.2 : 2.6)
+            const wave = 0.5 + 0.5 * Math.sin(t * anchor.speed + anchor.phase)
+            const sparkle = wave * wave * wave
+            const blinkBoost = c < 2 ? microBlinkEnv * 0.36 : microBlinkEnv * 0.12
+            const starAlpha = clamp(
+              (0.14 + sparkle * 0.54 + blinkBoost + glintBoost) *
+                (isWinMood || isOverdrive ? 1.22 : 0.92),
+              0,
+              0.92,
+            )
+            if (starAlpha > 0.06) {
+              const starR =
+                (compactCameo ? 2.1 : 3.4) *
+                anchor.scale *
+                (0.68 + 0.45 * sparkle + blinkBoost * 0.35)
+              const starColor =
+                c % 2 === 0 ? CREAM_NUM : isWinMood || isOverdrive ? GOLD_NUM : accentNum
+              drawFourPointStar(frontFx, cxStar, cyStar, starR * 1.35, starColor, starAlpha * 0.32)
+              drawFourPointStar(frontFx, cxStar, cyStar, starR, 0xffffff, starAlpha * 0.9)
+            }
+          }
+
+          // 11. Tap-to-Hype clean radial spark burst + soft expanding halo ring
           if (hypeActive) {
             const u = hypeAge / 0.72
             const easeOut = 1 - Math.pow(1 - u, 2.4)
@@ -1197,6 +1649,10 @@ export function PixiLive2DMascot({
         boundCanvas = null
       }
       if (appInited) {
+        if (glintFxNode) {
+          glintFxNode.mask = null
+          glintFxNode = null
+        }
         if (tickerFn) {
           try {
             app.ticker.remove(tickerFn)
@@ -1304,13 +1760,33 @@ export function PixiLive2DMascot({
     </div>
   )
 
+  const handleInteractiveHype = () => {
+    if (!interactiveHype) return
+    setInternalHypeSeq((prev) => prev + 1)
+  }
+
+  const interactiveWrapperProps = interactiveHype
+    ? {
+        role: 'button' as const,
+        tabIndex: 0,
+        onClick: handleInteractiveHype,
+        onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            handleInteractiveHype()
+          }
+        },
+      }
+    : {}
+
   if (hardFallback) {
     return (
       <div
         data-live2d-mascot="css-fallback"
         data-live2d-mood={mood}
         data-live2d-streak={streakTier}
-        className={`relative h-full w-full overflow-visible ${className}`}
+        {...interactiveWrapperProps}
+        className={`relative h-full w-full overflow-visible ${interactiveHype ? 'cursor-pointer' : ''} ${className}`}
       >
         {renderFallbackStage(false)}
       </div>
@@ -1322,7 +1798,8 @@ export function PixiLive2DMascot({
       data-live2d-mascot={useFallback ? 'css-fallback' : 'pixi-mesh'}
       data-live2d-mood={mood}
       data-live2d-streak={streakTier}
-      className={`relative h-full w-full overflow-visible ${className}`}
+      {...interactiveWrapperProps}
+      className={`relative h-full w-full overflow-visible ${interactiveHype ? 'cursor-pointer' : ''} ${className}`}
     >
       {/* Crisp immediate placeholder while WebGL mesh texture finishes decoding */}
       {!useFallback && !meshReady && (

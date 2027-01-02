@@ -1,4 +1,4 @@
-import { Application, Assets, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js'
+import { Application, Assets, BlurFilter, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { Award, Crown, Flame, Gem, Gift, Info, Sparkles, Trophy, Zap } from 'lucide-react'
 import { playSound } from '../../core/audio'
@@ -298,6 +298,7 @@ type SpinState = {
   orbLaunchIndex: number
   collectPlayed: boolean
   winLinePlayed: boolean
+  winLockPulseTriggered: boolean
   signatureSfxPlayed: boolean
   bigHitImpactPlayed: boolean
   coinFountainSpawned: boolean
@@ -4769,19 +4770,30 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const mascotHypeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mascotHypeCountRef = useRef(0)
   const mascotLookLockUntilRef = useRef(0)
+  const mascotPointerThrottleTsRef = useRef(0)
+  const mascotPointerGazeRef = useRef<{ x: number; y: number }>({ x: -0.22, y: 0 })
   const lastMascotLookRef = useRef<{ x: number; y: number }>({ x: -0.22, y: 0 })
   const calloutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const celebrationAutoHideRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const pushMascotLook = useCallback((rawX: number, rawY: number, lockMs = 0) => {
-    const x = Math.max(-1, Math.min(1, rawX))
-    const y = Math.max(-1, Math.min(1, rawY))
+  const pushMascotLook = useCallback((rawX: number, rawY: number, lockMs = 0, bypassThrottle = false) => {
+    const clampedX = Math.max(-1, Math.min(1, rawX))
+    const clampedY = Math.max(-1, Math.min(1, rawY))
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
     if (lockMs > 0) {
-      mascotLookLockUntilRef.current = now + lockMs
-    } else if (now < mascotLookLockUntilRef.current) {
-      return
+      mascotLookLockUntilRef.current = Math.max(mascotLookLockUntilRef.current, now + lockMs)
+    } else {
+      if (now < mascotLookLockUntilRef.current || attackStateRef.current !== null) {
+        return
+      }
+      if (!bypassThrottle && now - mascotPointerThrottleTsRef.current < 48) {
+        return
+      }
+      mascotPointerThrottleTsRef.current = now
     }
+    // Quantize passive pointer gaze to 0.05 steps so React never spams renders; snaps stay full precision
+    const x = lockMs > 0 ? clampedX : Math.round(clampedX * 20) / 20
+    const y = lockMs > 0 ? clampedY : Math.round(clampedY * 20) / 20
     const prev = lastMascotLookRef.current
     if (Math.abs(x - prev.x) < 0.025 && Math.abs(y - prev.y) < 0.025) return
     lastMascotLookRef.current = { x, y }
@@ -4789,7 +4801,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   }, [])
 
   const aimMascotAtCell = useCallback(
-    (col: number, row: number, colRows: number) => {
+    (col: number, row: number, colRows: number, lockMs = 950) => {
       const denomCols = Math.max(1, template.reels - 1)
       const denomRows = Math.max(1, colRows - 1)
       const normCol = Math.max(0, Math.min(1, col / denomCols))
@@ -4797,7 +4809,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       // Reels sit left of the right-wing hero: leftmost reel = -0.95, rightmost = -0.22
       const lookX = -0.95 + normCol * 0.73
       const lookY = -0.62 + normRow * 1.18
-      pushMascotLook(lookX, lookY, 950)
+      pushMascotLook(lookX, lookY, lockMs, true)
     },
     [pushMascotLook, template.reels],
   )
@@ -4806,7 +4818,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
   const handleCabinetPointerMove = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      if (reducedMotion) return
+      if (reducedMotionRef.current) return
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      if (now < mascotLookLockUntilRef.current || attackStateRef.current !== null) return
+      if (now - mascotPointerThrottleTsRef.current < 48) return
       const root = cabinetRootRef.current
       if (!root) return
       const rect = root.getBoundingClientRect()
@@ -4816,13 +4831,15 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const heroY = rect.top + rect.height * 0.54
       const relX = (event.clientX - heroX) / Math.max(1, rect.width * 0.62)
       const relY = (event.clientY - heroY) / Math.max(1, rect.height * 0.48)
+      mascotPointerGazeRef.current = { x: relX, y: relY }
       pushMascotLook(relX, relY)
     },
-    [pushMascotLook, reducedMotion],
+    [pushMascotLook],
   )
 
   const handleCabinetPointerLeave = useCallback(() => {
-    pushMascotLook(-0.22, 0)
+    mascotPointerGazeRef.current = { x: -0.22, y: 0 }
+    pushMascotLook(-0.22, 0, 0, true)
   }, [pushMascotLook])
 
   const clearAttackAndCallout = useCallback(() => {
@@ -5249,6 +5266,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       orbLaunchIndex: 0,
       collectPlayed: false,
       winLinePlayed: false,
+      winLockPulseTriggered: false,
       signatureSfxPlayed: false,
       bigHitImpactPlayed: false,
       coinFountainSpawned: false,
@@ -5367,6 +5385,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     const reelClipMask = new Graphics()
     const reelLayer = new Container()
     reelLayer.mask = reelClipMask
+    const barrelDepthOverlay = new Graphics()
+    barrelDepthOverlay.eventMode = 'none'
     const overlayLayer = new Container()
     const signatureLayer = new Container()
     const attackLayer = new Graphics()
@@ -5376,11 +5396,18 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     attackLayer.zIndex = 60
     particles.zIndex = 70
     fxLayer.zIndex = 90
-    stage.addChild(ambientLayer, cabinet, reelClipMask, reelLayer, overlayLayer, signatureLayer, attackLayer, particles, fxLayer)
+    stage.addChild(ambientLayer, cabinet, reelClipMask, reelLayer, barrelDepthOverlay, overlayLayer, signatureLayer, attackLayer, particles, fxLayer)
 
     const columnViews: CellView[][] = []
     const columnBufferCells: CellView[] = []
     const columnContainers: Container[] = []
+    // True GPU vertical-only BlurFilter per spinning reel column (reused across spins, zero per-frame array churn)
+    const columnBlurFilters: BlurFilter[] = Array.from(
+      { length: template.reels },
+      () => new BlurFilter({ strengthX: 0, strengthY: 0, quality: 2, kernelSize: 5 }),
+    )
+    const columnBlurFilterSlots: BlurFilter[][] = columnBlurFilters.map((blur) => [blur])
+    const columnBlurAttached: boolean[] = Array.from({ length: template.reels }, () => false)
     const cellFxOverlay = new Graphics()
     const winLineOverlay = new Graphics()
     const anticipationOverlay = new Graphics()
@@ -5507,6 +5534,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     let cameraZoom = 1
     let cameraTargetZoom = 1
     let hitStopRemaining = 0
+    let winLockRimTimer = 0
     let lastSignatureKey = ''
     let lastExpandedKey = ''
     let attackLayerDirty = false
@@ -5539,6 +5567,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       cameraZoom = 1
       cameraTargetZoom = 1
       hitStopRemaining = 0
+      winLockRimTimer = 0
       shakeTime = 0
       shakeIntensity = 0
       shakeDirX = 0
@@ -5547,6 +5576,87 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       stage.pivot.set(0, 0)
       stage.scale.set(1, 1)
       stage.position.set(0, 0)
+    }
+
+    const setColumnMotionBlur = (column: number, speedRatio: number) => {
+      const colContainer = columnContainers[column]
+      const blur = columnBlurFilters[column]
+      if (!colContainer || !blur) return
+      if (!reducedMotionRef.current && speedRatio > 0.08) {
+        blur.strengthX = 0
+        blur.strengthY = Math.min(11, speedRatio * 10.5)
+        if (!columnBlurAttached[column]) {
+          colContainer.filters = columnBlurFilterSlots[column]
+          columnBlurAttached[column] = true
+        }
+      } else {
+        if (blur.strengthY !== 0) blur.strengthY = 0
+        if (blur.strengthX !== 0) blur.strengthX = 0
+        if (columnBlurAttached[column] || colContainer.filters) {
+          colContainer.filters = null
+          columnBlurAttached[column] = false
+        }
+      }
+    }
+
+    const clearAllColumnMotionBlur = () => {
+      for (let col = 0; col < columnContainers.length; col += 1) {
+        setColumnMotionBlur(col, 0)
+      }
+    }
+
+    /** Lightweight static curved cylindrical reel-drum barrel depth vignette + metallic vertical column dividers. */
+    const drawBarrelDepthOverlay = () => {
+      barrelDepthOverlay.clear()
+      const winX = frameX + pad
+      const winY = frameY + pad
+      const winW = Math.max(1, frameW - pad * 2)
+      const winH = Math.max(1, frameH - pad * 2)
+      const drumX = winX - 2
+      const drumY = winY - 2
+      const drumW = winW + 4
+      const drumH = winH + 4
+      const shadowZoneH = drumH * 0.14
+      const bands = 12
+      const bandH = shadowZoneH / bands
+
+      // Smooth multi-band top & bottom recessed barrel inner shadows (top 14% and bottom 14%, alpha 0.42 -> 0)
+      for (let i = 0; i < bands; i += 1) {
+        const frac = i / bands
+        const falloff = Math.pow(1 - frac, 1.85)
+        const alpha = 0.42 * falloff
+        const topY = drumY + i * bandH
+        const botY = drumY + drumH - (i + 1) * bandH
+        barrelDepthOverlay.rect(drumX, topY, drumW, bandH + 0.5)
+        barrelDepthOverlay.fill({ color: 0x02050c, alpha })
+        barrelDepthOverlay.rect(drumX, botY, drumW, bandH + 0.5)
+        barrelDepthOverlay.fill({ color: 0x02050c, alpha })
+      }
+
+      // Subtle recessed drum bezel shadow lips at top & bottom window edges
+      barrelDepthOverlay.moveTo(drumX + 6, drumY + 1)
+      barrelDepthOverlay.lineTo(drumX + drumW - 6, drumY + 1)
+      barrelDepthOverlay.stroke({ color: 0x000000, width: 1.5, alpha: 0.42 })
+      barrelDepthOverlay.moveTo(drumX + 6, drumY + drumH - 1)
+      barrelDepthOverlay.lineTo(drumX + drumW - 6, drumY + drumH - 1)
+      barrelDepthOverlay.stroke({ color: 0x000000, width: 1.5, alpha: 0.42 })
+
+      // Whisper-thin metallic vertical separator highlights between columns
+      for (let col = 1; col < template.reels; col += 1) {
+        const sepX = winX + col * (cellW + gap) - gap * 0.5
+        barrelDepthOverlay.moveTo(sepX - 0.6, winY + 4)
+        barrelDepthOverlay.lineTo(sepX - 0.6, winY + winH - 4)
+        barrelDepthOverlay.stroke({ color: 0x03060f, width: 1.4, alpha: 0.34 })
+        barrelDepthOverlay.moveTo(sepX + 0.6, winY + 6)
+        barrelDepthOverlay.lineTo(sepX + 0.6, winY + winH - 6)
+        barrelDepthOverlay.stroke({ color: atm.highlight, width: 0.9, alpha: 0.11 })
+        // Curved cylindrical barrel crown catch-light along the middle 54% of each column divider
+        const midTop = winY + winH * 0.23
+        const midBot = winY + winH * 0.77
+        barrelDepthOverlay.moveTo(sepX + 0.6, midTop)
+        barrelDepthOverlay.lineTo(sepX + 0.6, midBot)
+        barrelDepthOverlay.stroke({ color: 0xffffff, width: 0.85, alpha: 0.14 })
+      }
     }
 
     const drawAnticipationVignette = (elapsed: number) => {
@@ -5708,6 +5818,16 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               ? atm.glow
               : meta.secondaryNum,
         targets: resolvedTargets,
+      }
+      if (resolvedTargets.length > 0) {
+        const avgCol = resolvedTargets.reduce((sum, t) => sum + t.col, 0) / resolvedTargets.length
+        const avgRow = resolvedTargets.reduce((sum, t) => sum + t.row, 0) / resolvedTargets.length
+        aimMascotAtCellRef.current(
+          avgCol,
+          avgRow,
+          heights[Math.round(avgCol)] ?? template.rows,
+          Math.max(950, Math.round(duration * 1000) + 180),
+        )
       }
       triggerMascotAttackUi(detection.triggered, detection.detail, Math.round(duration * 1000) + 30)
     }
@@ -6461,7 +6581,57 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       return spawned > 0
     }
 
-    /** Animated glowing Bezier payline ribbons with traveling light beads & optional single-line focus cycling. */
+    /** Clip a 45-degree diagonal strip c0 <= (x - left) + (y - top) <= c1 strictly inside [left, left+w] x [top, top+h]. */
+    const drawClippedDiagonalGleam = (
+      g: Graphics,
+      left: number,
+      top: number,
+      w: number,
+      h: number,
+      c0: number,
+      c1: number,
+      color: number,
+      alpha: number,
+    ) => {
+      if (alpha <= 0.005 || w <= 2 || h <= 2 || c1 <= c0) return
+      let poly: Array<[number, number]> = [
+        [0, 0],
+        [w, 0],
+        [w, h],
+        [0, h],
+      ]
+      const clipHalfPlane = (pts: Array<[number, number]>, evalFn: (px: number, py: number) => number) => {
+        const out: Array<[number, number]> = []
+        const len = pts.length
+        for (let i = 0; i < len; i += 1) {
+          const a = pts[i]
+          const b = pts[(i + 1) % len]
+          const fa = evalFn(a[0], a[1])
+          const fb = evalFn(b[0], b[1])
+          const aIn = fa >= 0
+          const bIn = fb >= 0
+          if (aIn) out.push(a)
+          if (aIn !== bIn) {
+            const denom = fa - fb
+            const t = Math.abs(denom) > 1e-6 ? fa / denom : 0
+            out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+          }
+        }
+        return out
+      }
+      poly = clipHalfPlane(poly, (px, py) => px + py - c0)
+      if (poly.length < 3) return
+      poly = clipHalfPlane(poly, (px, py) => c1 - (px + py))
+      if (poly.length < 3) return
+      const flat: number[] = []
+      for (let i = 0; i < poly.length; i += 1) {
+        flat.push(left + poly[i][0], top + poly[i][1])
+      }
+      g.poly(flat)
+      g.fill({ color, alpha: Math.min(0.28, alpha) })
+    }
+
+    /** Animated glowing Bezier payline ribbons with traveling neon energy comets, clipped cell specular glint & 45ms lock rim pulse. */
     const drawWinLinePulses = (
       result: SlotEvaluation | null,
       heights: number[],
@@ -6473,6 +6643,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       if (!result) return
 
       const pulse = 0.5 + 0.5 * Math.sin(pulseTime * 6.5)
+      const lockRimStrength = winLockRimTimer > 0 ? Math.min(1, winLockRimTimer / 0.045) : 0
       const winsToDraw = result.wins.slice(0, 6)
       const hasFocus =
         typeof focusedWinIndex === 'number' &&
@@ -6483,7 +6654,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
       winsToDraw.forEach((win, winIdx) => {
         const isFocused = !hasFocus || winIdx === focusedWinIndex
-        const alphaScale = isFocused ? 1 : 0.22
+        const alphaScale = isFocused ? 1 : 0.24
         const byCol = new Map<number, Array<{ cx: number; cy: number }>>()
         for (const [col, row] of win.cells) {
           const pt = getCellCenter(col, row, heights)
@@ -6492,13 +6663,23 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           byCol.set(col, bucket)
         }
         const orderedCols = Array.from(byCol.keys()).sort((a, b) => a - b)
+        let anchors: Array<{ cx: number; cy: number }> = []
         if (orderedCols.length >= 2) {
-          const anchors = orderedCols.map((col) => {
+          anchors = orderedCols.map((col) => {
             const pts = byCol.get(col)!
             const avgY = pts.reduce((sum, p) => sum + p.cy, 0) / pts.length
             return { cx: pts[0].cx, cy: avgY }
           })
+        } else if (orderedCols.length === 1 && win.cells.length >= 2) {
+          anchors = [...win.cells]
+            .sort((a, b) => a[1] - b[1])
+            .map(([col, row]) => {
+              const pt = getCellCenter(col, row, heights)
+              return { cx: pt.cx, cy: pt.cy }
+            })
+        }
 
+        if (anchors.length >= 2) {
           const ribbonColor = ribbonColors[winIdx % ribbonColors.length]
 
           const strokeBezierRibbon = (strokeWidth: number, color: number, alpha: number) => {
@@ -6520,27 +6701,74 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           }
 
           // Wide soft atmospheric neon halo + glowing ribbon + razor white core
-          strokeBezierRibbon(9 + pulse * 3, ribbonColor, 0.16 + pulse * 0.14)
-          strokeBezierRibbon(4.2, ribbonColor, 0.56 + pulse * 0.25)
-          strokeBezierRibbon(1.9, 0xffffff, 0.85 + pulse * 0.14)
+          strokeBezierRibbon(9 + pulse * 3 + lockRimStrength * 3, ribbonColor, 0.16 + pulse * 0.14 + lockRimStrength * 0.22)
+          strokeBezierRibbon(4.2 + lockRimStrength * 1.4, ribbonColor, 0.56 + pulse * 0.25)
+          strokeBezierRibbon(1.9 + lockRimStrength * 0.8, 0xffffff, 0.85 + pulse * 0.14)
 
-          // Traveling light beads racing smoothly along the ribbon segments
-          if (isFocused) {
+          // 1-2 bright animated traveling energy comets (luminous white-gold core + 4 tapering trail dots)
+          if (!reducedMotionRef.current) {
             const segCount = anchors.length - 1
-            for (let b = 0; b < 2; b += 1) {
-              const globalT = (pulseTime * 0.92 + b * 0.5 + winIdx * 0.17) % 1
-              const scaled = globalT * segCount
-              const segIdx = Math.min(segCount - 1, Math.floor(scaled))
-              const segT = scaled - segIdx
-              const a = anchors[segIdx]
-              const c = anchors[segIdx + 1]
-              const bx = a.cx + (c.cx - a.cx) * segT
-              const by = a.cy + (c.cy - a.cy) * segT
+            const cumLen: number[] = [0]
+            let totalLen = 0
+            for (let i = 0; i < segCount; i += 1) {
+              totalLen += Math.hypot(anchors[i + 1].cx - anchors[i].cx, anchors[i + 1].cy - anchors[i].cy)
+              cumLen.push(totalLen)
+            }
+            if (totalLen > 1) {
+              const samplePolyline = (uClamped: number) => {
+                const targetDist = Math.max(0, Math.min(1, uClamped)) * totalLen
+                let segIdx = segCount - 1
+                for (let i = 0; i < segCount; i += 1) {
+                  if (targetDist <= cumLen[i + 1] || i === segCount - 1) {
+                    segIdx = i
+                    break
+                  }
+                }
+                const segStart = cumLen[segIdx]
+                const segSpan = Math.max(0.001, cumLen[segIdx + 1] - segStart)
+                const segT = (targetDist - segStart) / segSpan
+                const a = anchors[segIdx]
+                const b = anchors[segIdx + 1]
+                return {
+                  x: a.cx + (b.cx - a.cx) * segT,
+                  y: a.cy + (b.cy - a.cy) * segT,
+                }
+              }
 
-              winLineOverlay.circle(bx, by, 7)
-              winLineOverlay.fill({ color: ribbonColor, alpha: 0.36 })
-              winLineOverlay.circle(bx, by, 3.6)
-              winLineOverlay.fill({ color: 0xffffff, alpha: 0.98 })
+              const cometCount = isFocused ? 2 : 1
+              const cycleSpan = 1.16
+              for (let c = 0; c < cometCount; c += 1) {
+                const headU = ((pulseTime * 0.84 + c * (cycleSpan * 0.5) + winIdx * 0.21) % cycleSpan + cycleSpan) % cycleSpan
+                // 4 tapering trail dots smoothly interpolated behind the comet head along the polyline
+                for (let tIdx = 4; tIdx >= 1; tIdx -= 1) {
+                  const trailU = headU - tIdx * 0.034
+                  if (trailU < 0 || trailU > 1) continue
+                  const tp = samplePolyline(trailU)
+                  const edgeFade = Math.min(1, trailU / 0.06, (1 - trailU) / 0.06)
+                  const trailAlpha = edgeFade * alphaScale
+                  const outerR = Math.max(1.4, 5.2 - tIdx * 0.85)
+                  const innerR = Math.max(0.9, 2.7 - tIdx * 0.42)
+                  winLineOverlay.circle(tp.x, tp.y, outerR)
+                  winLineOverlay.fill({ color: ribbonColor, alpha: (0.40 - tIdx * 0.07) * trailAlpha })
+                  winLineOverlay.circle(tp.x, tp.y, innerR)
+                  winLineOverlay.fill({
+                    color: tIdx <= 2 ? 0xfff3bf : 0xffd43b,
+                    alpha: (0.86 - tIdx * 0.16) * trailAlpha,
+                  })
+                }
+                // Luminous white-gold comet core
+                if (headU <= 1) {
+                  const hp = samplePolyline(headU)
+                  const edgeFade = Math.min(1, headU / 0.04, (1 - headU) / 0.04)
+                  const headAlpha = edgeFade * alphaScale
+                  winLineOverlay.circle(hp.x, hp.y, 9.2)
+                  winLineOverlay.fill({ color: ribbonColor, alpha: 0.28 * headAlpha })
+                  winLineOverlay.circle(hp.x, hp.y, 5.6)
+                  winLineOverlay.fill({ color: 0xffd43b, alpha: 0.64 * headAlpha })
+                  winLineOverlay.circle(hp.x, hp.y, 3.2)
+                  winLineOverlay.fill({ color: 0xfffef0, alpha: 0.98 * headAlpha })
+                }
+              }
             }
           }
         }
@@ -6558,12 +6786,70 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         const x = frameX + pad + col * (cellW + gap)
         const y = frameY + pad + row * (dynH + gap)
 
+        // Subtle clipped diagonal white-gold specular gleam sweeping inside each winning cell panel (alpha <= 0.28)
+        if (!reducedMotionRef.current) {
+          const inset = 4
+          const gw = cellW - inset * 2
+          const gh = dynH - inset * 2
+          const span = gw + gh
+          const wideBand = Math.min(gw, gh) * 0.34
+          const coreBand = Math.min(gw, gh) * 0.12
+          const sweepPeriod = 1.45
+          const rawCycle = (pulseTime * 0.95 - col * 0.11 - row * 0.07) % sweepPeriod
+          const cycle = rawCycle < 0 ? rawCycle + sweepPeriod : rawCycle
+          if (cycle < 0.72) {
+            const u = cycle / 0.72
+            const env = Math.sin(u * Math.PI)
+            const centerPos = -wideBand * 0.5 + u * (span + wideBand)
+            drawClippedDiagonalGleam(
+              winLineOverlay,
+              x + inset,
+              y + inset,
+              gw,
+              gh,
+              centerPos - wideBand * 0.5,
+              centerPos + wideBand * 0.5,
+              0xffe885,
+              0.14 * env,
+            )
+            drawClippedDiagonalGleam(
+              winLineOverlay,
+              x + inset,
+              y + inset,
+              gw,
+              gh,
+              centerPos - coreBand * 0.5,
+              centerPos + coreBand * 0.5,
+              0xfffef0,
+              0.24 * env,
+            )
+          }
+        }
+
         winLineOverlay.roundRect(x - 2, y - 2, cellW + 4, dynH + 4, 11)
         winLineOverlay.stroke({
           color: 0xffd43b,
           width: 2.5 + pulse * 1.4,
           alpha: 0.52 + pulse * 0.44,
         })
+
+        // Crisp 45ms golden rim pulse on initial winning-line lock
+        if (lockRimStrength > 0) {
+          winLineOverlay.roundRect(x + 2, y + 2, cellW - 4, dynH - 4, 9)
+          winLineOverlay.fill({ color: 0xfff3bf, alpha: 0.20 * lockRimStrength })
+          winLineOverlay.roundRect(x - 4, y - 4, cellW + 8, dynH + 8, 13)
+          winLineOverlay.stroke({
+            color: 0xffd43b,
+            width: 4.2 * lockRimStrength + 0.8,
+            alpha: 0.94 * lockRimStrength,
+          })
+          winLineOverlay.roundRect(x - 1, y - 1, cellW + 2, dynH + 2, 11)
+          winLineOverlay.stroke({
+            color: 0xfffef0,
+            width: 2.2 * lockRimStrength + 0.4,
+            alpha: 0.98 * lockRimStrength,
+          })
+        }
       }
     }
 
@@ -6723,19 +7009,27 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         }
       }
 
-      if (activeAnticipationCols.length > 0) {
-        // Selective spotlight dimming ONLY on non-scatter cells of already-stopped reels so landed scatters & teasing reel pop!
+      if (activeAnticipationCols.length > 0 && !reducedMotionRef.current) {
+        // Subtle extra dim only on non-scatter cells inside scatter-bearing columns (non-scatter columns smoothly lerp alpha -> 0.70!)
         const antSet = new Set(activeAnticipationCols)
         for (let col = 0; col < template.reels; col += 1) {
           if (antSet.has(col) || !stopped[col]) continue
           const activeH = Math.min(heights[col] ?? template.rows, grid[col]?.length ?? template.rows)
+          let colHasScatter = false
+          for (let r = 0; r < activeH; r += 1) {
+            if (scatterIds.has(grid[col]?.[r] ?? '')) {
+              colHasScatter = true
+              break
+            }
+          }
+          if (!colHasScatter) continue
           const dynH = getColumnCellHeight(col, heights)
           const ax = frameX + pad + col * (cellW + gap)
           for (let row = 0; row < activeH; row += 1) {
             if (scatterIds.has(grid[col]?.[row] ?? '')) continue
             const sy = frameY + pad + row * (dynH + gap)
             anticipationOverlay.roundRect(ax + 1, sy + 1, cellW - 2, dynH - 2, 10)
-            anticipationOverlay.fill({ color: 0x030712, alpha: 0.28 })
+            anticipationOverlay.fill({ color: 0x030712, alpha: 0.16 })
           }
         }
       }
@@ -6789,13 +7083,54 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         const intensity = isPrimary ? 1 : 0.62
         const ax = frameX + pad + col * (cellW + gap)
 
-        // Bright pulsing golden/cyan vertical spotlight energy beam around the teasing reel
+        // Bright pulsing golden/accent vertical plasma spotlight wash around the teasing reel
         anticipationOverlay.rect(ax - 5, frameY - 28, cellW + 10, frameH + 56)
-        anticipationOverlay.fill({ color: 0x38bdf8, alpha: (0.06 + pulse * 0.08) * intensity })
+        anticipationOverlay.fill({ color: atm.glow, alpha: (0.06 + pulse * 0.08) * intensity })
         anticipationOverlay.rect(ax - 2, frameY - 24, cellW + 4, frameH + 48)
         anticipationOverlay.fill({ color: 0xffe57f, alpha: (0.09 + pulse * 0.11) * intensity })
         anticipationOverlay.rect(ax + cellW * 0.18, frameY - 18, cellW * 0.64, frameH + 36)
         anticipationOverlay.fill({ color: 0xffffff, alpha: (0.06 + pulse * 0.08) * intensity })
+
+        // Animated vertical golden/accent plasma spotlight curtain + fast upward-drifting speed-line rails
+        if (!reducedMotionRef.current) {
+          const plasmaBands = 6
+          const plasmaBandH = colH / plasmaBands
+          for (let pb = 0; pb < plasmaBands; pb += 1) {
+            const wave = 0.5 + 0.5 * Math.sin(elapsed * 12.5 - pb * 0.9 + col * 0.7)
+            const bandY = ay + pb * plasmaBandH
+            anticipationOverlay.rect(ax + 2, bandY, cellW - 4, plasmaBandH + 0.5)
+            anticipationOverlay.fill({
+              color: pb % 2 === 0 ? 0xffd43b : atm.rim,
+              alpha: (0.035 + wave * 0.095) * intensity,
+            })
+          }
+
+          // Fast upward-drifting thin translucent speed-lines along the teasing column frame rails
+          const speedLineCount = isPrimary ? 10 : 6
+          for (let sl = 0; sl < speedLineCount; sl += 1) {
+            const onLeftSide = sl % 2 === 0
+            const laneIdx = Math.floor(sl / 2)
+            const edgeJitter = laneIdx === 0 ? -3.5 : laneIdx === 1 ? 1.5 : laneIdx === 2 ? 6.5 : laneIdx === 3 ? 11.5 : -6.5
+            const lx = onLeftSide ? ax + edgeJitter : ax + cellW - edgeJitter
+            const segLen = Math.min(colH * 0.34, 28 + (sl % 4) * 16)
+            const speedPx = (isPrimary ? 760 : 560) + (sl % 3) * 135
+            const travelSpan = colH + segLen
+            const progress = ((elapsed * speedPx + sl * 59 + col * 37) % travelSpan)
+            const headY = ay + colH - progress
+            const sy0 = Math.max(ay, headY)
+            const sy1 = Math.min(ay + colH, headY + segLen)
+            if (sy1 > sy0 + 2) {
+              const lineColor = sl % 3 === 0 ? 0xfffbeb : sl % 3 === 1 ? 0xffd43b : atm.glow
+              const lineAlpha = (isPrimary ? 0.44 : 0.28) * (0.65 + pulse * 0.35)
+              anticipationOverlay.rect(lx, sy0, sl % 3 === 0 ? 1.6 : 1.15, sy1 - sy0)
+              anticipationOverlay.fill({ color: lineColor, alpha: lineAlpha })
+              if (isPrimary && headY >= ay && headY <= ay + colH - 4) {
+                anticipationOverlay.circle(lx + 0.7, headY + 1.5, 2.0)
+                anticipationOverlay.fill({ color: 0xfffef0, alpha: Math.min(0.85, lineAlpha * 1.45) })
+              }
+            }
+          }
+        }
 
         // Layered pulsing cyan + molten gold vertical energy frame
         anticipationOverlay.roundRect(ax - 8, ay - 8, cellW + 16, colH + 16, 17)
@@ -8142,10 +8477,21 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           cell.symbolKind = symbol.kind
           cell.isLiving = isLivingSymbol(symbol)
           cell.isImpact = isImpactSymbol(symbol)
-          const dimForTease = Boolean(teaseActive && isSpinning && stopped[columnIndex] && symbol.kind !== 'scatter')
-          cell.art.tint = dimForTease ? 0x7c879c : 0xffffff
-          cell.panel.tint = dimForTease ? 0x8d97ab : 0xffffff
-          cell.container.alpha = isPulseCell ? (cascadeVis?.pulseAlpha ?? 1) : dimForTease ? 0.62 : 1
+          let colHasScatter = false
+          if (teaseActive && isSpinning && stopped[columnIndex]) {
+            for (let r = 0; r < activeRows; r += 1) {
+              const s = template.symbols.find((item) => item.id === column[r])
+              if (s?.kind === 'scatter') {
+                colHasScatter = true
+                break
+              }
+            }
+          }
+          // Non-scatter columns smoothly lerp columnContainer.alpha -> 0.70; scatter columns stay full 1.0 with subtle non-scatter tint
+          const dimCellInScatterCol = Boolean(teaseActive && isSpinning && stopped[columnIndex] && colHasScatter && symbol.kind !== 'scatter')
+          cell.art.tint = dimCellInScatterCol ? 0xb8c4d9 : 0xffffff
+          cell.panel.tint = dimCellInScatterCol ? 0xc6d0e0 : 0xffffff
+          cell.container.alpha = isPulseCell ? (cascadeVis?.pulseAlpha ?? 1) : dimCellInScatterCol ? 0.82 : 1
           const highlight = !isSpinning && stopped.every(Boolean) && showSettledWinPulse && winSet.has(cellKey)
           const isExpandedCol = expandedSet.has(columnIndex)
 
@@ -8365,6 +8711,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       settledCascadeBadgeFade = 0
       cascadeBadgeContainer.visible = false
       winCounter.scale.set(1)
+      clearAllColumnMotionBlur()
       resetCameraStage()
 
       const reelTop = frameY + pad
@@ -8496,6 +8843,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       reelClipMask.clear()
       reelClipMask.roundRect(frameX + pad - 3, frameY + pad - 3, frameW - pad * 2 + 6, frameH - pad * 2 + 6, 10)
       reelClipMask.fill(0xffffff)
+      drawBarrelDepthOverlay()
 
       buildAmbientParticles()
 
@@ -8513,6 +8861,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           : `${Math.max(1, globalMultRef.current)}× MULT`
       updateBottomFrameRail(defaultLeft, defaultRight, freeSpinsRef.current > 0 || globalMultRef.current > 1, 0.4)
 
+      clearAllColumnMotionBlur()
+      columnBlurAttached.fill(false)
       reelLayer.removeChildren().forEach((child) => child.destroy({ children: true }))
       columnViews.length = 0
       columnBufferCells.length = 0
@@ -8787,11 +9137,14 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             stage.position.set(0, 0)
           }
 
-          // Tactile 65ms micro hit-stop freeze on big hits, duel slams, katana slashes & Zeus orb impacts
+          // Tactile 45ms/65ms micro hit-stop freeze on winning-line lock, big hits, duel slams, katana slashes & Zeus orb impacts
           if (hitStopRemaining > 0 && !active?.skipPostStop) {
             hitStopRemaining = Math.max(0, hitStopRemaining - dt)
             return
           }
+        }
+        if (winLockRimTimer > 0) {
+          winLockRimTimer = Math.max(0, winLockRimTimer - dt)
         }
 
         updateAmbientParticles(dt, idleClock, Boolean(active || showSettledWinPulse || liveBonus))
@@ -8939,6 +9292,14 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         if (!active) {
           cameraTargetZoom = 1
           anticipationVignette.clear()
+          clearAllColumnMotionBlur()
+          const idleAlphaLerp = Math.min(1, dt * 12)
+          for (let col = 0; col < columnContainers.length; col += 1) {
+            const colContainer = columnContainers[col]
+            if (!colContainer || colContainer.alpha === 1) continue
+            colContainer.alpha += (1 - colContainer.alpha) * idleAlphaLerp
+            if (Math.abs(1 - colContainer.alpha) < 0.005) colContainer.alpha = 1
+          }
           if (settledCascadeBadgeFade > 0) {
             settledCascadeBadgeFade = Math.max(0, settledCascadeBadgeFade - dt * 0.85)
             cascadeBadgeContainer.alpha = Math.min(1, settledCascadeBadgeFade)
@@ -9005,6 +9366,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         const heights = getColumnHeights(active.result)
         const anticipationSet = new Set(active.teaseCols)
         const scatterIds = new Set(template.symbols.filter((s) => s.kind === 'scatter').map((s) => s.id))
+        const multiplierIds = new Set(template.symbols.filter((s) => s.kind === 'multiplier').map((s) => s.id))
         const isTurboSpin = active.speed === 'turbo'
         const kickStagger = isTurboSpin ? 0.016 : 0.032
         const kickDur = isTurboSpin ? 0.048 : 0.075
@@ -9144,6 +9506,12 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 }
               } else {
                 playSound('slotStop', { pan: colPan })
+                // Snap hero mascot gaze straight to landed multiplier orbs / multiplier symbols during spins
+                const landedOrb = active.result.multiplierOrbs?.find((orb) => orb.col === column)
+                const multRow = landedOrb ? landedOrb.row : colSlice.findIndex((symId) => multiplierIds.has(symId))
+                if (multRow >= 0) {
+                  aimMascotAtCellRef.current(column, multRow, activeH, 950)
+                }
                 if (
                   anticipationSet.has(column) &&
                   active.teaseCols.length > 0 &&
@@ -9165,6 +9533,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           const columnContainer = columnContainers[column]
           if (columnContainer) {
             if (active.stopped[column]) {
+              setColumnMotionBlur(column, 0)
               const bufCell = columnBufferCells[column]
               if (bufCell) bufCell.container.visible = false
               columnContainer.scale.set(1, 1)
@@ -9281,7 +9650,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 active.colScrollPx[column] =
                   active.colDecelStartPos[column] +
                   (active.colDecelEndPos[column] - active.colDecelStartPos[column]) * decelEase
-                speedRatio = Math.max(0.14, 1 - du * 0.78)
+                speedRatio = Math.max(0.05, 1 - du * 0.95)
               } else {
                 // Phase 2: Smooth S-curve acceleration into Silky Motion-Blur Cruise
                 const spinT = Math.max(0, localT - kickDur)
@@ -9301,6 +9670,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             }
 
             active.colSpinSpeedRatio[column] = speedRatio
+            setColumnMotionBlur(column, speedRatio)
 
             // Continuous sub-pixel vertical wrap across (activeRows + 1) cells with ZERO stuttering jumps
             const scrollPx = active.colScrollPx[column]
@@ -9387,6 +9757,42 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         const isTeaseModeActive = Boolean(
           !allStopped && activeAnticipationCols.length > 0 && !active.slammed && active.speed !== 'instant',
         )
+
+        // Smooth 2-scatter tease spotlight dimming on already-stopped non-scatter columns (scatter columns stay full 1.0)
+        const teaseSpotlightActive = Boolean(
+          primaryAnticipationCol >= 0 &&
+            !allStopped &&
+            !reducedMotionRef.current &&
+            active.speed !== 'instant' &&
+            !active.slammed,
+        )
+        const colAlphaLerp = Math.min(1, dt * 11)
+        for (let col = 0; col < columnContainers.length; col += 1) {
+          const colContainer = columnContainers[col]
+          if (!colContainer) continue
+          let targetAlpha = 1
+          if (teaseSpotlightActive && active.stopped[col]) {
+            const activeH = Math.min(heights[col] ?? template.rows, active.result.grid[col]?.length ?? template.rows)
+            let colHasScatter = false
+            for (let r = 0; r < activeH; r += 1) {
+              if (scatterIds.has(active.result.grid[col]?.[r] ?? '')) {
+                colHasScatter = true
+                break
+              }
+            }
+            if (!colHasScatter) {
+              targetAlpha = 0.7
+            }
+          }
+          if (active.slammed || active.speed === 'instant' || reducedMotionRef.current) {
+            colContainer.alpha = 1
+          } else {
+            colContainer.alpha += (targetAlpha - colContainer.alpha) * colAlphaLerp
+            if (Math.abs(colContainer.alpha - targetAlpha) < 0.004) {
+              colContainer.alpha = targetAlpha
+            }
+          }
+        }
 
         if (allStopped) {
           if (active.allStoppedAt === null) {
@@ -9685,7 +10091,19 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             }
           }
 
-          // BEAT 3: Trigger win line fanfare, big-hit 65ms hit-stop, de-duplicated popups, and coin fountain!
+          // BEAT 3: Trigger 45ms impact hit-stop micro-pulse on initial win lock, win line fanfare, big-hit 65ms impact, popups & coin fountain!
+          if (
+            !active.winLockPulseTriggered &&
+            active.result.totalPayout > 0 &&
+            (active.postStopElapsed >= beat3Start || (runCascadePhysics && cascades.length > 0))
+          ) {
+            active.winLockPulseTriggered = true
+            winLockRimTimer = 0.045
+            if (!reducedMotionRef.current) {
+              triggerCameraImpact(2.6, 0.16, 0, 1, 0.045)
+            }
+          }
+
           if (active.postStopElapsed >= beat3Start && active.result.totalPayout > 0) {
             if (
               !active.bigHitImpactPlayed &&
@@ -9919,7 +10337,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               columnLandingScaleY,
             )
             animateLivingCells(heights, active.stopped, step.winningCells, true, false)
-            drawWinLinePulses(active.result, heights, active.elapsed, step.winningCells)
+            drawWinLinePulses(active.result, heights, idleClock, step.winningCells)
           }
           renderExpandedWildOverlays(active.result, false)
         } else {
@@ -9959,7 +10377,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             false,
           )
           if (inBeat3Win) {
-            drawWinLinePulses(active.result, heights, active.elapsed, finalWinningCells, focusedWinIdx)
+            drawWinLinePulses(active.result, heights, idleClock, finalWinningCells, focusedWinIdx)
           }
           const duelSlamRecoil =
             active.duelSlamAtTime >= 0
@@ -10053,9 +10471,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             (active.postStopElapsed >= totalPostStopDur && flyingOrbs.length === 0))
 
         if (readyToFinish) {
+          clearAllColumnMotionBlur()
           columnContainers.forEach((col) => {
             col.scale.set(1, 1)
             col.position.y = reelTop
+            if (active.slammed || active.speed === 'instant' || reducedMotionRef.current) {
+              col.alpha = 1
+            }
           })
           columnBufferCells.forEach((buf) => {
             buf.container.visible = false
@@ -10309,6 +10731,15 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       proceduralTextures.forEach((tex) => {
         try { tex.destroy(true) } catch { /* ignore */ }
       })
+      columnContainers.forEach((col) => {
+        try { col.filters = null } catch { /* ignore */ }
+      })
+      columnBlurAttached.fill(false)
+      columnBlurFilters.forEach((blur) => {
+        try { blur.destroy() } catch { /* ignore */ }
+      })
+      columnBlurFilters.length = 0
+      columnBlurFilterSlots.length = 0
       attackStateRef.current = null
       attackLayer.clear()
       app.destroy(true, { children: true, texture: false, context: true })

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion, useReducedMotion, type TargetAndTransition } from 'framer-motion'
+import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Crown, Sparkles } from 'lucide-react'
 import { playSound } from '../core/audio'
 import { useWalletStore } from '../core/walletStore'
+import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../engines/slot/PixiLive2DMascot'
 
 export type TableHostId = 'blackjack' | 'roulette' | 'baccarat' | 'poker'
 export type TableHostMood = 'idle' | 'deal' | 'tension' | 'win' | 'bigwin' | 'bust'
@@ -74,26 +75,6 @@ const HOST_PROFILES: Record<TableHostId, HostProfile> = {
   },
 }
 
-interface DeterministicSparkle {
-  id: string
-  leftPct: number
-  topPct: number
-  sizePx: number
-  delaySec: number
-  durationSec: number
-  driftY: number
-  ambient: boolean
-}
-
-const SPARKLE_SEEDS: readonly DeterministicSparkle[] = [
-  { id: 'sp-1', leftPct: 12, topPct: 24, sizePx: 5, delaySec: 0.0, durationSec: 2.3, driftY: -9, ambient: true },
-  { id: 'sp-2', leftPct: 82, topPct: 18, sizePx: 6, delaySec: 0.45, durationSec: 2.6, driftY: -11, ambient: true },
-  { id: 'sp-3', leftPct: 74, topPct: 68, sizePx: 4, delaySec: 0.9, durationSec: 2.1, driftY: -8, ambient: true },
-  { id: 'sp-4', leftPct: 24, topPct: 74, sizePx: 5, delaySec: 0.2, durationSec: 1.9, driftY: -12, ambient: false },
-  { id: 'sp-5', leftPct: 50, topPct: 10, sizePx: 6, delaySec: 0.65, durationSec: 2.0, driftY: -10, ambient: false },
-  { id: 'sp-6', leftPct: 88, topPct: 48, sizePx: 4, delaySec: 1.1, durationSec: 1.8, driftY: -9, ambient: false },
-]
-
 const MOOD_STATUS: Record<TableHostMood, { label: string; dotHex: string }> = {
   idle: { label: 'LIVE', dotHex: '#34d399' },
   deal: { label: 'DEAL', dotHex: '#38bdf8' },
@@ -103,77 +84,13 @@ const MOOD_STATUS: Record<TableHostMood, { label: string; dotHex: string }> = {
   bust: { label: 'NEXT', dotHex: '#f43f5e' },
 }
 
-function resolveRigAnimation(mood: TableHostMood, hypeActive: boolean, reduced: boolean): TargetAndTransition {
-  if (reduced) {
-    return { x: 0, y: 0, rotate: 0, scale: 1, scaleY: 1 }
-  }
-  if (hypeActive) {
-    return {
-      x: [0, 2, -2, 0],
-      y: [0, -8, 1, -4, 0],
-      rotate: [0, -4, 4, -1.5, 0],
-      scale: [1, 1.1, 0.98, 1.05, 1],
-      scaleY: [1, 1.04, 0.97, 1.02, 1],
-      transition: { duration: 0.62, ease: 'easeOut' },
-    }
-  }
-  switch (mood) {
-    case 'deal':
-      return {
-        x: [0, 3.5, -0.5, 0],
-        y: [0, -4.5, 0.5, 0],
-        rotate: [0, 3, -1, 0],
-        scale: [1, 1.06, 1.01, 1],
-        scaleY: [1, 1.03, 1],
-        transition: { duration: 0.55, ease: 'easeOut' },
-      }
-    case 'tension':
-      return {
-        x: [0, 1, -1, 0],
-        y: [-1, -3.5, -1],
-        rotate: [-1.7, 1.7, -1.7],
-        scale: [1.02, 1.06, 1.02],
-        scaleY: [1, 1.025, 1],
-        transition: { duration: 0.92, ease: 'easeInOut', repeat: Infinity },
-      }
-    case 'win':
-      return {
-        x: [0, -1.5, 1.5, 0],
-        y: [0, -8, 0, -4.5, 0],
-        rotate: [0, -3.5, 3.5, -1, 0],
-        scale: [1, 1.09, 1.01, 1.06, 1],
-        scaleY: [1, 1.04, 0.98, 1.02, 1],
-        transition: { duration: 0.95, ease: 'easeInOut' },
-      }
-    case 'bigwin':
-      return {
-        x: [0, -2, 2, -1.5, 0],
-        y: [0, -10, -1.5, -7, 0],
-        rotate: [0, -5, 5, -2.5, 0],
-        scale: [1.02, 1.13, 1.03, 1.09, 1.02],
-        scaleY: [1, 1.05, 0.97, 1.04, 1],
-        transition: { duration: 1.05, ease: 'easeInOut', repeat: Infinity, repeatDelay: 0.35 },
-      }
-    case 'bust':
-      return {
-        x: [0, -4, 3.5, -2, 0],
-        y: [0, 2.5, 0.5, 0],
-        rotate: [0, -4.5, 2.8, -1, 0],
-        scale: [1, 0.95, 0.98, 1],
-        scaleY: [1, 0.96, 1],
-        transition: { duration: 0.58, ease: 'easeOut' },
-      }
-    case 'idle':
-    default:
-      return {
-        x: 0,
-        y: [0, -2.4, 0],
-        rotate: [-1.15, 1.15, -1.15],
-        scale: 1,
-        scaleY: [1, 1.028, 1],
-        transition: { duration: 3.8, ease: 'easeInOut', repeat: Infinity },
-      }
-  }
+const TABLE_TO_MASCOT_MOOD: Record<TableHostMood, PixiLive2DMascotProps['mood']> = {
+  idle: 'idle',
+  deal: 'attack',
+  tension: 'tease',
+  win: 'celebrate',
+  bigwin: 'overdrive',
+  bust: 'near-miss',
 }
 
 export function Live2DTableHost({
@@ -224,11 +141,8 @@ export function Live2DTableHost({
   const isExcited = hypeActive || mood === 'win' || mood === 'bigwin'
   const isBust = !hypeActive && mood === 'bust'
   const statusMeta = MOOD_STATUS[mood]
-
-  const rigAnimate = useMemo(
-    () => resolveRigAnimation(mood, hypeActive, reducedMotion),
-    [mood, hypeActive, reducedMotion],
-  )
+  const mascotMood = TABLE_TO_MASCOT_MOOD[mood]
+  const mascotStreakLevel = mood === 'bigwin' ? 3 : mood === 'win' ? 1 : 0
 
   const ringColor = isBust
     ? '#f43f5e'
@@ -237,11 +151,6 @@ export function Live2DTableHost({
       : isExcited
         ? profile.secondaryHex
         : profile.accentHex
-
-  const visibleSparkles = useMemo(
-    () => (isExcited ? SPARKLE_SEEDS : SPARKLE_SEEDS.filter((sp) => sp.ambient)),
-    [isExcited],
-  )
 
   return (
     <button
@@ -262,10 +171,10 @@ export function Live2DTableHost({
         compact ? 'gap-2 px-2 py-1.5' : 'gap-2.5 px-2.5 py-2'
       } ${className}`}
     >
-      {/* Live2D Portrait Medallion (Pure GPU Transform Rig — Zero WebGL Contexts) */}
+      {/* True WebGL Live2D Rig 2.0 Portrait Medallion */}
       <div
         className={`relative shrink-0 overflow-hidden rounded-xl border-2 bg-black/55 ${
-          compact ? 'h-11 w-11 sm:h-12 sm:w-12' : 'h-12 w-12 sm:h-14 sm:w-14'
+          compact ? 'h-12 w-12 sm:h-14 sm:w-14' : 'h-14 w-14 sm:h-16 sm:w-16'
         }`}
         style={{
           borderColor: ringColor,
@@ -274,7 +183,7 @@ export function Live2DTableHost({
             : `0 0 10px ${ringColor}33`,
         }}
       >
-        {/* Ambient radial host aura behind bust */}
+        {/* Ambient radial host aura behind WebGL mascot */}
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 opacity-75"
@@ -283,104 +192,40 @@ export function Live2DTableHost({
           }}
         />
 
-        {/* Animated Live2D Character Bust Layer */}
-        <motion.div
-          key={`${hostId}-${mood}-${hypeSeq}`}
-          animate={rigAnimate}
-          style={{ transformOrigin: '50% 88%', willChange: 'transform' }}
-          className="relative h-full w-full"
-        >
-          {!imgFailed ? (
-            <img
+        {/* WebGL Live2D Mascot Stage (bust-framed portrait crop for crisp face/head 2.5D life) */}
+        {!imgFailed ? (
+          <div className="pointer-events-none absolute top-0 left-1/2 h-[152%] w-[122%] -translate-x-1/2">
+            <PixiLive2DMascot
               src={profile.mascotSrc}
               alt={`${profile.name} — ${profile.title}`}
+              mood={mascotMood}
+              accentHex={profile.accentHex}
+              secondaryHex={profile.secondaryHex}
+              hypePulseSeq={hypeSeq}
+              streakLevel={mascotStreakLevel}
+              enablePointerTracking
+              reducedMotion={reducedMotion}
+              compactCameo
               onError={() => setImgFailed(true)}
-              draggable={false}
-              className="h-full w-full scale-[1.12] object-cover object-top select-none"
+              className="h-full w-full"
             />
-          ) : (
-            <div
-              className="flex h-full w-full flex-col items-center justify-center gap-0.5 text-center"
-              style={{
-                background: `radial-gradient(circle at 50% 30%, ${profile.accentHex}40 0%, rgba(10,16,24,0.95) 80%)`,
-              }}
-            >
-              <Crown className="h-3.5 w-3.5" style={{ color: profile.accentHex }} />
-              <span
-                className="text-[11px] font-black leading-none tracking-tight"
-                style={{ color: profile.accentHex }}
-              >
-                {profile.emblem}
-              </span>
-            </div>
-          )}
-
-          {/* Subtle Periodic Eye-Glow Specular Shimmer Band */}
-          {!reducedMotion && !imgFailed && (
-            <motion.span
-              aria-hidden="true"
-              animate={{
-                opacity: isExcited ? [0.25, 0.85, 0.25] : [0.05, 0.45, 0.05],
-                scale: isExcited ? [0.9, 1.25, 0.9] : [0.85, 1.1, 0.85],
-              }}
-              transition={{
-                duration: isExcited ? 1.4 : 3.6,
-                repeat: Infinity,
-                ease: 'easeInOut',
-              }}
-              className="pointer-events-none absolute left-[24%] top-[28%] h-1.5 w-1.5 rounded-full blur-[1px]"
-              style={{
-                backgroundColor: ringColor,
-                boxShadow: `0 0 8px ${ringColor}, 12px 0 6px ${ringColor}`,
-              }}
-            />
-          )}
-        </motion.div>
-
-        {/* GPU Diagonal Portrait Shimmer Sweep */}
-        {!reducedMotion && (
-          <motion.span
-            aria-hidden="true"
-            animate={{ x: ['-150%', '180%'] }}
-            transition={{
-              duration: isExcited ? 1.35 : 2.1,
-              repeat: Infinity,
-              repeatDelay: isExcited ? 1.1 : 3.4,
-              ease: 'easeInOut',
+          </div>
+        ) : (
+          <div
+            className="relative flex h-full w-full flex-col items-center justify-center gap-0.5 text-center"
+            style={{
+              background: `radial-gradient(circle at 50% 30%, ${profile.accentHex}40 0%, rgba(10,16,24,0.95) 80%)`,
             }}
-            className="pointer-events-none absolute inset-y-0 left-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/30 to-transparent"
-          />
+          >
+            <Crown className="h-3.5 w-3.5" style={{ color: profile.accentHex }} />
+            <span
+              className="text-[11px] font-black leading-none tracking-tight"
+              style={{ color: profile.accentHex }}
+            >
+              {profile.emblem}
+            </span>
+          </div>
         )}
-
-        {/* Deterministic Floating Sparkles */}
-        {!reducedMotion &&
-          visibleSparkles.map((sp) => (
-            <motion.span
-              key={sp.id}
-              aria-hidden="true"
-              initial={{ opacity: 0, y: 0, scale: 0.6 }}
-              animate={{
-                opacity: isExcited ? [0, 0.95, 0] : [0, 0.55, 0],
-                y: [0, sp.driftY],
-                scale: isExcited ? [0.6, 1.2, 0.5] : [0.6, 0.95, 0.5],
-              }}
-              transition={{
-                duration: isExcited ? sp.durationSec * 0.72 : sp.durationSec,
-                delay: sp.delaySec,
-                repeat: Infinity,
-                ease: 'easeOut',
-              }}
-              className="pointer-events-none absolute rounded-full"
-              style={{
-                left: `${sp.leftPct}%`,
-                top: `${sp.topPct}%`,
-                width: `${sp.sizePx}px`,
-                height: `${sp.sizePx}px`,
-                backgroundColor: isExcited ? '#fef08a' : ringColor,
-                boxShadow: `0 0 6px ${isExcited ? '#fde047' : ringColor}`,
-              }}
-            />
-          ))}
 
         {/* Big Win Golden Outer Pulse Ring */}
         {!reducedMotion && mood === 'bigwin' && (
